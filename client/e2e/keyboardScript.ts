@@ -340,7 +340,8 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
       // The metric picker (plan #64): its list opens on focus; ArrowDown moves in it, Escape closes.
       await press('ArrowDown');
       await press('Escape');
-    } else throw new Error(`drain ${name}: no operation for ${key}`);
+    } else if (role === 'tree') await press('ArrowDown');
+    else throw new Error(`drain ${name}: no operation for ${key}`);
   }
 
   /**

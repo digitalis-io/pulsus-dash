@@ -1102,6 +1102,8 @@ Messages are in `wasm/protocol.ts` (tag `t`): `boot`, `create` (the canvas trans
 `data` (series cloned; heatmap and scalar `null`), `theme`, `dispose` and `input` (a wake-up) to
 the render worker; `status`, `spawn-pool`, `events` (one JSON array per animation frame:
 `created`, `applied`, `a11y`, `drawn`, `failed`, `tier`, `fatal`) and `panic` (#611, below) back.
+A frame may show [a scene of boxes](engine-3d.md#scenes-of-boxes) instead of a chart: `boxes` in, `box`
+and `places` back.
 
 The camera and the size
 travel in the input ring, not as messages. Data enters the engine only through `Frames::set_chunk`; the TS

@@ -14,6 +14,14 @@ export interface Note {
   readonly undo?: Moved;
 }
 
+export const NO_NOTE: Note = { text: '' };
+
+/** An Undo that waits for an answer nobody was asked for: it is offered again. */
+export const unfinished = (undo: Moved): Note => ({
+  text: tt('did.undoLater', { title: undo.node.title }),
+  undo,
+});
+
 /** The line stays this long, and this long with Undo. */
 export const NOTE_MS = 6_000;
 export const UNDO_MS = 8_000;
@@ -21,12 +29,15 @@ export const UNDO_MS = 8_000;
 export function TreeNote({
   note,
   shown,
+  over,
   onUndo,
   onEnd,
 }: {
   note: Note;
   /** Boards is open. The line is always in the page, so that a screen reader hears its first text too. */
   shown: boolean;
+  /** On a page, not in the menu: how the line lies over it. */
+  over?: string;
   onUndo: (moved: Moved) => void;
   onEnd: () => void;
 }) {
@@ -46,12 +57,12 @@ export function TreeNote({
   return (
     <div
       role="presentation"
-      className={cx(styles[shown && note.text !== '' ? 'note' : 'unseen'])}
+      className={shown && note.text !== '' ? cx(styles['note'], over) : cx(styles['unseen'])}
       onPointerEnter={hold('pointer', true)}
       onPointerLeave={hold('pointer', false)}
       onFocus={hold('focus', true)}
       onBlur={hold('focus', false)}
-      data-tree-note=""
+      data-tree-note={over === undefined ? '' : undefined}
     >
       <p role="status">{note.text}</p>
       {shown && undo !== undefined && (

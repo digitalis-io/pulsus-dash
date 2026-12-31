@@ -2,7 +2,7 @@
  * The folder tree as the menu draws it (#877): `GET /board-tree` nested, folders first, by name in
  * natural order ("web-2" before "web-10"), then uid, in the areas Shared and Personal (#879). Pure.
  */
-import { PERSONAL_FOLDER, ROOT_FOLDER, type BoardTree } from '../../api/types';
+import { PERSONAL_FOLDER, ROOT_FOLDER, type BoardRef, type BoardTree } from '../../api/types';
 import { boardTreeMessages } from '../../i18n/messages.boardTree';
 
 /** Levels of folders in an area, as the server. */
@@ -47,13 +47,15 @@ export interface TreeModel {
   readonly shown: readonly AreaNode[];
   /** Personal boards are kept from other people: only then may a text say so. */
   readonly private: boolean;
+  /** The server has said that they are not. */
+  readonly open: boolean;
   readonly folders: ReadonlyMap<string, FolderNode>;
   readonly boards: ReadonlyMap<string, BoardNode>;
 }
 
 const collator = new Intl.Collator('en-GB', { numeric: true, sensitivity: 'base' });
 
-function byName(
+export function byName(
   a: { readonly title: string; readonly uid: string },
   b: { readonly title: string; readonly uid: string },
 ): number {
@@ -80,6 +82,7 @@ export const EMPTY_MODEL: TreeModel = {
   areas: [areaNode(false, []), areaNode(true, [])],
   shown: [areaNode(false, []), areaNode(true, [])],
   private: false,
+  open: false,
   folders: new Map(),
   boards: new Map(),
 };
@@ -139,6 +142,7 @@ export function buildModel(tree: BoardTree, mayWrite = true): TreeModel {
     areas,
     shown: areas.filter((a) => mayWrite || !a.personal || a.items.length > 0),
     private: tree.private === true,
+    open: tree.private !== true,
     folders: folderByUid,
     boards: boardByUid,
   };
@@ -233,6 +237,30 @@ export const parentAt = (model: TreeModel, uid: string): ParentNode | undefined 
 /** A row as `model` has it; undefined: it doesn't. */
 export const nodeIn = (model: TreeModel, node: TreeNode): TreeNode | undefined =>
   (node.kind === 'board' ? model.boards : model.folders).get(node.uid);
+
+/** Around a board that the tree doesn't list, as it was cut: its area, in no folder that is known. */
+const LOST = 'a:?';
+
+/** A board as the tree has it, else in its area alone. */
+export function boardNode(model: TreeModel, { uid, title, personal }: BoardRef): BoardNode {
+  const area = model.areas[personal === true ? 1 : 0];
+  return (
+    model.boards.get(uid) ?? {
+      kind: 'board',
+      key: `b:${uid}`,
+      uid,
+      title,
+      level: 1,
+      parent: { ...area, key: LOST },
+    }
+  );
+}
+/** It is known where the board is. */
+export const isPlaced = (node: TreeNode): boolean => node.parent.key !== LOST;
+
+/** "Shared / Infrastructure / Kafka": a place with its area. */
+export const placeText = (at: ParentNode): string =>
+  [...around(at), at].map((n) => n.title).join(' / ');
 
 /** What was chosen to hold something new, as it was then. */
 export interface Chosen {

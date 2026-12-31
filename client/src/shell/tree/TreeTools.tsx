@@ -1,11 +1,14 @@
 /** The buttons on the Boards row (#877): the tree's filter, and "+", once there is a tree. */
 import { MenuTrigger } from 'react-aria-components';
+import { Link } from 'react-router';
 import { useCan } from '../../app/can';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { contextSearchString } from '../../state/contextSearch';
+import { useTimeContext } from '../../state/useTimeContext';
 import { useBoardTree } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { preloadTreeDialogs } from './dialogs';
@@ -41,6 +44,31 @@ export function TreeTools({
       </Button>
       {mayWrite && <AddButton className={className} onAsk={onAsk} />}
     </>
+  );
+}
+
+/** Over the tree beside the collapsed menu: the way to the Boards page, and "+". */
+export function FlyoutHead({
+  tenant,
+  mayWrite,
+  onAsk,
+}: {
+  tenant: string;
+  mayWrite: boolean;
+  onAsk: (ask: TreeAsk) => void;
+}) {
+  const { search } = useTimeContext();
+  return (
+    <div className={cx(styles['head'])}>
+      <Link
+        to={{ pathname: `/t/${tenant}/boards`, search: contextSearchString(search) }}
+        className={cx(styles['headLink'])}
+      >
+        {tt('tree')}
+        <Icon name="arrow-up-right" />
+      </Link>
+      {mayWrite && <AddButton className={cx(styles['headTool'])} onAsk={onAsk} />}
+    </div>
   );
 }
 

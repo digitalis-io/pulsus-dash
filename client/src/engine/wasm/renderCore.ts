@@ -93,6 +93,22 @@ export interface RenderBindings {
   /** #535: the host's emphasised series; absent = none. */
   readonly frame_set_emphasis?: (id: number, key?: string | null) => void;
   frame_set_theme(id: number, theme: number): void;
+  /** ADR-0100: a scene of boxes; both throw what is refused. */
+  boxes_set_spec(id: number, json: string): void;
+  boxes_set_data(
+    id: number,
+    plan: Float32Array,
+    stand: Float32Array,
+    colour: Uint32Array,
+    ids: Uint32Array,
+    bright: Uint8Array,
+    ribbon: Float32Array,
+    ribbonStand: Float32Array,
+    ribbonOf: Uint32Array,
+    ribbonPx: Float32Array,
+    ribbonColour: Uint32Array,
+    ribbonSpeed: Float32Array,
+  ): void;
   /** #69 Part 1: the events' detail, the zone, the comparison layers, the text resources. */
   readonly frame_set_marks?: (
     id: number,
@@ -446,6 +462,31 @@ export function runRender(b: RenderBindings): void {
         break;
       case 'emphasis':
         b.frame_set_emphasis?.(m.id, m.key);
+        break;
+      case 'boxes':
+        try {
+          b.boxes_set_spec(m.id, m.json);
+          if (m.frame !== null) {
+            const f = m.frame;
+            const none = new Float32Array(0);
+            b.boxes_set_data(
+              m.id,
+              f.box,
+              f.stand ?? none,
+              f.colour,
+              f.id,
+              f.bright ?? new Uint8Array(0),
+              f.ribbon,
+              f.ribbonStand ?? none,
+              f.ribbonOf,
+              f.ribbonPx,
+              f.ribbonColour,
+              f.ribbonSpeed,
+            );
+          }
+        } catch {
+          logOnce('boxes', m.id);
+        }
         break;
       case 'dispose':
         b.frame_dispose(m.id);

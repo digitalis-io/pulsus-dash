@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.246-rc · 2026-12-31 |
+| **Version** | 1.248-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -251,6 +251,7 @@ any 8×8 block inside a text region exceeds 0.25. Goldens MUST change only in a 
 | `bench:frame-line-1e8` | M1 polyline + GPU decimation | pan/zoom loop | 10⁸ points held, 1 000 series |
 | `bench:frame-style-stack` | M2 stacked areas + M1 + threshold areas, regions and ranged events ([T27](T27-time-series-style-axes-and-overlays.md) §7, #159) | pan/zoom loop on T1 and T2 | 200 series × 10k, percent, 2 groups; stack build ≤ 8 ms in the worker; 8 areas, 8 regions, 64 events in ≤ 2 extra draws |
 | `bench:field-resolve` | the field resolver and mappings ([T28](T28-field-configuration-and-import.md) §7, #158) | resolve on every run; a table page of mappings | 1 000 fields × 32 overrides ≤ 2 ms main thread; 10⁵ mapped cells ≤ 4 ms in the table worker |
+| `bench:boxes-1e4` | 10 000 boxes, 2 000 ribbons with running dashes and 40 names, and a map of 26 boxes (ADR-0100) | the turn, 3 s at rest, 3 s of orbit by hand | 60 fps; the worker's time a picture ≤ 4 ms p95; no picture while nothing moves (report only) |
 | `bench:morph-3d` | the 2D↔3D morph of every [T27](T27-time-series-style-axes-and-overlays.md) §4.3 form (T27-012), and from #155 of every [T22](T22-value-categorical-and-table-panels.md) 3D form at its own 3D budget (T22-022) | `T` in and out | 2 000 lanes: ≤ 300 ms, ≥ 55 fps p50, no buffer upload during the morph; reduced motion: one frame |
 | `bench:frame-series-1e4` | M2 band + M1 outliers | pan/zoom loop | 10⁴ series |
 | `bench:frame-scatter-1e7` | M4 point (T1) / M10 density; M4 sprites (T2 leg) | brush + zoom | 10⁷ held; T2 sprites at 2–3 × 10⁶ visible |
@@ -1147,6 +1148,14 @@ the merge train), nightly (release blocker).
 | `unit:tree-filter` | #877: Any part of a name whatever its case and accents; matches in open folders, a folder that matches, the cut and the count; the keys, the current board, the open state afterwards; the field in Move to… | PR | yes |
 | `unit:tree-drop-targets` | #877: What takes a dragged row and why not; no drag by touch; folders that open for a drag close again; a drag whose row went away | PR | yes |
 | `unit:tree-undo` | #877: A drop shows at once, stays over a read in between, and goes back with the reason; Undo | PR | yes |
+| `unit:boards-page-folders` | #877: The Boards page by area and folder with the way to it; typing anywhere, ↓, ↑ and Enter; the search over both areas and Back to it; a new folder, a move with Undo, a deleted folder, and where the focus goes; nothing made while the address's folder isn't known; who may not write | PR | yes |
+| `unit:boards-page-sources` | #877: 1,001 and 2,001 boards: a folder lists every board the tree has in it, without a date past the list; the search finds one outside each cut and says when it is cut; the tree, the list or both failing, and Retry; the server asked in every search, and no "nothing" before every answer | PR | yes |
+| `unit:breadcrumb-folders` | #877: A board's folders in the header, those in the middle in a menu, and more of them in a narrow bar; "Boards /" for a board past the tree's cut | PR | yes |
+| `unit:board-copy` | #877: A copy of the saved board in the folder chosen, sent once, refusals by their field; what is said when it leaves a private Personal; Move from the board itself | PR | yes |
+| `unit:board-tree-flyout` | #877: The tree beside the collapsed menu: the filter focused, Escape, Enter, the one current row, a dialog in it | PR | yes |
+| `e2e:boards-page-folders` | #877: A board five folders down by typing, an arrow and Enter; a folder and a search over a reload; Move, Undo and a copy from the board; name, star and folder button in the header from 640 to 1440 px; 390 px: nothing wider, targets of 24 px | PR | yes |
+| `e2e:board-tree-flyout` | #877: By mouse and by keyboard; a menu, a dialog and a drag in it leave it open; a low window | PR | yes |
+| `golden:boards-page` | #877: Both themes: the top level, a folder, Personal, a search, the header's way, the copy dialog, the tree beside the rail; a folder that can't be opened; the page and the header at 390 px too, the header at 768 px | PR | yes |
 | `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
 | `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; a drop kept and one refused; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
@@ -1818,6 +1827,8 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `unit:bargauge-plan` | T22-028 to T22-030, VIZ-101: `niceMax`, `worst` sort, the cap past 2 000, LCD segment states | PR |
 | `unit:issue-chip` | T22-023, VIZ-102: counts over pre-cap marks, worst first, focus on the first worst mark; none without thresholds | PR |
 | `golden:3d-forms` | T22-022, VIZ-031, VIZ-086 (#155 and later parts; from #69 Part 1 the line and its overlays, `3d-*` pages; [T29](T29-3d-forms-of-the-metrics-kinds.md) §10 F3): each kind's 3D page on T1 = T2, the equal pose (front or top, T29-002) equal to the 2D page, the occlusion check between two poses, non-OK marks lit with glyphs and OK marks fogged | merge |
+| `golden:boxes` | [ADR-0100](../adr/0100-boxes-that-stand-up.md), VIZ-031, VIZ-086: a made-up map of calls and a landscape in the plan, half way up, standing and orbited, dark and light, on T1 = T2 and against the browser; the plan has every edge where the flat picture has it, within a pixel; what is picked is what is seen; a nearer box hides a ribbon, one that lies on a box is whole; a view, a hover or a dash uploads no geometry | PR |
+| `e2e:boxes` | ADR-0100: `T` turns the 2D picture into the scene and back, a drag turns, a press picks, nothing is drawn at rest; without the engine 3D is off and says why | PR |
 | `unit:depth-targets` | [T29](T29-3d-forms-of-the-metrics-kinds.md) T29-001, T29-002: each kind's `depth_targets` gives the exact lane, `h3` and equal-pose class per instance on its fixture | PR |
 | `unit:comparison-categories` | [T29](T29-3d-forms-of-the-metrics-kinds.md) T29-003: comparison layers at −1 d and −7 d for the bar chart, pie and ungrouped histogram only in 3D, matched by key, a missing key drawing nothing, cancelled on leaving 3D | PR |
 | `e2e:table-panel` | VIZ-041, VIZ-042: sort, filter, resize, reorder and hide survive a save; copy and CSV export only the filtered rows; a row selects across panels and opens the Inspector | PR |
@@ -2213,8 +2224,10 @@ Meta-testing:
 | 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
 | 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.244-rc | 2026-12-31 | §7.1 adds `unit:silence-when`, `-choice`, `-words`, `-quick`, `-list` and `-form`, `e2e:silence` and `golden:silences` |
-| 1.246-rc | 2026-12-31 | §7.1 adds `unit:query-steps`, `unit:saved-line`, `unit:saved-once`, `unit:saved-query-http`, `unit:saved-dialogs`, `e2e:saved-queries` |
+| 1.248-rc | 2026-12-31 | §7.1 adds `unit:query-steps`, `unit:saved-line`, `unit:saved-once`, `unit:saved-query-http`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | 1.243-rc | 2026-12-31 | §7.1 adds `unit:saved-query-routes` and `itest:saved-queries-api` |
+| 1.247-rc | 2026-12-31 | #877 parts 3 and 4: §7.1 adds `unit:boards-page-folders`, `unit:boards-page-sources`, `unit:breadcrumb-folders`, `unit:board-copy`, `unit:board-tree-flyout`, `e2e:boards-page-folders`, `e2e:board-tree-flyout` and `golden:boards-page` |
+| 1.246-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

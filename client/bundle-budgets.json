@@ -5,6 +5,8 @@
     "lazyModules": [
       "src/shell/tree/BoardTree.tsx",
       "src/shell/tree/TreeDialogs.tsx",
+      "src/shell/tree/BoardPlace.tsx",
+      "src/pages/boards/BoardsBrowser.tsx",
       "src/pages/import/ImportDialog.tsx",
       "src/pages/import/BoardReportDialog.tsx",
       "src/pages/board/BoardPage.tsx",

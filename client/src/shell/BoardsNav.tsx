@@ -12,20 +12,23 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { Dialog, DialogTrigger } from 'react-aria-components';
 import { chunkLoader } from '../app/chunkLoader';
 import { useChunk } from '../app/useChunk';
 import { t } from '../i18n/t';
 import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { Icon } from '../kit/Icon';
+import { Popover } from '../kit/Popover';
+import { Tooltip } from '../kit/Tooltip';
 import { safeStorage } from '../theme/theme';
-import { afterBoard } from './afterBoard';
 import { readTreeMemory, writeTreeMemory } from './boardsNavState';
 import { useBoardTree } from './SidebarBoards';
 import type { TreeAsk } from './tree/asks';
 import type { BoardTreeProps } from './tree/BoardTree';
+import { useQuiet } from './useQuiet';
 import { useShellRoute } from './useShellRoute';
+import { useVisit } from './useVisit';
 import styles from './Sidebar.module.css';
 
 export const boardTreeLoader = chunkLoader(() => import('./tree/BoardTree'));
@@ -67,57 +70,117 @@ function Space() {
   return <div ref={rows} className={cx(styles['space'])} aria-busy="true" />;
 }
 
+const nothing = (): void => undefined;
+
+/**
+ * Boards in the collapsed menu (#877 part 4): its icon opens the tree beside the rail, with the filter ready to
+ * type in and a link to the Boards page. Choosing a page closes it; Escape goes back to the icon.
+ */
+function RailBoards({
+  marked,
+  onMarked,
+}: {
+  marked: boolean;
+  onMarked: (marked: boolean) => void;
+}) {
+  const { tenant, routeId } = useShellRoute();
+  const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<TreeAsk | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useVisit(() => {
+    setOpen(false);
+  });
+  const load = (): void => {
+    boardTreeLoader.load().catch(nothing);
+  };
+  const here = !marked && (routeId === 'boards' || routeId === 'board');
+  return (
+    <li>
+      <DialogTrigger isOpen={open} onOpenChange={setOpen}>
+        <Tooltip label={t('nav.boards')}>
+          <Button
+            variant="ghost"
+            className={cx(styles['link'], styles['railButton'])}
+            aria-label={t('nav.boards')}
+            {...(here && { 'aria-current': 'page' as const })}
+            onHoverStart={load}
+            onFocus={load}
+          >
+            <Icon name="layout-dashboard" />
+          </Button>
+        </Tooltip>
+        <Popover placement="right top" className={cx(styles['beside'])}>
+          <Dialog
+            aria-label={t('nav.boards')}
+            className={cx(styles['flyout'])}
+            onClick={(e) => {
+              // As in the phone's menu: a link that the router follows, also to the page that is open.
+              if (e.defaultPrevented && (e.target as Element).closest('a') !== null) setOpen(false);
+            }}
+          >
+            <div ref={body} data-boards="">
+              <Tree
+                flyout
+                tenant={tenant}
+                shown
+                animate
+                ask={ask}
+                onAsk={setAsk}
+                onMarked={onMarked}
+                onShow={nothing}
+                focusBoards={() => {
+                  body.current?.querySelector('input')?.focus();
+                }}
+              />
+            </div>
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+    </li>
+  );
+}
+
 export function BoardsNav({
   rail,
+  marked,
   onMarked,
   children,
 }: {
-  /** The collapsed menu: the link only. */
+  /** The collapsed menu: a button that opens the tree beside it. */
   rail: boolean;
+  /** The current page is a row of the tree. */
+  marked: boolean;
   onMarked: (marked: boolean) => void;
   /** The link to the Boards page. */
   children: ReactNode;
 }) {
   const { tenant, routeId, uid } = useShellRoute();
-  const queryClient = useQueryClient();
   const part = useSyncExternalStore(boardTreeLoader.subscribe, boardTreeLoader.loaded);
   const [open, setOpen] = useState(() => readTreeMemory(safeStorage()).open);
   const [pressed, setPressed] = useState(false);
   const [near, setNear] = useState(part !== null);
   const [ask, setAsk] = useState<TreeAsk | null>(null);
   const row = useRef<HTMLLIElement>(null);
-  const board = routeId === 'board' ? (uid ?? null) : null;
+  const go = useCallback((): void => {
+    setNear(true);
+  }, []);
+  useQuiet(!near && !rail, tenant, routeId === 'board' ? (uid ?? null) : null, go);
   useEffect(() => {
     if (near || rail) return undefined;
-    const go = (): void => {
-      setNear(true);
-    };
     const el = row.current;
     el?.addEventListener('pointerenter', go);
     el?.addEventListener('focusin', go);
-    // Safari has no idle callback: its timer runs after the first paint.
-    const idle = typeof requestIdleCallback === 'function';
-    let id = 0;
-    const whenIdle = (): void => {
-      id = idle ? requestIdleCallback(go, { timeout: 2000 }) : window.setTimeout(go);
-    };
-    let endWait: (() => void) | null = null;
-    if (board === null) whenIdle();
-    else endWait = afterBoard(queryClient, tenant, board, whenIdle);
     return () => {
-      endWait?.();
       el?.removeEventListener('pointerenter', go);
       el?.removeEventListener('focusin', go);
-      if (idle) cancelIdleCallback(id);
-      else window.clearTimeout(id);
     };
-  }, [near, rail, queryClient, tenant, board]);
+  }, [near, rail, go]);
   const show = (next: boolean): void => {
     writeTreeMemory(safeStorage(), { open: next });
     setPressed(true);
     setOpen(next);
   };
-  if (rail) return <li>{children}</li>;
+  if (rail) return <RailBoards marked={marked} onMarked={onMarked} />;
   return (
     <li ref={row} className={cx(styles['boards'])} data-boards="">
       {children}

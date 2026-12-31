@@ -5,13 +5,19 @@ import type { Loss, Moved } from './moves';
 export type TreeAsk =
   | { readonly kind: 'newBoard'; readonly parent: ParentNode }
   | { readonly kind: 'newFolder'; readonly parent: ParentNode }
-  | { readonly kind: 'import'; readonly parent: ParentNode }
+  | {
+      readonly kind: 'import';
+      readonly parent: ParentNode;
+      /** The files that were dropped. */
+      readonly files?: readonly File[];
+    }
   /** What an import made of the board (#888). */
   | { readonly kind: 'importReport'; readonly node: BoardNode }
   | { readonly kind: 'renameFolder'; readonly node: FolderNode }
   | { readonly kind: 'deleteFolder'; readonly node: FolderNode }
   | { readonly kind: 'renameBoard'; readonly node: BoardNode }
   | { readonly kind: 'deleteBoard'; readonly node: BoardNode }
+  | { readonly kind: 'copyBoard'; readonly node: BoardNode }
   | {
       readonly kind: 'move';
       readonly node: TreeNode;

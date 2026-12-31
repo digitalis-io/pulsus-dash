@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventMarker, FrameData, VisSpec } from '../api';
+import { mapScene } from '../../dev/boxScenes';
 import { CB, memory, RingView } from '../../test/ringView';
 import {
   WasmFrame,
@@ -720,5 +721,61 @@ describe('WasmFrame emphasis (#535)', () => {
     f.dispose();
     f.setEmphasis(k);
     expect(sent()).toHaveLength(2);
+  });
+});
+
+describe('a frame that shows boxes (ADR-0100)', () => {
+  const { spec, frame: content } = mapScene('dark');
+
+  it('posts the places as JSON and the content by itself, once', () => {
+    const { f, p } = frame();
+    f.setBoxes(spec, content);
+    f.setBoxes({ ...spec, focus: [2] }, null);
+    const [a, b] = p.sent.slice(1).map((s) => s.msg);
+    if (a?.t !== 'boxes' || b?.t !== 'boxes') throw new Error('no boxes');
+    expect(a.frame).toBe(content);
+    expect(b.frame).toBeNull();
+    expect(JSON.parse(b.json)).toMatchObject({ focus: [2], span: [-0.2, -0.75, 20.2, 9.65] });
+    expect(p.sent.slice(1).every((s) => s.transfer.length === 0)).toBe(true);
+  });
+
+  it('the pointer, a press and the pose are records of the ring', () => {
+    const { f } = frame();
+    const ring = new FakeRing();
+    const views: unknown[] = [];
+    ring.view = (...args: unknown[]) => views.push(args[1]);
+    f.created(ring);
+    f.point({ x: 3, y: 4 });
+    f.point(null);
+    f.press(5, 6);
+    f.setBoxView(0.25, { yaw: 1, pitch: 0.5, distance: 2, target: [0, 1, 0] });
+    expect(ring.published.map((r) => [r.kind, r.arg])).toEqual([
+      ['overlay', { hover: { kind: 'pointer', x: 3, y: 4 }, box: null }],
+      ['overlay', { hover: { kind: 'none' }, box: null }],
+      ['select', [5, 6]],
+    ]);
+    expect(views[0]).toMatchObject({
+      mode: 'morph',
+      t: 0.25,
+      pose: { yaw: 1, distance: 2, projection: { kind: 'perspective' }, depth: 1 },
+    });
+  });
+
+  it('tells the box and the places, and nothing once disposed', () => {
+    const { f } = frame();
+    const box = vi.fn();
+    const places = vi.fn();
+    f.onBox('box', box);
+    const off = f.onBox('places', places);
+    f.handle({ t: 'box', id: 1, box: 7, click: true });
+    f.handle({ t: 'places', id: 1, at: [[1, 2, 1]] });
+    expect(box).toHaveBeenCalledWith({ id: 7, click: true });
+    expect(places).toHaveBeenCalledWith([[1, 2, 1]]);
+    off();
+    f.handle({ t: 'places', id: 1, at: [] });
+    expect(places).toHaveBeenCalledTimes(1);
+    f.dispose();
+    f.handle({ t: 'box', id: 1, box: null, click: false });
+    expect(box).toHaveBeenCalledTimes(1);
   });
 });
