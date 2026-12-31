@@ -305,11 +305,12 @@ fn golden_boxes_ribbon_keeps_its_width() {
     let (top, bottom) = (y(0.7) as u32, y(9.7) as u32);
     assert!(bottom > top + 40, "{top} {bottom}");
     for row in top..bottom {
-        let n: f64 = (0..img.w)
-            .map(|x| f64::from(px(&img, x, row)[0].saturating_sub(60)) / 195.0)
+        // What the row has beside the ribbon is no part of it.
+        let base = px(&img, 250, row)[0];
+        let n: f64 = (280..321)
+            .map(|x| f64::from(px(&img, x, row)[0].saturating_sub(base)) / f64::from(255 - base))
             .sum();
-        let v: Vec<u8> = (290..311).map(|x| px(&img, x, row)[0]).collect();
-        assert!((7.0..=9.0).contains(&n), "row {row}: {n} px wide {v:?}");
+        assert!((7.0..=9.0).contains(&n), "row {row}: {n} px wide");
     }
 }
 

@@ -80,7 +80,7 @@ impl Rig {
 
     fn build(&mut self) -> Option<(dash_marks::boxes::BoxDraw, Vec<String>)> {
         let now = self.frames.box_in(ID)?;
-        self.scenes.build(ID, &now, 0.0)
+        self.scenes.build(ID, &now, 3.5)
     }
 
     fn events(&mut self) -> Vec<String> {
@@ -158,6 +158,13 @@ fn only_running_dashes_draw_by_themselves() {
     assert!(Rig::new(true, 1.0).scenes.runs(ID));
     assert!(!Rig::new(true, 0.0).scenes.runs(ID));
     assert!(!Rig::new(false, 1.0).scenes.runs(ID));
+    // Held, they lie the same whenever it is drawn.
+    let time = |moving| {
+        let mut r = Rig::new(moving, 1.0);
+        r.size(500.0, 500.0);
+        r.build().map(|b| b.0.time)
+    };
+    assert_eq!((time(true), time(false)), (Some(3.5), Some(0.0)));
 }
 
 #[test]

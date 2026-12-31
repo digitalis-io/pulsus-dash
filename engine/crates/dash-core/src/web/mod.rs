@@ -43,6 +43,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use dash_gpu::Tier;
+use dash_marks::boxes::{BoxData, BoxDraw, BoxPipelines, BoxRenderer};
 use dash_marks::line::{Pending, Renderer, RendererOptions, RendererPipelines, Sync};
 use dash_marks::{DrawList, DrawnEvent};
 use dash_protocol::{Status, caps, off};
@@ -50,9 +51,10 @@ use dash_scene::Theme;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use crate::boxes::Scenes;
 use crate::events::{self, FailReason};
 use crate::frames::{Frames, Presented};
-use crate::input::{self, Decoded};
+use crate::input::{self, Decoded, Record};
 use crate::recovery::{LossAction, LossPolicy, Restored, restore_events, restored};
 use control::Control;
 use gpu::{Gpu, SurfaceTarget, bitmap_context, format};
@@ -85,8 +87,16 @@ struct FrameGpu {
     /// T2: where the shared surface's image goes.
     bitmap: Option<web_sys::ImageBitmapRenderingContext>,
     renderer: Option<Renderer>,
+    /// Instead of `renderer` on a frame that shows a scene of boxes.
+    boxes: Option<BoxRenderer>,
     /// Set when a configure failed validation.
     surface_bad: Rc<Cell<bool>>,
+}
+
+/// What a frame draws: a chart, or a scene of boxes (ADR-0100).
+enum Picture<'a> {
+    List(&'a DrawList),
+    Boxes(&'a BoxDraw),
 }
 
 /// Why a frame was not drawn this tick.
@@ -139,6 +149,9 @@ struct Engine {
     /// #613: the device's pipeline sets, one per target format, shared by every frame's renderer
     /// (a frame compiles none of its own); dropped with the device on a restore.
     pipelines: Vec<RendererPipelines>,
+    /// ADR-0100: the frames that show boxes, and what draws them, made with the first one.
+    scenes: Scenes,
+    box_pipelines: Vec<BoxPipelines>,
 }
 
 thread_local! {
@@ -232,6 +245,8 @@ pub async fn engine_start(force_t2: bool, caps_bits: u32, epoch: u32) -> BootSta
                     devices: 1,
                     comparing: BTreeMap::new(),
                     pipelines: Vec::new(),
+                    scenes: Scenes::default(),
+                    box_pipelines: Vec::new(),
                 });
             });
             cb.set_status(status);
@@ -557,10 +572,63 @@ pub fn frame_set_theme(id: u32, theme: u8) {
     });
 }
 
+/// Frame `id` shows a scene of boxes (ADR-0100) as `json` (`dash_scene::boxes::BoxSpec`) says.
+#[wasm_bindgen]
+pub fn boxes_set_spec(id: u32, json: &str) -> Result<(), JsError> {
+    let spec = dash_scene::boxes::BoxSpec::from_json(json);
+    let bad = spec.as_ref().err().map(ToString::to_string);
+    with(|e| {
+        e.scenes.set_spec(id, spec.ok());
+        e.dirty.insert(id);
+    });
+    bad.map_or(Ok(()), |b| Err(JsError::new(&b)))
+}
+
+/// The content of frame `id`'s scene: the arrays of the client's `BoxFrame`, an absent one empty.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn boxes_set_data(
+    id: u32,
+    plan: &[f32],
+    stand: &[f32],
+    colour: &[u32],
+    ids: &[u32],
+    bright: &[u8],
+    ribbon: &[f32],
+    ribbon_stand: &[f32],
+    ribbon_of: &[u32],
+    ribbon_px: &[f32],
+    ribbon_colour: &[u32],
+    ribbon_speed: &[f32],
+) -> Result<(), JsError> {
+    let arrays = dash_scene::boxes::BoxArrays {
+        plan,
+        stand,
+        colour,
+        id: ids,
+        bright,
+        ribbon,
+        ribbon_stand,
+        ribbon_of,
+        ribbon_px,
+        ribbon_colour,
+        ribbon_speed,
+    };
+    with(|e| {
+        let data = arrays.read(e.scenes.next_rev());
+        let bad = data.as_ref().err().map(ToString::to_string);
+        e.scenes.set_data(id, data.ok());
+        e.dirty.insert(id);
+        bad.map_or(Ok(()), |b| Err(JsError::new(&b)))
+    })
+    .unwrap_or(Ok(()))
+}
+
 #[wasm_bindgen]
 pub fn frame_dispose(id: u32) {
     with(|e| {
         e.frames.dispose(id);
+        e.scenes.drop_frame(id);
         e.gpus.remove(&id);
         e.dirty.remove(&id);
         e.awaiting.remove(&id);
@@ -824,7 +892,11 @@ pub fn engine_probe_instances(id: u32, p: f64) -> String {
 #[wasm_bindgen]
 pub fn engine_probe_counters(id: u32) -> String {
     with(|e| {
-        e.gpus.get(&id).and_then(|g| g.renderer.as_ref()).map(|r| {
+        let g = e.gpus.get(&id)?;
+        if let Some(b) = g.boxes.as_ref() {
+            return Some(serde_json::json!({"boxBytes": b.uploaded()}).to_string());
+        }
+        g.renderer.as_ref().map(|r| {
             let c = r.debug_counters();
             serde_json::json!({
                 "valueEncodes": c.value_encodes,
@@ -895,6 +967,7 @@ pub fn engine_probe_renew() {
     with(|e| {
         for (id, fg) in e.gpus.iter_mut() {
             fg.renderer = None;
+            fg.boxes = None;
             fg.config = None;
             e.dirty.insert(*id);
         }
@@ -994,6 +1067,7 @@ impl Engine {
                 config: None,
                 bitmap,
                 renderer: None,
+                boxes: None,
                 surface_bad: Rc::new(Cell::new(false)),
             },
         );
@@ -1056,6 +1130,9 @@ impl Engine {
             }
             if let Some(id) = self.frames.apply(d) {
                 self.dirty.insert(id);
+            }
+            if let Record::Select { frame, x, y } = d.rec {
+                self.queued.extend(self.scenes.press(frame, x, y));
             }
         }
         let bad =
@@ -1122,6 +1199,10 @@ impl Engine {
                 self.dirty.insert(id);
                 continue;
             }
+            if self.scenes.has(id) {
+                presented |= self.draw_scene(id, now_ms, out, &mut done);
+                continue;
+            }
             let Some((list, a11y, hover)) = self.frames.build(id) else {
                 continue;
             };
@@ -1141,7 +1222,7 @@ impl Engine {
             let Some(p) = self.frames.submit(id) else {
                 continue;
             };
-            match self.draw(id, &list) {
+            match self.draw(id, &Picture::List(&list)) {
                 Ok(Some(_)) => {
                     presented = true;
                     done.push((id, p));
@@ -1174,9 +1255,44 @@ impl Engine {
         }
     }
 
+    /// One frame of a scene of boxes: its events, the picture, and the next frame while dashes run.
+    /// Whether it was presented.
+    fn draw_scene(
+        &mut self,
+        id: u32,
+        now_ms: f64,
+        out: &mut Vec<String>,
+        done: &mut Vec<(u32, Presented)>,
+    ) -> bool {
+        let Some(now) = self.frames.box_in(id) else {
+            return false;
+        };
+        let Some((draw, events)) = self.scenes.build(id, &now, now_ms / 1000.0) else {
+            return false;
+        };
+        out.extend(events);
+        let Some(p) = self.frames.submit(id) else {
+            return false;
+        };
+        if self.scenes.runs(id) {
+            self.dirty.insert(id);
+        }
+        match self.draw(id, &Picture::Boxes(&draw)) {
+            Ok(_) => {
+                done.push((id, p));
+                return true;
+            }
+            Err(Skip::Retry) => {
+                self.dirty.insert(id);
+            }
+            Err(Skip::Fail(reason)) => self.fail(id, reason),
+        }
+        false
+    }
+
     /// Draws and presents one frame: `Ok(Some)` complete, `Ok(None)` complete only once its
     /// read-back says so.
-    fn draw(&mut self, id: u32, list: &DrawList) -> Result<Option<DrawnEvent>, Skip> {
+    fn draw(&mut self, id: u32, what: &Picture) -> Result<Option<DrawnEvent>, Skip> {
         let max = self.gpu.ctx.device.limits().max_texture_dimension_2d;
         let (_, _, (w, h)) = self.frames.size(id).ok_or(Skip::Retry)?;
         let size = (device_px(w, max), device_px(h, max));
@@ -1225,23 +1341,21 @@ impl Engine {
                     }
                     _ => return Err(Skip::Retry),
                 };
-                let text = self.text.clone();
-                // #613: a surface configured again in another format gets a new renderer.
-                let r = Renderer::ensure(
-                    &mut fg.renderer,
-                    &mut self.pipelines,
-                    ctx,
-                    format,
-                    Self::renderer_options(),
-                    |r| r.set_text(Some(text)),
-                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
                     size,
                 };
-                let d = r.render(ctx, list, &mut target);
-                let waiting = r.text_waiting();
+                let (d, waiting) = paint(
+                    fg,
+                    &mut self.pipelines,
+                    &mut self.box_pipelines,
+                    ctx,
+                    &self.text,
+                    what,
+                    self.scenes.data(id),
+                    &mut target,
+                );
                 ctx.queue.present(target.texture);
                 // A label waits for a lazy face (#69 Part 1 §4.1): shown without it, not drawn,
                 // and drawn again next tick.
@@ -1265,23 +1379,21 @@ impl Engine {
                     _ => return Err(Skip::Retry),
                 };
                 let format = shared.config.format;
-                let text = self.text.clone();
-                // #613: a surface configured again in another format gets a new renderer.
-                let r = Renderer::ensure(
-                    &mut fg.renderer,
-                    &mut self.pipelines,
-                    ctx,
-                    format,
-                    Self::renderer_options(),
-                    |r| r.set_text(Some(text)),
-                );
                 let mut target = SurfaceTarget {
                     texture,
                     format,
                     size,
                 };
-                let d = r.render(ctx, list, &mut target);
-                let waiting = r.text_waiting();
+                let (d, waiting) = paint(
+                    fg,
+                    &mut self.pipelines,
+                    &mut self.box_pipelines,
+                    ctx,
+                    &self.text,
+                    what,
+                    self.scenes.data(id),
+                    &mut target,
+                );
                 ctx.queue.present(target.texture);
                 let bitmap = shared
                     .canvas
@@ -1319,10 +1431,12 @@ impl Engine {
                     (Restored::Same, Ok(g)) => {
                         e.gpu = g;
                         e.pipelines.clear();
+                        e.box_pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for fg in e.gpus.values_mut() {
                             fg.renderer = None;
+                            fg.boxes = None;
                             fg.config = None;
                             if fg.surface.is_some() {
                                 fg.surface = e
@@ -1341,6 +1455,7 @@ impl Engine {
                         // `restore_events` reported each frame failed: drop their GPU side.
                         e.gpu = g;
                         e.pipelines.clear();
+                        e.box_pipelines.clear();
                         e.devices += 1;
                         e.text.borrow_mut().reset_gpu();
                         for id in ids {
@@ -1356,6 +1471,44 @@ impl Engine {
             // The loop may be idle: the next tick posts the events and redraws.
             wake();
         });
+    }
+}
+
+/// Draws `what` with the frame's own renderer for the target's format, made on first use: what it
+/// drew, and whether a label waits for its face. `content` is a scene's.
+#[allow(clippy::too_many_arguments)]
+fn paint(
+    fg: &mut FrameGpu,
+    charts: &mut Vec<RendererPipelines>,
+    boxes: &mut Vec<BoxPipelines>,
+    ctx: &dash_gpu::GpuContext,
+    text: &dash_marks::text::TextHandle,
+    what: &Picture,
+    content: Option<&BoxData>,
+    target: &mut SurfaceTarget,
+) -> (Option<DrawnEvent>, bool) {
+    let format = target.format;
+    match what {
+        Picture::List(list) => {
+            // #613: a surface configured again in another format gets a new renderer.
+            let r = Renderer::ensure(
+                &mut fg.renderer,
+                charts,
+                ctx,
+                format,
+                Engine::renderer_options(),
+                |r| r.set_text(Some(text.clone())),
+            );
+            let d = r.render(ctx, list, target);
+            (d, r.text_waiting())
+        }
+        Picture::Boxes(draw) => {
+            if let Some(data) = content {
+                BoxRenderer::ensure(&mut fg.boxes, boxes, ctx, format)
+                    .render(ctx, data, draw, target);
+            }
+            (None, false)
+        }
     }
 }
 
