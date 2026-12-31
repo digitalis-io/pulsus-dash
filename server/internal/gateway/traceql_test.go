@@ -220,9 +220,10 @@ func eachPartFiltered(text string) bool {
 	text = judgeSteps.ReplaceAllStringFunc(text, func(s string) string {
 		depth := 0
 		for _, c := range judgeSteps.FindStringSubmatch(s)[1] {
-			if c == '(' {
+			switch c {
+			case '(':
 				depth++
-			} else if c == ')' {
+			case ')':
 				depth--
 			}
 			ok = ok && depth >= 0
