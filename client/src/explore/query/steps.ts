@@ -7,21 +7,15 @@
 /** Steps kept of a visit. */
 const MOST = 200;
 
-interface Step {
-  readonly text: string;
-  /** What the page's address had beside the query, as it was last seen with it. */
-  beside?: string;
-}
-
 export class Steps {
-  #all: Step[];
+  #all: string[];
   #at = 0;
   /** Runs of this page that the address hasn't shown yet. */
   #sent: string[] = [];
   readonly #listeners = new Set<() => void>();
 
   constructor(text: string) {
-    this.#all = [{ text }];
+    this.#all = [text];
   }
 
   subscribe = (l: () => void): (() => void) => {
@@ -33,21 +27,17 @@ export class Steps {
 
   /** The query that runs, or is about to. */
   get now(): string {
-    return this.#all[this.#at]?.text ?? '';
+    return this.#all[this.#at] ?? '';
   }
 
   get canUndo(): boolean {
     return this.#at > 0;
   }
 
-  /** What was noted with the query; undefined when its address was never seen. */
-  get beside(): string | undefined {
-    return this.#all[this.#at]?.beside;
-  }
-
-  note(beside: string): void {
-    const step = this.#all[this.#at];
-    if (step !== undefined) step.beside = beside;
+  /** The step that it is at is another text now, without a new one: no more than how it is drawn has changed. */
+  amend(text: string): void {
+    this.#all[this.#at] = text;
+    this.#sent.push(text);
   }
 
   /** A new query; false when it is the one that runs already. */
@@ -90,7 +80,7 @@ export class Steps {
   }
 
   #move(by: number): string | null {
-    const text = this.#all[this.#at + by]?.text;
+    const text = this.#all[this.#at + by];
     if (text === undefined) return null;
     this.#sent.push(text);
     this.#go(this.#at + by);
@@ -98,13 +88,13 @@ export class Steps {
   }
 
   #follow(text: string): void {
-    if (text === this.#all[this.#at - 1]?.text) this.#go(this.#at - 1);
-    else if (text === this.#all[this.#at + 1]?.text) this.#go(this.#at + 1);
+    if (text === this.#all[this.#at - 1]) this.#go(this.#at - 1);
+    else if (text === this.#all[this.#at + 1]) this.#go(this.#at + 1);
     else this.#push(text);
   }
 
   #push(text: string): void {
-    this.#all = [...this.#all.slice(0, this.#at + 1), { text }].slice(-MOST);
+    this.#all = [...this.#all.slice(0, this.#at + 1), text].slice(-MOST);
     this.#go(this.#all.length - 1);
   }
 

@@ -428,7 +428,7 @@ export function ChartTooltip({
           <div className={cx(styles['time'])} data-time="" ref={measure}>
             {shown.tMs === null ? '' : timeText(shown.tMs)}
           </div>
-          {label !== null && (
+          {label !== null && label.label !== '' && (
             <div className={cx(styles['range'])} data-label="">
               {label.label}
             </div>

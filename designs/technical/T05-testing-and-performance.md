@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.240-rc · 2026-12-30 |
+| **Version** | 1.242-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -743,6 +743,10 @@ the merge train), nightly (release blocker).
 | `unit:logql-lex` | The LogQL scanner cuts selectors, line filters, pipes, operators, strings (escapes, unterminated at LF, backtick across lines), numbers, durations and bytes; a `#` outside a string is one `error` token and the scan goes on, as LogQL has no comments (#121); any text lexes without throwing into contiguous tokens (T09-003, #66) |
 | `unit:logql-reader` | The reader for log queries, edits by click, chips and the search box over made-up queries and fields: parts and their places, unfinished texts, where each field goes, quoting, refusals, how each form of a word is taken (SRF-081, T09-018, T09-019) |
 | `prop:logql-reader` | Over generated texts, good, cut off or mixed up: read whole and without throwing; an edit's splices make its text and nothing else changes; the same edit again changes nothing; what is added and removed leaves the text as it was; judged by the lines that pass, "only", "not", texts, chips and boxes do what they say (T09-018, T09-019) |
+| `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
+| `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
+| `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
+| `unit:saved-name` | The name that is offered for a query: that of a panel, else how the text begins; over 1,000 made-up texts never empty, over 200 characters, of two lines or with a control character |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
 | `unit:logql-highlight` | The LogQL stream language tags label names (in selectors and grouping), functions, stages and keywords, strings and numbers; a `#` is `invalid`, never a comment; a backtick string over two lines stays a string (T09-003) |
@@ -1142,7 +1146,14 @@ the merge train), nightly (release blocker).
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `perf:board-tree-filter` | #877: Typing in the filter over 600 boards, first a letter that all have, and clearing it pass the same check | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
-| `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards or folders names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
+| `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards, folders or saved queries (T11-028) names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
+| `unit:saved-query-spec` | `TestSavedQuerySpec`, `TestSavedQueryCanonical` (SRF-083): each refusal of a saved query's spec with its pointer and key; 65,536 bytes of text pass, one more doesn't; an earlier time as the page's address reads it; one form for the same spec, whatever its order and numbers | PR | yes |
+| `itest:saved-queries-private` | `TestSavedQueriesPrivate` (T11-028): an editor, an administrator, a service account and another organisation against a personal query: reading, changing, sharing, taking and deleting answer as for a uid that never was, no list has it, a create on its uid says only that it is taken; by the statements alone and by row security alone, which refuses writes too | PR | yes |
+| `itest:saved-queries-roles` | `TestSavedQueriesRoles`: saving, changing, sharing, taking and deleting in both areas, for the four roles, the local principal and service accounts | PR | yes |
+| `itest:saved-queries-etag` | `TestSavedQueriesEtag`: of two changes at once one wins and the other gets what is there; the order of the refusals; the ETag of a deleted query never fits the next of its uid; a change that changes nothing writes nothing | PR | yes |
+| `itest:saved-queries-bound` | `TestSavedQueriesBound`: 20 creates at once at 495 of 500: five succeed; the areas count apart; over the bound a change that stays in its area succeeds | PR | yes |
+| `itest:saved-queries-switch` | `TestSignInSavedQueries`, `TestSignInSavedQueriesRace`: turning sign-in on shares the local principal's queries under their uids and with who made them; off and on again; 100 rounds beside creates and a move to Personal leave none that nobody can open; a leaver's stay hidden | PR | yes |
+| `itest:saved-queries-audit` | `TestSavedQueriesAudit` (T11-017): one event a write, a diff only of what is shared, and who made it through every change of hands | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
 | `itest:area-move` | #879: A folder of three levels to Personal and back: owners and paths follow, deleted folders too; versions, ETags, stars and recents stay, and another user's lists lose and regain them; `TestAreaMoveTooLarge`: over the limit nothing moves | PR | yes |
 | `itest:area-move-race` | #879: A folder goes to Personal beside a board made in it, a save, a board's move, two pins and a rule import, 50 rounds: no deadlock, no link that holds to a personal board, no rule answered from a personal folder; `TestRuleLockOrder`: in a database whose order is not C, a dispatch and a move lock rules in the same order | PR | yes |
@@ -2171,6 +2182,8 @@ Meta-testing:
 | 1.238-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §7.1 adds `unit:silence-scope`, `unit:silence-windows` and `itest:silence-store` |
 | 1.239-rc | 2026-12-30 | §7.1 adds `itest:inhibited-all-clear`; `itest:pagerduty-resolve-handoff`: a policy that moves an inhibited alert closes its incident later |
 | 1.240-rc | 2026-12-30 | #862: §7.1 `e2e:one-page-per-incident`: in `TestOnePagePerIncidentGrouperStalled` the grouper is held until the three fallback pages are in, not for 160 s, and the fourth rule has a healthy series instead of none (without one it is paged for NoData) |
+| 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
+| 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |

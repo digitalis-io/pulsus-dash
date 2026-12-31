@@ -41,4 +41,25 @@ describe('unit:label-table', () => {
       '__name__,job,pod,zone,last,mean,max\nup,web,,"x,y",2.5,2.5,2.5\nup,web,"a ""1""",,,,',
     );
   });
+
+  it('says of several queries which one each series is of, also without labels', () => {
+    const ofQuery = (key: string) => (key === 'c' ? 'B' : 'A');
+    const t = labelTable(
+      [row('a', 1), row('c', 2)],
+      [...SERIES, { key: 'c', labels: {} }],
+      ofQuery,
+    );
+    if (t === null) throw new Error('no table');
+    expect(
+      labelLines(t)
+        .split('\n')
+        .map((l) => l[0]),
+    ).toEqual(['A', 'B']);
+    expect(labelCsv(t).split('\n')).toEqual([
+      'query,__name__,job,pod,last,mean,max',
+      'A,up,web,"a ""1""",1,1,1',
+      'B,,,,2,2,2',
+    ]);
+    expect(labelTable([row('c', 2)], [{ key: 'c', labels: {} }], ofQuery)?.rows).toHaveLength(1);
+  });
 });

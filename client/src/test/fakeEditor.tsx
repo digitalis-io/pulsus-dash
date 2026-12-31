@@ -46,7 +46,13 @@ export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.E
     ref,
     () => ({
       change: () => undefined,
-      reset: () => undefined,
+      reset: (text) => {
+        const t = el.current;
+        if (t === null) return;
+        t.value = text;
+        own.current = text;
+        latest.current.onChange(text);
+      },
       focus: () => {
         el.current?.focus();
       },

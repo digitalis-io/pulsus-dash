@@ -13,9 +13,9 @@ import {
   type Step,
 } from '../../editor/lang/promql/read';
 
-/** Texts read last: the query line, the lists and the page ask about the same one. */
+/** Texts read last: the query line, the lists and the page ask about the same ones, up to six. */
 const read: PromReading[] = [];
-const LAST = 4;
+const LAST = 12;
 
 /** `readProm`, once for a text. */
 export function reading(text: string): PromReading {

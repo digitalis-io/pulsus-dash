@@ -15,7 +15,13 @@ import { View3dSlotContext, useView3dSlot } from '../../charts/view3dSlot';
 import { StateTimelineChart } from '../../charts/StateTimelineChart';
 import { SeriesTable } from '../../charts/SeriesTable';
 import { useHoveredValues } from '../../charts/readout';
-import type { CategoryRow, FrameData, PickEvent, View3dState } from '../../engine/api';
+import type {
+  CategoryRow,
+  FieldFormats,
+  FrameData,
+  PickEvent,
+  View3dState,
+} from '../../engine/api';
 import type { ExploreAlerts } from '../../alerts/exploreAlerts';
 import type { PanelAlertModel } from '../../alerts/overlays';
 import { ExploreAlertsTool, useChartAlerts } from './ExploreAlerts';
@@ -27,6 +33,7 @@ import {
   type SortColumn,
   type SortState,
 } from '../../explore/seriesRows';
+import { earlierKey, type Merged } from '../../explore/prom/several';
 import { useDelayedFlag } from '../../explore/useDelayedFlag';
 import type { ExploreRun } from '../../explore/useExploreRun';
 import { count, tq } from '../../i18n/messages.promPage';
@@ -103,6 +110,12 @@ export interface ResultCardProps {
   readonly chartRef: RefCallback<HTMLDivElement>;
   /** What came of the run; null: nothing, or an error is said elsewhere. */
   readonly status: string | null;
+  /** The lines of several queries; null: there is one. */
+  readonly merged?: Merged | null;
+  /** The formats of its lines, when they aren't all in one unit. */
+  readonly formats?: FieldFormats | null;
+  /** A line is inspected: its query; null for one of an earlier time, which the Inspector can't be about. */
+  readonly queryOf: (key: string) => InspectOrigin['query'];
 }
 
 /** The shimmer shows once a request has been running this long (issue #63). */
@@ -130,9 +143,11 @@ function KindMenu(p: {
   readonly value: VisParam;
   readonly auto: AutoVis | null;
   readonly onChange: (v: VisParam) => void;
+  /** The chart has several queries: a heatmap shows the buckets of one. */
+  readonly isSeveral: boolean;
 }): JSX.Element {
   const name = kindName(p.value, p.auto);
-  const all: readonly VisParam[] = ['auto', ...VIS];
+  const all = (['auto', ...VIS] as const).filter((v) => !p.isSeveral || v !== 'heatmap');
   return (
     <MenuTrigger>
       <Button
@@ -183,6 +198,10 @@ function noticeText(p: FramePlan, run: ExploreRun): string {
   }
 }
 
+/** The row of a line; that of one of an earlier time is the row of the line now. */
+const rowOf = (rows: readonly SeriesRow[], key: string | null): string | null =>
+  key === null || rows.some((r) => r.key === key) ? key : earlierKey(key);
+
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const titleId = useId();
   const shown = p.run.shown;
@@ -190,7 +209,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(p.run.fetching && !quiet, SHIMMER_DELAY_MS);
-  const { onRank, onView3d } = p;
+  const { onRank, onView3d, queryOf } = p;
   const why = shown === null || p.vis === null ? null : noDataOf(p.vis, shown.result);
   const sent = shown !== null && shown.planned.query !== shown.text ? shown.planned.query : null;
   // A heatmap's table rows are its bucket series, in the count unit.
@@ -203,6 +222,8 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   // The Inspector's origin (T25 §5): Explore's query is `q`.
   const q = p.q;
   const chartUnit = p.plan?.spec?.unit ?? null;
+  const formats = p.formats ?? null;
+  const merged = p.merged ?? null;
   const { plan } = p;
   const colours = useMemo(
     () => (plan?.spec == null ? undefined : drawnColours(plan.spec, plan.data)),
@@ -216,10 +237,11 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
       query: q === '' ? null : { lang: 'promql', text: q },
       unit: chartUnit,
       ...(colours === undefined ? {} : { colours }),
+      ...(formats === null ? {} : { formats }),
     }),
-    [q, chartUnit, colours],
+    [q, chartUnit, colours, formats],
   );
-  const inspect = useChartInspect(origin);
+  const inspect = useChartInspect(origin, queryOf);
   const { onInspect, onEmptyClick, onSelect } = inspect;
   // #647: the alert underlay and layer; the layer opens the list at a rule.
   const { list, chartSpec, overlay } = useChartAlerts(
@@ -326,7 +348,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             planned={shown?.text === p.q ? shown.planned.rank : undefined}
             onChange={onRank}
           />
-          <KindMenu value={p.params.vis} auto={p.auto} onChange={p.onVis} />
+          <KindMenu
+            value={merged !== null && p.params.vis === 'heatmap' ? 'auto' : p.params.vis}
+            auto={p.auto}
+            onChange={p.onVis}
+            isSeveral={merged !== null}
+          />
           <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
         </div>
         {shown !== null && (
@@ -414,6 +441,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               rows={p.rows}
               unit={tableUnit}
               swatches={p.vis !== 'heatmap'}
+              several={merged}
             />
           )}
           <SeriesTable
@@ -426,6 +454,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             onIsolate={p.onIsolate}
             swatches={p.vis !== 'heatmap'}
             unit={tableUnit}
+            formats={formats}
             caption={t('explore.table.caption')}
             captionDisplay="hidden"
             labels={{
@@ -436,7 +465,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             maxRows={TABLE_ROWS}
             selectPanelId={null}
             hovered={p.vis === 'heatmap' ? null : hovered}
-            emphasisKey={chartKey ?? rowKey}
+            emphasisKey={rowOf(p.rows, chartKey) ?? rowKey}
             onRowHover={setRowKey}
           />
         </div>

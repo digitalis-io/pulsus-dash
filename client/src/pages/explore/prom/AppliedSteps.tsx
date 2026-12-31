@@ -33,6 +33,8 @@ export interface AppliedStepsProps {
   readonly onServerRate: (() => void) | null;
   /** Goes to the text. */
   readonly onEdit: () => void;
+  /** What the page draws beside the query, a row each. */
+  readonly own?: ReactNode;
 }
 
 /** Steps listed: a query with more is read as text. */
@@ -82,7 +84,8 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
     named.set(name, nth + 1);
     return `${name} ${String(nth)}`;
   });
-  if (rows.length === 0 && p.onServerRate === null) return null;
+  const { own = null } = p;
+  if (rows.length === 0 && p.onServerRate === null && own === null) return null;
   return (
     <ul
       ref={list}
@@ -135,6 +138,7 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
           </div>
         </li>
       )}
+      {own}
     </ul>
   );
 }

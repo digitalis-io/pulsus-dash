@@ -113,13 +113,16 @@ describe('unit:prom-page-sync', () => {
       expect(calls.at(-1)?.req.query).toBe('max(http_requests_in_flight) # mine');
     });
     expect(calls).toHaveLength(2);
-    // One step back takes one press back, and the browser's Back too.
+    // One step back takes one press back, to what was typed; the next one that too.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitText(p, 'http_requests_in_flight # mine');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitText(p, 'up');
+    // And the browser's Back.
     await act(async () => {
       await p.router.navigate(-1);
     });
-    await waitText(p, 'max(http_requests_in_flight) # mine');
+    await waitText(p, 'http_requests_in_flight # mine');
   });
 
   it('a text that isn’t finished: no press, the text stays, and the bracket is closed for the asking', async () => {
@@ -351,6 +354,7 @@ describe('unit:prom-lists', () => {
     expect(rows('function')).toEqual([
       'offset, as it was earlier',
       '/ offset, change since then in %',
+      'earlier, yesterday, or another time, beside it',
     ]);
   });
 

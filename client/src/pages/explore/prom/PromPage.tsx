@@ -6,33 +6,44 @@
  * rules covering the shown query (#647, ALR-040) are read only while it is the address's and drawn as a board panel's.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
-import { useSessionTenant } from '../../../alerts/boardAlerts';
-import type { ExplorePrefill } from '../../../alerts/draft';
-import { useExploreAlerts } from '../../../alerts/exploreAlerts';
 import {
-  prefillWithSeed,
-  seedFromInspect,
-  seriesValuesOf,
-  type AlertSeed,
-} from '../../../alerts/seed';
-import { useCan } from '../../../app/can';
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
+import { useSessionTenant } from '../../../alerts/boardAlerts';
+import { useExploreAlerts } from '../../../alerts/exploreAlerts';
 import { ApiContext, useApi } from '../../../app/providers';
-import type { NewPanel } from '../../../boards/addPanel';
 import type { RankBy } from '../../../boards/rank';
 import { perStep } from '../../../data/perStep';
 import { chartGrid } from '../../../data/step';
 import type { PromQLEditorHandle } from '../../../editor/PromQLEditor';
 import type { Diagnostic } from '../../../editor/lang/types';
 import { marksTime } from '../../../engine/canvas2d/layout';
+import { earlierKey, highestLast, seriesOf } from '../../../explore/prom/several';
+import {
+  asksOf,
+  Hand,
+  isAlone,
+  NOTHING,
+  wholeOf,
+  withQuery,
+  withRaw,
+} from '../../../explore/prom/asks';
 import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
 import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
 import { Previews } from '../../../explore/prom/usePreviews';
-import { useMetricsNow, usePress } from '../../../explore/prom/usePress';
-import { panelOf } from '../../../explore/prom/toPanel';
-import { drawnUnits } from '../../../explore/prom/valueUnit';
+import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
+import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
+import { noteOf } from '../../../explore/prom/notes';
+import { useLines } from '../../../explore/prom/useLines';
+import { useDrawing } from '../../../explore/prom/useDrawing';
+import { useMetricsNow, usePress, type PressedQuery } from '../../../explore/prom/usePress';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
 import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
@@ -46,20 +57,14 @@ import {
   type SortColumn,
   type SortState,
 } from '../../../explore/seriesRows';
+import { outcomeText } from '../../../explore/statusText';
 import { useEditorModules } from '../../../explore/useEditorModules';
 import { useElementWidth } from '../../../explore/useElementWidth';
-import {
-  runnable,
-  STRING_PLAN,
-  useExploreRun,
-  type Refusal,
-  type RunInputs,
-} from '../../../explore/useExploreRun';
-import { tb } from '../../../i18n/messages.addToBoard';
+import { runnable, type Refusal, type RunInputs } from '../../../explore/useExploreRun';
 import { count, saidText, tq, whyNot } from '../../../i18n/messages.promPage';
 import { t } from '../../../i18n/t';
 import { InspectorHost } from '../../../inspector/host';
-import type { InspectRequest } from '../../../inspector/types';
+import type { InspectOrigin } from '../../../inspector/types';
 import { LineActionsContext, type LineActions } from '../../../logs/lineActions';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { Button } from '../../../kit/Button';
@@ -68,23 +73,19 @@ import { Icon } from '../../../kit/Icon';
 import { inTextField } from '../../../kit/inTextField';
 import { Tooltip } from '../../../kit/Tooltip';
 import { ContextSummary } from '../../../shell/ContextSummary';
-import { CopyResult } from '../../../shell/CopyResult';
 import { usePageTitle } from '../../../shell/PageTitle';
-import { useCopyLink } from '../../../shell/useCopyLink';
 import { useShellRoute } from '../../../shell/useShellRoute';
-import { contextSearchString } from '../../../state/contextSearch';
+import { readPromAsks } from '../../../state/promParams';
+import { usePromAsks } from '../../../state/usePromAsks';
 import { useExploreFilters } from '../../../state/useExploreFilters';
 import { useExploreParams } from '../../../state/useExploreParams';
 import { useTimeContext } from '../../../state/useTimeContext';
-import { buildShareUrl, parseViewUrl } from '../../../state/viewUrl';
-import { autoVis, chooseVis, EXPLORE_VIS, type VisParam } from '../../../vis/autovis';
+import type { VisParam } from '../../../vis/autovis';
+import { tilesInColour } from '../../../vis/distinctColours';
 import { barchartModel } from '../../../vis/barchart';
-import { distinctPlan } from '../../../vis/distinctColours';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
-import { dialogLoader, LazyDialog } from '../../board/lazyDialog';
-import type { AddedTo, AddToBoardDialogProps } from '../../boards/AddToBoardDialog';
 import type { TraysControl } from '../browse/traysContext';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
@@ -92,17 +93,13 @@ import { FieldActions } from '../logs/FieldActions';
 import { QueryStatus, statusView } from '../QueryStatus';
 import { ResultCard } from '../ResultCard';
 import { MetricTiles } from './MetricTiles';
+import { EarlierNote, type Beside } from './PageLines';
 import { fitWords, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
-import { SaveMenu } from './SaveMenu';
+import { useSave } from './useSave';
 
-/** Adding to a board (SRF-082) is a chunk of its own, with the tree of the boards. */
-const addLoader = dialogLoader<AddToBoardDialogProps>(async () => {
-  const m = await import('../../boards/AddToBoardDialog');
-  return m.AddToBoardDialog;
-});
-
+const readWhole = (search: URLSearchParams): string => wholeOf(readPromAsks([...search]));
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** The series table begins with the highest now. */
 const HIGHEST_NOW: SortState = { column: 'last', direction: 'descending' };
@@ -138,13 +135,21 @@ function PromView(): JSX.Element {
   const { tenant } = useShellRoute();
   const time = useTimeContext();
   const { window: win, dispatch, anchorMs, refreshEpoch, search, timeZone } = time;
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
   const { params, set } = useExploreParams();
+  const { asks, set: setAsks } = usePromAsks();
+  const { queries } = asks;
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
-  const { q } = params;
-  const rate = params.rate !== 'off';
+  // The query in hand: the lists, the functions and the field are about it.
+  const [inHand] = useState(() => new Hand());
+  const whole = useMemo(() => wholeOf(asks), [asks]);
+  const hand = useSyncExternalStore(inHand.subscribe, () => inHand.at(whole));
+  const mine = queries[hand];
+  const q = mine?.text ?? '';
+  const rate = mine?.raw !== true;
+  // Of the chart, whose lines have letters then; one that has nothing yet doesn't count.
+  const isSeveral = isOfSeveral(queries);
+  const main = mainOf(queries, hand);
 
   const editorRef = useRef<PromQLEditorHandle>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
@@ -152,18 +157,25 @@ function PromView(): JSX.Element {
   const control = useCallback((c: TraysControl) => {
     trays.current = c;
   }, []);
-  // `rate=off` is about a bare metric; in the address of another query it would say nothing. Undo brings it back.
-  const setQuery = useCallback<SetQuery>(
-    ({ q: to, beside }, o) => {
-      const isBare = reading(to).root?.kind === 'selector';
-      const own =
-        beside === undefined ? null : ({ rate: beside === 'off' ? 'off' : 'auto' } as const);
-      set({ q: to, ...(own ?? (isBare ? {} : { rate: 'auto' })) }, o);
+  const setWhole = useCallback<SetQuery>(
+    ({ q: whole }, o) => {
+      setAsks(asksOf(whole), o);
     },
-    [set],
+    [setAsks],
   );
-  const query = useTextQuery(q, setQuery, editorRef, tenant, params.rate);
-  const { draft, now } = query;
+  const query = useTextQuery(whole, setWhole, editorRef, tenant, inHand, readWhole);
+  const { draft, act, amend, settle, change } = query;
+  const pressed = useMemo<PressedQuery>(
+    () => ({
+      ...query,
+      change: (text, c) => {
+        settle();
+        return change(text, c);
+      },
+      add: (text) => act((w) => wholeOf(withQuery(asksOf(w), { text }))),
+    }),
+    [query, act, settle, change],
+  );
 
   // The window the reads are asked for, kept current: they read it when they begin, never while rendering.
   const winRef = useRef(win);
@@ -186,18 +198,35 @@ function PromView(): JSX.Element {
     }),
     [api, queryClient, tenant, range, filters, previews],
   );
-  const press = usePress(scope, query, rate);
+  const press = usePress(scope, pressed, rate);
 
   // --- the run ---
 
   const modules = useEditorModules();
   const [chartRef, widthPx] = useElementWidth<HTMLDivElement>();
   // A query without a metric runs only when somebody asks for it.
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<readonly string[]>([]);
   const by = useMemo(() => runsBy(q), [q]);
-  const runs = q.trim() !== '' && (by === 'itself' || (by === 'asked' && asked === q));
-  const ran = runs ? q : '';
-  const bars = params.vis === 'bars' && perStep(ran, 'promql');
+  const ofEach = useMemo(
+    () =>
+      queries.map((x) => {
+        const { text } = x;
+        const how = runsBy(text);
+        return (
+          !x.hidden &&
+          isFilled(x) &&
+          (how === 'itself' || (how === 'asked' && asked.includes(text)))
+        );
+      }),
+    [queries, asked],
+  );
+  const runs = ofEach[hand] === true;
+  const isAny = ofEach.includes(true);
+  // One step for all of them.
+  const bars =
+    params.vis === 'bars' &&
+    isAny &&
+    queries.every(({ text }, i) => ofEach[i] !== true || perStep(text, 'promql'));
   const stepMs =
     widthPx === null ? null : (chartGrid(win.fromMs, win.toMs, widthPx, bars)?.stepMs ?? null);
   // The field is final: the editor, or the fallback text area when the editor failed.
@@ -210,10 +239,11 @@ function PromView(): JSX.Element {
     [modules.lang, degraded, stepMs, rate, bars],
   );
   const loaded = editorReady && (modules.lang !== null || degraded);
-  const runReady = runs ? editorReady && runnable(inputs) : loaded;
-  const run = useExploreRun({
+  const runReady = isAny ? editorReady && runnable(inputs) : loaded;
+  const each = useRuns({
     tenant,
-    q: ran,
+    queries,
+    runs: ofEach,
     inputs,
     widthPx,
     window: win,
@@ -222,9 +252,12 @@ function PromView(): JSX.Element {
     anchorMs,
     epoch: refreshEpoch,
     filters,
-    vis: params.vis,
+    vis: isSeveral && params.vis === 'heatmap' ? 'auto' : params.vis,
     rankBy: params.rank,
   });
+  const run = each[hand] ?? each[0];
+  const mainRun = each[main] ?? each[0];
+  const ran = ofEach[main] === true ? (queries[main]?.text ?? '') : '';
 
   const dirty = useDraft(draft, (d) => d !== q);
   const draftOver = useDraft(draft, (d) => d !== q && overQueryLimit(d));
@@ -234,16 +267,19 @@ function PromView(): JSX.Element {
   );
   const [runRefusal, setRunRefusal] = useState<Refusal | 'blank' | null>(null);
   const [sort, setSort] = useState<SortState>(HIGHEST_NOW);
-  const [isolatedKey, setIsolatedKey] = useState<string | null>(null);
+  // One query alone has the keys of A: a line that is shown alone is so only while they mean the same query.
+  const keysOf = isSeveral ? 'A' : (queries[main]?.letter ?? 'A');
+  const [isolated, setIsolated] = useState<{ readonly key: string; readonly of: string } | null>(
+    null,
+  );
+  const isolatedKey = isolated?.of === keysOf ? isolated.key : null;
   const { stop } = press;
   const onDraft = useCallback(
     (text: string) => {
-      // The address of a run comes to the field a moment later. Another press may have gone on by then.
-      if (text === q && now() !== q) return;
       draft.set(text);
       setRunRefusal(null);
     },
-    [draft, now, q],
+    [draft],
   );
   const { run: runText, undo, redo } = query;
   const onRun = useCallback(() => {
@@ -265,10 +301,11 @@ function PromView(): JSX.Element {
     }
     // Only a key can reach this while not ready (the button is disabled): the status says why.
     if (!runReady) return;
-    if (kind === 'asked') setAsked(d);
+    if (kind === 'asked') setAsked((all) => (all.includes(d) ? all : [...all, d].slice(-20)));
     if (d !== q) runText(d);
-    else if (kind !== 'asked' || asked === d) run.rerun();
-  }, [draft, runText, runReady, q, run, stop, asked]);
+    else if (kind !== 'asked' || asked.includes(d))
+      for (const r of each) if (r.kind !== null) r.rerun();
+  }, [draft, runText, runReady, q, each, stop, asked]);
 
   const editor = modules.editor;
   const source = useMemo(() => {
@@ -282,7 +319,7 @@ function PromView(): JSX.Element {
     else trays.current?.into(null);
   }, []);
   // The Inspector closes when Explore runs another query (T25-012); ✎ focuses the editor (T25-015).
-  const originKey = useCallback(() => q, [q]);
+  const originKey = useCallback(() => queries.map((x) => x.text).join('\n'), [queries]);
   const onEditQuery = useCallback(() => {
     editorRef.current?.focus();
   }, []);
@@ -296,8 +333,12 @@ function PromView(): JSX.Element {
     [set],
   );
   const onServerRate = useCallback(() => {
-    set({ rate: 'off' }, { replace: true });
-  }, [set]);
+    amend((w) => {
+      const a = asksOf(w);
+      const at = Math.min(inHand.get(), a.queries.length - 1);
+      return wholeOf(withRaw(a, at));
+    });
+  }, [amend, inHand]);
   const onRank = useCallback(
     (rank: RankBy) => {
       set({ rank }, { replace: true });
@@ -310,47 +351,57 @@ function PromView(): JSX.Element {
 
   // --- the result ---
 
-  const shown = run.shown;
-  const auto = useMemo(
-    () =>
-      shown === null
-        ? null
-        : autoVis({
-            histogram: shown.planned.histogram,
-            rateApplied: shown.planned.rateApplied,
-            result: shown.result,
-            // Row 11 can fire here: Explore stores nothing (#173 Part 3b §4.4); a partition is a
-            // whole, so up to 6 parts are a pie (#175).
-            available: EXPLORE_VIS,
-            partition: shown.planned.partition === true,
-          }),
-    [shown],
-  );
-  // Null only for a string result: autoVis gives a null vis only then.
-  const vis = auto === null ? null : chooseVis(params.vis, auto);
-  // The unit of the numbers: of the metric, by the source or its name.
   const metrics = useMetricsNow(scope);
-  const units = useMemo(
-    () =>
-      drawnUnits(
-        reading(shown?.text ?? ''),
-        (name) => metrics.listed(name)?.unit ?? '',
-        vis ?? 'line',
-        shown?.planned.rateApplied === true,
-      ),
-    [metrics, shown, vis],
+  const saidUnit = useCallback((name: string) => metrics.listed(name)?.unit ?? '', [metrics]);
+  const { cmp, line } = asks;
+  const drawing = useDrawing({
+    tenant,
+    queries,
+    each,
+    runs: ofEach,
+    main,
+    vis: params.vis,
+    saidUnit,
+    isolatedKey,
+    window: win,
+    filters,
+    cmp,
+    line,
+  });
+  const {
+    merged,
+    whole: total,
+    auto,
+    vis,
+    units,
+    formats,
+    plan,
+    highest,
+    earlier,
+    missing,
+  } = drawing;
+  const { shown } = total;
+  const { text: live, announce } = usePoliteAnnouncer();
+  const { stop: stopPress } = press;
+  const onStart = useCallback(() => {
+    stopPress();
+    setRunRefusal(null);
+  }, [stopPress]);
+  const { onHand, onOut, onHide, onMore, isFull } = useLines({
+    query,
+    hand,
+    inHand,
+    queries,
+    editor: editorRef,
+    onStart,
+    announce,
+  });
+  const setBeside = useCallback<Beside['set']>(
+    (a) => {
+      act((w) => wholeOf({ ...asksOf(w), ...a }));
+    },
+    [act],
   );
-  const plan = useMemo(() => {
-    if (shown === null) return null;
-    if (shown.result.kind === 'string') return STRING_PLAN;
-    if (vis === null) return null;
-    return distinctPlan(vis, shown.result, {
-      isolatedKey,
-      title: t('explore.result.title'),
-      units,
-      perStep: shown.planned.rateApplied || perStep(shown.text, 'promql'),
-    });
-  }, [shown, vis, isolatedKey, units]);
   // The pie's plan (#175): its guard may draw it as bars, with the notice.
   const pie = useMemo(() => {
     if (vis !== 'pie' || shown === null || shown.result.kind === 'string') return null;
@@ -381,11 +432,12 @@ function PromView(): JSX.Element {
   // An answer without series is still the query's (#888): its rules are listed, on no chart.
   const kind =
     plan !== null && (plan.data !== null || plan.notice === 'noData') ? plan.spec.kind : undefined;
-  const timed = flat && kind !== undefined && marksTime(kind);
+  // On a chart of several queries nobody could tell whose alert is drawn: the badge has the rules of the one in hand.
+  const timed = flat && !isSeveral && kind !== undefined && marksTime(kind);
   const alerts = useExploreAlerts(
     tenantInfo,
     'promql',
-    run.current ? (shown?.text ?? null) : null,
+    mainRun.current ? (mainRun.shown?.text ?? null) : null,
     ran,
     timed,
   );
@@ -399,25 +451,49 @@ function PromView(): JSX.Element {
   const problem = kind === 'line' ? alertModel?.problemKeys : undefined;
   const rows = useMemo(() => {
     if (shown === null) return [];
-    const parts = pie?.kind === 'pie' ? pie.model.all : (model?.all ?? []);
-    const all = shortNames(seriesRows(shown.result, null, parts), shown.result);
-    return problemRows(all, sort, problem);
-  }, [shown, sort, problem, pie, model]);
+    const parts =
+      pie?.kind === 'pie'
+        ? pie.model.all
+        : plan?.spec != null && plan.data?.kind === 'stats'
+          ? tilesInColour(plan.spec, plan.data)
+          : (model?.all ?? []);
+    if (merged !== null && shown.result.kind === 'series') {
+      const marks =
+        parts.length > 0 || (vis !== 'line' && vis !== 'bars')
+          ? parts
+          : shown.result.series.map(({ key, labels }) => {
+              const colourIndex = merged.colours.get(key);
+              return { key, labels, ...(colourIndex === undefined ? {} : { colourIndex }) };
+            });
+      const named = seriesRows(shown.result, null, marks).map((r) => {
+        const short = merged.short.get(r.key);
+        return short === undefined ? r : { ...r, short };
+      });
+      return problemRows(named, sort, undefined);
+    }
+    const mine = shortNames(seriesRows(shown.result, null, parts), shown.result);
+    return problemRows(mine, sort, problem);
+  }, [shown, sort, problem, pie, model, merged, vis, plan]);
   const isolatable = shown !== null && canIsolate(vis, shown.result);
   const onIsolate = useMemo(
     () =>
       isolatable
         ? (key: string) => {
-            setIsolatedKey((k) => toggleIsolation(k, key));
+            const next = toggleIsolation(isolatedKey, key);
+            setIsolated(next === null ? null : { key: next, of: keysOf });
           }
         : null,
-    [isolatable],
+    [isolatable, isolatedKey, keysOf],
   );
-  const last = rows.find((r) => r.last !== null)?.last ?? null;
-  const drawn = useMemo(
-    () => (shown === null ? null : { text: shown.text, rateApplied: shown.planned.rateApplied }),
-    [shown],
+  // Of the answer to its text: another text may have been of another unit.
+  const last = useMemo(
+    () => (run.shown?.text === q ? highestLast(seriesOf(run.shown.result)) : null),
+    [run.shown, q],
   );
+  const drawn = useMemo(() => {
+    const o = run.shown;
+    return o === null ? null : { text: o.text, rateApplied: o.planned.rateApplied };
+  }, [run.shown]);
 
   // --- what is said ---
 
@@ -440,7 +516,6 @@ function PromView(): JSX.Element {
     diagnostics,
   });
   const [fit, setFit] = useState<PromFit>(NO_FIT);
-  const { text: live, announce } = usePoliteAnnouncer();
   const { notice } = press;
   const seenFit = useRef('');
   useEffect(() => {
@@ -450,37 +525,17 @@ function PromView(): JSX.Element {
     seenFit.current = words;
   }, [fit, announce]);
 
-  const mayAlert = useCan('alert.rule.write');
-  // Create alert (#528 §3.5, T09): the query, the rate chip and the label filters go in
-  // navigation state, never in the URL; the search sent keeps only the time context. From the
-  // Inspector (#527 §4.1) the inspected series, its entity and a threshold over its values too.
-  const createAlert = useCallback(
-    (seed: AlertSeed | null) => {
-      const prefill: ExplorePrefill = {
-        lang: 'promql',
-        query: q,
-        rate: rate ? 'on' : 'off',
-        filters: filters.map((f) => ({ label: f.key, value: f.value })),
-      };
-      void navigate(`/t/${tenant}/alerts/rules/new${contextSearchString(search)}`, {
-        state: { prefill: seed === null ? prefill : prefillWithSeed(prefill, seed) },
-      });
+  /** The letter of the query whose line the Inspector is about. */
+  const inspected = useRef<string | null>(null);
+  /** That query; null: a line of an earlier time. */
+  const queryOf = useCallback(
+    (key: string): InspectOrigin['query'] => {
+      if (earlier.series.some((s) => earlierKey(s.key) === key)) return null;
+      const of = queries[merged?.lines.get(key)?.at ?? main];
+      inspected.current = of?.letter ?? null;
+      return { lang: 'promql', text: of?.text ?? '' };
     },
-    [navigate, tenant, search, q, rate, filters],
-  );
-  const result = shown?.result;
-  const onInspectorAlert = useCallback(
-    (req: InspectRequest): string | null => {
-      createAlert(
-        seedFromInspect(
-          req,
-          (_ref, key) => seriesValuesOf(result, key),
-          () => 'A',
-        ),
-      );
-      return null;
-    },
-    [createAlert, result],
+    [merged, queries, earlier.series, main],
   );
   // The Inspector's Only and Not on a label of a line (T25 §4.3): a filter in the text, as from the Values list.
   const { press: pressNow } = press;
@@ -490,6 +545,10 @@ function PromView(): JSX.Element {
       ofSeries: true,
       fieldAt: () => null,
       filter: ({ name: label }, value, not) => {
+        // The query of the line, which may not be the one in hand.
+        const found = queries.findIndex((x) => x.letter === inspected.current);
+        const at = found < 0 ? hand : found;
+        onHand(at);
         pressNow((r) => {
           const asked = filtersOf(r.selectors).get(label);
           const edit = { do: 'value', label, value, not, on: true } as const;
@@ -499,65 +558,24 @@ function PromView(): JSX.Element {
             (asked.is.join('\n') === value && asked.other.length === 0);
           // Only this one: whatever else was asked of the label goes.
           return isAlone ? [edit] : [{ do: 'clearLabel', label }, edit];
-        }, q);
+        }, queries[at]?.text);
       },
     }),
-    [pressNow, q],
+    [pressNow, onHand, queries, hand],
   );
 
-  // Add to a board (SRF-082): what the page shows now, as a panel.
-  const mayBoard = useCan('board.write');
-  const [adding, setAdding] = useState<NewPanel | null>(null);
-  const [added, setAdded] = useState<(AddedTo & { readonly q: string }) | null>(null);
-  const addedLink = useRef<HTMLAnchorElement>(null);
-  /** For which query the filters don't fit in. */
-  const [cannotAdd, setCannotAdd] = useState<string | null>(null);
-  const onBoard = () => {
-    // Also while a refresh is out; not of the time before the rate was switched.
-    const isAnswer =
-      shown !== null &&
-      shown.text === q &&
-      !(shown.planned.rateCandidate && shown.planned.rateApplied !== rate);
-    const panel = panelOf({
-      text: q,
-      filters,
-      rate,
-      vis: params.vis,
-      rank: params.rank,
-      sort,
-      drawn: isAnswer ? { ...shown, vis, units } : null,
-    });
-    setAdding(panel);
-    setCannotAdd(panel === null ? q : null);
-  };
-  const saveRef = useRef<HTMLButtonElement>(null);
-  /** Out of the dialog: its menu is gone, so the focus goes to the link of the board, or back to Save. */
-  const leaveDialog = (to: AddedTo | null) => {
-    setAdding(null);
-    if (to !== null) {
-      setAdded({ ...to, q });
-      announce(tb('done', { board: to.path }));
-    }
-    // After the dialog's own try, which is in an animation frame.
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        (to === null ? saveRef : addedLink).current?.focus();
-      }, 0);
-    });
-  };
-
-  const link = useCopyLink();
-  const onLink = () => {
-    const at = parseViewUrl(pathname, time.anchorMs, timeZone);
-    if (at === null) return;
-    link.copy(
-      buildShareUrl(
-        globalThis.location.origin,
-        { route: at.route, context: search },
-        { keepRelative: false, anchorMs: time.anchorMs, timeZone, rest: time.rest },
-      ),
-    );
-  };
+  const save = useSave({
+    tenant,
+    asks,
+    hand,
+    drawing,
+    vis: params.vis,
+    rank: params.rank,
+    sort,
+    filters,
+    inspected,
+    announce,
+  });
 
   // --- the search over all lists, and the keys ---
 
@@ -570,7 +588,7 @@ function PromView(): JSX.Element {
     setAll('');
     setRunRefusal(null);
     setCleared((n) => n + 1);
-    runText('');
+    act(() => wholeOf(NOTHING));
   };
   // A press that waits is what was done last: Undo takes that back, and Redo has nothing after it.
   const onUndo = useCallback((): boolean => stop() || undo(), [stop, undo]);
@@ -594,8 +612,11 @@ function PromView(): JSX.Element {
     };
   }, [onUndo, onRedo]);
 
-  const empty = q.trim() === '';
-  const isEmpty = !dirty && shown?.result.kind === 'series' && shown.result.series.length === 0;
+  const empty = isAlone(queries) && q.trim() === '';
+  const own = run.shown?.result;
+  const isEmpty = !dirty && own?.kind === 'series' && own.series.length === 0;
+  const notes = drawing.now.queries.map((x) => noteOf(x, each[x.at] ?? run));
+  const handNote = isSeveral && !dirty && run.error === null && runs ? (notes[hand] ?? null) : null;
   const said = notice === null ? null : notice.no !== null ? whyNot(notice.no) : null;
   const canRun =
     dirty || by === 'asked'
@@ -649,29 +670,16 @@ function PromView(): JSX.Element {
       {isEmpty && fit.empties !== null && (
         <p role="status">{tq('result.empties', { ...fit.empties, n: count(fit.empties.n) })}</p>
       )}
+      {handNote !== null && <p role="status">{handNote.text}</p>}
+      {vis === 'line' && cmp !== null && (
+        <EarlierNote cmp={cmp} earlier={earlier} missing={missing} queries={queries} />
+      )}
       {press.waits && (
         <p role="status" className={cx(styles['later'])}>
           {tq('waits')}
         </p>
       )}
-      {cannotAdd === q && filters.length > 0 && <p role="alert">{tb('no.filters')}</p>}
-      {added !== null && added.q === q && (
-        <p data-added="">
-          {tb('done', { board: added.path })}{' '}
-          <Link
-            ref={addedLink}
-            className={cx(styles['undoWord'])}
-            // The time of the page, not the board's own: the panel shows what the page did.
-            to={{
-              pathname: `/t/${tenant}/board/${added.uid}`,
-              search: contextSearchString(search),
-            }}
-          >
-            {tb('open', { board: added.title })}
-          </Link>
-        </p>
-      )}
-      {link.status !== 'idle' && <CopyResult {...link} />}
+      {save.said}
     </>
   );
 
@@ -683,7 +691,7 @@ function PromView(): JSX.Element {
         filters={filters}
         originKey={originKey}
         onEditQuery={onEditQuery}
-        {...(mayAlert ? { onCreateAlert: onInspectorAlert } : {})}
+        {...(save.onInspectorAlert === null ? {} : { onCreateAlert: save.onInspectorAlert })}
       >
         <div className={cx(styles['page'])} data-prom-page="">
           <div className={cx(styles['srOnly'])}>
@@ -728,23 +736,14 @@ function PromView(): JSX.Element {
                 <span className={cx(styles['undoIcon'])} aria-hidden="true" />
               </Button>
             </Tooltip>
-            <Button className={cx(styles['clear'])} isDisabled={empty && !dirty} onPress={onClear}>
+            <Button
+              className={cx(styles['clear'])}
+              isDisabled={empty && !dirty && cmp === null && line === null}
+              onPress={onClear}
+            >
               {tq('clear')}
             </Button>
-            <SaveMenu
-              buttonRef={saveRef}
-              isEnabled={!empty}
-              onAlert={
-                mayAlert
-                  ? () => {
-                      createAlert(null);
-                    }
-                  : null
-              }
-              onBoard={mayBoard ? onBoard : null}
-              runs={runs && (reading(q).root !== null || (reading(q).deep && shown?.text === q))}
-              onLink={onLink}
-            />
+            {save.menu}
           </div>
           <ExploreFilters state={exploreFilters} />
           <PromLists
@@ -752,19 +751,24 @@ function PromView(): JSX.Element {
             scope={scope}
             query={query}
             press={press}
+            queries={queries}
+            hand={hand}
+            onOut={onOut}
+            beside={{ cmp, line, set: setBeside, vis, isForAll: isSeveral }}
             all={all}
             onAll={setAll}
             rate={rate}
             drawn={drawn}
             onServerRate={onServerRate}
             last={last}
+            highest={highest}
             onEdit={onEditQuery}
             control={control}
             onFit={setFit}
           />
           <QueryLine
             modules={modules}
-            q={q}
+            q={query.value}
             source={source}
             diagnostics={diagnostics}
             onDraft={onDraft}
@@ -775,15 +779,29 @@ function PromView(): JSX.Element {
             status={status}
             editorRef={editorRef}
             runButtonRef={runButtonRef}
+            lines={{
+              hand,
+              isAlone: isAlone(queries),
+              queries: queries.map((x, i) => ({ ...x, note: notes[i] ?? null })),
+              onHand,
+              onOut,
+              onHide,
+              onAdd: isFull
+                ? null
+                : (byKey) => {
+                    onMore(null, byKey);
+                  },
+              onCopy: isFull ? null : onMore,
+            }}
           />
-          {runs ? (
+          {isAny ? (
             // Keyed by tenant (T25 §8): a tenant change on this route gets a new chart, canvas and
             // engine frame, so no mark or selection of the last tenant is ever drawn in this one.
             <ResultCard
               key={tenant}
-              q={q}
+              q={queries[main]?.text ?? ''}
               params={params}
-              run={run}
+              run={total}
               auto={auto}
               vis={vis}
               plan={plan}
@@ -803,8 +821,25 @@ function PromView(): JSX.Element {
               onRank={onRank}
               onNarrow={onNarrow}
               chartRef={chartRef}
-              status={view.kind === 'ok' ? view.text : null}
+              status={
+                isSeveral
+                  ? total.shown === null
+                    ? null
+                    : outcomeText(total.shown)
+                  : main !== hand && total.shown !== null
+                    ? outcomeText(total.shown)
+                    : view.kind === 'ok'
+                      ? view.text
+                      : null
+              }
+              merged={merged}
+              formats={formats}
+              queryOf={queryOf}
             />
+          ) : queries.some((x) => x.hidden && isFilled(x)) ? (
+            <p className={cx(styles['allHidden'])} role="status">
+              {tq('query.allHidden')}
+            </p>
           ) : (
             <MetricTiles
               metrics={fit.metrics}
@@ -819,24 +854,7 @@ function PromView(): JSX.Element {
           <p aria-live="polite" className={cx(styles['srOnly'])}>
             {live}
           </p>
-          {adding !== null && (
-            <LazyDialog
-              loader={addLoader}
-              title={tb('title')}
-              failed={t('lazy.failed')}
-              onClose={() => {
-                leaveDialog(null);
-              }}
-              props={{
-                tenant,
-                panel: adding,
-                onClose: () => {
-                  leaveDialog(null);
-                },
-                onAdded: leaveDialog,
-              }}
-            />
-          )}
+          {save.dialog}
         </div>
       </InspectorHost>
     </LineActionsContext.Provider>

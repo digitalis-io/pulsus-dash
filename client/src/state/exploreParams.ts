@@ -16,6 +16,8 @@ import {
 
 export interface ExploreParams {
   readonly q: string;
+  /** The queries beside the first one, in their order; absent: none (`promParams.ts`). */
+  readonly more?: readonly string[];
   readonly vis: VisParam;
   readonly rate: 'auto' | 'off';
   readonly rank: RankBy;
@@ -28,7 +30,7 @@ export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
   rank: 'mean',
 });
 
-const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
+export const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
 const VIS_VALUES: readonly string[] = [
   'line',
   'bars',
@@ -44,14 +46,16 @@ function isVis(v: string): v is Exclude<VisParam, 'auto'> {
 }
 
 /**
- * `q`: the first value; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value
+ * `q`: the first value, and `more` the others; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value
  * is; `rank`: the first value when it is one, else `mean`.
  */
 export function readExploreParams(rest: readonly SearchParamPair[]): ExploreParams {
   const values = (key: string) => rest.filter(([k]) => k === key).map(([, v]) => v);
   const vis = values('vis').find(isVis) ?? 'auto';
+  const [q = '', ...more] = values('q');
   return {
-    q: values('q')[0] ?? DEFAULT_EXPLORE.q,
+    q,
+    ...(more.length > 0 ? { more } : {}),
     vis,
     rate: values('rate')[0] === 'off' ? 'off' : 'auto',
     rank: RANK_BY.find((r) => r === values('rank')[0]) ?? 'mean',
@@ -64,7 +68,9 @@ export function writeExploreParams(
   p: ExploreParams,
 ): SearchParamPair[] {
   const out: SearchParamPair[] = rest.filter(([k]) => !EXPLORE_KEYS.includes(k));
-  if (p.q !== '') out.push(['q', p.q]);
+  // One of several can be blank: it is there, and nothing is chosen for it yet.
+  if (p.q !== '' || p.more !== undefined)
+    for (const q of [p.q, ...(p.more ?? [])]) out.push(['q', q]);
   if (p.vis !== 'auto') out.push(['vis', p.vis]);
   if (p.rate === 'off') out.push(['rate', 'off']);
   if (p.rank !== 'mean') out.push(['rank', p.rank]);

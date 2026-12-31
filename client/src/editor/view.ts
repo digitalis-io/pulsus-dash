@@ -13,7 +13,13 @@ import {
   completionKeymap,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyField,
+  historyKeymap,
+  isolateHistory,
+} from '@codemirror/commands';
 import { bracketMatching, forceParsing, syntaxTree } from '@codemirror/language';
 import { setDiagnostics } from '@codemirror/lint';
 import {
@@ -22,6 +28,7 @@ import {
   Prec,
   StateEffect,
   StateField,
+  Transaction,
   type Extension,
 } from '@codemirror/state';
 import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from '@codemirror/view';
@@ -216,7 +223,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
   const state = EditorState.create({
     doc: o.doc,
     extensions: [
-      history(),
+      historyCompartment.of(history()),
       autocompletion({
         activateOnTypingDelay: o.completion.typingDelayMs,
         ...(o.completion.updateSyncMs === undefined
@@ -284,6 +291,44 @@ export function setDocument(view: EditorView, text: string): void {
     selection: { anchor: text.length },
     userEvent: 'input.set',
     annotations: isolateHistory.of('full'),
+  });
+}
+
+const historyCompartment = new Compartment();
+/** A history with nothing in it. */
+const EMPTY_HISTORY = EditorState.create({ extensions: history() }).field(historyField);
+
+/** Which of several texts a field has, by a name of its own, and which there are. */
+export interface FieldTurn {
+  readonly was: string;
+  readonly is: string;
+  readonly all: readonly string[];
+}
+
+/** The histories of the texts that a view doesn't have just now, each with the text that it leads to. */
+const histories = new WeakMap<
+  EditorView,
+  Map<string, { readonly text: string; readonly history: unknown }>
+>();
+
+/**
+ * Puts another one of several texts in the field, with its own undo history: Ctrl+Z never leads into the text of another
+ * one. The history is empty when it hasn't been here, or has been changed elsewhere since.
+ */
+export function turnDocument(view: EditorView, text: string, { was, is, all }: FieldTurn): void {
+  const kept = histories.get(view) ?? new Map<string, never>();
+  histories.set(view, kept);
+  kept.set(was, { text: view.state.doc.toString(), history: view.state.field(historyField) });
+  for (const name of [...kept.keys()]) if (!all.includes(name)) kept.delete(name);
+  const own = kept.get(is);
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: text.length },
+    annotations: Transaction.addToHistory.of(false),
+  });
+  const now = own?.text === text ? own.history : EMPTY_HISTORY;
+  view.dispatch({
+    effects: historyCompartment.reconfigure([history(), historyField.init(() => now)]),
   });
 }
 
