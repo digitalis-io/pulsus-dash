@@ -190,18 +190,20 @@ export function AddToBoardDialog({
           void send();
         }}
       >
-        <SegmentedControl
-          label={tb('where')}
-          value={where}
-          options={[
-            { id: 'old', label: tb('where.old') },
-            { id: 'new', label: tb('where.new') },
-          ]}
-          onChange={(w) => {
-            setWhere(w);
-            changed();
-          }}
-        />
+        <div className={cx(styles['where'])}>
+          <SegmentedControl
+            label={tb('where')}
+            value={where}
+            options={[
+              { id: 'old', label: tb('where.old') },
+              { id: 'new', label: tb('where.new') },
+            ]}
+            onChange={(w) => {
+              setWhere(w);
+              changed();
+            }}
+          />
+        </div>
         {where === 'old' ? (
           boards
         ) : (

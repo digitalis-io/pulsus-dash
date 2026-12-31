@@ -50,6 +50,7 @@ export function TreePicker<R extends RowNode>({
   blocked,
   onChange,
   opens = false,
+  steady = false,
   note = null,
 }: {
   /** Of its label. */
@@ -67,6 +68,8 @@ export function TreePicker<R extends RowNode>({
   onChange: (to: R | null) => void;
   /** The filter takes the focus as it opens. */
   opens?: boolean;
+  /** It keeps its height, whatever is found. */
+  steady?: boolean;
   /** Below the rows. */
   note?: ReactNode;
 }) {
@@ -144,7 +147,7 @@ export function TreePicker<R extends RowNode>({
         role="tree"
         tabIndex={-1}
         aria-labelledby={id}
-        className={cx(styles['list'])}
+        className={cx(styles['list'], steady && styles['steady'])}
         onKeyDown={onKeyDown}
       >
         {rows.map((r, i) => {
@@ -167,7 +170,10 @@ export function TreePicker<R extends RowNode>({
               {r.kind === 'area' ? (
                 <AreaGlyph personal={r.personal} />
               ) : r.kind === 'board' ? (
-                <Icon name="layout-dashboard" />
+                <Icon
+                  name="layout-dashboard"
+                  className={cx(value === r.key ? undefined : styles['board'])}
+                />
               ) : (
                 // Chosen, it has the colour of the text on the row's fill.
                 <FolderGlyph
@@ -181,6 +187,11 @@ export function TreePicker<R extends RowNode>({
           );
         })}
       </div>
+      {steady && query !== '' && n === 0 && (
+        <p className={cx(styles['nothing'])} aria-hidden="true">
+          {tt('filter.nothing')}
+        </p>
+      )}
       {hits.length < n && <p className={cx(styles['more'])}>{tt('filter.more')}</p>}
       {note}
     </div>

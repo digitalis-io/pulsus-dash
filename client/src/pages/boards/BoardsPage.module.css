@@ -120,6 +120,10 @@ td.name {
   display: none;
 }
 
+.where {
+  align-self: flex-start;
+}
+
 .unread {
   display: flex;
   flex-wrap: wrap;

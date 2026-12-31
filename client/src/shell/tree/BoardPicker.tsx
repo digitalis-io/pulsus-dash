@@ -72,6 +72,7 @@ export function BoardPicker({
       blocked={BOARD_ONLY}
       onChange={onChange}
       opens
+      steady
       note={whole ? null : <p className={cx(styles['more'])}>{tt('cut')}</p>}
     />
   );

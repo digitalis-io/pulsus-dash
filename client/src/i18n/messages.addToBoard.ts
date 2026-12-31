@@ -4,7 +4,7 @@ import { fill } from './t';
 const addToBoardMessages = {
   title: 'Add to a board',
   where: 'Where',
-  'where.old': 'A board there is',
+  'where.old': 'Existing board',
   'where.new': 'New board',
   board: 'Board',
   find: 'Find a board',
