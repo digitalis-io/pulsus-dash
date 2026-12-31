@@ -26,7 +26,7 @@ export interface TraceRead {
   /** The one of the whole trace first, then the last ones that were asked for. */
   readonly silhouettes: readonly Silhouette[];
   readonly details: ReadonlyMap<number, SpanDetail | 'loading' | 'dropped'>;
-  /** What the server says it left out. */
+  /** What the server says it left out, or found odd. */
   readonly lost: readonly string[];
 }
 

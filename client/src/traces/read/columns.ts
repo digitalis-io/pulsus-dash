@@ -22,6 +22,7 @@ interface Kept {
 }
 
 const NEWLINE = 10;
+const NO_JSON = 'a line is no JSON';
 const MOST_STEPS = 100_000;
 /** Lines of attributes that stay read, for a neighbour. */
 const READ_LINES = 4;
@@ -70,6 +71,8 @@ export class TraceReader {
   private resourceOf = new Int32Array(0);
   private raw: ReturnType<typeof empty> | null = null;
   private came = 0;
+  /** The last line was no JSON. */
+  private brokenOff = false;
   private detailed = 0;
   private readonly kept: Kept[] = [];
   private readonly read = new Map<Kept, Detail>();
@@ -102,10 +105,12 @@ export class TraceReader {
     const rest = joined(this.parts);
     this.parts = [];
     if (rest.length > 0) this.line(rest);
+    if (this.brokenOff) throw new BrokenTrace(NO_JSON);
   }
 
   private line(bytes: Uint8Array): void {
-    const l = this.parse(bytes);
+    const l = this.whole(bytes);
+    if (l === null) return;
     if (l.t === 'head') {
       this.begin(l);
       return;
@@ -150,11 +155,31 @@ export class TraceReader {
     }
   }
 
+  /** A line; null: it is broken off. If the server's time ran out within it, the next one says so. */
+  private whole(bytes: Uint8Array): TraceLine | null {
+    if (this.brokenOff) {
+      let next: TraceLine | null = null;
+      try {
+        next = this.parse(bytes);
+      } catch {
+        // Then the one before is what is wrong.
+      }
+      if (next?.t === 'error') return next;
+      throw new BrokenTrace(NO_JSON);
+    }
+    try {
+      return this.parse(bytes);
+    } catch {
+      this.brokenOff = true;
+      return null;
+    }
+  }
+
   private parse(bytes: Uint8Array): TraceLine {
     try {
       return JSON.parse(this.decoder.decode(bytes)) as TraceLine;
     } catch {
-      throw new BrokenTrace('a line is no JSON');
+      throw new BrokenTrace(NO_JSON);
     }
   }
 

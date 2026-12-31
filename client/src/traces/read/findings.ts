@@ -149,33 +149,24 @@ function gapsOf(c: TraceColumns, tree: Tree): { ns: Float64Array; of: (i: number
   return { ns, of };
 }
 
-/** The step that covers most of one of these stretches, which are in order and apart. The steps come by start. */
+/** How much of these stretches, which are in order and apart, the step covers that covers most of them. */
 function mostOver(
   c: TraceColumns,
   { from, to }: TracePath,
   at: readonly number[],
-  steps: readonly number[],
-): { readonly i: number | null; readonly ns: number } {
-  let i: number | null = null;
-  let ns = 0;
-  /** Of those that began before a stretch the one that ends last. */
-  let last = -1;
-  const end = (x: number): number => c.end[x] ?? 0;
-  const over = (x: number, long: number): void => {
-    if (long > ns) [i, ns] = [x, long];
-  };
-  let j = 0;
-  for (const k of at) {
-    const [a, b] = [from[k] ?? 0, to[k] ?? 0];
-    for (let x = steps[j]; x !== undefined && (c.start[x] ?? 0) <= a; x = steps[++j])
-      if (last < 0 || end(x) > end(last)) last = x;
-    if (last >= 0) over(last, Math.min(b, end(last)) - a);
-    for (let x = steps[j]; x !== undefined && (c.start[x] ?? 0) < b; x = steps[++j]) {
-      over(x, Math.min(b, end(x)) - (c.start[x] ?? 0));
-      if (last < 0 || end(x) > end(last)) last = x;
-    }
+  steps: Iterable<number>,
+): { readonly i: number; readonly ns: number } {
+  const over = coverOf(
+    at,
+    (k) => from[k] ?? 0,
+    (k) => to[k] ?? 0,
+  );
+  let most = { i: -1, ns: 0 };
+  for (const i of steps) {
+    const ns = coveredTo(over, c.end[i] ?? 0) - coveredTo(over, c.start[i] ?? 0);
+    if (ns > most.ns) most = { i, ns };
   }
-  return { i, ns };
+  return most;
 }
 
 export function findingsOf(
@@ -353,16 +344,18 @@ function sentenceOf(
   const holder = ({ i, lane, ns }: Holder): Holder => ({ i, lane, ns });
   const unsureIn = (at: readonly number[]): number =>
     at.reduce((n, k) => n + (path.unsure[k] ?? 0), 0);
-  /** Nobody is named: which step it is that may have been waited for in most of one of these stretches. */
+  /** Nobody is named, and the doubtful step only if all of that time is its own: others may have some of it, or weren't sent. */
   const unsure = (at: readonly number[]): Sentence => {
     const ofStep = grouped(at, (k) => path.span[k] ?? 0);
     let most = mostOver(c, path, at, lostOf(c, tree));
     for (const [i, of] of ofStep) {
-      const doubts = [...kidsOf(tree, i)].filter((x) => isDoubtful(c, waited, x));
+      const doubts = kidsOf(tree, i).filter((x) => isDoubtful(c, waited, x));
       const one = mostOver(c, path, of, doubts);
       if (one.ns > most.ns) most = one;
     }
-    return { t: 'unsure', i: most.i, ns: unsureIn(at) };
+    const ns = unsureIn(at);
+    const alone = most.i >= 0 && ns - most.ns < grainOf(c, most.i, most.i);
+    return { t: 'unsure', i: alone ? most.i : null, ns };
   };
   const between = unsureIn(nobodys);
   if (between >= NAMED_SHARE * whole && between > 0 && between >= (top?.ns ?? 0))

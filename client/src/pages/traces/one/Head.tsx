@@ -141,7 +141,8 @@ function Facts({ read, cols, facts, before, counts, onSplit, onAgain }: HeadProp
           {to(counts.joined === 1 ? 'fact.joined.one' : 'fact.joined', { n: count(counts.joined) })}
         </span>
       )}
-      {read.lost.length > 0 && <span>{to('fact.lost', { what: read.lost.join('; ') })}</span>}
+      {/* Each says itself what is missing, or what was odd. */}
+      {read.lost.length > 0 && <span>{read.lost.join('; ')}</span>}
     </div>
   );
 }

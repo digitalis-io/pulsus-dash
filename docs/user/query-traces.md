@@ -70,8 +70,8 @@ starts with your choice, if it can be split by it.
 | **100,000 of 143,210 steps shown** | The rest is left out, the deepest first. The sentence is about all of them |
 | **At least 187,000 steps. Too large to read whole** | Reading stopped at the limit, so nobody is named |
 | **still running** | A step hasn't ended; the picture is as of now. **Read again**, in the line below the sentence, brings what has come since. A trace has a time of its own, so the header has no time range and no refresh here |
-| **Too many traces are being read right now** | The server reads a few large ones at a time. Try again in the seconds that it says |
-| **This trace can't be shown** | It is longer than 104 days, or one of its times is wrong |
+| **Too many traces are being read right now** | The server reads a few at a time, and one large one for each tenant. Try again in the seconds that it says |
+| **This trace can't be shown** | It is longer than 104 days, one of its times is wrong, or none of its steps can be used |
 | **The answer ended early** | What had come is shown. Press **Try again** |
 | **The beginning of this trace wasn't received** | What called the first step is missing, so this is a part of a trace |
 | **–** as *Own work or wait* | Not known: steps below it aren't shown, or the trace wasn't read whole |

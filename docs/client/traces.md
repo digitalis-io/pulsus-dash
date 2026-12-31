@@ -148,7 +148,7 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 3. The lines of attributes are kept as bytes. Each is read once for its values, and again when one of its steps is opened.
 4. After `end` the steps' own attributes can split the trace, too. If the rule then chooses another one, the lanes change once.
 
-A body without `end`, a line that can't be read and the line `error` are said above what came before them.
+A body without `end`, a line that can't be read and the line `error` are said above what came before them. A line may be broken off because the server's time ran out within it: if the next one is `error`, that is what is said.
 
 When the connection breaks or the reading is stopped, the worker is told that nothing more comes: steps that were asked for too early are asked for again, and what isn't there "wasn't read". A fault of the worker's own code is an
 error of its own (`work`), not a reader that couldn't start.
@@ -159,6 +159,7 @@ An own attribute is given up as soon as it can't be on 90 % of the steps any mor
 
 - A step without the attribute changes nothing at a call, whichever side it is on.
 - A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step and is never on the path. Any step may have called it, so it makes the time that it covers unsure for whoever held it. If no step has a caller that was received, one is the first step and of several nobody is named.
+- The heading names the step in doubt only if all of the time that it tells is that step's own; else it speaks of steps.
 - Clocks of two processes differ, but no step begins before the one that called it. "Went on after the answer" is said only if a step ended later even when each process on the way began as early as that allows (`earliestEnd`).
 - "For 310 ms of it nothing was recorded" is said only if the one who is named held all of that time. The gap is among the findings all the same.
 - A step whose caller isn't known may have been called in any gap, so its time counts as recorded for every step. Where steps were left out no gap is told, and below their parent no attempts and no row.

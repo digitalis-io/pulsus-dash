@@ -47,8 +47,11 @@ function troubleText(error: unknown): string {
     if (reason === 'read_places') return to('failed.places', { n: String(n) });
     if (reason === 'large_read_places') return to('failed.largePlaces', { n: String(n) });
   }
-  // It is too long for its times to be exact, or the source found it too large.
-  if (isApiError(error, 'tooBroad')) return to('failed.refused', { message: error.message });
+  // It is too long for its times to be exact, none of its steps can be used, or the source found it too large.
+  if (isApiError(error, 'tooBroad')) {
+    const message = error.message.replace(/^the trace can['’]t be shown: /, '');
+    return to('failed.refused', { message });
+  }
   return errorView(error, NO_DIAGNOSTICS)?.text ?? '';
 }
 

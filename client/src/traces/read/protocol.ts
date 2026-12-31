@@ -110,7 +110,7 @@ export interface Holder {
 export type Sentence =
   /** `also`: a place in `findings`, of one about the same. */
   | { readonly t: 'held'; readonly by: Holder; readonly also: number | null }
-  /** It can't be told whether it was waited for step `i` (null: it isn't here), for `ns` of the longest's time. */
+  /** It can't be told whether it was waited for step `i` (null: it was several, or one that isn't here), for `ns` of the longest's time. */
   | { readonly t: 'unsure'; readonly i: number | null; readonly ns: number }
   | { readonly t: 'nobody'; readonly first: readonly Holder[] }
   | { readonly t: 'cut' };
