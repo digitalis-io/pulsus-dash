@@ -4,7 +4,7 @@ import { screen, within } from '@testing-library/react';
 import { alertEvent } from '../api/stub/events';
 import type { StubSilenceSeed } from '../api/stub/silences';
 import { StubApi } from '../api/StubApi';
-import type { AlertEvent } from '../api/types';
+import type { AlertEvent, ApiError } from '../api/types';
 import { renderApp, T } from './renderApp';
 import { seedWith } from './seeds';
 
@@ -55,6 +55,8 @@ export async function openSilences(
     readonly now?: () => number;
     /** The server's clock, when the browser's is wrong. */
     readonly serverNow?: () => number;
+    /** Reading the list fails from the start. */
+    readonly unread?: ApiError;
     readonly queryClient?: QueryClient;
   } = {},
 ) {
@@ -65,6 +67,7 @@ export async function openSilences(
   (await api.events()).reset([...EVENTS]);
   const stub = await api.silences();
   stub.seed(o.silences ?? []);
+  if (o.unread !== undefined) stub.failure.list = o.unread;
   const app = renderApp(`/t/demo/alerts/${path}`, {
     api,
     now,

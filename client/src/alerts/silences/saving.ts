@@ -1,7 +1,8 @@
 /**
  * Saving the silence of a form. It is sent with the number of rules that the person saw, so the server refuses it when it covers
  * more by now; and never while the numbers in sight are those of an earlier question: a press then waits for the new ones, and counts
- * only when they are the same. A wide one is asked once more.
+ * only when they are the same. A wide one is asked once more. When an answer is lost nobody knows what is stored: the next press finds
+ * out, and leaves what the form says then.
  */
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
@@ -13,9 +14,12 @@ import {
 } from '../../api/silences';
 import { isApiError } from '../../api/types';
 import { useApi } from '../../app/providers';
+import { useClock } from '../../state/useTimeContext';
 import { useCounted, type Counted } from './reads';
 import { isEmpty } from './scope';
+import { serverNow } from './serverClock';
 import { reasonOf } from './wrong';
+import { MIN } from './zoned';
 
 /** What the person is asked to agree to. */
 export interface Sure {
@@ -57,6 +61,30 @@ const unsureIn = (p: SilencePreview): number => Math.max(0, p.confirmRules - p.c
 const numbersOf = (p: SilencePreview): string =>
   JSON.stringify([p.covers.alerts, p.covers.rules, p.confirmRules, p.unsure.count]);
 
+/** The same whatever the order of the members, which the server has in its own. */
+function canon(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canon);
+  if (typeof v !== 'object' || v === null) return v;
+  return Object.entries(v)
+    .filter(([, x]) => x !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([k, x]) => [k, canon(x)]);
+}
+const isSame = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+/** Whether a stored silence is what was sent at `at`: a length is stored as the moments that it stood for. */
+export function isAs(s: Silence, sent: SilenceInput, at: number): boolean {
+  const minutes = sent.schedule?.minutes;
+  return (
+    s.reason === sent.reason &&
+    isSame(s.scope, sent.scope) &&
+    (minutes === undefined
+      ? isSame(s.schedule, sent.schedule)
+      : Math.abs((s.window?.end ?? 0) - at - minutes * MIN) < 1.5 * MIN)
+  );
+}
+
 export function useSaving(p: {
   readonly body: Omit<SilenceInput, 'uid' | 'confirmRules'>;
   /** The silence that is changed; null: a new one. */
@@ -65,6 +93,7 @@ export function useSaving(p: {
 }): Saving {
   const { body, of, onSaved } = p;
   const api = useApi();
+  const clock = useClock();
   const nothing = isEmpty(body.scope);
   const { reason = '', ...asked } = body;
   const question = JSON.stringify(asked);
@@ -83,7 +112,9 @@ export function useSaving(p: {
     null,
   );
   const isBusy = useRef(false);
-  const [uid] = useState(newUid);
+  const uid = useRef('');
+  /** What was sent before from this form: one of these may be stored, though its answer was lost. */
+  const tried = useRef<{ readonly input: SilenceInput; readonly at: number }[]>([]);
 
   const whole = question + reason;
   const sure = asking?.of === question ? asking.sure : null;
@@ -94,14 +125,35 @@ export function useSaving(p: {
   const send = async (confirmRules: number): Promise<SilenceSaved> => {
     const silences = await api.silences();
     const input = { ...asked, reason: reason.trim(), confirmRules };
-    if (of !== null) return silences.update(of.uid, of.etag, input);
+    const now = serverNow(clock);
+    const isMine = (s: Silence): boolean => tried.current.some((t) => isAs(s, t.input, t.at));
+    /** Over one that is stored from an earlier try: what the form says now holds, not what it said then. */
+    const over = async (s: Silence): Promise<SilenceSaved> =>
+      isAs(s, input, now)
+        ? { silence: s, changed: true, onTheirWay: null, unsure: { count: 0, rules: [] } }
+        : silences.update(s.uid, s.etag, input);
+    const create = (): Promise<SilenceSaved> => {
+      uid.current ||= newUid();
+      return silences.create({ ...input, uid: uid.current });
+    };
     try {
-      return await silences.create({ ...input, uid });
+      return await (of === null ? create() : silences.update(of.uid, of.etag, input));
     } catch (e) {
-      // The answer to an earlier try was lost: it is there.
+      if (of !== null) {
+        if (!(e instanceof SilenceStaleError) || !isMine(e.current)) throw e;
+        return await over(e.current);
+      }
       if (reasonOf(e) !== 'silence.uid.taken') throw e;
-      const silence = await silences.get(uid);
-      return { silence, changed: true, onTheirWay: null, unsure: { count: 0, rules: [] } };
+      const s = await silences.get(uid.current);
+      if (s.state === 'ended') {
+        uid.current = '';
+        return await create();
+      }
+      // Somebody else may have changed it since.
+      if (s.updatedAt !== s.createdAt && !isMine(s)) throw new SilenceStaleError(s);
+      return await over(s);
+    } finally {
+      tried.current.push({ input, at: now });
     }
   };
 
@@ -157,6 +209,8 @@ export function useSaving(p: {
       });
   };
 
+  // It can't be counted: what was pressed before is not to be sent when it can be again.
+  if (waiting !== null && counted.wrong !== null) setWaiting(null);
   const onCounted = useEffectEvent(() => {
     if (waiting === null || counted.shown === null) return;
     if (waiting.of === whole && waiting.seen === numbersOf(counted.shown)) save();

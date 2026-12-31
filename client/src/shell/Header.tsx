@@ -16,6 +16,8 @@ import { TimeRangePicker } from './TimeRangePicker';
 import { UserMenu } from './UserMenu';
 import { useShellRoute } from './useShellRoute';
 import styles from './Header.module.css';
+import { t } from '../i18n/t';
+import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 
 function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
@@ -29,7 +31,10 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
 
 function Silenced() {
   const chunk = useChunk(silenceMarkLoader);
-  return chunk.kind === 'ready' ? <chunk.value /> : null;
+  if (chunk.kind === 'ready') return <chunk.value />;
+  if (chunk.kind === 'loading') return null;
+  // A page mustn't look as if nothing were silenced.
+  return <Button onPress={chunk.retry}>{t('silences.unknown')}</Button>;
 }
 
 export function Header() {

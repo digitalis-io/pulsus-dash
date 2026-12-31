@@ -54,10 +54,10 @@ export function MutedNow(p: {
         <div className={cx(styles['nothing'])}>
           {failed ? (
             <Failed counted={counted} />
-          ) : counted.wrong === null && !p.page ? (
-            <span role="status">{ts('now.counting')}</span>
           ) : (
-            <Pic name="bell-off" />
+            <p role="status">
+              {ts(counted.nothing ? 'now.none' : wrong === null ? 'now.counting' : 'now.refused')}
+            </p>
           )}
         </div>
       </div>

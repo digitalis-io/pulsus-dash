@@ -1,4 +1,4 @@
-/** The mark that says in the header that alerts are silenced: a chunk of its own, and a page without it goes on. */
+/** The mark that says in the header that alerts are silenced: a chunk of its own. A page goes on without it, and says so. */
 import { chunkLoader } from '../app/chunkLoader';
 
 export const silenceMarkLoader = chunkLoader(() =>

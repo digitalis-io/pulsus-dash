@@ -24,8 +24,9 @@ import {
   type Length,
   type When,
 } from '../../../alerts/silences/when';
-import { momentText } from '../../../alerts/silences/words';
+import { momentText, zoneText } from '../../../alerts/silences/words';
 import { partOf, wrongText } from '../../../alerts/silences/wrong';
+import { browserTimeZone } from '../../../i18n/format';
 import { Checkbox } from '../../../kit/Checkbox';
 import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
@@ -100,7 +101,17 @@ export function QuickSilence(p: {
       <div className={cx(styles['quick'])} data-quick-silence="">
         <div className={cx(styles['quickLeft'])}>
           <div className={cx(styles['quickFields'])}>
-            <Tray icon="clock" title={ts('form.long')} level={3}>
+            <Tray
+              icon="clock"
+              title={ts('form.long')}
+              level={3}
+              right={
+                // Not the browser's own: the times below are easily taken for those of the wall clock.
+                zone !== browserTimeZone() && (
+                  <span className={cx(styles['zone'])}>{zoneText(zone)}</span>
+                )
+              }
+            >
               <div className={cx(styles['offered'])} role="group" aria-label={ts('form.long')}>
                 {OFFERED.map((l) => (
                   <ToggleButton

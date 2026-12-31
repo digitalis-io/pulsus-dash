@@ -2,6 +2,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../../../api/types';
+import { zoneText } from '../../../alerts/silences/words';
 import { say } from '../../../alerts/silences/said';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { silenceMarkLoader } from '../../../shell/silenceMark';
@@ -363,7 +364,7 @@ describe('from an alert', () => {
   it('names the time zone when it isn’t the browser’s', async () => {
     const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const here = await open({ timeZone: browser });
-    expect(here.form.queryByText(/ time$|^UTC$/)).toBeNull();
+    expect(here.form.queryByText(zoneText(browser))).toBeNull();
     cleanup();
     const there = await open({ timeZone: 'Asia/Tokyo' });
     expect(there.form.getByText('Tokyo time')).toBeInTheDocument();
@@ -488,10 +489,10 @@ describe('the mark in the header', () => {
   const mark = () => document.querySelector<HTMLElement>('[data-silence-mark]');
 
   it('says that it isn’t known, while the silences can’t be read', async () => {
-    const app = await openSilences('rules');
-    app.stub.failure.list = new ApiError('unavailable', 'x');
-    app.stub.seed([all]);
-    app.queryClient.clear();
+    const app = await openSilences('rules', {
+      silences: [all],
+      unread: new ApiError('unavailable', 'x'),
+    });
     const link = await screen.findByRole('link', { name: 'Silences unknown' });
     expect(link).toHaveAttribute('href', expect.stringContaining('/alerts/silences'));
     delete app.stub.failure.list;
@@ -509,7 +510,7 @@ describe('the mark in the header', () => {
     app.stub.failure.list = new ApiError('unavailable', 'x');
     await act(() => app.queryClient.invalidateQueries());
     await waitFor(() => {
-      expect(mark()).toHaveTextContent(/No silence as of \d\d:\d\d/);
+      expect(mark()).toHaveTextContent(/No silence\s*as of \d\d:\d\d/);
     });
     cleanup();
     const on = await openSilences('rules', { silences: [all] });

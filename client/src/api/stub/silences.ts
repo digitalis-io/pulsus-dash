@@ -281,6 +281,7 @@ export class StubSilences implements SilencesApi {
       const from = Number(q.cursor ?? 0);
       const to = from + (q.limit ?? 50);
       return {
+        at: this.now(),
         items: all.slice(from, to),
         ...(to < all.length ? { nextCursor: String(to) } : {}),
       };

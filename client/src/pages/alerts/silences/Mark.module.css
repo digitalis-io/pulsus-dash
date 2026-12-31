@@ -52,6 +52,20 @@
   color: var(--state-text);
 }
 
+/* What is shown may no longer hold: said, without a colour of its own. */
+.old {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 calc(var(--space-2) + var(--space-0-5));
+  border-inline-start: var(--border-hairline) solid var(--border-control);
+  color: var(--text-muted);
+}
+
+.short {
+  display: none;
+}
+
 .soon:not(:has(button)) {
   padding-inline-end: calc(var(--space-2) + var(--space-0-5));
 }
@@ -100,6 +114,10 @@
 @media (width < 720px) {
   .word {
     display: none;
+  }
+
+  .short {
+    display: inline;
   }
 
   .message {

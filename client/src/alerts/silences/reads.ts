@@ -11,8 +11,10 @@ import type { Silence, SilenceInput, SilencePreview, SilenceState } from '../../
 import { isApiError, type ApiError } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { withTimeout } from '../../data/requestTimeout';
+import type { Clock } from '../../state/clock';
 import { useClock } from '../../state/useTimeContext';
 import { boundaryDue, useWallClock } from '../../state/wallClock';
+import { noteServerTime, serverNow, useAhead } from './serverClock';
 import { MIN } from './zoned';
 
 const KEY = 'silences';
@@ -23,11 +25,12 @@ const PAGE = 200;
 const PAGES = 4;
 
 const dueNextMinute = boundaryDue(MIN);
-/** The time now, again each minute. */
+/** The time now by the server's clock, again each minute. */
 export function useNow(): number {
   const clock = useClock();
+  const ahead = useAhead();
   useWallClock(dueNextMinute);
-  return clock.now();
+  return clock.now() - ahead;
 }
 
 export const invalidateSilences = (qc: QueryClient): Promise<void> =>
@@ -35,6 +38,7 @@ export const invalidateSilences = (qc: QueryClient): Promise<void> =>
 
 async function readAll(
   api: Api,
+  clock: Clock,
   state: readonly SilenceState[],
   signal: AbortSignal,
 ): Promise<readonly Silence[]> {
@@ -45,6 +49,7 @@ async function readAll(
     const page = await withTimeout(signal, (s) =>
       silences.list({ state, limit: PAGE, ...(cursor === undefined ? {} : { cursor }) }, s),
     );
+    if (page.at !== undefined) noteServerTime(page.at, clock.now());
     out.push(...page.items);
     cursor = page.nextCursor;
     if (cursor === undefined) break;
@@ -52,12 +57,18 @@ async function readAll(
   return out;
 }
 
+/** How soon one is read again that the server had as active still when its time ran out. */
+const OVER_MS = 5_000;
+
 /** When the next of them begins or ends, and never later than `LIVE_MS`: it is read again then. */
 function dueIn(silences: readonly Silence[] | undefined, now: number): number {
   const next = (silences ?? [])
     .flatMap((s) => (s.window === undefined ? [] : [s.window.start, s.window.end]))
     .filter((ms) => ms > now)
     .map((ms) => ms - now + 1_000);
+  if (silences?.some((s) => s.state === 'active' && (s.window?.end ?? now + 1) <= now) === true) {
+    next.push(OVER_MS);
+  }
   return Math.max(1_000, Math.min(LIVE_MS, ...next));
 }
 
@@ -70,12 +81,13 @@ export function useSilences(which: 'now' | 'open') {
     queryFn: ({ signal }) =>
       readAll(
         api,
+        clock,
         which === 'now' ? ['active', 'unreadable'] : ['active', 'planned', 'unreadable'],
         signal,
       ),
     staleTime: 5_000,
     refetchOnWindowFocus: 'always',
-    refetchInterval: (q) => dueIn(q.state.data, clock.now()),
+    refetchInterval: (q) => dueIn(q.state.data, serverNow(clock)),
   });
 }
 
@@ -130,6 +142,8 @@ const REST_MS = 200;
 /** What is muted now changes while a form is open. */
 const COUNT_MS = 15_000;
 
+const isLongAgo = (ms: number): boolean => Date.now() - ms > 2 * COUNT_MS;
+
 export interface Counted {
   /** The last answer, also to the question before; null: none yet. */
   readonly shown: SilencePreview | null;
@@ -138,6 +152,8 @@ export interface Counted {
   /** Why there is none for it. */
   readonly wrong: ApiError | null;
   readonly retry: () => void;
+  /** Nothing is chosen, so there is nothing to count. */
+  readonly nothing: boolean;
 }
 
 /** What the silence of a form would do; null: nothing is chosen. */
@@ -154,6 +170,7 @@ export function useCounted(body: SilenceInput | null): Counted {
     enabled: rested !== '' && rested === text,
     placeholderData: keepPreviousData,
     refetchInterval: COUNT_MS,
+    refetchOnWindowFocus: 'always',
     staleTime: 0,
     gcTime: 60_000,
     // A refusal stays one.
@@ -166,12 +183,16 @@ export function useCounted(body: SilenceInput | null): Counted {
   const retry = useCallback(() => {
     void refetch();
   }, [refetch]);
-  const settled = rested === text && !read.isPlaceholderData;
+  // An answer to the same question from before counts only once it has been asked again; and one from before the window was hidden,
+  // where nothing is read, not while it is read again.
+  const isOld = read.isFetching && isLongAgo(read.dataUpdatedAt);
+  const settled = rested === text && !read.isPlaceholderData && read.isFetchedAfterMount && !isOld;
   const error = settled && read.error !== null ? read.error : null;
   return {
     shown: text === '' ? null : (read.data ?? last),
     fresh: text !== '' && settled && read.data !== undefined && error === null,
     wrong: text === '' ? null : (error as ApiError | null),
     retry,
+    nothing: text === '',
   };
 }

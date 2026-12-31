@@ -43,7 +43,8 @@ export function WhyFields(p: {
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
           e.preventDefault();
-          saving.save();
+          // While "Sure?" stands there only its button agrees.
+          if (saving.sure === null) saving.save();
         }}
       />
       <div className={cx(styles['reasons'])}>

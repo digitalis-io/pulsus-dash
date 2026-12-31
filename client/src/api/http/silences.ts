@@ -31,7 +31,11 @@ export class HttpSilences implements SilencesApi {
   ): Promise<SilencePage> {
     const { state, ...rest } = q;
     const query = { ...rest, ...(state === undefined ? {} : { state: state.join(',') }) };
-    return call(() => this.client.GET(SILENCES, { params: { query }, ...sig(signal) }));
+    return call(async () => {
+      const r = await this.client.GET(SILENCES, { params: { query }, ...sig(signal) });
+      const at = Date.parse(r.response.headers.get('Date') ?? '');
+      return r.data === undefined || Number.isNaN(at) ? r : { ...r, data: { ...r.data, at } };
+    });
   }
 
   get(uid: string, signal?: AbortSignal): Promise<Silence> {
@@ -76,8 +80,11 @@ export class HttpSilences implements SilencesApi {
     );
   }
 
-  labels(name?: string, signal?: AbortSignal): Promise<SilenceLabels> {
-    const query = name === undefined ? {} : { name };
+  labels(name?: string, signal?: AbortSignal, q?: string): Promise<SilenceLabels> {
+    const query = {
+      ...(name === undefined ? {} : { name }),
+      ...(q === undefined ? {} : { q }),
+    };
     return call(() => this.client.GET(`${SILENCES}/labels`, { params: { query }, ...sig(signal) }));
   }
 }

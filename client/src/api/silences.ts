@@ -20,7 +20,8 @@ export type SilencePreview = Readonly<S['SilencePreview']>;
 export type SilenceWarning = SilencePreview['warnings'][number];
 export type SilenceLabels = Readonly<S['SilenceLabels']>;
 export type SilenceState = Silence['state'];
-export type SilencePage = Readonly<S['SilenceList']>;
+/** `at`: the server's clock as it answered, when it said so. */
+export type SilencePage = Readonly<S['SilenceList']> & { readonly at?: number };
 
 /**
  * Errors: `invalid` with `fields` (the reason is a `messageKey` such as `silence.too_long`), `conflict` with the reason in

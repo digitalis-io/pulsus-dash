@@ -11,7 +11,34 @@
   font-size: var(--font-size-sm);
 }
 
+/* One stands in every row, so until the row is pointed at, or the button has the focus, it is a bell alone. */
+.row[data-quiet]:not([data-hovered], [data-focused], [data-pressed]) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+[role='row']:not(:hover, :focus-visible)
+  > *
+  > .row[data-quiet]:not([data-focused], [data-pressed])
+  > span:last-child {
+  opacity: 0;
+}
+
 .icon {
   width: var(--size-control);
   padding: 0;
+}
+
+/* Nothing points at a row there: the bell alone, as in the list of rules. */
+@media (hover: none) {
+  .row[data-quiet] {
+    justify-content: center;
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  .row[data-quiet] > span:last-child {
+    display: none;
+  }
 }

@@ -63,6 +63,7 @@ export function SilenceButton(p: {
         isDisabled={!may}
         {...(p.describedBy === undefined ? {} : { 'aria-describedby': p.describedBy })}
         data-silence=""
+        {...(as === 'row' ? { 'data-quiet': '' } : {})}
         onHoverStart={preload}
         onFocus={preload}
         onPress={() => {
@@ -70,7 +71,7 @@ export function SilenceButton(p: {
         }}
       >
         <Icon name="bell-off" />
-        {as !== 'icon' && ts('form.silence')}
+        {as !== 'icon' && <span>{ts('form.silence')}</span>}
       </Button>
       {open && (
         <Form

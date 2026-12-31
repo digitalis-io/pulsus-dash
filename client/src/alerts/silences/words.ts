@@ -67,14 +67,13 @@ export function repeatTimes(r: Repeating): string {
 export const windowText = (w: SilenceWindow, now: number, zone: string): string =>
   `${dayTextCap(w.start, now, zone)} ${timesText(w, now, zone)}`;
 
-/** `8 min`, `1 h 30`, `2 d 4 h`; never less than a minute. */
+/** `8 min`, `1 h 23 min`, `2 d 4 h`; never less than a minute. */
 export function longText(ms: number): string {
   const min = Math.max(1, Math.round(ms / MIN));
-  if (min < 100 && min % 60 !== 0) return ts('long.min', { n: min });
-  const half = Math.round((ms / HOUR) * 2);
-  if (half < 72) {
-    const h = Math.floor(half / 2);
-    return half % 2 === 1 ? ts('long.half', { n: h }) : ts('long.hours', { n: h });
+  if (min < 60) return ts('long.min', { n: min });
+  if (min < 36 * 60) {
+    const [h, rest] = [Math.floor(min / 60), min % 60];
+    return rest === 0 ? ts('long.hours', { n: h }) : ts('long.hoursMin', { n: h, min: rest });
   }
   // A day within minutes of its end is a day.
   const d = Math.floor(ms / DAY + 0.02);

@@ -7,6 +7,7 @@ import { useClock } from '../../state/useTimeContext';
 import { useTimeZone } from '../../state/timeZone';
 import { invalidateSilences } from './reads';
 import { say, type Said } from './said';
+import { serverNow } from './serverClock';
 import { tn, ts } from './t';
 import { momentText } from './words';
 import { wrongText } from './wrong';
@@ -24,6 +25,15 @@ export function savedText(s: SilenceSaved, isNew: boolean, now: number, zone: st
     tn('said.until', muting, { time: momentText(window.end, now, zone) }),
     // Null: they couldn't be counted, and nothing is said of them.
     ...(onTheirWay === null || onTheirWay === 0 ? [] : [tn('said.onTheirWay', onTheirWay)]),
+  ].join(' ');
+}
+
+/** What the end of it did. */
+function endedText(s: Silence, which: 'window' | 'all'): string {
+  if (s.state === 'planned') return ts('said.cancelled');
+  return [
+    ts(which === 'window' ? 'said.window' : 'said.ended'),
+    ...(s.muting === 0 ? [] : [tn('said.told', s.muting)]),
   ].join(' ');
 }
 
@@ -46,7 +56,13 @@ export function useActs(): Acts {
   const isBusy = useRef(false);
 
   const run = useCallback(
-    (uid: string, f: () => Promise<SilenceChanged>, said: (r: SilenceChanged) => Said) => {
+    (
+      uid: string,
+      f: () => Promise<SilenceChanged>,
+      said: (r: SilenceChanged) => Said,
+      /** What can be done about a failure, where no button stands for it any more. */
+      act?: Said['act'],
+    ) => {
       // Two presses are one.
       if (isBusy.current) return;
       isBusy.current = true;
@@ -57,7 +73,7 @@ export function useActs(): Acts {
             say(said(r));
           },
           (e: unknown) => {
-            say({ text: wrongText(e) });
+            say({ text: wrongText(e), ...(act === undefined ? {} : { act }) });
           },
         )
         .then(() => invalidateSilences(qc))
@@ -77,7 +93,7 @@ export function useActs(): Acts {
         async () => (await api.silences()).extend(s.uid, s.etag, minutes),
         (r) => ({
           text: ts('said.extended', {
-            time: momentText(r.window?.end ?? r.last, clock.now(), zone),
+            time: momentText(r.window?.end ?? r.last, serverNow(clock), zone),
           }),
         }),
       );
@@ -93,13 +109,27 @@ export function useActs(): Acts {
         (r) => {
           const act = again === undefined ? {} : { act: { label: ts('again'), run: again } };
           if (!r.changed) return { text: ts('said.wasOver'), ...act };
-          if (s.state === 'planned') return { text: ts('said.cancelled'), ...act };
-          const told = s.muting === 0 ? [] : [tn('said.told', s.muting)];
-          return which === 'window'
-            ? { text: [ts('said.window'), ...told].join(' ') }
-            : { text: [ts('said.ended'), ...told].join(' '), ...act };
+          return { text: endedText(s, which), ...(which === 'window' ? {} : act) };
         },
       );
+    },
+    [api, run],
+  );
+
+  const undo = useCallback(
+    (s: Silence): Said['act'] => {
+      const act = {
+        label: ts('said.undo'),
+        run: () => {
+          run(
+            s.uid,
+            async () => (await api.silences()).end(s.uid, 'all'),
+            (r) => ({ text: r.changed ? endedText(s, 'all') : ts('said.wasOver') }),
+            act,
+          );
+        },
+      };
+      return act;
     },
     [api, run],
   );
@@ -107,21 +137,13 @@ export function useActs(): Acts {
   const saved = useCallback(
     (s: SilenceSaved, isNew: boolean) => {
       void invalidateSilences(qc);
+      const act = isNew ? undo(s.silence) : undefined;
       say({
-        text: savedText(s, isNew, clock.now(), zone),
-        ...(isNew
-          ? {
-              act: {
-                label: ts('said.undo'),
-                run: () => {
-                  end(s.silence, 'all');
-                },
-              },
-            }
-          : {}),
+        text: savedText(s, isNew, serverNow(clock), zone),
+        ...(act === undefined ? {} : { act }),
       });
     },
-    [clock, end, qc, zone],
+    [clock, qc, undo, zone],
   );
   return { busy, extend, end, saved };
 }

@@ -116,23 +116,31 @@ function usePlaces(field: 'folder' | 'board', q: string) {
     isPending: read.isPending,
   };
 }
+const isIn = (text: string, q: string): boolean => text.toLowerCase().includes(q.toLowerCase());
+
 interface Read {
   readonly data: { readonly items: readonly Entry[]; readonly more: boolean } | undefined;
   readonly isError: boolean;
   readonly isPending: boolean;
 }
 
-const labelsKey = (name?: string) => ['silences', 'labels', name ?? ''];
-function useLabelReads(names: readonly string[]) {
+const labelsKey = (name = '', q = '') => ['silences', 'labels', name, q];
+/** The values of each label. Of one that has more than were read the server looks for `q` among all of them. */
+function useLabelReads(names: readonly string[], q: string) {
   const api = useApi();
-  return useQueries({
-    queries: names.map((name) => ({
-      queryKey: labelsKey(name),
-      queryFn: async ({ signal }: { signal: AbortSignal }) =>
-        (await api.silences()).labels(name, signal),
-      ...FRESH,
-    })),
+  const read = (name: string, of: string) => ({
+    queryKey: labelsKey(name, of),
+    queryFn: async ({ signal }: { signal: AbortSignal }) =>
+      (await api.silences()).labels(name, signal, of === '' ? undefined : of),
+    ...FRESH,
   });
+  const first = useQueries({ queries: names.map((name) => read(name, '')) });
+  const isCut = (i: number): boolean =>
+    q !== '' && !isIn(names[i] ?? '', q) && first[i]?.data?.truncated === true;
+  const found = useQueries({
+    queries: names.map((name, i) => ({ ...read(name, q), enabled: isCut(i) })),
+  });
+  return first.map((r, i) => (isCut(i) ? (found[i] ?? r) : r));
 }
 
 function EntryRow(p: {
@@ -300,7 +308,7 @@ export function WhatFields(p: {
     .map((l) => l.value);
   // A label of the silence that no alert has now stands there too.
   for (const c of scope.conditions ?? []) if (!names.includes(c.label)) names.push(c.label);
-  const values = useLabelReads(names);
+  const values = useLabelReads(names, q);
 
   const place = (kind: 'rule' | 'folder' | 'board', icon: Glyph, title: string, read: Read) => {
     const from: Source = { kind };
@@ -324,18 +332,20 @@ export function WhatFields(p: {
   };
   const inLabels = names.map((label, i) => {
     const read = values[i];
-    const isName = q !== '' && label.toLowerCase().includes(q.toLowerCase());
+    const isName = q !== '' && isIn(label, q);
     const all = (read?.data?.items ?? []).map((v): Entry => ({
       value: v.value,
       text: v.value,
       alerts: v.alerts,
     }));
-    const entries =
-      q === '' || isName ? all : all.filter((e) => e.text.toLowerCase().includes(q.toLowerCase()));
+    const entries = q === '' || isName ? all : all.filter((e) => isIn(e.text, q));
     const start = isName ? null : startIn(entries, q);
     return { label, read, entries, start };
   });
-  const reading = [rules, folders, boards, labels, ...values].some((r) => r.isPending);
+  const reads = [rules, folders, boards, labels, ...values];
+  const reading = reads.some((r) => r.isPending);
+  // Then "nothing" would be more than is known.
+  const isCut = known.length > SEARCHED || reads.some((r) => r.isError);
   const found =
     (rules.data?.items.length ?? 0) +
     (folders.data?.items.length ?? 0) +
@@ -429,7 +439,7 @@ export function WhatFields(p: {
         )}
         {q !== '' && found === 0 && (
           <p className={cx(styles['note'])} role="status">
-            {reading ? ts('what.looking') : ts('what.nothing', { q })}
+            {reading ? ts('what.looking') : isCut ? ts('what.cut') : ts('what.nothing', { q })}
           </p>
         )}
       </div>

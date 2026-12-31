@@ -619,10 +619,6 @@ p.line,
     order: 2;
   }
 
-  .zone {
-    display: none;
-  }
-
   .quick {
     display: flex;
     flex-direction: column;

@@ -12,6 +12,7 @@ import { preloadRoute } from '../../../app/routeModules';
 import { useActs, type Acts } from '../../../alerts/silences/acts';
 import { useEnded, useNow, useSilences } from '../../../alerts/silences/reads';
 import { namesOf } from '../../../alerts/silences/scope';
+import { useAhead } from '../../../alerts/silences/serverClock';
 import { isSoon } from '../../../alerts/silences/soon';
 import { tn, ts } from '../../../alerts/silences/t';
 import { fromSchedule, windowsIn, type When } from '../../../alerts/silences/when';
@@ -193,7 +194,7 @@ function ActiveCard(p: { readonly s: Silence; readonly c: Ctx }): JSX.Element {
   const w = s.window ?? { start: c.now, end: c.now };
   const soon = isSoon(s, c.now);
   const when = whenOf(s, c.zone);
-  const share = Math.max(0, Math.min(1, (w.end - c.now) / Math.max(1, w.end - w.start)));
+  const gone = Math.max(0, Math.min(1, (c.now - w.start) / Math.max(1, w.end - w.start)));
   const isOnce = s.schedule?.repeat === undefined;
   return (
     <li
@@ -204,9 +205,13 @@ function ActiveCard(p: { readonly s: Silence; readonly c: Ctx }): JSX.Element {
       <p className={cx(styles['left'])}>
         <b>{longText(w.end - c.now)}</b>
         <span>{ts(soon ? 'left.firing' : 'left')}</span>
-        <span className={cx(styles['until'])} title={windowText(w, c.now, c.zone)}>
-          {ts('until', { time: momentText(w.end, c.now, c.zone) })}
+      </p>
+      <p className={cx(styles['span'])} title={windowText(w, c.now, c.zone)}>
+        <span>{ts('since', { time: momentText(w.start, c.now, c.zone) })}</span>
+        <span className={cx(styles['bar'])} aria-hidden="true" data-gone="">
+          <Placed at={{ '--share': gone }} />
         </span>
+        <span>{ts('until', { time: momentText(w.end, c.now, c.zone) })}</span>
       </p>
       <h3 className={cx(styles['reason'])}>{s.reason}</h3>
       <What s={s} />
@@ -220,9 +225,6 @@ function ActiveCard(p: { readonly s: Silence; readonly c: Ctx }): JSX.Element {
         <span>{s.muting === 0 ? ts('muting.none') : tn('muting', s.muting)}</span>
         <Who s={s} c={c} />
       </p>
-      <span className={cx(styles['bar'])} aria-hidden="true">
-        <Placed at={{ '--share': share }} />
-      </span>
       {c.may && (
         <div className={cx(styles['actions'])}>
           {isOnce &&
@@ -400,6 +402,7 @@ export function SilencesPage(): JSX.Element {
   const session = useSession();
   const navigate = useNavigate();
   const now = useNow();
+  const ahead = useAhead();
   const may = useCan('alert.silence');
   const acts = useActs();
   const open = useSilences('open');
@@ -465,7 +468,7 @@ export function SilencesPage(): JSX.Element {
       {!may && <p className={cx(styles['viewer'])}>{ts('viewer')}</p>}
       {open.isError && (
         <div className={cx(styles['notice'])} role="alert">
-          <p>{ts('old', { time: momentText(open.dataUpdatedAt, now, timeZone) })}</p>
+          <p>{ts('old', { time: momentText(open.dataUpdatedAt - ahead, now, timeZone) })}</p>
           <Button onPress={() => void open.refetch()}>{ts('retry')}</Button>
         </div>
       )}
