@@ -60,7 +60,7 @@ export const oneTraceMessages = {
   'fact.heaped': '{n} steps drawn as how many work at once',
   'fact.joined': '{n} steps share a pixel with others',
   'fact.lost': 'Left out: {what}',
-  'split.name': 'Split by {by}, {n} values. Change what the lanes are',
+  'split.name': '{n} {by}: change what the lanes are',
   'split.title': 'What the lanes are',
   'split.values': '{n} values',
   'split.stepName': 'name of the step',
