@@ -465,12 +465,12 @@ Large reads MUST be bounded together, for a server and for a tenant:
 | Bound | Number |
 |---|---|
 | Traces read at once | 16 a server; a tenant half of its places, 8 at most, and all access tokens of a tenant half of that; 5 s of waiting, then 429 |
-| Those that keep over 8 MB | 2 a server, one a tenant, at most 96 MB each; 4 may wait, 2 of a tenant, 10 s; one more is refused at once. A tenant's access tokens are within its share |
+| Those that keep over 8 MB | 2 a server, one a tenant, at most 96 MB each; 2 of a tenant may wait, 10 s; one more is refused at once. A tenant's access tokens are within its share |
 | One trace | 256 MB of the source's answer or 250,000 steps, then what is whole is the answer; 100,000 steps are sent |
 | Time | first byte 30 s, reading 90 s, all 120 s, then only the piece that is being written is finished; a reader that doesn't take a piece, 1 MB at most, in 10 s is cut off |
 | Reads for lists | the lane of T07 §4.16: 4 a tenant, 2 for one request, 20 s in all |
 
-One tenant, its programs included, MUST NOT be able to keep another from a large trace: its own share comes first, then the server's, both for places and for the seats to wait on.
+One tenant, its programs included, MUST NOT be able to keep another from a large trace: its own share comes first, then the server's, and who waits for its tenant's own place MUST NOT take a place or a seat from another tenant.
 
 A place MUST be given back when the last line is written, and on an error, a cancel and a panic. Once a body has begun, its read MUST NOT be sent again.
 

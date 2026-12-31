@@ -28,7 +28,7 @@ func isBusy(err error) string {
 const short, never = 100 * time.Millisecond, time.Hour
 
 func fewPlaces() bigReadLimits {
-	return bigReadLimits{places: 4, tenant: 2, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}
+	return bigReadLimits{places: 4, tenant: 2, large: 2, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}
 }
 
 func enterOne(t *testing.T, b *BigReads, who uuid.UUID, token bool) *Place {
@@ -98,7 +98,7 @@ func TestBigReads(t *testing.T) {
 // Large places: one a tenant, tokens within it, and a part of the seats to wait on, so that one tenant can't keep the others from theirs.
 func TestBigReadsLarge(t *testing.T) {
 	ctx := context.Background()
-	b := newBigReads(bigReadLimits{places: 20, tenant: 10, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}, nil)
+	b := newBigReads(bigReadLimits{places: 20, tenant: 10, large: 2, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}, nil)
 	ada, bob, cy := uuid.New(), uuid.New(), uuid.New()
 	large := func(who uuid.UUID, token bool) (*Place, chan error) {
 		p, got := enterOne(t, b, who, token), make(chan error, 1)
@@ -186,7 +186,7 @@ func TestBigReadsLarge(t *testing.T) {
 // place, and gets it as soon as one is free.
 func TestBigReadsThirdTenant(t *testing.T) {
 	ctx := context.Background()
-	b := newBigReads(bigReadLimits{places: 20, tenant: 10, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}, nil)
+	b := newBigReads(bigReadLimits{places: 20, tenant: 10, large: 2, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}, nil)
 	var first []*Place
 	waited := make(chan error, 4)
 	for _, who := range []uuid.UUID{uuid.New(), uuid.New()} {
@@ -223,7 +223,7 @@ func TestBigReadsThirdTenant(t *testing.T) {
 
 // Whatever happens at once, never more than the limits have a place, and all are free in the end.
 func TestBigReadsRace(t *testing.T) {
-	l := bigReadLimits{places: 5, tenant: 3, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: 5 * time.Millisecond, waitLarge: 5 * time.Millisecond}
+	l := bigReadLimits{places: 5, tenant: 3, large: 2, tenantLarge: 1, tenantWaiting: 2, wait: 5 * time.Millisecond, waitLarge: 5 * time.Millisecond}
 	b := newBigReads(l, nil)
 	tenants := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	var in, large [4]atomic.Int64 // of each tenant, and of all

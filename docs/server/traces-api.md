@@ -116,11 +116,11 @@ Nobody knows how large a trace is before it is read, so `BigReads` (`internal/ga
 | Guard | Number | Who waits, how long | Then |
 |---|---|---|---|
 | Traces being read | 16 a server; a tenant half of `pulsusdb.tenant_concurrency`, 1 to 8; all access tokens of a tenant together half of that, at least 1 | before the source is asked, 5 s | 429, `hint.reason: read_places`, `Retry-After: 5` |
-| Large places: needed to keep more than 8 MB | 2 a server, 1 a tenant, its access tokens included | at most 4, of a tenant 2, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; at once if no seat to wait on is free |
+| Large places: needed to keep more than 8 MB | 2 a server, 1 a tenant, its access tokens included | 2 of a tenant, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; at once if no seat to wait on is free |
 | The source | 30 s to its first byte, 90 s in all | – | 504, and the call is cancelled |
 | A caller that doesn't take a piece (1 MB at most) | 10 s | – | the connection is closed; the log says `trace_reader_stopped` with the tenant, without the trace |
 
-A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and two seats, and another tenant's large trace still finds a place.
+A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and have two reads wait, and those wait for their own tenant: however many tenants do so, another one's large trace is next for a place of the server's. All that wait have a small place, so there are never more than 14.
 
 **Memory.** At most 16 × 8 + 2 × 96 = 320 MB are kept of traces. Beside that each read has room to work, up to 8 MB: the step that is being read, a very deep trace while its path is worked out, the parts of a line, and the zip writer (0.8 MB). So all together take at most 450 MB; the process may use more until the next garbage collection.
 `TestTraceGuardHostile` measures what is live for traces made to break this: the most is 99 MB, for one that is as deep and as full as it may be.
