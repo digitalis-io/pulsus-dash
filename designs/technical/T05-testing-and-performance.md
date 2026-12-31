@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.245-rc · 2026-12-31 |
+| **Version** | 1.246-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2204,7 +2204,7 @@ Meta-testing:
 | 1.237-rc | 2026-12-30 | `unit:log-minimap`: the longest bar is 4 px |
 | 1.238-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §7.1 adds `unit:silence-scope`, `unit:silence-windows` and `itest:silence-store` |
 | 1.239-rc | 2026-12-30 | §7.1 adds `itest:inhibited-all-clear`; `itest:pagerduty-resolve-handoff`: a policy that moves an inhibited alert closes its incident later |
-| 1.245-rc | 2026-12-31 | §7.1 adds `itest:silence-marks` and `bench:silence-marks` |
+| 1.246-rc | 2026-12-31 | §7.1 adds `itest:silence-marks` and `bench:silence-marks` |
 | 1.243-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §7.1 `itest:delivery-order` covers that nothing older than what was sent is sent |
 | 1.240-rc | 2026-12-30 | #862: §7.1 `e2e:one-page-per-incident`: in `TestOnePagePerIncidentGrouperStalled` the grouper is held until the three fallback pages are in, not for 160 s, and the fourth rule has a healthy series instead of none (without one it is paged for NoData) |
 | 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
