@@ -575,6 +575,8 @@ type EvalMark struct {
 	// Settle reports that the tick ran unpaused and left no instance Paused or awaiting damping
 	// confirmation: it settles the rule's resumed pause spans (#616).
 	Settle bool
+	// SettleAt is when it does: at the tick, or just after the resume when that is later but the tick read the rule after it.
+	SettleAt time.Time
 }
 
 // The reasons of a missed range: the rule was not run, or its previous query had not returned.
