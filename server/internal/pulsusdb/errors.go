@@ -77,6 +77,8 @@ type Error struct {
 	Sent, GotHeaders bool
 	// bodyCap marks errBodyCap (IsBodyCap).
 	bodyCap bool
+	// noSeries marks the fault of a source that means "no series" (call.noSeries).
+	noSeries bool
 }
 
 func (e *Error) Error() string { return "pulsusdb: " + e.Kind.String() + ": " + e.Message }

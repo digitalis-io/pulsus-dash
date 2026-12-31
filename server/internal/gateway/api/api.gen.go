@@ -12870,6 +12870,17 @@ type TraceSelection struct {
 	To    int64 `json:"to"`
 }
 
+// TraceSeriesFrame A SeriesFrame whose labels keep their types. The label of an attribute that the steps lack is not there. A least, greatest, average or percentile is null where no step was, or where it was 0: the source may write both alike. For all but durations an entry of `infos` in `completeness` then says so. A count or a sum is 0 where no step was.
+type TraceSeriesFrame struct {
+	Key        string            `json:"key"`
+	Labels     map[string]string `json:"labels"`
+	Timestamps []int64           `json:"timestamps"`
+
+	// Types Of the labels that are not text, by name; absent when all are. "1" and 1 are two series
+	Types  *map[string]TraceValueType `json:"types,omitempty"`
+	Values []FrameValue               `json:"values"`
+}
+
 // TraceSplit defines model for TraceSplit.
 type TraceSplit struct {
 	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
@@ -12911,9 +12922,10 @@ type TraceSplitsResponse struct {
 
 // TraceSummary defines model for TraceSummary.
 type TraceSummary struct {
+	// DurationNs The source rounds it down to a millisecond. It is exact when the longest step was found, and never less than a step that was
 	DurationNs int64 `json:"duration_ns"`
 
-	// Failed Whether a step that was found failed; null when the search does not say
+	// Failed Whether a step that was found failed; null when the search does not say: over 100 were found, and none of those looked at failed; the query ends in `with (…)` and does not select the status; or it names another attribute that is called `status`
 	Failed *bool `json:"failed"`
 
 	// Matched How many of its steps the query found
@@ -12999,8 +13011,10 @@ type TraceValueType string
 type TraceqlPlannedQuery struct {
 	Bytes    int    `json:"bytes"`
 	Expanded string `json:"expanded"`
-	Query    string `json:"query"`
-	StepMs   int64  `json:"step_ms"`
+
+	// Query The text that was sent: `expanded` with the filters, and for a search with `| select(status)`, by which `failed` is told
+	Query  string `json:"query"`
+	StepMs int64  `json:"step_ms"`
 }
 
 // TraceqlRangeRequest defines model for TraceqlRangeRequest.
@@ -13032,7 +13046,7 @@ type TraceqlRangeResponse struct {
 type TraceqlSeriesResponse struct {
 	Completeness Completeness              `json:"completeness"`
 	End          int64                     `json:"end"`
-	Frames       []SeriesFrame             `json:"frames"`
+	Frames       []TraceSeriesFrame        `json:"frames"`
 	Kind         TraceqlSeriesResponseKind `json:"kind"`
 
 	// Planned What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
@@ -13054,7 +13068,7 @@ type TraceqlTracesResponse struct {
 	Planned TraceqlPlannedQuery `json:"planned"`
 	Start   int64               `json:"start"`
 
-	// Traces The most recent first
+	// Traces The most recent first. When more match than `limit`, `completeness` is truncated
 	Traces []TraceSummary `json:"traces"`
 }
 
@@ -13852,6 +13866,27 @@ type UpdateSavedQueryParams struct {
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
+// GetTraceTagValuesParams defines parameters for GetTraceTagValues.
+type GetTraceTagValuesParams struct {
+	Tenant Tenant `form:"tenant" json:"tenant"`
+
+	// From ms since the epoch
+	From LogFrom `form:"from" json:"from"`
+
+	// To ms since the epoch; at most 9223372036854 (2262-04-11)
+	To LogTo `form:"to" json:"to"`
+
+	// Query At most 7,168 bytes once URL-encoded, together with the attribute
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+	Limit *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetTraceTagsParams defines parameters for GetTraceTags.
+type GetTraceTagsParams struct {
+	Tenant Tenant      `form:"tenant" json:"tenant"`
+	Scope  *TraceScope `form:"scope,omitempty" json:"scope,omitempty"`
+}
+
 // LookupBoardImportsJSONRequestBody defines body for LookupBoardImports for application/json ContentType.
 type LookupBoardImportsJSONRequestBody = BoardImportLookup
 
@@ -14338,6 +14373,32 @@ func (t *ErrorBody_Planned) FromLogqlPlannedQuery(v LogqlPlannedQuery) error {
 
 // MergeLogqlPlannedQuery performs a merge with any union data inside the ErrorBody_Planned, using the provided LogqlPlannedQuery
 func (t *ErrorBody_Planned) MergeLogqlPlannedQuery(v LogqlPlannedQuery) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceqlPlannedQuery returns the union data inside the ErrorBody_Planned as a TraceqlPlannedQuery
+func (t ErrorBody_Planned) AsTraceqlPlannedQuery() (TraceqlPlannedQuery, error) {
+	var body TraceqlPlannedQuery
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceqlPlannedQuery overwrites any union data inside the ErrorBody_Planned as the provided TraceqlPlannedQuery
+func (t *ErrorBody_Planned) FromTraceqlPlannedQuery(v TraceqlPlannedQuery) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTraceqlPlannedQuery performs a merge with any union data inside the ErrorBody_Planned, using the provided TraceqlPlannedQuery
+func (t *ErrorBody_Planned) MergeTraceqlPlannedQuery(v TraceqlPlannedQuery) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -16603,6 +16664,12 @@ type ServerInterface interface {
 	// UpdateSavedQuery Rename, change, share or take back a saved query
 	// (PATCH /api/dash/v1/saved-queries/{uid})
 	UpdateSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params UpdateSavedQueryParams)
+	// GetTraceTagValues List the values of an attribute of traces
+	// (GET /api/dash/v1/traces/tag/{tag}/values)
+	GetTraceTagValues(w http.ResponseWriter, r *http.Request, tag string, params GetTraceTagValuesParams)
+	// GetTraceTags List the attributes of traces
+	// (GET /api/dash/v1/traces/tags)
+	GetTraceTags(w http.ResponseWriter, r *http.Request, params GetTraceTagsParams)
 	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -16810,6 +16877,18 @@ func (_ Unimplemented) GetSavedQuery(w http.ResponseWriter, r *http.Request, uid
 // UpdateSavedQuery Rename, change, share or take back a saved query
 // (PATCH /api/dash/v1/saved-queries/{uid})
 func (_ Unimplemented) UpdateSavedQuery(w http.ResponseWriter, r *http.Request, uid string, params UpdateSavedQueryParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTraceTagValues List the values of an attribute of traces
+// (GET /api/dash/v1/traces/tag/{tag}/values)
+func (_ Unimplemented) GetTraceTagValues(w http.ResponseWriter, r *http.Request, tag string, params GetTraceTagValuesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTraceTags List the attributes of traces
+// (GET /api/dash/v1/traces/tags)
+func (_ Unimplemented) GetTraceTags(w http.ResponseWriter, r *http.Request, params GetTraceTagsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18213,6 +18292,146 @@ func (siw *ServerInterfaceWrapper) UpdateSavedQuery(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetTraceTagValues operation middleware
+func (siw *ServerInterfaceWrapper) GetTraceTagValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tag" -------------
+	var tag string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tag", chi.URLParam(r, "tag"), &tag, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tag", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTraceTagValuesParams
+
+	// ------------- Required query parameter "tenant" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "tenant", r.URL.Query(), &params.Tenant, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tenant"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTraceTagValues(w, r, tag, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTraceTags operation middleware
+func (siw *ServerInterfaceWrapper) GetTraceTags(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTraceTagsParams
+
+	// ------------- Required query parameter "tenant" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "tenant", r.URL.Query(), &params.Tenant, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tenant"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTraceTags(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetVersion operation middleware
 func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Request) {
 
@@ -18486,6 +18705,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/logs/series", wrapper.GetLogsSeries)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/traces/tags", wrapper.GetTraceTags)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/traces/tag/{tag}/values", wrapper.GetTraceTagValues)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/dash/v1/datasource/check", wrapper.GetDatasourceCheck)
@@ -20641,6 +20866,119 @@ func (response UpdateSavedQuery503JSONResponse) VisitUpdateSavedQueryResponse(w 
 	return err
 }
 
+type GetTraceTagValuesRequestObject struct {
+	Tag    string `json:"tag"`
+	Params GetTraceTagValuesParams
+}
+
+type GetTraceTagValuesResponseObject interface {
+	VisitGetTraceTagValuesResponse(w http.ResponseWriter) error
+}
+
+type GetTraceTagValues200JSONResponse TraceTagValuesResponse
+
+func (response GetTraceTagValues200JSONResponse) VisitGetTraceTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTraceTagValues429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetTraceTagValues429JSONResponse) VisitGetTraceTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTraceTagValuesdefaultJSONResponse struct {
+	Body       ErrorEnvelope
+	StatusCode int
+}
+
+func (response GetTraceTagValuesdefaultJSONResponse) VisitGetTraceTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTraceTagsRequestObject struct {
+	Params GetTraceTagsParams
+}
+
+type GetTraceTagsResponseObject interface {
+	VisitGetTraceTagsResponse(w http.ResponseWriter) error
+}
+
+type GetTraceTags200JSONResponse TraceTagsResponse
+
+func (response GetTraceTags200JSONResponse) VisitGetTraceTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTraceTags429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetTraceTags429JSONResponse) VisitGetTraceTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTraceTagsdefaultJSONResponse struct {
+	Body       ErrorEnvelope
+	StatusCode int
+}
+
+func (response GetTraceTagsdefaultJSONResponse) VisitGetTraceTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetVersionRequestObject struct {
 }
 
@@ -20854,6 +21192,12 @@ type StrictServerInterface interface {
 	// UpdateSavedQuery Rename, change, share or take back a saved query
 	// (PATCH /api/dash/v1/saved-queries/{uid})
 	UpdateSavedQuery(ctx context.Context, request UpdateSavedQueryRequestObject) (UpdateSavedQueryResponseObject, error)
+	// GetTraceTagValues List the values of an attribute of traces
+	// (GET /api/dash/v1/traces/tag/{tag}/values)
+	GetTraceTagValues(ctx context.Context, request GetTraceTagValuesRequestObject) (GetTraceTagValuesResponseObject, error)
+	// GetTraceTags List the attributes of traces
+	// (GET /api/dash/v1/traces/tags)
+	GetTraceTags(ctx context.Context, request GetTraceTagsRequestObject) (GetTraceTagsResponseObject, error)
 	// GetVersion The server's version and commit
 	// (GET /api/dash/v1/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -21783,6 +22127,59 @@ func (sh *strictHandler) UpdateSavedQuery(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateSavedQueryResponseObject); ok {
 		if err := validResponse.VisitUpdateSavedQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTraceTagValues operation middleware
+func (sh *strictHandler) GetTraceTagValues(w http.ResponseWriter, r *http.Request, tag string, params GetTraceTagValuesParams) {
+	var request GetTraceTagValuesRequestObject
+
+	request.Tag = tag
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTraceTagValues(ctx, request.(GetTraceTagValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTraceTagValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTraceTagValuesResponseObject); ok {
+		if err := validResponse.VisitGetTraceTagValuesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTraceTags operation middleware
+func (sh *strictHandler) GetTraceTags(w http.ResponseWriter, r *http.Request, params GetTraceTagsParams) {
+	var request GetTraceTagsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTraceTags(ctx, request.(GetTraceTagsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTraceTags")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTraceTagsResponseObject); ok {
+		if err := validResponse.VisitGetTraceTagsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
