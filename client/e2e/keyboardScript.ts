@@ -205,7 +205,7 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
   function resolve(scope: Locator, key: string): Locator {
     const m = /^([a-z]+) "(.*)"(?: #(\d+))?$/s.exec(key);
     if (m === null) throw new Error(`bad key ${key}`);
-    const name = m[1] === 'button' ? namesOfKey(m[2] ?? '') : (m[2] ?? '');
+    const name = namesOfKey(m[2] ?? '');
     return scope
       .getByRole(m[1] as Parameters<Page['getByRole']>[0], { name, exact: true })
       .and(page.locator(OUTSIDE_TREE))

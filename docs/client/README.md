@@ -359,7 +359,7 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 | K4 b-3 and b-2 view tools, PromQL | `@kbd @kbd-c` | L24 on b-3 and b-2; L32, with every field in the rows of a query's functions and what it opens (`promqlLoop`) |
 | K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
 | K5 guard, sections, variables, filters, LogQL | `@kbd` | L28–L31, L33 (`logqlLoop`) |
-| K9 silences | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. K1's drain of an alert's page leaves the dialog to it |
+| K9 silences | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. K1's drain of an alert's page leaves the dialog to it. The dialog is one state wherever it was opened, and what is done to a silence is one control whatever its reason (`keyboardCoverage.ts`) |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;
