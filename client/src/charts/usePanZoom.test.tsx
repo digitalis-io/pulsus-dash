@@ -2,7 +2,7 @@
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setMotionPref } from '../theme/motion';
-import { rangeOf, viewOf, wholeOf, zoomAt } from '../vis/panZoom';
+import { fitTo, rangeOf, viewOf, wholeOf, xOf, yOf, zoomAt, type Frame } from '../vis/panZoom';
 import { FLAME, flameFrame, panZoomRig, TRACE, traceFrame, type Rig } from '../test/panZoomRig';
 
 const flame = (): Rig => panZoomRig(flameFrame(), FLAME);
@@ -60,6 +60,24 @@ describe('the mouse', () => {
     expect(rig.presses).toEqual([]);
     expect(rig.told.at(-1)?.moving).toBe(false);
     expect(rig.busy()).toBe(false);
+  });
+
+  it('ends when the left button is let go while another is held', () => {
+    const rig = flame();
+    drag(rig, [300, 340]);
+    const was = rig.control.view();
+    rig.send('pointermove', 500, 100, { buttons: 2 });
+    expect(rig.control.view()).toEqual(was);
+  });
+
+  it('a long way straight down is no press on one axis', () => {
+    const rig = trace();
+    rig.send('pointerdown', 300, 100);
+    rig.send('pointermove', 300, 180);
+    rig.send('pointermove', 301, 101);
+    rig.send('pointerup', 301, 101);
+    expect(rig.presses).toEqual([]);
+    expect(rig.told).toEqual([]);
   });
 
   it('leaves the other buttons alone', () => {
@@ -325,6 +343,182 @@ describe('another size', () => {
     rig.frame = frame;
     expect(rig.control.view()).toBe(was);
   });
+});
+
+describe('two things at once', () => {
+  it('a flight begun during a drag ends as it is let go: one loop, and stop ends it', () => {
+    const rig = trace();
+    rig.control.set(viewOf(1000, 2000, rig.frame));
+    drag(rig, [300, 340, 390]);
+    rig.control.step(1);
+    rig.wait(10);
+    rig.send('pointerup', 390, 100);
+    rig.next(16);
+    rig.control.stop();
+    expect(rig.busy()).toBe(false);
+    drag(rig, [300, 340, 390]);
+    rig.control.step(1);
+    rig.send('pointerup', 390, 100);
+    act(() => {
+      rig.unmount();
+    });
+    const { length } = rig.told;
+    expect(rig.busy()).toBe(false);
+    rig.next(16, 5);
+    expect(rig.told).toHaveLength(length);
+  });
+
+  it('a flight begun during a press goes on, and tells its end once', () => {
+    const rig = flame();
+    rig.send('pointerdown', 300, 100);
+    rig.control.step(1);
+    rig.next(16);
+    rig.send('pointerup', 300, 100);
+    rig.next(16, 20);
+    expect(rig.told.filter((t) => !t.moving)).toHaveLength(1);
+    expect(rig.control.view().s).toBeCloseTo(1.5 * wholeOf(rig.frame).s);
+  });
+
+  it('a flight to a block arrives there in another size as after it', () => {
+    const block = { x: 200, y: 400, w: 50, h: 40 };
+    const small = flameFrame(1216, 400, 330);
+    const at = (during: boolean): [number, number] => {
+      const rig = flame();
+      rig.control.fly(fitTo(block, rig.frame));
+      rig.next(20, during ? 5 : 20);
+      rig.frame = small;
+      rig.next(20, 20);
+      const v = rig.control.view();
+      rig.unmount();
+      return [xOf(200, v, small), yOf(220, v, small)];
+    };
+    const [x, y] = at(true);
+    const [x2, y2] = at(false);
+    expect(x).toBeCloseTo(x2);
+    expect(y).toBeCloseTo(y2);
+  });
+
+  it('a second finger on a view past the end brings it inside', () => {
+    const rig = trace();
+    rig.control.set(viewOf(0, 1000, rig.frame));
+    rig.send('pointerdown', 300, 100, finger(5));
+    rig.send('pointermove', 600, 100, finger(5));
+    expect(range(rig)[0]).toBeLessThan(-50);
+    rig.send('pointerdown', 700, 100, finger(6));
+    rig.send('pointerup', 700, 100, finger(6));
+    rig.send('pointerup', 600, 100, finger(5));
+    rig.next(16, 80);
+    expect(range(rig)[0]).toBeCloseTo(0);
+    expect(rig.told.at(-1)?.moving).toBe(false);
+  });
+
+  it('a finger that stops a flight and slides away ends the movement', () => {
+    const rig = flame();
+    rig.control.step(1);
+    rig.next(16, 3);
+    rig.send('pointerdown', 300, 100, finger(5));
+    rig.send('pointermove', 300, 130, finger(5));
+    rig.send('pointerup', 300, 130, finger(5));
+    expect(rig.told.at(-1)?.moving).toBe(false);
+  });
+
+  it('a canvas that goes away during a run-out ends it inside', () => {
+    const rig = trace();
+    rig.control.set(viewOf(0, 1000, rig.frame));
+    drag(rig, [300, 500, 800]);
+    rig.send('pointerup', 800, 100);
+    rig.next(16);
+    rig.rerender({ canvas: { current: null } });
+    expect(rig.busy()).toBe(false);
+    expect(rig.told.at(-1)?.moving).toBe(false);
+    expect(range(rig)[0]).toBeCloseTo(0);
+  });
+});
+
+describe('a whole under the least scale', () => {
+  const deep = (): Rig => panZoomRig(flameFrame(1216, 200, 3020), FLAME);
+
+  it('grows evenly by a pinch and by the wheel', () => {
+    const rig = deep();
+    const { s } = rig.control.view();
+    expect(s).toBeLessThan(0.05);
+    rig.send('pointerdown', 300, 100, finger(5));
+    rig.send('pointerdown', 400, 100, finger(6));
+    rig.send('pointermove', 401, 100, finger(6));
+    expect(rig.control.view().s / s).toBeCloseTo(1.01);
+    rig.send('pointermove', 399, 100, finger(6));
+    expect(rig.control.view().s).toBe(s);
+    rig.send('pointerup', 399, 100, finger(6));
+    rig.send('pointerup', 300, 100, finger(5));
+    rig.control.set(wholeOf(rig.frame));
+    rig.send('wheel', 300, 100, { deltaX: 200, deltaY: 0 });
+    expect(rig.control.view().s).toBe(s);
+    rig.send('wheel', 300, 100, { deltaY: -100 });
+    expect(rig.control.view().s / s).toBeCloseTo(1.15);
+  });
+});
+
+describe('before there is a picture', () => {
+  const nothings: [string, Frame][] = [
+    ['no content', { ...traceFrame(), size: [0, 1] }],
+    ['no canvas', { ...traceFrame(), w: 0, h: 0 }],
+  ];
+  it.each(nothings)('%s: nothing happens and nothing is told', (_, none) => {
+    const doings: ((rig: Rig) => void)[] = [
+      (rig) => {
+        rig.control.step(1);
+      },
+      (rig) => {
+        rig.control.whole();
+      },
+      (rig) => {
+        rig.control.set({ s: 2, px: 0, py: 0 });
+      },
+      (rig) => {
+        rig.control.fly({ s: 2, px: 0, py: 0 });
+      },
+      (rig) => {
+        rig.control.stop();
+      },
+      (rig) => {
+        expect(rig.send('wheel', 700, 100, { deltaY: -100 }).defaultPrevented).toBe(false);
+      },
+      (rig) => {
+        drag(rig, [300, 400, 500]);
+      },
+      (rig) => {
+        rig.send('pointerdown', 300, 100, finger(5));
+        rig.send('pointerdown', 400, 100, finger(6));
+        rig.send('pointermove', 450, 100, finger(6));
+      },
+      (rig) => {
+        rig.send('dblclick', 300, 100);
+      },
+    ];
+    for (const doing of doings) {
+      const rig = panZoomRig(none, TRACE);
+      doing(rig);
+      rig.next(16, 3);
+      expect(rig.told).toEqual([]);
+      // The content comes while it is held.
+      rig.frame = traceFrame();
+      rig.send('pointermove', 520, 100);
+      rig.send('pointerup', 520, 100);
+      rig.next(16, 40);
+      expect(rig.control.view()).toEqual(wholeOf(rig.frame));
+      expect([rig.told, rig.presses, rig.doubles]).toEqual([[], [], []]);
+      rig.unmount();
+    }
+  });
+});
+
+it('a range in ns is no whole after another size', () => {
+  const hour = 3.6e12;
+  const rig = panZoomRig(traceFrame(1340, hour), TRACE);
+  rig.control.set(viewOf(hour / 4, (3 * hour) / 4, rig.frame));
+  rig.frame = traceFrame(900, hour);
+  expect(range(rig)[0] / hour).toBeCloseTo(0.25);
+  expect(range(rig)[1] / hour).toBeCloseTo(0.75);
 });
 
 it('a view that is no view is not taken', () => {

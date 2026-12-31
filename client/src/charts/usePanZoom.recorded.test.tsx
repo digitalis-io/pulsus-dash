@@ -15,6 +15,7 @@ type Step =
   | readonly ['wait', number]
   | readonly ['frame', number, At]
   | readonly ['call', 'in' | 'out' | 'whole', At]
+  | readonly ['set', View, At]
   | readonly ['fly', Rect, At]
   | readonly ['send', string, number, number, At]
   | readonly ['send', string, number, number, Input, At];
@@ -57,6 +58,10 @@ describe('unit:mockup-zoom', () => {
         case 'call':
           if (step[1] === 'whole') rig.control.whole();
           else rig.control.step(step[1] === 'in' ? 1 : -1);
+          break;
+        case 'set':
+          // Where the mockup's first notch jumped to from a whole under the least scale.
+          rig.control.set(step[1]);
           break;
         case 'fly':
           rig.control.fly(fitTo(step[1], f));

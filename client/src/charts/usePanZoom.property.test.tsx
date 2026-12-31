@@ -63,6 +63,10 @@ function wheel(rig: Rig, r: Rand): void {
     expect(v.s).toBe(was.s);
     return;
   }
+  const factor = v.s / was.s;
+  const most = Math.exp(0.2 * (Math.abs(o.deltaY) / 100));
+  expect(Math.max(factor, 1 / factor)).toBeLessThan(most + 1e-9);
+  if (o.deltaY * (v.s - was.s) > 0) expect.fail('it zoomed the wrong way');
   // At an end of the whole the end wins.
   const [from, to] = rangeOf(v, f);
   if (one && (from < 1e-6 * f.size[0] || to > f.size[0] * (1 - 1e-6))) return;
@@ -157,6 +161,7 @@ function call(rig: Rig, r: Rand): void {
 describe('prop:pan-zoom', () => {
   it.each([
     ['both axes, free', flameFrame(), FLAME],
+    ['both axes, a whole under the least scale', flameFrame(1216, 200, 3020), FLAME],
     ['one axis, inside the whole, running on', traceFrame(), TRACE],
   ])('%s', (_, frame, feel) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

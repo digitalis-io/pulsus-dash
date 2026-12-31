@@ -2,6 +2,7 @@
 import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver, liveObservers, resizeAll } from '../test/fakeResizeObserver';
+import { boxText } from '../vis/boxText';
 import { onFrame, useBoxCanvas, type BoxCanvas, type Size } from './useBoxCanvas';
 
 let now = 0;
@@ -131,6 +132,35 @@ describe('unit:box-canvas', () => {
     resizeAll(0, 0);
     next();
     expect(draw).not.toHaveBeenCalled();
+  });
+
+  it('draws anew on a screen of other dots, without a resize', () => {
+    const watched = new Map<string, () => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      addEventListener: (_: string, f: () => void) => watched.set(query, f),
+      removeEventListener: () => watched.delete(query),
+    }));
+    const { el, unmount } = picture(vi.fn());
+    next();
+    for (const dots of [2, 3]) {
+      const [change] = watched.values();
+      vi.stubGlobal('devicePixelRatio', dots);
+      change?.();
+      next();
+      expect(el.width).toBe(300 * dots);
+      expect([...watched.keys()]).toEqual([`(resolution: ${String(dots)}dppx)`]);
+    }
+    unmount();
+    expect(watched.size).toBe(0);
+  });
+
+  it('measures names anew for a new canvas: a font may have come before it', () => {
+    let width = 40;
+    const pen = { font: '', measureText: () => ({ width }) } as never;
+    boxText(pen, 'main', '12px x', 99);
+    width = 50;
+    picture(vi.fn());
+    expect(boxText(pen, 'main', '12px x', 99).width).toBe(50);
   });
 
   it('one picture that fails takes no other with it', () => {
