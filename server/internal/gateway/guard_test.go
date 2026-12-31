@@ -58,6 +58,9 @@ viewer
 	GET /api/dash/v1/prom/metadata
 	GET /api/dash/v1/logs/labels
 	GET /api/dash/v1/logs/label/{name}/values
+	POST /api/dash/v1/query/traceql/range
+	GET /api/dash/v1/traces/tags
+	GET /api/dash/v1/traces/tag/{tag}/values
 	POST /api/dash/v1/query/logql/fields
 	POST /api/dash/v1/query/logql/field-values
 	POST /api/dash/v1/query/logql/compare
