@@ -159,7 +159,8 @@ save; focus moves to **Add panel** after a removal. While a save is in flight bo
 Charts have a keyboard crosshair: focus the chart (**Crosshair: `<panel>`**) and use the arrow keys
 to read values ([Charts](../client/charts.md#accessibility-t01-007)).
 
-**Copy the values you point at.** While a chart's tooltip shows, press **C**. A window opens with
+**Copy the values you point at.** While a chart's tooltip shows, press **C**, as its last line says. While the cursor is in a text field, such as a
+query, C is a letter: press **Ctrl+C** (⌘C) there. A window opens with
 its values as plain text, already selected: Ctrl+C (⌘C) or **Copy** takes them. Each series has its
 value in full and as the chart shows it, and every series is there, also those the tooltip has no
 room for. **CSV** gives the same with the time in UTC. The values are those of the moment you
@@ -1660,7 +1661,7 @@ slider, the arrows move by 1, Page Up and Page Down by 10, Home and End to the e
 **Tooltip.** With many series the card lists them in up to four columns, as far as there is room beside the chart, and says how many
 more there are; **C** opens them all as a list. The list doesn't move while you move the mouse up and down. The line you
 point at is marked in it, or stands under it when it isn't among those listed. When
-one label tells the series apart, such as `pod`, the card says it once and lists only its values. The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
+labels tell the series apart, such as `namespace` and `pod`, the card says them once and lists only their values; what is the same for all is left out. The sort also orders the rows the keyboard steps through: on the crosshair, **↑** and
 **↓** move through the series in the order the card shows (and **Enter** inspects the selected
 one). **Hidden** hides only the card: the crosshair, the time under it, the highlighted series and
 its legend row stay, and a screen reader still reads each value as you move. The **Mode** and

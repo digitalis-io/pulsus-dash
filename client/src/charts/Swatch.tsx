@@ -22,7 +22,7 @@ export function RowSwatch({
   row,
   className,
 }: {
-  readonly table: SeriesTableProps;
+  readonly table: Pick<SeriesTableProps, 'swatches' | 'swatchPaint' | 'swatchShape'>;
   readonly row: SeriesRow;
   readonly className?: string | undefined;
 }): JSX.Element | null {

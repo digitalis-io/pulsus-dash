@@ -39,14 +39,29 @@ describe('unit:value-grab-dialog', () => {
     expect(area().value).toContain('1.25 cores');
   });
 
-  it('nothing without a tooltip, while typing, or with a modifier (Ctrl+C copies as ever)', () => {
+  it('nothing without a tooltip, for a C that is typed, or for Ctrl+C with text selected', () => {
     const { rerender } = render(page(false));
     fireEvent.keyDown(document.body, { key: 'c' });
-    rerender(page(true));
-    fireEvent.keyDown(screen.getByLabelText('Query'), { key: 'c' });
     fireEvent.keyDown(document.body, { key: 'c', ctrlKey: true });
-    fireEvent.keyDown(document.body, { key: 'c', metaKey: true });
+    rerender(page(true));
+    const query = screen.getByLabelText<HTMLInputElement>('Query');
+    fireEvent.keyDown(query, { key: 'c' });
+    query.value = 'up';
+    query.focus();
+    query.select();
+    fireEvent.keyDown(query, { key: 'c', ctrlKey: true });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('Ctrl+C and ⌘C from a text field in which nothing is selected', async () => {
+    for (const mod of ['ctrlKey', 'metaKey']) {
+      render(page(true));
+      const query = screen.getByLabelText('Query');
+      query.focus();
+      fireEvent.keyDown(query, { key: 'c', [mod]: true });
+      expect(await screen.findByRole('dialog', { name: 'Values as text' })).toBeTruthy();
+      cleanup();
+    }
   });
 
   it('Copy writes the format shown; without a clipboard it says how to copy by hand', async () => {
