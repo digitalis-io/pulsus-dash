@@ -565,10 +565,10 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 	}
 	byCopy := make(map[copyKey]store.EpisodeRow, len(rows))
 	byEpisode := make(map[epKey]store.EpisodeRow, len(rows))
-	held := map[epKey]bool{} // a silence held it back in a group
+	held := map[epKey]string{} // the mark that a copy in another group gets of one that a silence held back
 	for _, r := range rows {
-		if r.MutedBy != "" {
-			held[epKey{r.Key, r.Start.UnixNano()}] = true
+		if k := (epKey{r.Key, r.Start.UnixNano()}); r.MutedBy != "" {
+			held[k] = cameWith(held[k], r.MutedBy)
 		}
 		byCopy[copyKey{r.Key, r.Start.UnixNano(), r.GroupHash}] = r
 		if _, ok := byEpisode[epKey{r.Key, r.Start.UnixNano()}]; !ok {
@@ -614,8 +614,8 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 				placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
 			}
 			base.GroupHash, base.RouteIDs, base.MutedBy = p.Group, p.RouteIDs, ""
-			if held[epKey{p.Key, p.Start.UnixNano()}] {
-				base.MutedBy = movedMark // the new group is asked at once whether it may tell the alert
+			if mark := held[epKey{p.Key, p.Start.UnixNano()}]; mark != "" {
+				base.MutedBy = mark // the new group is asked at once whether it may tell the alert
 				looks = append(looks, p.Group)
 			}
 			upserts = append(upserts, base)

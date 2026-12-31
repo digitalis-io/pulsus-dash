@@ -134,7 +134,7 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 | `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
 | `dash_alerting_rules_skipped{reason}` | the evaluator's rule cache, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_burn_buffer_bytes`, `dash_alerting_burn_refused_total{reason}`, `dash_alerting_burn_evicted_total` | the query source's SLO burn buffers (#684), on the process evaluating | [alert query source](alert-query-source.md#slo-burn-rules) |
-| `dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`, `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds` | the backlog refresher, on every process | [below](#the-backlog-gauges) |
+| `dash_alerting_outbox_pending`, `dash_alerting_outbox_oldest_pending_seconds`, `dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds`, and both with `delivery_after_mute` | the backlog refresher, on every process | [below](#the-backlog-gauges) |
 | `dash_alerting_dispatch_*`, `dash_alerting_notifications_total` | the dispatcher, with delivery enabled | [alert dispatcher](alert-dispatcher.md#metrics) |
 | `dash_alerting_delivery_attempts_total`, `…_duration_seconds`, `…_in_flight`, `…_claims_expired_total`, `dash_egress_denied_total`, `pulsus_redaction_policy_failures_total` | the delivery worker, with delivery enabled | [alert delivery](alert-delivery.md#metrics) |
 
@@ -170,8 +170,9 @@ once per failing streak.
 |---|---|
 | `dash_alerting_outbox_pending` | outbox events not yet ingested by the dispatcher |
 | `dash_alerting_outbox_oldest_pending_seconds` | age of the oldest of them since it became visible |
-| `dash_alerting_delivery_jobs_pending` | unfinished delivery jobs |
-| `dash_alerting_delivery_oldest_due_seconds` | how long the oldest due unfinished job has waited (0 while none is due) |
+| `dash_alerting_delivery_jobs_pending` | unfinished delivery jobs, but those after a silence |
+| `dash_alerting_delivery_oldest_due_seconds` | how long the oldest due one of these has waited (0 while none is due) |
+| `dash_alerting_delivery_after_mute_jobs_pending`, `dash_alerting_delivery_after_mute_oldest_due_seconds` | the same of the jobs that only tell alerts at the end of a [silence](silences.md), which [wait behind the others](alert-delivery.md#messages-after-a-mute), for hours at a receiver with a low limit |
 
 ## The synchronous-standby warning
 

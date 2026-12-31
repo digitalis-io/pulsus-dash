@@ -9,16 +9,18 @@ SELECT x::uuid AS id FROM public.alerting_org_ids() AS x;
 -- deadline, #600), else now() + its lifetime. A digest job (#633 §4.7) is due by digest_due_at
 -- (now()) with due_at and expires_at 'infinity', so no schema-21 claim selects it, and keeps its
 -- lifetime in digest_lifetime for its first claim. An owner job (#703) names its lineage: the
--- gated-row trigger then keeps it from an older worker's claim (due by gate_due_at).
+-- gated-row trigger then keeps it from an older worker's claim (due by gate_due_at). after_mute: it only tells alerts after a mute (ADR-0098),
+-- and no unfinished job of its lane does more: where only the latest of a lane counts, it replaces that one, and has its news too.
 -- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq, after_mute)
 SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
   CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
-  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END
+  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END,
+  coalesce(u.after_mute, false) AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id)::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),
@@ -35,22 +37,24 @@ FROM ROWS FROM (
     unnest(sqlc.arg(payloads)::text[]),
     unnest(sqlc.arg(digests)::boolean[]),
     unnest(sqlc.arg(lineages)::uuid[]),
-    unnest(sqlc.arg(order_keys)::bytea[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key)
+    unnest(sqlc.arg(order_keys)::bytea[]),
+    unnest(sqlc.arg(after_mutes)::boolean[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key, after_mute)
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 -- takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
--- history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
--- EnqueueDeliveryJobs.
+-- history sorts by it: the own part comes after the refused job and before the later ones. It is marked (after_mute) as the refused
+-- job is. Otherwise as EnqueueDeliveryJobs.
 -- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at, after_mute)
 VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(idem_key), sqlc.arg(contact_point_id), sqlc.arg(integration_uid), sqlc.arg(integration_idx),
   sqlc.arg(integration_kind), sqlc.arg(kind), now(), sqlc.arg(max_attempts), sqlc.arg(timeout_ms),
   COALESCE(sqlc.narg(expires_at)::timestamptz, now() + make_interval(secs => sqlc.arg(lifetime_ms)::bigint / 1000.0)), sqlc.arg(fencing),
   sqlc.arg(payload)::text::jsonb, sqlc.narg(lineage_id), sqlc.arg(order_key)::bytea, sqlc.arg(order_seq)::bigint,
-  sqlc.arg(created_at)::timestamptz)
+  sqlc.arg(created_at)::timestamptz,
+  sqlc.arg(after_mute))
 ON CONFLICT (org_id, idem_key) DO NOTHING;
 
 -- WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but
@@ -61,6 +65,18 @@ UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE 
   gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END
 WHERE org_id = sqlc.arg(org_id) AND order_key = sqlc.arg(order_key)::bytea AND order_seq < sqlc.arg(order_seq)::bigint AND done_at IS NULL
   AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY(sqlc.arg(but)::text[]));
+
+-- UnmarkEarlierInLane: no unfinished job before order_seq in the lane only tells alerts after a mute any more, whatever it waits for: an ordinary message that passed them was refused, and its own part waits for
+-- them now. One that waits for a token (last_error token) is due now: it waited for one of those that are for messages after a mute.
+-- name: UnmarkEarlierInLane :exec
+UPDATE delivery_jobs SET after_mute = false,
+  due_at = CASE WHEN last_error = sqlc.arg(token)::text AND claim_expires_at IS NULL AND gate_due_at IS NULL THEN now() ELSE due_at END,
+  gate_due_at = CASE WHEN last_error = sqlc.arg(token)::text AND claim_expires_at IS NULL AND gate_due_at IS NOT NULL THEN now() ELSE gate_due_at END
+WHERE org_id = sqlc.arg(org_id) AND order_key = sqlc.arg(order_key)::bytea AND order_seq < sqlc.arg(order_seq)::bigint AND done_at IS NULL AND after_mute;
+
+-- GateDeliveryJob gates a digest job that was just enqueued (#703), as the trigger does at an insert with a member that has a lineage: due by gate_due_at, which the trigger takes from digest_due_at.
+-- name: GateDeliveryJob :exec
+UPDATE delivery_jobs SET gate_due_at = now(), gate_expires_at = now() + digest_lifetime WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- name: NotifyDeliveryJobs :exec
 SELECT pg_notify('dash_delivery_jobs', '');
@@ -78,26 +94,36 @@ SELECT pg_notify('dash_delivery_jobs', '');
 -- its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
 -- time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
 -- finished jobs for up to 48 h, and they are its oldest.
+-- It claims either the jobs that only tell alerts after a mute (after_mute, ADR-0098) or the others: these first, and of those a bounded number. The two don't wait for each other as in a lane: another
+-- job passes one after a mute that isn't claimed, which in turn waits for a later other one of its lane.
 -- name: ClaimDeliveryJobs :many
 WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
     AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
           AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+          AND (NOT p.after_mute OR sqlc.arg(after_mute)::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT sqlc.arg(after_mute)::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
   ORDER BY coalesce(d.send_at, d.due_at) LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.digest_due_at <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND d.digest_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
   ORDER BY d.digest_due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = sqlc.arg(org_id) AND d.done_at IS NULL AND d.gate_due_at <= now()
+  WHERE d.org_id = sqlc.arg(org_id) AND d.after_mute = sqlc.arg(after_mute)::boolean AND d.done_at IS NULL AND d.gate_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
     AND (d.order_key IS NULL OR d.integration_kind = ANY(sqlc.arg(latest_kinds)::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
           AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+          AND (NOT p.after_mute OR sqlc.arg(after_mute)::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT sqlc.arg(after_mute)::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => sqlc.arg(pass_ms)::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
   ORDER BY d.gate_due_at LIMIT sqlc.arg(n)::int FOR UPDATE SKIP LOCKED),
 c AS (SELECT u.id, u.lost FROM (SELECT * FROM a UNION ALL SELECT * FROM b UNION ALL SELECT * FROM g) u ORDER BY u.eff LIMIT sqlc.arg(n)::int)
 UPDATE delivery_jobs j SET claimed_by = sqlc.arg(worker)::uuid, claim_token = j.claim_token + 1,
@@ -110,7 +136,7 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
   j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq,
-  coalesce(j.last_error, '')::text AS last_error;
+  coalesce(j.last_error, '')::text AS last_error, j.after_mute;
 
 -- DisableJIT turns just-in-time compilation off for the rest of the transaction (#772). The planner's cost
 -- of ClaimDeliveryJobs grows with the jobs that wait in a lane, and past PostgreSQL's default limits it
@@ -165,11 +191,10 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 
 -- SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 -- freeze persists its filtered members for the retries, #703).
--- A digest's short form (#806) may be stored again: its body is made anew from what is still news.
 -- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash), template_fallback = sqlc.narg(template_fallback),
   payload = coalesce(sqlc.narg(payload)::text::jsonb, payload)
-WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL);
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL AND body IS NULL;
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
 -- A test job and a parked heartbeat job are never marked at or after their expires_at (#600,
@@ -261,6 +286,15 @@ UPDATE delivery_jobs SET
   last_error = sqlc.narg(last_error), claim_expires_at = NULL, unknown_pending = false
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
   AND expires_at > now();
+
+-- NewWaitsForToken is whether a job that isn't after_mute waits for the next token of a log with a limit of one: of the integration's if own is set, of its host's when host is not
+-- ''. Which log a job waits for isn't recorded, but until when it does: the token that is there now, or comes back within a second, is meant only for one that is due by then.
+-- name: NewWaitsForToken :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs d WHERE d.org_id = sqlc.arg(org_id) AND NOT d.after_mute AND d.done_at IS NULL AND d.last_error = sqlc.arg(token)::text
+  AND coalesce(d.gate_due_at, d.digest_due_at, d.due_at) <= clock_timestamp() + interval '1 second'
+  AND (sqlc.arg(own)::boolean AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid)
+    OR sqlc.arg(host)::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
+      AND h.integration_uid = d.integration_uid AND h.host = sqlc.arg(host)::text)))::boolean;
 
 -- SupersedeJob ends a claimed owner job refused at the send gate (#703): expired, with its own
 -- last_error, which the outcome trigger does not count for health; fenced by the claim token.
@@ -389,6 +423,7 @@ SELECT EXISTS (SELECT 1 FROM delivery_jobs n WHERE n.org_id = sqlc.arg(org_id) A
 -- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL AND q.payload->'alone' IS DISTINCT FROM 'true'::jsonb)::boolean AS frozen,
   CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  coalesce(q.payload->'took', '[]')::text AS took, q.created_at,
   CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
     FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
     WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < sqlc.arg(order_seq)
@@ -408,9 +443,45 @@ FROM (SELECT p.*, coalesce((p.done_at IS NULL AND p.last_error IS DISTINCT FROM 
       AND o.order_seq = p.order_seq AND o.id <> p.id AND o.payload->'alone' = 'true'::jsonb LIMIT 1) IS NULL)
   ORDER BY p.order_seq DESC, p.created_at DESC LIMIT 1) q;
 
+-- The one rule of the order (ADR-0086 §10), for a message of the groups with the lanes, under the locks of those lanes. A digest's member has its place in the group's order as seq.
+
+-- GroupsInFlight is until when another message of the groups is being sent to the integration (NULL: none is): in a lane, if lanes are given, or in a digest.
+-- name: GroupsInFlight :one
+SELECT greatest(
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = ANY(sqlc.arg(lanes)::bytea[]) AND j.done_at IS NULL
+    AND j.claim_expires_at > now() AND j.id <> sqlc.arg(id)),
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.contact_point_id = sqlc.arg(contact_point_id) AND j.integration_uid = sqlc.arg(integration_uid)
+    AND j.order_key IS NULL AND j.done_at IS NULL AND j.claim_expires_at > now() AND j.id <> sqlc.arg(id)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(j.payload#>'{digest,members}') v WHERE v->>'groupKey' = ANY(sqlc.arg(groups)::text[]))))::timestamptz AS until,
+  now()::timestamptz AS db_now;
+
+-- SentAfter is what was delivered to the integration of each of the groups, by messages after the place after: in its lane, if lanes are given, and in digests that
+-- were delivered since since; and with waiting also what still waits to be in the lanes (the digests that wait can be large, and many). A digest's body has the first members only (sent),
+-- read once for each digest. fires are the alerts that fire by it, carried
+-- those that go on though it doesn't tell them.
+-- name: SentAfter :many
+WITH u AS (SELECT * FROM ROWS FROM (unnest(sqlc.arg(groups)::text[]), unnest(sqlc.arg(afters)::bigint[]), unnest(sqlc.arg(lanes)::bytea[])) AS u(grp, after, lane)),
+x AS (SELECT u.grp, j.order_seq AS seq, j.payload AS v, j.done_at IS NULL AS waits FROM u JOIN delivery_jobs j ON j.org_id = sqlc.arg(org_id) AND j.order_key = u.lane AND j.order_seq > u.after
+    AND (j.status = 'delivered' OR sqlc.arg(waiting)::boolean AND j.done_at IS NULL)
+  UNION ALL
+  SELECT u.grp, (e.v->>'seq')::bigint, e.v, false FROM delivery_jobs j CROSS JOIN LATERAL (SELECT nullif((j.payload#>>'{digest,sent}')::bigint, 0) AS sent OFFSET 0) b
+    CROSS JOIN LATERAL jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i)
+    JOIN u ON u.grp = e.v->>'groupKey' AND (e.v->>'seq')::bigint > u.after
+  WHERE j.org_id = sqlc.arg(org_id) AND j.contact_point_id = sqlc.arg(contact_point_id) AND j.integration_uid = sqlc.arg(integration_uid) AND j.order_key IS NULL
+    AND j.done_at > sqlc.arg(since) AND j.status = 'delivered' AND e.i <= coalesce(b.sent, e.i))
+SELECT x.grp::text AS grp, x.seq::bigint AS seq, x.waits::boolean AS waits,
+  coalesce((SELECT jsonb_agg(jsonb_build_object('key', a->'key', 'state', a#>'{labels,pulsus_state}', 'startsAt', a->'startsAt'))
+    FROM jsonb_array_elements(CASE jsonb_typeof(x.v->'alerts') WHEN 'array' THEN x.v->'alerts' ELSE '[]' END) a WHERE a->>'status' = 'firing'), '[]')::text AS fires,
+  coalesce(x.v->'carried', '[]')::text AS carried
+FROM x;
+
+-- DefaultStatementTimeout ends SetStatementTimeout.
+-- name: DefaultStatementTimeout :exec
+SET LOCAL statement_timeout TO DEFAULT;
+
 -- SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
 -- expired, never sent, with its own last_error, which the outcome trigger does not count for
--- health; fenced by the claim token.
+-- health; fenced by the claim token. So ends one, too, that has old news (ADR-0086 §10); what is left of it goes on as a new job.
 -- name: SupersedeByNewer :execrows
 UPDATE delivery_jobs SET status = 'expired', done_at = now(), claim_expires_at = NULL, unknown_pending = false,
   last_error = 'superseded: newer notification'

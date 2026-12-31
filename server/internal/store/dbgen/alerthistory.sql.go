@@ -1470,18 +1470,18 @@ func (q *Queries) ToldAlerts(ctx context.Context, arg ToldAlertsParams) ([]int64
 
 const toldInGroup = `-- name: ToldInGroup :many
 WITH g AS MATERIALIZED (SELECT DISTINCT d.job_id FROM notification_deliveries d
-  WHERE d.org_id = $4 AND d.contact_point_id = $5 AND d.group_key = $7
-    AND d.status = 'delivered' AND d.at >= $8::timestamptz - interval '1 hour')
+  WHERE d.org_id = $5 AND d.contact_point_id = $6 AND d.group_key = $8
+    AND d.status = 'delivered' AND d.at >= $9::timestamptz - interval '1 hour')
 SELECT u.ord::bigint AS ord
 FROM ROWS FROM (unnest($1::uuid[]), unnest($2::bytea[]),
-    unnest($3::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, ord)
+    unnest($3::timestamptz[]), unnest($4::timestamptz[])) WITH ORDINALITY AS u(rule_id, labels_hash, run_start, told_since, ord)
 CROSS JOIN LATERAL (SELECT 1 FROM alert_notifications x
-  WHERE x.org_id = $4 AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
-    AND x.at >= u.run_start - interval '1 hour' AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
+  WHERE x.org_id = $5 AND x.rule_id = u.rule_id AND x.labels_hash = u.labels_hash
+    AND x.at >= greatest(u.run_start - interval '1 hour', u.told_since) AND x.starts_at >= u.run_start AND x.sent_as = 'firing'
     AND x.job_id IN (SELECT g.job_id FROM g)
     AND EXISTS (SELECT 1 FROM notification_job_log l
       WHERE l.org_id = x.org_id AND l.at = x.at AND l.job_id = x.job_id AND l.outcome = 'delivered'
-        AND l.contact_point_id = $5 AND l.integration_uid = $6)
+        AND l.contact_point_id = $6 AND l.integration_uid = $7)
   LIMIT 1) t
 `
 
@@ -1489,6 +1489,7 @@ type ToldInGroupParams struct {
 	RuleIds        []pgtype.UUID
 	LabelsHashes   [][]byte
 	RunStarts      []pgtype.Timestamptz
+	ToldSinces     []pgtype.Timestamptz
 	OrgID          pgtype.UUID
 	ContactPointID pgtype.UUID
 	IntegrationUid string
@@ -1500,12 +1501,14 @@ type ToldInGroupParams struct {
 // SHA-256) count. The group's messages are read first, once, from its attempts since the earliest run began: its own
 // alone, however many the contact point's other groups made (notification_deliveries_group, #851). Each alert's rows
 // are then matched against them in memory: an alert that has just joined was often told many times elsewhere, and
-// probing the attempts for each of those rows takes seconds at 2,000 alerts.
+// probing the attempts for each of those rows takes seconds at 2,000 alerts. With told_since only messages that were decided since
+// then count (x.at is their transaction's time): what was told before a mute is news again at its end (ADR-0098).
 func (q *Queries) ToldInGroup(ctx context.Context, arg ToldInGroupParams) ([]int64, error) {
 	rows, err := q.db.Query(ctx, toldInGroup,
 		arg.RuleIds,
 		arg.LabelsHashes,
 		arg.RunStarts,
+		arg.ToldSinces,
 		arg.OrgID,
 		arg.ContactPointID,
 		arg.IntegrationUid,

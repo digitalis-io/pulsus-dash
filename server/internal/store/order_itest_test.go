@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -299,6 +300,151 @@ func TestClaimOrderedBacklog(t *testing.T) {
 	}
 }
 
+// TestClaimAfterMute (ADR-0098): jobs that only tell alerts after a mute are claimed after all others, however long they have been due, and at most
+// AfterMute of them: in a lane or not, digest jobs and those of owners too.
+func TestClaimAfterMute(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-m")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			add := func(name string, marked bool, mod func(j *NewDeliveryJob)) uuid.UUID {
+				j := newJob(l.cp, name)
+				j.IntegrationKind, j.AfterMute = "webhook", marked
+				if mod != nil {
+					mod(&j)
+				}
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return j.ID
+			}
+			lineage := uuid.New()
+			digest, owner := func(j *NewDeliveryJob) { j.DigestDue = true }, func(j *NewDeliveryJob) { j.LineageID = &lineage }
+			var marked []uuid.UUID
+			for i, mod := range []func(*NewDeliveryJob){nil, digest, owner, nil} {
+				marked = append(marked, add("marked"+string(rune('a'+i)), true, mod))
+			}
+			for i, set := range []string{"due_at", "digest_due_at", "gate_due_at", "due_at"} { // the oldest first
+				l.set(marked[i], set+" = now() - interval '1 hour' * "+string(rune('9'-i)))
+			}
+			plain := []uuid.UUID{add("plain", false, nil), add("plain digest", false, digest), add("plain owner", false, owner)}
+			claim := func(step string, n, afterMute int, want ...uuid.UUID) {
+				t.Helper()
+				o := testOrder
+				o.AfterMute = afterMute
+				var got []ClaimedJob
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) (err error) {
+					got, err = tx.ClaimDeliveryJobs(ctx, uuid.New(), n, o)
+					return err
+				}); err != nil {
+					t.Fatalf("%s: %v", step, err)
+				}
+				ok := len(got) == len(want)
+				for _, j := range got {
+					ok = ok && slices.Contains(want, j.ID) && j.AfterMute == slices.Contains(marked, j.ID)
+				}
+				if !ok {
+					t.Errorf("%s: claimed %d jobs %+v, want %v", step, len(got), got, want)
+				}
+			}
+			claim("two slots", 2, 2, plain[0], plain[1])
+			claim("three slots, one for marked ones", 3, 1, plain[2], marked[0])
+			claim("none for marked ones", 32, 0)
+			claim("two for marked ones", 32, 2, marked[1], marked[2])
+			claim("the rest", 32, 16, marked[3])
+		})
+	}
+}
+
+// TestAfterMuteBehindNew (ADR-0098): a marked message behind one of its lane that isn't, and that still waits, isn't marked: an on-call tool hears only the
+// later of the two, which then tells the new alert too.
+func TestAfterMuteBehindNew(t *testing.T) {
+	key, other := sha256.Sum256([]byte("lane")), sha256.Sum256([]byte("other"))
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-b")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			page := l.add("page", "webhook", key[:])
+			marked := func(name string, k []byte) bool {
+				j := newJob(l.cp, name)
+				j.OrderKey, j.AfterMute = k, true
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return storetest.QueryString(t, db.SuperURL, "SELECT after_mute::text FROM delivery_jobs WHERE id = $1", j.ID) == "true"
+			}
+			if marked("behind it", key[:]) {
+				t.Error("a message behind a new one is marked")
+			}
+			if !marked("in another lane", other[:]) || !marked("behind a marked one", other[:]) || !marked("without a lane", nil) {
+				t.Error("a message without a new one before it isn't marked")
+			}
+			l.set(page, "done_at = now(), status = 'delivered'")
+			storetest.Exec(t, db.SuperURL, "UPDATE delivery_jobs SET done_at = now(), status = 'delivered' WHERE order_key = $1", key[:])
+			if !marked("once they were sent", key[:]) {
+				t.Error("a message after one that was sent isn't marked")
+			}
+		})
+	}
+}
+
+// TestClaimPassesMarked (ADR-0098): in a lane an ordinary message passes a marked one that waits, however long that has been due, but not one that is being sent; and a marked one lets a later
+// ordinary one go first, unless that is put off.
+func TestClaimPassesMarked(t *testing.T) {
+	key := sha256.Sum256([]byte("lane"))
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			org := newOrg(t, db, "org-p")
+			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+			first, page, last := l.add("marked", "webhook", key[:]), l.add("page", "webhook", key[:]), l.add("marked too", "webhook", key[:])
+			l.set(first, "after_mute = true")
+			l.set(last, "after_mute = true")
+			claim := func(step string, want ...uuid.UUID) {
+				t.Helper()
+				o := testOrder
+				o.AfterMute = 16
+				var got []uuid.UUID
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					js, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, o)
+					for _, j := range js {
+						got = append(got, j.ID)
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: claimed %v, want %v", step, got, want)
+				}
+			}
+			const free = "claim_expires_at = NULL"
+			claim("all wait", page)
+			claim("the page is being sent")
+			l.set(page, free+", due_at = now() + interval '1 hour'")
+			claim("the page is put off", first)
+			l.set(page, "due_at = now()")
+			claim("the first is being sent")
+			l.set(first, free)
+			l.set(page, "status = 'delivered', done_at = now()")
+			claim("the page was sent", first)
+			l.set(first, "status = 'delivered', done_at = now()")
+			claim("the first was sent", last)
+		})
+	}
+}
+
 // TestEnqueueInLane (#790): a job enqueued at a place of its lane keeps that place, once whatever the number of
 // inserts, gated when its group routes to owners, and only its organisation sees it. WakeEarlierInLane makes
 // the earlier jobs of the lane due that wait for a retry, and no others.
@@ -373,7 +519,7 @@ func TestEnqueueInLane(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, []string{paused})
+				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, false, "", []string{paused})
 				if n != 2 {
 					t.Errorf("%d jobs woken, want the parked and the gated one", n)
 				}
@@ -409,6 +555,74 @@ func TestEnqueueInLane(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+		})
+	}
+}
+
+// TestWakeEarlierMarked (ADR-0098): after an ordinary message was refused no unfinished job before it in the lane is one after a mute any more, whatever it waits for, also while a worker has it. Due now are those that
+// waited for the receiver or for a token of the marked ones; not one of a paused rule, nor one that a worker has. When the refused message was marked itself, all stay as they are but for the retry.
+func TestWakeEarlierMarked(t *testing.T) {
+	const paused, token = "rule paused", "waiting for a send token"
+	key := sha256.Sum256([]byte("lane"))
+	for _, c := range storetest.Clusters(t) {
+		for _, ordinary := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/ordinary %v", c.Name, ordinary), func(t *testing.T) {
+				db := migrated(t, c)
+				d := openApp(t, db)
+				org := newOrg(t, db, "org-e")
+				l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
+				names := []string{"done", "retry", "token", "paused", "claimed", "plain token", "refused", "later"}
+				ids := map[string]uuid.UUID{}
+				for _, n := range names {
+					ids[n] = l.add(n, "webhook", key[:])
+					l.set(ids[n], "after_mute = true, due_at = now() + interval '1 hour'")
+				}
+				l.set(ids["done"], "status = 'delivered', done_at = now()")
+				l.set(ids["retry"], "last_error = 'send failed'")
+				l.set(ids["token"], "last_error = '"+token+"'")
+				l.set(ids["paused"], "last_error = '"+paused+"'")
+				l.set(ids["claimed"], "claim_expires_at = now() + interval '1 hour'")
+				l.set(ids["plain token"], "after_mute = false, last_error = '"+token+"'")
+				seq := int64(storetest.QueryInt(t, db.SuperURL, "SELECT order_seq FROM delivery_jobs WHERE id = $1", ids["refused"]))
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					_, err := tx.WakeEarlierInLane(ctx, key[:], seq, ordinary, token, []string{paused, token})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				got := ""
+				for _, n := range names {
+					got += n + storetest.QueryString(t, db.SuperURL, "SELECT CASE WHEN after_mute THEN ' marked' ELSE '' END || CASE WHEN due_at <= now() THEN ' due' ELSE '' END FROM delivery_jobs WHERE id = $1", ids[n]) + ", "
+				}
+				want := "done marked, retry due, token due, paused, claimed, plain token, refused marked, later marked, "
+				if !ordinary {
+					want = "done marked, retry marked due, token marked, paused marked, claimed marked, plain token, refused marked, later marked, "
+				}
+				if got != want {
+					t.Errorf("got  %s\nwant %s", got, want)
+				}
+			})
+		}
+	}
+}
+
+// TestDigestIndexReady: a server can tell at its start whether migrate has built the index that the check before each send needs.
+func TestDigestIndexReady(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := migrated(t, c)
+			d := openApp(t, db)
+			want := func(when string, want bool) {
+				t.Helper()
+				if got, err := d.DigestIndexReady(itestCtx(t)); err != nil || got != want {
+					t.Errorf("%s: %v, %v; want %v", when, got, err, want)
+				}
+			}
+			want("after migrate", true)
+			storetest.Exec(t, db.SuperURL, "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'delivery_jobs_digests'::regclass")
+			want("its build broke off", false)
+			storetest.Exec(t, db.SuperURL, "DROP INDEX delivery_jobs_digests")
+			want("it is missing", false)
 		})
 	}
 }

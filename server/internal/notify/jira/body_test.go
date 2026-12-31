@@ -167,6 +167,33 @@ func TestJiraFields(t *testing.T) {
 	}
 }
 
+// TestJiraAfterMute (ADR-0098): the comment at the end of a silence says that the alert still fires, unless a new alert is told with it.
+func TestJiraAfterMute(t *testing.T) {
+	at := time.Now()
+	again := func(sev string) notify.Alert { a := alert("firing", sev, true); a.UnmutedAt = &at; return a }
+	known := alert("firing", "SEV3", false)
+	known.UnmutedAt = &at
+	for name, c := range map[string]struct {
+		alerts []notify.Alert
+		failed bool
+		want   string
+	}{
+		"after a silence":              {[]notify.Alert{again("SEV2"), alert("firing", "SEV3", false)}, false, "Still firing after a silence. 2 firing now in this group."},
+		"a new alert too":              {[]notify.Alert{again("SEV2"), alert("firing", "SEV3", true)}, false, "New alert in this group. 2 firing now."},
+		"a new alert, one told before": {[]notify.Alert{alert("firing", "SEV2", true), known}, false, "New alert in this group. 2 firing now."},
+		"the history isn't known":      {[]notify.Alert{again("SEV2")}, true, "1 firing now in this group."},
+	} {
+		n := rn("firing", "unmuted", c.alerts...)
+		for i := range n.Alerts {
+			n.Alerts[i].Key = strings.Repeat("ab", 24)
+		}
+		n.MarksFailed = c.failed
+		if _, s := render(t, n, renderCtx(with(nil))); !strings.HasPrefix(s.Comment, c.want) || !s.News {
+			t.Errorf("%s: news %v, comment %q, want %q", name, s.News, s.Comment, c.want)
+		}
+	}
+}
+
 // TestJiraNews (#757 code review r1 #2, #3): a change of state is no news and has no comment; when the history
 // could not be read, the message is news and says only what fires.
 func TestJiraNews(t *testing.T) {

@@ -433,10 +433,18 @@ still bad, and nobody that it is.
   muted here), runs only in other groups and isn't muted any more, is asked for there: `CopiesElsewhere` are its running copies, and whether the latest row of their group's open
   lineage has them. While one is untold, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
   whatever came first, the move, the silence or a deadline, and whoever leads.
-- **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
+- **Told means sent.** The new group's message can wait its turn behind those of [new alerts](#new-alerts-first), and the old group's end never does. So the end waits too as long as the new group's latest message to one
+  of its integrations isn't sent, in whatever form it waits (`waiting_since` in `CopiesElsewhere`): marked `after_mute`; put off or tried by the worker (a job with a `last_error`: no token, a paused rule, a retry), it, an earlier one of its lane, or its own part;
+  in a digest that a rate limit made, open or on its way, before and after its body was stored, or in that digest's short form. An ordinary message that is due now counts as sent, as it does everywhere: it is queued before the end. So does one in an email
+  integration's digest by severity, which was asked for and can be a day away. The message is found by its key (`notify.JobKey`), for every index that an integration can have, so a changed contact point doesn't matter. That is asked again after a second, then less often, up to
+  every 30 s. What is left of a message of which a part had become [old](alert-delivery.md#nothing-older-than-what-was-sent) is such an ordinary message too, until a worker has tried it: when it then waits for a token once more, the end can arrive first. A message that failed for good or expired isn't waited for. The *latest* message of the new group counts, also when an earlier one told the alert and was delivered: with a receiver that is down or a busy limit, news of
+  other alerts there can so hold the end back for long. It is late then, never wrong: the alert still runs, and once it is over the old group tells that at once.
+- **The new group is asked soon.** In the same transaction such a copy gets the mark `asked`, if it has none, and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
-- **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
+- **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved`, or with `asked` when no copy before it had another mark (`cameWith`; `heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
   group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
+- **When no group has a copy** of the state in which the alert runs by the history, the end waits too, and asks again after 5 s. That happens under a leader whose clock is behind the last one's: at its W the alert is in a state that the
+  events have ended already. Once its clock is past that, the state after it has its copy, or the alert is over.
 - A group that was never decided gets no look: its first deadline is near, and its GroupWait holds.
 - While the new group can tell nobody (no integration, no contact point), the old incident stays open until the alert is over. When the alert goes to several groups, the old one waits
   for each that can tell somebody; for one that can't only as long as no other has told the alert.
@@ -465,8 +473,21 @@ A muted alert must not change its group's rhythm, and its end must not wait for 
   came. A new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
   policy switch is pending; they follow in the pass after it.
 
-**What isn't built yet:** tickets say nothing at the end of a silence (Jira counts only alerts it was never told as news), messages at the end of a broad silence aren't put behind new
-alerts at the delivery worker, and what was muted when isn't recorded for people to see.
+**What isn't built yet:** what was muted when isn't recorded for people to see.
+
+### New alerts first
+
+When a broad silence ends, thousands of alerts are told again. A new alert must not wait behind them ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md) §4).
+
+- **Here** regular deadlines come first in each pass, and looks decide at most 20 groups in it: 2,000 groups take about 50 s.
+- **The mark.** `tellsAfterMute` (`mute.go`) says of each row whether it only tells alerts that come out of a mute; its jobs then have `after_mute`. Every alert that it tells for
+  the first time or again must have a mark, and every end in it must be of an alert that goes on in another state and comes out of the mute with it. In doubt it isn't: with a
+  new alert or another's end beside them, after a change of the rule's notify settings, when the contact point was edited (the old incident closes at once, so the new one may not wait), for a repeat, and for an alert that only its old group knows as held back (`asked`: it may have ended there and begun anew). An alert that began in the silence counts as one that comes out of it. So does, by its clock, one that begins anew under a leader whose clock is behind the last one's by
+  more than the time since its end: it goes on from there (`Fold`), so its page keeps the mark and waits with the others.
+- **An on-call tool or a ticket** hears only the latest of a lane. So where an unfinished message of the lane isn't marked, the next one isn't either (the insert of the job looks at the lane): it replaces the page and must not be put off.
+- **The order within a group** needs nothing here. A new alert's message doesn't wait for a marked one of its group, singly or in a digest: it goes at once and lists all that fires. Whatever goes first, the worker keeps a receiver from
+  [news that is older](alert-delivery.md#nothing-older-than-what-was-sent) than what it was sent. A receiver may so hear the end of an alert without having heard that it was told again.
+- What the mark does then: the [claim](alert-delivery.md#messages-after-a-mute), the send tokens, and the [admission](#rate-limits-and-digests) and digests below.
 
 ### Inhibition
 
@@ -691,10 +712,11 @@ Each job carries a `notify.Notification` v1:
 | alert `annotations` | the head spec's annotations, raw (templates are #573) |
 | `startsAt`, `endsAt` | the episode's start; a resolved alert's actual end |
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
+| `unmutedAt` | a firing alert's only, when it was told again, or for the first time, at the end of a mute ([silences](#silences)): when that message was decided, by the database's clock. It is in that message and in every later one while the alert keeps its copy, so a [ticket](tickets.md#news) hears of it even when that message was replaced; no integration emits it |
 | `carried` | the notification's, when not empty (#772): the alerts of the latest row that still fire but are muted, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
-| `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
-| `collectedAt` | a digest member's only (#789): the database's time when it was collected ([what a digest leaves out](#what-a-digest-leaves-out)); no integration emits it |
-| `digest.sent`, `digest.short`, `digest.says` | the delivery worker's own (#806): how many members the stored body has; and on a refused digest's short form the refusal, and what its body says ([short form](alert-delivery.md#rate-limits-and-digests)) |
+| `took`, `alone`, `groupFires` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`, and the place and time of the message that told it, `seq` and `at`); `alone: true` marks a message that takes over nothing: a refused one's own part, sent again without them, and what is left of one that had [old news](alert-delivery.md#nothing-older-than-what-was-sent) ([order](alert-delivery.md#order)); no integration emits either. `groupFires: true` marks what is left of one while the newer news has an alert of the group as firing or muted: the webhook then says `firing` for the group |
+| `collectedAt`, `seq` | a digest member's only: the database's time when it was collected (#789, [what a digest leaves out](#what-a-digest-leaves-out)), and its place among its group's messages, from the sequence of the jobs' `order_seq` ([the worker's check](alert-delivery.md#nothing-older-than-what-was-sent)); no integration emits either |
+| `digest.sent`, `digest.short` | the delivery worker's own (#806): how many members the stored body has; and on a refused digest's short form the refusal ([short form](alert-delivery.md#rate-limits-and-digests)) |
 | `generatorURL` | `server.public_url` + `/alerting/rules/<uid>`, empty without a public URL |
 | `fingerprint` | 16 hex of the `labels_hash` |
 | `commonLabels`, `commonAnnotations` | the pairs every alert shares |
@@ -737,6 +759,10 @@ integration of a notification goes through the first row that matches:
 | 5 | `TakeAll` of the `a:` logs is ok | a job |
 | 6 | otherwise | coalesced, due when the tokens return |
 
+A notification that only tells alerts [after a mute](#new-alerts-first) goes the same way with half of each limit: it also needs a token of a log of its own (`a:m:…`, half the count, at least one), so
+half stays for new alerts. Without one it goes into a digest of its own, cause `after_mute` (row reason `rate_limit`). It waits for a pending digest of either cause; a new alert's only for
+one of `rate_limit`. `DueDigests` lists the `after_mute` ones last.
+
 Coalescing adds the payload to the integration's unsealed digest of the cause (`notify_digests`,
 opened with fresh ids and the row's due time, never before its sealed digests) as a member with
 the job's key (`notify.JobKey`), and writes a `coalesced` attempt row (reason the cause or
@@ -756,7 +782,7 @@ pending until the worker freezes the job's body. Failures are `stage=digest`;
 
 #### What a digest leaves out
 
-A digest has no place in a group's [order](alert-delivery.md#order). So before it is flushed, `toldSince` in `digest.go` asks
+A digest should not repeat what its receiver knows. So before it is flushed, `toldSince` in `digest.go` asks
 the alert history which of its alerts a **later message told** (#789, `ToldSince`), and `dropTold` takes them out.
 Such a message is:
 
@@ -785,8 +811,8 @@ whole and `alerting_digest_told_failed` is logged; the pass's other digests then
 their own. A digest also goes out whole when the contact point was saved since the read, and when one of its members has no `collectedAt`
 (an older dispatcher collected it). A digest that is retried or held keeps its body: if the contact point is changed
 then, the new address gets it without what the old one was told. Measured with 1 million
-history rows: 5,000 alerts in 100 groups take 0.04 to 0.4 s, 20,000 alerts up to 0.5 s. A single message that is delivered after
-the read is not seen, so its news is told twice.
+history rows: 5,000 alerts in 100 groups take 0.04 to 0.4 s, 20,000 alerts up to 0.5 s. A message that is delivered after
+the read is seen by the worker, which checks each send for [older news](alert-delivery.md#nothing-older-than-what-was-sent); what is the same in both is told twice.
 
 The digest payload is a `Notification` with group key `@digest|<contact point>|<integration>`,
 route and reason `digest`, the union of the members' pause rules in `pauseCheckRules`, no
@@ -846,7 +872,7 @@ by the dispatcher:
 | `dash_alerting_policy_cutover_chunks_total` | counter | chunks of chunked switches committed (#635) |
 | `dash_alerting_policy_cut_frozen_seconds` | gauge | how long the organisation in a chunked switch has been frozen since its B (0 when none) |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
-| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into digests (#633) |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `after_mute`, `schedule`) | notifications coalesced into digests (#633) |
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced for an unknown host |
 | `dash_alerting_rate_limits_active` | gauge | 1 while the rate limits are active |
@@ -967,5 +993,15 @@ Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAs
 300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
 with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL, `DASH_SILENCE_FIRST` the first seed).
 `TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
-200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16: a deadline takes 6.7 ms at p95 without a silence and 5.9 ms with 200, so they
-cost nothing that shows (budget 5 ms more); 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).
+200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16 in several runs: a deadline takes 4 to 6 ms at p95 without a silence and 4 to 11 ms with 200; the median
+grows by 1 to 6 ms, so the budget of 5 ms more at p95 isn't always kept on a machine with other work; 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).
+
+After a silence: the unit tests `TestTellsAfterMute`, `TestAfterMuteLimits` and `TestJiraAfterMute`; `silence_kinds_itest_test.go` (`itest:silence-kinds`: `TestSilenceKinds` with an integration of all
+eight kinds, open, closed by a person and deleted there; `TestSilenceKindsReplaced`, `TestSilenceKindsJoined`, `TestSilenceKindsDigest`); `silence_burst_itest_test.go`
+(`itest:silence-burst`: `TestAfterMuteMark`, `TestMuteEndOrder`, `TestBurstSlowReceiver`, `TestBurstRateLimited`, `TestBurstKeepsOrder`, `TestBurstKeepsPage`, `TestBurstDigest`, `TestBurstMoved`, `TestBurstNoStall`, `TestBurstPolicySave`); `silence_order_itest_test.go`
+(`itest:silence-order`: `TestMovedWaits` with every form in which a message can wait, `TestBurstLastWord`, `TestBurstLaneThenDigest`, `TestBurstFrozenDigest`, `TestAskedMoves`); `TestSilenceNeverLosesDigests`, the random runs with rate limits (160), in which the messages after a silence wait for
+some steps, every message waits for one of a few send tokens and may be tried in vain, for each kind that keeps an order. `modelWorker` stands for the worker, with its real check, and compares each message with what was heard before by a reckoning of its own; at the
+worker `TestAfterMuteSlots`, `TestAfterMuteTokens`, `TestAfterMuteOtherLog`, `TestAfterMutePassed`, `TestAfterMuteOwnPart`; in the store `TestClaimAfterMute`, `TestAfterMuteBehindNew`, `TestClaimPassesMarked`. `bench:silences-2000`
+(`TestSilences2000Bench`, with `DASH_BENCH=1`, about 9 minutes): the end of a silence on 2,000 groups, with a PagerDuty that takes 10 s for each message and with one limited to 30 a minute, while a
+new page starts every 5 s. Measured on PostgreSQL 15 and 16: all groups are decided within 50 s (budget 90 s); a page is on the wire after 1.1 s at the median and 1.3 s at most, as without the burst
+(budget 5 s more); a claim beside 5,000 waiting marked messages takes 1.9 ms at p95 (budget 20 ms).

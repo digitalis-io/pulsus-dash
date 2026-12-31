@@ -92,12 +92,12 @@ DELETE FROM notify_integration_hosts WHERE org_id = sqlc.arg(org_id) AND contact
 
 -- PendingDigests are the rate_limit digests of the integration, or with the host when it is not
 -- '': open, or sending while their job is pending with no body yet. The integration's own rows
--- are locked.
+-- are locked. Those of alerts after a mute (after_mute, ADR-0098) only count for another such message: a new alert doesn't wait for them.
 -- name: PendingDigests :many
 SELECT d.id, d.job_id, d.contact_point_id, d.integration_uid, d.integration_idx, d.integration_kind, d.cause, d.state,
   coalesce(d.host, '')::text AS host, d.opened_at, d.due_at, d.members, d.sealed
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
-WHERE d.org_id = sqlc.arg(org_id) AND d.cause = 'rate_limit'
+WHERE d.org_id = sqlc.arg(org_id) AND (d.cause = 'rate_limit' OR sqlc.arg(after_mute)::boolean AND d.cause = 'after_mute')
   AND ((d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid))
        OR (sqlc.arg(host)::text <> '' AND d.host = sqlc.arg(host)::text))
   AND (d.state = 'open' OR (j.id IS NOT NULL AND j.done_at IS NULL AND j.body IS NULL))
@@ -137,18 +137,18 @@ UPDATE notify_digests SET members = sqlc.arg(members), sealed = sealed OR sqlc.a
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- DueDigests are the open digests to flush: due by now, or every open one while the limits are
--- not active, or one whose limits are gone (a deleted contact point; a rate_limit digest with no
+-- not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 -- rateLimit and no host limit of its host; a schedule digest whose integration has no digest
--- mode); by due time, opening time and id.
+-- mode); by due time, opening time and id, those of alerts after a mute last: a limit may let only one go.
 -- name: DueDigests :many
 SELECT d.id FROM notify_digests d
 LEFT JOIN contact_points c ON c.org_id = d.org_id AND c.id = d.contact_point_id AND c.deleted_at IS NULL
 WHERE d.org_id = sqlc.arg(org_id) AND d.state = 'open'
   AND (d.due_at <= sqlc.arg(now) OR sqlc.arg(inactive)::bool OR c.id IS NULL
-    OR (d.cause = 'rate_limit' AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY(sqlc.arg(hosts)::text[])))
+    OR (d.cause IN ('rate_limit', 'after_mute') AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY(sqlc.arg(hosts)::text[])))
     OR (d.cause = 'schedule' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.integrations) i
         WHERE i->>'uid' = d.integration_uid AND jsonb_typeof(i->'settings'->'digest') = 'object')))
-ORDER BY d.due_at, d.opened_at, d.id
+ORDER BY d.cause = 'after_mute', d.due_at, d.opened_at, d.id
 LIMIT sqlc.arg(n)::int;
 
 -- name: LockDigest :one
@@ -200,17 +200,6 @@ SELECT state FROM delivery_activation;
 -- name: ActivationNow :one
 SELECT state FROM delivery_activation;
 
--- ToldNewer are the alerts of a digest job's members, by index of both, that a newer message of the member's group makes old,
--- delivered or waiting (#806): one that fires, as each message lists what fires, and an ended one that it names. Newer is by the
--- database's clock: queued, or as a digest's member collected, after the member was collected.
--- name: ToldNewer :many
-WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at
-  FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i) WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(id)),
-x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
-  FROM delivery_jobs d JOIN delivery_jobs j ON j.org_id = d.org_id AND j.contact_point_id = d.contact_point_id AND j.integration_uid = d.integration_uid
-    AND j.id <> d.id AND j.kind = 'notification' AND j.status IN ('pending', 'delivered') AND j.created_at > (SELECT min(at) FROM m)
-  CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.payload#>'{digest,members}', jsonb_build_array(j.payload))) v
-  WHERE d.org_id = sqlc.arg(org_id) AND d.id = sqlc.arg(id))
-SELECT DISTINCT (m.i - 1)::bigint AS member, (a.k - 1)::bigint AS alert
-FROM m JOIN x ON x.grp = m.grp AND x.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
-WHERE a.v->>'status' = 'firing' OR x.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key'));
+-- NextOrderSeq is the place of a digest's member among its group's messages, taken under the group's lock as a job's order_seq is (ADR-0086 §10).
+-- name: NextOrderSeq :one
+SELECT nextval('delivery_order_seq')::bigint AS seq;

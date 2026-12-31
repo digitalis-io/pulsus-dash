@@ -75,6 +75,11 @@ the same unbroken run counts as told, even when the group ended meanwhile and ha
 comment about it, and may never have named it. It takes two policy edits or more while the alert fires, and other alerts that
 started the new ticket first. When all come back together, the new ticket lists them.
 
+**After a silence** an alert that still fires is news once more, though it was told in the same run ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md)). The dispatcher puts into the
+message at the end of the silence, and into every later one, when that message was decided (`unmutedAt`). The alert is then new until a message of the group **decided since** was
+delivered. So an open ticket gets one comment, and a closed or deleted one a successor, also when that message was replaced before it was sent, failed or expired: the next one does it. A repeat
+after it has no news. An alert that is silenced again, or that changes its state in the silence, is told by the message at that silence's end, which has a time of its own.
+
 The lookup (`ToldInGroup`) reads the group's own attempts, by `notification_deliveries_group`, and the messages of the alerts
 that it asks about. How much the contact point's other groups send makes no difference (#851); how often these alerts
 were told, in any group, still does.
@@ -91,5 +96,5 @@ Implement `notify.Ticketed` (`Ordered`, `IncidentKeyed` and `TicketPlace`), stor
 `ticket.Run` in `Send` with a `ticket.API`; return what it learnt in `Receipt.Ticket` with any error. Before any
 request, return `CreateUnsearched`.
 
-Tests: `TestRun`, `TestSettled`, `TestTicketRows`, `TestToldInGroup`, `TestToldInGroupPlan`, `TestJiraDelivery` and
-`TestJiraLifecycle`.
+Tests: `TestRun`, `TestSettled`, `TestTicketRows`, `TestToldInGroup`, `TestToldInGroupPlan`, `TestJiraDelivery`,
+`TestJiraLifecycle`, `TestSilenceKinds` and `TestSilenceKindsReplaced`.

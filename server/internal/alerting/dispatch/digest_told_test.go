@@ -42,7 +42,7 @@ func TestWithoutTold(t *testing.T) {
 		{"all told", member(all(), a, b), []bool{true, true}, nil, "", nil, nil},
 		{"never had an alert", member(all()), []bool{}, []notify.Alert{}, "firing", map[string]string{"team": "x"}, all()},
 	} {
-		got, left := withoutTold(tc.n, tc.told)
+		got, left := notify.Without(tc.n, tc.told)
 		if left != (tc.alerts != nil) {
 			t.Errorf("%s: left %v", tc.name, left)
 			continue
