@@ -3312,6 +3312,473 @@ export interface components {
             complete: boolean;
             more: boolean;
         };
+        /** @enum {string} */
+        TraceScope: "resource" | "span" | "event" | "scope";
+        /** @description Something steps are told apart by: an attribute with its scope, or what every step has by definition. */
+        TraceAttribute: components["schemas"]["TraceKeyAttribute"] | components["schemas"]["TraceIntrinsicAttribute"];
+        TraceKeyAttribute: {
+            scope: components["schemas"]["TraceScope"];
+            key: string;
+        };
+        TraceIntrinsicAttribute: {
+            /** @enum {string} */
+            intrinsic: "name" | "kind" | "status";
+        };
+        /** @description What the server planned and sent for a TraceQL query (ADR-0021, T06-029). */
+        TraceqlPlannedQuery: {
+            query: string;
+            expanded: string;
+            bytes: number;
+            /** Format: int64 */
+            step_ms: number;
+        };
+        TraceqlRangeRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            width_px: number;
+            /** Format: int64 */
+            min_step_ms?: number;
+            /** @description The most traces of a search; 50 when left out */
+            limit?: number;
+            /** @description 30000 when left out */
+            timeout_ms?: number;
+            filters?: components["schemas"]["LabelFilters"];
+        };
+        TraceSummary: {
+            trace_id: string;
+            /** @description Of the first step; null when it was not received */
+            name: string | null;
+            start_ns: string;
+            /** Format: int64 */
+            duration_ns: number;
+            /** @description How many of its steps the query found */
+            matched: number;
+            /** @description Whether a step that was found failed; null when the search does not say */
+            failed: boolean | null;
+        };
+        TraceqlTracesResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "traces";
+            planned: components["schemas"]["TraceqlPlannedQuery"];
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+            /** @description The most recent first */
+            traces: components["schemas"]["TraceSummary"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceqlSeriesResponse: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "series";
+            planned: components["schemas"]["TraceqlPlannedQuery"];
+            /** Format: int64 */
+            start: number;
+            /** Format: int64 */
+            end: number;
+            /** Format: int64 */
+            step: number;
+            frames: components["schemas"]["SeriesFrame"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceqlRangeResponse: components["schemas"]["TraceqlTracesResponse"] | components["schemas"]["TraceqlSeriesResponse"];
+        TraceTagsResponse: {
+            tags: components["schemas"]["TraceKeyAttribute"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        /** @enum {string} */
+        TraceValueType: "string" | "int" | "float" | "bool" | "duration" | "keyword";
+        TraceTagValue: {
+            type: components["schemas"]["TraceValueType"];
+            value: string;
+        };
+        TraceTagValuesResponse: {
+            values: components["schemas"]["TraceTagValue"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceLine: components["schemas"]["TraceHeadLine"] | components["schemas"]["TraceResourceLine"] | components["schemas"]["TraceTextsLine"] | components["schemas"]["TraceTreeLine"] | components["schemas"]["TracePathLine"] | components["schemas"]["TraceDetailLine"] | components["schemas"]["TraceEndLine"] | components["schemas"]["TraceErrorLine"];
+        /** @description An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts. */
+        TraceAttr: [
+            number,
+            "s" | "i" | "d" | "b" | "x",
+            number
+        ];
+        /** @description An event: ns after the trace began, its name, its attributes. */
+        TraceEvent: [
+            number,
+            string,
+            components["schemas"]["TraceAttr"][]
+        ];
+        /** @description A link: the trace and the step it names. */
+        TraceLink: [
+            string,
+            string
+        ];
+        TraceHeadLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "head";
+            trace_id: string;
+            /** @description When the earliest step began; every other time counts from here */
+            start_ns: string;
+            /** @description Steps that are sent */
+            spans: number;
+            /** @description Steps that were read; with `cut` the trace has at least so many */
+            total: number;
+            names: string[];
+            keys: string[];
+            /**
+             * @description Why reading stopped early; null when the trace was read to its end
+             * @enum {string|null}
+             */
+            cut: "bytes" | "spans" | null;
+        };
+        TraceResourceLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "resource";
+            /** @description Place of the first one */
+            at: number;
+            attrs: components["schemas"]["TraceAttr"][][];
+        };
+        TraceTextsLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "texts";
+            /** @description Place of the first one */
+            at: number;
+            v: string[];
+        };
+        /** @description Up to 10,000 steps in columns, depth first. Each parent comes before its children. */
+        TraceTreeLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "tree";
+            /** @description Place of the first step */
+            at: number;
+            span_id: string[];
+            /** @description Place of the parent, -1 for none */
+            parent: number[];
+            /** @description The first place after all that is below the step */
+            end: number[];
+            /** @description ns after start_ns */
+            start: number[];
+            /** @description ns */
+            dur: number[];
+            /** @description Place in names */
+            name: number[];
+            /** @description 0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer */
+            kind: number[];
+            /** @description 0 not said, 1 ok, 2 failed */
+            status: number[];
+            /** @description Place among the resources, -1 when it did not come */
+            resource: number[];
+            /** @description How many steps below this one were left out */
+            hidden: number[];
+            /** @description Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running */
+            flags: number[];
+        };
+        /** @description Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read. */
+        TracePathLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "path";
+            span: number[];
+            from: number[];
+            to: number[];
+        };
+        /** @description Attributes, events, links and messages of up to 2,000 steps. */
+        TraceDetailLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "detail";
+            /** @description Place of the first step */
+            at: number;
+            attrs: components["schemas"]["TraceAttr"][][];
+            events: components["schemas"]["TraceEvent"][][];
+            links: components["schemas"]["TraceLink"][][];
+            message: string[];
+        };
+        TraceEndLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "end";
+            completeness: components["schemas"]["Completeness"];
+        };
+        /** @description The read failed after the 200 had gone out */
+        TraceErrorLine: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            t: "error";
+            error: components["schemas"]["ErrorBody"];
+        };
+        TraceSplitsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+        };
+        TraceSplit: {
+            attribute: components["schemas"]["TraceAttribute"];
+            values: number;
+            /** @description Share of the steps that have it */
+            coverage: number;
+            /** @description Share of the remote calls where it changes, less the share of the inner ones */
+            score: number;
+        };
+        TraceSplitsResponse: {
+            /** @description The best first */
+            items: components["schemas"]["TraceSplit"][];
+            /** @description How many traces were looked at */
+            traces: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceGroupsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            by: components["schemas"]["TraceAttribute"][];
+            /** @description Also the same length of time a day before; false when left out */
+            usual?: boolean;
+            /** @description Points of the small line of each row; 0, no line, when left out */
+            points?: number;
+        };
+        TraceGroupNumbers: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            p50_ns: number | null;
+            /** Format: int64 */
+            p95_ns: number | null;
+        };
+        TraceGroup: {
+            /** @description One for each of `by`; null: the steps have none */
+            values: (string | null)[];
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            p50_ns: number | null;
+            /** Format: int64 */
+            p95_ns: number | null;
+            usual?: components["schemas"]["TraceGroupNumbers"];
+            line?: number[];
+        };
+        TraceGroupsResponse: {
+            rows: components["schemas"]["TraceGroup"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceSelection: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /**
+             * Format: int64
+             * @description Longer than this
+             */
+            min_ns: number;
+            /**
+             * Format: int64
+             * @description At most this
+             */
+            max_ns: number;
+        };
+        TraceCompareRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            selection: components["schemas"]["TraceSelection"];
+            /** @enum {string} */
+            of: "requests" | "steps";
+        };
+        TraceCompareSample: {
+            selected: number;
+            others: number;
+            /** @description The selected ones first */
+            at_ms: number[];
+            duration_ns: number[];
+        };
+        TraceCompareRow: {
+            attribute: components["schemas"]["TraceAttribute"];
+            value: string;
+            /** @description Share of the selected requests that have it */
+            selected: number;
+            others: number;
+            /** @description Places of the rows that are always there together with this one */
+            with: number[];
+            /** @description Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64 */
+            has: string;
+        };
+        TraceCompareResponse: {
+            /** Format: int64 */
+            selected: number;
+            /** Format: int64 */
+            others: number;
+            sample: components["schemas"]["TraceCompareSample"];
+            rows: components["schemas"]["TraceCompareRow"][];
+            /** @description How many values differ too little to be listed */
+            same: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceHeldRequest: {
+            trace_ids: string[];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            split: components["schemas"]["TraceAttribute"];
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+        };
+        /** @description A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began. */
+        TraceHeldStretch: [
+            string | null,
+            number,
+            number
+        ];
+        TraceHeldMost: {
+            value: string | null;
+            share: number;
+        };
+        TraceHeld: {
+            trace_id: string;
+            /** Format: int64 */
+            duration_ns: number;
+            errors: number;
+            /** @description Worked out from a part of its steps */
+            about: boolean;
+            strip: components["schemas"]["TraceHeldStretch"][];
+            most: components["schemas"]["TraceHeldMost"] | null;
+        };
+        TraceHeldResponse: {
+            /** @description In the order asked; one that is no longer kept is left out */
+            traces: components["schemas"]["TraceHeld"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceHeldRangeRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            split: components["schemas"]["TraceAttribute"];
+            slices: number;
+        };
+        TraceHeldSlice: {
+            /**
+             * Format: int64
+             * @description When it begins, ms since the epoch
+             */
+            at: number;
+            /** @description How many it was worked out from */
+            traces: number;
+            held: components["schemas"]["TraceHeldBy"][];
+        };
+        TraceHeldBy: {
+            value: string | null;
+            /**
+             * Format: int64
+             * @description The median over the traces of the slice
+             */
+            ns: number;
+        };
+        TraceHeldRangeResponse: {
+            slices: components["schemas"]["TraceHeldSlice"][];
+            completeness: components["schemas"]["Completeness"];
+        };
+        TraceCallsRequest: {
+            query: string;
+            vars?: components["schemas"]["QueryVars"];
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description 20000 when left out */
+            timeout_ms?: number;
+            split: components["schemas"]["TraceAttribute"];
+            /** @description How many traces to count from */
+            traces: number;
+        };
+        TraceCallNode: {
+            /** @description What the calls name it by */
+            id: number;
+            /** @description null: steps without the attribute */
+            value: string | null;
+            attribute?: components["schemas"]["TraceAttribute"];
+            /** @description Calls between it and an entry */
+            tier: number;
+            /** Format: int64 */
+            count: number;
+            /** @description Calls a second */
+            rate: number;
+            failed: number;
+            /** Format: int64 */
+            p95_ns: number | null;
+            /** Format: int64 */
+            usual_p95_ns?: number | null;
+            /** @description false: it is only known from those that call it */
+            recorded: boolean;
+        };
+        TraceCall: {
+            from: number;
+            to: number;
+            rate: number;
+            failed: number;
+        };
+        TraceCallsResponse: {
+            nodes: components["schemas"]["TraceCallNode"][];
+            calls: components["schemas"]["TraceCall"][];
+            /** @description How many it was counted from */
+            traces: number;
+            completeness: components["schemas"]["Completeness"];
+        };
         PromMatcher: {
             label: string;
             /** @enum {string} */

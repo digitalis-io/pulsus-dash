@@ -4799,6 +4799,129 @@ func (e TooltipOptionsSort) Valid() bool {
 	}
 }
 
+// Defines values for TraceCompareRequestOf.
+const (
+	Requests TraceCompareRequestOf = "requests"
+	Steps    TraceCompareRequestOf = "steps"
+)
+
+// Valid indicates whether the value is a known member of the TraceCompareRequestOf enum.
+func (e TraceCompareRequestOf) Valid() bool {
+	switch e {
+	case Requests:
+		return true
+	case Steps:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceIntrinsicAttributeIntrinsic.
+const (
+	TraceIntrinsicAttributeIntrinsicKind   TraceIntrinsicAttributeIntrinsic = "kind"
+	TraceIntrinsicAttributeIntrinsicName   TraceIntrinsicAttributeIntrinsic = "name"
+	TraceIntrinsicAttributeIntrinsicStatus TraceIntrinsicAttributeIntrinsic = "status"
+)
+
+// Valid indicates whether the value is a known member of the TraceIntrinsicAttributeIntrinsic enum.
+func (e TraceIntrinsicAttributeIntrinsic) Valid() bool {
+	switch e {
+	case TraceIntrinsicAttributeIntrinsicKind:
+		return true
+	case TraceIntrinsicAttributeIntrinsicName:
+		return true
+	case TraceIntrinsicAttributeIntrinsicStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceScope.
+const (
+	Event    TraceScope = "event"
+	Resource TraceScope = "resource"
+	Scope    TraceScope = "scope"
+	Span     TraceScope = "span"
+)
+
+// Valid indicates whether the value is a known member of the TraceScope enum.
+func (e TraceScope) Valid() bool {
+	switch e {
+	case Event:
+		return true
+	case Resource:
+		return true
+	case Scope:
+		return true
+	case Span:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceValueType.
+const (
+	TraceValueTypeBool     TraceValueType = "bool"
+	TraceValueTypeDuration TraceValueType = "duration"
+	TraceValueTypeFloat    TraceValueType = "float"
+	TraceValueTypeInt      TraceValueType = "int"
+	TraceValueTypeKeyword  TraceValueType = "keyword"
+	TraceValueTypeString   TraceValueType = "string"
+)
+
+// Valid indicates whether the value is a known member of the TraceValueType enum.
+func (e TraceValueType) Valid() bool {
+	switch e {
+	case TraceValueTypeBool:
+		return true
+	case TraceValueTypeDuration:
+		return true
+	case TraceValueTypeFloat:
+		return true
+	case TraceValueTypeInt:
+		return true
+	case TraceValueTypeKeyword:
+		return true
+	case TraceValueTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceqlSeriesResponseKind.
+const (
+	TraceqlSeriesResponseKindSeries TraceqlSeriesResponseKind = "series"
+)
+
+// Valid indicates whether the value is a known member of the TraceqlSeriesResponseKind enum.
+func (e TraceqlSeriesResponseKind) Valid() bool {
+	switch e {
+	case TraceqlSeriesResponseKindSeries:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TraceqlTracesResponseKind.
+const (
+	TraceqlTracesResponseKindTraces TraceqlTracesResponseKind = "traces"
+)
+
+// Valid indicates whether the value is a known member of the TraceqlTracesResponseKind enum.
+func (e TraceqlTracesResponseKind) Valid() bool {
+	switch e {
+	case TraceqlTracesResponseKindTraces:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnsupportedIntegrationUnsupported.
 const (
 	UnsupportedIntegrationUnsupportedTrue UnsupportedIntegrationUnsupported = true
@@ -11991,6 +12114,544 @@ type TooltipOptionsMode string
 // TooltipOptionsSort defines model for TooltipOptions.Sort.
 type TooltipOptionsSort string
 
+// TraceAttr An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts.
+type TraceAttr = json.RawMessage
+
+// TraceAttribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+type TraceAttribute struct {
+	union json.RawMessage
+}
+
+// TraceCall defines model for TraceCall.
+type TraceCall struct {
+	Failed float32 `json:"failed"`
+	From   int     `json:"from"`
+	Rate   float32 `json:"rate"`
+	To     int     `json:"to"`
+}
+
+// TraceCallNode defines model for TraceCallNode.
+type TraceCallNode struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute *TraceAttribute `json:"attribute,omitempty"`
+	Count     int64           `json:"count"`
+	Failed    float32         `json:"failed"`
+
+	// Id What the calls name it by
+	Id    int    `json:"id"`
+	P95Ns *int64 `json:"p95_ns"`
+
+	// Rate Calls a second
+	Rate float32 `json:"rate"`
+
+	// Recorded false: it is only known from those that call it
+	Recorded bool `json:"recorded"`
+
+	// Tier Calls between it and an entry
+	Tier       int    `json:"tier"`
+	UsualP95Ns *int64 `json:"usual_p95_ns,omitempty"`
+
+	// Value null: steps without the attribute
+	Value *string `json:"value"`
+}
+
+// TraceCallsRequest defines model for TraceCallsRequest.
+type TraceCallsRequest struct {
+	From  int64  `json:"from"`
+	Query string `json:"query"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Traces How many traces to count from
+	Traces int `json:"traces"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceCallsResponse defines model for TraceCallsResponse.
+type TraceCallsResponse struct {
+	Calls        []TraceCall     `json:"calls"`
+	Completeness Completeness    `json:"completeness"`
+	Nodes        []TraceCallNode `json:"nodes"`
+
+	// Traces How many it was counted from
+	Traces int `json:"traces"`
+}
+
+// TraceCompareRequest defines model for TraceCompareRequest.
+type TraceCompareRequest struct {
+	From      int64                 `json:"from"`
+	Of        TraceCompareRequestOf `json:"of"`
+	Query     string                `json:"query"`
+	Selection TraceSelection        `json:"selection"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceCompareRequestOf defines model for TraceCompareRequest.Of.
+type TraceCompareRequestOf string
+
+// TraceCompareResponse defines model for TraceCompareResponse.
+type TraceCompareResponse struct {
+	Completeness Completeness      `json:"completeness"`
+	Others       int64             `json:"others"`
+	Rows         []TraceCompareRow `json:"rows"`
+
+	// Same How many values differ too little to be listed
+	Same     int                `json:"same"`
+	Sample   TraceCompareSample `json:"sample"`
+	Selected int64              `json:"selected"`
+}
+
+// TraceCompareRow defines model for TraceCompareRow.
+type TraceCompareRow struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute TraceAttribute `json:"attribute"`
+
+	// Has Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64
+	Has    string  `json:"has"`
+	Others float32 `json:"others"`
+
+	// Selected Share of the selected requests that have it
+	Selected float32 `json:"selected"`
+	Value    string  `json:"value"`
+
+	// With Places of the rows that are always there together with this one
+	With []int `json:"with"`
+}
+
+// TraceCompareSample defines model for TraceCompareSample.
+type TraceCompareSample struct {
+	// AtMs The selected ones first
+	AtMs       []int64 `json:"at_ms"`
+	DurationNs []int64 `json:"duration_ns"`
+	Others     int     `json:"others"`
+	Selected   int     `json:"selected"`
+}
+
+// TraceDetailLine Attributes, events, links and messages of up to 2,000 steps.
+type TraceDetailLine struct {
+	// At Place of the first step
+	At      int            `json:"at"`
+	Attrs   [][]TraceAttr  `json:"attrs"`
+	Events  [][]TraceEvent `json:"events"`
+	Links   [][]TraceLink  `json:"links"`
+	Message []string       `json:"message"`
+	T       string         `json:"t"`
+}
+
+// TraceEndLine defines model for TraceEndLine.
+type TraceEndLine struct {
+	Completeness Completeness `json:"completeness"`
+	T            string       `json:"t"`
+}
+
+// TraceErrorLine The read failed after the 200 had gone out
+type TraceErrorLine struct {
+	Error ErrorBody `json:"error"`
+	T     string    `json:"t"`
+}
+
+// TraceEvent An event: ns after the trace began, its name, its attributes.
+type TraceEvent = json.RawMessage
+
+// TraceGroup defines model for TraceGroup.
+type TraceGroup struct {
+	Count  int64              `json:"count"`
+	Failed int64              `json:"failed"`
+	Line   *[]float32         `json:"line,omitempty"`
+	P50Ns  *int64             `json:"p50_ns"`
+	P95Ns  *int64             `json:"p95_ns"`
+	Usual  *TraceGroupNumbers `json:"usual,omitempty"`
+
+	// Values One for each of `by`; null: the steps have none
+	Values []*string `json:"values"`
+}
+
+// TraceGroupNumbers defines model for TraceGroupNumbers.
+type TraceGroupNumbers struct {
+	Count  int64  `json:"count"`
+	Failed int64  `json:"failed"`
+	P50Ns  *int64 `json:"p50_ns"`
+	P95Ns  *int64 `json:"p95_ns"`
+}
+
+// TraceGroupsRequest defines model for TraceGroupsRequest.
+type TraceGroupsRequest struct {
+	By   []TraceAttribute `json:"by"`
+	From int64            `json:"from"`
+
+	// Points Points of the small line of each row; 0, no line, when left out
+	Points *int   `json:"points,omitempty"`
+	Query  string `json:"query"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Usual Also the same length of time a day before; false when left out
+	Usual *bool `json:"usual,omitempty"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceGroupsResponse defines model for TraceGroupsResponse.
+type TraceGroupsResponse struct {
+	Completeness Completeness `json:"completeness"`
+	Rows         []TraceGroup `json:"rows"`
+}
+
+// TraceHeadLine defines model for TraceHeadLine.
+type TraceHeadLine struct {
+	// Cut Why reading stopped early; null when the trace was read to its end
+	Cut   **string `json:"cut"`
+	Keys  []string `json:"keys"`
+	Names []string `json:"names"`
+
+	// Spans Steps that are sent
+	Spans int `json:"spans"`
+
+	// StartNs When the earliest step began; every other time counts from here
+	StartNs string `json:"start_ns"`
+	T       string `json:"t"`
+
+	// Total Steps that were read; with `cut` the trace has at least so many
+	Total   int    `json:"total"`
+	TraceId string `json:"trace_id"`
+}
+
+// TraceHeld defines model for TraceHeld.
+type TraceHeld struct {
+	// About Worked out from a part of its steps
+	About      bool               `json:"about"`
+	DurationNs int64              `json:"duration_ns"`
+	Errors     int                `json:"errors"`
+	Most       *TraceHeldMost     `json:"most"`
+	Strip      []TraceHeldStretch `json:"strip"`
+	TraceId    string             `json:"trace_id"`
+}
+
+// TraceHeldBy defines model for TraceHeldBy.
+type TraceHeldBy struct {
+	// Ns The median over the traces of the slice
+	Ns    int64   `json:"ns"`
+	Value *string `json:"value"`
+}
+
+// TraceHeldMost defines model for TraceHeldMost.
+type TraceHeldMost struct {
+	Share float32 `json:"share"`
+	Value *string `json:"value"`
+}
+
+// TraceHeldRangeRequest defines model for TraceHeldRangeRequest.
+type TraceHeldRangeRequest struct {
+	From   int64  `json:"from"`
+	Query  string `json:"query"`
+	Slices int    `json:"slices"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceHeldRangeResponse defines model for TraceHeldRangeResponse.
+type TraceHeldRangeResponse struct {
+	Completeness Completeness     `json:"completeness"`
+	Slices       []TraceHeldSlice `json:"slices"`
+}
+
+// TraceHeldRequest defines model for TraceHeldRequest.
+type TraceHeldRequest struct {
+	From int64 `json:"from"`
+
+	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Split TraceAttribute `json:"split"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int     `json:"timeout_ms,omitempty"`
+	To        int64    `json:"to"`
+	TraceIds  []string `json:"trace_ids"`
+}
+
+// TraceHeldResponse defines model for TraceHeldResponse.
+type TraceHeldResponse struct {
+	Completeness Completeness `json:"completeness"`
+
+	// Traces In the order asked; one that is no longer kept is left out
+	Traces []TraceHeld `json:"traces"`
+}
+
+// TraceHeldSlice defines model for TraceHeldSlice.
+type TraceHeldSlice struct {
+	// At When it begins, ms since the epoch
+	At   int64         `json:"at"`
+	Held []TraceHeldBy `json:"held"`
+
+	// Traces How many it was worked out from
+	Traces int `json:"traces"`
+}
+
+// TraceHeldStretch A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began.
+type TraceHeldStretch = json.RawMessage
+
+// TraceIntrinsicAttribute defines model for TraceIntrinsicAttribute.
+type TraceIntrinsicAttribute struct {
+	Intrinsic TraceIntrinsicAttributeIntrinsic `json:"intrinsic"`
+}
+
+// TraceIntrinsicAttributeIntrinsic defines model for TraceIntrinsicAttribute.Intrinsic.
+type TraceIntrinsicAttributeIntrinsic string
+
+// TraceKeyAttribute defines model for TraceKeyAttribute.
+type TraceKeyAttribute struct {
+	Key   string     `json:"key"`
+	Scope TraceScope `json:"scope"`
+}
+
+// TraceLine defines model for TraceLine.
+type TraceLine struct {
+	union json.RawMessage
+}
+
+// TraceLink A link: the trace and the step it names.
+type TraceLink = json.RawMessage
+
+// TracePathLine Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.
+type TracePathLine struct {
+	From []int64 `json:"from"`
+	Span []int   `json:"span"`
+	T    string  `json:"t"`
+	To   []int64 `json:"to"`
+}
+
+// TraceResourceLine defines model for TraceResourceLine.
+type TraceResourceLine struct {
+	// At Place of the first one
+	At    int           `json:"at"`
+	Attrs [][]TraceAttr `json:"attrs"`
+	T     string        `json:"t"`
+}
+
+// TraceScope defines model for TraceScope.
+type TraceScope string
+
+// TraceSelection defines model for TraceSelection.
+type TraceSelection struct {
+	From int64 `json:"from"`
+
+	// MaxNs At most this
+	MaxNs int64 `json:"max_ns"`
+
+	// MinNs Longer than this
+	MinNs int64 `json:"min_ns"`
+	To    int64 `json:"to"`
+}
+
+// TraceSplit defines model for TraceSplit.
+type TraceSplit struct {
+	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
+	Attribute TraceAttribute `json:"attribute"`
+
+	// Coverage Share of the steps that have it
+	Coverage float32 `json:"coverage"`
+
+	// Score Share of the remote calls where it changes, less the share of the inner ones
+	Score  float32 `json:"score"`
+	Values int     `json:"values"`
+}
+
+// TraceSplitsRequest defines model for TraceSplitsRequest.
+type TraceSplitsRequest struct {
+	From  int64  `json:"from"`
+	Query string `json:"query"`
+
+	// TimeoutMs 20000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars *QueryVars `json:"vars,omitempty"`
+}
+
+// TraceSplitsResponse defines model for TraceSplitsResponse.
+type TraceSplitsResponse struct {
+	Completeness Completeness `json:"completeness"`
+
+	// Items The best first
+	Items []TraceSplit `json:"items"`
+
+	// Traces How many traces were looked at
+	Traces int `json:"traces"`
+}
+
+// TraceSummary defines model for TraceSummary.
+type TraceSummary struct {
+	DurationNs int64 `json:"duration_ns"`
+
+	// Failed Whether a step that was found failed; null when the search does not say
+	Failed *bool `json:"failed"`
+
+	// Matched How many of its steps the query found
+	Matched int `json:"matched"`
+
+	// Name Of the first step; null when it was not received
+	Name    *string `json:"name"`
+	StartNs string  `json:"start_ns"`
+	TraceId string  `json:"trace_id"`
+}
+
+// TraceTagValue defines model for TraceTagValue.
+type TraceTagValue struct {
+	Type  TraceValueType `json:"type"`
+	Value string         `json:"value"`
+}
+
+// TraceTagValuesResponse defines model for TraceTagValuesResponse.
+type TraceTagValuesResponse struct {
+	Completeness Completeness    `json:"completeness"`
+	Values       []TraceTagValue `json:"values"`
+}
+
+// TraceTagsResponse defines model for TraceTagsResponse.
+type TraceTagsResponse struct {
+	Completeness Completeness        `json:"completeness"`
+	Tags         []TraceKeyAttribute `json:"tags"`
+}
+
+// TraceTextsLine defines model for TraceTextsLine.
+type TraceTextsLine struct {
+	// At Place of the first one
+	At int      `json:"at"`
+	T  string   `json:"t"`
+	V  []string `json:"v"`
+}
+
+// TraceTreeLine Up to 10,000 steps in columns, depth first. Each parent comes before its children.
+type TraceTreeLine struct {
+	// At Place of the first step
+	At int `json:"at"`
+
+	// Dur ns
+	Dur []int64 `json:"dur"`
+
+	// End The first place after all that is below the step
+	End []int `json:"end"`
+
+	// Flags Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running
+	Flags []int `json:"flags"`
+
+	// Hidden How many steps below this one were left out
+	Hidden []int `json:"hidden"`
+
+	// Kind 0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer
+	Kind []int `json:"kind"`
+
+	// Name Place in names
+	Name []int `json:"name"`
+
+	// Parent Place of the parent, -1 for none
+	Parent []int `json:"parent"`
+
+	// Resource Place among the resources, -1 when it did not come
+	Resource []int    `json:"resource"`
+	SpanId   []string `json:"span_id"`
+
+	// Start ns after start_ns
+	Start []int64 `json:"start"`
+
+	// Status 0 not said, 1 ok, 2 failed
+	Status []int  `json:"status"`
+	T      string `json:"t"`
+}
+
+// TraceValueType defines model for TraceValueType.
+type TraceValueType string
+
+// TraceqlPlannedQuery What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+type TraceqlPlannedQuery struct {
+	Bytes    int    `json:"bytes"`
+	Expanded string `json:"expanded"`
+	Query    string `json:"query"`
+	StepMs   int64  `json:"step_ms"`
+}
+
+// TraceqlRangeRequest defines model for TraceqlRangeRequest.
+type TraceqlRangeRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+	From    int64         `json:"from"`
+
+	// Limit The most traces of a search; 50 when left out
+	Limit     *int   `json:"limit,omitempty"`
+	MinStepMs *int64 `json:"min_step_ms,omitempty"`
+	Query     string `json:"query"`
+
+	// TimeoutMs 30000 when left out
+	TimeoutMs *int  `json:"timeout_ms,omitempty"`
+	To        int64 `json:"to"`
+
+	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
+	Vars    *QueryVars `json:"vars,omitempty"`
+	WidthPx int        `json:"width_px"`
+}
+
+// TraceqlRangeResponse defines model for TraceqlRangeResponse.
+type TraceqlRangeResponse struct {
+	union json.RawMessage
+}
+
+// TraceqlSeriesResponse defines model for TraceqlSeriesResponse.
+type TraceqlSeriesResponse struct {
+	Completeness Completeness              `json:"completeness"`
+	End          int64                     `json:"end"`
+	Frames       []SeriesFrame             `json:"frames"`
+	Kind         TraceqlSeriesResponseKind `json:"kind"`
+
+	// Planned What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+	Planned TraceqlPlannedQuery `json:"planned"`
+	Start   int64               `json:"start"`
+	Step    int64               `json:"step"`
+}
+
+// TraceqlSeriesResponseKind defines model for TraceqlSeriesResponse.Kind.
+type TraceqlSeriesResponseKind string
+
+// TraceqlTracesResponse defines model for TraceqlTracesResponse.
+type TraceqlTracesResponse struct {
+	Completeness Completeness              `json:"completeness"`
+	End          int64                     `json:"end"`
+	Kind         TraceqlTracesResponseKind `json:"kind"`
+
+	// Planned What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+	Planned TraceqlPlannedQuery `json:"planned"`
+	Start   int64               `json:"start"`
+
+	// Traces The most recent first
+	Traces []TraceSummary `json:"traces"`
+}
+
+// TraceqlTracesResponseKind defines model for TraceqlTracesResponse.Kind.
+type TraceqlTracesResponseKind string
+
 // TreeBoard defines model for TreeBoard.
 type TreeBoard struct {
 	// Folder The uid of the folder it is in; root or personal at the top level
@@ -14862,6 +15523,486 @@ func (t SilenceRepeat_Nth_Week) MarshalJSON() ([]byte, error) {
 }
 
 func (t *SilenceRepeat_Nth_Week) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceKeyAttribute returns the union data inside the TraceAttribute as a TraceKeyAttribute
+func (t TraceAttribute) AsTraceKeyAttribute() (TraceKeyAttribute, error) {
+	var body TraceKeyAttribute
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceKeyAttribute overwrites any union data inside the TraceAttribute as the provided TraceKeyAttribute
+func (t *TraceAttribute) FromTraceKeyAttribute(v TraceKeyAttribute) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTraceKeyAttribute performs a merge with any union data inside the TraceAttribute, using the provided TraceKeyAttribute
+func (t *TraceAttribute) MergeTraceKeyAttribute(v TraceKeyAttribute) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceIntrinsicAttribute returns the union data inside the TraceAttribute as a TraceIntrinsicAttribute
+func (t TraceAttribute) AsTraceIntrinsicAttribute() (TraceIntrinsicAttribute, error) {
+	var body TraceIntrinsicAttribute
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceIntrinsicAttribute overwrites any union data inside the TraceAttribute as the provided TraceIntrinsicAttribute
+func (t *TraceAttribute) FromTraceIntrinsicAttribute(v TraceIntrinsicAttribute) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTraceIntrinsicAttribute performs a merge with any union data inside the TraceAttribute, using the provided TraceIntrinsicAttribute
+func (t *TraceAttribute) MergeTraceIntrinsicAttribute(v TraceIntrinsicAttribute) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceAttribute) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceAttribute) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceHeadLine returns the union data inside the TraceLine as a TraceHeadLine
+func (t TraceLine) AsTraceHeadLine() (TraceHeadLine, error) {
+	var body TraceHeadLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceHeadLine overwrites any union data inside the TraceLine as the provided TraceHeadLine
+func (t *TraceLine) FromTraceHeadLine(v TraceHeadLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"head"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceHeadLine performs a merge with any union data inside the TraceLine, using the provided TraceHeadLine
+func (t *TraceLine) MergeTraceHeadLine(v TraceHeadLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"head"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceResourceLine returns the union data inside the TraceLine as a TraceResourceLine
+func (t TraceLine) AsTraceResourceLine() (TraceResourceLine, error) {
+	var body TraceResourceLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceResourceLine overwrites any union data inside the TraceLine as the provided TraceResourceLine
+func (t *TraceLine) FromTraceResourceLine(v TraceResourceLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"resource"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceResourceLine performs a merge with any union data inside the TraceLine, using the provided TraceResourceLine
+func (t *TraceLine) MergeTraceResourceLine(v TraceResourceLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"resource"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceTextsLine returns the union data inside the TraceLine as a TraceTextsLine
+func (t TraceLine) AsTraceTextsLine() (TraceTextsLine, error) {
+	var body TraceTextsLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceTextsLine overwrites any union data inside the TraceLine as the provided TraceTextsLine
+func (t *TraceLine) FromTraceTextsLine(v TraceTextsLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"texts"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceTextsLine performs a merge with any union data inside the TraceLine, using the provided TraceTextsLine
+func (t *TraceLine) MergeTraceTextsLine(v TraceTextsLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"texts"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceTreeLine returns the union data inside the TraceLine as a TraceTreeLine
+func (t TraceLine) AsTraceTreeLine() (TraceTreeLine, error) {
+	var body TraceTreeLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceTreeLine overwrites any union data inside the TraceLine as the provided TraceTreeLine
+func (t *TraceLine) FromTraceTreeLine(v TraceTreeLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"tree"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceTreeLine performs a merge with any union data inside the TraceLine, using the provided TraceTreeLine
+func (t *TraceLine) MergeTraceTreeLine(v TraceTreeLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"tree"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTracePathLine returns the union data inside the TraceLine as a TracePathLine
+func (t TraceLine) AsTracePathLine() (TracePathLine, error) {
+	var body TracePathLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTracePathLine overwrites any union data inside the TraceLine as the provided TracePathLine
+func (t *TraceLine) FromTracePathLine(v TracePathLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"path"}`))
+	t.union = b
+	return err
+}
+
+// MergeTracePathLine performs a merge with any union data inside the TraceLine, using the provided TracePathLine
+func (t *TraceLine) MergeTracePathLine(v TracePathLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"path"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceDetailLine returns the union data inside the TraceLine as a TraceDetailLine
+func (t TraceLine) AsTraceDetailLine() (TraceDetailLine, error) {
+	var body TraceDetailLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceDetailLine overwrites any union data inside the TraceLine as the provided TraceDetailLine
+func (t *TraceLine) FromTraceDetailLine(v TraceDetailLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"detail"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceDetailLine performs a merge with any union data inside the TraceLine, using the provided TraceDetailLine
+func (t *TraceLine) MergeTraceDetailLine(v TraceDetailLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"detail"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceEndLine returns the union data inside the TraceLine as a TraceEndLine
+func (t TraceLine) AsTraceEndLine() (TraceEndLine, error) {
+	var body TraceEndLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceEndLine overwrites any union data inside the TraceLine as the provided TraceEndLine
+func (t *TraceLine) FromTraceEndLine(v TraceEndLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"end"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceEndLine performs a merge with any union data inside the TraceLine, using the provided TraceEndLine
+func (t *TraceLine) MergeTraceEndLine(v TraceEndLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"end"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceErrorLine returns the union data inside the TraceLine as a TraceErrorLine
+func (t TraceLine) AsTraceErrorLine() (TraceErrorLine, error) {
+	var body TraceErrorLine
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceErrorLine overwrites any union data inside the TraceLine as the provided TraceErrorLine
+func (t *TraceLine) FromTraceErrorLine(v TraceErrorLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"error"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceErrorLine performs a merge with any union data inside the TraceLine, using the provided TraceErrorLine
+func (t *TraceLine) MergeTraceErrorLine(v TraceErrorLine) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"t":"error"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceLine) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"t"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t TraceLine) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "detail":
+		return t.AsTraceDetailLine()
+	case "end":
+		return t.AsTraceEndLine()
+	case "error":
+		return t.AsTraceErrorLine()
+	case "head":
+		return t.AsTraceHeadLine()
+	case "path":
+		return t.AsTracePathLine()
+	case "resource":
+		return t.AsTraceResourceLine()
+	case "texts":
+		return t.AsTraceTextsLine()
+	case "tree":
+		return t.AsTraceTreeLine()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t TraceLine) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceLine) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsTraceqlTracesResponse returns the union data inside the TraceqlRangeResponse as a TraceqlTracesResponse
+func (t TraceqlRangeResponse) AsTraceqlTracesResponse() (TraceqlTracesResponse, error) {
+	var body TraceqlTracesResponse
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceqlTracesResponse overwrites any union data inside the TraceqlRangeResponse as the provided TraceqlTracesResponse
+func (t *TraceqlRangeResponse) FromTraceqlTracesResponse(v TraceqlTracesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"traces"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceqlTracesResponse performs a merge with any union data inside the TraceqlRangeResponse, using the provided TraceqlTracesResponse
+func (t *TraceqlRangeResponse) MergeTraceqlTracesResponse(v TraceqlTracesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"traces"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTraceqlSeriesResponse returns the union data inside the TraceqlRangeResponse as a TraceqlSeriesResponse
+func (t TraceqlRangeResponse) AsTraceqlSeriesResponse() (TraceqlSeriesResponse, error) {
+	var body TraceqlSeriesResponse
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTraceqlSeriesResponse overwrites any union data inside the TraceqlRangeResponse as the provided TraceqlSeriesResponse
+func (t *TraceqlRangeResponse) FromTraceqlSeriesResponse(v TraceqlSeriesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"series"}`))
+	t.union = b
+	return err
+}
+
+// MergeTraceqlSeriesResponse performs a merge with any union data inside the TraceqlRangeResponse, using the provided TraceqlSeriesResponse
+func (t *TraceqlRangeResponse) MergeTraceqlSeriesResponse(v TraceqlSeriesResponse) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"kind":"series"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t TraceqlRangeResponse) Discriminator() (string, error) {
+	var discriminator struct {
+		Discriminator string `json:"kind"`
+	}
+	err := json.Unmarshal(t.union, &discriminator)
+	return discriminator.Discriminator, err
+}
+
+func (t TraceqlRangeResponse) ValueByDiscriminator() (interface{}, error) {
+	discriminator, err := t.Discriminator()
+	if err != nil {
+		return nil, err
+	}
+	switch discriminator {
+	case "series":
+		return t.AsTraceqlSeriesResponse()
+	case "traces":
+		return t.AsTraceqlTracesResponse()
+	default:
+		return nil, errors.New("unknown discriminator value: " + discriminator)
+	}
+}
+
+func (t TraceqlRangeResponse) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *TraceqlRangeResponse) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
