@@ -428,12 +428,17 @@ function amiss({ scope, key }: AskedField, op: string, v: Seen): boolean {
   return v.is !== 'text' || order;
 }
 
+/** A pattern that the whole of a text meets. */
+function wholly(pattern: string): RegExp {
+  const [, all = '', rest = ''] = /^(\(\?s\))?([^]*)$/.exec(pattern) ?? [];
+  return new RegExp(`^(?:${rest})$`, all === '' ? 'u' : 'su');
+}
+
 function compared(field: AskedField, op: string, v: Seen): Cond {
   if (amiss(field, op, v)) refuse(`${named(field)} ${op}`);
   if (v === null) return (x) => (seen(field, x) === null) === (op === '=');
   if (op.includes('~')) {
-    const [, all = '', pattern = ''] = /^(\(\?s\))?([^]*)$/.exec('text' in v ? v.text : '') ?? [];
-    const re = new RegExp(`^(?:${pattern})$`, all === '' ? 'u' : 'su');
+    const re = wholly('text' in v ? v.text : '');
     return (x) => {
       const own = seen(field, x);
       return own?.is === 'text' && re.test(own.text) === (op === '=~');
@@ -499,7 +504,7 @@ export function holds(c: Condition, x: Placed): boolean {
     case 'contains':
       return own?.is === 'text' && own.text.includes(c.text) !== c.not;
     case 'matches':
-      return own?.is === 'text' && new RegExp(`^(?:${c.pattern})$`, 'u').test(own.text) !== c.not;
+      return own?.is === 'text' && wholly(c.pattern).test(own.text) !== c.not;
     case 'range': {
       if (own === null || !('size' in own)) return false;
       const { size } = own;
