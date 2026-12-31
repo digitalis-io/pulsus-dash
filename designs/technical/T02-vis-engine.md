@@ -206,7 +206,7 @@ Every pixel of every vis comes from one of these pipelines.
 | M8 | **Text** | MSDF glyph atlas; shaping in the layout worker (`rustybuzz` / `cosmic-text`); instanced glyph quads; per-glyph colour; clipping and ellipsis in L4 | Axes, labels, legends, logs, GPU table grid, node labels, flame labels |
 | M9 | **Image / icon** | Texture atlas (SVG icons rasterised at needed sizes with `resvg`); instanced quads | Icons, entity glyphs, the glyph language, schematic images, chart thumbnails |
 | M10 | **Density field** | Compute shader splats points into a float texture (KDE / count) → colormap pass. WebGL2 tier: additive blending into a float FBO | Zoomed-out scatter, geo heatmap, "too many points" fallback anywhere |
-| M11 | **Mesh / box (3D)** | Instanced boxes and hexagonal prisms with simple lighting + SSAO-lite; height-field mesh for surfaces | City, 3D surface, trace skyline, extruded hexbins |
+| M11 | **Mesh / box (3D)** | Instanced boxes and hexagonal prisms with simple lighting + SSAO-lite; height-field mesh for surfaces | City, 3D surface, extruded hexbins |
 | M12 | **Raster / vector tile** | Raster tiles as textured quads; vector tiles (MVT, decoded in a satellite worker with `prost`) → M7 + M1 + M8 | Geomap basemaps |
 
 Cross-cutting mark features, implemented once in L0/L1:

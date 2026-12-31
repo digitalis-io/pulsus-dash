@@ -33,7 +33,7 @@ The smoke test also uses `docker` (for `docker ps` and `docker volume inspect`) 
 
 `pulsus-fake` answers PulsusDB's routes from recorded transcripts, and any other range or instant
 query with one generated series `{fake="generated"}`, so a board draws a line without a PulsusDB
-([testing against PulsusDB](testing-pulsusdb.md)). It has no health check (the image has no
+([testing against PulsusDB](testing-pulsusdb.md)), and the routes of traces from [made-up ones](testing-pulsusdb.md#made-up-traces). It has no health check (the image has no
 shell); `up --wait` waits for it to run.
 
 The digests are the same as those of the `itest` CI job. The compose project is `pulsus-dash`

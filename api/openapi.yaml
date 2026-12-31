@@ -3098,6 +3098,475 @@ components:
         places: { type: array, items: { $ref: '#/components/schemas/LogPlace' } }   # by name, at most 1,000; none longer than 256 bytes
         complete: { type: boolean }                    # false: some are not_counted, or missing. Asked again, the count goes on
         more: { type: boolean }                        # the label has more values than these: over 1,000, too long, or with a reserved name such as ALERTS in them
+    # ---- Traces (SRF-040 to 048, SRF-084 to 088; T06-031, ADR-0099, ADR-0101). The routes follow one by one; until a
+    # route is there, its bodies stand here alone. No attribute has a meaning of its own: which one splits a trace, a
+    # list or the map is in the request or worked out from the data (SRF-085).
+    TraceScope: { type: string, enum: [resource, span, event, scope] }
+    TraceAttribute:
+      description: 'Something steps are told apart by: an attribute with its scope, or what every step has by definition.'
+      oneOf: [ { $ref: '#/components/schemas/TraceKeyAttribute' }, { $ref: '#/components/schemas/TraceIntrinsicAttribute' } ]
+    TraceKeyAttribute: { type: object, additionalProperties: false, required: [scope, key], properties: { scope: { $ref: '#/components/schemas/TraceScope' }, key: { type: string, minLength: 1, maxLength: 1024 } } }
+    TraceIntrinsicAttribute: { type: object, additionalProperties: false, required: [intrinsic], properties: { intrinsic: { type: string, enum: [name, kind, status] } } }
+    TraceqlPlannedQuery:
+      description: What the server planned and sent for a TraceQL query (ADR-0021, T06-029).
+      type: object
+      additionalProperties: false
+      required: [query, expanded, bytes, step_ms]
+      properties:
+        query: { type: string }
+        expanded: { type: string }   # the text with the variables put in
+        bytes: { type: integer }
+        step_ms: { type: integer, format: int64 }
+    TraceqlRangeRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, width_px]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        from: { type: integer, format: int64, minimum: 0 }                    # ms since the epoch
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        width_px: { type: integer, minimum: 1, maximum: 10000 }
+        min_step_ms: { type: integer, format: int64, minimum: 1000, maximum: 86400000 }   # the least step (#888)
+        limit: { type: integer, minimum: 1, maximum: 1000, description: 'The most traces of a search; 50 when left out' }
+        timeout_ms: { type: integer, minimum: 200, maximum: 120000, description: '30000 when left out' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+    TraceFilters:
+      description: 'The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.'
+      allOf: [ { $ref: '#/components/schemas/LabelFilters' } ]
+    TraceSummary:
+      type: object
+      additionalProperties: false
+      required: [trace_id, name, start_ns, duration_ns, matched, failed]
+      properties:
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        name: { type: [string, 'null'], description: 'Of the first step; null when it was not received' }
+        start_ns: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$' }
+        duration_ns: { type: integer, format: int64, minimum: 0 }
+        matched: { type: integer, minimum: 0, description: 'How many of its steps the query found' }
+        failed: { type: [boolean, 'null'], description: 'Whether a step that was found failed; null when the search does not say' }
+    TraceqlTracesResponse:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, start, end, traces, completeness]
+      properties:
+        kind: { type: string, enum: [traces] }
+        planned: { $ref: '#/components/schemas/TraceqlPlannedQuery' }
+        start: { type: integer, format: int64 }
+        end: { type: integer, format: int64 }
+        traces: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/TraceSummary' }, description: The most recent first }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceqlSeriesResponse:
+      type: object
+      additionalProperties: false
+      required: [kind, planned, start, end, step, frames, completeness]
+      properties:
+        kind: { type: string, enum: [series] }
+        planned: { $ref: '#/components/schemas/TraceqlPlannedQuery' }
+        start: { type: integer, format: int64 }
+        end: { type: integer, format: int64 }
+        step: { type: integer, format: int64 }
+        frames: { type: array, items: { $ref: '#/components/schemas/SeriesFrame' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceqlRangeResponse:
+      oneOf:
+        - { $ref: '#/components/schemas/TraceqlTracesResponse' }
+        - { $ref: '#/components/schemas/TraceqlSeriesResponse' }
+      discriminator: { propertyName: kind, mapping: { traces: '#/components/schemas/TraceqlTracesResponse', series: '#/components/schemas/TraceqlSeriesResponse' } }
+    TraceTagsResponse:
+      type: object
+      additionalProperties: false
+      required: [tags, completeness]
+      properties:
+        tags: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/TraceKeyAttribute' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceValueType: { type: string, enum: [string, int, float, bool, duration, keyword] }
+    TraceValue:
+      description: 'A value of an attribute with its type, as TraceQL tells "1" from 1: a condition can be made from it as it is. `value` is its text; a duration as TraceQL writes it. The values of `kind` and `status` are keywords.'
+      type: object
+      additionalProperties: false
+      required: [type, value]
+      properties: { type: { $ref: '#/components/schemas/TraceValueType' }, value: { type: string } }
+    TraceValueOrNone: { description: 'null: steps without the attribute', oneOf: [ { $ref: '#/components/schemas/TraceValue' }, { type: 'null' } ] }
+    TraceTagValuesResponse:
+      type: object
+      additionalProperties: false
+      required: [values, completeness]
+      properties:
+        values: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/TraceValue' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    # One trace, a JSON object a line (ADR-0099). A body without the line `end` is not a finished trace.
+    TraceLine:
+      oneOf:
+        - { $ref: '#/components/schemas/TraceHeadLine' }
+        - { $ref: '#/components/schemas/TraceResourceLine' }
+        - { $ref: '#/components/schemas/TraceTextsLine' }
+        - { $ref: '#/components/schemas/TraceTreeLine' }
+        - { $ref: '#/components/schemas/TracePathLine' }
+        - { $ref: '#/components/schemas/TraceDetailLine' }
+        - { $ref: '#/components/schemas/TraceEndLine' }
+        - { $ref: '#/components/schemas/TraceErrorLine' }
+      discriminator:
+        propertyName: t
+        mapping:
+          head: '#/components/schemas/TraceHeadLine'
+          resource: '#/components/schemas/TraceResourceLine'
+          texts: '#/components/schemas/TraceTextsLine'
+          tree: '#/components/schemas/TraceTreeLine'
+          path: '#/components/schemas/TracePathLine'
+          detail: '#/components/schemas/TraceDetailLine'
+          end: '#/components/schemas/TraceEndLine'
+          error: '#/components/schemas/TraceErrorLine'
+    TraceAttr:
+      description: 'An attribute: its place in `keys`, its type (s text, i whole number, d number, b boolean, x anything else as JSON), and the place of its value in the texts.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { type: integer, minimum: 0 }, { type: string, enum: [s, i, d, b, x] }, { type: integer, minimum: 0 } ]
+      x-go-type: json.RawMessage
+    TraceEvent:
+      description: 'An event: ns after the trace began, its name, its attributes. The time is null when it says nothing: it was 0, or it is 2^53 ns or more away from the beginning. The event is sent all the same.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { type: [integer, 'null'], format: int64 }, { type: string }, { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } ]
+      x-go-type: json.RawMessage
+    TraceLink:
+      description: 'A link: the trace and the step it names.'
+      type: array
+      minItems: 2
+      maxItems: 2
+      prefixItems: [ { type: string }, { type: string } ]
+      x-go-type: json.RawMessage
+    TraceHeadLine:
+      type: object
+      additionalProperties: false
+      required: [t, trace_id, start_ns, spans, total, names, keys, cut]
+      properties:
+        t: { type: string, enum: [head], x-go-type: string }
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        start_ns: { type: string, pattern: '^(0|[1-9][0-9]{0,18})$', description: 'When the earliest step began; every other time counts from here' }
+        spans: { type: integer, minimum: 0, maximum: 100000, description: Steps that are sent }
+        total: { type: integer, minimum: 0, description: 'Steps that were read; with `cut` the trace has at least so many' }
+        names: { type: array, items: { type: string } }
+        keys: { type: array, items: { type: string } }
+        cut: { type: [string, 'null'], enum: [bytes, spans, null], x-go-type: string, description: 'Why reading stopped early; null when the trace was read to its end' }
+    TraceResourceLine:
+      type: object
+      additionalProperties: false
+      required: [t, at, attrs]
+      properties:
+        t: { type: string, enum: [resource], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first one }
+        attrs: { type: array, items: { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } }
+    TraceTextsLine:
+      type: object
+      additionalProperties: false
+      required: [t, at, v]
+      properties:
+        t: { type: string, enum: [texts], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first one }
+        v: { type: array, items: { type: string } }
+    TraceTreeLine:
+      description: 'Up to 10,000 steps in columns, depth first. Each parent comes before its children.'
+      type: object
+      additionalProperties: false
+      required: [t, at, span_id, parent, end, start, dur, name, kind, status, resource, hidden, flags]
+      properties:
+        t: { type: string, enum: [tree], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first step }
+        span_id: { type: array, maxItems: 10000, items: { type: string } }
+        parent: { type: array, maxItems: 10000, items: { type: integer, minimum: -1 }, description: 'Place of the parent, -1 for none' }
+        end: { type: array, maxItems: 10000, items: { type: integer }, description: 'The first place after all that is below the step' }
+        start: { type: array, maxItems: 10000, items: { type: integer, format: int64 }, description: ns after start_ns }
+        dur: { type: array, maxItems: 10000, items: { type: integer, format: int64 }, description: ns }
+        name: { type: array, maxItems: 10000, items: { type: integer }, description: Place in names }
+        kind: { type: array, maxItems: 10000, items: { type: integer, minimum: 0, maximum: 5 }, description: '0 not said, 1 internal, 2 server, 3 client, 4 producer, 5 consumer' }
+        status: { type: array, maxItems: 10000, items: { type: integer, minimum: 0, maximum: 2 }, description: '0 not said, 1 ok, 2 failed' }
+        resource: { type: array, maxItems: 10000, items: { type: integer, minimum: -1 }, description: 'Place among the resources, -1 when it did not come' }
+        hidden: { type: array, maxItems: 10000, items: { type: integer, minimum: 0 }, description: How many steps below this one were left out }
+        flags: { type: array, maxItems: 10000, items: { type: integer }, description: 'Added up: 1 the parent was not received, 2 a ring was cut here, 4 the id is there twice, 8 the clock differs, 16 still running' }
+    TracePathLine:
+      description: 'Who held the request, one stretch after the other; only when steps were left out, and then worked out from all that were read.'
+      type: object
+      additionalProperties: false
+      required: [t, span, from, to]
+      properties:
+        t: { type: string, enum: [path], x-go-type: string }
+        span: { type: array, items: { type: integer, minimum: 0 } }
+        from: { type: array, items: { type: integer, format: int64 } }
+        to: { type: array, items: { type: integer, format: int64 } }
+    TraceDetailLine:
+      description: 'Attributes, events, links and messages of up to 2,000 steps. `attrs` are the own ones of the step: those of its instrumentation scope are not sent, so neither they nor those of events can split one trace.'
+      type: object
+      additionalProperties: false
+      required: [t, at, attrs, events, links, message]
+      properties:
+        t: { type: string, enum: [detail], x-go-type: string }
+        at: { type: integer, minimum: 0, description: Place of the first step }
+        attrs: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceAttr' } } }
+        events: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceEvent' } } }
+        links: { type: array, maxItems: 2000, items: { type: array, items: { $ref: '#/components/schemas/TraceLink' } } }
+        message: { type: array, maxItems: 2000, items: { type: string } }
+    TraceEndLine: { type: object, additionalProperties: false, required: [t, completeness], properties: { t: { type: string, enum: [end], x-go-type: string }, completeness: { $ref: '#/components/schemas/Completeness' } } }
+    TraceErrorLine: { type: object, additionalProperties: false, required: [t, error], description: 'The read failed after the 200 had gone out', properties: { t: { type: string, enum: [error], x-go-type: string }, error: { $ref: '#/components/schemas/ErrorBody' } } }
+    # Lists about many traces. Each request has query, from, to and may have vars, filters and timeout_ms; `held` has ids instead of a query.
+    TraceSplitsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+    TraceSplit:
+      type: object
+      additionalProperties: false
+      required: [attribute, values, coverage, score]
+      properties:
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }
+        values: { type: integer, minimum: 0 }
+        coverage: { type: number, minimum: 0, maximum: 1, description: Share of the steps that have it }
+        score: { type: number, minimum: -1, maximum: 1, description: 'Share of the remote calls where it changes, less the share of the inner ones' }
+    TraceSplitsResponse:
+      type: object
+      additionalProperties: false
+      required: [items, traces, completeness]
+      properties:
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TraceSplit' }, description: The best first }
+        traces: { type: integer, minimum: 0, description: How many traces were looked at }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceGroupsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, by]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        by: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/TraceAttribute' } }
+        usual: { type: boolean, description: 'Also the same length of time a day before; false when left out' }
+        points: { type: integer, minimum: 0, maximum: 48, description: 'Points of the small line of each row; 0, no line, when left out' }
+    TraceGroupNumbers:
+      type: object
+      additionalProperties: false
+      required: [count, failed, p50_ns, p95_ns]
+      properties:
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        p50_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+    TraceGroup:
+      type: object
+      additionalProperties: false
+      required: [values, count, failed, p50_ns, p95_ns]
+      properties:
+        values: { type: array, minItems: 1, maxItems: 3, items: { $ref: '#/components/schemas/TraceValueOrNone' }, description: 'One for each of `by`, in its order' }
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        p50_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        usual: { $ref: '#/components/schemas/TraceGroupNumbers' }
+        line: { type: array, maxItems: 48, items: { type: number } }
+    TraceGroupsResponse:
+      type: object
+      additionalProperties: false
+      required: [rows, completeness]
+      properties:
+        rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceGroup' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceSelection:
+      type: object
+      additionalProperties: false
+      required: [from, to, min_ns, max_ns]
+      properties:
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        min_ns: { type: integer, format: int64, minimum: 0, description: Longer than this }
+        max_ns: { type: integer, format: int64, minimum: 0, description: At most this }
+    TraceCompareRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, selection, of]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        selection: { $ref: '#/components/schemas/TraceSelection' }
+        of: { type: string, enum: [requests, steps] }
+    TraceCompareSample:
+      type: object
+      additionalProperties: false
+      required: [selected, others, at_ms, duration_ns]
+      properties:
+        selected: { type: integer, minimum: 0, maximum: 200 }
+        others: { type: integer, minimum: 0, maximum: 200 }
+        at_ms: { type: array, maxItems: 400, items: { type: integer, format: int64 }, description: The selected ones first }
+        duration_ns: { type: array, maxItems: 400, items: { type: integer, format: int64 } }
+    TraceCompareRow:
+      type: object
+      additionalProperties: false
+      required: [attribute, value, selected, others, with, has]
+      properties:
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }
+        value: { $ref: '#/components/schemas/TraceValue' }
+        selected: { type: number, minimum: 0, maximum: 1, description: Share of the selected requests that have it }
+        others: { type: number, minimum: 0, maximum: 1 }
+        with: { type: array, items: { type: integer, minimum: 0 }, description: Places of the rows that are always there together with this one }
+        has: { type: string, maxLength: 68, description: 'Which requests of the sample have it, a bit each from the lowest of the first byte on, in base64' }
+    TraceCompareResponse:
+      type: object
+      additionalProperties: false
+      required: [selected, others, sample, rows, same, completeness]
+      properties:
+        selected: { type: integer, format: int64, minimum: 0 }
+        others: { type: integer, format: int64, minimum: 0 }
+        sample: { $ref: '#/components/schemas/TraceCompareSample' }
+        rows: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/TraceCompareRow' } }
+        same: { type: integer, minimum: 0, description: How many values differ too little to be listed }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceHeldRequest:
+      type: object
+      additionalProperties: false
+      required: [trace_ids, from, to, split]
+      properties:
+        trace_ids: { type: array, minItems: 1, maxItems: 50, items: { type: string, pattern: '^[0-9a-f]{32}$' } }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+    TraceHeldStretch:
+      description: 'A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began.'
+      type: array
+      minItems: 3
+      maxItems: 3
+      prefixItems: [ { $ref: '#/components/schemas/TraceValueOrNone' }, { type: integer, format: int64 }, { type: integer, format: int64 } ]
+      x-go-type: json.RawMessage
+    TraceHeldMost:
+      type: object
+      additionalProperties: false
+      required: [value, share]
+      properties:
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        share: { type: number, minimum: 0, maximum: 1 }
+    TraceHeld:
+      type: object
+      additionalProperties: false
+      required: [trace_id, duration_ns, errors, about, strip, most]
+      properties:
+        trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+        duration_ns: { type: integer, format: int64, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        about: { type: boolean, description: Worked out from a part of its steps }
+        strip: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/TraceHeldStretch' } }
+        most: { oneOf: [ { $ref: '#/components/schemas/TraceHeldMost' }, { type: 'null' } ] }
+    TraceHeldResponse:
+      type: object
+      additionalProperties: false
+      required: [traces, completeness]
+      properties:
+        traces: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/TraceHeld' }, description: 'In the order asked; one that is no longer kept is left out' }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceHeldRangeRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, split, slices]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        slices: { type: integer, minimum: 1, maximum: 48 }
+    TraceHeldSlice:
+      type: object
+      additionalProperties: false
+      required: [at, traces, held]
+      properties:
+        at: { type: integer, format: int64, description: 'When it begins, ms since the epoch' }
+        traces: { type: integer, minimum: 0, maximum: 20, description: How many it was worked out from }
+        held: { type: array, items: { $ref: '#/components/schemas/TraceHeldBy' } }
+    TraceHeldBy:
+      type: object
+      additionalProperties: false
+      required: [value, ns]
+      properties:
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        ns: { type: integer, format: int64, minimum: 0, description: The median over the traces of the slice }
+    TraceHeldRangeResponse:
+      type: object
+      additionalProperties: false
+      required: [slices, completeness]
+      properties:
+        slices: { type: array, maxItems: 48, items: { $ref: '#/components/schemas/TraceHeldSlice' } }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    TraceCallsRequest:
+      type: object
+      additionalProperties: false
+      required: [query, from, to, split, traces]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 131072 }
+        vars: { $ref: '#/components/schemas/QueryVars' }
+        filters: { $ref: '#/components/schemas/TraceFilters' }
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
+        split: { $ref: '#/components/schemas/TraceAttribute' }
+        traces: { type: integer, minimum: 1, maximum: 1000, description: How many traces to count from }
+    TraceCallUsual:
+      description: The same numbers of the same length of time a day before (T23-047).
+      type: object
+      additionalProperties: false
+      required: [count, failed, p95_ns]
+      properties:
+        count: { type: integer, format: int64, minimum: 0 }
+        failed: { type: number, minimum: 0, maximum: 1 }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+    TraceCallNode:
+      type: object
+      additionalProperties: false
+      required: [id, value, tier, count, rate, failed, p95_ns, recorded]
+      properties:
+        id: { type: integer, minimum: 0, description: What the calls name it by }
+        value: { $ref: '#/components/schemas/TraceValueOrNone' }
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }   # what an unrecorded one is named by; absent: the split
+        tier: { type: integer, minimum: 0, description: Calls between it and an entry }
+        count: { type: integer, format: int64, minimum: 0 }
+        rate: { type: number, minimum: 0, description: Calls a second }
+        failed: { type: number, minimum: 0, maximum: 1, description: Share of its calls }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+        usual: { $ref: '#/components/schemas/TraceCallUsual' }   # absent: there is no day before
+        recorded: { type: boolean, description: 'false: it is only known from those that call it' }
+    TraceCall:
+      type: object
+      additionalProperties: false
+      required: [from, to, rate, failed]
+      properties:
+        from: { type: integer, minimum: 0 }
+        to: { type: integer, minimum: 0 }
+        rate: { type: number, minimum: 0 }
+        failed: { type: number, minimum: 0, maximum: 1 }
+    TraceCallsResponse:
+      type: object
+      additionalProperties: false
+      required: [nodes, calls, traces, completeness]
+      properties:
+        nodes: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceCallNode' } }
+        calls: { type: array, maxItems: 2000, items: { $ref: '#/components/schemas/TraceCall' } }
+        traces: { type: integer, minimum: 0, description: How many it was counted from }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    # ---- End of the traces.
     PromMatcher:
       type: object
       additionalProperties: false

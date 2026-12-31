@@ -9,13 +9,18 @@
  */
 import backtest from '../alerts/sim/backtest.worker.ts?worker&url';
 import importer from '../import/importer.worker.ts?worker&url';
+import trace from '../traces/read/trace.worker.ts?worker&url';
 import table from '../vis/table/table.worker.ts?worker&url';
 import histogram from '../vis/transforms/histogram.worker.ts?worker&url';
 
 /** Each application worker's script URL of this build, by name. */
-export const APP_WORKERS = { table, histogram, backtest, importer } as const satisfies Readonly<
-  Record<string, string>
->;
+export const APP_WORKERS = {
+  table,
+  histogram,
+  backtest,
+  importer,
+  trace,
+} as const satisfies Readonly<Record<string, string>>;
 
 /** The name of an application worker: its key in `APP_WORKERS`. */
 export type AppWorkerName = keyof typeof APP_WORKERS;

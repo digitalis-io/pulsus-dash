@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/tracegen"
 )
 
 func post(t *testing.T, base, path string, form url.Values) (*http.Response, string) {
@@ -499,5 +501,26 @@ func TestGenerateDelay(t *testing.T) {
 	rec, err := f.WaitCancelled(wctx, "generated")
 	if err != nil || !rec.Cancelled || rec.Completed {
 		t.Errorf("WaitCancelled = %+v, %v", rec, err)
+	}
+}
+
+// The routes of traces are answered from the made-up ones, and refused without them; a transcript goes first.
+func TestTraces(t *testing.T) {
+	path := "/api/traces/v1/trace/" + tracegen.ID("typical")
+	for _, on := range []bool{true, false} {
+		f := New([]Transcript{{Name: "tags", Match: Match{Method: "GET", Paths: []string{"/api/traces/v1/tags"}}, Response: Response{Status: 200, Body: []byte(`{}`)}}}, Options{Traces: on})
+		srv := httptest.NewServer(f)
+		for p, want := range map[string]int{path: map[bool]int{true: 200, false: 404}[on], "/api/traces/v1/tags": 200} {
+			resp, err := http.Get(srv.URL + p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != want || p != path && string(b) != "{}" {
+				t.Errorf("traces %v, %s: %d %.60s", on, p, resp.StatusCode, b)
+			}
+		}
+		srv.Close()
 	}
 }

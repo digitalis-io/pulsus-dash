@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-29 |
+| **Version** | 1.32-rc · 2026-12-31 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -590,7 +590,6 @@ equivalent with `T`.
 | **Heat grid / hexbin wall** (host-map and hexagon status-grid style) | 2D equivalent of the Infra city (`T`); Alerts-room hexbin wall | 100k cells | One cell per instance, grouped by parent; semantic zoom into cells; hexagon or square tiling | M-UI3 |
 | **Floors (stacked)** | App floor above the infra city with runs-on threads ([15](15-estate-navigation.md) §3.3) | Selection threads only | Graph + City in one scene; threads as M6 curves; split 2D under `T` | M-UI3 |
 | **3D surface** ("latency landscape") | Histogram over time | 2k × 200 | Specified as the latency surface 3D signal view (§3.1, VIZ-079) | M-UI3 |
-| **Trace skyline** | 3D waterfall extruded by service | 50k spans | — | M-UI3 |
 | **Flame landscape** | Profile over time | 100k frames × time | 2D fallback is the default | M-UI3 |
 
 Mockups: [22-topology-3d](../mockups/22-topology-3d.svg) and
@@ -688,6 +687,8 @@ one seen front-on. Mockup: [22-topology-3d](../mockups/22-topology-3d.svg).
 *Acceptance:* Given a 2 000-service graph, when Topology opens, then it is 3D layered with each tier
 on its own depth plane; given 40 services, then it opens 2D layered; and `T` on the 3D graph morphs
 to 2D within 250 ms with each node's horizontal order preserved.
+
+> **Note (2026-12-31):** the map of calls of a trace query (SRF-087) isn't this view: it has at most 60 boxes and starts in 2D at every size.
 
 #### VIZ-074 — Containment world vis
 **MUST** · M-UI3 · Platform, NOC, SRE
@@ -831,6 +832,8 @@ scatter (Table 5-1).
 zooming out switches to the density rendering and the coverage meter states it; and clicking a point
 opens its trace.
 
+> **Note (2026-12-31):** it waits for the source's points ([R2](../technical/pulsusdb-requirements.md)). The find page counts instead (SRF-040); its 3D form has height for how many there are ([ADR-0100](../adr/0100-boxes-that-stand-up.md)).
+
 #### VIZ-083 — 3D scatter
 **SHOULD** · M-UI5 · Platform, SRE
 
@@ -918,15 +921,13 @@ and `Shift+F` shows the whole profile, each in ≤ 250 ms; labels are ≥ 11 px.
 Mockups: [07-logs-workbench](../mockups/07-logs-workbench.svg),
 [08-traces-workbench](../mockups/08-traces-workbench.svg).
 
-#### VIZ-033 — Waterfall
+#### VIZ-033 — Lanes of a trace
 **MUST** · M-UI2 · SRE, Engineer
 
-The Waterfall MUST highlight the critical path, collapse by service, show span events as ticks,
-follow span links, virtualise traces of up to 50k spans, and diff two traces.
+The lanes of a trace MUST show who held the request at each moment at full strength and all other work pale, in a lane for each value of the attribute that splits the trace. A step that waits for its child MUST look different from one that works. They MUST move
+and zoom along the time alone, draw traces of 100,000 steps within the frame targets, and count what they join. Two traces are compared by their paths (SRF-045).
 
-*Acceptance:* Given a 50k-span trace, when it opens, then the critical path is highlighted and
-scrolling holds the frame targets; and given two selected traces, "diff" shows aligned waterfalls
-with per-span duration deltas.
+*Acceptance:* Given a trace of 100,000 steps, when it opens, then the path is drawn without a gap from the first step's start to its end, moving holds the frame targets, and the counts on the page add up to 100,000.
 
 #### VIZ-034 — Log stream
 **MUST** · M-UI2 · SRE, Engineer, Support
@@ -1724,7 +1725,7 @@ board.
 | VIZ-030 | Graph clustering LOD and truncation honesty | MUST | M-UI3 |
 | VIZ-031 | 3D only when it encodes a dimension | MUST | M-UI3 |
 | VIZ-032 | Heat grid semantic zoom | MUST | M-UI3 |
-| VIZ-033 | Waterfall | MUST | M-UI2 |
+| VIZ-033 | Lanes of a trace | MUST | M-UI2 |
 | VIZ-034 | Log stream | MUST | M-UI2 |
 | VIZ-035 | Log patterns with NEW badge | MUST | M-UI2 |
 | VIZ-036 | Flame graph | MUST | M-UI2 |
@@ -1836,6 +1837,7 @@ board.
 | 1.29-rc | 2026-12-28 | #888: Table 5-10 legends: a table's placement and columns, the first sort |
 | 1.30-rc | 2026-12-29 | #423: VIZ-141 the kinds of match, no data by the no-value text alone, a mapped state counts; no icon, true or false; VIZ-140 a mapping's colour is kept where a kind can't show it |
 | 1.31-rc | 2026-12-29 | #422: VIZ-140 thresholds in percent are of known limits |
+| 1.32-rc | 2026-12-31 | VIZ-033 is the lanes of a trace; the trace skyline is gone; notes at VIZ-073 and VIZ-082 |
 
 ## Resolved during formalisation
 

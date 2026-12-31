@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2026-12-31 |
+| **Version** | 1.36-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -84,6 +84,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name` |
+| [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | T09-023 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `e2e:traces-find` (owed): every task without typing a character of the language |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -649,6 +650,18 @@ data. Test: `unit:prom-generic`.
 It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
 `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`.
 
+#### T09-023 — The addresses of traces
+**MUST** — What a page of traces shows MUST be in its address, beside the shared keys of time, so that a link, Undo and a saved query give the same page back:
+
+| Page | Keys |
+|---|---|
+| Find | `q` the text, `by` the attribute of the list, `sel=from,to,min,max` the selection, `show`, `view=3d`, `saved` |
+| One trace | `split` the attribute of the lanes, `step`, `view=from-to` in µs, `at` when it was in ms |
+| Two | `a`, `b` (none: a usual one), `split` |
+| Map | `q`, `by`, `focus`, `view=3d` |
+
+An attribute is written as TraceQL writes it. A key that can't be read says nothing, and the page opens all the same. Tests: `unit:trace-routes` (the addresses); the keys come with their pages.
+
 ### 4.10 Log queries by click: the text is the truth
 
 The log page has a search box, chips and buttons beside the LogQL text (SRF-081). None of them keeps a
@@ -947,3 +960,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.33-rc | 2026-12-31 | §4.9: several queries, an earlier time beside the present, a line at a limit |
 | 1.34-rc | 2026-12-31 | New T09-022: a saved query is the address in named fields |
 | 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |
+| 1.36-rc | 2026-12-31 | New T09-023: the addresses of traces; Satisfies SRF-084 |
