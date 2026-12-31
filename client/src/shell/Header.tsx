@@ -5,15 +5,19 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../app/providers';
+import { useChunk } from '../app/useChunk';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
 import { PhoneMenu } from './PhoneMenu';
 import { RefreshControl } from './RefreshControl';
+import { silenceMarkLoader } from './silenceMark';
 import { StarToggle } from './StarToggle';
 import { TimeRangePicker } from './TimeRangePicker';
 import { UserMenu } from './UserMenu';
 import { useShellRoute } from './useShellRoute';
 import styles from './Header.module.css';
+import { t } from '../i18n/t';
+import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 
 function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
@@ -23,6 +27,14 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
     queryFn: ({ signal }) => api.getBoard(tenant, uid, signal),
   });
   return board.isSuccess ? <StarToggle tenant={tenant} uid={uid} /> : null;
+}
+
+function Silenced() {
+  const chunk = useChunk(silenceMarkLoader);
+  if (chunk.kind === 'ready') return <chunk.value />;
+  if (chunk.kind === 'loading') return null;
+  // A page mustn't look as if nothing were silenced.
+  return <Button onPress={chunk.retry}>{t('silences.unknown')}</Button>;
 }
 
 export function Header() {
@@ -37,6 +49,7 @@ export function Header() {
           {title}
         </h1>
         {routeId === 'board' && uid !== undefined && <BoardStar tenant={tenant} uid={uid} />}
+        <Silenced />
       </div>
       <div className={cx(styles['right'])}>
         <div className={cx(styles['timeGroup'])}>

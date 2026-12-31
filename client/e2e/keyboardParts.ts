@@ -1,11 +1,11 @@
 /**
- * The parts of the `e2e:a11y-rooms` keyboard script (#130): eight independent tests (K1–K8),
+ * The parts of the `e2e:a11y-rooms` keyboard script (#130): nine independent tests (K1–K9),
  * each writing the controls it collected and operated and the states it visited to one JSON file.
  * The coverage rule (IA-015) holds over the union of their files (`scripts/keyboard-coverage.ts`), so
  * a part can run in any CI shard. No imports: the spec, the checker scripts and the reporter share
  * it.
  */
-export const KEYBOARD_PARTS = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8'] as const;
+export const KEYBOARD_PARTS = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', 'K9'] as const;
 export type KeyboardPart = (typeof KEYBOARD_PARTS)[number];
 
 /**
@@ -13,7 +13,8 @@ export type KeyboardPart = (typeof KEYBOARD_PARTS)[number];
  * two b-1 panels, L24 on the other two b-1 panels, L24 b-3 b-2, L25–L26, L27, L28–L33. K7 is the
  * second half of K4 (plan §3.5's split of `kbd-c`); K6 is the second half of K3, split inside L24
  * b-1 when K3 neared its 30-minute timeout. K8 is the second half of K2: the panel editor's Style
- * section (#411), split off when its controls took K2 past its 30-minute timeout.
+ * section (#411), split off when its controls took K2 past its 30-minute timeout. K9 has the pages and the dialog of
+ * silences, which would take K1 near its own.
  */
 export const SINGLE_TEST_ORDER: readonly KeyboardPart[] = [
   'K1',
@@ -24,6 +25,7 @@ export const SINGLE_TEST_ORDER: readonly KeyboardPart[] = [
   'K2',
   'K8',
   'K5',
+  'K9',
 ];
 
 /** The tag every part carries; `@kbd-a`, `@kbd-b` and `@kbd-c` pick the keyboard shards' parts. */
@@ -31,7 +33,7 @@ export const KEYBOARD_TAG = '@kbd';
 
 /** `K3 board list…` → 'K3'; anything else → undefined. */
 export function partOfTitle(title: string): KeyboardPart | undefined {
-  const m = /^(K[1-8]) /.exec(title);
+  const m = /^(K[1-9]) /.exec(title);
   return m === null ? undefined : (m[1] as KeyboardPart);
 }
 
@@ -46,6 +48,9 @@ export const REQUIRED_STATES: readonly string[] = [
   '/t/:tenant/alerts/rules/new',
   '/t/:tenant/alerts/history',
   '/t/:tenant/alerts/history/:rule/:instance/:at',
+  '/t/:tenant/alerts/silences',
+  '/t/:tenant/alerts/silences/new',
+  '/t/:tenant/alerts/silences/:uid',
   '/t/:tenant/alerts/routing',
   '/t/:tenant/alerts/contact-points',
   '/t/:tenant/alerts/contact-points/new',
@@ -473,6 +478,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('dialog "Edit panel" › textbox "Title"'),
     onBoard('none › button "Edit board"'),
   ],
+  K9: [],
 };
 
 /**
@@ -486,6 +492,7 @@ export const DRAIN_OWNED: Readonly<Record<string, KeyboardPart>> = {
   '[data-style-section]': 'K8',
   '[data-overrides-section]': 'K8',
   '[data-mappings-section]': 'K8',
+  '[data-quick-silence]': 'K9',
 };
 
 /** The selector of the regions `part`'s drains pass over (others own them), or undefined. */

@@ -45,3 +45,12 @@ export const CONTACTS_GROUP: Rolldown.CodeSplittingGroup = {
   test: /[\\/]src[\\/](alerts[\\/]contacts|pages[\\/]alerts[\\/]shared)[\\/]|[\\/]Contacts\.module\.css|[\\/]messages\.contacts\.ts/,
   minShareCount: 2,
 };
+
+/**
+ * #968: the routes of silences and their one error, which the forms know too, are one chunk of 1 kB, not two: each more is a name in
+ * the initial chunk's list of files.
+ */
+export const SILENCE_API_GROUP: Rolldown.CodeSplittingGroup = {
+  name: 'silences-api',
+  test: /[\\/]src[\\/]api[\\/](http[\\/])?silences\.ts$/,
+};

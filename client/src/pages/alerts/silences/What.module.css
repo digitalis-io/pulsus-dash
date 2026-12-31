@@ -1,0 +1,204 @@
+/* What a silence covers: what is chosen on top, and all that there is to choose from under it. Tokens only. */
+
+.search {
+  display: flex;
+  flex: 0 1 calc(var(--space-16) * 2.6);
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.search:focus-within {
+  border-color: var(--focus);
+}
+
+/* As high as its frame, for the finger. */
+.search input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.search input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.chosen {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-height: calc(var(--space-16) * 2);
+  min-height: calc(var(--space-10) + var(--border-hairline));
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.chosen[data-need] {
+  box-shadow: inset 0 0 0 var(--space-0-5) var(--accent);
+}
+
+.chosen[data-need] .quiet {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.quiet,
+.note {
+  color: var(--text-muted);
+}
+
+.note {
+  padding: var(--space-0-5) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+/* The boxes' own inputs are out of the flow: the list holds them, not the page. */
+.groups {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-1) var(--space-1) var(--space-3) var(--space-2);
+}
+
+.group {
+  margin-top: var(--space-2);
+}
+
+.groupName {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--space-6);
+  padding: 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.entries {
+  display: grid;
+  gap: var(--border-hairline);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  min-width: 0;
+  border-radius: var(--radius);
+}
+
+.entry:hover {
+  background: var(--row-hover);
+}
+
+.entry[data-on] {
+  background: var(--accent-wash);
+}
+
+/* The whole row is the box's label. */
+.entry > div,
+.entry label {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.entry label {
+  min-height: var(--size-control);
+  padding: 0 var(--space-1);
+}
+
+.mark {
+  flex: none;
+  width: calc(var(--space-2) + var(--border-hairline));
+  height: calc(var(--space-2) + var(--border-hairline));
+  border-radius: var(--radius-tag);
+  background: var(--state-colour, var(--border-control));
+}
+
+.entryText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry[data-not] {
+  background: var(--surface-2);
+}
+
+.entry[data-not] .entryText {
+  text-decoration: line-through;
+}
+
+.entry[data-on] .entryText {
+  font-weight: var(--font-weight-medium);
+}
+
+.entry[data-quiet] .entryText,
+.count {
+  color: var(--text-muted);
+}
+
+.count {
+  flex: none;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry mark {
+  background: none;
+  color: var(--accent);
+  font-weight: var(--font-weight-semibold);
+}
+
+.more,
+.start {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  color: var(--accent);
+}
+
+.start {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: var(--size-control);
+}
+
+.start > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (width < 720px) {
+  .entry label {
+    min-height: calc(var(--space-8) + var(--space-1));
+  }
+
+  .search input {
+    font-size: var(--font-size-lg);
+  }
+}
