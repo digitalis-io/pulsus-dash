@@ -867,9 +867,9 @@ func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ex
 	return n, nil
 }
 
-// LiftAfterMute makes the unfinished AfterMute jobs of the lanes keys ordinary ones, because one that isn't stands behind them now, and those
-// whose last_error is token due now. The caller has just enqueued that one, and so holds the contact point's row, as every
-// insert does: a save of the contact point takes that row and then the waiting jobs.
+// LiftAfterMute makes the unfinished AfterMute jobs of the lanes keys ordinary ones, because one that isn't follows in the same transaction, and those
+// whose last_error is token due now. The caller has the contact point's row (ShareContactPoint): a save of the contact point takes that row and then the
+// waiting jobs.
 func (t *OrgTx) LiftAfterMute(ctx context.Context, keys [][]byte, token string) error {
 	if len(keys) == 0 {
 		return nil

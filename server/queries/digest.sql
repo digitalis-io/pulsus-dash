@@ -136,6 +136,37 @@ RETURNING seq;
 UPDATE notify_digests SET members = sqlc.arg(members), sealed = sealed OR sqlc.arg(members)::bigint >= 100
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
+-- A notification that isn't after a mute follows one of its group in an after_mute digest (ADR-0098), and must not arrive before it. LiftDigests makes that digest
+-- an ordinary one that is due by now, so the notification joins it when it is still open to more. The one that others collect in is sealed for that first
+-- (SealForLifted): an integration has one of each cause that is open to more.
+-- name: SealForLifted :exec
+UPDATE notify_digests o SET sealed = true
+WHERE o.org_id = sqlc.arg(org_id) AND o.contact_point_id = sqlc.arg(contact_point_id) AND o.integration_uid = sqlc.arg(integration_uid) AND o.cause = 'rate_limit' AND NOT o.sealed
+  AND EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
+    WHERE d.org_id = o.org_id AND d.contact_point_id = o.contact_point_id AND d.integration_uid = o.integration_uid AND d.cause = 'after_mute' AND NOT d.sealed
+      AND m.payload->>'groupKey' = sqlc.arg(group_key)::text);
+
+-- name: LiftDigests :exec
+UPDATE notify_digests d SET cause = 'rate_limit', due_at = least(d.due_at, sqlc.arg(now)::timestamptz)
+WHERE d.org_id = sqlc.arg(org_id) AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid) AND d.cause = 'after_mute'
+  AND EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id AND m.payload->>'groupKey' = sqlc.arg(group_key)::text);
+
+-- LiftDigestJobs does so with the digest messages that are on their way, as LiftAfterMute does with those of a lane. One that waits for a slot counts as due from
+-- now on (LiftedDigestWaits).
+-- name: LiftDigestJobs :exec
+UPDATE delivery_jobs SET after_mute = false,
+  digest_due_at = CASE WHEN claim_expires_at IS NULL AND (digest_due_at <= now() OR last_error = sqlc.arg(token)::text) THEN now() ELSE digest_due_at END,
+  gate_due_at = CASE WHEN claim_expires_at IS NULL AND gate_due_at IS NOT NULL AND (gate_due_at <= now() OR last_error = sqlc.arg(token)::text) THEN now() ELSE gate_due_at END
+WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id) AND integration_uid = sqlc.arg(integration_uid) AND after_mute AND done_at IS NULL
+  AND digest_lifetime IS NOT NULL AND payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', sqlc.arg(group_key)::text));
+
+-- LiftedDigestWaits is whether such a digest message is due and its body isn't stored yet: the next digest of the integration waits for it, but no longer than
+-- 10 seconds.
+-- name: LiftedDigestWaits :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id) AND integration_uid = sqlc.arg(integration_uid)
+  AND NOT after_mute AND done_at IS NULL AND body IS NULL AND digest_lifetime IS NOT NULL AND payload#>>'{digest,cause}' = 'after_mute'
+  AND coalesce(digest_due_at, gate_due_at) BETWEEN now() - interval '10 seconds' AND now())::boolean;
+
 -- DueDigests are the open digests to flush: due by now, or every open one while the limits are
 -- not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 -- rateLimit and no host limit of its host; a schedule digest whose integration has no digest

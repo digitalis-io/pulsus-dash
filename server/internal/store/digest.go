@@ -218,6 +218,32 @@ func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host stri
 	return own, maxDue, nil
 }
 
+// LiftDigests makes the pending after_mute digests of the integration that have a notification of the group ordinary ones, due by now, and so their messages
+// that are on their way; one that waits with the last_error token is due now.
+func (t *OrgTx) LiftDigests(ctx context.Context, cp uuid.UUID, uid, groupKey, token string, now time.Time) error {
+	org, id := pgUUID(t.org), pgUUID(cp)
+	err := t.q.SealForLifted(ctx, dbgen.SealForLiftedParams{OrgID: org, ContactPointID: id, IntegrationUid: uid, GroupKey: groupKey})
+	if err == nil {
+		err = t.q.LiftDigests(ctx, dbgen.LiftDigestsParams{Now: ts0(now), OrgID: org, ContactPointID: id, IntegrationUid: uid, GroupKey: groupKey})
+	}
+	if err == nil {
+		err = t.q.LiftDigestJobs(ctx, dbgen.LiftDigestJobsParams{Token: token, OrgID: org, ContactPointID: id, IntegrationUid: uid, GroupKey: groupKey})
+	}
+	if err != nil {
+		return fmt.Errorf("store: lift digests: %w", err)
+	}
+	return nil
+}
+
+// LiftedDigestWaits reports whether the message of a lifted digest of the integration is due and has no body yet, for 10 seconds at most.
+func (t *OrgTx) LiftedDigestWaits(ctx context.Context, cp uuid.UUID, uid string) (bool, error) {
+	waits, err := t.q.LiftedDigestWaits(ctx, dbgen.LiftedDigestWaitsParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid})
+	if err != nil {
+		return false, fmt.Errorf("store: lifted digests: %w", err)
+	}
+	return waits, nil
+}
+
 // OpenDigest locks the integration's unsealed digest of cause; ok is false when there is none.
 func (t *OrgTx) OpenDigest(ctx context.Context, cp uuid.UUID, uid, cause string) (Digest, bool, error) {
 	r, err := t.q.OpenDigest(ctx, dbgen.OpenDigestParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Cause: cause})

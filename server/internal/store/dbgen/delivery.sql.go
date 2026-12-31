@@ -996,7 +996,7 @@ type LockMarkedInLanesParams struct {
 	OrderKeys [][]byte
 }
 
-// A job without the mark is about to stand in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
+// A job without the mark is about to be queued in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
 // waits its turn as marked. LockMarkedInLanes locks these first, the newest first, as a finalise takes its own job and then the earlier ones
 // (WakeEarlierInLane). A finalise that was under way may have added its job's own part meanwhile, which LiftAfterMute, a statement later, sees.
 func (q *Queries) LockMarkedInLanes(ctx context.Context, arg LockMarkedInLanesParams) error {

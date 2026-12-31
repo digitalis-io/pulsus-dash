@@ -465,8 +465,24 @@ A muted alert must not change its group's rhythm, and its end must not wait for 
   came. A new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
   policy switch is pending; they follow in the pass after it.
 
-**What isn't built yet:** tickets say nothing at the end of a silence (Jira counts only alerts it was never told as news), messages at the end of a broad silence aren't put behind new
-alerts at the delivery worker, and what was muted when isn't recorded for people to see.
+**What isn't built yet:** what was muted when isn't recorded for people to see.
+
+### New alerts first
+
+When a broad silence ends, thousands of alerts are told again. A new alert must not wait behind them ([ADR-0098](../../designs/adr/0098-silences-are-decided-at-the-deadline.md) §4).
+
+- **Here** regular deadlines come first in each pass, and looks decide at most 20 groups in it: 2,000 groups take about 50 s.
+- **The mark.** `tellsAfterMute` (`mute.go`) says of each row whether it only tells alerts that come out of a mute; its jobs then have `after_mute`. Every alert that it tells for
+  the first time or again must have a mark, and every end in it must be of an alert that goes on in another state and comes out of the mute with it. In doubt it isn't: with a
+  new alert or another's end beside them, after a change of the rule's notify settings, and for a repeat. An alert that began in the silence counts as one that comes out of it.
+- **Behind a new alert's message** of the same lane that still waits, a message isn't marked either. An on-call tool or a ticket hears only the latest of a lane, so that one replaces the page and
+  must not be put off.
+- **Lifted** (`lift` in `flush.go`). A message without the mark takes it, in its transaction, from the group's messages to the same integration that still wait, and those that wait for a send token are due now
+  (`LiftAfterMute`). So the messages of a group stay in their order, and the later one never waits behind one that waits its turn. PagerDuty, incident.io and Jira need none of this: there the
+  later one goes at once and the earlier is skipped.
+- **A digest** that has a notification of the group is lifted too (`LiftDigests`): it becomes an ordinary one that is due now, and the new notification joins it if it is still open to more. If it is already on its way, the
+  next digest of the integration waits until its body is stored, 10 s at most (`LiftedDigestWaits`). Without this a receiver could hear that an alert ended and then, from the digest that waited, that it fires.
+- What the mark does then: the [claim](alert-delivery.md#messages-after-a-mute), the send tokens, and the [admission](#rate-limits-and-digests) and digests below.
 
 ### Inhibition
 
@@ -691,6 +707,7 @@ Each job carries a `notify.Notification` v1:
 | alert `annotations` | the head spec's annotations, raw (templates are #573) |
 | `startsAt`, `endsAt` | the episode's start; a resolved alert's actual end |
 | `runStart` | a firing alert's only, when it is earlier than `startsAt` (#783): the start of its unbroken run of firing, NoData and Error, found through the group's earlier episodes that end where the next one starts. The delivery worker reads it to tell a new alert from one that changed its state ([new alerts](alert-delivery.md#new-alerts)); no integration emits it |
+| `unmutedAt` | a firing alert's only, when it was told again, or for the first time, at the end of a mute ([silences](#silences)): when that message was decided, by the database's clock. It is in that message and in every later one while the alert keeps its copy, so a [ticket](tickets.md#news) hears of it even when that message was replaced; no integration emits it |
 | `carried` | the notification's, when not empty (#772): the alerts of the latest row that still fire but are muted, and so are not in `alerts`, each with `key`, `state` and `startsAt`. The worker lists one when the message that told it was passed before its delivery ([order](alert-delivery.md#order)); no integration emits it |
 | `took`, `alone` | never the dispatcher's: the delivery worker's own (#790), in the payload it stores with the body. `took` names the alerts of `alerts` that it took over from messages this one passed (`key`, `state`, `startsAt`); `alone: true` marks a refused message's own part, sent again without them ([order](alert-delivery.md#order)); no integration emits either |
 | `collectedAt` | a digest member's only (#789): the database's time when it was collected ([what a digest leaves out](#what-a-digest-leaves-out)); no integration emits it |
@@ -736,6 +753,10 @@ integration of a notification goes through the first row that matches:
 | 4 | a pending `rate_limit` digest of the integration or of its host (open, or sending with no body yet) | coalesced, due no earlier than it and the tokens' return (probe; no token taken) |
 | 5 | `TakeAll` of the `a:` logs is ok | a job |
 | 6 | otherwise | coalesced, due when the tokens return |
+
+A notification that only tells alerts [after a mute](#new-alerts-first) goes the same way with half of each limit: it also needs a token of a log of its own (`a:m:…`, half the count, at least one), so
+half stays for new alerts. Without one it goes into a digest of its own, cause `after_mute` (row reason `rate_limit`). It waits for a pending digest of either cause; a new alert's only for
+one of `rate_limit`. `DueDigests` lists the `after_mute` ones last.
 
 Coalescing adds the payload to the integration's unsealed digest of the cause (`notify_digests`,
 opened with fresh ids and the row's due time, never before its sealed digests) as a member with
@@ -846,7 +867,7 @@ by the dispatcher:
 | `dash_alerting_policy_cutover_chunks_total` | counter | chunks of chunked switches committed (#635) |
 | `dash_alerting_policy_cut_frozen_seconds` | gauge | how long the organisation in a chunked switch has been frozen since its B (0 when none) |
 | `dash_alerting_dispatch_flush_lag_seconds` | histogram | time from a deadline to its decision |
-| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into digests (#633) |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `after_mute`, `schedule`) | notifications coalesced into digests (#633) |
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced for an unknown host |
 | `dash_alerting_rate_limits_active` | gauge | 1 while the rate limits are active |
@@ -969,3 +990,10 @@ with clocks up to 30 s off, checked against a model of what a person must have b
 `TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
 200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16: a deadline takes 6.7 ms at p95 without a silence and 5.9 ms with 200, so they
 cost nothing that shows (budget 5 ms more); 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).
+
+After a silence: the unit tests `TestTellsAfterMute`, `TestAfterMuteLimits` and `TestJiraAfterMute`; `silence_kinds_itest_test.go` (`itest:silence-kinds`: `TestSilenceKinds` with an integration of all
+eight kinds, open, closed by a person and deleted there; `TestSilenceKindsReplaced`, `TestSilenceKindsJoined`, `TestSilenceKindsDigest`); `silence_burst_itest_test.go`
+(`itest:silence-burst`: `TestAfterMuteMark`, `TestMuteEndOrder`, `TestBurstSlowReceiver`, `TestBurstRateLimited`, `TestBurstKeepsOrder`, `TestBurstKeepsPage`, `TestBurstNoStall`, `TestBurstPolicySave`); at the
+worker `TestAfterMuteSlots`, `TestAfterMuteTokens`, `TestAfterMuteLifted`, `TestAfterMuteOwnPart`; in the store `TestClaimAfterMute`, `TestAfterMuteBehindNew`, `TestLiftAfterMute`. `bench:silences-2000`
+(`TestSilences2000Bench`, with `DASH_BENCH=1`, about 9 minutes): the end of a silence on 2,000 groups, with a PagerDuty that takes 10 s for each message and with one limited to 30 a minute, while a
+new page starts every 5 s. BENCHFIGURES

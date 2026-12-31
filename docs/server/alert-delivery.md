@@ -93,6 +93,20 @@ unsent. Retries and holds of a gated row move `gate_due_at`.
   claim. If that claimant dies before deciding, the next claimant finds `unknown_pending` and makes
   the same decision; every decision clears the flag.
 
+### Messages after a mute
+
+At the end of a broad [silence](silences.md) thousands of messages can wait that only tell alerts which come out of it (`delivery_jobs.after_mute`, set by the
+[dispatcher](alert-dispatcher.md#new-alerts-first)). New alerts go first:
+
+- **The claim** takes the other jobs first. In the slots that are left it takes marked ones, the oldest first, but never more than half of all the worker's slots at a time, and one at the least. So a receiver that
+  takes 10 s for each message can't fill the worker. It is one statement for each of the two, over `delivery_jobs_claim`, so a backlog of marked jobs isn't read to find a new one.
+- **The send log.** A marked job needs a token of the shared logs and of its own (`s:m:…`), which have half the count, at least one. So half of a limit stays for new alerts. A limit of a single message
+  can't be halved: there a marked job lets the token go, and asks again a second later, while a new alert's job waits for it.
+- **Order.** A marked job waits for the earlier ones of its lane as any other. The dispatcher takes the mark from those that a new message of the group stands behind; when that comes just as the
+  worker finds no token for one, it isn't put off (`HoldForToken`), but asks at once as an ordinary one. The [own part](#order) of a refused message and the short form of a digest keep its mark.
+
+So a backlog of any size delays a new page only where the limit is one message (by one interval) or the worker has one slot (by one send).
+
 ## One job
 
 | Step | What happens |

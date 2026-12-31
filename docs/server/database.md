@@ -1528,7 +1528,7 @@ Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-caller
 ## Schema (migration 53)
 
 [Silences](silences.md) (ADR-0098). Additive: three empty tables, columns that are null or have a constant default, and one more value in two CHECKs. No row is read or
-rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and writes the marks and looks; nothing writes `silenced_alerts` and `after_mute` yet.
+rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and writes the marks and looks; nothing writes `silenced_alerts` yet.
 
 | Object | What it is |
 |---|---|

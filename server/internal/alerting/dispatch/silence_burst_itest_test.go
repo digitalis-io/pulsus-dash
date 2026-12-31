@@ -349,6 +349,56 @@ func TestBurstKeepsOrder(t *testing.T) {
 	}
 }
 
+// TestBurstDigestOrder: the message after the mute waits in a digest, or in a digest's message, when its alert ends: the webhook hears that it
+// fires and then that it ended, never the other way round. That digest isn't put behind others any more.
+func TestBurstDigestOrder(t *testing.T) {
+	for _, sending := range []bool{false, true} {
+		t.Run(map[bool]string{false: "digest open", true: "digest on its way"}[sending], func(t *testing.T) {
+			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
+				x := newSilEnv(t, c, noWorkerEnv(interim, silTiming, ""))
+				cp := x.only(t, "webhook")
+				x.bulk(t, 6)
+				x.limit(t, cp, 4, 20)
+				x.activate(t)
+				x.silence(t, "all", `{"everything":true}`, 10, 90)
+				x.pass(t, 61, 92)
+				rule := uuid.MustParse(x.q(`SELECT m.payload->'alerts'->0->>'ruleId' FROM notify_digest_members m JOIN notify_digests d ON d.id = m.digest_id
+					WHERE d.cause = 'after_mute' ORDER BY m.seq LIMIT 1`))
+				if sending {
+					x.pass(t, 115)
+					if n := x.n(t, "SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute AND digest_due_at IS NOT NULL"); n != 1 {
+						t.Fatalf("%d digests are on their way, want 1", n)
+					}
+				}
+				x.emitL(t, x.org, rule, 1, "resolved", x.at(118), map[string]string{"app": "x"})
+				x.pass(t, 121)
+				if n := x.n(t, `SELECT (SELECT count(*) FROM notify_digests WHERE cause = 'after_mute' AND state = 'open') + (SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute
+					AND payload->'digest' IS NOT NULL)`); n != 0 {
+					t.Errorf("%d digests that tell the alert are still put behind others", n)
+				}
+				x.startWorker(t, nil)
+				says := func() string {
+					return x.q(`SELECT coalesce(string_agg(a->>'status', ' ' ORDER BY j.done_at, m.i), '') FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY m(v, i),
+						jsonb_array_elements(m.v->'alerts') a WHERE j.status = 'delivered' AND a->>'ruleId' = $1`, rule.String())
+				}
+				for s := 122; s < 200 && !strings.Contains(says(), "resolved"); s += 3 {
+					x.passS(t, s)
+					time.Sleep(300 * time.Millisecond)
+				}
+				waitCond(t, "the end of the alert", func() bool { return strings.Contains(says(), "resolved") })
+				x.settle(t)
+				if got := says(); got != "firing resolved" {
+					t.Errorf("the webhook hears %q, want that it fires and then its end", got)
+				}
+				want := map[bool]int{false: 1, true: 2}[sending]
+				if n := x.n(t, "SELECT count(*) FROM delivery_jobs WHERE status = 'delivered' AND payload->'digest' IS NOT NULL"); n != want {
+					t.Errorf("%d digests, want %d: an open one takes the end too", n, want)
+				}
+			})
+		})
+	}
+}
+
 // TestBurstKeepsPage: the page of a new alert still waits when the silence on another alert of its group ends. For PagerDuty the later message replaces
 // it, so that one isn't put behind the backlog.
 func TestBurstKeepsPage(t *testing.T) {

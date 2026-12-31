@@ -66,7 +66,7 @@ UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE 
 WHERE org_id = sqlc.arg(org_id) AND order_key = sqlc.arg(order_key)::bytea AND order_seq < sqlc.arg(order_seq)::bigint AND done_at IS NULL
   AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY(sqlc.arg(but)::text[]));
 
--- A job without the mark is about to stand in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
+-- A job without the mark is about to be queued in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
 -- waits its turn as marked. LockMarkedInLanes locks these first, the newest first, as a finalise takes its own job and then the earlier ones
 -- (WakeEarlierInLane). A finalise that was under way may have added its job's own part meanwhile, which LiftAfterMute, a statement later, sees.
 -- name: LockMarkedInLanes :exec

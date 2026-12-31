@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.92-rc · 2026-12-30 |
+| **Version** | 1.93-rc · 2026-12-31 |
 | **Milestone** | M-UI4 (evaluator, routing, v1 endpoints, incidents, backtest, history) → M-UI5 (v2 endpoints, hygiene) → post-R15 (ruler migration) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0069](../adr/0069-alert-rules-own-their-queries-and-links.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md), [ADR-0074](../adr/0074-delivery-claims-marks-and-stored-bodies.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md), [ADR-0078](../adr/0078-pipeline-watchdog-on-every-replica.md), [ADR-0080](../adr/0080-incident-groups-wait-for-the-grouper.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md), [ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), [ADR-0083](../adr/0083-owner-of-origin-groups-resolve-their-receiver-at-each-deadline.md), [ADR-0084](../adr/0084-leader-liveness-is-scheduler-progress.md), [ADR-0088](../adr/0088-a-tickets-create-is-stamped-before-it-is-sent.md) |
 | **Source draft** | plans/tech/T16-alert-evaluator.md (not tracked) |
@@ -1263,7 +1263,8 @@ pub struct Route {
   before its planned end; nothing is muted for more than 30 days without a break. As built so far: the tables (T11 §4.6), the matching, the
   schedules ([silences](../../docs/server/silences.md)) and the decision ([dispatcher](../../docs/server/alert-dispatcher.md#silences)); the API and the screens follow.
   At a deadline the silences are read under a lock on the database's clock. A covered alert is carried as an inhibited one is (§4.8.3), and keeps a mark until a message
-  tells it again (`unmuted`). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
+  tells it again (`unmuted`), on every kind of contact point: a ticket gets a comment, or a successor when it was closed there. Messages that only tell such alerts go after those of new
+  alerts at the claim, the send log and the digests (T16-015). A group with a marked alert is looked at when the mute ends, or every 5 minutes, without moving its regular deadline. An alert that
   was held back and has moved to another group is told there first; only then does its old group tell its end. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
   ServiceNow change request's CI and slot become scope and times.
 - **Quiet hours** (ALR-076) are weekly times on a route, part of the versioned policy; a muted notification is a
@@ -2007,6 +2008,9 @@ coalesced notification gets a `coalesced` decision row.
   integration's digest (a member and a `coalesced` row naming the digest's job). The **send** log
   is read in the worker's mark transaction for every attempt (first sends, retries, unknown
   resends): an attempt without a token is held until the next one, unmarked.
+- **New alerts first (ADR-0098 §4).** A notification that only tells alerts at the end of a silence also needs a token of a log of its own with half of
+  the count (at least one), at the admission and at the send, and is coalesced into a digest of its own (`after_mute`), for which no other notification waits. A
+  limit of one can't be halved: there a new alert's message that waits for the token goes first.
 - **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
   host) join it rather than overtake it, until its job's body is frozen. A digest has no order lane
   (#772, §4.9).
@@ -3494,6 +3498,7 @@ credentials.
 | 1.48-rc | 2026-12-15 | #707 part 1: §4.6.2 adds the topology cache as built and not wired in `serve`: the graph snapshot and its hop balls (equal to `GraphHops`), the answers and their expiry (`ErrTopologyLoad`, `ErrTopologyStale`, `ErrNoGraph` as `SameEntity`), scheduling from the job's start with bounded workers, one job per organisation, a never-loaded organisation queued by its first ask, results past `JobTimeout` counted as errors, abandonment and stuck organisations, EST-046's 60 s as the nominal start cadence with the Standard and Large tiers' completion bounds, the loader contract, the metrics and the failure log |
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
+| 1.93-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4 built: T16-015 half of each limit and a digest of their own for messages after a silence; §4.8 what a ticket hears at its end |
 | 1.92-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §1 to §3 built: §4.8 silences read at each deadline and look, `unmuted`, looks beside the regular deadlines; an edited contact point hears the ends of what it was told; §4.9 a silence never ends an episode |
 | 1.91-rc | 2026-12-30 | §4.8.3, §4.9 an inhibited alert that changes its state, its group or its contact point is not told as ended while it runs: carried by alert, not by episode ([ADR-0077](../adr/0077-policy-groups-by-receiver-and-label-set.md) §8) |
 | 1.90-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.8 silences decided at the deadline, planned work as a silence, quiet hours on a route; §4.3 the evaluator sets neither flag; §5.1 no maintenance or mute timing routes |

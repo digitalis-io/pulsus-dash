@@ -449,6 +449,81 @@ func (q *Queries) IntegrationHost(ctx context.Context, arg IntegrationHostParams
 	return host, err
 }
 
+const liftDigestJobs = `-- name: LiftDigestJobs :exec
+UPDATE delivery_jobs SET after_mute = false,
+  digest_due_at = CASE WHEN claim_expires_at IS NULL AND (digest_due_at <= now() OR last_error = $1::text) THEN now() ELSE digest_due_at END,
+  gate_due_at = CASE WHEN claim_expires_at IS NULL AND gate_due_at IS NOT NULL AND (gate_due_at <= now() OR last_error = $1::text) THEN now() ELSE gate_due_at END
+WHERE org_id = $2 AND contact_point_id = $3 AND integration_uid = $4 AND after_mute AND done_at IS NULL
+  AND digest_lifetime IS NOT NULL AND payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', $5::text))
+`
+
+type LiftDigestJobsParams struct {
+	Token          string
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	GroupKey       string
+}
+
+// LiftDigestJobs does so with the digest messages that are on their way, as LiftAfterMute does with those of a lane. One that waits for a slot counts as due from
+// now on (LiftedDigestWaits).
+func (q *Queries) LiftDigestJobs(ctx context.Context, arg LiftDigestJobsParams) error {
+	_, err := q.db.Exec(ctx, liftDigestJobs,
+		arg.Token,
+		arg.OrgID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.GroupKey,
+	)
+	return err
+}
+
+const liftDigests = `-- name: LiftDigests :exec
+UPDATE notify_digests d SET cause = 'rate_limit', due_at = least(d.due_at, $1::timestamptz)
+WHERE d.org_id = $2 AND d.contact_point_id = $3 AND d.integration_uid = $4 AND d.cause = 'after_mute'
+  AND EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id AND m.payload->>'groupKey' = $5::text)
+`
+
+type LiftDigestsParams struct {
+	Now            pgtype.Timestamptz
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	GroupKey       string
+}
+
+func (q *Queries) LiftDigests(ctx context.Context, arg LiftDigestsParams) error {
+	_, err := q.db.Exec(ctx, liftDigests,
+		arg.Now,
+		arg.OrgID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.GroupKey,
+	)
+	return err
+}
+
+const liftedDigestWaits = `-- name: LiftedDigestWaits :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND contact_point_id = $2 AND integration_uid = $3
+  AND NOT after_mute AND done_at IS NULL AND body IS NULL AND digest_lifetime IS NOT NULL AND payload#>>'{digest,cause}' = 'after_mute'
+  AND coalesce(digest_due_at, gate_due_at) BETWEEN now() - interval '10 seconds' AND now())::boolean
+`
+
+type LiftedDigestWaitsParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+}
+
+// LiftedDigestWaits is whether such a digest message is due and its body isn't stored yet: the next digest of the integration waits for it, but no longer than
+// 10 seconds.
+func (q *Queries) LiftedDigestWaits(ctx context.Context, arg LiftedDigestWaitsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, liftedDigestWaits, arg.OrgID, arg.ContactPointID, arg.IntegrationUid)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const limitsActive = `-- name: LimitsActive :one
 
 SELECT (state = 'active')::bool AS active FROM delivery_activation FOR SHARE
@@ -859,6 +934,34 @@ func (q *Queries) RestampIntegrationHosts(ctx context.Context, arg RestampIntegr
 		arg.ContactPointID,
 		arg.Uids,
 		arg.OldVersion,
+	)
+	return err
+}
+
+const sealForLifted = `-- name: SealForLifted :exec
+UPDATE notify_digests o SET sealed = true
+WHERE o.org_id = $1 AND o.contact_point_id = $2 AND o.integration_uid = $3 AND o.cause = 'rate_limit' AND NOT o.sealed
+  AND EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
+    WHERE d.org_id = o.org_id AND d.contact_point_id = o.contact_point_id AND d.integration_uid = o.integration_uid AND d.cause = 'after_mute' AND NOT d.sealed
+      AND m.payload->>'groupKey' = $4::text)
+`
+
+type SealForLiftedParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	GroupKey       string
+}
+
+// A notification that isn't after a mute follows one of its group in an after_mute digest (ADR-0098), and must not arrive before it. LiftDigests makes that digest
+// an ordinary one that is due by now, so the notification joins it when it is still open to more. The one that others collect in is sealed for that first
+// (SealForLifted): an integration has one of each cause that is open to more.
+func (q *Queries) SealForLifted(ctx context.Context, arg SealForLiftedParams) error {
+	_, err := q.db.Exec(ctx, sealForLifted,
+		arg.OrgID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.GroupKey,
 	)
 	return err
 }

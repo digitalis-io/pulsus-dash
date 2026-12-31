@@ -703,7 +703,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved notification policy not yet applied has been waiting (this leader term) |
 | `dash_alerting_policy_cutover_deferred_total` | counter | policy switches put off because a group due before the boundary failed or was not reached |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | policy switch attempts (`waiting`: events before the boundary still to fold) |
-| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `schedule`) | notifications coalesced into a digest instead of sent ([rate limits](#rate-limits-and-digests)) |
+| `dash_alerting_coalesced_total` | counter; `cause` (`rate_limit`, `after_mute`: the same for alerts that come out of a [silence](../server/silences.md), `schedule`) | notifications coalesced into a digest instead of sent ([rate limits](#rate-limits-and-digests)) |
 | `dash_alerting_digest_jobs_total` | counter; `cause` | digest jobs enqueued |
 | `dash_alerting_host_unknown_total` | counter | notifications coalesced because their integration's destination host was not recorded (sent at once as a digest; the digest job records the host) |
 | `dash_alerting_send_held_total` | counter; `kind` | attempts held for the send log's next token |
@@ -1197,6 +1197,10 @@ in its mark transaction (held as `waiting for a send token` otherwise). Digests 
 ordinary jobs, invisible to older replicas (their `due_at` is `infinity`; the real due time is
 `digest_due_at`). Nothing is dropped: a held notification waits in a digest or in the queue, and
 ends `expired` only past `job_lifetime` like any job.
+
+**After a broad silence** the messages about alerts that come out of it wait behind those of new alerts and use at most half of each limit and of each worker's slots
+([how](../server/alert-delivery.md#messages-after-a-mute)). `dash_alerting_delivery_jobs_pending` and `dash_alerting_delivery_oldest_due_seconds` can be high for a long time then: 2,000 groups at 30 messages a minute take over
+two hours. New pages aren't held up. To see how many wait (after binding the organisation as below): `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`.
 
 **A refused digest.** A receiver that refuses a digest for its content or size gets one short message instead (one more send
 token). If a contact point often fails with 413, set its webhook's `maxAlerts` or raise the receiver's limit. The

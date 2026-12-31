@@ -348,6 +348,14 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 			return nil
 		}
 	}
+	// A digest that came first and was after a mute (lift) goes first.
+	if active && dg.Cause == causeRateLimit {
+		if waits, err := tx.LiftedDigestWaits(ctx, dg.ContactPointID, dg.IntegrationUID); err != nil {
+			return err
+		} else if waits {
+			return tx.MoveDigest(ctx, dg.ID, now.Add(time.Second), fence.Token)
+		}
+	}
 	ms, err := tx.DigestMembers(ctx, dg.ID)
 	if err != nil {
 		return err

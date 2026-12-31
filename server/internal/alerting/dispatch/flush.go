@@ -724,8 +724,8 @@ func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing
 
 // enqueue writes one notification job per enabled integration of rt for the row key, or, while the
 // rate limits are active, coalesces the notification n into the integration's digest when its
-// admission says so (#633 §4.2). A notification afterMute goes behind those of new alerts at the worker (ADR-0098); any other makes the ones
-// before it in its lanes ordinary, so that it doesn't wait behind them. The kinds of which only the latest counts wait for none.
+// admission says so (#633 §4.2). A notification afterMute goes behind those of new alerts at the worker (ADR-0098); any other takes the mark from the
+// group's ones before it (lift).
 func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n *notify.Notification, payload []byte, afterMute bool) (*store.Lineage, error) {
 	active, err := f.tx.LimitsActive(f.ctx())
 	if err != nil {
@@ -736,8 +736,12 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		id := l.ID
 		f.lin = &id
 	}
+	if !afterMute {
+		if err := f.lift(rt, n.GroupKey, active); err != nil {
+			return nil, err
+		}
+	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
-	var lanes [][]byte
 	first := NflogKey(f.org, l.ID, 1)
 	thread := hex.EncodeToString(first[:])
 	for _, idx := range rt.integ {
@@ -758,24 +762,41 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 			return nil, fmt.Errorf("dispatch: job id: %w", err)
 		}
 		ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
-		lane := notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread)
-		if !afterMute && !ordered {
-			lanes = append(lanes, lane)
-		}
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin,
-			OrderKey: lane, AfterMute: afterMute})
+			OrderKey: notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread), AfterMute: afterMute})
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
 		return nil, err
 	}
-	if err := f.tx.LiftAfterMute(f.ctx(), lanes, notify.MsgSendToken); err != nil {
-		return nil, err
-	}
 	f.out.jobs += int(inserted)
 	return l, nil
+}
+
+// lift makes the group's messages to rt that wait as ones after a mute ordinary, before one that isn't is queued behind them: single ones and, while
+// limits are active, the digests that have one. So the group's messages stay in their order. An ordered kind needs none of it: there the later message goes first
+// and replaces the earlier.
+func (f *flusher) lift(rt route, groupKey string, limits bool) error {
+	cp := rt.snap.Receiver
+	// First the contact point's row, as the insert of a job takes it: a save has it before it goes on to the waiting jobs.
+	if err := f.tx.ShareContactPoint(f.ctx(), cp); err != nil {
+		return err
+	}
+	var lanes [][]byte
+	for _, idx := range rt.integ {
+		if notify.IsOrdered(rt.kinds[idx]) {
+			continue
+		}
+		lanes = append(lanes, notify.OrderKey(cp, rt.uids[idx], groupKey))
+		if limits {
+			if err := f.tx.LiftDigests(f.ctx(), cp, rt.uids[idx], groupKey, notify.MsgSendToken, f.now); err != nil {
+				return err
+			}
+		}
+	}
+	return f.tx.LiftAfterMute(f.ctx(), lanes, notify.MsgSendToken)
 }
 
 // maxRunCopies are the most ended copies that are kept for one alert, so that the start of its run is known.

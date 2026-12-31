@@ -41,6 +41,12 @@ func (r *job) rateLimit() *core.ContactPointRateLimit {
 	return d.RateLimit
 }
 
+// The causes of a digest that a rate limit made (model.Digest.Cause).
+const (
+	causeRateLimit = "rate_limit"
+	causeAfterMute = "after_mute"
+)
+
 // newFirstWait is how long a message after a mute lets a new one have the only token before it asks again.
 const newFirstWait = time.Second
 
@@ -309,9 +315,12 @@ func (r *job) splitDigest(ctx context.Context, tx *store.OrgTx) error {
 	if r.digestP >= len(d.Members) {
 		return nil
 	}
-	now := time.Now().UTC()
+	now, cause := time.Now().UTC(), d.Cause
+	if cause == causeAfterMute && !r.j.AfterMute {
+		cause = causeRateLimit // lifted since: a new message of one of its groups follows
+	}
 	rem := store.Digest{ID: uuidOf("dr1", r.j.ID), JobID: uuidOf("dj1", r.j.ID), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
-		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Cause: d.Cause, Host: d.Host, State: "open", Sealed: true,
+		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Cause: cause, Host: d.Host, State: "open", Sealed: true,
 		OpenedAt: now, DueAt: now}
 	if err := tx.CreateDigest(ctx, rem, r.j.ClaimToken); err != nil {
 		return err
