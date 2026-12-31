@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2026-12-31 |
+| **Version** | 1.29-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -768,73 +768,105 @@ then a line of its count over time appears, grouped by the chosen label.
 
 ### 4.6 Traces workbench
 
-Mockup: [08-traces-workbench](../mockups/08-traces-workbench.svg).
+Mockup: [08-traces-workbench](../mockups/08-traces-workbench.svg), replaced by the four pages below (owner, 2026-12-30).
 
-**Regions**
+> **Note (2026-12-31):** nothing of it can be used yet. The four addresses are there (IA-022) and say so; no item of the menu leads to them.
 
-| Region | Contents |
+**Pages**
+
+| Page | Contents |
 |---|---|
-| Query bar | TraceQL query and run |
-| Span scatter (top) | Duration (log Y) × time, every span, coloured by status, brushable |
-| Trace list (bottom left) | Traces from the brush, sorted by duration; below it, selection-vs-baseline compare |
-| Waterfall (bottom right) | Selected trace with header (id, duration, span and service counts), critical path, span details |
+| Find | The conditions as chips and the TraceQL text, one query; a list by any attribute, those that need a look first; requests by time and duration, counted; what is different about the selected ones; their traces |
+| One trace | A sentence that says who held the request; a lane for each value of the attribute that splits it; the chain of waiting at a moment; the details of a step |
+| Two traces | Both paths on one scale, bands between the same steps, the steps by how much they changed |
+| Map | Who calls whom, and what fails or is slow |
 
-#### SRF-040 — Span scatter is the hero
+#### SRF-040 — Requests by duration come first
 **MUST** · M-UI2 · SRE, Engineer
 
-The workbench MUST open on a span scatter of every matching span (up to 10⁷), and brushing a region
-MUST list the traces in it, sorted by duration.
+The find page MUST open on the first steps of requests by time and duration, **counted** and not sampled, for whatever the query finds. Selecting a part of the picture MUST list
+the traces in it. Where a list or a picture is made from a part of the data, it MUST say from how much.
 
-*Acceptance:* Given 1.4M spans, when the user brushes the outliers above 1 s, then the trace list
-shows exactly the traces with spans in the brushed region, slowest first.
+*Acceptance:* Given 1.4M steps, when the user selects those above 1 s, then the picture's counts add up to all that match, the list holds traces with steps in the selected
+part alone, and says that it is the 50 most recent.
 
 #### SRF-041 — Selection vs baseline compare
 **MUST** · M-UI2 · SRE, Engineer
 
-The brushed set MUST be compared against the baseline (PulsusDB TraceQL `compare()`), showing which
-attribute values are over-represented.
+The selected requests MUST be compared with the others of the same query and time. The answer MUST be the **share of requests** that have a value on any of their steps, on both sides, the
+largest difference first. Pointing at a value MUST show in the picture where it stands, without another read.
 
-*Acceptance:* Given a brush of slow spans that are all `region=us-east-1, version=2.31`, when compare
-runs, then those two values rank top with their over-representation percentages.
+*Acceptance:* Given a selection of slow requests that all have `region=us-east-1` and `version=2.31` on one inner step, when they are compared, then those two values come first, each with
+its share of the selected and of the other requests.
 
-#### SRF-042 — Trace waterfall
+#### SRF-042 — Who held the request
 **MUST** · M-UI2 · SRE, Engineer
 
-The waterfall MUST be the Waterfall vis of [05](05-visualisation-catalogue.md) §4 and MUST show
-span-linked logs inline and a `span → profile` pivot.
+One trace MUST show at sight who held the request at each moment: the path of waiting, in a lane for each value of the attribute that splits the trace, before all else that ran. A sentence
+above it, made by fixed rules from the numbers, MUST name who held it longest, or say that nobody stands out. The details of a step, its events and links, and the logs of the same moment MUST be
+one press away; its profile too, once the source has profiles (SRF-048).
 
-*Acceptance:* Given a span with 3 linked logs, when expanded, then the logs are listed inline and
-"profile" opens the profile for that span's window and instance.
+*Acceptance:* Given a request of 2.84 s in which three attempts wait 589 ms each for a connection, when it opens, then the sentence names the waiting step and its share, its lane carries the path at those
+moments, and the errors that never reached the caller are named as swallowed.
 
 #### SRF-043 — 3D trace view
-**SHOULD** · M-UI3 · Engineer
-
-A toggle SHOULD show the waterfall extruded by service on Z (trace skyline), for wide fan-out traces
-with thousands of spans. `T` MUST return to the 2D waterfall.
-
-*Acceptance:* Given a 5 000-span trace, when toggled, then it renders as a skyline that can be
-orbited, and `T` returns to the waterfall with the same selection.
+**Withdrawn** · 2026-12-31. The owner chose lanes in 2D for one trace (SRF-042); 3D stays for the find page and the map.
 
 #### SRF-044 — TraceQL metrics and service graph slice
 **MUST** · M-UI2 · SRE, Engineer
 
-TraceQL metrics (`rate()`, `quantile_over_time`, `histogram_over_time`) MUST be chartable directly,
-and the workbench MUST show the service-graph slice for the current selection.
+Numbers over time from TraceQL (`rate()`, `quantile_over_time`, `histogram_over_time`) MUST be chartable directly, and a map MUST show who calls whom among the requests of a query, told apart by any attribute (SRF-087).
 
 *Acceptance:* Given `{ resource.service.name = "checkout" } | quantile_over_time(duration, .99)`, when
-run, then a p99 line is shown; and a mini graph of services in the selection is available.
+run, then a p99 line is shown; and the map of the same query is one press away.
 
-> **Note:** The slice reads PulsusDB's native traces API: TraceQL metrics at
-> `/api/traces/v1/metrics/query_range` and the service graph at
-> `/api/traces/v1/service_graph?start=<t>&end=<t>` (confirmed 2026-11-19).
+> **Note:** the map is counted from a sample of traces ([ADR-0101](../adr/0101-the-map-of-calls-is-counted-from-a-sample.md)), not read from the source's service graph, which has one fixed attribute and no filter.
 
 #### SRF-045 — Trace diff
 **MUST** · M-UI2 · Engineer, SRE
 
-Picking two traces MUST show aligned waterfalls with per-span deltas.
+Two traces MUST be shown with both paths on one time scale and bands between the same steps, so that added time is seen as a band that opens. The steps MUST be listed by how much they changed. Without a second trace the page MUST
+offer a usual one of the same kind.
 
-*Acceptance:* Given two traces of the same route, when "diff" is chosen, then matching spans align
-and each shows its duration delta.
+*Acceptance:* Given two traces of the same route, of which one made three attempts, when they are compared, then the step says "three attempts instead of one", its band opens by the added time, and steps without a partner are marked as new or gone.
+
+#### SRF-084 — Traces without their language
+**MUST** · M-UI2 · Engineer, SRE, Support
+
+Every task of the find page MUST be done by visible controls without typing a character of TraceQL: conditions on any attribute, on the duration, on failures and on a second step of the same request;
+the list and the picture by any attribute; taking any of it out again. The text MUST always show the same query and be editable; what the controls can't say MUST stay as it was written, and be named so.
+
+*Acceptance:* Given data with attributes of any names, when a user who knows no TraceQL finds the failed requests over 2 s of one region, then nothing but values was typed, and the text says the same.
+
+#### SRF-085 — No name is built in
+**MUST** · M-UI2 · Engineer, Platform
+
+The pages of traces MUST NOT know any attribute, service or label by its name. What tells steps apart MUST be chosen from the data by one rule, MUST be named where it is used, and MUST be changeable there; a choice MUST be remembered. Fixed is only what
+every step has by definition: name, kind, status, start, duration and parent.
+
+*Acceptance:* Given traces whose steps are told apart by `hall` and have no service, when one opens, then its lanes are halls and nothing speaks of services; given steps with nothing but names, then the lanes are their names.
+
+#### SRF-086 — A large trace is honest
+**MUST** · M-UI2 · Engineer, SRE
+
+A trace of 100,000 steps MUST open and be moved within the frame targets. What isn't sent, joined or not drawn MUST be counted where it is missing. A trace too large to be read whole MUST show what was read as "at least", without naming who held it. One reader MUST NOT
+hold up the others.
+
+*Acceptance:* Given 143,210 steps, then the page says "100,000 of 143,210 steps shown" and its path is of all of them; given a trace past 256 MB, then it says "At least …" and names nobody.
+
+#### SRF-087 — A map of calls
+**MUST** · M-UI2 · SRE, Engineer, Platform
+
+A map MUST show who calls whom among the requests of a query, from the entry on, with how often, how many fail and how long they take against a usual time. What fails or is slow MUST stand out, with a sentence on who waits for it. It MUST say from how many traces it was counted, and have at most 60 boxes.
+
+*Acceptance:* Given a map where one of 26 fails 31 % of its calls, then it is the one that stands out and the sentence names it and who waits for it; pressing it keeps all it calls and all who wait for it.
+
+#### SRF-088 — Traces on boards
+**MUST** · M-UI2 · Engineer, SRE, Platform
+
+Boards MUST have panels for one trace or the slowest at the moment, for the slow traces with who held each, for who held the requests over time, and for what is different about a part of them; and what the find page shows MUST be savable on a board.
+
+*Acceptance:* Given the find page with a query, when "Add to board" is chosen, then the panel shows the same, follows the board's variables, and pressing a trace opens it.
 
 ### 4.7 Profiles workbench
 
@@ -1241,14 +1273,19 @@ release and in the team channel.
 | SRF-081 | One box for words, fields and queries | MUST | M-UI2 |
 | SRF-082 | Metrics, labels, values and functions beside each other | MUST | M-UI1 |
 | SRF-083 | Saved queries | MUST | M-UI1 |
+| SRF-084 | Traces without their language | MUST | M-UI2 |
+| SRF-085 | No name is built in | MUST | M-UI2 |
+| SRF-086 | A large trace is honest | MUST | M-UI2 |
+| SRF-087 | A map of calls | MUST | M-UI2 |
+| SRF-088 | Traces on boards | MUST | M-UI2 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
 | SRF-039 | Log to metric | MUST | M-UI2 |
-| SRF-040 | Span scatter is the hero | MUST | M-UI2 |
+| SRF-040 | Requests by duration come first | MUST | M-UI2 |
 | SRF-041 | Selection vs baseline compare | MUST | M-UI2 |
-| SRF-042 | Trace waterfall | MUST | M-UI2 |
-| SRF-043 | 3D trace view | SHOULD | M-UI3 |
+| SRF-042 | Who held the request | MUST | M-UI2 |
+| SRF-043 | 3D trace view | Withdrawn | — |
 | SRF-044 | TraceQL metrics and service graph slice | MUST | M-UI2 |
 | SRF-045 | Trace diff | MUST | M-UI2 |
 | SRF-046 | Flame graph, diff and top table | MUST | M-UI2 |
@@ -1341,3 +1378,4 @@ release and in the team channel.
 | 1.26-rc | 2026-12-31 | SRF-082: what the PromQL page shows can be put on a board |
 | 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |
 | 1.28-rc | 2026-12-31 | New SRF-083: saved queries |
+| 1.29-rc | 2026-12-31 | Traces: SRF-040, 041, 042, 044, 045 rewritten after the approved pictures, SRF-043 withdrawn, new SRF-084 to SRF-088 |

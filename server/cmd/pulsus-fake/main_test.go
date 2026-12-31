@@ -16,7 +16,7 @@ import (
 func TestFlipFlags(t *testing.T) {
 	c, code := parseArgs([]string{"--flip-series", "25", "--flip-period", "100", "--flip-interval", "60s", "--generate-delay", "50ms",
 		"--max-records", "1000"}, io.Discard)
-	want := pulsusfake.Options{Generate: true, MaxRecords: 1000, GenerateDelay: 50 * time.Millisecond,
+	want := pulsusfake.Options{Generate: true, Traces: true, MaxRecords: 1000, GenerateDelay: 50 * time.Millisecond,
 		Flip: &pulsusfake.Flip{Series: 25, Period: 100, IntervalS: 60}}
 	if code != 0 || !reflect.DeepEqual(c.opts, want) {
 		t.Errorf("bench flags: code %d, options %+v (flip %+v), want %+v (flip %+v)", code, c.opts, c.opts.Flip, want, want.Flip)
