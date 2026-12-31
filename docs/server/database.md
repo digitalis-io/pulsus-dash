@@ -832,9 +832,9 @@ limits inactive, or deactivates them) and its claim never selects a digest job. 
 section (T11-012); the reverse is dropping what this adds, which loses only undelivered digests
 (the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
 
-`ToldNewer` (#806, no migration) reads which alerts of a digest job a newer message of the same integration and group made old, delivered or
-waiting, for the [short form of a refused digest](alert-delivery.md#rate-limits-and-digests). `SetDeliveryJobBody` stores a body once,
-except for such a short form (`payload.digest.short`), whose body is made anew.
+`SentAfter` and `GroupsInFlight` (no migration) read what was delivered to an integration after a message's place, and whether another message of its groups is being sent, for the [check](alert-delivery.md#nothing-older-than-what-was-sent)
+before each send. They read lanes by `delivery_jobs_order` and digests by `delivery_jobs_digests (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL`, which `migrate` builds concurrently
+[after the migrations](../operations/alerting.md#reads-and-follow-up-indexes). `SetDeliveryJobBody` stores a body once.
 
 ## Schema (migration 23)
 
@@ -1528,14 +1528,14 @@ Ids of the caller's choice ([boards and folders](boards-api.md#ids-of-the-caller
 ## Schema (migration 53)
 
 [Silences](silences.md) (ADR-0098). Additive: three empty tables, columns that are null or have a constant default, and one more value in two CHECKs. No row is read or
-rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and writes the marks and looks; nothing writes `silenced_alerts` and `after_mute` yet.
+rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and writes the marks and looks; nothing writes `silenced_alerts` yet.
 
 | Object | What it is |
 |---|---|
 | `silences` | One row per silence: `uid` (unique in the organisation), `etag`, `scope` and `schedule` as sent, `alert_keys` (rule id and labels hash of the alerts it names), `reason` (3 to 500 characters), `last_end`, who and when; `ended_at`: the whole of it was ended by hand; `wake_pending`: the leader has yet to look at the groups it mutes |
 | `silence_windows` | Its windows, from `starts_at` until before `ends_at`. `planned_end` is set only on one that was ended by hand. Gone with the silence |
 | `silenced_alerts` | Which alert which silence muted from when to when, for people to see; no decision reads it. The trigger `pulsus_silenced_alert_notify` sends the [feed's](alert-feed.md) notice when a row begins or ends |
-| `notify_alerts.muted_by`, `.unmuted_at` | What mutes the copy (`silence:<id>`, or `moved`: its alert was held back before it came to this group), and when a message told it after a mute |
+| `notify_alerts.muted_by`, `.unmuted_at` | What mutes the copy (`silence:<id>`, or `moved` or `asked`: its alert was held back before it came to this group), and when a message told it after a mute |
 | `notify_groups.look_at`, `.muted_by`, `.regular_at` | When to ask whether a mute has gone, the silences that mute here, and the regular deadline meanwhile |
 | `delivery_jobs.after_mute` | The message tells only alerts that come out of a mute |
 | `nflog.reason`, `notify_digests.cause` | Also `unmuted`, and `after_mute` |
@@ -1550,6 +1550,20 @@ rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and
 - A schema-52 server beside it works as before: it names its columns and writes only the old values. Its claim may read `delivery_jobs_claim` in place of
   `delivery_jobs_ready`, at the same cost (`TestClaimPlanAfter53`).
 - There is no Down section; the reverse drops the tables, the function and the columns and restores the two CHECKs.
+
+## Schema (migration 54)
+
+[Saved queries](saved-queries.md) (T11 §4.3, T11-028). Additive: one empty table.
+
+| Object | What it is |
+|---|---|
+| `saved_queries` | One row per saved query: `uid` (unique in the organisation), `owner_id` (whose Personal area it is in; null: Shared), `title`, `lang`, `spec`, `etag`, who made it (`created_by_kind`, `created_by`, never changed) and who changed it last, when |
+| `saved_queries_area` | Index `(org_id, owner_id)`, for the list and the count of an area |
+| Policy `viewer`, `RESTRICTIVE`, for `pulsus_app` | No owner, or the viewer's own, or the system, as on `folders` ([migration 50](#schema-migration-50)) |
+
+- It has the row-level security template and `SELECT, INSERT, UPDATE, DELETE` for `pulsus_app`. A delete removes the row.
+- `sign-in on` needs this schema: it shares the local principal's rows.
+- There is no Down section; the reverse drops the table.
 
 ## Row-level security
 

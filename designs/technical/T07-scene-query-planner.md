@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.36-rc · 2026-12-30 |
+| **Version** | 1.37-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1263,7 +1263,7 @@ Tests: `itest:prom-facets`, `itest:prom-joins`, `itest:prom-joins-few-lenders`, 
 
 #### T07-038 — Small charts are read together, by concrete names
 **MUST** — Small charts of metrics MUST be read at most 12 in a query, each by its concrete name and never by a pattern of names, for at most the last 24 hours, once a minute for everybody, a failure included. A metric with over 3,000 series, or whose number
-of series can't be learned, MUST NOT be read. A chart that isn't there MUST say why.
+of series can't be learned, MUST NOT be read. A chart that isn't there MUST say why. A reserved name (§0) among them MUST cost its own chart alone.
 
 Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 
@@ -1539,6 +1539,7 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.31-rc | 2026-12-28 | #888 part A3e ([ADR-0092](../adr/0092-a-minimum-step-and-a-data-interval.md)): T07-003 v1 note: a board panel's one step from its minimum and its queries' data intervals |
 | 1.30-rc | 2026-12-28 | #888 part A3c: Satisfies row SRF-080 (variables in titles) |
 | 1.36-rc | 2026-12-30 | T07-036: a gauge without help and unit is a type that isn't said |
+| 1.37-rc | 2026-12-31 | T07-038: a reserved name costs its own small chart alone |
 | 1.35-rc | 2026-12-30 | §4.16, T07-037, T07-038: facets, joins and small charts of the PromQL page |
 | 1.34-rc | 2026-12-30 | §4.16, T07-036: one way for every list of the PromQL page; Satisfies row SRF-031 |
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |

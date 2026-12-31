@@ -150,6 +150,9 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		GroupLabels: kv(rn.GroupLabels), CommonLabels: kv(rn.CommonLabels), CommonAnnotations: kv(rn.CommonAnnotations),
 		ExternalURL: value(dc.PublicURL), IdempotencyKey: hex.EncodeToString(dc.IdemKey[:]), NotificationReason: value(rn.Reason),
 		Title: rn.Title, Message: rn.Body, Alerts: make([]wireAlert, 0, len(rn.Alerts))}
+	if rn.GroupFires {
+		b.Status = "firing"
+	}
 	for _, a := range rn.Alerts {
 		ends := zeroTime
 		if a.EndsAt != nil {

@@ -3,6 +3,7 @@ package jira
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,7 @@ const (
 		"If you close it before that, nothing new is opened until another alert joins."
 	saysNew   = "New alert in this group. %d firing now."
 	saysState = "%d firing now in this group." // which alerts are new is not known
+	saysAgain = "Still firing after a silence. %d firing now in this group."
 	saysEnded = "All alerts of this group have ended."
 	saysGone  = "This group no longer reports here: its alerts ended or go elsewhere now."
 	saysTest  = "This was a test of the contact point."
@@ -87,8 +89,11 @@ func (n *Notifier) Render(rn *notify.RenderedNotification, dc *notify.DeliveryCt
 		b.Comment = says(saysEnded)
 	case b.News:
 		fixed := saysNew
-		if rn.MarksFailed {
+		switch {
+		case rn.MarksFailed:
 			fixed = saysState
+		case onlyAgain(rn.Alerts):
+			fixed = saysAgain
 		}
 		b.Comment = says(strings.Replace(fixed, "%d", strconv.Itoa(firing(rn.Alerts)), 1))
 	}
@@ -130,6 +135,12 @@ func summaryOf(title string) string {
 		return form.Truncate(s, maxSummary)
 	}
 	return fallbackSummary
+}
+
+// onlyAgain reports whether the news of alerts is only of some that come out of a silence (ADR-0098).
+func onlyAgain(alerts []notify.Alert) bool {
+	isNew := slices.DeleteFunc(slices.Clone(alerts), func(a notify.Alert) bool { return !a.New })
+	return len(isNew) > 0 && !slices.ContainsFunc(isNew, func(a notify.Alert) bool { return a.UnmutedAt == nil })
 }
 
 func firing(alerts []notify.Alert) int {

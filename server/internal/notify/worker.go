@@ -120,6 +120,7 @@ type Worker struct {
 	rand      func() float64
 
 	slots    chan struct{} // one per run in flight
+	muted    atomic.Int64  // the runs in flight of messages that only tell alerts after a mute (ADR-0098)
 	wake     chan struct{}
 	freed    chan struct{}
 	stop     chan struct{} // closed by Shutdown: no more claims
@@ -267,7 +268,8 @@ func (w *Worker) claimLoop(ctx, runCtx context.Context) {
 }
 
 // pass runs one claim per organisation (in random order) while slots are free. It reports
-// whether it claimed jobs and slots are still free.
+// whether it claimed jobs and slots are still free. Messages that only tell alerts after a mute get at most half of all slots, and one at the
+// least, so however slow their receiver is a new alert finds a free one (ADR-0098).
 func (w *Worker) pass(ctx, runCtx context.Context) bool {
 	orgs, err := w.orgIDs(ctx)
 	if err != nil {
@@ -285,6 +287,7 @@ func (w *Worker) pass(ctx, runCtx context.Context) bool {
 		w.at(hookClaimStart, nil)
 		t0 := time.Now()
 		var jobs []store.ClaimedJob
+		order.AfterMute = max(max(1, cap(w.slots)/2)-int(w.muted.Load()), 0)
 		cctx, cancel := context.WithTimeout(ctx, claimLimit)
 		err := w.o.DB.Tx(cctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
@@ -318,8 +321,14 @@ func (w *Worker) start(ctx context.Context, org core.OrgID, j store.ClaimedJob, 
 	w.runs.Add(1)
 	w.mu.Unlock()
 	w.slots <- struct{}{}
+	if j.AfterMute {
+		w.muted.Add(1)
+	}
 	go func() {
 		defer func() {
+			if j.AfterMute {
+				w.muted.Add(-1)
+			}
 			<-w.slots
 			w.runs.Done()
 			select {

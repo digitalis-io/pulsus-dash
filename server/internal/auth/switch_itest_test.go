@@ -17,6 +17,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/savedqueries"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -262,6 +263,186 @@ func TestSignInOnRace(t *testing.T) {
 		ctx, rc := request(t, s.o.Org, ada)
 		if got := len(treeOf(t, b, ctx, rc).Boards); got != made || made == 0 {
 			t.Errorf("%d boards are seen of %d made", got, made)
+		}
+	})
+}
+
+func savedAs(q *savedqueries.Service, ctx context.Context, rc *core.RequestCtx, uid string, area core.SavedQueryArea) (core.SavedQuery, error) {
+	return q.Create(ctx, rc, core.SavedQueryNew{UID: uid, Title: uid, Area: area, Spec: []byte(`{"lang":"promql","queries":[{"ref":"A","text":"up"}]}`)})
+}
+
+// itest:saved-queries-switch (T11-028): what everybody had saved as Personal is Shared once sign-in is on, under the same uids and
+// with who made it, and what people save then is their own through off and on again.
+func TestSignInSavedQueries(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, ben core.User) {
+		s, owner := node(t, tdb.AppURL, Options{}), node(t, tdb.OwnerURL, Options{})
+		q, ob := savedqueries.New(s.o.DB, nil), boards.New(owner.o.DB, nil)
+		setNodes(t, tdb, goodNode("a"))
+		lctx, lrc := local(t, s.o.Org)
+		var made []core.SavedQuery
+		for _, uid := range []string{"one", "two", "three"} {
+			x, err := savedAs(q, lctx, lrc, uid, core.SavedQueryPersonal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			made = append(made, x)
+		}
+		if _, err := savedAs(q, lctx, lrc, "shared", core.SavedQueryShared); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := owner.SwitchPlan(itestCtx(t)); err != nil || p.LocalQueries != 3 {
+			t.Errorf("the plan counts %d, %v", p.LocalQueries, err)
+		}
+		// There is no board in Personal: the queries go without a folder.
+		a, err := owner.TurnOn(itestCtx(t), system, ob)
+		if err != nil || a.Queries != 3 || a.Folder != "" {
+			t.Fatalf("on: %+v, %v", a, err)
+		}
+		list := func(ctx context.Context, rc *core.RequestCtx) string {
+			t.Helper()
+			l, err := q.List(ctx, rc, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for _, x := range l.Items {
+				out = append(out, x.UID+" "+string(x.Area))
+			}
+			slices.Sort(out)
+			return strings.Join(out, ", ")
+		}
+		const all = "one shared, shared shared, three shared, two shared"
+		actx, arc := request(t, s.o.Org, ada)
+		bctx, brc := request(t, s.o.Org, ben)
+		if x, y := list(actx, arc), list(bctx, brc); x != all || y != all {
+			t.Errorf("Ada sees %s; Ben sees %s", x, y)
+		}
+		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM saved_queries WHERE created_by_kind = 'local' AND created_by = $1 AND owner_id IS NULL", core.LocalPrincipalID); n != 4 {
+			t.Errorf("%d know who made them", n)
+		}
+		if got := storetest.QueryString(t, tdb.SuperURL, "SELECT diff->>'saved_queries' FROM audit_events WHERE action = 'sign_in.on'"); got != "3" {
+			t.Errorf("audit: %s", got)
+		}
+		// Who read one before the switch is told that it isn't as it was.
+		title := "x"
+		var stale *core.SavedQueryConflictError
+		if _, _, err := q.Update(actx, arc, "one", made[0].ETag, core.SavedQueryChange{Title: &title}); !errors.As(err, &stale) || stale.Current.Area != core.SavedQueryShared {
+			t.Errorf("an ETag from before: %v", err)
+		}
+		for what, f := range map[string]func() error{
+			"list":   func() error { _, err := q.List(lctx, lrc, ""); return err },
+			"get":    func() error { _, err := q.Get(lctx, lrc, "one"); return err },
+			"create": func() error { _, err := savedAs(q, lctx, lrc, "late", core.SavedQueryPersonal); return err },
+			"delete": func() error { return q.Delete(lctx, lrc, "one", made[0].ETag+1) },
+		} {
+			if err := f(); !errors.Is(err, core.ErrSignInOn) {
+				t.Errorf("the local principal, %s: %v", what, err)
+			}
+		}
+		if _, err := savedAs(q, actx, arc, "ada", core.SavedQueryPersonal); err != nil {
+			t.Fatal(err)
+		}
+		if err := owner.TurnOff(itestCtx(t), system); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(lctx, lrc); got != all {
+			t.Errorf("off: the local user sees %s", got)
+		}
+		if _, err := savedAs(q, lctx, lrc, "meanwhile", core.SavedQueryPersonal); err != nil {
+			t.Fatal(err)
+		}
+		if a, err := owner.TurnOn(itestCtx(t), system, ob); err != nil || a.Queries != 1 {
+			t.Fatalf("on again: %+v, %v", a, err)
+		}
+		if got := list(bctx, brc); got != "meanwhile shared, "+all {
+			t.Errorf("on again: Ben sees %s", got)
+		}
+		if got := list(actx, arc); got != "ada personal, meanwhile shared, "+all {
+			t.Errorf("on again: Ada sees %s", got)
+		}
+		// Somebody who is disabled keeps theirs, and neither way of dealing with their boards shows or removes them.
+		storetest.Exec(t, tdb.SuperURL, "UPDATE users SET active = false WHERE id = $1", ada.ID)
+		at := viewOf(t, s, ben, ada.ID)
+		if _, _, err := s.ShareBoards(itestCtx(t), as(ben), boards.New(s.o.DB, nil), ada.ID, at.Etag, ""); !errors.Is(err, core.ErrNoPersonalBoards) {
+			t.Errorf("sharing a leaver's boards: %v", err)
+		}
+		if got := list(bctx, brc); got != "meanwhile shared, "+all {
+			t.Errorf("Ben sees a leaver's queries: %s", got)
+		}
+		storetest.Exec(t, tdb.SuperURL, "UPDATE users SET active = true WHERE id = $1", ada.ID)
+		if got := list(actx, arc); got != "ada personal, meanwhile shared, "+all {
+			t.Errorf("Ada, back again, sees %s", got)
+		}
+	})
+}
+
+// A save of the local user that meets the switch, and a query that goes to its area at that moment: each is Shared in the end or refused, and
+// none is left in an area that nobody can open.
+func TestSignInSavedQueriesRace(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, _ core.User) {
+		s, owner := node(t, tdb.AppURL, Options{}), node(t, tdb.OwnerURL, Options{})
+		q, ob := savedqueries.New(s.o.DB, nil), boards.New(owner.o.DB, nil)
+		setNodes(t, tdb, goodNode("a"))
+		made, refused := 0, 0
+		for round := range 100 {
+			setSwitch(t, tdb, false)
+			lctx, lrc := local(t, s.o.Org)
+			moved, err := savedAs(q, lctx, lrc, fmt.Sprintf("moved-%d", round), core.SavedQueryShared)
+			if err != nil {
+				t.Fatal(err)
+			}
+			made++
+			var wg sync.WaitGroup
+			var on error
+			errs := make([]error, 5)
+			start := make(chan struct{})
+			for i := range errs {
+				wg.Go(func() {
+					ctx, rc := local(t, s.o.Org)
+					<-start
+					time.Sleep(time.Duration(i) * time.Millisecond)
+					if i == 0 {
+						area := core.SavedQueryPersonal
+						_, _, errs[i] = q.Update(ctx, rc, moved.UID, moved.ETag, core.SavedQueryChange{Area: &area})
+						return
+					}
+					_, errs[i] = savedAs(q, ctx, rc, fmt.Sprintf("new-%d-%d", round, i), core.SavedQueryPersonal)
+				})
+			}
+			wg.Go(func() {
+				<-start
+				time.Sleep(time.Duration(round%10) * time.Millisecond)
+				_, on = owner.TurnOn(itestCtx(t), system, ob)
+			})
+			close(start)
+			wg.Wait()
+			if on != nil {
+				t.Fatalf("round %d: on: %v", round, on)
+			}
+			for i, err := range errs {
+				switch {
+				case errors.Is(err, core.ErrSignInOn):
+					refused++
+				case err != nil:
+					t.Fatalf("round %d, %d: %v", round, i, err)
+				case i > 0:
+					made++
+				}
+			}
+			if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM saved_queries WHERE owner_id IS NOT NULL"); n != 0 {
+				t.Fatalf("round %d: %d queries are left in an area that nobody can open", round, n)
+			}
+			// 500 at most in Shared, and this is about the switch.
+			ctx, rc := request(t, s.o.Org, ada)
+			l, err := q.List(ctx, rc, "")
+			if err != nil || len(l.Items) != made {
+				t.Fatalf("round %d: %d are seen of %d made, %v", round, len(l.Items), made, err)
+			}
+			storetest.Exec(t, tdb.SuperURL, "DELETE FROM saved_queries")
+			made = 0
+		}
+		if refused == 0 || refused == 500 {
+			t.Errorf("%d of 500 were refused: nothing met", refused)
 		}
 	})
 }

@@ -151,11 +151,6 @@ function iec(u: Extract<Unit, { kind: 'bytes' | 'bits' }>): boolean {
   return u.kind === 'bytes' ? u.prefix !== 'si' : u.prefix === 'iec';
 }
 
-/** The base of `u`'s value ticks (`valueTicks`): 1024 for IEC bytes and bits, else 1000. */
-export function tickBase(u: Unit): 1000 | 1024 {
-  return (u.kind === 'bytes' || u.kind === 'bits') && iec(u) ? 1024 : 1000;
-}
-
 const TIME_LABEL: Readonly<Record<'ns' | 'us' | 'ms' | 's', string>> = {
   ns: 'ns',
   us: 'µs',

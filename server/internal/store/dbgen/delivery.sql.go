@@ -66,26 +66,34 @@ func (q *Queries) BumpAttempt(ctx context.Context, arg BumpAttemptParams) (int64
 
 const claimDeliveryJobs = `-- name: ClaimDeliveryJobs :many
 WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.send_at, d.due_at) AS eff FROM delivery_jobs d
-  WHERE d.org_id = $2 AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
+  WHERE d.org_id = $2 AND d.after_mute = $3::boolean AND d.done_at IS NULL AND coalesce(d.send_at, d.due_at) <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-    AND (d.order_key IS NULL OR d.integration_kind = ANY($3::text[])
+    AND (d.order_key IS NULL OR d.integration_kind = ANY($4::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
-          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $4::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
-  ORDER BY coalesce(d.send_at, d.due_at) LIMIT $5::int FOR UPDATE SKIP LOCKED),
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0)
+          AND (NOT p.after_mute OR $3::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT $3::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
+  ORDER BY coalesce(d.send_at, d.due_at) LIMIT $6::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = $2 AND d.done_at IS NULL AND d.digest_due_at <= now()
+  WHERE d.org_id = $2 AND d.after_mute = $3::boolean AND d.done_at IS NULL AND d.digest_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-  ORDER BY d.digest_due_at LIMIT $5::int FOR UPDATE SKIP LOCKED),
+  ORDER BY d.digest_due_at LIMIT $6::int FOR UPDATE SKIP LOCKED),
 g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS eff FROM delivery_jobs d
-  WHERE d.org_id = $2 AND d.done_at IS NULL AND d.gate_due_at <= now()
+  WHERE d.org_id = $2 AND d.after_mute = $3::boolean AND d.done_at IS NULL AND d.gate_due_at <= now()
     AND (d.claim_expires_at IS NULL OR d.claim_expires_at <= now())
-    AND (d.order_key IS NULL OR d.integration_kind = ANY($3::text[])
+    AND (d.order_key IS NULL OR d.integration_kind = ANY($4::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
-          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $4::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
-  ORDER BY d.gate_due_at LIMIT $5::int FOR UPDATE SKIP LOCKED),
-c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $5::int)
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0)
+          AND (NOT p.after_mute OR $3::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT $3::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
+  ORDER BY d.gate_due_at LIMIT $6::int FOR UPDATE SKIP LOCKED),
+c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $6::int)
 UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 1,
   claim_expires_at = now() + make_interval(secs => 3 * j.timeout_ms / 1000.0 + 10),
   expires_at = least(CASE WHEN j.expires_at = 'infinity' AND j.digest_lifetime IS NOT NULL THEN now() + j.digest_lifetime ELSE j.expires_at END,
@@ -96,12 +104,13 @@ RETURNING j.id, j.idem_key, j.contact_point_id, j.integration_uid, j.integration
   j.payload::text AS payload, j.created_at, j.unknown_pending, c.lost::boolean AS lost, j.send_at,
   clock_timestamp()::timestamptz AS db_now, j.lineage_id, (j.gate_due_at IS NOT NULL)::boolean AS gated,
   j.token_attempts, j.not_sent_attempts, j.receiver_unknown, j.order_key, j.order_seq,
-  coalesce(j.last_error, '')::text AS last_error
+  coalesce(j.last_error, '')::text AS last_error, j.after_mute
 `
 
 type ClaimDeliveryJobsParams struct {
 	Worker      pgtype.UUID
 	OrgID       pgtype.UUID
+	AfterMute   bool
 	LatestKinds []string
 	PassMs      int64
 	N           int32
@@ -139,6 +148,7 @@ type ClaimDeliveryJobsRow struct {
 	OrderKey        []byte
 	OrderSeq        pgtype.Int8
 	LastError       string
+	AfterMute       bool
 }
 
 // ClaimDeliveryJobs claims due jobs whose claim is absent or expired: claim_token + 1 and a claim
@@ -154,10 +164,13 @@ type ClaimDeliveryJobsRow struct {
 // its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
 // time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
 // finished jobs for up to 48 h, and they are its oldest.
+// It claims either the jobs that only tell alerts after a mute (after_mute, ADR-0098) or the others: these first, and of those a bounded number. The two don't wait for each other as in a lane: another
+// job passes one after a mute that isn't claimed, which in turn waits for a later other one of its lane.
 func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsParams) ([]ClaimDeliveryJobsRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveryJobs,
 		arg.Worker,
 		arg.OrgID,
+		arg.AfterMute,
 		arg.LatestKinds,
 		arg.PassMs,
 		arg.N,
@@ -201,6 +214,7 @@ func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsPa
 			&i.OrderKey,
 			&i.OrderSeq,
 			&i.LastError,
+			&i.AfterMute,
 		); err != nil {
 			return nil, err
 		}
@@ -346,6 +360,16 @@ func (q *Queries) CountNotSent(ctx context.Context, arg CountNotSentParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const defaultStatementTimeout = `-- name: DefaultStatementTimeout :exec
+SET LOCAL statement_timeout TO DEFAULT
+`
+
+// DefaultStatementTimeout ends SetStatementTimeout.
+func (q *Queries) DefaultStatementTimeout(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, defaultStatementTimeout)
+	return err
 }
 
 const deliveryJobForPreview = `-- name: DeliveryJobForPreview :one
@@ -496,13 +520,14 @@ func (q *Queries) DisableJIT(ctx context.Context) error {
 
 const enqueueDeliveryJobs = `-- name: EnqueueDeliveryJobs :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq)
+  max_attempts, timeout_ms, expires_at, fencing, payload, digest_due_at, digest_lifetime, lineage_id, order_key, order_seq, after_mute)
 SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE now() END, u.max_attempts, u.timeout_ms,
   CASE WHEN u.digest THEN 'infinity'::timestamptz ELSE COALESCE(u.expires_at, now() + make_interval(secs => u.lifetime_ms / 1000.0)) END,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
   CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
-  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END
+  u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END,
+  coalesce(u.after_mute, false) AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = $1::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
@@ -519,8 +544,9 @@ FROM ROWS FROM (
     unnest($14::text[]),
     unnest($15::boolean[]),
     unnest($16::uuid[]),
-    unnest($17::bytea[]))
-  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key)
+    unnest($17::bytea[]),
+    unnest($18::boolean[]))
+  AS u(id, idem_key, cp, iuid, iidx, ikind, kind, max_attempts, timeout_ms, lifetime_ms, expires_at, fencing, payload, digest, lineage, order_key, after_mute)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -542,13 +568,15 @@ type EnqueueDeliveryJobsParams struct {
 	Digests          []bool
 	Lineages         []pgtype.UUID
 	OrderKeys        [][]byte
+	AfterMutes       []bool
 }
 
 // EnqueueDeliveryJobs: expires_at is the absolute expires_ats element when not NULL (a test job's
 // deadline, #600), else now() + its lifetime. A digest job (#633 §4.7) is due by digest_due_at
 // (now()) with due_at and expires_at 'infinity', so no schema-21 claim selects it, and keeps its
 // lifetime in digest_lifetime for its first claim. An owner job (#703) names its lineage: the
-// gated-row trigger then keeps it from an older worker's claim (due by gate_due_at).
+// gated-row trigger then keeps it from an older worker's claim (due by gate_due_at). after_mute: it only tells alerts after a mute (ADR-0098),
+// and no unfinished job of its lane does more: where only the latest of a lane counts, it replaces that one, and has its news too.
 func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJobsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueDeliveryJobs,
 		arg.OrgID,
@@ -568,6 +596,7 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 		arg.Digests,
 		arg.Lineages,
 		arg.OrderKeys,
+		arg.AfterMutes,
 	)
 	if err != nil {
 		return 0, err
@@ -577,12 +606,13 @@ func (q *Queries) EnqueueDeliveryJobs(ctx context.Context, arg EnqueueDeliveryJo
 
 const enqueueInLane = `-- name: EnqueueInLane :execrows
 INSERT INTO delivery_jobs (org_id, id, idem_key, contact_point_id, integration_uid, integration_idx, integration_kind, kind, due_at,
-  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at)
+  max_attempts, timeout_ms, expires_at, fencing, payload, lineage_id, order_key, order_seq, created_at, after_mute)
 VALUES ($1, $2, $3, $4, $5, $6,
   $7, $8, now(), $9, $10,
   COALESCE($11::timestamptz, now() + make_interval(secs => $12::bigint / 1000.0)), $13,
   $14::text::jsonb, $15, $16::bytea, $17::bigint,
-  $18::timestamptz)
+  $18::timestamptz,
+  $19)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -605,12 +635,13 @@ type EnqueueInLaneParams struct {
 	OrderKey        []byte
 	OrderSeq        int64
 	CreatedAt       pgtype.Timestamptz
+	AfterMute       bool
 }
 
 // EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 // takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
-// history sorts by it: the own part comes after the refused job and before the later ones. Otherwise as
-// EnqueueDeliveryJobs.
+// history sorts by it: the own part comes after the refused job and before the later ones. It is marked (after_mute) as the refused
+// job is. Otherwise as EnqueueDeliveryJobs.
 func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueInLane,
 		arg.OrgID,
@@ -631,6 +662,7 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.OrderKey,
 		arg.OrderSeq,
 		arg.CreatedAt,
+		arg.AfterMute,
 	)
 	if err != nil {
 		return 0, err
@@ -748,6 +780,62 @@ func (q *Queries) FinishTicket(ctx context.Context, arg FinishTicketParams) erro
 		arg.TicketKey,
 	)
 	return err
+}
+
+const gateDeliveryJob = `-- name: GateDeliveryJob :exec
+UPDATE delivery_jobs SET gate_due_at = now(), gate_expires_at = now() + digest_lifetime WHERE org_id = $1 AND id = $2
+`
+
+type GateDeliveryJobParams struct {
+	OrgID pgtype.UUID
+	ID    pgtype.UUID
+}
+
+// GateDeliveryJob gates a digest job that was just enqueued (#703), as the trigger does at an insert with a member that has a lineage: due by gate_due_at, which the trigger takes from digest_due_at.
+func (q *Queries) GateDeliveryJob(ctx context.Context, arg GateDeliveryJobParams) error {
+	_, err := q.db.Exec(ctx, gateDeliveryJob, arg.OrgID, arg.ID)
+	return err
+}
+
+const groupsInFlight = `-- name: GroupsInFlight :one
+
+SELECT greatest(
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = ANY($2::bytea[]) AND j.done_at IS NULL
+    AND j.claim_expires_at > now() AND j.id <> $3),
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = $1 AND j.contact_point_id = $4 AND j.integration_uid = $5
+    AND j.order_key IS NULL AND j.done_at IS NULL AND j.claim_expires_at > now() AND j.id <> $3
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(j.payload#>'{digest,members}') v WHERE v->>'groupKey' = ANY($6::text[]))))::timestamptz AS until,
+  now()::timestamptz AS db_now
+`
+
+type GroupsInFlightParams struct {
+	OrgID          pgtype.UUID
+	Lanes          [][]byte
+	ID             pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Groups         []string
+}
+
+type GroupsInFlightRow struct {
+	Until pgtype.Timestamptz
+	DbNow pgtype.Timestamptz
+}
+
+// The one rule of the order (ADR-0086 §10), for a message of the groups with the lanes, under the locks of those lanes. A digest's member has its place in the group's order as seq.
+// GroupsInFlight is until when another message of the groups is being sent to the integration (NULL: none is): in a lane, if lanes are given, or in a digest.
+func (q *Queries) GroupsInFlight(ctx context.Context, arg GroupsInFlightParams) (GroupsInFlightRow, error) {
+	row := q.db.QueryRow(ctx, groupsInFlight,
+		arg.OrgID,
+		arg.Lanes,
+		arg.ID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Groups,
+	)
+	var i GroupsInFlightRow
+	err := row.Scan(&i.Until, &i.DbNow)
+	return i, err
 }
 
 const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
@@ -1001,6 +1089,39 @@ func (q *Queries) MarkLostUnknown(ctx context.Context, arg MarkLostUnknownParams
 	return result.RowsAffected(), nil
 }
 
+const newWaitsForToken = `-- name: NewWaitsForToken :one
+SELECT EXISTS (SELECT 1 FROM delivery_jobs d WHERE d.org_id = $1 AND NOT d.after_mute AND d.done_at IS NULL AND d.last_error = $2::text
+  AND coalesce(d.gate_due_at, d.digest_due_at, d.due_at) <= clock_timestamp() + interval '1 second'
+  AND ($3::boolean AND d.contact_point_id = $4 AND d.integration_uid = $5
+    OR $6::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
+      AND h.integration_uid = d.integration_uid AND h.host = $6::text)))::boolean
+`
+
+type NewWaitsForTokenParams struct {
+	OrgID          pgtype.UUID
+	Token          string
+	Own            bool
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Host           string
+}
+
+// NewWaitsForToken is whether a job that isn't after_mute waits for the next token of a log with a limit of one: of the integration's if own is set, of its host's when host is not
+// ”. Which log a job waits for isn't recorded, but until when it does: the token that is there now, or comes back within a second, is meant only for one that is due by then.
+func (q *Queries) NewWaitsForToken(ctx context.Context, arg NewWaitsForTokenParams) (bool, error) {
+	row := q.db.QueryRow(ctx, newWaitsForToken,
+		arg.OrgID,
+		arg.Token,
+		arg.Own,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Host,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const noteDeliveryJobError = `-- name: NoteDeliveryJobError :exec
 UPDATE delivery_jobs SET last_error = $1
 WHERE org_id = $2 AND id = $3 AND claim_token = $4 AND done_at IS NULL
@@ -1078,6 +1199,7 @@ func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) 
 const previousInLane = `-- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL AND q.payload->'alone' IS DISTINCT FROM 'true'::jsonb)::boolean AS frozen,
   CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  coalesce(q.payload->'took', '[]')::text AS took, q.created_at,
   CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
     FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
     WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < $1
@@ -1106,11 +1228,13 @@ type PreviousInLaneParams struct {
 }
 
 type PreviousInLaneRow struct {
-	OrderSeq pgtype.Int8
-	Carries  bool
-	Frozen   bool
-	Alerts   string
-	Passed   string
+	OrderSeq  pgtype.Int8
+	Carries   bool
+	Frozen    bool
+	Alerts    string
+	Took      string
+	CreatedAt pgtype.Timestamptz
+	Passed    string
 }
 
 // PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
@@ -1137,6 +1261,8 @@ func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) 
 		&i.Carries,
 		&i.Frozen,
 		&i.Alerts,
+		&i.Took,
+		&i.CreatedAt,
 		&i.Passed,
 	)
 	return i, err
@@ -1270,6 +1396,81 @@ func (q *Queries) RetryDeliveryJob(ctx context.Context, arg RetryDeliveryJobPara
 	return result.RowsAffected(), nil
 }
 
+const sentAfter = `-- name: SentAfter :many
+WITH u AS (SELECT grp, after, lane FROM ROWS FROM (unnest($1::text[]), unnest($2::bigint[]), unnest($3::bytea[])) AS u(grp, after, lane)),
+x AS (SELECT u.grp, j.order_seq AS seq, j.payload AS v, j.done_at IS NULL AS waits FROM u JOIN delivery_jobs j ON j.org_id = $4 AND j.order_key = u.lane AND j.order_seq > u.after
+    AND (j.status = 'delivered' OR $5::boolean AND j.done_at IS NULL)
+  UNION ALL
+  SELECT u.grp, (e.v->>'seq')::bigint, e.v, false FROM delivery_jobs j CROSS JOIN LATERAL (SELECT nullif((j.payload#>>'{digest,sent}')::bigint, 0) AS sent OFFSET 0) b
+    CROSS JOIN LATERAL jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i)
+    JOIN u ON u.grp = e.v->>'groupKey' AND (e.v->>'seq')::bigint > u.after
+  WHERE j.org_id = $4 AND j.contact_point_id = $6 AND j.integration_uid = $7 AND j.order_key IS NULL
+    AND j.done_at > $8 AND j.status = 'delivered' AND e.i <= coalesce(b.sent, e.i))
+SELECT x.grp::text AS grp, x.seq::bigint AS seq, x.waits::boolean AS waits,
+  coalesce((SELECT jsonb_agg(jsonb_build_object('key', a->'key', 'state', a#>'{labels,pulsus_state}', 'startsAt', a->'startsAt'))
+    FROM jsonb_array_elements(CASE jsonb_typeof(x.v->'alerts') WHEN 'array' THEN x.v->'alerts' ELSE '[]' END) a WHERE a->>'status' = 'firing'), '[]')::text AS fires,
+  coalesce(x.v->'carried', '[]')::text AS carried
+FROM x
+`
+
+type SentAfterParams struct {
+	Groups         []string
+	Afters         []int64
+	Lanes          [][]byte
+	OrgID          pgtype.UUID
+	Waiting        bool
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Since          pgtype.Timestamptz
+}
+
+type SentAfterRow struct {
+	Grp     string
+	Seq     int64
+	Waits   bool
+	Fires   string
+	Carried string
+}
+
+// SentAfter is what was delivered to the integration of each of the groups, by messages after the place after: in its lane, if lanes are given, and in digests that
+// were delivered since since; and with waiting also what still waits to be in the lanes (the digests that wait can be large, and many). A digest's body has the first members only (sent),
+// read once for each digest. fires are the alerts that fire by it, carried
+// those that go on though it doesn't tell them.
+func (q *Queries) SentAfter(ctx context.Context, arg SentAfterParams) ([]SentAfterRow, error) {
+	rows, err := q.db.Query(ctx, sentAfter,
+		arg.Groups,
+		arg.Afters,
+		arg.Lanes,
+		arg.OrgID,
+		arg.Waiting,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SentAfterRow
+	for rows.Next() {
+		var i SentAfterRow
+		if err := rows.Scan(
+			&i.Grp,
+			&i.Seq,
+			&i.Waits,
+			&i.Fires,
+			&i.Carried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setContactPointHeartbeat = `-- name: SetContactPointHeartbeat :exec
 UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2
 `
@@ -1289,7 +1490,7 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
   payload = coalesce($4::text::jsonb, payload)
-WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL)
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND body IS NULL
 `
 
 type SetDeliveryJobBodyParams struct {
@@ -1304,7 +1505,6 @@ type SetDeliveryJobBodyParams struct {
 
 // SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 // freeze persists its filtered members for the retries, #703).
-// A digest's short form (#806) may be stored again: its body is made anew from what is still news.
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,
@@ -1382,7 +1582,7 @@ type SupersedeByNewerParams struct {
 
 // SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
 // expired, never sent, with its own last_error, which the outcome trigger does not count for
-// health; fenced by the claim token.
+// health; fenced by the claim token. So ends one, too, that has old news (ADR-0086 §10); what is left of it goes on as a new job.
 func (q *Queries) SupersedeByNewer(ctx context.Context, arg SupersedeByNewerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, supersedeByNewer, arg.OrgID, arg.ID, arg.Token)
 	if err != nil {
@@ -1525,6 +1725,32 @@ func (q *Queries) TokenRetry(ctx context.Context, arg TokenRetryParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unmarkEarlierInLane = `-- name: UnmarkEarlierInLane :exec
+UPDATE delivery_jobs SET after_mute = false,
+  due_at = CASE WHEN last_error = $1::text AND claim_expires_at IS NULL AND gate_due_at IS NULL THEN now() ELSE due_at END,
+  gate_due_at = CASE WHEN last_error = $1::text AND claim_expires_at IS NULL AND gate_due_at IS NOT NULL THEN now() ELSE gate_due_at END
+WHERE org_id = $2 AND order_key = $3::bytea AND order_seq < $4::bigint AND done_at IS NULL AND after_mute
+`
+
+type UnmarkEarlierInLaneParams struct {
+	Token    string
+	OrgID    pgtype.UUID
+	OrderKey []byte
+	OrderSeq int64
+}
+
+// UnmarkEarlierInLane: no unfinished job before order_seq in the lane only tells alerts after a mute any more, whatever it waits for: an ordinary message that passed them was refused, and its own part waits for
+// them now. One that waits for a token (last_error token) is due now: it waited for one of those that are for messages after a mute.
+func (q *Queries) UnmarkEarlierInLane(ctx context.Context, arg UnmarkEarlierInLaneParams) error {
+	_, err := q.db.Exec(ctx, unmarkEarlierInLane,
+		arg.Token,
+		arg.OrgID,
+		arg.OrderKey,
+		arg.OrderSeq,
+	)
+	return err
 }
 
 const wakeEarlierInLane = `-- name: WakeEarlierInLane :execrows

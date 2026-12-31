@@ -415,6 +415,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, nam
 - A counter is drawn as its rate, a histogram as how often it was written to, both added up; anything else as its average.
 - The points go from `from` to `to`, `step` ms apart, over the last 24 hours at most. `null` is a moment without data, or one that is still to come.
 - Without points there is a `reason`: `too_many` for over 3,000 series, `no_data`, or `failed`. All of these are kept for a minute.
+- A reserved name, such as `ALERTS`, is `failed` too: the others get their charts. In a matcher or filter it is refused, as anywhere.
 
 For all of these:
 

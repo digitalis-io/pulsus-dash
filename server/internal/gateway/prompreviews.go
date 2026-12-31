@@ -115,7 +115,7 @@ func (p *promReads) servePreviews(w http.ResponseWriter, r *http.Request) {
 		}
 		e = rangeIf(len(*req.Names) == 0 || len(*req.Names) > maxPreviews, "/names", "1 to 12 names")
 		for i, n := range *req.Names {
-			e = firstError(e, textIn("/names/"+strconv.Itoa(i), n), p.reserved(r, "names", n))
+			e = firstError(e, textIn("/names/"+strconv.Itoa(i), n))
 		}
 		return e
 	})
@@ -168,6 +168,9 @@ func (q *promAsk) previews(ctx context.Context, names []string, grid previewGrid
 	keyOf := func(name string) string { return q.key("preview", name, q.m.Key()) }
 	names = slices.Compact(slices.Sorted(slices.Values(names))) // so that the same ones make the same queries
 	names = slices.DeleteFunc(names, func(n string) bool {
+		if pulsusdb.CheckReserved("names", n) != nil { // it may not be sent, so it isn't read; the others are drawn
+			return true
+		}
 		v, at, ok := k.get(keyOf(n), previewAge)
 		if ok {
 			have[n] = v.(*preview)

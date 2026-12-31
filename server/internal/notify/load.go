@@ -33,9 +33,6 @@ func (r *job) load(ctx context.Context) bool {
 	if !r.ensureOrgSecrets(ctx) {
 		return false
 	}
-	if r.short() && !r.freshShort(ctx) {
-		return false
-	}
 	if r.j.Body != nil {
 		return r.loadStored(ctx)
 	}
@@ -241,6 +238,15 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 			permanent = linkMessage(outcome)
 			return errStop
 		}
+		// The alerts the frozen body carries, for the job's log row (#576 §4.3): a test job, or a payload without alert keys (an older
+		// dispatcher), records none.
+		fn := &r.n
+		if r.n.Digest != nil {
+			body := r.n
+			body.Alerts, body.Reason = r.digestAll, "digest"
+			fn = &body
+		}
+		fj, logged := frozenJob(fn, kept, r.integ.Kind)
 		// A freeze that dropped members persists the payload it kept: the retries send and
 		// pause-check the same notification. So does one whose new alerts were marked (#783) or that took
 		// over alerts (#772): a preview of the job renders the message that was sent.
@@ -259,19 +265,13 @@ func (r *job) loadRender(ctx context.Context, want *int64) loadOutcome {
 		}
 		// A digest's freeze (#633 §4.5): its sending row goes, and the members not sent stay
 		// pending as a sealed remainder, in this transaction.
-		fn := &r.n
 		if r.n.Digest != nil {
 			if err := r.splitDigest(ctx, tx); err != nil {
 				return err
 			}
-			body := r.n
-			body.Alerts, body.Reason = r.digestAll, "digest"
-			fn = &body
 		}
-		// The alerts the frozen body carries, and the job's log row (#576 §4.3), in the
-		// transaction that froze it: a test job, or a payload without alert keys (an older
-		// dispatcher), records none. A short form's are recorded at its end: its body may be made anew (#806).
-		if fj, ok := frozenJob(fn, kept, r.integ.Kind); ok && r.j.Kind == "notification" && !r.short() {
+		// The job's log row, in the transaction that froze the body.
+		if logged && r.j.Kind == "notification" {
 			if err := tx.FreezeMembership(ctx, r.j.ID, fj); err != nil {
 				return err
 			}

@@ -30,22 +30,39 @@ import (
 //   - an alert that a contact point was told ends there once, and never without having been told;
 //   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
 //     or an inhibition held it back too, and at the end of a run every alert that fires was told;
+//   - a message is marked to go after those of new alerts (after_mute) only when each alert that it tells for the first time was silenced since it
+//     began, and each end in it is of an alert that it tells too;
+//   - the end of an alert that a silence held back isn't told in the group that it left while the message that tells it where it is waits its turn;
+//   - what a webhook hears last of an alert is true, in whatever order the messages after a silence are sent, singly or in digests;
+//   - nobody ever gets news that is older than what was already sent to it about the group (ADR-0086 §10), of every kind that keeps an order;
 //   - when all is over nothing is left open.
+//
+// In every fourth run, and in most of those with digests, the messages after a silence wait for some steps, in others none does, or none is ever sent. In those with digests every message
+// also waits for one of a few send tokens, and may be tried in vain (modelWorker).
 //
 // DASH_SILENCE_RUNS sets the runs per version of PostgreSQL (150), DASH_SILENCE_FIRST the first seed (0, a multiple of 5); a failure
 // names its seed, and the environment of five seeds that it belongs to.
 func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
 
-// TestSilenceNeverLosesFound: a run that once found a fault: two changes of the state between two deadlines.
+// TestSilenceNeverLosesFound: runs that once found a fault: two changes of the state between two deadlines; an alert that ended and began anew elsewhere, whose
+// message was put behind those of new alerts; a digest after a silence that was sent before an older one with the page of the alert that it says is over; an end that was told while the message
+// to another group waited in a digest on its way; one that was told so under a leader whose clock is behind, at a deadline in a state of the alert that was over by its events and of which no group had a copy.
 func TestSilenceNeverLosesFound(t *testing.T) {
 	t.Setenv("DASH_SILENCE_RUNS", "")
 	t.Setenv("DASH_SILENCE_FIRST", "")
-	neverLoses(t, modelKinds, 91310, 5)
+	neverLoses(t, foundKinds, 91310, 5)
+	neverLoses(t, foundKinds, 70285, 5)
+	neverLoses(t, digestKinds, 2020, 5)
+	neverLoses(t, digestKinds, 2685, 5)
+	neverLoses(t, digestKinds, 900175, 5)
 }
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:
 // so the end of a mute comes between the deadlines of both.
 func TestSilenceNeverLosesMoves(t *testing.T) { neverLoses(t, moveKinds, 0, 60) }
+
+// TestSilenceNeverLosesDigests: the same with rate limits, so the messages after a silence and those of new alerts wait in digests.
+func TestSilenceNeverLosesDigests(t *testing.T) { neverLoses(t, digestKinds, 0, 80) }
 
 func neverLoses(t *testing.T, kinds []modelKind, from, runs int) {
 	for name, v := range map[string]*int{"DASH_SILENCE_RUNS": &runs, "DASH_SILENCE_FIRST": &from} {
@@ -73,14 +90,31 @@ func neverLoses(t *testing.T, kinds []modelKind, from, runs int) {
 type modelKind struct {
 	interim, byState, nodes, moves bool
 	interval                       time.Duration
+	limited                        bool   // one message in 40 s, so there are digests
+	noWaits                        bool   // as the runs were before some messages waited
+	hook                           string // the kind of the other integration, webhook if empty
 }
 
 // Every 5 s there is a regular deadline in every step, every minute most ends of a mute come between two.
 var modelKinds = []modelKind{{interim: true, interval: 5 * time.Second}, {nodes: true, interval: 5 * time.Second}, {byState: true, interval: 5 * time.Second},
 	{byState: true, nodes: true, moves: true, interval: 5 * time.Second}, {interim: true, interval: time.Minute}, {byState: true, interval: time.Minute}}
 
+// foundKinds are the kinds as they were when the runs of TestSilenceNeverLosesFound found their faults.
+var foundKinds = func() (out []modelKind) {
+	for _, k := range modelKinds {
+		k.noWaits = true
+		out = append(out, k)
+	}
+	return out
+}()
+
 var moveKinds = []modelKind{{byState: true, moves: true, interval: time.Minute}, {moves: true, interval: time.Minute},
 	{byState: true, nodes: true, moves: true, interval: time.Minute}}
+
+// digestKinds have a limit of one message in 40 s, so most messages to a webhook, and to each other kind whose messages keep their order, go into digests, and wait for send tokens.
+var digestKinds = []modelKind{{byState: true, interval: 5 * time.Second, limited: true}, {byState: true, interval: time.Minute, limited: true, hook: "slack"},
+	{interim: true, interval: time.Minute, limited: true, hook: "email"}, {byState: true, moves: true, interval: time.Minute, limited: true, hook: "teams"},
+	{interim: true, interval: 5 * time.Second, limited: true, hook: "push"}}
 
 func (k modelKind) timing() Timing {
 	return Timing{GroupWait: time.Second, GroupInterval: k.interval, RepeatInterval: 10 * time.Minute}
@@ -121,7 +155,8 @@ type silenceModel struct {
 	nodes  map[byte]bool
 	paused bool
 	since  time.Time // of the pause
-	seen   int
+	last   string    // when the latest decision was made that was read
+	seen   map[string]bool
 	open   map[string]map[byte]bool // by contact point, the pods that the webhook was told and that have not ended there
 	says   map[string]map[byte]string
 	at     map[string]map[byte]time.Time // when it was told last
@@ -130,6 +165,7 @@ type silenceModel struct {
 	cps    map[string]string
 	trace  []string
 	past   []modelStep
+	worker modelWorker
 	// quietSince is since when a silence covers the running pod without a break, by the database's clock; owed the pods that a deadline
 	// found so, and the last time they were; settled when the deadlines of a leader before, whose clock was ahead, are over.
 	quietSince, owed map[byte]time.Time
@@ -144,6 +180,7 @@ type silenceModel struct {
 	inPage             map[string]map[byte]bool
 	mutedSince, steady map[byte]time.Time
 	heldBack           map[byte]bool
+	began, over        map[byte]time.Time // since when the pod runs, in whatever state, and when it ended last by the leader's clock
 }
 
 // modelStep is the state from a time of the database on.
@@ -158,14 +195,29 @@ const modelPods = 4
 func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silenceModel {
 	t.Helper()
 	x := newSilEnv(t, c, silOptions{interim: kind.interim, timing: kind.timing(), tree: kind.tree(0), env: []func(*envOptions){func(o *envOptions) { o.noWorker = true }}})
-	m := &silenceModel{silEnv: x, kind: kind, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
+	m := &silenceModel{silEnv: x, kind: kind, last: "-infinity", seen: map[string]bool{}, sils: map[string]*modelSilence{}, pods: map[byte]string{}, nodes: map[byte]bool{},
 		open: map[string]map[byte]bool{}, says: map[string]map[byte]string{}, at: map[string]map[byte]time.Time{}, pages: map[string]bool{},
 		podOf: map[string]byte{}, cps: x.cpUIDs(t), quietSince: map[byte]time.Time{}, owed: map[byte]time.Time{}, free: map[byte]time.Time{}, was: map[byte]string{}, covered: map[byte]time.Time{}, slow: map[byte]bool{},
-		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}}
+		inPage: map[string]map[byte]bool{}, mutedSince: map[byte]time.Time{}, steady: map[byte]time.Time{}, heldBack: map[byte]bool{}, began: map[byte]time.Time{}, over: map[byte]time.Time{}}
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
+	m.setPoints(t)
 	return m
+}
+
+// setPoints gives the contact points the kind's other integration and limit.
+func (m *silenceModel) setPoints(t *testing.T) {
+	t.Helper()
+	if m.kind.hook != "" {
+		storetest.Exec(t, m.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, '\"webhook\"', to_json($1::text)::text)::jsonb", m.kind.hook)
+	}
+	if m.kind.limited {
+		for _, cp := range []string{"oncall", "second"} {
+			m.limit(t, uuid.MustParse(m.q("SELECT id::text FROM contact_points WHERE uid = $1", cp)), 1, 40)
+		}
+		m.activate(t)
+	}
 }
 
 func (m *silenceModel) logf(format string, a ...any) {
@@ -242,16 +294,17 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	}
 	now := m.dbNow()
 	m.past = append(m.past, modelStep{now, maps.Clone(m.pods), maps.Clone(m.nodes)})
+	before := m.worker.waiting(t, m)
 	m.henv.pass(t, m.d, m.w)
-	rows, err := m.super.Rows(`SELECT contact_point_id::text, integration_kind, payload::text, created_at::text FROM delivery_jobs WHERE org_id = $1 AND kind = 'notification'
-		ORDER BY created_at, id OFFSET $2`, uuid.UUID(m.org), m.seen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.seen += len(rows)
+	rows := m.decided(t)
+	waiting := m.worker.waiting(t, m)
+	m.worker.step(t, m)
 	for lh := byte(1); lh <= modelPods; lh++ {
 		if state := m.pods[lh]; state != m.was[lh] || m.steady[lh].IsZero() {
 			m.steady[lh] = now
+		}
+		if m.pods[lh] != "" && m.was[lh] == "" && m.clock.Now().After(m.over[lh]) { // else, by the clock of a leader behind the last one, it goes on from where it ended
+			m.began[lh] = now
 		}
 	}
 	var closed []map[byte]bool
@@ -330,6 +383,13 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 			fail("%s is told again of alerts that no silence covered since", cp)
 		}
 		for _, a := range n.Alerts {
+			lh := m.podOf[a.Fingerprint]
+			isNew := a.Status == "firing" && m.says[cp][lh] == "" && m.covered[lh].Before(m.began[lh])
+			if r[4] == "true" && lh != 0 && a.HeldRuleID == nil && (isNew || a.Status != "firing" && !firing[lh]) {
+				fail("the message about pod %d (%s) is put behind others", lh, a.Status)
+			}
+		}
+		for _, a := range n.Alerts {
 			lh, state := m.podOf[a.Fingerprint], a.Labels["pulsus_state"]
 			switch {
 			case lh == 0 || a.HeldRuleID != nil:
@@ -338,12 +398,19 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 					fail("pod %d (%s) is told while it is silenced", lh, state)
 				}
 				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, now
+				if was := m.worker.tells[lh]; m.heldBack[lh] || was.cp == cp && was.state == state {
+					m.worker.tells[lh] = modelTeller{cp: cp, state: state, key: r[5]}
+				} else {
+					delete(m.worker.tells, lh) // it moves as any other
+				}
 				delete(m.heldBack, lh) // from here on it moves as any other
 			case m.mutedRun(lh) && !m.toldNow(lh, now):
 				fail("the end of pod %d is told, which is %s and muted", lh, m.pods[lh])
 			case firing[lh]:
 			case m.untold(lh, now):
 				fail("the end of pod %d is told to %s, which is %s and wasn't told anywhere since", lh, cp, m.pods[lh])
+			case m.worker.unheard(lh, cp, m.pods[lh], before, waiting):
+				fail("the end of pod %d is told to %s, which is %s, and the message that tells it to %s waits", lh, cp, m.pods[lh], m.worker.tells[lh].cp)
 			default:
 				if !m.open[cp][lh] {
 					fail("the end of pod %d is told to %s, which wasn't told that it fires", lh, cp)
@@ -447,6 +514,7 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, 98)) //nolint:gosec // reproducible scenarios, not a secret
 	m.trace, m.past = nil, nil
+	m.worker = newModelWorker(seed, m.kind)
 	// tick moves the time on and runs two passes: at the changes, and once the deadlines after them are due.
 	tick := func() {
 		t.Helper()
@@ -467,6 +535,9 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		}
 		m.logf("pod %d is %q", lh, to)
 		m.pods[lh] = to
+		if to == "" {
+			m.over[lh] = m.clock.Now()
+		}
 		emit(lh, to)
 	}
 	skew := func(d int) {
@@ -564,7 +635,11 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 				m.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), map[bool]string{true: "firing", false: "resolved"}[m.nodes[n]], int(m.clock.Now().Sub(m.t0).Seconds()))
 			case v < 86:
 				m.logf("the contact point is edited")
+				if m.kind.hook != "" { // the settings are a webhook's
+					storetest.Exec(t, m.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, to_json($1::text)::text, '\"webhook\"')::jsonb", m.kind.hook)
+				}
 				m.editDefault(t)
+				m.setPoints(t)
 			case v < 90:
 				if m.paused {
 					resume()
@@ -618,6 +693,8 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	}
 	tick()
 	tick()
+	m.worker.all(t, m)
+	m.worker.lastWord(t, m, seed)
 	for lh, state := range m.pods {
 		known := state == ""
 		for cp := range m.says {
@@ -633,6 +710,8 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 	for range 3 + int(2*m.kind.interval/(7*time.Second)) {
 		tick()
 	}
+	m.worker.all(t, m)
+	m.worker.lastWord(t, m, seed)
 	if !m.kind.moves { // a contact point that the policy left isn't told in chat
 		for cp, open := range m.open {
 			if len(open) != 0 {

@@ -145,7 +145,8 @@ dropped (`1234` at 4 → `1.234k`, `123.456` at 5 → `123.46`, `6.9999999999999
 
 Below 1, bytes and bits are `${sig(v)} B` or `b` with the per-second tail (`0.5 B/s`).
 `tickBase(unit)` is the base of the value ticks: 1 024 for IEC bytes (the default) and IEC bits, so
-an axis of 0 to 3 MiB/s reads `0 B/s`, `1 MiB/s`, `2 MiB/s`, `3 MiB/s`; 1 000 for everything else.
+an axis of 0 to 3 MiB/s reads `0 B/s`, `1 MiB/s`, `2 MiB/s`, `3 MiB/s`; for a time the length of a day in its unit,
+so an axis of 0 to 4.6 d reads `0 s`, `1 d`, `2 d` … `5 d`; 1 000 for everything else. It stands in `canvas2d/valueTicks.ts`.
 Canvas 2D's line, bars and bar-chart axes call it, and so does the Rust port (`dash_units::tick_base`,
 used by `dash-axes`). `unitLabel(unit)` is the panel header's unit chip: the suffix; `s`, `ms`,
 `µs`, `ns`; `B`, `B/s`, `b`, `b/s`; `%`; none for `none` and `plain`.
@@ -383,7 +384,10 @@ also shot in greyscale (`golden:greyscale`).
   amended by #93).
 - **Value axis** (line, bars). Auto: the domain includes 0 and the data (bars: the stacked totals).
   Steps are 1, 2 or 5 × 10^k in units of 1 000^p (1 024^p for bytes), widened until labels are at
-  least label height + 2 px apart. Grid lines are hairlines. Manual (`valueRange` set): the domain is
+  least label height + 2 px apart. Of a time from a minute on they are those of a clock (`timeSteps`), in the largest unit that the axis
+  reaches: ¼, ½, 1, 2, 5, 10, 15, 30 min; ¼, ½, 1, 2, 3, 6, 12 h; ¼, ½ and 1, 2 or 5 × 10^k d. From 10 of a unit there is no ¼ and
+  from 100 no ½, which three digits couldn't say. An axis under a minute, or that spans less than one of its unit
+  (5 d to 5.5 d), has the steps of a number. Grid lines are hairlines. Manual (`valueRange` set): the domain is
   exactly the range, the ticks are those of the range inside it (1e-9 relative tolerance), and the
   marks are clipped to the plot (`save`, `rect`, `clip`, `restore`); hover dots outside the plot are
   not drawn. `valueTicks` (`canvas2d/valueTicks.ts`, #97) always finishes, for every finite domain:
@@ -1588,7 +1592,8 @@ and draws, in the layer pass:
 
 - **Value axis:** horizontal, below the plot, ticks `valueTicks(lo, hi, plot width, 72, base)` with
   vertical hairlines and `formatValue` labels; vertical, in the 48 px band left of the plot, ticks
-  `valueTicks(lo, hi, plot height, 14, base)`, compact labels shortened to the band. The auto
+  `valueTicks(lo, hi, plot height, 14, base)`, compact labels shortened to the band, times as `formatValue` has them where all fit
+  (`shortTexts`, as beside a colour bar). The auto
   domain is [min(0, drawn values, thresholds), max(0, …)], nice-rounded; a `valueRange` is used as
   it is (`valueAxis.manual` true).
 - **Bars:** the category extent divided by the row count is the band; a bar is
