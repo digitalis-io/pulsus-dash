@@ -72,7 +72,7 @@ describe('unit:explore-params', () => {
 
   it('normalises to the canonical search', () => {
     expect(normalisedExploreSearch('?from=now-1h&to=now&refresh=off&vis=radar&q=up&q=x', ENV)).toBe(
-      '?from=now-1h&to=now&refresh=off&q=up',
+      '?from=now-1h&to=now&refresh=off&q=up&q=x',
     );
     expect(normalisedExploreSearch('?from=now-1h&to=now&refresh=off&q=a+b', ENV)).toBeNull();
     expect(

@@ -39,6 +39,7 @@ export interface Browsing {
   readonly labelsOf: (metric: string) => readonly string[] | null;
   /** The words of the search over all lists. */
   readonly all: string;
+  readonly queries: Queries;
   /** About the text as it is seen (`reading`), also when it is made only after others. */
   readonly press: (...edits: readonly PromEdit[]) => void;
   /** Edits that are worked out when their turn comes. */
@@ -51,6 +52,19 @@ export interface Browsing {
   readonly dry: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
   /** The same for a query with one side too. */
   readonly may: (key: string, ...edits: readonly PromEdit[]) => PromEdited | null;
+}
+
+/** The page's other queries, as the metrics tick them. */
+export interface Queries {
+  /** Which one the lists are about; null: there is only one. */
+  readonly letter: string | null;
+  /** The letters of the others by the names of their metrics, as those are listed. */
+  readonly others: ReadonlyMap<string, readonly string[]>;
+  /** No other fits beside them. */
+  readonly isFull: boolean;
+  /** Another one, with this metric. */
+  readonly add: (metric: string) => void;
+  readonly out: (letter: string) => void;
 }
 
 /** Whether a text has a metric, by the name that it is listed under. */

@@ -13,6 +13,7 @@ const types: Readonly<Record<MetricKind, readonly [name: string, about: string]>
 export const typeWords = (t: MetricKind) => ({ name: types[t][0], about: types[t][1] });
 
 const no: Readonly<Record<PressRefusal, string>> = {
+  full: 'Six queries are the most.',
   gone: 'What you pressed is no longer in the query.',
   broken: 'This didn’t work. The query is as it was.',
   error: 'The query isn’t finished. Complete its text first.',
@@ -220,6 +221,72 @@ export const promPageMessages = {
   waits: 'Looking up what fits…',
   blank: 'A query without a metric or a filter would read everything. Choose one first.',
 
+  // Several queries: each has a letter, and the lists are about the one in hand.
+  'query.nth': 'Query {letter}',
+  'query.other': 'Query {letter}: {text}',
+  'query.switch': 'Work on query {letter}. Alt+Shift+↑ and ↓ go through them.',
+  'query.new': 'Add query',
+  'query.new.tip': 'Add query (Alt+Shift+N)',
+  'query.copy': 'Copy query {letter} as another one',
+  'query.copy.tip': 'The same once more, to change (Alt+Shift+D)',
+  'query.hide': 'Hide query {letter}',
+  'query.show': 'Show query {letter}',
+  'query.blank': 'Nothing chosen yet',
+  'query.hidden': 'hidden',
+  'query.allHidden': 'All queries are hidden. The eye beside one shows it again.',
+  'query.hand':
+    'The lists and functions are about query {letter}. Alt+Shift+↑ and ↓ go to the others.',
+  'query.remove': 'Take query {letter} out',
+  'query.add': 'Add {name} as another query',
+  'query.ticked': '{name} is query {letters}. Take query {last} out',
+  'query.most': 'Six queries are the most.',
+  'query.empty': 'No series for this time.',
+  'query.unread': 'It has no metric, so it hasn’t run.',
+  'query.text': 'Its answer is a text, which this chart can’t show.',
+  'live.hand': 'The lists are about query {letter} now.',
+
+  // An earlier time beside the present, and a line at a limit: on the chart, not in the text.
+  earlier: 'earlier',
+  'earlier.words': 'yesterday, or another time, beside it',
+  'earlier.search': 'compare week ago before previous last month dashed offset',
+  'earlier.how': 'How much earlier',
+  'earlier.dashed': 'dashed',
+  'earlier.suffix': '{cmp} earlier',
+  'earlier.none': 'There is no data of {cmp} earlier.',
+  'earlier.some': '{n} of {all} lines had no data {cmp} earlier.',
+  'earlier.gone': '{n} that were there {cmp} earlier are gone now, and don’t show.',
+  'earlier.gone.one': 'One that was there {cmp} earlier is gone now, and doesn’t show.',
+  'earlier.failed': 'The lines of {cmp} earlier couldn’t be read.',
+  'earlier.failed.of': 'The lines of {cmp} earlier couldn’t be read for query {letters}.',
+  limit: 'limit',
+  'limit.words': 'a line at a number',
+  'limit.search': 'threshold target maximum line horizontal slo',
+  'limit.value': 'Where the limit is',
+  'limit.line': 'a line',
+  'limit.label': 'Limit {value}',
+  'only.line': 'shows on a line chart only',
+  'only.time': 'shows on lines and bars only',
+  'for.all': 'for all queries',
+
+  // What Save says before.
+  'save.of': 'An alert is about one query: {letter}, the one you work on.',
+  'save.blank': 'Query {letter} has nothing chosen yet.',
+  'save.limit':
+    'The limit isn’t taken along to an alert: it is a number of the axis on the left, and query {letter} isn’t known to stand there.',
+  'save.limit.one':
+    'The limit isn’t taken along to an alert: the query has no numbers on the chart that it could be about.',
+  'save.reading': 'Query {letter} is still being read.',
+  'save.reading.one': 'The query is still being read.',
+  'save.failed':
+    'Query {letter} has no answer, so its unit isn’t known. Hide it or take it out to add the others to a board.',
+  'save.failed.one': 'The query has no answer, so there is nothing to add to a board.',
+  'save.hidden': 'A panel gets the queries that are shown.',
+  'save.letters': 'A panel has the letters A to D: its queries get those, in this order.',
+  'save.earlier':
+    'The dashed lines of {cmp} earlier stay here: neither an alert nor a panel has them.',
+  'save.most': 'A panel holds four queries. Hide some, or take them out.',
+  'save.text': 'The answer of query {letter} is a text, which a panel of lines can’t show.',
+
   // Before there is a result.
   start: 'Start anywhere: a metric, a label, a value or a function.',
   'pick.n': '{n} metrics',
@@ -253,6 +320,7 @@ export const promPageMessages = {
   'series.open': 'All labels',
   'series.shared': 'The same for all',
   'series.metric': 'metric',
+  'series.query': 'query',
   'series.copy': 'Copy series',
   'series.copyCsv': 'Copy as CSV',
   'series.failed': 'The browser refused. Select the text and press Ctrl+C (or ⌘C).',

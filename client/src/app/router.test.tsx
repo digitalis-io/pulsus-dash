@@ -46,7 +46,10 @@ describe('router explore canonical', () => {
     );
     await settled(router, '/t/demo/query/promql');
     await waitFor(() => {
-      expect(locationOf(router)).toBe('/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=up');
+      // Both queries stay, in their order (SRF-030).
+      expect(locationOf(router)).toBe(
+        '/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=up&q=x',
+      );
     });
     expect(router.state.historyAction).toBe('REPLACE');
   });

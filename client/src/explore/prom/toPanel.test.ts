@@ -5,7 +5,10 @@ import type { SeriesFrame } from '../../data/frames';
 import type { Unit } from '../../i18n/format';
 import { ser } from '../../test/exploreTestKit';
 import { panelUnits, unitDimension } from '../../vis/units';
-import { panelOf, withFilters, type Seen } from './toPanel';
+import type { ExploreResult, VisKind } from '../../vis/autovis';
+import type { DrawnNow, DrawnQuery } from './nowDrawn';
+import { nameOf, scalesOf } from './several';
+import { panelOf, withFilters, type PageNow } from './toPanel';
 
 const F = (key: string, value: string) => ({ key, value });
 
@@ -60,6 +63,55 @@ interface Drawn {
   rateApplied?: boolean;
   rateCandidate?: boolean;
 }
+interface SeenQuery {
+  readonly letter: string;
+  readonly text: string;
+  readonly rate: boolean;
+  /** Its answer; null: none. */
+  readonly drawn: {
+    readonly planned: { readonly rateApplied: boolean; readonly rateCandidate: boolean };
+    readonly result: ExploreResult;
+    readonly vis: VisKind;
+    readonly units: { readonly value: Unit; readonly count: Unit };
+  } | null;
+}
+interface Seen extends SeenQuery, Omit<PageNow, 'line'> {
+  readonly line?: number;
+  readonly others?: readonly SeenQuery[];
+}
+/** What the page has when it shows that. */
+function nowOf(s: Seen): DrawnNow {
+  const all = [s, ...(s.others ?? [])];
+  const answered = all.filter((q) => q.drawn !== null);
+  const kind = answered[0]?.drawn?.vis ?? null;
+  const { onRight } = scalesOf(
+    answered.map((q) => ({ unit: q.drawn?.units.value ?? NONE, metric: nameOf(q.text) })),
+    kind ?? 'line',
+  );
+  return {
+    kind,
+    queries: all.map(({ letter, text, rate, drawn: d }, at): DrawnQuery => {
+      const nth = answered.findIndex((q) => q === all[at]);
+      return {
+        at,
+        letter,
+        text,
+        rate,
+        state: d === null ? 'failed' : 'answered',
+        shown:
+          d === null
+            ? null
+            : { text, planned: d.planned as never, result: d.result, durationMs: 1 },
+        isOwn: d !== null,
+        units: d?.units ?? null,
+        side: nth < 0 ? null : onRight[nth] === true ? 'right' : 'left',
+        takesLimit: false,
+      };
+    }),
+  };
+}
+const panel = (s: Seen) => panelOf(nowOf(s), { ...s, line: s.line ?? null });
+
 const drawn = (o: Drawn = {}): Seen['drawn'] => ({
   planned: { rateApplied: o.rateApplied ?? false, rateCandidate: o.rateCandidate ?? false },
   result: {
@@ -73,6 +125,7 @@ const drawn = (o: Drawn = {}): Seen['drawn'] => ({
   units: { value: o.unit ?? NONE, count: NONE },
 });
 const seen = (text: string, o: Partial<Seen> = {}): Seen => ({
+  letter: 'A',
   text,
   filters: [],
   rate: true,
@@ -83,11 +136,11 @@ const seen = (text: string, o: Partial<Seen> = {}): Seen => ({
   ...o,
 });
 const made = (text: string, o?: Partial<Seen>) => {
-  const p = panelOf(seen(text, o));
+  const p = panel(seen(text, o));
   if (p === null) throw new Error('no panel');
   // Whatever it is, a board takes it.
-  const panel = { ...p, id: 'p-1', grid: { x: 0, y: 0, w: 6, h: 8 } };
-  expect(checkBoardSpec({ title: 'x', panels: [panel], sections: [] })).toEqual([]);
+  const whole = { ...p, id: 'p-1', grid: { x: 0, y: 0, w: 6, h: 8 } };
+  expect(checkBoardSpec({ title: 'x', panels: [whole], sections: [] })).toEqual([]);
   return p;
 };
 
@@ -116,14 +169,16 @@ describe('unit:add-to-board the panel', () => {
     });
   });
 
-  it('is of the kind chosen before there is an answer, and Auto without a choice', () => {
-    expect(made('up', { drawn: null }).vis.kind).toBe('auto');
-    expect(made('up', { drawn: null, vis: 'bars' }).vis.kind).toBe('bars');
+  it('there is none without an answer: its kind, unit and axis would be a guess', () => {
+    expect(panel(seen('up', { drawn: null }))).toBeNull();
+    const failed = { letter: 'B', text: 'b', rate: true, drawn: null };
+    expect(panel(seen('up', { others: [failed] }))).toBeNull();
+    expect(panel(seen('up', { drawn: null, others: [{ ...failed, drawn: drawn() }] }))).toBeNull();
   });
 
   it('null where the text doesn’t parse', () => {
-    expect(panelOf(seen('sum(up'))).toBeNull();
-    expect(panelOf(seen(''))).toBeNull();
+    expect(panel(seen('sum(up'))).toBeNull();
+    expect(panel(seen(''))).toBeNull();
   });
 
   it('keeps a counter that is drawn as it is from the rate of a board', () => {
@@ -132,7 +187,6 @@ describe('unit:add-to-board the panel', () => {
     expect(made('a_total # sum', { ...bare, filters: [F('x', '1')] }).query?.text).toBe(
       '(a_total{x="1"}) # sum',
     );
-    expect(made('a_total', { rate: false, drawn: null }).query?.text).toBe('(a_total)');
     // No rate would be drawn of these.
     expect(made('up', { rate: false }).query?.text).toBe('up');
     expect(made('sum(a_total)', bare).query?.text).toBe('sum(a_total)');
@@ -171,7 +225,6 @@ describe('unit:add-to-board the panel', () => {
     // Another label came in on the way.
     const values = 'count_values by (a) ("v", x)';
     expect(format(values, { a: '1', v: '1' }, { a: '1', v: '2' })).toBeUndefined();
-    expect(made('sum by (a) (x)', { drawn: null }).vis.legendFormat).toBeUndefined();
   });
 
   it('a legend as the table was sorted, on kinds that have one', () => {
@@ -200,5 +253,116 @@ describe('unit:add-to-board the panel', () => {
     expect(made('{job="a"}').title).toBe('');
     const long = Array.from({ length: 30 }, (_, i) => `metric_${String(i)}_total`).join(' + ');
     expect(Array.from(made(long).title).length).toBeLessThanOrEqual(200);
+  });
+
+  const BYTES: Unit = { kind: 'bytes' };
+  it('of several queries has each with its own settings, by the letters of the page', () => {
+    const p = made('sum by (route) (a_bytes)', {
+      filters: [F('env', 'prod')],
+      line: 90,
+      drawn: drawn({ labels: [{ route: '/a' }], unit: BYTES }),
+      others: [
+        {
+          letter: 'B',
+          text: 'b_total',
+          rate: false,
+          drawn: drawn({ rateCandidate: true, unit: BYTES }),
+        },
+        { letter: 'C', text: 'topk(3, c)', rate: true, drawn: drawn() },
+      ],
+      rank: 'max',
+    });
+    expect(p.query).toBeUndefined();
+    expect(p.queries).toEqual([
+      {
+        ref: 'A',
+        lang: 'promql',
+        text: 'sum by (route) (a_bytes{env="prod"})',
+        legendFormat: '{{route}}',
+      },
+      { ref: 'B', lang: 'promql', text: '(b_total{env="prod"})' },
+      { ref: 'C', lang: 'promql', text: 'topk(3, c{env="prod"})', rankBy: 'max' },
+    ]);
+    expect(p.title).toBe('a_bytes by route, b_total, c');
+    expect(p.vis).toMatchObject({
+      unit: { id: 'bytes' },
+      thresholds: { direction: 'above', steps: [{ value: 90, state: 'degraded', label: 'Limit' }] },
+      fields: {
+        overrides: [
+          {
+            match: { by: 'query', ref: 'C' },
+            set: { unit: { id: 'none' }, axisPlacement: 'right' },
+          },
+        ],
+      },
+    });
+    expect(p.vis.legendFormat).toBeUndefined();
+  });
+
+  it('holds four queries; a limit only where a board draws one', () => {
+    const of = (letter: string) => ({ letter, text: 'b', rate: true, drawn: drawn() });
+    const other = of('B');
+    expect(made('a', { others: [of('B'), of('C'), of('D')] }).queries).toHaveLength(4);
+    expect(panel(seen('a', { others: [other, other, other, other] }))).toBeNull();
+    expect(panel(seen('a', { others: [{ ...other, text: 'sum(b' }] }))).toBeNull();
+    // By the letters of the page, unless a panel hasn't one of them.
+    const refs = (...letters: [string, string]) =>
+      made('a', { letter: letters[0], others: [of(letters[1])] }).queries?.map((q) => q.ref);
+    expect([refs('B', 'D'), refs('B', 'E')]).toEqual([
+      ['B', 'D'],
+      ['A', 'B'],
+    ]);
+    const stat = drawn({ vis: 'stat' });
+    expect(made('a', { line: 5, drawn: stat }).vis.thresholds).toBeUndefined();
+    expect(made('a', { line: 5 }).vis.thresholds?.steps).toHaveLength(1);
+  });
+
+  const SECONDS: Unit = { kind: 'time', base: 's' };
+  const b = (o: Drawn, text = 'avg(d_seconds)') => ({
+    letter: 'B',
+    text,
+    rate: true,
+    drawn: drawn(o),
+  });
+  const both = (vis: NonNullable<Drawn['vis']>, first: Unit, second: Unit) =>
+    made('sum(m_bytes)', {
+      drawn: drawn({ vis, unit: first }),
+      others: [b({ vis, unit: second })],
+    }).vis;
+
+  it('two units on tiles: each query has its own', () => {
+    const vis = both('stat', BYTES, SECONDS);
+    expect(vis.unit).toEqual({ id: 'bytes' });
+    expect(vis.fields?.overrides).toEqual([
+      { match: { by: 'query', ref: 'B' }, set: { unit: { id: 'seconds' } } },
+    ]);
+  });
+
+  it.each(['bars', 'barchart'] as const)(
+    'two units on %s, which have one: plain numbers',
+    (kind) => {
+      const vis = both(kind, BYTES, SECONDS);
+      expect([vis.unit, vis.fields]).toEqual([undefined, undefined]);
+      expect(both(kind, BYTES, BYTES).unit).toEqual({ id: 'bytes' });
+      // Else a board would say so many a second.
+      const rated = made('a_total', {
+        drawn: drawn({ vis: kind, unit: { kind: 'suffix', suffix: '/s' }, rateApplied: true }),
+        others: [b({ vis: kind, unit: SECONDS })],
+      }).vis;
+      expect(panelUnits(rated, kind, true).value).toEqual({ kind: 'plain' });
+    },
+  );
+
+  it('a query on the axis on the left in another unit says so: a board would put it on the right', () => {
+    const { vis } = made('pool_memory_used_bytes', {
+      drawn: drawn({ unit: BYTES }),
+      others: [b({}, 'pool_memory_rss')],
+    });
+    expect(vis.fields?.overrides).toEqual([
+      {
+        match: { by: 'query', ref: 'B' },
+        set: { unit: { id: 'none' }, axisPlacement: 'left' },
+      },
+    ]);
   });
 });
