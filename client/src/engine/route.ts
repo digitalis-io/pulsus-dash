@@ -43,6 +43,7 @@ import type {
   TimeWindow,
   VisSpec,
 } from './api';
+import type { BoxEngine, BoxEngineFrame } from './boxes';
 import { ControlledFrame } from './controlled';
 import { sessionFailed } from './failFlag';
 import { engineReason } from './reason';
@@ -70,7 +71,7 @@ export interface WasmBackend {
     canvas: OffscreenCanvas,
     init: FrameInit,
     onFail: (reason: string) => void,
-  ): EngineFrame;
+  ): EngineFrame & Partial<BoxEngineFrame>;
 }
 
 /**
@@ -224,6 +225,11 @@ export class RoutingEngine implements ChartEngine {
   backendNow(): Promise<WasmBackend | null> {
     if (this.dead || this.backend === null) return Promise.resolve(null);
     return this.backend.then((b) => (this.dead ? null : b));
+  }
+
+  /** ADR-0100: a scene of boxes has no other form here, so there is no fallback: the reason goes. */
+  boxes(): Promise<BoxEngine | string> {
+    return Promise.resolve('');
   }
 
   isDead(): boolean {

@@ -4,6 +4,8 @@
  * ship them (#777).
  */
 export const devMessages = {
+  'boxGallery.title': 'Boxes that stand up',
+  'boxGallery.said': 'Under the pointer: {hover}. Kept: {selected}.',
   'logqlBench.title': 'LogQL editor bench',
   'logqlBench.editorLabel': 'LogQL query',
   'logStreamBench.title': 'Log stream bench',
