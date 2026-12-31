@@ -430,15 +430,16 @@ regular deadline hours later. **The old group tells its end only after the new o
 still bad, and nobody that it is.
 
 - **The end waits** (`await` in `mute.go`). At each decision and look, a told alert that was held back here (its copy has a mark, or was withdrawn while something was
-  muted here), runs only in other groups and isn't muted any more, is asked for there: `UntoldCopies` are its running copies that the latest row of their group's open
-  lineage doesn't have. While there is one, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
+  muted here), runs only in other groups and isn't muted any more, is asked for there: `CopiesElsewhere` are its running copies, and whether the latest row of their group's open
+  lineage has them. While one is untold, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
   whatever came first, the move, the silence or a deadline, and whoever leads.
 - **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
-- **A copy takes over the mark.** One that comes to a group while the alert is marked elsewhere starts with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch), and its
+- **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
   group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
 - A group that was never decided gets no look: its first deadline is near, and its GroupWait holds.
-- While the new group can tell nobody (no integration, no contact point), the old incident stays open until the alert is over.
+- While the new group can tell nobody (no integration, no contact point), the old incident stays open until the alert is over. When the alert goes to several groups, the old one waits
+  for each that can tell somebody; for one that can't only as long as no other has told the alert.
 
 An alert that no decision found silenced moves as without silences: both groups speak at their regular deadlines.
 
@@ -960,8 +961,8 @@ most 1 s, the cut at most 20 s); `TestInhibitSourcesUpgradeOldBinary` and
 Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAsBefore`, `TestLookTime`, `TestInherit`, `TestHeldCopies`; `silence_itest_test.go`
 (`itest:silence-decisions`: `TestSilenceDecisions` on both routes, `TestSilenceDecisionsPolicy`, `TestSilenceOverdueDeadline`, `TestSilenceSaveRace`,
 `itest:silence-failover` `TestSilenceFailover`, `TestSilenceClocks`, `TestSilenceJobsArrive`, `itest:silence-not-meta` `TestSilenceNotMeta`,
-`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`, `TestLookRecovers`, `TestLookAfterChange`,
-`TestLookRetryInTime`); `silence_moves_itest_test.go` (`TestSilencedMove`, `TestSilencedMoveNeverTold`, `TestSilencedMoveUnheard`, `TestSilencedMoveFailover`,
+`TestFlagEventKeepsEpisode`); `look_itest_test.go` (`TestLookPausedGroup`, `TestLookFailing`, `TestLookEndedAlert`, `TestLookHeldBackStamp`, `TestLookRecovers`, `TestLookAfterChange`, `TestLookAfterTwoChanges`,
+`TestLookRetryInTime`); `silence_moves_itest_test.go` (`TestSilencedMove`, `TestSilencedMoveNeverTold`, `TestSilencedMoveUnheard`, `TestSilencedMoveOneCanTell`, `TestSilencedMoveFailover`,
 `TestSilencedRunStart`); `TestSilenceNeverLoses` and, with moves between groups that are decided once a minute, `TestSilenceNeverLosesMoves`:
 300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
 with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL, `DASH_SILENCE_FIRST` the first seed).

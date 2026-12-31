@@ -186,6 +186,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 				first[rule] = maxTime(ev.Visible.Add(d.o.Timing.GroupWait), enabled)
 			}
 			if n := len(before); n > 0 && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
+				after[n].MutedBy = before[n-1].MutedBy // stored with it, as heldCopies does
 				looks = append(looks, groupHash(rule))
 			}
 		}
@@ -199,6 +200,7 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			if err != nil {
 				return err
 			}
+			r.MutedBy = e.MutedBy // of a new one; a stored one keeps its own
 			out = append(out, r)
 		}
 	}
@@ -316,11 +318,8 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 					return err
 				}
 				r.RouteIDs = c.RouteIDs
-				if moved, ok := held[store.CopyRef{Group: c.Group, Key: k, Start: p.Start}]; ok {
-					looks = append(looks, c.Group)
-					if moved {
-						r.MutedBy = movedMark
-					}
+				if mark, ok := held[store.CopyRef{Group: c.Group, Key: k, Start: p.Start}]; ok {
+					looks, r.MutedBy = append(looks, c.Group), mark
 				}
 				out = append(out, r)
 			}
@@ -340,28 +339,35 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 	return tx.LookSoon(ctx, looks, d.testNow())
 }
 
-// heldCopies are the new copies of an alert, whose episodes are list, that changed its state while a silence held it back. Their groups are asked
-// at once whether, or until when, the alert is held back in its new state, and not only when they would have been asked about the old
-// one. true: it comes to a group that doesn't have its last episode, and takes over the mark; in one that has it the
-// new copy inherits when the group is decided (inherit). marks are those of the stored copies.
-func heldCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef]bool {
-	out := map[store.CopyRef]bool{}
-	held := false // the last episode was held back somewhere
+// heldCopies are the new copies of an alert, whose episodes are list, that changed its state while a silence held it back, each with the mark
+// that it starts with. Their groups are asked at once whether, or until when, the alert is held back in its new state, and not only when they
+// would have been asked about the old one. In a group that has its last episode the copy takes that one's mark, in another it is movedMark. It is
+// stored with the copy, so the next change finds it there, however soon it comes. marks are those of the stored copies.
+func heldCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef]string {
+	out := map[store.CopyRef]string{}
+	var last map[[32]byte]string // the marks of the last episode's copies, by group
+	held := false                // one of them has a mark
 	for i, p := range list {
-		stored, marked := false, false
+		cur := make(map[[32]byte]string, len(p.Copies))
+		stored := false
 		for _, c := range p.Copies {
-			mark, ok := marks[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}]
-			stored, marked = stored || ok, marked || mark != ""
+			if mark, ok := marks[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}]; ok {
+				stored, cur[c.Group] = true, mark
+			}
 		}
-		if stored {
-			held = marked
-			continue
+		if !stored && held && list[i-1].End != nil && list[i-1].End.Equal(p.Start) {
+			for _, c := range p.Copies {
+				mark, ok := last[c.Group]
+				if !ok {
+					mark = movedMark
+				}
+				cur[c.Group] = mark
+				out[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}] = mark
+			}
 		}
-		if held = held && list[i-1].End != nil && list[i-1].End.Equal(p.Start); !held {
-			continue
-		}
-		for _, c := range p.Copies {
-			out[store.CopyRef{Group: c.Group, Key: p.Key, Start: p.Start}] = !slices.ContainsFunc(list[i-1].Copies, func(x Copy) bool { return x.Group == c.Group })
+		last, held = cur, false
+		for _, mark := range cur {
+			held = held || mark != ""
 		}
 	}
 	return out

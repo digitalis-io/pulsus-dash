@@ -255,12 +255,12 @@ type CopyRef struct {
 	Start time.Time
 }
 
-// UntoldCopy is a copy that no message of its group has told; Due is when that group is decided or looked at next, Marked whether the
-// copy has a mark.
-type UntoldCopy struct {
+// OtherCopy is a copy in another group: Told whether a message of that group told it, CanTell whether the group has anybody to tell, Marked
+// whether the copy has a mark, Due when the group is decided or looked at next.
+type OtherCopy struct {
 	CopyRef
-	Due    time.Time
-	Marked bool
+	Due                   time.Time
+	Marked, Told, CanTell bool
 }
 
 // RunningMember is an episode and its identity as nflog names it, a JSON array of one member.
@@ -270,24 +270,24 @@ type RunningMember struct {
 	Member []byte
 }
 
-// UntoldCopies are the copies of ms outside group that run at w and that their groups haven't told.
-func (t *OrgTx) UntoldCopies(ctx context.Context, group [32]byte, ms []RunningMember, w time.Time) ([]UntoldCopy, error) {
+// CopiesElsewhere are the copies of ms outside group that run at w.
+func (t *OrgTx) CopiesElsewhere(ctx context.Context, group [32]byte, ms []RunningMember, w time.Time) ([]OtherCopy, error) {
 	if len(ms) == 0 {
 		return nil, nil
 	}
-	p := dbgen.UntoldCopiesParams{OrgID: pgUUID(t.org), GroupHash: group[:], W: stamp(w)}
+	p := dbgen.CopiesElsewhereParams{OrgID: pgUUID(t.org), GroupHash: group[:], W: stamp(w)}
 	for i := range ms {
 		p.AlertKeys, p.Starts, p.Members = append(p.AlertKeys, ms[i].Key[:]), append(p.Starts, stamp(ms[i].Start)), append(p.Members, string(ms[i].Member))
 	}
-	rows, err := t.q.UntoldCopies(ctx, p)
+	rows, err := t.q.CopiesElsewhere(ctx, p)
 	if err != nil {
-		return nil, fmt.Errorf("store: untold copies: %w", err)
+		return nil, fmt.Errorf("store: copies elsewhere: %w", err)
 	}
-	out := make([]UntoldCopy, len(rows))
+	out := make([]OtherCopy, len(rows))
 	for i, r := range rows {
 		copy(out[i].Group[:], r.GroupHash)
 		copy(out[i].Key[:], r.AlertKey)
-		out[i].Start, out[i].Due, out[i].Marked = r.StartsAt.Time.UTC(), r.Due.Time.UTC(), r.Marked
+		out[i].Start, out[i].Due, out[i].Marked, out[i].Told, out[i].CanTell = r.StartsAt.Time.UTC(), r.Due.Time.UTC(), r.Marked, r.Told, r.CanTell
 	}
 	return out, nil
 }

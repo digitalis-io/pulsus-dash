@@ -209,7 +209,8 @@ const waitTold = 5 * time.Second
 
 // await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
 // told here before (waits): else a contact point would hear that an alert is over which still runs, and nobody that it does. A copy
-// there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline.
+// there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline. Once one group has told
+// the alert, one that has nobody to tell isn't waited for.
 func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, held map[[24]byte]bool, testNow *time.Time) error {
 	var ms []store.RunningMember
 	for k := range held {
@@ -221,16 +222,26 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 			ms = append(ms, store.RunningMember{Key: k, Start: run.Start, Member: sentJSON([]Episode{run}, nil)})
 		}
 	}
-	untold, err := tx.UntoldCopies(ctx, group, ms, q.w)
+	copies, err := tx.CopiesElsewhere(ctx, group, ms, q.w)
 	if err != nil {
 		return err
 	}
+	told := map[[24]byte]bool{}
+	for _, c := range copies {
+		told[c.Key] = told[c.Key] || c.Told
+	}
 	var marks []store.CopyRef
 	var groups [][32]byte
-	for _, c := range untold {
+	for _, c := range copies {
+		if c.Told {
+			continue
+		}
 		if !c.Marked {
 			marks, groups = append(marks, c.CopyRef), append(groups, c.Group)
 			c.Due = q.t
+		}
+		if told[c.Key] && !c.CanTell {
+			continue
 		}
 		at := maxTime(c.Due.Add(time.Second), q.t.Add(waitTold))
 		if last := q.t.Add(maxLookWait); at.After(last) {

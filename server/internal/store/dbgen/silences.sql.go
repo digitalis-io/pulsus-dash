@@ -70,6 +70,77 @@ func (q *Queries) ActiveSilences(ctx context.Context, arg ActiveSilencesParams) 
 	return items, nil
 }
 
+const copiesElsewhere = `-- name: CopiesElsewhere :many
+SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
+  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
+  EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
+  (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
+    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell
+FROM ROWS FROM (unnest($1::bytea[]), unnest($2::timestamptz[]), unnest($3::text[])) AS u(k, s, m)
+JOIN notify_alerts a ON a.org_id = $4 AND a.alert_key = u.k AND a.starts_at = u.s
+JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.group_hash <> $5::bytea AND (a.ends_at IS NULL OR a.ends_at > $6::timestamptz)
+`
+
+type CopiesElsewhereParams struct {
+	AlertKeys [][]byte
+	Starts    []pgtype.Timestamptz
+	Members   []string
+	OrgID     pgtype.UUID
+	GroupHash []byte
+	W         pgtype.Timestamptz
+}
+
+type CopiesElsewhereRow struct {
+	GroupHash []byte
+	AlertKey  []byte
+	StartsAt  pgtype.Timestamptz
+	Marked    bool
+	Due       pgtype.Timestamptz
+	Told      bool
+	CanTell   bool
+}
+
+// CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
+// the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
+// the group is decided or looked at next. members name the episodes as nflog does.
+func (q *Queries) CopiesElsewhere(ctx context.Context, arg CopiesElsewhereParams) ([]CopiesElsewhereRow, error) {
+	rows, err := q.db.Query(ctx, copiesElsewhere,
+		arg.AlertKeys,
+		arg.Starts,
+		arg.Members,
+		arg.OrgID,
+		arg.GroupHash,
+		arg.W,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CopiesElsewhereRow
+	for rows.Next() {
+		var i CopiesElsewhereRow
+		if err := rows.Scan(
+			&i.GroupHash,
+			&i.AlertKey,
+			&i.StartsAt,
+			&i.Marked,
+			&i.Due,
+			&i.Told,
+			&i.CanTell,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dropSilenceWindows = `-- name: DropSilenceWindows :exec
 DELETE FROM silence_windows WHERE org_id = $1 AND silence_id = $2 AND planned_end IS NULL
   AND starts_at <> ALL($3::timestamptz[])
@@ -535,70 +606,6 @@ func (q *Queries) ToldAfterMute(ctx context.Context, arg ToldAfterMuteParams) er
 		arg.Starts,
 	)
 	return err
-}
-
-const untoldCopies = `-- name: UntoldCopies :many
-SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
-  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due
-FROM ROWS FROM (unnest($1::bytea[]), unnest($2::timestamptz[]), unnest($3::text[])) AS u(k, s, m)
-JOIN notify_alerts a ON a.org_id = $4 AND a.alert_key = u.k AND a.starts_at = u.s
-JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
-WHERE a.group_hash <> $5::bytea AND (a.ends_at IS NULL OR a.ends_at > $6::timestamptz)
-  AND NOT EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
-    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
-      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))
-`
-
-type UntoldCopiesParams struct {
-	AlertKeys [][]byte
-	Starts    []pgtype.Timestamptz
-	Members   []string
-	OrgID     pgtype.UUID
-	GroupHash []byte
-	W         pgtype.Timestamptz
-}
-
-type UntoldCopiesRow struct {
-	GroupHash []byte
-	AlertKey  []byte
-	StartsAt  pgtype.Timestamptz
-	Marked    bool
-	Due       pgtype.Timestamptz
-}
-
-// UntoldCopies are the copies, in other groups, of the episodes that run at w, which no message of their group has told: due is when their
-// group is decided or looked at next. members name the episodes as nflog does.
-func (q *Queries) UntoldCopies(ctx context.Context, arg UntoldCopiesParams) ([]UntoldCopiesRow, error) {
-	rows, err := q.db.Query(ctx, untoldCopies,
-		arg.AlertKeys,
-		arg.Starts,
-		arg.Members,
-		arg.OrgID,
-		arg.GroupHash,
-		arg.W,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []UntoldCopiesRow
-	for rows.Next() {
-		var i UntoldCopiesRow
-		if err := rows.Scan(
-			&i.GroupHash,
-			&i.AlertKey,
-			&i.StartsAt,
-			&i.Marked,
-			&i.Due,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const updateSilence = `-- name: UpdateSilence :one

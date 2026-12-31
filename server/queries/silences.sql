@@ -96,18 +96,21 @@ UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(k, s)
 WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
 
--- UntoldCopies are the copies, in other groups, of the episodes that run at w, which no message of their group has told: due is when their
--- group is decided or looked at next. members name the episodes as nflog does.
--- name: UntoldCopies :many
+-- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
+-- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
+-- the group is decided or looked at next. members name the episodes as nflog does.
+-- name: CopiesElsewhere :many
 SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
-  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due
+  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
+  EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
+  (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
+    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
 JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
 JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
-WHERE a.group_hash <> sqlc.arg(group_hash)::bytea AND (a.ends_at IS NULL OR a.ends_at > sqlc.arg(w)::timestamptz)
-  AND NOT EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
-    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
-      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb));
+WHERE a.group_hash <> sqlc.arg(group_hash)::bytea AND (a.ends_at IS NULL OR a.ends_at > sqlc.arg(w)::timestamptz);
 
 -- MarkCopies marks copies of several groups that have no mark yet.
 -- name: MarkCopies :exec
