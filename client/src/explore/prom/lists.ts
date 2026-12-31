@@ -131,8 +131,16 @@ export function labelsOfMetric(
 /** Values of each label shown before one is in hand. */
 export const GROUP_VALUES = 3;
 
+/** What the page draws beside the query, without a word of it in the text: it stands among the functions all the same. */
+export type PageFn = 'earlier' | 'limit';
+const PAGE_FNS: Readonly<Record<PageFn, { readonly after: FnId; readonly group: FnGroup }>> = {
+  earlier: { after: 'change', group: 'time' },
+  limit: { after: 'neq', group: 'number' },
+};
+export const isPageFn = (id: FnId | PageFn): id is PageFn => Object.hasOwn(PAGE_FNS, id);
+
 export interface FunctionEntry extends Named {
-  readonly id: FnId;
+  readonly id: FnId | PageFn;
   readonly group: FnGroup;
   readonly words: string;
   readonly fits: Fits | null;
@@ -141,10 +149,13 @@ export interface FunctionEntry extends Named {
 /** The functions that this page offers. */
 export function functionsOf(
   words: (id: FnId) => { readonly words: string; readonly search: string },
+  own: Readonly<
+    Record<PageFn, { readonly name: string; readonly words: string; readonly search: string }>
+  >,
 ): readonly FunctionEntry[] {
-  return FN_IDS.map(functionOf).map((f) => {
+  return FN_IDS.map(functionOf).flatMap((f): FunctionEntry[] => {
     const w = words(f.id);
-    return {
+    const mine: FunctionEntry = {
       id: f.id,
       name: f.name,
       group: f.group,
@@ -152,6 +163,15 @@ export function functionsOf(
       words: w.words,
       about: `${w.words} ${w.search}`,
     };
+    const ids = (Object.keys(PAGE_FNS) as PageFn[]).filter((id) => PAGE_FNS[id].after === f.id);
+    return [
+      mine,
+      ...ids.map((id): FunctionEntry => {
+        const { name, words: said, search } = own[id];
+        const { group } = PAGE_FNS[id];
+        return { id, name, group, fits: null, words: said, about: `${said} ${search}` };
+      }),
+    ];
   });
 }
 
@@ -174,6 +194,7 @@ export function functionGroups(
   }
   const groups = [...by].map(([group, entries]) => ({ group, entries }));
   if (kind === null || words.trim() !== '') return groups;
-  const useless = (g: FunctionGroup) => g.entries.every((f) => !fitsKind(f.id, kind));
+  const useless = (g: FunctionGroup) =>
+    g.entries.every((f) => !isPageFn(f.id) && !fitsKind(f.id, kind));
   return [...groups.filter((g) => !useless(g)), ...groups.filter(useless)];
 }

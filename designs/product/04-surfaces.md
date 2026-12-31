@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-31 |
+| **Version** | 1.27-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -555,7 +555,9 @@ the letter.
 
 The result MUST use the auto-vis rules of [05](05-visualisation-catalogue.md) §12 (histograms →
 heatmap, counters → rate line, gauges → line, single value → stat). Multiple queries (A, B, …) and
-expressions over them MUST be supported, shown overlaid or as small multiples.
+expressions over them MUST be supported, shown overlaid or as small multiples. On the PromQL page (up to six queries, overlaid) it
+MUST be plain which query the lists and functions are about; each has a letter that stays, and can be hidden, copied and taken out; one that fails MUST leave the others; numbers in another unit MUST stand on an axis of their own. The same
+queries at an earlier time, dashed, and a line at a limit can be drawn beside them. The address keeps all of it.
 
 *Acceptance:* Given a histogram metric, when run, then a heatmap is shown; and given queries A and B
 and expression `A / B`, the three can be shown overlaid or as small multiples.
@@ -1323,3 +1325,4 @@ release and in the team channel.
 | 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |
 | 1.25-rc | 2026-12-31 | SRF-079: on the PromQL page the set and the choice are one menu |
 | 1.26-rc | 2026-12-31 | SRF-082: what the PromQL page shows can be put on a board |
+| 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |

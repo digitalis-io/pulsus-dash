@@ -524,6 +524,56 @@
   }
 }
 
+/* Beside a metric: another query. It stands over the end of the row, so nothing moves when it comes. */
+@media (hover: hover) and (pointer: fine) {
+  .tools:has(> .small[data-tick]:not([data-on])) {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+  }
+
+  .tools:has(> .small[data-tick]:not([data-on])) {
+    background: linear-gradient(var(--row-hover), var(--row-hover)), var(--surface-1);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+
+  .row:not(:hover, :focus-within) > .tools:has(> .small[data-tick]:not([data-on])) {
+    display: none;
+  }
+}
+
+.tools > .small[data-tick]:not(.smallIcon)::before {
+  background: none;
+}
+
+.tools > .small[data-tick]:not(.smallIcon):last-child {
+  margin-right: 0;
+}
+
+.small[data-tick][data-on] {
+  color: var(--kind);
+}
+
+.small[data-tick][data-on] .tick {
+  background: var(--kind);
+  box-shadow: none;
+  color: var(--query-on);
+}
+
+/* Which of several queries it is. */
+.letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--space-4) + var(--border-hairline));
+  height: calc(var(--space-4) + var(--border-hairline));
+  border-radius: var(--radius-xs);
+  background: var(--query-on);
+  color: var(--kind);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
 .tick {
   display: grid;
   flex: none;
