@@ -103,10 +103,10 @@ At the end of a broad [silence](silences.md) thousands of messages can wait that
 - **The send log.** A marked job needs a token of the shared logs and of its own (`s:m:…`), which have half the count, at least one. So half of a limit stays for new alerts. A limit of a single message
   can't be halved: there a marked job lets the token go, and asks again a second later, while a new alert's job waits for that token (`NewWaitsForToken`). One that waits for another log, with the limit of its own contact point at the
   same host, isn't meant: it is due only when that log has a token.
-- **Order.** A marked job waits for the earlier ones of its lane as any other. The dispatcher takes the mark from those that a new message of the group stands behind; when that comes just as the
-  worker finds no token for one, it isn't put off (`HoldForToken`), but asks at once as an ordinary one. The [own part](#order) of a refused message and the short form of a digest keep its mark.
-- **A digest of marked messages** has no lane, and can wait for hours for a slot, a token or its next attempt while newer messages of its groups go ahead. So before each send it goes through the guard of a
-  [short form](#rate-limits-and-digests) (`remade`, `freshDigest`): what a newer message made old goes, and a body that was stored already is made anew. An old "it fires" is never the last word. The history records what was sent when the job ends.
+- **Order.** Among themselves the marked jobs of a lane go in their order. One that isn't marked doesn't wait for them, unless one is being sent: it passes, tells what they tell, and they are
+  skipped once it was delivered, as any that is [overtaken](#order). A marked job in turn waits for a later unmarked one of its lane that is due within 20 s. When a message that passed marked ones is refused with what it took
+  over, they lose the mark and go before its [own part](#order). The own part, the short form of a digest and the rest of a message are marked as the message was.
+- **What such a message says when its turn comes**, perhaps hours later in a digest, is checked as for any other: [nothing older than what was sent](#nothing-older-than-what-was-sent).
 
 So a backlog of any size delays a new page only where the limit is one message (by one interval) or the worker has one slot (by one send).
 
@@ -188,8 +188,8 @@ job can be pruned ([alert state and history API](alert-history-api.md#tables)).
 
 **Stored bodies.** The body is rendered once and stored in `delivery_jobs.body` (at most 4 MiB).
 Every retry and resend sends those bytes, even if the contact point or its templates change
-meanwhile. One key therefore always carries one body, except for the
-[short form of a refused digest](#rate-limits-and-digests), which is made anew when newer messages made a part of it old. A body stored by a schema-14 binary (no
+meanwhile. One key therefore always carries one body: what is left of a message whose news
+[got old](#nothing-older-than-what-was-sent) is another job with another key. A body stored by a schema-14 binary (no
 `title` or `message`) is sent as stored too.
 
 **Templates (#573).** The title and text are rendered once, from the alerts actually sent, into
@@ -293,10 +293,8 @@ differ from those it came with, so a [preview](alert-preview.md) of the job show
 before it has finished** (#772, [ADR-0086](../../designs/adr/0086-messages-of-a-group-are-claimed-in-order.md)).
 A message that must wait more than 20 seconds (its rule is paused, or the receiver asked for a long pause) lets
 newer ones pass. The newer one then also reports what only the older one told, an alert's end or an alert that
-still fires but is inhibited, and the older one is skipped once the newer is delivered. Digests have no place in that order. A digest leaves out what a
-later message of the group told ([how](alert-dispatcher.md#what-a-digest-leaves-out), #789). Three cases remain in which one of the
-two arrives late: a digest that is retried, put off or split; a single message that is retried after a newer digest (#823);
-and the two digests of a mail integration with both a digest mode and a rate limit.
+still fires but is inhibited, and the older one is skipped once the newer is delivered. Digests have no place in that line. Whatever goes first there, one rule holds for every message:
+[nothing older than what was sent](#nothing-older-than-what-was-sent).
 
 | Kind | What "in order" means | Beyond our reach |
 |---|---|---|
@@ -328,6 +326,39 @@ The longest wait behind **one** earlier message; several add up:
 | its worker died | 40 s (100 s at a 30 s timeout) plus a backoff, each time; not capped |
 | its rule is paused | about 20 s |
 | it can never be loaded; it can never be marked | about 1 min; about 2 min (5 min at a 30 s timeout) |
+
+#### Nothing older than what was sent
+
+**A receiver never gets news of an alert in a group that is older than what was already sent to it** (ADR-0086 §10). The rule is kept in one place, in the transaction that marks a send
+(`sentSince` in `internal/notify/sent.go`), for every message of a kind whose messages are all sent: single, digest of any cause, the rest of a split one, short form, own part, a first attempt or a
+retry, [marked](#messages-after-a-mute) or not. PagerDuty, incident.io and Jira send only the latest of a lane, which is the same rule. The lane, the claim and the digests' places before
+it are for speed, and so that messages read well one after another.
+
+- **Places.** All messages of a group have their place from one sequence, taken under the group's lock: a job as `order_seq`, a digest's member as `seq` in its payload. So no clock decides what is newer.
+- **The check and the send are one.** The mark takes the lock of each group's lane, a digest's in the order of their keys, until its COMMIT. If another message of one of the groups is being sent (its claim lives), in the lane
+  or in a digest, the job is held for up to 1 s and asks again (`waiting for another notification of the group in flight`). A digest's send ends inside its claim, as that of a job with a lane does.
+- **What is old** (`OldNews`), by what was *delivered* to the integration after the message's place (`SentAfter`):
+
+  | The message says | Left out when |
+  |---|---|
+  | the alert fires | the latest delivered one has it neither as firing in the same state from the same start, nor as muted (`carried`): it is over, or goes on in another state or run, which the receiver was told |
+  | the alert ended | any delivered one has it as firing or muted: it goes on in another state, or began again |
+
+  A digest can wait for hours, so it also leaves out what a single message that still *waits* says is untrue: that an alert fires which is over, or is over which runs again. An alert that goes on in
+  another state stays then, since nobody told that yet.
+- **What nobody else tells stays.** An alert that still fires is always told: by this message, or by the delivered one that made it old. One that the later message lists the same way stays too, though it says it twice: that
+  message may have cut it from its text. An alert that began and ended without the receiver hearing of it is left out, or told as ended by the message with its end. So an end can come without a beginning.
+- **The rest goes on as a new job** (`leaveOut`): at the same place, with the same expiry and mark, due now, under a key of its own, since a receiver may drop a second body under the first one's. The old job ends `expired`, `superseded: newer
+  notification`, as when nothing is left; the log has `alerting_delivery_sent_again`. The history has for each job what its body said. The rest is held only by the rules of its own alerts.
+- **When what was sent can't be read** (5 s for a statement) the message is put off for 30 s (`stuckPark`, `newer messages could not be read`, log `alerting_delivery_order_failed`), never sent unchecked. If that goes on it expires.
+- **Cost.** One or two more statements for each send, and for a digest a lock for each group. Beside 100,000 finished messages of the integration (`TestOldNewsBench`, PostgreSQL 15 and 16): 1.5 ms for a single message, also one of 2,000 alerts; 8 ms for a
+  digest of 100 groups; 30 ms when it has 5,000 alerts and each group was told twice since. It grows with what was delivered in digests since the message was decided: about 5 ms for each MB.
+
+An alert that a long message only counts, because its text was cut, was told by it, as everywhere.
+
+Not covered: a request that timed out may be processed late; an attempt whose outcome is unknown (its worker died) counts once it is known. Between two *groups* there is no order: the
+[dispatcher](alert-dispatcher.md#a-silenced-alert-that-moves) sees to an alert that moves. What was delivered is known as long as the job is kept (`alerting.delivery.keep_done`). When the contact point got another address
+meanwhile, the new one gets the message without what the old one was told since, until the group's next message or repeat. A digest member that an older server collected has no place, and isn't checked.
 
 **At the mark**, under the lane's lock, an older message is skipped when a newer one was delivered: it ends
 `expired`, `superseded: newer notification`, with a decision row and no health outcome, and
@@ -478,25 +509,11 @@ the members' lineages are deleted when the body is stored.
   group's labels at 40 together. A webhook's `alerts` are at most 140 (`shortAlerts`) and at most `maxAlerts`, the ended ones first, with two labels and no
   annotations. With 100 groups of 20 alerts and the longest names the bodies measured 63 KiB (webhook), 14 KiB (Slack), 23 KiB (Teams) and
   76 KiB (email), so no kind cuts a line. The status is that of the alerts in it. The history records the alerts that the body identifies: a
-  webhook's `alerts`, elsewhere those of members with one alert. They are noted in the payload with the body (`digest.says`) and written
-  when the job ends (`recordRemade`), not at the freeze, so the history has what was sent last. A short form that still waits is not
-  in it. The public URL passes the redaction policy; without one the text has no link.
-- **The guard** (`freshDigest`, `ToldNewer`), which a digest of messages [after a mute](#messages-after-a-mute) has too, runs before each send, in a transaction of its own of at most 1 s. It reads the
-  integration's messages that are delivered or still wait and are newer than a member's `collectedAt`, by the database's clock: a single message by
-  its `created_at`, a digest's member by its own `collectedAt`. An alert that fires is left out when its group has any newer
-  message, since that one lists what fires; an ended one when a newer message names it. In a digest after a mute one that fires stays when the newest message of its group has it too, as firing in the same state or as muted (`carried`). Unlike what the dispatcher
-  [leaves out of a digest](alert-dispatcher.md#what-a-digest-leaves-out), a doubt drops the alert here: without the short form nobody
-  would hear of it, and an old "it fires" must not come after the end.
-- **A stored body is made anew** when the guard finds something, also on a retry, from what is left and under the same key. This is
-  the one exception to *stored bodies* above. Without a find the stored body is sent.
-- **What holds it:** a pause of the rules of the members that are left (`memberRules`), as at a digest's send gate.
-- With nothing left the job ends as a message that a newer one of its group replaced: `expired`, `superseded: newer notification`, with a decision row. If it
+  webhook's `alerts`, elsewhere those of members with one alert. The public URL passes the redaction policy; without one the text has no link.
+- **Before each send** it goes through the [check](#nothing-older-than-what-was-sent) of every message. With nothing left it ends as one that a newer one of its group replaced: `expired`, `superseded: newer notification`, with a decision row. If it
   had a failed attempt before, the outcome trigger still counts it as a failed message: it looks for the newer one in the job's lane, and
-  a short form has none.
-- When the messages can't be read, the job is looked at again after 30 s (`stuckPark`, `alerting_digest_short_failed`), never sent
-  unchecked.
+  a digest has none.
 - **A resume** does not wake a held short form (`WakeHeldJobs` looks at `alerts`, `WakeHeldDigestJobs` at `digest_due_at`): it is looked at within 30 s.
-- **Cost:** `ToldNewer` took 0.25 s with 5,000 messages of the integration among 25,000 jobs of 10 KB.
 - **Rolling upgrade:** an older worker that takes a short job sends the full digest again, unchecked. It is mostly refused.
 
 ## The send gate

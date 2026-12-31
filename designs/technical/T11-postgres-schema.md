@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.72-rc · 2026-12-31 |
+| **Version** | 1.73-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1305,6 +1305,9 @@ earlier job in flight (`OrderLaneState`). `SupersedeByNewer` ends a job `expired
 plus that text) counts as no health outcome unless the job had a known failed attempt and no newer job of its lane
 was delivered. `pulsus_app` holds `USAGE` on the sequence. A
 schema-40 binary never writes the columns.
+
+*ADR-0086 §10, no migration:* a digest's member takes its place from the same sequence (`seq` in its payload). Before each send the worker reads what was delivered after a message's place (`SentAfter`), in lanes by
+`delivery_jobs_order` and in digests by `delivery_jobs_digests (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL`, which migrate's follow-up step (T11-013) builds.
 
 *#772 ([ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md)), no migration:* every job of the
 dispatcher has an `order_key`. For a kind that is not latest-wins it is SHA-256 of the contact point, the
@@ -2640,5 +2643,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.69-rc | 2026-12-29 | #423 part B1: T11-016 the value mappings of fields on a newer board |
 | 1.70-rc | 2026-12-29 | #422 part D: T11-016 a cut panel loses the thresholds of its fields too |
 | 1.71-rc | 2026-12-30 | Migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): §4.6 `silences`, `silence_windows` and `silenced_alerts`, the marks of a mute; no `maintenance_windows` and `mute_timings` |
+| 1.73-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.6 a digest's member has a place from `delivery_order_seq`; T11-013 the follow-up index `delivery_jobs_digests`; no migration |
 | 1.72-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

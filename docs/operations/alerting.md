@@ -456,6 +456,10 @@ Each integration gets the messages of one alert group in order (#772,
   (HTTP 400, 413 or 422; SMTP 552 or 554) that also told the news of an older, waiting one. The older one and
   the message's own part are sent one by one (#790). `job` stays `failed`. If it is frequent, the receiver's size limit
   is low for these groups: set `maxAlerts`, or group by more labels.
+  It is logged too when a part of a waiting message had become [old](../server/alert-delivery.md#nothing-older-than-what-was-sent): what is left goes on as `new_job`, and `job` ends
+  `superseded: newer notification`. That is normal after a backlog.
+- **`waiting for another notification of the group in flight`** and **`newer messages could not be read`** on a pending job: it asks again after a second at most; and after 30 s, with the cause in
+  `alerting_delivery_order_failed`.
 - **`notification could not be prepared`** on a pending job is not: its body or its send mark could not be stored
   in several tries. It is tried every 30 s, and newer messages pass it. The cause is in
   `alerting_delivery_load_failed` or `alerting_delivery_mark_failed`.
@@ -1232,8 +1236,8 @@ dispatcher and worker applies its own map.
 `alerting_digest_told_failed` (warn: org, digest, error; the alert history could not be read in a second, so the digest goes out
 whole and can repeat what a later message told, #789),
 `alerting_digest_split` (a digest that did not fit whole), `alerting_delivery_sent_again` (also for a digest that was refused for its
-content or size and is sent once more in a short form, #806: org, job, new job), `alerting_digest_short_failed` (warn: org, job, error; the
-newer messages could not be read in a second, so the short form is looked at again after 30 s), `alerting_delivery_send_held`,
+content or size and is sent once more in a short form, #806: org, job, new job), `alerting_delivery_order_failed` (warn: org, job, error; what the receiver was
+sent since could not be read in 5 s, so the message is looked at again after 30 s), `alerting_delivery_send_held`,
 `alerting_host_repaired`, `alerting_host_unknown`, `alerting_rate_limits_state`.
 
 **Prune.** The daily retention run deletes logs not written for 24 hours and digests already sent
@@ -1252,8 +1256,7 @@ SELECT bucket, cardinality(sent_at), updated_at FROM notify_rate_buckets ORDER B
 
 The messages about alerts that come out of a broad [silence](../server/silences.md) wait behind those of new alerts and use at most half of each limit and of each worker's slots
 ([how](../server/alert-delivery.md#messages-after-a-mute)). That can take long: 2,000 groups at 30 messages a minute take over two hours. New pages aren't held up, and more workers don't help. These messages have gauges of
-their own, `dash_alerting_delivery_after_mute_jobs_pending` and `dash_alerting_delivery_after_mute_oldest_due_seconds`; the two without `after_mute` go on showing whether other messages back up. One that a new message of its group
-follows counts as ordinary from then on. In the database (bind the organisation first, as for the [limits](#rate-limits-and-digests)) they are `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`, and those still in a digest `SELECT sum(members) FROM notify_digests WHERE cause = 'after_mute' AND state = 'open'`.
+their own, `dash_alerting_delivery_after_mute_jobs_pending` and `dash_alerting_delivery_after_mute_oldest_due_seconds`; the two without `after_mute` go on showing whether other messages back up. In the database (bind the organisation first, as for the [limits](#rate-limits-and-digests)) they are `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`, and those still in a digest `SELECT sum(members) FROM notify_digests WHERE cause = 'after_mute' AND state = 'open'`.
 
 ### Webhook client certificates and OAuth2
 
@@ -1706,11 +1709,12 @@ capacity, about 100 ms when all 2,000 rules match; no index or migration of its 
 | `query_timeout` | a statement ran past 5 s | check that the follow-up indexes are built and valid (below); look for a very large window or a busy Postgres |
 | `store_unavailable` | Postgres trouble | fix Postgres; the reads are retried by the client |
 
-**Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
+<a id="reads-and-follow-up-indexes"></a>**Follow-up indexes.** `pulsus-dash migrate` builds these indexes after the migrations, concurrently
 (writers wait for a lock on the parent table, about 1.5 s at most): `alert_instances_active` (the default
 instance list), `alert_transitions_rule` (a rule's history) and `alert_transitions_open` (the alert
 history page, #792), the last two built on each monthly leaf and attached, and in the same way
-`notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851). A run that
+`notification_deliveries_group` (which alerts are new to a [ticket](../server/tickets.md#news), #851); and `delivery_jobs_digests` (what a
+receiver was sent in digests, read [before each send](../server/alert-delivery.md#nothing-older-than-what-was-sent)). A run that
 was interrupted leaves an `INVALID` index; the next `migrate` drops and builds it again, and
 `migrate` fails until every one is valid. Until they are built the routes are correct, only
 slower. To check:
@@ -1718,12 +1722,12 @@ slower. To check:
 ```sql
 SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 WHERE c.relname IN ('alert_instances_active', 'alert_transitions_rule', 'alert_transitions_r13_rule', 'alert_transitions_open',
-  'notification_deliveries_group');
+  'notification_deliveries_group', 'delivery_jobs_digests');
 ```
 
-`notification_deliveries_group` belongs to no migration, so the schema version doesn't change with it: **run
-`migrate` with the new binary also when the schema is up to date**. Until it is built, a ticket contact point that
-has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log.
+`notification_deliveries_group` and `delivery_jobs_digests` belong to no migration, so the schema version doesn't change with them: **run
+`migrate` with the new binary also when the schema is up to date**. Until the first is built, a ticket contact point that
+has sent several million messages can get a comment at every repeat, with `alerting_new_lookup_failed` in the log; without the second each send reads all of the organisation's kept jobs.
 Measured on PostgreSQL 15 and 16, in memory, with one attempt recorded every 20 ms meanwhile: 3 million attempts
 took 4 to 9 s to build and 8 million 11 s, the longest of these inserts 6 to 12 ms. It takes about 100 MB for each million
 attempts, and recording an attempt takes about 10 µs longer. 

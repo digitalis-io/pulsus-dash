@@ -832,9 +832,9 @@ limits inactive, or deactivates them) and its claim never selects a digest job. 
 section (T11-012); the reverse is dropping what this adds, which loses only undelivered digests
 (the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
 
-`ToldNewer` (#806, no migration) reads which alerts of a digest job a newer message of the same integration and group made old, delivered or
-waiting, for the [short form of a refused digest](alert-delivery.md#rate-limits-and-digests) and a digest [after a silence](alert-delivery.md#messages-after-a-mute). `SetDeliveryJobBody` stores a body once,
-except for these two (`payload.digest.short`, `payload.digest.cause` `after_mute`), whose body is made anew.
+`SentAfter` and `GroupsInFlight` (no migration) read what was delivered to an integration after a message's place, and whether another message of its groups is being sent, for the [check](alert-delivery.md#nothing-older-than-what-was-sent)
+before each send. They read lanes by `delivery_jobs_order` and digests by `delivery_jobs_digests (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL`, which `migrate` builds concurrently
+[after the migrations](../operations/alerting.md#reads-and-follow-up-indexes). `SetDeliveryJobBody` stores a body once.
 
 ## Schema (migration 23)
 

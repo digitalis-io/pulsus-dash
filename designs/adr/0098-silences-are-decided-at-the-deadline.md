@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3) and new alerts first (§4) |
-| **Amends** | [ADR-0077](0077-policy-groups-by-receiver-and-label-set.md) §8 (its sentence on silenced alerts as sources), [ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) (new alerts are claimed first) |
+| **Amends** | [ADR-0077](0077-policy-groups-by-receiver-and-label-set.md) §8 (its sentence on silenced alerts as sources), [ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) (new alerts are claimed first, and pass marked messages of their lane) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0076](0076-notification-episodes-and-lineages.md) (episodes and lineages), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | Epic #12; owner decisions of 30 December 2026 |
 | **See** | [07](../product/07-alerting.md) ALR-076, ALR-077, ALR-078; [T16](../technical/T16-alert-evaluator.md) §4.8; [T11](../technical/T11-postgres-schema.md) §4.6 |
@@ -31,9 +31,9 @@ thing: nobody is told about these alerts from then until then.
 4. **New alerts first.** Messages that only tell alerts coming out of a mute are marked, decided at a bounded pace and claimed after all others,
    so the end of a broad silence doesn't delay a new page. They use at most half of a worker's slots and of each rate limit, and have a digest of their own. A
    message that also tells a new alert, or another's end, isn't marked.
-   **The order within a group (ADR-0086) comes before speed.** Where an ordinary message of its group still waits at an integration, singly or in a digest, a message isn't marked either; an on-call tool hears only
-   the later of the two. An ordinary message takes the marked ones of its group along, before it: those of its lane lose the mark, those in an open digest move to the digest of new alerts. No digest changes its
-   kind or place. A digest of marked messages that is on its way already leaves out, before each send, what newer messages made old, as a short form does (ADR-0086 §9; the body is made anew, ADR-0074 §4).
+   **The order within a group** isn't kept here: a receiver never gets news that is older than what it was sent, whatever goes first (ADR-0086 §10). So a new alert's message doesn't wait for a marked one of its
+   group; it goes at once, tells what that one tells, and that one is skipped. A digest of marked messages leaves out, when its turn comes, what is old by then. An on-call tool hears only the later of two messages, so one isn't marked while an unmarked one of
+   its lane waits.
 5. **Two concepts.** A **silence** belongs to alerts and always ends. It is from now, planned, or repeating; planned work is a silence
    and has no object, state or calendar of its own. **Quiet hours** belong to a route of the notification policy and stay until the route is changed.
 6. **What a silence matches** has parts: alerts, rules, folders, boards, conditions on labels, or everything. An alert must satisfy every
@@ -58,8 +58,10 @@ thing: nobody is told about these alerts from then until then.
 - Windows are up to a year old when a country changes its clocks at short notice. Saving the schedule anew corrects them.
 - After a broad silence a backlog can last for hours at a receiver with a low limit. A new page is delayed only where the limit is one message, by one interval, or where a
   worker has one slot, by one send.
-- What the order costs: a message after a silence that finds an ordinary one of its group waiting uses the tokens and slots of new alerts, one per group. A new alert in a group whose message still waits in an open digest goes into a digest
-  itself, due with the next token, instead of alone. And a receiver can hear that an alert ended without having heard that it was told again.
+- What the order costs: one or two indexed reads more for each send, and a wait of up to a second when another message of the group is being sent. A receiver can hear that an alert ended without having heard that it was told again, or
+  that it began in the silence at all.
+- The old group's end (§3) waits for the new group's latest message, also when an earlier one told the alert: it can be late with a receiver that is down, never wrong.
+- An alert that begins anew under a leader whose clock is behind the last one's by more than the time since its end counts as going on, so its page may wait with the messages after a silence.
 - A deadline reads the active silences. With none that is one indexed read.
 
 ## Alternatives considered
@@ -70,5 +72,5 @@ thing: nobody is told about these alerts from then until then.
 | Dropping messages in the delivery worker | The dispatcher has recorded them as told: a dropped one is a lost alert |
 | A maintenance window as an object of its own | The same matching, permission and effect under a second name |
 | Recurrence rules read at each decision | Every reader needs the same zone database and the same reading of a clock change; a window ended by hand needs a row in any case |
-| Making the digest that a new message follows an ordinary one | It then stands in one line with the digests of new alerts, for all of its groups: whatever its place there, one of them can hear an end before the page |
+| Keeping the order on the way: lifting marks, moving members between digests | Each form of a message needed its rule, and two reviews found a path that had none; the check at the send (ADR-0086 §10) covers them all |
 | Reading a missing label as an empty value | *is not* would then match every alert that has no such label, more than anybody means |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Proposed |
-| **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane is sent only inside its claim), §4 (a freeze takes over the ends of waiting messages) and §5 (a refusal can cut an older message's `Retry-After` short, #790); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
+| **Amends** | [ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §1 (a message that a newer delivered one overtook is not sent), §2 (the claim), §3 (a job with a lane, and a digest, is sent only inside its claim), §4 (a freeze takes over the ends of waiting messages; what is left of a message with old news is a new job) and §5 (a refusal can cut an older message's `Retry-After` short, #790); [T16](../technical/T16-alert-evaluator.md) §4.9, T16-014, T16-015, T16-038; [T11](../technical/T11-postgres-schema.md) §4.6 |
 | **Applies** | [ADR-0012](0012-derived-state-in-postgres.md) (delivery state in Postgres) |
 | **Source** | #772; its plan reviews r1 to r3 (lost alert ends, one refused end that stops every later page, the cost of the claim); #790 (point 7); #789 (point 8) |
 | **See** | [07](../product/07-alerting.md) ALR-055, ALR-060, ALR-068; [T05](../technical/T05-testing-and-performance.md) §7.1 `itest:delivery-order` |
@@ -25,7 +25,7 @@ leave an alert open at the receiver for good.
 **Each integration gets the messages of one alert group in the order they were decided, each after the one
 before it has finished. A message that must wait more than 20 seconds lets newer ones pass. The newer one
 then also reports what only the older one told: every alert end it carried, and an alert that still fires but is
-inhibited. The older one is skipped once the newer is delivered.** Digests have no place in that order; a digest leaves out what a later message of the group told (point 8).
+inhibited. The older one is skipped once the newer is delivered.** Digests have no place in that line. One rule holds for all: a receiver never gets news of an alert in a group that is older than what was already sent to it (point 10).
 
 1. **The lane.** Every job of the dispatcher has an order lane (`delivery_jobs.order_key`, migration 41): the
    contact point, the integration and the **group key**, so that a group that ends and fires again stays in
@@ -69,13 +69,23 @@ inhibited. The older one is skipped once the newer is delivered.** Digests have 
 9. **A refused digest is sent once more, in a short form** (#806). A receiver that refuses a digest for its content or size would
    otherwise cost the news of all its groups. The transaction that ends it `failed` queues one new job, under a key derived from its
    own: a line for each group with its counts, name, severity and label values, and for a webhook the alerts with two labels, the
-   ended ones first, up to a cap. A refusal of that is the end. It takes one send token, at every limit. It has no place in any
-   lane, so before each send it leaves out what newer messages of its groups made old, delivered or waiting: an alert that fires
-   when its group has any newer message, an ended one when a newer message names it. Here a doubt drops the alert, unlike in
-   point 8: without the short form nobody would hear of it, and an old "it fires" must not be the last word. If something is left out after the
-   body was stored, the body is made anew ([ADR-0074](0074-delivery-claims-marks-and-stored-bodies.md) §4).
+   ended ones first, up to a cap. A refusal of that is the end. It takes one send token, at every limit. It has no place in any lane; point 10 keeps it from telling what is old.
+10. **Nothing older than what was sent.** A receiver MUST NOT get news of an alert in a group that is older than what was already sent to it about that alert. This is kept in one place, in the transaction that marks a send, for every
+    message whose kind sends all of them, in every form: single, digest, the rest of one, short form, own part, first attempt or retry. The points before are for speed and for what reads well.
+    - *Newer* is a place, not a time: a job's `order_seq` and the `seq` of a digest's member come from one sequence, under the group's lock.
+    - *The check and the send are one.* The mark holds the locks of all of the message's groups. While another message of one of them is being sent, it waits. So nothing can come between the check and the request.
+    - *What goes:* that an alert fires, unless the latest delivered message has it in the same state from the same start, or as muted; that it ended, if a delivered one has it as firing or muted. A digest, which can wait for hours,
+      also leaves out that an alert fires, or is over, when a single message that still waits says the opposite.
+    - *Nobody stays ignorant.* An alert that still fires is told, by this message or by the delivered one that made it old. In doubt it is told twice. One that began and ended without the receiver hearing of it is left out, or told
+      as ended by the message that has its end.
+    - *What is left* goes on as a new job at the same place, with a key of its own. With nothing left the message is skipped as in point 4. If what was sent can't be read, the message is put off, never sent unchecked.
 
-No migration and no setting.
+No migration and no setting; one index, `delivery_jobs_digests`, that `migrate` builds after the migrations.
+
+### Why at the send
+
+The order was first kept on the way: by the lane, by who joins which digest, by marks that were lifted. Each path that was added (a digest, its retry, its short form, a token, messages after a silence) could let old news overtake newer
+again, and each needed a rule of its own. A message can be overtaken until the moment it goes out, so only a check at that moment covers all paths, and those to come.
 
 ### Why a short form, and not the digest in parts
 
@@ -128,19 +138,19 @@ unless that was its last attempt: it then ends `failed`.
   one lists the alert as held: it never leads, is never marked new, and is the first firing one that `maxAlerts`
   cuts. The page of its own is then skipped, also after the resume. A pause after the freeze of the message that
   took the alert over does not hold that message: it is about other rules' alerts too.
-- **Limits: digests.** A digest that is retried, put off or split can arrive after newer news of one of its groups. A single
-  message that is retried can arrive after a newer digest and bring back an alert that the digest ended (#823). The two digests of a mail integration with both a digest mode and a rate limit have no order. One paused rule holds the
-  whole digest. With a rate limit alone point 8 changes little, because later news joins the waiting digest.
+- **Limits: digests.** One paused rule holds the
+  whole digest, as long as the alert is still news. With a rate limit alone point 8 changes little, because later news joins the waiting digest.
 - **Limits: a contact point that is changed while its digest is retried or held.** The digest's body is stored, but goes to the
   address of the moment. A new address gets it without the alerts that the old address was already told about, until the
   group's next message or repeat lists them. Asking again would need the digest's members, which are deleted when
   the body is stored.
 - **Limits: what a digest repeats.** A message with more alerts than its text names (10), and one with the contact point's own text
   template and more than one alert, does not count as having told them.
-- **Limits: the short form.** A newer message that made a group old can itself fail, or no longer name an alert that is inhibited or silenced
-  by then: that alert is not told until the repeat, as when the digest was simply lost. A message that is sent while the short form is being sent can
-  arrive before it. A digest with owner-of-origin work is not sent again, since its members' lineages are deleted when the body is
-  stored. An older worker sends the full digest instead of the short form, unchecked. A replaced short form that had a failed attempt counts as a failed message.
+- **Limits: the short form.** A digest with owner-of-origin work is not sent again, since its members' lineages are deleted when the body is
+  stored. An older worker sends the full digest instead of the short form, unchecked.
+- **Limits: nothing older (point 10).** An attempt with an unknown outcome counts once it is known, and a request that timed out may still be processed later. A message with old news that had a failed attempt counts as a failed message, though the rest
+  goes on. A page can wait up to a second longer than a digest with its group that is being sent. The order is one within a group: an alert that moves to another group is the dispatcher's care
+  ([ADR-0098](0098-silences-are-decided-at-the-deadline.md) §3).
 - **Limits: an end between two runs.** When a digest has the end of an alert, and a later message says that the alert fired
   again, that end is not told: after the newer news it would close a live alert.
 - **Limits: `keep_done`.** The skip needs the newer message's row. With `alerting.delivery.keep_done` shorter than
