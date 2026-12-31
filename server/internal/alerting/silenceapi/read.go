@@ -284,7 +284,7 @@ func (s *Service) Preview(ctx context.Context, rc *core.RequestCtx, body []byte)
 		return nil
 	})
 	if err == nil {
-		out.OnTheirWay = s.onTheirWay(ctx, rc, about, holds)
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, holds, previewMessagesTimeout)
 	}
 	return out, asked(err)
 }

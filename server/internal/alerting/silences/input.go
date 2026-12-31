@@ -68,6 +68,12 @@ func (m Matcher) MayCoverRule(rule uuid.UUID, a Alert) bool {
 	return m.match(a, m.names(rule), func(c Condition) bool { return a.Labels[c.Label] == "" || c.holds(a.Labels) })
 }
 
+// OnlyExcludes is whether the conditions on labels that a lacks are all "isNot": they name what isn't covered, and so may cover any alert
+// whose labels aren't known yet. "is" and "startsWith" name what they cover.
+func (m Matcher) OnlyExcludes(a Alert) bool {
+	return !slices.ContainsFunc(m.scope.Conditions, func(c Condition) bool { return a.Labels[c.Label] == "" && c.Op != OpIsNot })
+}
+
 // names is whether the scope names an alert of the rule.
 func (m Matcher) names(rule uuid.UUID) func() bool {
 	return func() bool {

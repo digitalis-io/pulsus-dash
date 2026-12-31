@@ -131,16 +131,18 @@ Anybody with the permission may change, extend and end any silence: its author m
 - *Rules* are those that the scope covers by their uid, their place or the labels that they set themselves, and those with an instance in any state that matches, a normal one too. So a condition on a team's label counts its rules
   though nothing fires.
 - *Unsure* rules are in the scope's places and pass the conditions as far as their own labels tell, but a condition asks for a label that they don't set, and they have no instance of a series (at most
-  the evaluator's placeholder, `is_placeholder`). Nobody can say what labels their alerts will have. `unsure` has their number and the first 100; the preview and the save both answer it.
+  the evaluator's placeholder, `is_placeholder`). Nobody can say what labels their alerts will have. `unsure` has their number and the first 100; the preview and the save both answer it, and
+  the preview warns `unsureRules`. One of them *has to be confirmed* only when each condition on a label that it doesn't set is an `isNot` (`Matcher.OnlyExcludes`): that names what isn't covered, and so may cover whatever the rule will
+  send. `is` and `startsWith` name what they cover. If they counted too, any silence of one server would be broad once 25 rules had no series, and a rule that loses its series would refuse a save.
 - **Rules that the caller may not read** (T16-036) aren't read into the counts at all: not into `covers`, `unsure`, `heldBack`, `onTheirWay`, `muting`, `confirmRules` or the question which labels are masked. Otherwise `startsWith` would
   spell out the labels of their alerts, letter by letter. The preview only warns `otherRules`, by the form of the scope alone: whenever it doesn't name its rules. The silence covers them all the same, and the audit log
   counts them. No built-in role is limited like that.
 
-**Broad** is: `everything`; 25 rules; half of the rules that aren't paused, from 3 on; or 50 alerts now. Unsure rules count as covered ones. Then a save needs `confirmRules` of at least the number of both at the time of the save (the preview's `confirmRules`), else 409 `silence.confirm` with the
+**Broad** is: `everything`; 25 rules; half of the rules that aren't paused, from 3 on; or 50 alerts now. Unsure rules count when only `isNot` conditions are open for them. Then a save needs `confirmRules` of at least the number of these and the covered ones at the time of the save (the preview's `confirmRules`), else 409 `silence.confirm` with the
 counts. A `confirmRules` that is sent holds for a small silence too. A `PUT` asks again when the scope or the schedule changes, not for the reason alone.
 
 **A save** finds out what is covered first, then takes [the lock](#the-lock) for at most 2 s (else 503 `store_unavailable`, nothing written), and counts by the database's time after it. `minutes` is stored as the `from` and `until` that it stands
-for; `from` and `until` are stored as sent. `onTheirWay` are the notifications decided and not finished that name a covered alert, those collected in a digest too. They are counted after COMMIT, in a transaction of their own of at most 2 s: the count unpacks the payload of every waiting job, which
+for; `from` and `until` are stored as sent. `onTheirWay` are the notifications decided and not finished that name a covered alert, those collected in a digest too. They are counted after COMMIT, in a transaction of their own of at most 2 s (0.5 s for a preview): the count unpacks the payload of every waiting job, which
 takes seconds in a storm, and neither the save nor a deadline waits for it. When it fails the save stands, `onTheirWay` is `null` and the log says `silence_messages_not_counted`. A preview counts them the same way.
 
 **A scope that is sent back as it was shown stays as it is stored**, also when a rule or board in it is gone or a label has become masked. Only a scope that differs is resolved and checked again. Otherwise somebody could no longer

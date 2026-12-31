@@ -46,7 +46,7 @@ const (
 )
 
 // Refused is a request that is refused; nothing was written. Rules and Alerts are the counts to confirm (silence.confirm), Unsure how many
-// of the rules can't be judged now; Current is the present silence of a stale change.
+// of these rules can't be judged now; Current is the present silence of a stale change.
 type Refused struct {
 	Kind          Kind
 	Code, Pointer string
@@ -174,7 +174,7 @@ type (
 		NoData  int `json:"nodata"`
 		Error   int `json:"error"`
 	}
-	// Preview is what a silence would do. ConfirmRules is what a save has to confirm, covered and unsure rules; OnTheirWay as in Saved.
+	// Preview is what a silence would do. ConfirmRules is what a save has to confirm (cover.toConfirm); OnTheirWay as in Saved.
 	Preview struct {
 		Covers       Covers            `json:"covers"`
 		Unsure       Unsure            `json:"unsure"`

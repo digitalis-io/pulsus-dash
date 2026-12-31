@@ -157,7 +157,8 @@ type cover struct {
 	rules, unsure               []int
 	alerts, pending             []int
 	firing, nodata, errored     int
-	enabled, enabledCovered     int // the unsure ones are among the covered
+	mayWell                     int // how many of the unsure ones have to be confirmed: the scope says only what it doesn't cover
+	enabled, enabledCovered     int // those of mayWell are among the covered
 	ruleLevelMissed, everything bool
 }
 
@@ -219,11 +220,15 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 			a.Labels = r.routing(r.own, s)
 			return m.MayCoverRule(r.ID, a)
 		})
-		if !r.Paused && (covered[i] || unsure) {
+		mayWell := unsure && m.OnlyExcludes(silences.Alert{Labels: r.routing(r.own, told[0])})
+		if !r.Paused && (covered[i] || mayWell) {
 			c.enabledCovered++
 		}
 		if unsure {
 			c.unsure = append(c.unsure, i)
+		}
+		if mayWell {
+			c.mayWell++
 		}
 		if !covered[i] {
 			continue
@@ -240,8 +245,9 @@ func (f *facts) cover(m silences.Matcher, everything bool) (cover, error) {
 	return c, nil
 }
 
-// toConfirm is the number of rules that a save has to confirm: those that it can't judge may all be covered once they fire.
-func (c cover) toConfirm() int { return len(c.rules) + len(c.unsure) }
+// toConfirm is the number of rules that a save has to confirm. Of the unsure ones only those of mayWell: "server is db-1" is as narrow as it
+// says, however many rules have no series now, and who is asked each time no longer reads the question.
+func (c cover) toConfirm() int { return len(c.rules) + c.mayWell }
 
 // broad is whether the count has to be confirmed.
 func (c cover) broad() bool {

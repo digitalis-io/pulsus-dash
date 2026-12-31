@@ -1748,7 +1748,7 @@ A message that was decided just before the silence still arrives.
 - Messages about [alerting itself](#when-alerting-itself-fails), the heartbeat and test sends are never silenced.
 
 **A silence that covers a lot** has to be confirmed with the number of rules: everything, 25 rules or more, half of the rules that aren't paused, or 50 alerts that fire now.
-Rules whose query gives nothing while all is well count too when you silence by a label: nobody can say yet which alerts they will have, so the preview names them.
+When you silence by a label, the preview also names the rules whose query gives nothing while all is well: nobody can say yet which alerts they will have. They count too when you say only what is *not* to be silenced.
 
 **Limits:** 30 days without a break; a repeating silence for at most a year ahead, and each time of it for at most 7 days. A repeating silence keeps its local time when the clocks change.
 

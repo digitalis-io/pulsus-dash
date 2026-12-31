@@ -108,3 +108,15 @@ func TestMayCoverRule(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyExcludes: what is asked of the labels that the rule doesn't set.
+func TestOnlyExcludes(t *testing.T) {
+	a := Alert{Labels: map[string]string{"team": "shop"}}
+	is, not, starts, own := `{"label":"server","op":"is","values":["x"]}`, `{"label":"site","op":"isNot","values":["x"]}`, `{"label":"server","op":"startsWith","values":["x"]}`,
+		`{"label":"team","op":"is","values":["shop"]}`
+	for cs, want := range map[string]bool{is: false, starts: false, not: true, is + "," + not: false, own + "," + not: true, own + "," + is: false, not + "," + starts: false} {
+		if got := scope(t, `{"conditions":[`+cs+`]}`).Matcher(nil).OnlyExcludes(a); got != want {
+			t.Errorf("%s: %v, want %v", cs, got, want)
+		}
+	}
+}

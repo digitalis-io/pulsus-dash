@@ -36,8 +36,10 @@ const (
 	// countTimeout bounds the count of what a silence covers that is only for the audit log.
 	countTimeout = time.Second
 	// messagesTimeout bounds the count of the messages on their way, after a save is there.
-	messagesTimeout  = 2 * time.Second
-	statementTimeout = 5 * time.Second
+	messagesTimeout = 2 * time.Second
+	// previewMessagesTimeout is the same for a preview, which somebody waits for at each change of a form.
+	previewMessagesTimeout = 500 * time.Millisecond
+	statementTimeout       = 5 * time.Second
 )
 
 // Options configure a Service.
@@ -313,7 +315,7 @@ func (t target) confirm(rules *int64) error {
 	if (rules == nil && !t.cover.broad()) || (rules != nil && *rules >= n) {
 		return nil
 	}
-	return &Refused{Kind: Conflict, Code: codeConfirm, Rules: n, Unsure: int64(len(t.cover.unsure)), Alerts: int64(len(t.cover.alerts))}
+	return &Refused{Kind: Conflict, Code: codeConfirm, Rules: n, Unsure: int64(t.cover.mayWell), Alerts: int64(len(t.cover.alerts))}
 }
 
 // fixed is the schedule as it is stored: a length becomes the moments that it stands for, by the database's time.
@@ -400,7 +402,7 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, body []byte) 
 		return err
 	})
 	if err == nil {
-		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive)
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive, messagesTimeout)
 	}
 	return out, s.done(ctx, rc, "create", r.UID, true, err)
 }
@@ -413,20 +415,20 @@ func (s *Service) done(ctx context.Context, rc *core.RequestCtx, op, uid string,
 	return asked(err)
 }
 
-// onTheirWay is how many messages about the alerts are decided and not finished, or nil when that can't be found out in time. It has a
-// transaction and a time limit of its own: with many messages waiting it is slow, and neither a save nor the decisions beside it wait for it.
-func (s *Service) onTheirWay(ctx context.Context, rc *core.RequestCtx, alerts []string, holds bool) *int64 {
+// onTheirWay is how many messages about the alerts are decided and not finished, or nil when that can't be found out within limit. It has a
+// transaction of its own: with many messages waiting it is slow, and neither a save nor the decisions beside it wait for it.
+func (s *Service) onTheirWay(ctx context.Context, rc *core.RequestCtx, alerts []string, holds bool, limit time.Duration) *int64 {
 	var n int64
 	if !holds || len(alerts) == 0 {
 		return &n
 	}
-	ctx, cancel := context.WithTimeout(ctx, messagesTimeout+500*time.Millisecond) // for the connection too
+	ctx, cancel := context.WithTimeout(ctx, limit+500*time.Millisecond) // for the connection too
 	defer cancel()
 	err := s.o.DB.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		if err := tx.DisableJIT(ctx); err != nil {
 			return err
 		}
-		if err := tx.SetStatementTimeout(ctx, messagesTimeout); err != nil {
+		if err := tx.SetStatementTimeout(ctx, limit); err != nil {
 			return err
 		}
 		var err error
@@ -560,7 +562,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, i
 		return err
 	})
 	if err == nil {
-		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive)
+		out.OnTheirWay = s.onTheirWay(ctx, rc, about, out.Silence.State == StateActive, messagesTimeout)
 	}
 	return out, s.done(ctx, rc, "update", uid, out.Changed, err)
 }

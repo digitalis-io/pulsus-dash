@@ -1267,7 +1267,8 @@ pub struct Route {
   was held back and has moved to another group is told there first; only then does its old group tell its end. A silence MAY be created from a change ticket (ALR-079, SHOULD): the
   ServiceNow change request's CI and slot become scope and times.
   A Responder MAY silence anything (`alert.silence`), and change or end any silence. The API counts what a scope covers with the dispatcher's own matching: a **broad** one
-  (everything, 25 rules, half of the enabled rules from 3 on, or 50 alerts now) is saved only with a confirmed number of rules that is not lower than the present one. A rule without a series, whose alerts may satisfy a condition once it fires, MUST be named as unsure and counted as covered.
+  (everything, 25 rules, half of the enabled rules from 3 on, or 50 alerts now) is saved only with a confirmed number of rules that is not lower than the present one. A rule without a series, whose alerts may satisfy a condition once it fires, MUST be named as unsure, and
+  counts as covered when each condition on a label that it doesn't set is an `isNot`; `is` and `startsWith` name what they cover and ask for no confirmation of it.
   No count MAY depend on a rule that the caller cannot read (T16-036); the answer says only that there may be others. A save takes the lock alone, for at most 2 s, and counts the messages on their way after it has committed. An end needs neither
   the secret store nor the redaction policy, nor that the silence can be read. A condition on a label with a value that masking changes is refused, so that no count tells what is masked;
   and so is a mask in place of a value, which is never stored as the value.

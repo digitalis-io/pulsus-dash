@@ -135,10 +135,11 @@ jq -c '.unsure | {count, rules: [.rules[] | {uid, title}]}' preview.json
 {"count": 0, "rules": []}
 ```
 
-They aren't in `covers.rules`, but you confirm them too. If you don't mean them, name your rules, folders or boards beside the condition. Rules whose series are there, healthy or not, are always judged. The
+They aren't in `covers.rules`. With `is` or `startsWith` you have named what is covered, so nothing more is asked of you. With `isNot` alone you have only named what isn't: then these rules count as covered, and you confirm them
+too. If you don't mean them, name your rules, folders or boards beside the condition. Rules whose series are there, healthy or not, are always judged. The
 answer to a save has `unsure` too.
 
-**Confirm the count.** Send the preview's `confirmRules`: the rules that it covers and those that can't be judged. If there are more by now, the silence is refused with 409 and the reason
+**Confirm the count.** Send the preview's `confirmRules`: the rules that it covers, and with `isNot` alone those that can't be judged too. If there are more by now, the silence is refused with 409 and the reason
 `silence.confirm`, and `hint` has the present numbers (`confirmRules`, `unsure` of them, and `alerts`):
 
 ```sh
@@ -151,7 +152,7 @@ api "$PULSUSIX/api/dash/v1/alerting/silences" -H 'Content-Type: application/json
 {"uid": "upgrade-1798362000", "state": "planned", "window": {"start": 1798448400000, "end": 1798462800000}}
 ```
 
-A **broad** silence is always refused without `confirmRules`. Broad is: everything; 25 rules or more; half of the rules that aren't paused, from three on; or 50 alerts that fire now. Rules that can't be judged count as covered.
+A **broad** silence is always refused without `confirmRules`. Broad is: everything; 25 rules or more; half of the rules that aren't paused, from three on; or 50 alerts that fire now. Rules that can't be judged count only with `isNot` alone, as above.
 
 **Choose a `uid`** as here (up to 40 lower case letters, digits and `-`), and you can send the request again when you got no answer: 409 with the reason `silence.uid.taken`
 says that it is there.
@@ -267,7 +268,7 @@ api -X POST "$PULSUSIX/api/dash/v1/alerting/silences/$DEPLOY/end" -d '{"which": 
 "ended"
 ```
 
-With `confirmRules: 5` the script stops when the condition covers more than five rules one day, those that can't be judged included.
+With `confirmRules: 5` the script stops when the condition covers more than five rules one day. Rules without a series now don't stop it, because the condition is an `is`.
 
 **If you manage silences as code:** use `from` and `until`, which come back as you sent them; `minutes` comes back as the `from` and `until` that it stood for. Give your own `uid`. There is no
 delete: end all of it, and it is kept as `ended`. A `uid` can't be used again.

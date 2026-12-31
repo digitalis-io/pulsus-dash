@@ -1800,7 +1800,7 @@ paths:
       operationId: createSilence
       summary: 'Silence alerts: now, later or repeatedly'
       tags: [alerting]
-      description: 'Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server''s database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Rules of which nobody can say now whether it covers them (unsure) count as covered. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.'
+      description: 'Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server''s database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Of the rules of which nobody can say now whether it covers them (unsure) those count as covered for which only isNot conditions are open: is and startsWith name what they cover. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.'
       x-permission: alert.silence
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SilenceInput' } } } }
       responses:
@@ -5781,7 +5781,7 @@ components:
       type: object
       additionalProperties: false
       required: [count, rules]
-      description: 'Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules'
+      description: 'Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more'
       properties:
         count: { type: integer }
         rules: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SilenceRef' }, description: 'The first of them, by uid' }
@@ -5802,7 +5802,7 @@ components:
         onTheirWay: { type: [integer, 'null'], format: int64, description: 'Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time' }
         heldBack: { type: integer, format: int64, description: 'Alerts that it does not cover but that an inhibition rule holds back because of one that it covers. They stay held back' }
         warnings: { type: array, items: { type: string, enum: [nothingNow, ruleLevelNotCovered, unsureRules, otherRules, broad, overlaps] }, description: 'nothingNow: it covers no alert now. ruleLevelNotCovered: a rule''s own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now' }
-        confirmRules: { type: integer, description: 'What to send as confirmRules with the save: covers.rules and unsure.count together. A broad silence needs it' }
+        confirmRules: { type: integer, description: 'What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it' }
     SilenceLabels:
       type: object
       additionalProperties: false

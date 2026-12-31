@@ -1812,7 +1812,7 @@ export interface paths {
         put?: never;
         /**
          * Silence alerts: now, later or repeatedly
-         * @description Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server's database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Rules of which nobody can say now whether it covers them (unsure) count as covered. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.
+         * @description Make a silence: nobody is told about the alerts that it covers while one of its windows lasts (ALR-077, ALR-078, ADR-0098). States, history and incidents go on. Once this has answered no message is decided about them; messages decided before (onTheirWay) still arrive. A schedule in minutes begins now, by the time of the server's database. With a uid of your own the request can be sent again: the second one is refused with silence.uid.taken. A broad silence needs confirmRules: one that covers everything, 25 rules, half of the enabled rules (from 3 on) or 50 alerts that fire now. Of the rules of which nobody can say now whether it covers them (unsure) those count as covered for which only isNot conditions are open: is and startsWith name what they cover. A confirmRules that is sent holds for any silence. One silence.create audit event. Body at most 256 KiB. Hand-written handler; excluded from server generation.
          */
         post: operations["createSilence"];
         delete?: never;
@@ -6193,7 +6193,7 @@ export interface components {
             /** @description The present silence, when hint.reason is stale */
             current?: components["schemas"]["Silence"];
         };
-        /** @description Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules */
+        /** @description Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more */
         SilenceUnsure: {
             count: number;
             /** @description The first of them, by uid */
@@ -6226,7 +6226,7 @@ export interface components {
             heldBack: number;
             /** @description nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now */
             warnings: ("nothingNow" | "ruleLevelNotCovered" | "unsureRules" | "otherRules" | "broad" | "overlaps")[];
-            /** @description What to send as confirmRules with the save: covers.rules and unsure.count together. A broad silence needs it */
+            /** @description What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it */
             confirmRules: number;
         };
         SilenceLabels: {

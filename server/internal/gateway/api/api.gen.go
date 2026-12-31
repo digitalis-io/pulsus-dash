@@ -11430,7 +11430,7 @@ type SilenceList struct {
 
 // SilencePreview defines model for SilencePreview.
 type SilencePreview struct {
-	// ConfirmRules What to send as confirmRules with the save: covers.rules and unsure.count together. A broad silence needs it
+	// ConfirmRules What to send as confirmRules with the save: covers.rules, and those of unsure for which only isNot conditions are open. A broad silence needs it
 	ConfirmRules int `json:"confirmRules"`
 
 	// Covers Exact counts of now, of the rules that the caller may read (for others see the warning otherRules). alerts is firing, nodata and error together: those of which people are told. rules are those that it covers whether they fire or not, as far as their place, their own labels and their alerts of now tell. Alerts of rules that never notify are not counted
@@ -11452,7 +11452,7 @@ type SilencePreview struct {
 	// OnTheirWay Messages about the covered alerts that are decided and still arrive; 0 when it begins later. null: not known, since they could not be counted in time
 	OnTheirWay *int64 `json:"onTheirWay"`
 
-	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
 	Unsure SilenceUnsure `json:"unsure"`
 
 	// Warnings nothingNow: it covers no alert now. ruleLevelNotCovered: a rule's own NoData or Error alert lacks a label that a condition asks for, so it is still sent. unsureRules: of some rules it cannot be said now whether it covers them (unsure). otherRules: it may also cover alerts of rules that the caller may not read; nothing else is said of them. broad: the save needs confirmRules. overlaps: another silence covers some of the alerts now
@@ -11562,7 +11562,7 @@ type SilenceSaved struct {
 	OnTheirWay *int64  `json:"onTheirWay"`
 	Silence    Silence `json:"silence"`
 
-	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+	// Unsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
 	Unsure SilenceUnsure `json:"unsure"`
 }
 
@@ -11615,7 +11615,7 @@ type SilenceScopeConditionsOp string
 // SilenceScopeEverything All alerts
 type SilenceScopeEverything bool
 
-// SilenceUnsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules, but they count in confirmRules
+// SilenceUnsure Rules in the scope that have no series now, so nobody can say whether a condition on a label of a series covers them. Once they fire their alerts may be covered. They are not in covers.rules. In confirmRules, and for broad, those count for which every condition on a label that they do not set is an isNot: it names what is not covered, so it may cover anything else. is and startsWith name what they cover, and ask for nothing more
 type SilenceUnsure struct {
 	Count int `json:"count"`
 
