@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -199,16 +200,85 @@ func TestTraceqlRange(t *testing.T) {
 	ask(`{ kind = server } && { kind = client }`, "")
 }
 
-// prop:trace-filters: with a filter that nothing meets no text finds anything, whatever its brackets, quotes and variables are.
+var (
+	judgeString = regexp.MustCompile("\"(?:[^\"\\\\\n]|\\\\.)*\"|`[^`]*`")
+	judgeSteps  = regexp.MustCompile(`\{(?:\(([^{}]*)\) &&\s*|\s*)\.env = Q \}`)
+	judgeCall   = regexp.MustCompile(`[a-z_]+\s*\([^()]*\)`)
+	judgeGroup  = regexp.MustCompile(`\(([^()]*)\)`)
+	judgeBeside = regexp.MustCompile(`\|\||&&`)
+	judgeSign   = regexp.MustCompile(`[&<>!~=]+`)
+)
+
+// eachPartFiltered judges a text that was planned with a filter of env, by reducing it from within and apart from the planner: each
+// part of it begins with a `{ … }` that the filter holds for.
+func eachPartFiltered(text string) bool {
+	text = judgeString.ReplaceAllString(text, "Q")
+	if strings.Contains(text, "'") || strings.Contains(text, "/*") {
+		return false
+	}
+	ok := true
+	text = judgeSteps.ReplaceAllStringFunc(text, func(s string) string {
+		depth := 0
+		for _, c := range judgeSteps.FindStringSubmatch(s)[1] {
+			if c == '(' {
+				depth++
+			} else if c == ')' {
+				depth--
+			}
+			ok = ok && depth >= 0
+		}
+		ok = ok && depth == 0
+		return "S"
+	})
+	parts := func(s string) bool {
+		for _, part := range judgeBeside.Split(s, -1) {
+			head, _, _ := strings.Cut(part, "|")
+			for _, side := range judgeSign.Split(head, -1) {
+				if !strings.Contains(side, "S") {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for before := ""; before != text; {
+		before = text
+		if text = judgeCall.ReplaceAllString(text, "F"); text != before {
+			continue
+		}
+		text = judgeGroup.ReplaceAllStringFunc(text, func(s string) string {
+			if parts(s[1 : len(s)-1]) {
+				return "S"
+			}
+			return "N"
+		})
+	}
+	return ok && !strings.ContainsAny(text, "{}()\"`") && parts(text)
+}
+
+// prop:trace-filters: with a filter that nothing meets no text finds anything, whatever its brackets, quotes and variables are; and
+// each part of what is sent has the filter, also where the made-up source refuses what another may take.
 func TestTraceFiltersHold(t *testing.T) {
 	_, h := madeUp(t)
 	pieces := []string{"{", "}", "(", ")", " || ", " && ", `"`, "`", "\\", "\n", " | ", "//", "/*", "*/", "#", "'", " ", "$v", `"$v"`, "true", "kind = server", "kind = client)", "(status = error",
-		") || (", `.a = ") || ("`, `span."a) || (b" != nil`, "duration > 1ms", "nestedSetParent < 0", " | rate()", " | count_over_time() by (kind)", " | select(name)", "{ }", " && { }", " || { kind = server }"}
+		") || (", `.a = ") || ("`, `span."a) || (b" != nil`, "duration > 1ms", "nestedSetParent < 0", " | rate()", " | count_over_time() by (kind)", " | select(name)", "{ }", " && { }", " || { kind = server }",
+		" || (1 > 0)", "1 > 0", "100 * ", " * 100", " >> ", " > ", "by(name)", "count() > 0", " || ({ }", ") || "}
 	whole := []string{`{ kind = server }`, `{ kind = server || kind = client }`, `{ (kind = server || status = error) && duration > 1ms }`, `{ }`, `{ kind = server } && { kind = client }`,
-		`{ kind = server) || (kind = client }`, `{ kind = server || kind = client } | count_over_time()`, `{ } | rate() by (kind)`, `{ .a = $v }`, `{ .a = "$v" || true }`, `{ true } | compare({ kind = server })`}
-	values := []string{`1) || (kind = server`, `1 || kind = server`, `x" || true || .a = "`, `1 } || { true`, `"`, "`", `)`, `(`, "\n", `1) || (true) || (.a = 1`}
-	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same texts each time
-	answered, refused := 0, 0
+		`{ kind = server) || (kind = client }`, `{ kind = server || kind = client } | count_over_time()`, `{ } | rate() by (kind)`, `{ .a = $v }`, `{ .a = "$v" || true }`, `{ true } | compare({ kind = server })`,
+		`({ }) || ({ kind = server })`, `({ } | count() > 1) && ({ } | by(name))`, `{ } $v`, `100 * ({ } | rate())`}
+	values := []string{`1) || (kind = server`, `1 || kind = server`, `x" || true || .a = "`, `1 } || { true`, `"`, "`", `)`, `(`, "\n", `1) || (true) || (.a = 1`, `|| (1 > 0)`, `|| 1 > 0`, `| by(name)`}
+	rnd := rand.New(rand.NewPCG(1, 2))       //nolint:gosec // the same texts each time
+	for text, want := range map[string]bool{ // the judge itself
+		`{ .env = "x" }`: true, `{( .a = ")" ) && .env = "x" } | rate()`: true, `100 * ({ .env = "x" } | rate())`: true,
+		`({ .env = "x" } >> { .env = "x" }) || { .env = "x" } | count() > (1 + 2) | select(status)`: true, `{ .env = "x" } with (a=true)`: true,
+		`{( .a = 1) || (.b = 2 ) && .env = "x" }`: false, `({ .env = "x" }) || (1 > 0)`: false, `{ .env = "x" } || 1 > 0 | select(status)`: false,
+		`{ .a = 1 }`: false, `(1 > 0 | by(name)) || ({ .env = "x" })`: false, `{ .env = "x" } || count() > 0`: false, `{( .a = '(' ) && .env = "x" }`: false,
+	} {
+		if eachPartFiltered(text) != want {
+			t.Errorf("the judge of %s: %v", text, !want)
+		}
+	}
+	answered, refused, judged := 0, 0, 0
 	for i := range 20_000 {
 		q := whole[rnd.IntN(len(whole))]
 		for range rnd.IntN(4) {
@@ -220,12 +290,26 @@ func TestTraceFiltersHold(t *testing.T) {
 		rec := postJSON(h, tracePath, string(body))
 		if rec.Code != 200 {
 			refused++
+			var e struct {
+				Error struct{ Planned *struct{ Query string } }
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &e); err != nil {
+				t.Fatal(err)
+			}
+			if p := e.Error.Planned; p != nil {
+				if judged++; !eachPartFiltered(p.Query) {
+					t.Errorf("sent with a part that has no filter: %q, sent %q", q, p.Query)
+				}
+			}
 			continue
 		}
 		answered++
 		var a tracesAnswer
 		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
 			t.Fatal(err)
+		}
+		if !eachPartFiltered(a.Planned.Query) {
+			t.Errorf("answered with a part that has no filter: %q, sent %q", q, a.Planned.Query)
 		}
 		found := len(a.Traces) > 0
 		for _, f := range a.Frames {
@@ -235,8 +319,8 @@ func TestTraceFiltersHold(t *testing.T) {
 			t.Errorf("found with a filter that nothing meets: %q, sent %q", q, a.Planned.Query)
 		}
 	}
-	if answered < 2000 || refused < 2000 {
-		t.Errorf("%d answered, %d refused: that proves little", answered, refused)
+	if answered < 2000 || refused < 2000 || judged < 500 {
+		t.Errorf("%d answered, %d refused, %d of them by the source: that proves little", answered, refused, judged)
 	}
 }
 

@@ -485,7 +485,7 @@ jq '.query = "{ nestedSetParent < 0 } | quantile_over_time(duration, .95) by (st
 - **Two steps of one request can be searched, not counted.** `{ … } && { … }` with a function is refused with `traces.two_steps`, and one with an operator such as `>>` with `traces.by_hand`.
 
 Both forms take `vars` and `filters`, as the other queries. A filter is added to every `{ … }` as `.name = "value"`, the attribute of just this name with a text as its value.
-So that filters hold for all that is found, a query with filters is refused with `traces.filters_open` when a bracket, brace or quote in it isn't closed or closes nothing, or when a part of it, such as `count() > 2`, doesn't begin with `{ … }`.
+So that filters hold for all that is found, a query with filters is refused with `traces.filters_open` when a bracket, brace or quote in it isn't closed or closes nothing, when a part of it, such as `count() > 2` or `1 > 0`, has no `{ … }` of its own, or when `'` or `/*` stands outside a text.
 A text in `"…"` has no line breaks then; write `\n`.
 `planned.query` is what was sent. **That may be 7,168 bytes long once URL-encoded**, or the answer is 413.
 
