@@ -37,10 +37,10 @@ export type Edit =
   | { readonly do: 'addStep'; readonly conditions: readonly Condition[] }
   | { readonly do: 'removeStep'; readonly step: number }
   /**
-   * "Only" on what some step of the request has, maybe not the first. Where the query is about first steps of requests,
-   * it is about steps with this value afterwards, and durations are those of the whole request. Where it says more about
-   * the first step, the value is asked of a step of its own instead, so that the list stays exact. `within`: the
-   * durations that are selected.
+   * "Only" on what some step of the request has, maybe not the first; `onlyAs` says which form it takes. Where the query is
+   * about first steps of requests and no more, it is about steps with this value afterwards, and durations are those of the
+   * whole request. Else the value is asked of a step of its own, so that the list stays exact; that can't be counted, so
+   * it is refused where numbers follow. `within`: the durations that are selected.
    */
   | {
       readonly do: 'only';
@@ -134,6 +134,19 @@ export function conditionText(condition: Condition): string | null {
     }
   }
 }
+
+/** The comparisons that a condition consists of: both ends of a range may stand apart. */
+const partTexts = (c: Condition): (string | null)[] =>
+  c.kind === 'range' && c.min !== undefined && c.max !== undefined
+    ? [
+        conditionText({ kind: 'range', field: c.field, min: c.min }),
+        conditionText({ kind: 'range', field: c.field, max: c.max }),
+      ]
+    : [conditionText(c)];
+
+/** Those of a part of the text; null for one with a variable, which is like no other. */
+const partsOf = (i: Item): (string | null)[] =>
+  i.kind === 'condition' && !i.variable ? partTexts(i.condition) : [null];
 
 const FUNCTIONS: Readonly<Record<Measure['of'], string>> = {
   rate: 'rate',
@@ -245,25 +258,32 @@ class Editor {
   }
 
   #only({ condition, within = {} }: Extract<Edit, { do: 'only' }>): Result {
-    const items = this.#items(0);
     const some = within.min !== undefined || within.max !== undefined;
     const range = (field: Field): Condition[] =>
       some ? [{ kind: 'range', field, ...within }] : [];
-    const add = (c: Condition): Edit => ({ do: 'add', condition: c });
-    const known = items.flatMap((i) => (i.kind === 'condition' ? [i.condition] : []));
-    if (!known.some((c) => c.kind === 'first'))
-      return this.#each([condition, ...range(DURATION)].map(add));
-    const lengths = known.filter((c) => c.kind === 'range' && sameField(c.field, DURATION));
-    const more = lengths.length + known.filter((c) => c.kind === 'first').length < items.length;
-    if (more) {
-      // What it says of the first step is untrue of another one.
-      const step: Edit = { do: 'addStep', conditions: [condition] };
-      return this.#each([...range(DURATION).map(add), step]);
+    const add = (c: Condition, step: number): Edit => ({ do: 'add', condition: c, step });
+    const step = firstOf(this.#r);
+    const beside = (conditions: Condition[]): Edit => ({ do: 'addStep', conditions });
+    switch (onlyAs(this.#r)) {
+      case 'beside':
+        return this.#each(
+          step < 0
+            ? [beside([condition, ...range(WHOLE)])]
+            : [...range(DURATION).map((c) => add(c, step)), beside([condition])],
+        );
+      case 'instead': {
+        const whole = this.#items(step).flatMap((i) =>
+          i.kind === 'condition' && i.condition.kind === 'range'
+            ? [{ ...i.condition, field: WHOLE }]
+            : [],
+        );
+        const texts = [condition, ...whole, ...range(WHOLE)].map(conditionText);
+        if (texts.includes(null)) return refused('value');
+        return this.#put(this.#insideOf(step), ` ${[...new Set(texts)].join(' && ')} `);
+      }
+      default:
+        return this.#each([condition, ...range(DURATION)].map((c) => add(c, 0)));
     }
-    const whole = lengths.map((c) => ({ ...c, field: WHOLE }));
-    const texts = [condition, ...whole, ...range(WHOLE)].map(conditionText);
-    if (texts.includes(null)) return refused('value');
-    return this.#put(this.#insideOf(0), ` ${[...new Set(texts)].join(' && ')} `);
   }
 
   run(e: Edit): Result {
@@ -281,10 +301,9 @@ class Editor {
         if (r.steps[step] === undefined) return refused('nothing-there');
         const text = conditionText(e.condition);
         if (text === null) return refused('value');
-        const there = this.#items(step).some(
-          (i) => i.kind === 'condition' && !i.variable && conditionText(i.condition) === text,
-        );
-        return there ? { text: r.text } : this.#add(step, text);
+        const there = this.#items(step).flatMap(partsOf);
+        const own = partTexts(e.condition);
+        return own.every((t) => there.includes(t)) ? { text: r.text } : this.#add(step, text);
       }
       case 'replace': {
         const own = this.#items(e.at.step)[e.at.item];
@@ -301,6 +320,12 @@ class Editor {
         if (own.kind === 'hand') return refused('by-hand');
         if (!canNegate(own.condition)) return refused('nothing-there');
         const text = r.text.slice(own.from, own.to);
+        // `!~` would leave out numbers, which are not one of these texts either.
+        if (
+          own.condition.kind === 'is' &&
+          lexTraceQL(text).some((t) => text.slice(t.from, t.to) === '=~')
+        )
+          return this.#put(own, conditionText({ ...own.condition, not: true }) ?? text);
         const turned = lexTraceQL(text).map((t) => {
           const word = text.slice(t.from, t.to);
           return t.kind === 'op' ? (OPPOSITE[word] ?? word) : word;
@@ -312,9 +337,15 @@ class Editor {
       case 'addStep': {
         const texts = e.conditions.map(conditionText);
         if (texts.length === 0 || texts.includes(null)) return refused('value');
+        const own = e.conditions.flatMap(partTexts);
+        const there = r.steps.some((s) => {
+          const parts = s.items.flatMap(partsOf);
+          return own.every((t) => parts.includes(t)) && parts.every((t) => own.includes(t));
+        });
+        if (there) return { text: r.text };
         if (r.tail !== null) return refused(r.tail.kind === 'hand' ? 'by-hand' : 'two-steps');
         const to = r.steps.at(-1)?.to ?? 0;
-        const conditions = texts.join(' && ');
+        const conditions = [...new Set(texts)].join(' && ');
         if (r.steps.length === 1 && this.#items(0).length === 0) return this.#add(0, conditions);
         return this.#put({ from: to, to }, ` && { ${conditions} }`);
       }
@@ -342,7 +373,29 @@ class Editor {
 /** Whether there is an opposite of it that is one condition again. */
 export const canNegate = (c: Condition): boolean => c.kind !== 'range' && c.kind !== 'first';
 
-export const onlyAs = (_r: Reading): 'here' | 'instead' | 'beside' | null => null;
+/** The `{ … }` that is about the first step; -1 for none. */
+const firstOf = (r: Reading): number =>
+  r.steps.findIndex((s) =>
+    s.items.some((i) => i.kind === 'condition' && i.condition.kind === 'first'),
+  );
+
+/**
+ * What "only" makes of its value, to be said beside the control: one more condition `here`; a condition `instead` of "first
+ * step of a request"; or one of another step of the same request, `beside` those that are asked for. Null: nothing is read.
+ */
+export function onlyAs(r: Reading): 'here' | 'instead' | 'beside' | null {
+  if (r.kind === 'hand') return null;
+  const step = firstOf(r);
+  if (step < 0) return r.steps.length > 1 ? 'beside' : 'here';
+  // What follows the braces speaks of first steps, and what else is asked of the first step is untrue of another one.
+  const alone = (r.steps[step]?.items ?? []).every(
+    (i) =>
+      i.kind === 'condition' &&
+      (i.condition.kind === 'first' ||
+        (i.condition.kind === 'range' && sameField(i.condition.field, DURATION))),
+  );
+  return alone && r.tail === null ? 'instead' : 'beside';
+}
 
 /** Why an edit can't be made, for a control that is off; null when it can. */
 export function whyNot(r: Reading, e: Edit): Refusal | null {

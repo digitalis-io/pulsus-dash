@@ -84,6 +84,12 @@ function written(rest: Pairs, own: Readonly<Record<string, string | null>>): Sea
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
+/** From and to as whole numbers around them, none below 0. */
+const around = (from: number, to: number): [number, number] => [
+  Math.max(0, Math.floor(from)),
+  Math.ceil(to),
+];
+
 const name = (a: TraceAttribute | null): string | null => (a === null ? null : fieldText(a));
 
 export function readFind(rest: Pairs): FindAsks {
@@ -101,7 +107,7 @@ export const writeFind = (rest: Pairs, { q, by, sel, show, stands }: FindAsks): 
   written(rest, {
     q: q.trim() === '' ? '' : q,
     by: name(by),
-    sel: sel === null ? null : [sel.from, sel.to, sel.min, sel.max].join(','),
+    sel: sel === null ? null : [...around(sel.from, sel.to), ...around(sel.min, sel.max)].join(','),
     show,
     view: stands ? '3d' : null,
   });
@@ -121,8 +127,8 @@ export const writeOne = (rest: Pairs, { split, step, view, at }: OneAsks): Searc
   written(rest, {
     split: name(split),
     step,
-    view: view === null ? null : `${view.from}-${view.to}`,
-    at: at === null ? null : String(at),
+    view: view === null ? null : around(view.from, view.to).join('-'),
+    at: at === null ? null : String(Math.round(at)),
   });
 
 export const readTwo = (rest: Pairs): TwoAsks => ({

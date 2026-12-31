@@ -14,6 +14,13 @@ export const tracesQueryMessages = {
   'field.span:parentID': 'id of the step before',
   'field.rootName': 'name of the first step',
 
+  // An attribute whose name could mean another one, too.
+  'in.resource': '{field} (resource)',
+  'in.span': '{field} (step)',
+  'in.event': '{field} (event)',
+  'in.scope': '{field} (instrumentation)',
+  'in.any': '{field} (step or resource)',
+
   // Conditions.
   is: '{field} is {values}',
   isNot: '{field} is not {values}',
@@ -40,6 +47,12 @@ export const tracesQueryMessages = {
   quoted: '“{text}”',
   empty: 'empty',
   none: 'nothing',
+
+  // What “only” does with its value.
+  'only.here': 'Adds it to the conditions',
+  'only.instead':
+    'Takes the place of “first step of a request”; durations are of the whole request',
+  'only.beside': 'Asks it of another step of the same request',
 
   // Why a control is off.
   'why.by-hand': 'Written by hand, so change it in the text',

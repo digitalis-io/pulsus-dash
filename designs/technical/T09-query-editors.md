@@ -727,7 +727,9 @@ of them, a text inside, a range, or "first step of a request". A `{ … }` after
 3. A key that is more than letters, digits, `_` and dots is written in quotes. A `$` that isn't a variable is escaped, and a string with a variable is never rewritten.
 4. Several values are written as comparisons joined by `||`, not as a pattern, which only texts can meet.
 5. Two `{ … }` can't be counted by the source, so a measure over them is refused.
-6. "Only" on a value that some inner step has takes the place of "first step of a request", with durations of the whole request. Where the query says more about the first step, it MUST be asked of a step of its own instead.
+6. "Only" on a value that some inner step has takes the place of "first step of a request", with durations of the whole request. Where the query says more about the first step it MUST be asked of a step of its own instead, and where a
+   measure or anything else follows the braces it MUST be refused, as that would then be about other steps. The control says which form it takes.
+7. "Isn't" MUST find just the steps that have the field with another value, numbers and booleans too, however the list was typed.
 
 Tests: `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`.
 

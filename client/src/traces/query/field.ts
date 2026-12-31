@@ -49,7 +49,15 @@ const TYPES: Readonly<Record<Intrinsic, ValueType>> = {
   rootName: 'string',
 };
 
-const SCOPES: readonly string[] = ['resource', 'span', 'event', 'scope'] satisfies TraceScope[];
+/** How a query writes each scope. That of the instrumentation has another name in the API; the source refuses `scope.x`. */
+const WRITTEN: Readonly<Record<TraceScope | 'any', string>> = {
+  resource: 'resource',
+  span: 'span',
+  event: 'event',
+  scope: 'instrumentation',
+  any: '',
+};
+const SCOPES = Object.keys(WRITTEN) as (TraceScope | 'any')[];
 
 /** A key that is read without quotes. */
 const BARE = /^[A-Za-z_][\w.\-/]*$/;
@@ -65,7 +73,7 @@ export const sameField = (a: Field, b: Field): boolean =>
 export function fieldText(f: Field): string | null {
   if ('intrinsic' in f) return f.intrinsic;
   if (f.key === '' || /\p{Surrogate}/u.test(f.key)) return null;
-  return `${f.scope === 'any' ? '' : f.scope}.${PLAIN.test(f.key) ? f.key : quote(f.key)}`;
+  return `${WRITTEN[f.scope]}.${PLAIN.test(f.key) ? f.key : quote(f.key)}`;
 }
 
 /** Whether steps can be told apart by it: what the API takes as `by` and `split`. */
@@ -106,11 +114,11 @@ export function fieldAt(
     const intrinsic = Object.hasOwn(ALIASES, word) ? ALIASES[word] : undefined;
     return intrinsic === undefined ? null : { field: { intrinsic }, next: i + 1 };
   }
-  const scope = dot === 0 ? 'any' : word.slice(0, dot);
-  if (scope !== 'any' && !SCOPES.includes(scope)) return null;
+  const scope = SCOPES.find((s) => WRITTEN[s] === word.slice(0, dot));
+  if (scope === undefined) return null;
   const bare = word.slice(dot + 1);
   const made = (key: string, next: number) => ({
-    field: { scope: scope as TraceScope | 'any', key },
+    field: { scope, key },
     next,
   });
   if (bare !== '') return BARE.test(bare) ? made(bare, i + 1) : null;

@@ -15,7 +15,7 @@ It is plain TypeScript in `client/src/traces/query/`, without React, the editor 
 |---|---|
 | `read.ts` | `readQuery(text)`: the conditions, each with its place; `readValue(text)`: one value |
 | `edit.ts` | `apply(reading, edit)`: the text after an edit; `whyNot(reading, edit)`: why it can't be made, for a control that is off |
-| `chips.ts` | `chipsOf(reading)`: the conditions in words, and what a press may do to each; `whyWords(why)` |
+| `chips.ts` | `chipsOf(reading)`: the conditions in words, and what a press may do to each; `onlyWords(as)`, `whyWords(why)` |
 | `field.ts` | `fieldText`, `readField`: an attribute as TraceQL writes it, and back |
 | `value.ts` | values with their types: `valueOf(type, text)` for one that was typed, `literalOf`, `durationText(ns)`, `durationNs(text)` |
 
@@ -39,18 +39,19 @@ text = apply(readQuery(text), { do: 'remove', at: { step: 0, item: 0 } }); // { 
 | `is`, several | `(f = "a" \|\| f = 1)` | `f =~ "a\|b"` |
 | `is` with `not` | `f != 1`, `(f != "a" && f != 1)` | |
 | `is` with the value null: the step hasn't got it; with `not`: it has | `f = nil`, `f != nil` | |
-| `contains` | `f =~ "(?s).*text.*"` (`(?s)`: the text may have several lines) | `f =~ ".*text.*"` |
-| `matches`, a pattern of any other kind | `f =~ "a.*"` | |
+| `contains` | `f =~ "(?s).*text.*"` (`(?s)`: the text may have several lines) | |
+| `matches`, a pattern of any other kind | `f =~ "a.*"` | `f =~ ".*text.*"`, which misses texts of several lines |
 | `range` | `f > 1`, `f <= 5`, `f > 1 && f <= 5` | |
 | `first`, the first step of a request | `nestedSetParent < 0` | `nestedSetParent = -1` |
 
 - **"Is not" is about steps that have the attribute.** A step without it is found by neither `is` nor `is not`.
 - A range with both ends is two comparisons. One below and then one above for the same field, side by side, are read as one condition.
 - `f !~ "a|b"` stays a pattern: it leaves out numbers, which `f != "a"` doesn't.
+- A pattern meets the whole of a text, as the source has it.
 - A list isn't written as a pattern, so that a number stays a number.
 
 **A value keeps its type**, from the API's answer (`TraceValue`) into the text and back: `"1"` is not `1`, and a floating 1 is `1.0`. Whole numbers are exact to 64 bits, durations to the ns.
-A key is written without quotes only if it has nothing but letters, digits, `_` and dots between them; else `span."a-b"`. A `$` before a name is written `\x24`, or the server would take it for a variable.
+A key is written without quotes only if it has nothing but letters, digits, `_` and dots between them; else `span."a-b"`. The scope of the instrumentation is `scope` in the API and `instrumentation.x` in a query; the source refuses `scope.x`, so that stays by hand. A `$` before a name is written `\x24`, or the server would take it for a variable.
 
 ### Written by hand
 
@@ -70,10 +71,23 @@ A string with `$name` in it is read and marked `variable`: it can be taken out o
 | `do` | What it does |
 |---|---|
 | `add` | One more condition, in the first `{ … }` or in `step`. One that is there already isn't added again |
-| `replace`, `negate`, `remove` | The condition at `at: { step, item }` |
-| `addStep`, `removeStep` | "In the same request a step with …": another `{ … }`, joined by `&&` |
-| `only` | For a value of some step of the request: takes the place of "first step of a request", and `duration` becomes `trace:duration`. If the query says more about the first step, the value is asked of a step of its own (`&& { … }`), or the list would hold other requests |
+| `replace`, `negate`, `remove` | The condition at `at: { step, item }`. "Isn't" of a list typed as a pattern is written anew as `!=`, since `!~` leaves out numbers |
+| `addStep`, `removeStep` | "In the same request a step with …": another `{ … }`, joined by `&&`. One that is there already isn't added again |
+| `only` | For a value of some step of the request, in one of three forms ([below](#only)) |
 | `count` | Numbers over time: `measure` (`rate`, `count`, `sum`, `avg`, `min`, `max`, `histogram`, `quantile`), `by`, `keep` (the top or bottom few). Null: traces again |
+
+#### Only
+
+`onlyAs(reading)` says which form it takes, and `onlyWords` says it to the person:
+
+| Form | When | What it does |
+|---|---|---|
+| `here` | the query is about all steps | one more condition |
+| `instead` | a `{ … }` asks for the first step and at most its duration, and nothing follows the braces | takes its place, and `duration` becomes `trace:duration` |
+| `beside` | the query says more about the first step, has several `{ … }`, or something follows the braces | asks it of a step of its own, `&& { … }`, or the list would hold other requests |
+
+After "first step" is gone, `| quantile_over_time(duration, 0.95)` would be about inner steps and no longer about requests. So where something follows the braces the form is `beside`, and as that can't be counted, it
+is refused: `two-steps` for a measure, `by-hand` for anything else.
 
 An edit changes nothing beside its place, spaces included, or it is refused and `apply` gives the text back as it was:
 
@@ -86,6 +100,11 @@ An edit changes nothing beside its place, spaces included, or it is refused and 
 | `nothing-there` | no such place, or nothing to turn round (a range, the first step) |
 
 The share of failed steps isn't one measure in TraceQL: ask for the count twice, once with `status = error`.
+
+### Chips
+
+A name that could mean another field has its scope beside it: "name (step) is x" is `span.name`, "name is x" the name of the step. So has a key that the query asks for in two scopes. `field` is always the whole name, for a tip. A text
+that could be taken for a number, a list, "nothing" or "empty" is in quotes.
 
 ## Addresses
 
@@ -105,7 +124,7 @@ isn't the one for the number 1. What can't be read says nothing.
 | `unit:traceql-lex` | the tokens, and what the editor marks |
 | `unit:traceql-chips` | each task with its exact text; what is read and what stays by hand; refusals; words; values and fields |
 | `prop:traceql-roundtrip` | thousands of made-up queries, typed and by controls: what comes back is what was asked for, and each edit does what it says, judged by the steps that are found |
-| `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds 400 texts with the steps each finds, and `TestMeaning` asks the source the same |
+| `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds about 450 texts with the steps each finds, and `TestMeaning` asks the source the same |
 | `unit:traces-params` | the keys of the addresses |
 
 After a change of the language in the made-up source or in the judge: `npx vitest run src/traces/query/meaning.test.ts -u` in `client/`, then `go test ./internal/pulsusfake/tracegen -run TestMeaning` in `server/`.

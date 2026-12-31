@@ -46,6 +46,19 @@ function joined(conditions: readonly Condition[]): Condition[] {
   return out;
 }
 
+/** Whether no comparison is asked for twice: one that is there isn't added again. */
+function eachOnce(conditions: readonly Condition[]): boolean {
+  const parts = conditions.flatMap((c): Condition[] =>
+    c.kind === 'range' && c.min !== undefined && c.max !== undefined
+      ? [
+          { kind: 'range', field: c.field, min: c.min },
+          { kind: 'range', field: c.field, max: c.max },
+        ]
+      : [c],
+  );
+  return new Set(parts.map((p) => JSON.stringify(p))).size === parts.length;
+}
+
 /** What the source finds is what the reading says, the parts by hand as the source reads them. */
 function expectTrue(r: Reading, m: Meaning): void {
   expect(r.steps).toHaveLength(m.sets.length);
@@ -82,27 +95,24 @@ describe('prop:traceql-roundtrip', () => {
       const steps = some(r, 1, 3, () => some(r, 1, 4, () => anyCondition(r)));
       const count = steps.length === 1 && r() < 0.5 ? anyCount(r) : null;
       let text = '';
+      const press = (e: Edit): void => {
+        expect(whyNot(readQuery(text), e), text).toBeNull();
+        text = apply(readQuery(text), e);
+      };
       steps.forEach((conditions, step) => {
-        conditions.forEach((condition, i) => {
-          const e: Edit =
-            step > 0 && i === 0
-              ? { do: 'addStep', conditions: [condition] }
-              : { do: 'add', step, condition };
-          expect(whyNot(readQuery(text), e), text).toBeNull();
-          text = apply(readQuery(text), e);
-        });
+        if (step > 0) press({ do: 'addStep', conditions });
+        else for (const condition of conditions) press({ do: 'add', condition });
       });
+      // A step that is there already isn't added again.
+      if (readQuery(text).steps.length < steps.length) continue;
       text = apply(readQuery(text), { do: 'count', count });
       const q = readQuery(text);
-      const once = steps.map((s) =>
-        s.filter((c, i) => s.findIndex((d) => JSON.stringify(d) === JSON.stringify(c)) === i),
-      );
       expect(q.steps.map((s) => s.items.filter((i) => i.kind === 'hand'))).toEqual(
         steps.map(() => []),
       );
       // One that is there already isn't added again, and a pair may be there as one: compared by what they find below.
-      if (steps.every((s, k) => s.length === once[k]?.length) && q.steps.length === steps.length) {
-        const [got, want] = [q.steps.map((s) => known(s.items)), once.map(joined)];
+      if (steps.every(eachOnce) && q.steps.length === steps.length) {
+        const [got, want] = [q.steps.map((s) => known(s.items)), steps.map(joined)];
         if (got.every((s, k) => s.length === want[k]?.length)) {
           strict++;
           expect(got, text).toEqual(want);
@@ -208,6 +218,10 @@ describe('prop:traceql-roundtrip', () => {
         }
         case 'addStep': {
           const more = finds(e.conditions);
+          if (after === text) {
+            expect(m.sets, after).toContainEqual(more);
+            break;
+          }
           const first = q.steps.every((s) => s.items.length === 0) && q.steps.length < 2;
           expect(now.sets, after).toEqual(first ? [more] : [...m.sets, more]);
           break;
@@ -299,7 +313,8 @@ describe('prop:traceql-roundtrip', () => {
       }
       expect(now.sets, `${text} → ${after}`).toEqual(want);
       expect(now.counted).toEqual(m.counted);
-      if (as !== 'instead') expect(apply(readQuery(after), e), 'the same again').toBe(after);
+      if (as !== 'instead' && condition.kind !== 'first')
+        expect(apply(readQuery(after), e), 'the same again').toBe(after);
     }
     for (const as of ['here', 'instead', 'beside'])
       expect([as, (done[as] ?? 0) > 200]).toEqual([as, true]);

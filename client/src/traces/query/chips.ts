@@ -1,7 +1,7 @@
 /** The conditions of a trace query as chips (SRF-084): what each says, where it stands, and what a press may do to it. */
-import { tc } from '../../i18n/messages.tracesQuery';
-import { canNegate, type Place, type Refusal } from './edit';
-import type { Field } from './field';
+import { tc, tracesQueryMessages } from '../../i18n/messages.tracesQuery';
+import { canNegate, type onlyAs, type Place, type Refusal } from './edit';
+import { fieldText, sameField, type Field } from './field';
 import type { Bound, Condition, Item, Reading, Span } from './read';
 import { valueOf, type Value, type ValueType } from './value';
 
@@ -12,7 +12,8 @@ export interface Chip extends Span {
   readonly at: Place | null;
   /** In words, such as “duration over 2s”. */
   readonly words: string;
-  readonly field?: string | null;
+  /** The field as the query writes it, with its scope; null: it is about none. */
+  readonly field: string | null;
   /** Null: written by hand. */
   readonly condition: Condition | null;
   readonly can: readonly ChipAction[];
@@ -20,18 +21,31 @@ export interface Chip extends Span {
 
 const SHOWN = 3;
 
-export const fieldWords = (f: Field): string =>
-  'intrinsic' in f ? tc(`field.${f.intrinsic}`) : f.key;
+const INTRINSICS = Object.entries(tracesQueryMessages).flatMap(([id, said]) =>
+  id.startsWith('field.') ? [said] : [],
+) as readonly string[];
+
+/** A field in words: its scope is said where the name could mean something that every step has, or one of `others`. */
+export function fieldWords(f: Field, others: readonly Field[] = []): string {
+  if ('intrinsic' in f) return tc(`field.${f.intrinsic}`);
+  const twice = others.some((o) => 'key' in o && o.key === f.key && !sameField(o, f));
+  return twice || INTRINSICS.includes(f.key) ? tc(`in.${f.scope}`, { field: f.key }) : f.key;
+}
 
 const LIKE_ANOTHER: readonly ValueType[] = ['int', 'float', 'bool', 'duration', 'keyword'];
 
-/** A value in words. A text that looks like a number or the like is in quotes, as it isn't the same. */
+/** A value in words. A text that could be taken for something else, a number, none or a list, is in quotes. */
 export function valueWords(v: Value | null): string {
   if (v === null) return tc('none');
   const { type, value: text } = v;
   if (type !== 'string') return text;
   if (text === '') return tc('empty');
-  const alike = text !== text.trim() || LIKE_ANOTHER.some((t) => valueOf(t, text) !== null);
+  const alike =
+    text !== text.trim() ||
+    text === tc('none') ||
+    text === tc('empty') ||
+    [', ', tc('or', { a: '', b: '' }), '“'].some((x) => text.includes(x)) ||
+    LIKE_ANOTHER.some((t) => valueOf(t, text) !== null);
   return alike ? tc('quoted', { text }) : text;
 }
 
@@ -45,9 +59,10 @@ function anyOf(values: readonly (Value | null)[]): string {
 
 const size = (b: Bound | undefined): string => (b === undefined ? '' : valueWords(b.value));
 
-export function conditionWords(c: Condition): string {
+/** `others`: the fields of the query, so that two of one name are told apart. */
+export function conditionWords(c: Condition, others: readonly Field[] = []): string {
   if (c.kind === 'first') return tc('first');
-  const field = fieldWords(c.field);
+  const field = fieldWords(c.field, others);
   switch (c.kind) {
     case 'is': {
       const [only, ...more] = c.values;
@@ -80,20 +95,26 @@ export function conditionWords(c: Condition): string {
   }
 }
 
-export const onlyWords = (as: string): string => as;
+/** What "only" will do with its value. */
+export const onlyWords = (as: NonNullable<ReturnType<typeof onlyAs>>): string => tc(`only.${as}`);
 
 /** Why a control is off. */
 export const whyWords = (why: Refusal): string => tc(`why.${why}`);
 
-function chipOf(i: Item, at: Place): Chip {
+const fieldOf = (i: Item): Field | null =>
+  i.kind === 'condition' && 'field' in i.condition ? i.condition.field : null;
+
+function chipOf(i: Item, at: Place, others: readonly Field[]): Chip {
   const { from, to } = i;
   if (i.kind === 'hand')
-    return { at, words: tc('hand'), condition: null, can: ['remove'], from, to };
+    return { at, words: tc('hand'), field: null, condition: null, can: ['remove'], from, to };
   const { condition, variable } = i;
+  const field = fieldOf(i);
+  const written = field === null ? null : fieldText(field);
   const can: ChipAction[] = ['remove'];
   if (canNegate(condition)) can.push('negate');
   if (!variable) can.push('replace');
-  return { at, words: conditionWords(condition), condition, can, from, to };
+  return { at, words: conditionWords(condition, others), field: written, condition, can, from, to };
 }
 
 /**
@@ -104,12 +125,18 @@ export function chipsOf(r: Reading): {
   readonly steps: readonly (readonly Chip[])[];
   readonly hand: Chip | null;
 } {
-  const steps = r.steps.map((s, step) => s.items.map((i, item) => chipOf(i, { step, item })));
+  const others = r.steps.flatMap((s) => s.items.flatMap((i) => fieldOf(i) ?? []));
+  const steps = r.steps.map((s, step) =>
+    s.items.map((i, item) => chipOf(i, { step, item }, others)),
+  );
   const own =
     r.kind === 'hand' ? { from: 0, to: r.text.length } : r.tail?.kind === 'hand' ? r.tail : null;
   if (own === null) return { steps, hand: null };
   // What follows the conditions can go (`count: null`); all of the text can't, it has nothing beside it.
   const can: ChipAction[] = r.kind === 'hand' ? [] : ['remove'];
   const { from, to } = own;
-  return { steps, hand: { at: null, words: tc('hand'), condition: null, can, from, to } };
+  return {
+    steps,
+    hand: { at: null, words: tc('hand'), field: null, condition: null, can, from, to },
+  };
 }

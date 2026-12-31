@@ -122,7 +122,8 @@ const NUMERIC: Readonly<Record<string, Numeric>> = {
   histogram_over_time: 'histogram',
   quantile_over_time: 'quantile',
 };
-const CONTAINS = /^(?:\(\?s\))?\.\*([^]+)\.\*$/;
+/** Without `(?s)` it misses texts of several lines, so that is another pattern. */
+const CONTAINS = /^\(\?s\)\.\*([^]+)\.\*$/;
 
 type Tokens = readonly TraceToken[];
 
