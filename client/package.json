@@ -11,7 +11,7 @@
     "dev": "vite",
     "build": "tsc -p tsconfig.app.json --noEmit && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --max-warnings=0 && prettier --check .",
+    "lint": "NODE_OPTIONS=--max-old-space-size=8192 eslint . --max-warnings=0 && prettier --check .",
     "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p e2e/tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
