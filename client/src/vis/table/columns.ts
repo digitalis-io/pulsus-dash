@@ -110,10 +110,18 @@ function mapCells(
         id,
         taken.map((i) => list[i]?.text),
       );
-    // What each mapping makes of each state there may have been, asked once.
-    const by = list.map((x) =>
-      Array.from({ length: STATE_CODES }, (_, code) => lookOf(x, stateOfCode(code))),
-    );
+    // What each mapping makes of each state there may have been, asked once: the look's code (0: nothing) and
+    // the state's, at the mapping's place × STATE_CODES + the state there was.
+    const lookBy = new Uint8Array(list.length * STATE_CODES);
+    const stateBy = new Uint8Array(lookBy.length);
+    list.forEach((x, i) => {
+      for (let code = 0; code < STATE_CODES; code++) {
+        const own = lookOf(x, stateOfCode(code));
+        if (own === null) continue;
+        lookBy[i * STATE_CODES + code] = lookCode(own.colourIndex);
+        stateBy[i * STATE_CODES + code] = own.state === null ? STATE_NONE : stateCode(own.state);
+      }
+    });
     const next = was?.slice() ?? new Uint8Array(m.n).fill(STATE_NONE);
     const look = new Uint8Array(m.n);
     let any = false;
@@ -123,11 +131,12 @@ function mapCells(
           ? mappingAt(values[r] ?? NaN, list)
           : (taken[codes[r] ?? 0] ?? -1);
       if (at < 0) continue;
-      const own = by[at]?.[Math.min(next[r] ?? STATE_NONE, STATE_CODES - 1)] ?? null;
-      if (own === null) continue;
+      const by = at * STATE_CODES + Math.min(next[r] ?? STATE_NONE, STATE_CODES - 1);
+      const own = lookBy[by] ?? 0;
+      if (own === 0) continue;
       any = true;
-      next[r] = own.state === null ? STATE_NONE : stateCode(own.state);
-      look[r] = lookCode(own.colourIndex);
+      next[r] = stateBy[by] ?? STATE_NONE;
+      look[r] = own;
     }
     if (!any) continue;
     states.set(id, next);
