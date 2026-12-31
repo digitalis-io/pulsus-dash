@@ -492,6 +492,26 @@ describe('a trace that isn’t whole', () => {
     expect(await screen.findByText(words)).toBeInTheDocument();
   });
 
+  it('a trace none of whose steps can be used, and what the server says of odd ones', async () => {
+    const message =
+      "the trace can't be shown: none of its steps, 3 in all, has a usable id and a beginning";
+    const none = new ApiError('tooBroad', message);
+    const { view } = renderApp(page(1), { api: apiOf(() => Promise.reject(none)) });
+    expect(
+      await screen.findByText(
+        'This trace can’t be shown: none of its steps, 3 in all, has a usable id and a beginning.',
+      ),
+    ).toBeInTheDocument();
+    view.unmount();
+    const text = '1 step ends before it begins, and is shown without a length';
+    const lines = linesOfSteps([step(null, 'root', 0, 10)]).map((l) =>
+      l.t === 'end' ? { ...l, completeness: { truncated: false, warnings: [text], infos: [] } } : l,
+    );
+    renderApp(page(1), { api: apiOf(textOf(lines)) });
+    // Nothing was left out, so that isn't said.
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it('left: the worker ends', async () => {
     const { router } = renderApp(page(1));
     await sentence();

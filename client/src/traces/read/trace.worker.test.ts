@@ -110,6 +110,27 @@ describe('unit:trace-read', () => {
     expect(said).toEqual([{ t: 'error', why: 'server', message: 'the source took too long' }]);
   });
 
+  it('a line that was broken off before the server’s word isn’t what is wrong', () => {
+    const lines = typical.trim().split('\n');
+    const error = JSON.stringify({
+      t: 'error',
+      error: { code: 'timeout', message: 'out of time' },
+    });
+    const upTo = (n: number) =>
+      `${lines.slice(0, n).join('\n')}\n${(lines[n] ?? '').slice(0, 40)}\n`;
+    const read = (text: string, size?: number) => {
+      const { said, take } = reading();
+      for (const bytes of chunksOf(text, size)) take({ t: 'chunk', bytes });
+      take({ t: 'done' });
+      return said.filter((m) => m.t === 'error');
+    };
+    const refused = [{ t: 'error', why: 'server', message: 'out of time' }];
+    expect(read(`${upTo(4)}${error}\n`)).toEqual(refused);
+    expect(read(`${upTo(1)}${error}`, 7)).toEqual(refused);
+    expect(read(`${upTo(4)}${lines[5] ?? ''}\n`)).toMatchObject([{ why: 'broken' }]);
+    expect(read(upTo(4))).toMatchObject([{ why: 'broken' }]);
+  });
+
   it.each([
     ['no JSON', '{"t":"head"\n'],
     ['no head first', typical.split('\n').slice(1).join('\n')],

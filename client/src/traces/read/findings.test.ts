@@ -358,6 +358,32 @@ describe('the sentence', () => {
     expect(path?.unsure).toEqual(Float64Array.of(501e6));
   });
 
+  it('names the doubtful step only if it alone covers all of that time', () => {
+    const lost = { parent: 'f'.repeat(16) };
+    const of = (steps: readonly MadeStep[], more = {}) => {
+      const r = readSteps([root, ...steps], more);
+      const { sentence } = r.facts;
+      if (sentence.t !== 'unsure') throw new Error(sentence.t);
+      return [sentence.i === null ? null : nameOf(r, sentence.i), sentence.ns / 1e6];
+    };
+    const short = Array.from({ length: 90 }, (_, k) =>
+      step(null, `q${String(k)}`, 11 * k, 11 * k + 10, lost),
+    );
+    expect(of(short)).toEqual([null, 900]);
+    const long = step(null, 'long', 100, 900, lost);
+    expect(of([long])).toEqual(['long', 800]);
+    expect(of([long, step(null, 'inside', 200, 300, lost)])).toEqual(['long', 800]);
+    expect(of([long, step(null, 'beyond', 850, 950, lost)])).toEqual([null, 850]);
+    // Over several stretches of the one that held, with a call between them.
+    const call = step(root, 'call', 400, 420);
+    expect(of([long, call])).toEqual(['long', 780]);
+    // A long one wasn't sent: the server knows of its time, and a short one here isn't it.
+    const path = { span: [0], from: [0], to: [1000e6], unsure: [900e6] };
+    const tiny = step(null, 'tiny', 10, 20, lost);
+    const some = readSteps([{ ...root, hidden: 5 }, tiny], { path });
+    expect(some.facts.sentence).toEqual({ t: 'unsure', i: null, ns: 900e6 });
+  });
+
   it('in the lane that many values share errors are told only of the step that is named', () => {
     const at = (k: number) => ({ resource: { pod: `p${String(k)}` }, kind: 2 });
     const top = step(null, 'top', 0, 1000, { kind: 3, resource: { pod: 'top' } });
