@@ -15,7 +15,7 @@ import (
 const (
 	treeSteps   = 10_000 // steps of a line `tree`
 	detailSteps = 2_000  // of a line `detail`
-	// lineBytes is where a line of texts, resources or details ends.
+	// lineBytes is where a line of texts, resources or details ends, and how much of a longer one is held.
 	lineBytes = 256 << 10
 )
 
@@ -29,7 +29,14 @@ type traceLines struct {
 	sent   int      // how many texts were
 	fresh  []uint32 // those that the next line needs
 	buf    []byte
-	write  func([]byte) error
+	out    lineWriter
+	err    error // of a part of a line; end tells it
+}
+
+// lineWriter takes lines. A long one comes in parts, the last by write.
+type lineWriter interface {
+	part([]byte) error
+	write([]byte) error
 }
 
 func newTraceLines(tr *pulsusdb.Trace, tree *tracefacts.Tree, c *tracefacts.Choice) *traceLines {
@@ -47,8 +54,8 @@ func newTraceLines(tr *pulsusdb.Trace, tree *tracefacts.Tree, c *tracefacts.Choi
 func (l *traceLines) row(i int) int { return int(l.tree.Order[l.c.Sent[i]]) }
 
 // each writes line after line and ends at the first error.
-func (l *traceLines) each(write func([]byte) error) error {
-	l.write = write
+func (l *traceLines) each(out lineWriter) error {
+	l.out = out
 	for _, part := range []func() error{l.head, l.resources, l.steps, l.path, l.details} {
 		if err := part(); err != nil {
 			return err
@@ -60,7 +67,7 @@ func (l *traceLines) each(write func([]byte) error) error {
 		c.Infos = append(c.Infos, strconv.Itoa(left)+" of "+strconv.Itoa(l.tr.Len())+" steps were left out: those that held the request and the upper levels come first")
 	}
 	b := append(l.buf[:0], `{"t":"end","completeness":`...)
-	return write(append(appendCompleteness(b, c, -1), '}'))
+	return l.end(append(appendCompleteness(b, c, -1), '}'))
 }
 
 func (l *traceLines) head() error {
@@ -74,14 +81,14 @@ func (l *traceLines) head() error {
 	n := int32(0)
 	for i := range l.c.Sent {
 		if at := l.tr.Name(l.row(i)); l.names[at] < 0 {
-			b = pulsusdb.AppendJSONString(comma(b, n > 0), l.tr.NameText(at))
+			b = l.spill(pulsusdb.AppendJSONString(comma(b, n > 0), l.tr.NameText(at)))
 			l.names[at] = n
 			n++
 		}
 	}
 	b = append(b, `],"keys":[`...)
 	for i := range l.tr.Keys() {
-		b = pulsusdb.AppendJSONString(comma(b, i > 0), l.tr.Key(uint32(i))) //nolint:gosec // few
+		b = l.spill(pulsusdb.AppendJSONString(comma(b, i > 0), l.tr.Key(uint32(i)))) //nolint:gosec // few
 	}
 	b = append(b, `],"cut":`...)
 	if l.tr.Cut == "" {
@@ -92,12 +99,38 @@ func (l *traceLines) head() error {
 	return l.end(b)
 }
 
-// end writes a line and keeps its room for the next one, unless it was a very long one.
+// end writes a line, or the rest of one, and keeps its room for the next.
 func (l *traceLines) end(b []byte) error {
-	if l.buf = b; cap(b) > 4*lineBytes {
-		l.buf = nil
+	l.buf = b
+	if l.err != nil {
+		return l.err
 	}
-	return l.write(b)
+	return l.out.write(b)
+}
+
+// spill writes what there is of a long line and answers what is still to write.
+func (l *traceLines) spill(b []byte) []byte {
+	if len(b) < lineBytes {
+		return b
+	}
+	l.part(b)
+	return b[:0]
+}
+
+func (l *traceLines) part(b []byte) {
+	if l.err == nil {
+		l.err = l.out.part(b)
+	}
+}
+
+// join appends more to the line b, without a copy when it is long.
+func (l *traceLines) join(b, more []byte) []byte {
+	if len(b)+len(more) < lineBytes {
+		return append(b, more...)
+	}
+	l.part(b)
+	l.part(more)
+	return b[:0]
 }
 
 func comma(b []byte, more bool) []byte {
@@ -158,7 +191,7 @@ func (l *traceLines) resources() error {
 		}
 		b := append(l.buf[:0], `{"t":"resource","at":`...)
 		b = strconv.AppendInt(b, int64(at), 10)
-		b = append(append(append(b, `,"attrs":[`...), list...), `]}`...)
+		b = append(l.join(append(b, `,"attrs":[`...), list), `]}`...)
 		at, n, list = at+n, 0, list[:0]
 		return l.end(b)
 	}
@@ -188,7 +221,7 @@ func (l *traceLines) steps() error {
 		column := func(name string, of func(b []byte, i int) []byte) {
 			b = append(b, `,"`+name+`":[`...)
 			for i := from; i < to; i++ {
-				b = of(comma(b, i > from), i)
+				b = l.spill(of(comma(b, i > from), i))
 			}
 			b = append(b, ']')
 		}
@@ -229,7 +262,7 @@ func (l *traceLines) path() error {
 	column := func(name string, of func(s tracefacts.Stretch) int64) {
 		b = append(b, `,"`+name+`":[`...)
 		for i, s := range l.c.Path {
-			b = strconv.AppendInt(comma(b, i > 0), of(s), 10)
+			b = l.spill(strconv.AppendInt(comma(b, i > 0), of(s), 10))
 		}
 		b = append(b, ']')
 	}
@@ -254,10 +287,10 @@ func (l *traceLines) details() error {
 		}
 		b := append(l.buf[:0], `{"t":"detail","at":`...)
 		b = strconv.AppendInt(b, int64(from), 10)
-		b = append(append(b, `,"attrs":[`...), attrs...)
-		b = append(append(b, `],"events":[`...), events...)
-		b = append(append(b, `],"links":[`...), links...)
-		b = append(append(append(b, `],"message":[`...), messages...), `]}`...)
+		b = l.join(append(b, `,"attrs":[`...), attrs)
+		b = l.join(append(b, `],"events":[`...), events)
+		b = l.join(append(b, `],"links":[`...), links)
+		b = append(l.join(append(b, `],"message":[`...), messages), `]}`...)
 		from, n = from+n, 0
 		attrs, events, links, messages = attrs[:0], events[:0], links[:0], messages[:0]
 		return l.end(b)

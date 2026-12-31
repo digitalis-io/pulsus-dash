@@ -42,8 +42,9 @@ const (
 	maxTraceName   = 1024 // bytes, as the longest key
 	// traceString is how much is read of a longer string: more than is kept of any, so that a secret in it is found whole.
 	traceString = 16 << 10
-	// traceNames is how many bytes the names of all steps may take.
-	traceNames = 4_000_000
+	// traceTexts is how many bytes the names of all steps may take, and how many the keys of all attributes: held, and written
+	// with their escapes, since all of them are in the first line.
+	traceTexts = 4_000_000
 	// stepCost is a step without its name and attributes: 56 bytes, and as many for its places in the tree, how long it held, and
 	// the way down to it (tracefacts).
 	stepCost = 112
@@ -208,10 +209,12 @@ func (c *Client) Trace(ctx context.Context, rc *core.RequestCtx, q TraceQuery) (
 	switch {
 	case r.refused != nil:
 		return nil, r.refused
-	case errors.As(err, &pe) && pe.noTrace, err == nil && r.t.n == 0 && r.t.Cut == "":
+	case errors.As(err, &pe) && pe.noTrace, err == nil && r.t.n == 0 && r.t.Cut == "" && r.unusable == 0:
 		return nil, ErrNoTrace
 	case err != nil:
 		return nil, err
+	case r.t.n == 0 && r.t.Cut == "":
+		return nil, &Error{Kind: KindTooBroad, Message: fmt.Sprintf("the trace can't be shown: none of its steps, %d in all, has a usable id and a beginning", r.unusable)}
 	case r.t.n == 0:
 		return nil, &Error{Kind: KindTooBroad, Message: "not one step of the trace could be read whole"}
 	}
@@ -221,15 +224,18 @@ func (c *Client) Trace(ctx context.Context, rc *core.RequestCtx, q TraceQuery) (
 
 // say says in b what of the trace is missing.
 func (r *traceReader) say(b *compBuilder) {
-	warn := func(n int, one, many string) {
+	tell := func(n int, one, many string) {
 		if n > 0 {
-			b.c.Truncated = true
 			text := fmt.Sprintf("%d %s", n, many)
 			if n == 1 {
 				text = "1 " + one
 			}
 			b.c.Warnings = append(b.c.Warnings, text)
 		}
+	}
+	warn := func(n int, one, many string) { // something isn't there
+		b.c.Truncated = b.c.Truncated || n > 0
+		tell(n, one, many)
 	}
 	switch t := r.t; t.Cut {
 	case CutBytes:
@@ -249,8 +255,11 @@ func (r *traceReader) say(b *compBuilder) {
 	warn(r.bare, "step has no attributes: there was no more room", "steps have no attributes: there was no more room")
 	warn(r.lostPlaces, "resource has no attributes: there was no more room", "resources have no attributes: there was no more room")
 	warn(r.nameless, "step has no name: there was no more room", "steps have no name: there was no more room")
+	warn(r.unkeyed, "attribute was left out: the trace has too many different keys", "attributes were left out: the trace has too many different keys")
 	warn(r.over, "attribute, event or link was left out: over the limit for a step, or it named nothing", "attributes, events and links were left out: over the limits for a step, or they named nothing")
 	warn(r.shortened, "long name or value was cut", "long names and values were cut")
 	warn(r.others, "step of another trace was left out", "steps of another trace were left out")
 	warn(r.unusable, "step without a usable id or beginning was left out", "steps without a usable id or beginning were left out")
+	tell(r.early, "step ends before it begins, and is shown without a length", "steps end before they begin, and are shown without a length")
+	tell(r.endless, "step has an end that can't be read, and is taken as still running", "steps have an end that can't be read, and are taken as still running")
 }

@@ -150,10 +150,16 @@ func TestBigReadsLarge(t *testing.T) {
 	}
 	b1.Release()
 	first := make(chan *Place, 2)
-	go func() { <-second; first <- a2 }()
-	go func() { <-third; first <- a3 }()
+	turn := func(p *Place, got chan error) {
+		if err := <-got; err != nil {
+			t.Errorf("who waited: %v", err)
+		}
+		first <- p
+	}
+	go turn(a2, second)
+	go turn(a3, third)
 	(<-first).Release()
-	(<-first).Release() // each had its turn
+	(<-first).Release()
 	// Who leaves, or waits in vain, leaves nothing behind.
 	b.limits.waitLarge = short
 	d1, d2 := enterOne(t, b, ada, false), enterOne(t, b, ada, false)

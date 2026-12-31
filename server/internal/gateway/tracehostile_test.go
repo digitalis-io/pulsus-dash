@@ -112,7 +112,8 @@ func TestTraceGuardHostile(t *testing.T) {
 	}
 	long, control := strings.Repeat("k", 1000), strings.Repeat(`\u0001`, 1000)
 	event := `{"timeUnixNano":"` + fmt.Sprint(at) + `","name":"%s","attributes":[` + strings.TrimSuffix(strings.Repeat(`{"key":"k","value":{"intValue":1}},`, 100), ",") + `]}`
-	pad := strings.Repeat("p", 230)
+	events := `,"events":[` + strings.TrimSuffix(strings.Repeat(fmt.Sprintf(`{"name":"%s"},`, control), 256), ",") + "]"
+	pad, page := strings.Repeat("p", 230), strings.Repeat("v", 4080)
 	for name, body := range map[string]func(io.Writer){
 		"keys": spans(620, flat, attrs(100, func(w io.Writer, k int) { _, _ = fmt.Fprintf(w, `{"key":"%d%s","value":{"intValue":1}}`, k, long) })),
 		"keys to escape": spans(620, flat, attrs(100, func(w io.Writer, k int) {
@@ -125,9 +126,7 @@ func TestTraceGuardHostile(t *testing.T) {
 		"values to escape": spans(10_000, flat, attrs(1, func(w io.Writer, k int) {
 			_, _ = fmt.Fprintf(w, `{"key":"k","value":{"stringValue":"%d%s%s%s%s"}}`, k, control, control, control, control)
 		})),
-		"events to escape": spans(150, flat, func(w io.Writer, _ int) {
-			_, _ = io.WriteString(w, `,"events":[`+strings.TrimSuffix(strings.Repeat(fmt.Sprintf(`{"name":"%s"},`, control), 256), ",")+"]")
-		}),
+		"events to escape": spans(150, flat, func(w io.Writer, _ int) { _, _ = io.WriteString(w, events) }),
 		"events in pieces that don't fill their place": spans(300, flat, func(w io.Writer, i int) {
 			_, _ = io.WriteString(w, `,"events":[`+strings.TrimSuffix(strings.Repeat(fmt.Sprintf(event, fmt.Sprint("e", i))+",", 220), ",")+"]")
 		}),
@@ -146,6 +145,21 @@ func TestTraceGuardHostile(t *testing.T) {
 			}
 			return fmt.Sprintf("%016x", i-1), "one", int64(i) * 1000, 1e12 - 2000*int64(i)
 		}, nil),
+		// As much of all as there may be: 4 MB of names, 64 MB of attributes, and steps that cost the most to work out.
+		"each below the last, and full": spans(250_000, func(i int) (string, string, int64, int64) {
+			name, parent := "one", fmt.Sprintf("%016x", i-1)
+			if i < 4000 {
+				name = fmt.Sprint(i, long)
+			}
+			if i == 1 {
+				return "", name, 0, 1e12
+			}
+			return parent, name, int64(i) * 1000, 1e12 - 2000*int64(i)
+		}, func(w io.Writer, i int) {
+			if i < 16_000 {
+				_, _ = fmt.Fprintf(w, `,"attributes":[{"key":"k","value":{"stringValue":"%d%s"}}]`, i, page)
+			}
+		}),
 	} {
 		h, _ := guarded(t, func(w http.ResponseWriter, _ *http.Request) {
 			b := bufio.NewWriterSize(jsonOf(w), 32<<10)
@@ -170,5 +184,6 @@ func TestTraceGuardHostile(t *testing.T) {
 	}
 }
 
-// roomToWrite is what a read may hold beside what it counts: the step that is being read, the parts of a line, the zip.
+// roomToWrite is what a read may hold beside what it counts: the step that is being read, what a deep trace takes to work out who
+// held it, the parts of a line, the zip.
 const roomToWrite = 8_000_000

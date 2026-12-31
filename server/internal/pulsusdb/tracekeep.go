@@ -8,30 +8,55 @@ import (
 )
 
 // How a trace is held while it is read and written (T06-031). Everything is in pieces that are never copied when more is
-// added, and without a pointer for each string, so what is counted is what is held.
+// added, and without a pointer for each string, and counted when it is taken, so what is counted is what is held.
 
 // arena keeps pieces of bytes. Their references are never 0.
-type arena struct{ pieces [][]byte }
+type arena struct {
+	pieces [][]byte
+	size   int // of all pieces
+}
 
 const (
-	firstPiece = 4 << 10
-	mostPiece  = 1 << 20
+	leastPiece = 4 << 10
+	mostPiece  = 256 << 10
 )
 
-func (a *arena) put(b []byte) uint64 {
-	var head [binary.MaxVarintLen32]byte
-	n := binary.PutUvarint(head[:], uint64(len(b)))
+// fits says whether the last piece has room for n bytes more.
+func (a *arena) fits(n int) bool {
 	last := len(a.pieces) - 1
-	if last < 0 || cap(a.pieces[last])-len(a.pieces[last]) < n+len(b) {
-		size := firstPiece
-		if last >= 0 {
-			size = min(2*cap(a.pieces[last]), mostPiece)
-		}
-		a.pieces = append(a.pieces, make([]byte, 0, max(size, n+len(b))))
-		last++
+	return last >= 0 && cap(a.pieces[last])-len(a.pieces[last]) >= n
+}
+
+// cost is how much memory the arena takes for n bytes more: none, or a whole piece. So the room at the end of a piece is counted, too.
+func (a *arena) cost(n int) int {
+	n += binary.MaxVarintLen32
+	if a.fits(n) {
+		return 0
 	}
+	size := max(n, min(a.size/8, mostPiece))
+	if n > mostPiece/4 { // a piece of its own: what is left of a common one would be lost
+		size = n
+	}
+	if size > 32<<10 { // the runtime gives out whole pages, and below that these sizes
+		const page = 8 << 10
+		return (size + page - 1) / page * page
+	}
+	whole := leastPiece
+	for whole < size {
+		whole *= 2
+	}
+	return whole
+}
+
+// put adds b; cost said before what that takes.
+func (a *arena) put(b []byte) uint64 {
+	if size := a.cost(len(b)); size > 0 {
+		a.pieces = append(a.pieces, make([]byte, 0, size))
+		a.size += size
+	}
+	last := len(a.pieces) - 1
 	at := len(a.pieces[last])
-	a.pieces[last] = append(append(a.pieces[last], head[:n]...), b...)
+	a.pieces[last] = append(binary.AppendUvarint(a.pieces[last], uint64(len(b))), b...)
 	return uint64(last+1)<<32 | uint64(at) //nolint:gosec // neither is negative
 }
 
@@ -76,6 +101,9 @@ func (d *dictionary) find(b []byte) (uint32, bool) {
 	p := d.table[d.slot(b)]
 	return p - 1, p != 0
 }
+
+// cost is how much memory add takes for b.
+func (d *dictionary) cost(b []byte) int { return d.texts.cost(len(b)) + textCost }
 
 // add puts b in, which find didn't find.
 func (d *dictionary) add(b []byte) uint32 {

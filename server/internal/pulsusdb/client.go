@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -689,11 +690,21 @@ func (c *Client) statusError(ctx context.Context, resp *http.Response, red redac
 		e = newError(KindTimeout)
 	default:
 		e = protocolError()
-		e.noTrace = cl.one != nil && s == http.StatusNotFound
+		e.noTrace = cl.one != nil && s == http.StatusNotFound && !noRoute(resp, msg)
 		e.noSeries = cl.noSeries && s == http.StatusInternalServerError && berr == nil && noSeriesText.MatchString(msg)
 	}
 	e.Status, e.QueryID = resp.StatusCode, hdr.QueryID
 	return e
+}
+
+// noRouteText is what servers say of an address that they don't have.
+var noRouteText = regexp.MustCompile(`(?i)page not found|(route|path|url|endpoint) (was )?not found|no such (route|path|endpoint)|cannot get /`)
+
+// noRoute says whether a 404 is about the address rather than about what was asked for: then the binding's address is wrong, and
+// nothing is known of the trace.
+func noRoute(resp *http.Response, msg string) bool {
+	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	return mt == "text/html" || noRouteText.MatchString(msg)
 }
 
 // hmacKey is drawn once per process; the log's query_id_hash is an HMAC prefix under it, so the
