@@ -5,10 +5,10 @@ package pulsusdb
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
 	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
 )
 
@@ -25,9 +25,8 @@ func TestTraceListsContract(t *testing.T) {
 	start := time.Now().Add(-10 * time.Minute)
 	end := start.Add(97 * time.Second)
 	// Four attributes at once, one of which no step has; both percentiles; a time that is on no whole second; lengths in us and ns.
-	by := []traces.Attribute{{Key: "name"}, {Key: "kind"}, {Scope: "span", Key: "a b"}, {Key: "status"}}
 	ns, comp, err := c.TraceNumbers(ctxWithin(t, 30*time.Second), rc, TraceNumbersQuery{StartNs: start.UnixNano(), EndNs: end.UnixNano(),
-		Query: "{ duration > " + traces.Duration(1_500_000) + " && duration > " + traces.Duration(1_500_001) + " } | quantile_over_time(duration, .5, .95) by (" + traces.Texts(by) + ")"})
+		Query: `{ duration > 1500us && duration > 1500001ns } | quantile_over_time(duration, .5, .95) by (name, kind, span."a b", status)`})
 	if err != nil || len(ns) == 0 || comp.Truncated {
 		t.Fatalf("%d groups, %+v, %v", len(ns), comp, err)
 	}
@@ -47,10 +46,12 @@ func TestTraceListsContract(t *testing.T) {
 	if err != nil || len(found.Traces) == 0 {
 		t.Fatalf("%+v %v", found, err)
 	}
-	q := TraceStepsQuery{Attributes: []traces.Attribute{{Scope: "span", Key: "a b"}}, StartNs: start.Add(-time.Hour).UnixNano(), EndNs: end.Add(time.Minute).UnixNano()}
+	q := TraceStepsQuery{Attributes: []func(string) bool{named("a b")}, StartNs: start.Add(-time.Hour).UnixNano(), EndNs: end.Add(time.Minute).UnixNano()}
+	ids := []string{}
 	for _, x := range found.Traces {
-		q.IDs = append(q.IDs, x.TraceID)
+		ids = append(ids, x.TraceID)
 	}
+	q.Traces, q.Query = len(ids), `{ trace:id =~ "`+strings.Join(ids, "|")+`" } | select(span:parentID, name, kind, status, span."a b")`
 	n := 0
 	err = c.TraceSteps(ctxWithin(t, 30*time.Second), rc, q, func(x *StepsOf) {
 		n++
@@ -60,7 +61,7 @@ func TestTraceListsContract(t *testing.T) {
 			t.Errorf("%d of %d steps, several beginnings: %t, %d stretches, %d ns of %d ms", len(x.Steps), x.Matched, tree.MadeUp, len(path), tree.Length, x.DurationMs)
 		}
 	})
-	if err != nil || n != len(q.IDs) {
-		t.Errorf("%d of %d traces, %v", n, len(q.IDs), err)
+	if err != nil || n != len(ids) {
+		t.Errorf("%d of %d traces, %v", n, len(ids), err)
 	}
 }

@@ -84,5 +84,11 @@ func (a Attribute) Tag() string {
 	return SourceScope(a.Scope) + "." + a.Key
 }
 
+// Answered reports whether key is how a search calls the attribute, which is without its scope. What every step has is no
+// attribute there.
+func (a Attribute) Answered(key string) bool {
+	return a.Scope != "" && (key == a.Key || a.Named(key))
+}
+
 // Keyword reports whether the attribute's values are keywords, written without quotes.
 func (a Attribute) Keyword() bool { return a.Scope == "" && (a.Key == "kind" || a.Key == "status") }

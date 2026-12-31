@@ -246,7 +246,7 @@ func TestTraceListsErrors(t *testing.T) {
 func TestTraceListsErrorPosition(t *testing.T) {
 	up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = fmt.Fprintf(w, "unknown thing at byte %d", strings.Index(r.Form.Get("q"), ".bad"))
+		_, _ = fmt.Fprintf(w, "unknown thing at byte %d", strings.Index(r.Form.Get("q"), ".bad")) //nolint:gosec // a number
 	})
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 	const query = `  { kind = server || .bad = "$v" } | rate()`

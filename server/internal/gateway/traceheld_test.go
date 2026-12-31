@@ -257,7 +257,7 @@ func TestShortened(t *testing.T) {
 		at := int64(r.IntN(5))
 		for range 1 + r.IntN(300) {
 			to := at + int64(r.IntN(1000))
-			strip = append(strip, heldStretch{value: pulsusdb.TraceValue{Type: "string", Value: string(rune('a' + r.IntN(4)))}, from: at, to: to})
+			strip = append(strip, heldStretch{value: pulsusdb.TraceValue{Type: "string", Value: string(rune('a' + r.IntN(4)))}, from: at, to: to}) //nolint:gosec // one of four
 			at = to
 		}
 		first, last := strip[0].from, strip[len(strip)-1].to

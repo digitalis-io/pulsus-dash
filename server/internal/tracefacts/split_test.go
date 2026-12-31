@@ -142,7 +142,7 @@ func TestSplitOracle(t *testing.T) {
 				}
 				for k := range 2 {
 					if r.IntN(20) > 0 {
-						text[i][k] = string(rune('a' + r.IntN(2+k)))
+						text[i][k] = string(rune('a' + r.IntN(2+k))) //nolint:gosec // few
 					}
 				}
 			}

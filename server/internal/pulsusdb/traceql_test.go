@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
 )
 
 // traceGrid is 12:00 to 12:03 on 2026-01-01, at a minute.
@@ -63,8 +62,8 @@ func traceCalls() []traceCall {
 			return err
 		}, `end=1767272400000000000 q={ .a = "b" } | count_over_time() start=1767268800000000000`},
 		{"steps", "/api/traces/v1/search", func(ctx context.Context, c *Client, rc *core.RequestCtx) error {
-			return c.TraceSteps(ctx, rc, TraceStepsQuery{IDs: []string{"0a", "0b"}, Attributes: []traces.Attribute{{Scope: "span", Key: "x y"}, {Key: "name"}}, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
-		}, `end=0000000000000000002 limit=2 q={ trace:id =~ "0a|0b" } | select(span:parentID, name, kind, status, span."x y") spss=100 start=0000000000000000001`},
+			return c.TraceSteps(ctx, rc, TraceStepsQuery{Query: someTraces, Traces: 2, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+		}, `end=0000000000000000002 limit=2 q={ .a = "b" } spss=100 start=0000000000000000001`},
 	}
 }
 

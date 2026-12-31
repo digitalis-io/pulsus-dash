@@ -285,6 +285,34 @@ func TestCompareRows(t *testing.T) {
 	}
 }
 
+// heldWhile is the most heap that f kept live, looked at every 20 ms.
+func heldWhile(f func()) int64 {
+	live := func() int64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc) //nolint:gosec // far smaller
+	}
+	before := live()
+	var most atomic.Int64
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+				most.Store(max(most.Load(), live()))
+			}
+		}
+	}()
+	f()
+	close(stop)
+	<-stopped
+	return most.Load() - before
+}
+
 // Requests whose steps have long values, none like another: the answers are large, what is held isn't.
 func TestTraceCompareMemory(t *testing.T) {
 	if testing.Short() || raceOn {
@@ -315,7 +343,7 @@ func TestTraceCompareMemory(t *testing.T) {
 			ids, steps = strings.Split(x[1], "|"), 40
 		}
 		for i, id := range ids {
-			_, _ = fmt.Fprintf(w, `%s{"traceID":%q,"startTimeUnixNano":"1767268800000000000","durationMs":5,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps)
+			_, _ = fmt.Fprintf(w, `%s{"traceID":%q,"startTimeUnixNano":"1767268800000000000","durationMs":5,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps) //nolint:gosec // made-up numbers of a test
 			for s := range steps {
 				var own []string
 				for k := range 12 * min(1, steps-1) {
@@ -329,30 +357,10 @@ func TestTraceCompareMemory(t *testing.T) {
 		_, _ = w.Write([]byte(`]}`))
 	})
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-	live := func() int64 {
-		var m runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&m)
-		return int64(m.HeapAlloc) //nolint:gosec // far smaller
-	}
-	before := live()
-	var most atomic.Int64
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-				most.Store(max(most.Load(), live()))
-			}
-		}
-	}()
-	x := ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
-	close(stop)
-	<-stopped
-	held := most.Load() - before
+	var x api.TraceCompareResponse
+	held := heldWhile(func() {
+		x = ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
+	})
 	t.Logf("%d MB answered by the source, at most %.1f MB live", sent.Load()>>20, float64(held)/(1<<20))
 	if sent.Load() < 90<<20 || held > 30<<20 {
 		t.Errorf("%d bytes answered, %d live", sent.Load(), held)

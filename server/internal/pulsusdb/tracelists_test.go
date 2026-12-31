@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
 )
 
 func numbersOf(t *testing.T, body string) ([]TraceNumber, Completeness, error) {
@@ -32,9 +30,8 @@ func TestTraceNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := []string{}
-	at := traces.Attribute{Scope: "span", Key: "a"}
 	for _, n := range ns {
-		v, ok := n.Label(at)
+		v, ok := n.Label(named("span.a"))
 		got = append(got, fmt.Sprint(v.Type, " ", v.Value, " ", ok, " ", n.Value, " ", n.Has))
 	}
 	want := []string{"string 1 true 69 true", "int 1 true 3 true", "bool false true 0 false", "  false 0 false"}
@@ -57,12 +54,14 @@ func TestTraceNumbers(t *testing.T) {
 	}
 }
 
+func named(key string) func(string) bool { return func(k string) bool { return k == key } }
+
 const stepsID = "a2cff4fd902ec807db3dc1d308a50487"
 
-func stepsOf(t *testing.T, body string, as ...traces.Attribute) (out []StepsOf, err error) {
+func stepsOf(t *testing.T, body string, as ...func(string) bool) (out []StepsOf, err error) {
 	t.Helper()
 	u := newUpstream(t, answer(200, body))
-	err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{IDs: []string{stepsID}, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
+	err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
 		c := *x
 		c.Steps = nil
 		for _, s := range x.Steps { // what each gets is written over
@@ -86,7 +85,7 @@ func aTrace(matched int, steps ...string) string {
 // unit:trace-steps: a search by ids gives what the path is worked out from, each trace as soon as it is there.
 func TestTraceSteps(t *testing.T) {
 	none := "0000000000000000"
-	as := []traces.Attribute{{Scope: "span", Key: "a"}, {Scope: "span", Key: "kind"}, {Key: "status"}}
+	as := []func(string) bool{named("a"), named("kind"), func(string) bool { return false }}
 	got, err := stepsOf(t, `{"traces":[`+aTrace(3,
 		aStep("cb32a6310e0d2bcd", none, "server", `,{"key":"a","value":{"intValue":"200"}},{"key":"kind","value":{"stringValue":"own"}}`),
 		aStep("01", "cb32a6310e0d2bcd", "client", `,{"key":"a","value":{"stringValue":"nil"}}`),
@@ -145,7 +144,7 @@ func TestTraceListsCancel(t *testing.T) {
 	for range 2 {
 		ctx, cancel := context.WithCancel(ctxWithin(t, 10*time.Second))
 		go func() { <-began; cancel() }()
-		if err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{IDs: []string{stepsID}, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
+		if err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
 			t.Errorf("%v", err)
 		}
 		cancel()
