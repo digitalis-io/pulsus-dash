@@ -147,6 +147,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			}
 		}
 	}
+	// The credentials of the server's own telemetry (T19-019), refused now if they can't be read.
+	selfCredentials, err := cfg.SelfCredentials(src)
+	if err != nil {
+		return fail(e, exitUsage, err.Error())
+	}
+	if cfg.SelfTelemetry.Profiles.Enabled && cfg.SelfTelemetry.CredentialsRef.IsInline() {
+		logger.Warn("inline secret used", "key", "selftelemetry.credentials_ref")
+	}
 	// Everything below that runs in this context, or in one made from it, is the server's own work and for no person: the
 	// loops see every board (#60 part E). A request has a context of its own, and is for whoever signed in.
 	ctx = store.WithSystem(ctx)
@@ -383,6 +391,12 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitRuntime, err.Error())
 	}
 	defer admin.close()
+	stopProfiles, err := startSelfProfiles(ctx, cfg, selfCredentials, reg, logger)
+	if err != nil {
+		_ = ln.Close()
+		return fail(e, exitRuntime, err.Error())
+	}
+	defer stopProfiles()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
 	logger.Info("listening", "addr", addr)

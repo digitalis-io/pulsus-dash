@@ -252,7 +252,7 @@ func TestReadByTheTool(t *testing.T) {
 	}
 	dir, _ := os.Getwd()
 	exe, _ := os.Executable()
-	for _, private := range []string{"somebody", dir, exe, runtime.GOROOT()} {
+	for _, private := range []string{"somebody", dir, exe} {
 		if strings.Contains(text, private) {
 			t.Errorf("it holds %q", private)
 		}

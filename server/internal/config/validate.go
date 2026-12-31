@@ -51,6 +51,7 @@ var (
 	errCIDR       = "must be a CIDR (for example 10.96.0.0/12)"
 	errExcOrg     = "must be an organisation id (a uuid)"
 	errExcRange   = "must lie inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7 or 127.0.0.0/8"
+	errSelfEvery  = "must be between 15s and 10m"
 	errEgressMode = "must be one of open, allowlist, deny"
 	errAllowHost  = "must be a host name (or *.domain)"
 	errWeakCreds  = "the PulsusDB password must be at least 8 characters and must not be a number" // #nosec G101 -- a message, not a credential
@@ -128,6 +129,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.validateHeartbeat(); err != nil {
+		return err
+	}
+	if err := c.validateSelfTelemetry(); err != nil {
 		return err
 	}
 	if !slices.Contains(logLevels, c.Log.Level) {
@@ -254,7 +258,7 @@ func (c *Config) SeedSettings() (core.BootstrapSeed, error) {
 	if d.URL == "" {
 		return core.BootstrapSeed{}, &Error{Msg: "datasource.url is required to seed the first organisation"}
 	}
-	if msg := checkDatasourceURL(d.URL); msg != "" {
+	if msg := checkDatasourceURL(d.URL, "datasource.credentials_ref"); msg != "" {
 		return core.BootstrapSeed{}, &Error{Key: "datasource.url", Msg: msg}
 	}
 	if !slugPattern.MatchString(d.Slug) {
@@ -292,9 +296,53 @@ func (c *Config) SeedSettings() (core.BootstrapSeed, error) {
 	}}, nil
 }
 
+// validateSelfTelemetry checks selftelemetry (T19-011, T19-019).
+func (c *Config) validateSelfTelemetry() error {
+	s := c.SelfTelemetry
+	if s.URL != "" {
+		if msg := checkDatasourceURL(s.URL, "selftelemetry.credentials_ref"); msg != "" {
+			return &Error{Key: "selftelemetry.url", Msg: msg}
+		}
+	}
+	for _, v := range []struct{ key, value string }{{"tenant", s.Tenant}, {"database", s.Database}, {"node", s.Node}} {
+		if v.value != "" && !ident150.MatchString(v.value) {
+			return &Error{Key: "selftelemetry." + v.key, Msg: "must match " + ident150.String()}
+		}
+	}
+	if s.CredentialsRef != "" {
+		if err := s.CredentialsRef.check(c.AllowInlineSecrets); err != nil {
+			return &Error{Key: "selftelemetry.credentials_ref", Msg: err.Error()}
+		}
+	}
+	if d := time.Duration(s.Profiles.Interval); d < 15*time.Second || d > 10*time.Minute {
+		return &Error{Key: "selftelemetry.profiles.interval", Msg: errSelfEvery}
+	}
+	if s.Profiles.Enabled && s.URL == "" {
+		return &Error{Key: "selftelemetry.profiles.enabled", Msg: "needs selftelemetry.url"}
+	}
+	return nil
+}
+
+// SelfCredentials resolves selftelemetry.credentials_ref when something of the server's own is sent: user:password, or
+// "" without a reference. No error holds the value.
+func (c *Config) SelfCredentials(src Sources) (string, error) {
+	const key = "selftelemetry.credentials_ref"
+	if !c.SelfTelemetry.Profiles.Enabled || c.SelfTelemetry.CredentialsRef == "" {
+		return "", nil
+	}
+	v, err := c.ResolveRef(key, c.SelfTelemetry.CredentialsRef, src)
+	if err != nil {
+		return "", err
+	}
+	if user, _, ok := strings.Cut(v, ":"); !ok || user == "" {
+		return "", &Error{Key: key, Msg: "must be user:password"}
+	}
+	return v, nil
+}
+
 // checkDatasourceURL returns the §3.3 message for an invalid PulsusDB URL, or "". Messages never
 // contain the URL, which could carry a password.
-func checkDatasourceURL(s string) string {
+func checkDatasourceURL(s, credentialsKey string) string {
 	u, err := url.Parse(s)
 	if err != nil {
 		return "must be a valid URL"
@@ -303,7 +351,7 @@ func checkDatasourceURL(s string) string {
 	case u.Scheme != "http" && u.Scheme != "https":
 		return "scheme must be http or https"
 	case u.User != nil:
-		return "must not contain credentials; use datasource.credentials_ref"
+		return "must not contain credentials; use " + credentialsKey
 	case u.Host == "":
 		return "must have a host"
 	case u.RawQuery != "" || u.ForceQuery || strings.Contains(s, "#"):
@@ -479,6 +527,3 @@ func limitHost(h string) bool {
 	}
 	return true
 }
-
-// SelfCredentials is not built yet.
-func (c *Config) SelfCredentials(Sources) (string, error) { return "", nil }
