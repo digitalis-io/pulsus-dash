@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
-import { range, ready, ser, spyRange } from '../../../test/exploreTestKit';
+import type { PlannedRank } from '../../../data/decode';
+import { plannedAs, range, ready, ser, spyRange } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   listApi,
@@ -161,6 +162,68 @@ describe('unit:applied-steps values', () => {
   });
 });
 
+describe('unit:applied-steps the limit of a bucket', () => {
+  const H = 'rate(http_request_duration_seconds_bucket[w])';
+  const user = userEvent.setup();
+  const tick = async (name: string) => {
+    await user.click(within(await screen.findByRole('dialog')).getByRole('option', { name }));
+  };
+  it.each<readonly [string, string, string, string]>([
+    [`sum by (le) (${H})`, 'by le', 'route', `sum by (le, route) (${H})`],
+    [`sum by (le, route) (${H})`, 'by le, route', 'method', ''],
+    [`sum without (le) (${H})`, 'all but le', 'route', `sum without (le, route) (${H})`],
+  ])('%s says so, and keeps it', async (q, says, more, want) => {
+    const p = await openProm(long(q));
+    const labels = await field('Labels of sum');
+    expect(labels).toHaveAccessibleDescription(says);
+    if (want === '') return;
+    await user.click(labels);
+    await tick(more);
+    await waitText(p, want);
+  });
+  it('is unticked by who doesn’t want it, and can be had again', async () => {
+    const p = await openProm(long(`sum by (le, route) (${H})`));
+    await user.click(await field('Labels of sum'));
+    await tick('le');
+    await waitText(p, `sum by (route) (${H})`);
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await user.click(await field('Labels of sum'));
+    await tick('le');
+    await waitText(p, `sum by (route, le) (${H})`);
+  });
+  it('isn’t shown under the percentile that needs it', async () => {
+    const p = await openProm(long(`histogram_quantile(0.95, sum by (le) (${H}))`));
+    expect(await field('Labels of sum')).toHaveAccessibleDescription('all together');
+    await user.click(await field('Labels of sum'));
+    expect(screen.queryByRole('option', { name: 'le' })).toBeNull();
+    await tick('route');
+    await waitText(p, `histogram_quantile(0.95, sum by (le, route) (${H}))`);
+  });
+});
+
+describe('unit:applied-steps a time that is none', () => {
+  it.each<readonly [string, string, string, string]>([
+    [R, 'Time of rate', '0s', 'Longer than nothing'],
+    [R, 'Time of rate', '5m1h', 'A number and s, m, h, d or w'],
+    [`${G} offset 1d`, 'How far offset goes back', '$__range', 'A number and s, m, h, d or w'],
+    [`${G} offset 1d`, 'How far offset goes back', '0s', 'Longer than nothing'],
+  ])('%s, %s: %s', async (q, name, text, why) => {
+    const user = userEvent.setup();
+    const p = await openProm(long(q));
+    await user.click(await field(name));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Other' }), {
+      target: { value: text },
+    });
+    await user.click(screen.getByRole('textbox', { name: 'Other' }));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(p.text()).toBe(long(q));
+  });
+});
+
 describe('unit:applied-steps one side of two', () => {
   it('has no labels to choose alone, and says why', async () => {
     const user = userEvent.setup();
@@ -216,7 +279,7 @@ describe('unit:applied-steps order', () => {
     expect(said()).toBe('');
     cleanup();
     p = await openProm(
-      'sum by (version) (cache_hits_total * on (service) group_left (version) max by (service, version) (app_build_info))',
+      'sum by (version) (cache_hits_total * on (service) group_left (version) group by (service, version) (app_build_info))',
     );
     search('function', 'group_left');
     await press('function', /^group_left, .*, on$/);
@@ -227,6 +290,15 @@ describe('unit:applied-steps order', () => {
 describe('unit:applied-steps histograms', () => {
   const H = 'http_request_duration_seconds';
   const part = (name: string, more = '') => `sum by (route) (rate(${H}_${name}${more}[w]))`;
+  it('compared with before, both sides change alike', async () => {
+    const side = (offset: string) =>
+      `sum by (route) (rate(${H}_sum[w]${offset})) / sum by (route) (rate(${H}_count[w]${offset}))`;
+    const p = await openProm(long(`(${side('')} / (${side(' offset 1d')}) - 1) * 100`));
+    await press('function', 'Take sum out');
+    const bare = (offset: string) => `rate(${H}_sum[w]${offset}) / rate(${H}_count[w]${offset})`;
+    await waitText(p, `(${bare('')} / (${bare(' offset 1d')}) - 1) * 100`);
+    expect(said()).toBe('');
+  });
   it('average, share under one of its own limits, how many, and back to the percentile', async () => {
     const user = userEvent.setup();
     const p = await openProm(
@@ -341,6 +413,36 @@ describe('unit:two-metrics', () => {
     expect(p.text()).toBe(G);
   });
 
+  it('without: not by a metric that holds all of it', async () => {
+    const q = `topk(3, ${G}{service="checkout"})`;
+    const p = await openProm(q);
+    const { user, dialog } = await ask('unless', /^unless, /);
+    await user.click(within(dialog).getByRole('option', { name: /without service/ }));
+    expect(await screen.findByText('Nothing would be left.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(p.text()).toBe(q);
+  });
+
+  it.each<readonly [string, RegExp]>([
+    [
+      `(${G}{service="cart"} and queue_depth) * 100`,
+      /The query has several metrics, so how many lines have a partner isn’t known before\./,
+    ],
+    [
+      `label_replace(${G}{service="cart"}, "service", "$1", "namespace", "(.*)")`,
+      /The query writes service itself, so how many lines have a partner isn’t known before\./,
+    ],
+  ])('promises no partners that it can’t count: %s', async (q, words) => {
+    const p = await openProm(q);
+    const { user, dialog } = await ask('divided', /^\/, divided by another/);
+    await user.type(within(dialog).getByRole('searchbox'), 'cache hits');
+    await user.click(await within(dialog).findByRole('option', { name: /^cache_hits_total/ }));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/series have a partner/)).toBeNull();
+    // It is written only when it was read.
+    expect(p.text()).toBe(q);
+  });
+
   it('without a metric there is nothing to put together', async () => {
     await openProm('');
     search('function', 'divided');
@@ -352,7 +454,7 @@ describe('unit:two-metrics', () => {
 });
 
 describe('unit:two-metrics a label of another metric', () => {
-  const LENT = 'group_left (firmware) max by (press, firmware) (press_firmware_info)';
+  const LENT = 'group_left (firmware) group by (press, firmware) (press_firmware_info)';
   it.each(['Labels', 'Functions'])('found under %s, in any source', async (where) => {
     const p = await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox' });
     await screen.findByText('By joining another metric');
@@ -365,6 +467,37 @@ describe('unit:two-metrics a label of another metric', () => {
     expect(await field('Labels of group_left')).toHaveAccessibleDescription('firmware');
     search('function', 'group_left');
     expect(rows('function')).toEqual(['group_left, a label from another metric, on']);
+  });
+  it('of a metric that isn’t 1: the values stay', async () => {
+    const q = 'rate(container_network_receive_bytes_total[w])';
+    const p = await openProm(long(q));
+    const { user, dialog } = await ask('group_left', /^group_left, /);
+    await user.type(within(dialog).getByRole('searchbox'), 'container memory working');
+    await user.click(
+      await within(dialog).findByRole('option', {
+        name: 'Labels of container_memory_working_set_bytes',
+      }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'node' }));
+    await waitText(
+      p,
+      `${q} * on (cluster, namespace, pod) group_left (node) group by (cluster, namespace, pod, node) (container_memory_working_set_bytes)`,
+    );
+    await press('function', 'Take group_left out');
+    await waitText(p, q);
+  });
+  it('several of its series for one of these: they are one if they agree', async () => {
+    const { api } = listApi({
+      pairing: async (...a) => ({ ...(await stubPromBrowse.pairing(...a)), many: 'both' }),
+    });
+    const p = await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox', api });
+    const { user, dialog } = await ask('group_left', /^group_left, /);
+    await user.type(within(dialog).getByRole('searchbox'), 'firmware info');
+    await user.click(
+      await within(dialog).findByRole('option', { name: 'Labels of press_firmware_info' }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'firmware' }));
+    await waitText(p, `rate(press_strokes_total[w]) * on (press) ${LENT}`);
   });
   it('group by it in one press', async () => {
     const p = await openProm(long('rate(press_strokes_total[w])'), { tenant: 'sandbox' });
@@ -430,6 +563,27 @@ describe('unit:applied-steps labels made of others', () => {
     await user.clear(name);
     await user.type(name, 'box{Enter}');
     await waitText(p, text.replace('host', 'box'));
+  });
+  it('a pattern that only the database can read is taken, one that is none isn’t', async () => {
+    const p = await openProm('node_memory_free_bytes');
+    const { user, dialog } = await ask('label_replace', /^label_replace, /);
+    await user.click(within(dialog).getByRole('button', { name: 'From' }));
+    await user.click(await screen.findByRole('option', { name: 'instance' }));
+    await user.click(await screen.findByRole('button', { name: 'Part' }));
+    await user.click(await screen.findByRole('option', { name: 'a pattern' }));
+    await user.type(screen.getByRole('textbox', { name: 'New label' }), 'host');
+    const pattern = await screen.findByRole('textbox', { name: 'Pattern' });
+    fireEvent.change(pattern, { target: { value: '(10' } });
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(pattern).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(pattern, { target: { value: '(?U)(10.*):.*' } });
+    expect(pattern).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/ gives /)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await waitText(
+      p,
+      'label_replace(node_memory_free_bytes, "host", "$1", "instance", "(?U)(10.*):.*")',
+    );
   });
   it('several joined', async () => {
     const p = await openProm(G);
@@ -537,5 +691,62 @@ describe('unit:prom-page-line the Inspector', () => {
     const { sheet, ...p } = await inspect(G);
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Not service cart' }));
     await waitText(p, `${G}{service!="cart"}`);
+  });
+});
+
+describe('unit:prom-page-rank which lines a top keeps', () => {
+  const q = `topk(5, ${G})`;
+  const open = async (rank: PlannedRank | null, text = q, extra = '') => {
+    const { api } = listApi();
+    const planned = plannedAs(G, rank === null ? {} : { rank });
+    const calls = spyRange(api, [range([ser(1, { service: 'cart' }, [1, 2])], undefined, planned)]);
+    const p = await openProm(text, { api, extra });
+    act(() => {
+      resizeAll(1000, 240);
+    });
+    await screen.findByRole('table');
+    return { ...p, calls };
+  };
+  const BY_MEAN = { applied: true, op: 'topk', k: 5, grouped: false, by: 'mean' } as const;
+  it('is one small menu in plain words', async () => {
+    const user = userEvent.setup();
+    const p = await open(BY_MEAN);
+    const menu = await screen.findByRole('button', { name: 'Lines kept: Top 5 by average' });
+    expect(screen.queryByText('Rank series by')).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
+    await user.click(menu);
+    const names = screen.getAllByRole('menuitemradio').map((o) => o.textContent);
+    expect(names).toEqual([
+      'by average',
+      'by highest value',
+      'by 95th percentile',
+      'by latest value',
+      'chosen anew at each moment',
+    ]);
+    await user.click(screen.getByRole('menuitemradio', { name: 'by highest value' }));
+    await waitFor(() => {
+      expect(p.router.state.location.search).toContain('rank=max');
+    });
+  });
+  it('of each group, and the lowest', async () => {
+    await open({ ...BY_MEAN, op: 'bottomk', grouped: true, by: 'last' }, q, '&rank=last');
+    await screen.findByRole('button', { name: 'Lines kept: Lowest 5 of each by latest value' });
+  });
+  it('says that they are chosen anew at each moment', async () => {
+    await open(null, q, '&rank=step');
+    await screen.findByRole('button', { name: 'Lines kept: Top at each moment' });
+  });
+  it('offers nothing where it would change nothing, and says why', async () => {
+    await open({ applied: false, by: 'mean', reason: 'shape' }, `sum(${q})`);
+    const note = await screen.findByRole('note');
+    expect(note).toHaveTextContent('Top at each moment');
+    expect(note).toHaveAccessibleName(
+      'Top at each moment: more is done with the lines after they are chosen',
+    );
+    expect(screen.queryByRole('button', { name: /^Lines kept/ })).toBeNull();
+  });
+  it('isn’t there without a top', async () => {
+    await open(null, G);
+    expect(screen.queryByRole('button', { name: /^Lines kept/ })).toBeNull();
   });
 });

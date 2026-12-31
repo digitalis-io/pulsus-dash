@@ -37,3 +37,6 @@ export function relabelled(
     return undefined;
   }
 }
+
+/** Whether the database takes a text for no pattern. */
+export const isNoPattern = (_pattern: string): boolean => false;

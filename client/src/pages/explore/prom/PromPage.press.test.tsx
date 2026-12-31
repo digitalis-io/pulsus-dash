@@ -360,8 +360,6 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitFor(() => {
       expect(said()).toContain('no longer grouped by route');
     });
-    // Nobody goes back from a page that isn't drawn yet.
-    await later(50);
     await act(async () => {
       await p.router.navigate(-1);
     });
@@ -369,6 +367,25 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitFor(() => {
       expect(said()).toBe('');
     });
+  });
+
+  it.each([1, 2])('Back before the page has drawn the query of %d presses', async (n) => {
+    const p = await openProm('sum(http_requests_in_flight)');
+    const max = await row('function', /^max, /);
+    const min = await row('function', /^min, /);
+    // The address goes on and back within one drawing of the page.
+    await act(async () => {
+      fireEvent.click(max);
+      if (n === 2) fireEvent.click(min);
+      await p.router.navigate(-n);
+    });
+    await waitText(p, 'sum(http_requests_in_flight)');
+    await waitFor(() => {
+      expect(document.querySelector('[data-step="sum"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-step="max"], [data-step="min"]')).toBeNull();
+    await press('function', /^abs, /);
+    await waitText(p, 'abs(sum(http_requests_in_flight))');
   });
 
   it('Undo brings back a counter as it is', async () => {

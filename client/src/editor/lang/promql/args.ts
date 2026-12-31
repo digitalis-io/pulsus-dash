@@ -11,6 +11,8 @@ export interface Join {
   readonly left: number;
   readonly paired: number;
   readonly many: 'none' | 'left' | 'right' | 'both';
+  /** Labels of the other metric with one value for every pair, though it may have several series there. */
+  readonly brings?: readonly string[] | null;
   /** The values of each label that they have in common, and that each has. */
   readonly shared?: readonly {
     readonly label: string;

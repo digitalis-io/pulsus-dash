@@ -4,7 +4,7 @@ import { editProm, type PromEdit } from '../../editor/lang/promql/edit';
 import type { FnId } from '../../editor/lang/promql/functions';
 import { readProm } from '../../editor/lang/promql/read';
 import { linesOf, trueFacts, trueJoin, type Line } from '../../test/promMeaning';
-import { anyFormula, METRICS, pick } from '../../test/promTexts';
+import { anyCompared, anyFormula, METRICS, pick } from '../../test/promTexts';
 import { mulberry32 } from '../../test/random';
 import { isCompared, takenOut, viewOf } from './view';
 
@@ -37,9 +37,38 @@ describe('prop:applied-steps', () => {
     const r = mulberry32(11);
     for (let k = 0; k < ROUNDS; k++) {
       const q = anyFormula(r);
-      const all = view(q).flatMap((row) => [row.step.index, ...row.twins]);
-      expect(new Set(all).size, q).toBe(all.length);
+      const on = edit(anyCompared(r), [{ do: 'add', fn: 'change' }]);
+      for (const text of on.ok ? [q, on.text] : [q]) {
+        const all = view(text).flatMap((row) => [row.step.index, ...row.twins]);
+        expect(new Set(all).size, text).toBe(all.length);
+      }
     }
+  });
+
+  it('what goes from one side of a comparison goes from both, by what the query gives', () => {
+    const r = mulberry32(15);
+    let made = 0;
+    for (let k = 0; k < ROUNDS; k++) {
+      const q = r() < 0.7 ? anyCompared(r) : anyFormula(r);
+      const on = edit(q, [{ do: 'add', fn: 'change' }]);
+      if (!on.ok) continue;
+      const rows = view(on.text).filter((x) => x.twins.length > 0 && x.fn !== 'change');
+      if (!isCompared(view(on.text)) || rows.length === 0) continue;
+      const row = pick(r, rows);
+      const off = edit(on.text, takenOut(readProm(on.text), row));
+      if (!off.ok) continue;
+      // The same as without the comparison, compared afterwards.
+      const alone = view(q).find((x) => x.step.index === row.step.index);
+      if (alone === undefined) continue;
+      const less = edit(q, takenOut(readProm(q), alone));
+      const again = less.ok ? edit(less.text, [{ do: 'add', fn: 'change' }]) : less;
+      if (!again.ok) continue;
+      const [a, b] = [linesOf(again.text, METRICS), linesOf(off.text, METRICS)];
+      if (a === null || b === null) continue;
+      made++;
+      expect(same(a, b), `${on.text}\n${off.text}\n${again.text}`).toBe(true);
+    }
+    expect(made).toBeGreaterThan(300);
   });
 
   it('what a press puts on, its row takes out again', () => {
@@ -89,7 +118,7 @@ describe('prop:applied-steps', () => {
     const r = mulberry32(13);
     let made = 0;
     for (let k = 0; k < ROUNDS * 3; k++) {
-      const q = anyFormula(r);
+      const q = r() < 0.4 ? anyCompared(r) : anyFormula(r);
       const on = edit(q, [{ do: 'add', fn: 'change' }]);
       if (!on.ok) continue;
       const rows = view(on.text);
@@ -111,6 +140,36 @@ describe('prop:applied-steps', () => {
       ).toEqual(rows.map((x) => x.fn));
     }
     expect(made).toBeGreaterThan(200);
+  });
+
+  it('a label of another metric leaves the values as they are, whatever that metric is', () => {
+    const r = mulberry32(16);
+    let made = 0;
+    for (let k = 0; k < ROUNDS / 5; k++) {
+      const filter = pick(r, ['', '{x="a"}', '{p="1",y!="u"}', '{x=~"a|b"}']);
+      const metric = pick(r, ['a_total', 'one_total', 'g', 'k']);
+      const q = metric.endsWith('_total') ? `rate(${metric}${filter}[5m])` : metric + filter;
+      const [left] = readProm(q).selectors;
+      if (left === undefined) continue;
+      const lender = pick(r, ['b_info', 's']);
+      const join = trueJoin(METRICS, left, lender);
+      const on = edit(q, [{ do: 'add', fn: 'label_from', arg: { labels: ['n'] }, join }]);
+      expect(on.ok, `${q} ${lender}`).toBe(true);
+      if (!on.ok) continue;
+      const [a, b] = [linesOf(q, METRICS), linesOf(on.text, METRICS)];
+      if (a === null || b === null) throw new Error(on.text);
+      const without = b.map(({ labels: { n, ...labels }, value }) => {
+        expect(n).toBe('n1');
+        return { labels, value };
+      });
+      made++;
+      expect(same(a, without), on.text).toBe(true);
+      const row = view(on.text).find((x) => x.fn === 'label_from');
+      expect(row, on.text).toBeDefined();
+      if (row === undefined) continue;
+      expect(edit(on.text, takenOut(readProm(on.text), row))).toMatchObject({ text: q });
+    }
+    expect(made).toBeGreaterThan(100);
   });
 
   it('two metrics give as many lines as were said to have a partner', () => {

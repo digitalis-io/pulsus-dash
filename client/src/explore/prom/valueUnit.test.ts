@@ -88,6 +88,7 @@ describe('unit:prom-value-unit', () => {
     ['a_bytes and on (x) b', BYTES],
     ['a_bytes or b_bytes', BYTES],
     ['rate(a_bytes_total[5m]) * on (x) group_left (y) max by (x, y) (b_info)', BYTES_S],
+    ['rate(a_bytes_total[5m]) * on (x) group_left (y) group by (x, y) (b_bytes)', BYTES_S],
     ['a_bytes * b', null],
   ])('%s', (text, want) => {
     expect(of(text)).toEqual(want);

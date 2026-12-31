@@ -20,7 +20,7 @@ const lines = (text: string) =>
   );
 
 const A = 'rate(a_total[w])';
-const LENT = 'max by (p, q, n) (b_info)';
+const LENT = 'group by (p, q, n) (b_info)';
 
 describe('unit:applied-steps the rows', () => {
   it.each<readonly [string, readonly string[]]>([
@@ -43,7 +43,21 @@ describe('unit:applied-steps the rows', () => {
       'g * on (p) group_left (n) max by (p, n) (max_over_time(b_info[1h]))',
       ['right max_over_time(0)', 'right max(1)', 'times_metric(2)'],
     ],
+    // As people write it, for a metric that is 1 by its name.
+    [
+      `${A} * on (p, q) group_left (n) max by (p, q, n) (b_info)`,
+      ['rate(0) second', 'label_from(2) whole'],
+    ],
+    // Any other one multiplies: that is more than a label.
+    ['g * on (p) group_left (n) max by (p, n) (k)', ['right max(0)', 'times_metric(1)']],
+    ['g * on (p) group_left (n) k', ['times_metric(0)']],
+    ['g * on (p) group_left (n) group by (p, n) (k)', ['label_from(1) whole']],
     ['g > on (p) group_left () k', ['above_metric(0)']],
+    // Each copy once, though a side is compared twice.
+    [
+      '(sum(rate(h_sum[w])) / sum(rate(h_count[w])) / (sum(rate(h_sum[w] offset 1d)) / sum(rate(h_count[w] offset 1d))) - 1) * 100',
+      ['rate(0+5+8+2)', 'sum(1+6+9+3)', 'histogram_average(4+11) whole', 'change(7+10) whole'],
+    ],
     [
       `${A} / rate(b_total[w]) * 100`,
       ['left rate(0) second', 'right rate(1) second', 'share_of(2) whole'],

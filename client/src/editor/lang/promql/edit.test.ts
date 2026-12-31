@@ -40,6 +40,8 @@ const rows = (name: string, list: readonly Row[]) => {
 
 const HQ = 'histogram_quantile(0.95, sum by (le) (rate(h_bucket[w])))';
 const J = 'rate(a_total[w]) * on (p, q) group_left (n) max by (p, q, n) (b_info)';
+/** What a press writes: worth 1, whatever the metric is. */
+const LENT = J.replace('max by', 'group by');
 const JY = 'rate(a_total[w]) * on (p, q) group_left (n) max by (p, q, n) (y_info)';
 const A = 'rate(a_total[w])';
 const B = 'rate(b_total[w])';
@@ -471,14 +473,20 @@ describe('unit:prom-edit functions', () => {
   });
   it('joins two metrics', () => {
     const label = (j: Join) => add('label_from', { labels: ['n'] }, j);
-    expect(press('a_total', [label(join({}))]).text).toBe(J);
-    expect(press(`sum by (y) (${A})`, [label(join({}))]).text).toBe(`sum by (y) (${J})`);
+    expect(press('a_total', [label(join({}))]).text).toBe(LENT);
+    expect(press(`sum by (y) (${A})`, [label(join({}))]).text).toBe(`sum by (y) (${LENT})`);
     const some = press(A, [label(join({ paired: 5, dropped: ['c'] }))]);
     expect(some.said).toEqual(['leftOut b_info 1', 'notCompared c b_info']);
     expect(press(J, [add('label_from', { labels: ['r'], metric: 'b_info' })]).text).toBe(
       `${A} * on (p, q) group_left (n, r) max by (p, q, n, r) (b_info)`,
     );
+    expect(press(LENT, [add('label_from', { labels: ['r'], metric: 'b_info' })]).text).toBe(
+      `${A} * on (p, q) group_left (n, r) group by (p, q, n, r) (b_info)`,
+    );
     expect(press(A, [label(join({ many: 'both' }))]).text).toBe('! manyToMany');
+    // Several series of the lender for a pair are one, if they agree on the label.
+    expect(press(A, [label(join({ many: 'both', brings: ['n'] }))]).text).toBe(LENT);
+    expect(press(A, [label(join({ many: 'right', brings: ['r'] }))]).text).toBe('! severalValues');
     expect(press(A, [label(join({ paired: 0 }))]).text).toBe('! noCommonValue');
     expect(press(A, [add('label_from', { labels: ['n'], metric: 'b_info' })]).text).toBe(
       '! labelsUnknown',
@@ -522,7 +530,7 @@ describe('unit:prom-edit functions', () => {
     expect(
       press('a_total{p="1"}', [add('label_from', { labels: ['n'], filters }, join({}))]).text,
     ).toBe(
-      'rate(a_total{p="1"}[w]) * on (p, q) group_left (n) max by (p, q, n) (b_info{p="1",q=~"1|2"})',
+      'rate(a_total{p="1"}[w]) * on (p, q) group_left (n) group by (p, q, n) (b_info{p="1",q=~"1|2"})',
     );
   });
   it('says of lines that are added up which have no partner', () => {
@@ -559,6 +567,34 @@ describe('unit:prom-edit functions', () => {
       'g unless on (p, q) k',
     );
   });
+  const eq = (label: string, value: string) => ({ label, op: '=' as const, value });
+  const less = (m: string, ...filters: ReturnType<typeof eq>[]) =>
+    add('unless', { metric: m, ...(filters.length === 0 ? {} : { filters }) });
+  rows('nor the same metric when it holds all that is there', [
+    ['g{y="u"}', [less('g')], '! wouldEmpty'],
+    ['topk(3, g{y="u",a="1"})', [less('g', eq('a', '1'))], '! wouldEmpty'],
+    ['g > 5', [less('g')], '! wouldEmpty'],
+    ['sum by (y) (g{a="1"})', [less('g')], '! wouldEmpty'],
+    ['rate(a_total{x="a"}[w])', [less('a_total')], '! wouldEmpty'],
+    ['topk(3, g{y="u"})', [less('g', eq('a', '1'))], 'topk(3, g{y="u"}) unless g{a="1"}'],
+    // What was there before and is gone.
+    ['g offset 1d', [less('g')], 'g offset 1d unless g'],
+    ['max_over_time(g[1d])', [less('g')], 'max_over_time(g[1d]) unless g'],
+    [
+      'label_replace(g, "z", "$1", "y", "(.*)")',
+      [less('g')],
+      'label_replace(g, "z", "$1", "y", "(.*)") unless g',
+    ],
+  ]);
+  it('counts no partners where the query does more with its lines', () => {
+    const j = join({ metric: 'k', paired: 5 });
+    const said = (q: string) => press(q, [add('divide_by', { metric: 'k' }, j)]).said;
+    expect(said('g')).toEqual(['leftOut k 1']);
+    expect(said('topk(3, g)')).toEqual(['leftOut k 1']);
+    expect(said('(g{y!="u"} and u{x="b"}) * 100')).toEqual([]);
+    expect(said('label_replace(g{p="1"}, "p", "$1", "y", "(.*)")')).toEqual([]);
+    expect(said('label_replace(g{p="1"}, "to", "$1", "y", "(.*)")')).toEqual(['leftOut k 1']);
+  });
   it('puts one more round what is added up already', () => {
     expect(press(`sum by (y) (${A})`, [add('max', { again: true })]).text).toBe(
       `max(sum by (y) (${A}))`,
@@ -588,6 +624,60 @@ describe('unit:prom-edit steps', () => {
     ['sum( # why\n g # note\n)', [drop(0)], '# why\ng # note\n'],
     ['label_replace(g, "a", "$1", "b", "c")', [drop(0)], 'g'],
     ['a_total[5m:]', [drop(0)], '! hand'],
+  ]);
+  rows('the limit of a bucket is a label where no percentile needs it', [
+    ['sum by (le) (u)', [set(0, { labels: ['y'] })], 'sum by (y) (u)'],
+    [
+      'sum by (le) (rate(h_bucket[w]))',
+      [set(1, { labels: ['le', 'y'] })],
+      `sum by (le, y) (rate(h_bucket[w]))`,
+    ],
+    [
+      'sum without (le) (rate(h_bucket[w]))',
+      [set(1, { labels: ['le', 'y'] })],
+      'sum without (le, y) (rate(h_bucket[w]))',
+    ],
+    [HQ, [set(1, { labels: ['y'] })], HQ.replace('(le)', '(le, y)')],
+    // One that has gone already isn't put back by another press.
+    [
+      'histogram_quantile(0.9, sum without (le) (rate(h_bucket[w])))',
+      [set(1, { labels: ['le', 'y'] })],
+      'histogram_quantile(0.9, sum without (le, y) (rate(h_bucket[w])))',
+    ],
+  ]);
+  rows('a number keeps its sign before a power', [
+    ['2 ^ g', [set(0, { numbers: ['-2'] })], '(-2) ^ g'],
+    ['(-2) ^ g', [set(0, { numbers: ['-3'] })], '(-3) ^ g'],
+    ['2 ^ g', [set(0, { numbers: ['3'] })], '3 ^ g'],
+    ['2 * g', [set(0, { numbers: ['-2'] })], '-2 * g'],
+    ['g ^ 2', [set(0, { numbers: ['-2'] })], 'g ^ -2'],
+  ]);
+  rows('no time is no time', [
+    ['rate(a_total[5m])', [set(0, { window: '0s' })], '! wouldChange'],
+    ['rate(a_total[5m])', [set(0, { window: '5m1h' })], '! wouldChange'],
+    ['rate(a_total[5m])', [set(0, { window: '1h5m' })], 'rate(a_total[1h5m])'],
+    ['g offset 1h', [set(0, { window: '$__range' })], '! wouldChange'],
+    ['g offset 1h', [set(0, { numbers: ['2'] })], '! wouldChange'],
+    ['g offset 1h', [set(0, { window: '-1h' })], 'g offset -1h'],
+  ]);
+  rows('two sides that pair by a label keep one line for each', [
+    [
+      'k / on (q) sum by (p, q) (a_total{p="1"})',
+      [{ do: 'clearLabel', label: 'p' }],
+      '! manyToMany',
+    ],
+    ['k / on (q) sum by (p, q) (a_total{p="1"})', [is('p', '2', 1)], '! manyToMany'],
+    [
+      'k / on (q) sum by (q) (a_total{p="1"})',
+      [{ do: 'clearLabel', label: 'p' }],
+      'k / on (q) sum by (q) (a_total)',
+    ],
+  ]);
+  const AVG4 =
+    '(sum(rate(h_sum[5m])) / sum(rate(h_count[5m])) / (sum(rate(h_sum[5m] offset 1d)) / sum(rate(h_count[5m] offset 1d))) - 1) * 100';
+  rows('a histogram that is compared with before', [
+    [AVG4, [add('histogram_quantile')], '! compared'],
+    [AVG4, [add('histogram_share', { text: '1' })], '! compared'],
   ]);
   rows('moved', [
     ['sum(rate(a_total[5m]))', [move(1, -1)], '! rateFirst'],
