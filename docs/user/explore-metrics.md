@@ -1,51 +1,168 @@
 # Query: PromQL
 
-**Query › PromQL** runs one PromQL query against the tenant's data source and shows the result
-as a chart and a series table. The tenant in the address chooses the data source. The time range,
-the auto-refresh interval and **Refresh now** in the header apply here as on boards. This page is
-for people who explore metrics; how the page is built is in
-[Query: metrics and logs](../client/explore.md).
+**Query › PromQL** draws metrics as charts. You choose what you want to see from four lists, and the page writes the query for you; you can also type it. The tenant
+in the address chooses the data source, and the time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards. How the page is
+built is in [The PromQL page](../client/prom-page.md).
 
-The page has two cards: **Query**, where you write and run the query, and **Result**, where you
-read it.
+## The four lists
+
+**Metrics**, **Labels**, **Values** and **Functions** stand side by side, and stay there. Use them in any order: each narrows the others, and what is chosen stands on
+top of its list. A click on a row is all it takes; the query under the lists shows what it means, and runs at once.
+
+| To | Do |
+|---|---|
+| Find a metric | Type its name or plain words in **Metrics** (`memory free`, `latency`). Those that shared boards use most come first |
+| See what kind a metric is | Point at its icon: the type and what it is good for show at once. The chosen metric has its type, unit, series and description under it, then others of the same family |
+| See only one service, host, … | Click a label, then a value. A second value adds to the first |
+| Leave something out | **Not** beside the value |
+| Take a filter off | Click it on top of **Values**, or × beside its label |
+| Only what has a label, or lacks it | Click the label, then **Is there** or **Is missing** above its values |
+| One line for each … | **Group by** beside the label |
+| A rate, a sum, the highest, a percentile | Click the function. Click it again to take it out |
+| Only values that begin, end or are like this | Click the label, then **Pattern** above its values. Or type in **Values** and choose **All with “…”** |
+| Find any of these | The search above the lists looks in all four at once (`/` goes there) |
+| Take something back | **Undo**, or the browser's Back. **Clear** begins anew |
+
+**Begin where you like.** Choose a value first, and **Metrics** has only those that have it. Choose `rate` first, and only what can have a rate is left. Until there is
+a metric the page shows the ones that fit as large tiles instead of a chart. **Run on … metrics** draws them all, if you want that.
+
+**The type** is what the source says. Many sources call everything a gauge that they know nothing about, so a metric without a description or a unit goes by its name:
+`_total` is a counter, `_bucket` a histogram.
+
+**Set for you.** A counter only goes up, so its rate is shown. A histogram is shown as the time that 95 % stay under. More than 60 series are put together. These steps
+say *set for you* on top of **Functions**, and × takes each out.
+
+**What a click says.** When a click changes more than it was for, the page says so under the query, with **Undo**: a metric without the label you grouped by, for
+example, is no longer grouped by it. Clicks in quick succession are all made, in their order; one that still looks something up ends when you type, press *Clear* or go
+back. When a click can't be done, it says why and changes nothing. A function that doesn't fit the metric's type is dim and says what
+it needs.
+
+**Queries with two sides**, such as `a / b`, have a choice on top of **Labels**: both sides, left or right. A value that only one side has is marked before you click.
+
+**Small charts.** Beside each metric, and on the large tiles, a line in the colour of its type shows how it went over the time range, at most the last 24 hours of it, with the filters you chose. A
+counter is drawn as its rate and a histogram as how many were measured each second, both added up over all series; anything else as the average. The line goes from the lowest value to the highest: it
+shows the shape, not the size. A value that never changes is a flat line in the middle, and one that is always zero a line at the bottom. Point at it to read how many series the metric has and what is drawn. An empty place means that there is no chart, and says why: a metric with over 3,000 series has none, for
+example. The charts are read for what you see, a moment after you stop scrolling, and again after five minutes; a refresh leaves them as they are.
+
+**Numbers.** Beside a label stands its number of values; beside a value its series on the metric, or before there is a metric the
+metrics that have it. Numbers of the time range shown, at most its last 24 hours.
+
+### The functions of the query
+
+What the query does stands on top of **Functions**, a row each, in the order in which it works. Its values are in the row: click one to change it, or type over a number and press Enter.
+
+| Row | What can be changed |
+|---|---|
+| `rate`, `irate` | The time it looks at (**auto** suits the chart), and whether it is per second, minute or hour |
+| `increase`, `max_over_time`, … | The time. Of something already worked out also how often it looks |
+| `sum`, `avg`, … | **By** some labels, or by **All but** some. `le`, the limit of a histogram's buckets, is one of them, but under a percentile, which always needs it |
+| `topk`, `bottomk` | How many, and whether of all or of each value of a label. The highest of each are chosen anew at each moment |
+| `>`, `<`, … | The number, and whether to show **only these** or 1 and 0 |
+| `offset`, `@` | How far back; the moment: the start, the end, or one that you type |
+| `label_replace`, `label_join` | From which label, which part of it, and the new name. The form shows what a value of yours gives. A pattern that only the database can read has no example |
+
+- The arrows move a function earlier or later (`Alt+↑`, `Alt+↓`). A dim arrow says why it can't: a rate, for one, comes before anything else.
+- **After** beside *sum*, *max* and the like puts one more round what is added up already: the highest of the sums.
+- × takes a function out.
+
+**Of a histogram** you can have the percentile, the average (`_sum / _count`), the share that stays under one of its own limits (`_bucket / _count`) or how many there are (`_count`).
+
+**The change since a day ago** (`/ offset`) compares each line with itself, in %. Click `1d` for another time.
+
+### Two metrics
+
+Choose what you want under **Two metrics**, such as *in % of another metric*, then the other metric. If there is nothing to decide, the query is there at once. Otherwise the page shows first:
+
+- **Its filters.** Those of the first metric go along where the other one has the label; untick what doesn't belong there. To see what share of all something is, choose the same metric *without* that filter.
+- **How many series have a partner**, and by which labels they are paired: *612 of 683 series have a partner. The other 71 don’t show.* The same stands in its row afterwards.
+- **When the query already has several metrics**, or makes one of the labels itself, the page can't know how many lines have a partner, and says so.
+- **Several on both sides** can't be compared one by one. The page offers to add up both sides by the labels that they share.
+
+Where nothing fits it says so, and **Add** can't be pressed.
+
+### A label of another metric
+
+A metric often lacks a label that another one has, such as the version that runs or the machine a pod is on. **Labels** offers these under **By joining another metric**, with the metric they come from.
+Click one to bring it over, or **Group by** to have a line for each of its values. Where some series have no partner, the row says how many have: point at it for the rest.
+
+Only metrics whose name ends in `_info` are offered. For any other, choose `group_left` under **Two metrics** and type its name. A label with several values for one series can't be brought; if your filters
+make it one, the other metric is filtered too, and the page says so before.
+
+The values stay as they are: only the label comes over, whatever the other metric measures.
+
+### Several queries in one chart
+
+Press **+ Add query** at the end of the query. Under the first query, **A**, comes an empty one, **B**: choose a metric for it, or type. Any query may be about anything.
+
+- **You work on one query at a time**, the one whose letter is filled. The lists, the functions and the text field are about that one, and its letter stands beside its metric. **Click another query** to work on that; what you typed in the one before runs.
+- **The copy sign** makes the same query once more, to change one thing in it.
+- **The eye** hides a query and shows it again. A hidden one isn't read, and the others keep their colours.
+- **×** takes a query out. The others keep their letters. **Undo** brings it back; *Clear* takes out all of them. Undo beside the search goes through what was done to all queries; `Ctrl+Z` in the text field only through the changes of the query in it.
+- **The box beside a metric** is the short way: tick it, and the query you work on is there once more with that metric in place of its own, with the filters, groups and functions that it can have. Untick it to take that query out. On a computer the box shows when you point at the row.
+- A query that can't be drawn says why beside its text. The others stay.
+- The lines are named by their letter: `A · checkout`. **All labels** has the letter in a column of its own.
+- Numbers in another unit stand on an axis on the right. Of more than two units the axis on the right has plain numbers; the table and the tooltip show each in its own. **Stat** has a tile for each line, in its own unit; with over 400 lines a note under them says how many are shown.
+
+Up to six queries fit. A heatmap shows one query only, so it isn't offered here. Alerts on the query you work on show as a badge, not on the chart.
+
+### Beside yesterday, or a limit
+
+Both are in **Functions**, and change nothing in the text of the query.
+
+- **earlier** (under *Time*) draws the same lines of a day ago, dashed and in the same colours. Click `1d` for another time, such as `7d`. The tooltip shows both values. Under the query it says when some lines had no data then, or are gone now; those aren't drawn. It works on a line chart, and with every query. For the change in % choose `/ offset`.
+- **limit** (under *With a number*) draws a line at a number. It begins at the highest last value on the axis on the left (bars have one axis for all); type over it. The number is as the source has it, so 130000000 for 124 MiB; the line says it in the unit of the axis on the left. It works on lines and bars.
+
+### Sizes, and on a phone
+
+Drag the edges between the lists, or the one under them; a double click gives the usual size. The sizes stay in this browser. On a phone one list shows at a time, under
+tabs.
+
+### Keys
+
+| Key | Does |
+|---|---|
+| `/` | To the search over all lists |
+| `↓` in a search | Into the list |
+| `↑` `↓` `Home` `End` | Through the rows |
+| `←` `→` | To the list beside |
+| `Enter` | Chooses the metric, takes the label in hand, ticks the value, puts the function on or off |
+| `Space` | Groups by a label; adds a metric as another query, or takes that out; the same as Enter elsewhere |
+| `G`, `X`, `P`, `Delete` | Group by; Not; a pattern; take it out |
+| `Alt+↑`, `Alt+↓` on a function of the query | Earlier, later |
+| `Alt+Shift+↑`, `Alt+Shift+↓` | To the query before or after, from anywhere on the page |
+| `Alt+Shift+N`, `Alt+Shift+D` | Add a query; the same query once more. In a text field they do nothing where your keyboard writes a sign with them, as on macOS |
+| `Tab` in a row | To its buttons, then to the next list |
+| `Ctrl+Z`, `Ctrl+Shift+Z` (`⌘` on macOS) | Undo, redo |
+
+### Limits
+
+- The first time in a while, labels take a few seconds to read. The other lists don't wait for them.
+- Up to 200 values are listed, 20 before there is a metric. Type to find any other; without a label in hand the search goes through all labels in steps, **Look further**
+  goes on.
+- Filters that only leave something out can't always be looked up before there is a metric. The page says so and shows all metrics; add a filter that says what you want.
+- The change since a day ago can't be asked of a query with `or` in it, nor of one that works on lines after choosing some of them, such as `abs(topk(3, x))` or `(x > 3) * 2`. `sum(topk(3, x))` works. Write the others in the text.
+- How many series pair is told of the last 24 hours at most.
 
 ## Writing a query
 
-The **Query** card has the `PromQL` tag, the **Metric** picker, the Run hint (`Shift+Enter`) and
-the **Run** button, then the query editor and a status line.
+The query under the lists is an editor, coloured like them. The lists follow as you type.
 
-- **Completion.** Typing in the editor offers metric names (with their type, such as `counter`),
-  label names inside `{…}` and label values after `=`. The suggestions come from the data source,
-  over the time range shown. Completion pauses while you compose text with an input method, and
-  comes back when the composition is committed.
-- **Metric picker.** Focus **Metric** (or click it) to open a list of metric names, each with its
-  type and help text. Type to filter: names that start with what you typed come first. Choose a
-  name with the arrow keys and Enter (Enter alone takes the first match) or a click: it is inserted
-  into the query at the caret, and the editor gets the focus back. The list shows at most 100
-  names; "keep typing to narrow" says when there are more. While the list is open, the rest of the
-  page cannot be used: a click outside only closes the list, and Tab or Shift+Tab closes it and moves
-  on.
-- **Run keys.** **Shift+Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run** run the query.
-  Enter alone starts a new line. **Esc** leaves the editor and moves the focus to **Run** (when a
-  completion list is open, Esc closes it first). Tab is not taken by the editor.
-- **If the editor cannot load**, the query box is plain text with a message to reload. Run and
-  Shift+Enter (or Ctrl/⌘+Enter) still run the query. Without query support, queries are drawn over
-  time: a single value shows as a flat line, and a text value (a string) cannot be shown and reports
-  the server's error.
-- **Running the same query again** (Run with the text unchanged) cancels a request still in
-  flight and starts it again.
-- **Running an empty query** clears the result and shows "Run a query to see a chart".
+- **Completion.** Typing offers metric names (with their type, such as `counter`), label names inside `{…}` and label values after `=`. The suggestions come from the
+  data source, over the time range shown. Completion pauses while you compose text with an input method.
+- **Running it.** Typed text runs with **Enter**, **Ctrl+Enter** (**⌘+Enter** on macOS) or **Run**, which shows with *Not run yet* while the text differs from what
+  is drawn. The same keys run the query again. **Shift+Enter** starts a new line. **Esc** goes to **Run**, or back to the lists.
+- **What the lists can't show** stays as you wrote it and runs. It stands in **Functions** as *Written by hand*, and what is inside it can still be filtered.
+- **A bracket missing at the end** is closed with **Close the bracket**.
+- **If the editor cannot load**, the query box is plain text with a message to reload; the lists still work. Without query support, queries are drawn over time: a
+  single value shows as a flat line, and a text value (a string) cannot be shown and reports the server's error.
+- **Alert me**, **Add to a board** and **Copy link** are under **Save**.
 
-Run is disabled, with the note "Run is available once the chart has a size.", until the editor and
-the chart's width are known. This takes a moment after the page opens.
-
-The server builds the query it sends: it applies the rate, fills in `$__interval`,
-`$__rate_interval` and `$__range` (with `$__range_s` and `$__range_ms`, from the time range), and
-checks the size.
+The server builds the query it sends: it applies the rate of a bare counter, fills in `$__interval`, `$__rate_interval` and `$__range` (with `$__range_s` and
+`$__range_ms`, from the time range), and checks the size.
 
 ## Errors
 
-A failed query shows its message in the status line, and the previous result stays drawn under it.
+A failed query shows its message under the text, and the previous result stays drawn under it.
 
 - A **syntax error** from PulsusDB underlines the place it reports in the editor. When PulsusDB
   gives no position, the whole query is underlined and the message ends "(position unknown)".
@@ -61,6 +178,8 @@ A failed query shows its message in the status line, and the previous result sta
   here, fails with "The query failed: no value for variable $name": this page has no variables.
   Replace the variable with a value and run it again.
 
+After you choose another metric, the labels and values of the last one stand there until its own are read. If you press one and they can't be read, the page says so and leaves the query as it is.
+
 ## How the result is drawn
 
 With **Auto** selected, the page picks the chart from the query and its result:
@@ -72,8 +191,8 @@ With **Auto** selected, the page picks the chart from the query and its result:
 | A scalar, or an instant query with one series and one value | Stat |
 | Anything else | Line |
 
-The first option of **Visualisation** reads `Auto (Line)`, `Auto (Heatmap)` and so on, to say what
-Auto chose. **Line**, **Bars**, **Heatmap** and **Stat** override it; the choice is kept in the
+The menu over the chart reads `Auto (Line)`, `Auto (Heatmap)` and so on, to say what Auto chose.
+**Line**, **Bars**, **Heatmap** and **Stat** override it; the choice is kept in the
 address. A heatmap needs histogram buckets; bars need few enough distinct timestamps; when they
 cannot be drawn the chart area says why. A string result (for example `"hello"`) is shown as text
 under every option.
@@ -81,13 +200,13 @@ under every option.
 **Bars** of a query with `$__interval` or `$__rate_interval` have longer time steps than its line, so a switch to them runs the query again; what a bar shows is in
 [Boards](boards.md#bars-over-time).
 
-### The rate chip
+### The rate of a bare counter
 
-A bare counter or histogram bucket selector is sent with a rate applied:
+A counter or histogram bucket that stands alone in the text is drawn as its rate:
 `http_requests_total` is sent as `rate(http_requests_total[1m])`, and
-`http_request_duration_seconds_bucket` as `sum by (le) (rate(…[1m]))`. The **Rate applied** chip
-shows when this applies; press it to send the query as typed (and again to apply the rate). When
-the query sent differs from the one typed, **Sent query: …** shows it in the result toolbar.
+`http_request_duration_seconds_bucket` as `sum by (le) (rate(…[1m]))`. **Functions** says so on
+top, *set by the server*; × draws the counter as it is. What was sent shows on pointing at the
+number of series over the chart.
 
 The rate window is one 15 s scrape longer than the step and holds at least four scrapes: it is
 `1m` up to a 45 s step and `step + 15s` above (`75s` at a 1 min step). The step gives about one
@@ -100,17 +219,24 @@ in `_total` are rated and a warning says so under **Warnings**.
 
 `topk(k, …)` and `bottomk(k, …)` pick one set of series over the whole time range, as on boards
 ([Top-k over the range](boards.md#top-k-over-the-range)), when the chart is Auto, a line, bars, a
-heatmap or a state timeline. **Rank series by**, after the rate chip, chooses Mean over the range
-(the default), Max, p95, Last value or Per step (raw PromQL); the address keeps a choice other than
-Mean (`&rank=max`). The note beside it says which set is drawn, or why the query ran per step, and
-**Sent query** shows the inner query sent to the data source. A stat, bar chart or pie runs the
+heatmap or a state timeline. The menu over the chart says which are kept, such as **Top 5 by average**. Choose **by highest value**, **by 95th percentile** or
+**by latest value** to keep others, or **chosen anew at each moment** for what the language itself does: many more lines then come and go. The address keeps the choice (`&rank=max`).
+**Top at each moment** without a menu means that they can't be kept for this query; point at it for the reason. Pointing at the number of series shows what was sent to the data source. A stat, bar chart or pie runs the
 query as written.
 
 ## The series table
 
-Under the chart, one row per series shows its name, its last value and its largest value.
+Beside the chart, one row per series shows what tells it from the others, its value now, its average
+and its highest. **All labels**, over the table, opens every series with all its labels in columns, whole and as text that you can
+select. What is the same for all stands once above. **Copy series** takes each series on a line, as a query names it, and **Copy as CSV** each label
+in a column of its own, with the values.
 
-- **Series**, **Last** and **Max** sort the table; the same header again reverses the order.
+- The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
+  the same header again reverses the order.
+- Numbers have the unit that the source gives for the metric, or the one its name ends in: `_bytes`, `_seconds` or
+  `_ratio`. A moment, such as `process_start_time_seconds`, is a plain number; `time() -` shows how long ago
+  it was. After a rate they are for each second (`MiB/s`; `s/s` is seconds of work in each second, so 2 s/s keep two
+  processors busy). The chart and its tooltip show the same.
 - Choosing a series shows it alone in the chart; the others are dimmed in the table. Choosing it
   again shows all. The choice stays across time changes and refreshes while the result still has
   that series.
@@ -119,20 +245,49 @@ Under the chart, one row per series shows its name, its last value and its large
 ## Alerts on the query
 
 When alert rules cover the query you ran (one of their queries is exactly this one, on this
-tenant), the Result toolbar shows their badge after **Rank by**, for example **● Firing**, and a
+tenant), the Result toolbar shows their badge, for example **● Firing**, and a
 line chart draws them as a board panel does: the firing tint, the alert line and its chip, the lanes
 under the plot with ⚠ at each onset, and ⚠ before each problem series in the table. Press the
 badge for the list of rules. Nothing is read while you type, and everything is hidden while another
 query's run is pending or after it failed. See [alerts in Query](alerting.md#alerts-in-query).
+
+## Add to a board
+
+**Save › Add to a board** puts what you see on a board as a panel. It is there if your role may change boards, and can be chosen once the query runs.
+
+1. Type a part of the board's name, or of the folder it is in, and press **Enter**: the first match is chosen. **↑** and **↓** choose another. Shared and Personal boards are listed.
+   For a board that isn't there yet, choose **New board**, give it a name and say which folder it goes into.
+2. Change the **Panel title** if you like.
+3. Press **Enter**, or **Add**.
+
+A panel holds up to four queries. The dashed lines of an earlier time stay on the page; a limit becomes a threshold of the panel. Hidden queries aren't taken along. The panel's queries keep their letters; E and F become free ones, since a panel has A to D. In several units each query has its own on lines and numbers; bars show plain numbers then. While a query is still being read, *Add to a board* waits. One that has no answer must be hidden or taken out first. **Alert me** is about the query you work on, and begins with the limit as its threshold. The limit is a number of the axis on the left: a query on the other axis, or without an answer, doesn't get it, and *Save* says so.
+
+The page then says where the panel went. **Open** and the board's name takes you there, with the time range you had.
+
+The panel draws the same lines. It keeps the kind of chart, the unit, how a top chooses its lines, and the table as its legend. The label filters over the query become part of the panel's query, so the panel keeps them whatever the board is
+filtered by. It goes into the first free place, and nothing else on the board changes, also when somebody else is changing it.
+
+| Message | What to do |
+|---|---|
+| Board is full | It has 200 panels, or no room. Choose another board |
+| Others are changing this board just now | Try again in a moment |
+| This board was saved by a newer version | Reload the page, then add the panel |
+| This board was deleted | Choose another one |
+| The board couldn't be saved | The page has looked, and the panel isn't there. Try again |
+| No answer came, so it may be there or not | Press **Add** again, also after closing the window. The page looks for the panel first, and doesn't add it twice |
+| No answer came, so the board may still be made | Look at the list of boards before you press **Add** again. The page looks too, but a board that the server is slow to make can come later, and then there are two |
+| A board was made after all | It is there under the name you gave first, with the panel. Press **Add** again only if you want another one |
+| This query is too long to write the label filters into it | Take the label filters away, or write them into the query |
+
+The page looks only for the panel it sent itself, never for one of somebody else that looks the same. If you gave the panel another title on the board meanwhile, it keeps that. The page forgets what it has sent when you reload it, or when something is
+added to that board: the same query once more is then another panel.
 
 ## Inspect and select
 
 Click a point, a bar segment or a heatmap cell in the chart (or, on a stat, **Inspect Query
 result**) to open the **Inspector** over the right of the page: the value, its raw details and
 labels, pivots and the query, as on [boards](boards.md#inspect-and-select). By keyboard: focus the
-chart's crosshair, move with the arrow keys and press **Enter**. In the series table, the round
-**Select `<series>`** toggle before each name selects that series without opening the Inspector.
-**Edit query** (✎) moves the focus to the query editor. This page has no **Query** chip; the
+chart's crosshair, move with the arrow keys and press **Enter**. **Only** and **Not** beside a label of the series put it into the query as a filter. **Edit query** (✎) moves the focus to the query editor. This page has no **Query** chip; the
 **Logs ±1 min** chip opens Query › LogQL around the point for the series' service. **Escape**
 clears the selection, then closes the Inspector. The Inspector closes when you run another query.
 
@@ -142,9 +297,9 @@ A link from a board (its **Query** or **Label filter** pivot, or a panel's **Ope
 brings the board's filters along as `f=<label>=<value>` in the address. The page applies each to
 every selector of the query as an equality matcher, on the server: `sum(rate(x[5m]))` with
 `f=env=prod` runs as `sum(rate(x{env="prod"}[5m]))`. A filter never replaces a matcher the query
-already has: `x{env="dev"}` with `f=env=prod` matches nothing. The filters show under the time
-summary as **Filters** chips; **Remove filter `label=value`** drops one and reruns (Back brings it
-back). The page has no way to add a filter itself; the Inspector's **Label filter** chips add one
+already has: `x{env="dev"}` with `f=env=prod` matches nothing. The filters show above the
+lists as **Filters** chips; **Remove filter `label=value`** drops one and reruns (Back brings it
+back). Filters you choose in the lists go into the text instead. The Inspector's **Label filter** chips add one
 from a clicked series. With filters, a query the server cannot parse is refused with "label
 filters need a query the planner can parse" rather than run without them.
 
@@ -161,8 +316,8 @@ notes show under **Notes**. At most five of each are listed.
 - **Refresh now** and the auto-refresh interval rerun the query, cancelling one still in flight.
 - Changing the time range (the picker, a brush on the chart, or the `[` `]` `-` `=` keys outside the
   editor) reruns the query; a request for the old range still running is cancelled.
-- The address keeps the query (`q`), the visualisation (`vis`, when not Auto), `rate=off` when
-  the chip is off and the label filters (`f`), with the time range. Reloading or sharing it shows the same view. The sorted
+- The address keeps the queries (`q`, one after the other), an earlier time (`cmp=1d`), a limit (`line=90`), the visualisation (`vis`, when not Auto), `rate=off` when
+  the first query is drawn without the server's rate (`rateOff=B` for others), the letters (`letters=AC`, when one between them went), what is hidden (`hide=B`) and the label filters (`f`), with the time range. Reloading or sharing it shows the same view. The sorted
   column and the isolated series are not kept.
 
 ## Limits
@@ -174,6 +329,7 @@ notes show under **Notes**. At most five of each are listed.
 | 500 series | The chart and the table show the first 500 |
 | 10 000 metric names | Completion and the picker use the first 10 000 names the data source returns |
 | 100 picker options | Keep typing to narrow the list |
+| 6 queries | No other can be added |
 | 20 label filters, values up to 200 characters | The server refuses more, or a longer value |
 
 Requirements: [SRF-027](../../designs/product/04-surfaces.md#srf-027--promql-editor),

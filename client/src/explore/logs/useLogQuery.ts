@@ -1,0 +1,53 @@
+/**
+ * The query of the log page (T09-018): `useTextQuery` in LogQL. Clicks, chips and the search box are edits of its text, and
+ * each that runs is a step.
+ */
+import { useCallback, useMemo, useState, type RefObject } from 'react';
+import { editQuery, type Edit, type FieldParser, type Refusal } from '../../editor/lang/logql/edit';
+import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
+import type { useLogsParams } from '../../state/useLogsParams';
+import { remember } from '../query/remember';
+import { useTextQuery, type TextQuery } from '../query/useTextQuery';
+
+export interface LogQueryControl extends Omit<
+  TextQuery,
+  'change' | 'now' | 'value' | 'act' | 'turn' | 'settle' | 'amend'
+> {
+  /**
+   * Makes the edits in the text as it stands, typed or run, and runs it. Null when that is done; `same` when the query says so
+   * already; else why not, and nothing has changed.
+   */
+  readonly apply: (edits: Edit | readonly Edit[]) => Refusal | 'same' | null;
+}
+
+export function useLogQuery(
+  q: string,
+  set: ReturnType<typeof useLogsParams>['set'],
+  editor: RefObject<QueryEditorHandle | null>,
+  /** Names of labels and metadata, for `editQuery`; undefined while they aren't known. */
+  labels: readonly string[] | undefined,
+  /** Whose queries Undo goes through. */
+  tenant: string,
+): LogQueryControl {
+  const { draft, now, change, run, undo, redo, canUndo } = useTextQuery(q, set, editor, tenant);
+  // The parsers that clicks added to a text in this visit.
+  const [parsers] = useState(() => new Map<string, readonly FieldParser[]>());
+  const apply = useCallback(
+    (edits: Edit | readonly Edit[]) => {
+      const before = draft.get();
+      const r = editQuery({ text: before, added: parsers.get(before) ?? [] }, edits, {
+        labels,
+      });
+      if (!r.ok) return r.reason;
+      if (r.splices.length === 0 && before === now()) return 'same';
+      remember(parsers, r.text, r.added);
+      change(r.text, { before, splices: r.splices, stretches: r.stretches });
+      return null;
+    },
+    [draft, now, change, parsers, labels],
+  );
+  return useMemo(
+    () => ({ draft, apply, run, undo, redo, canUndo }),
+    [draft, apply, run, undo, redo, canUndo],
+  );
+}

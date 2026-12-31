@@ -82,8 +82,8 @@ pub struct AxisInput<'a> {
     pub positive: Option<Range64>,
     pub height: f64,
     pub label_height: f64,
-    /// The unit's tick base (1000 or 1024).
-    pub base: u32,
+    /// The unit's tick base (`dash_units::tick_base`).
+    pub base: u64,
 }
 
 /// An axis laid out on a plot (TS `AxisModel`).

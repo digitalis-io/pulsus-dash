@@ -96,8 +96,8 @@ describe('unit:log-minimap', () => {
   it('M2 bins and bars', () => {
     const src = heldSource(bufferJ());
     expect([...minimapBins(src, 5)]).toEqual([0.5, 0, 0.5, 0, 0.5]);
-    const bars = [...minimapBins(src, 5)].map((d) => barLength(d, 0.5, 12));
-    expect(bars).toEqual([12, 0, 12, 0, 12]);
+    const bars = [...minimapBins(src, 5)].map((d) => barLength(d, 0.5));
+    expect(bars).toEqual([4, 0, 4, 0, 4]);
     // n ≤ B: each row is its own bin.
     expect([...minimapBins(src, 20)]).toEqual([0, 1, 0, 0, 1, 0, 0, 0, 0, 1]);
     expect(minimapBins(heldSource(new LogBuffer()), 20).length).toBe(0);
@@ -109,9 +109,9 @@ describe('unit:log-minimap', () => {
     const d = minimapBins(src, 1000);
     expect(d.length).toBe(1000);
     const dmax = Math.max(...d);
-    expect(barLength(d[500] ?? 0, dmax, 12)).toBe(2);
-    expect(barLength(d[0] ?? 0, dmax, 12)).toBe(12);
-    expect(barLength(d[1] ?? 0, dmax, 12)).toBe(0);
+    expect(barLength(d[500] ?? 0, dmax)).toBe(2);
+    expect(barLength(d[0] ?? 0, dmax)).toBe(4);
+    expect(barLength(d[1] ?? 0, dmax)).toBe(0);
   });
 
   it('M4 match source', () => {

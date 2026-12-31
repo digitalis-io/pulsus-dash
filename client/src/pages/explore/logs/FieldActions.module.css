@@ -1,0 +1,54 @@
+/* Only and Not beside a value (SRF-035, SRF-037). They keep their room, so nothing moves when they show. */
+.actions {
+  display: inline-flex;
+  flex: none;
+  height: calc(var(--space-4) + var(--space-0-5));
+  margin-inline-start: var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius-xs);
+  opacity: 0;
+}
+
+:hover > .actions,
+:focus-visible > .actions,
+.actions:focus-within {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+  }
+}
+
+.button {
+  position: relative;
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: var(--font-weight-medium) var(--font-size-xs) / 1 var(--font-ui);
+  cursor: pointer;
+}
+
+/* One control: a line between the two words. */
+.button + .button {
+  border-inline-start: var(--border-hairline) solid var(--border-control);
+}
+
+/* A target of 24 px (T08-010) in a row of 20. */
+.button::after {
+  position: absolute;
+  inset: calc(var(--space-1) * -1) 0;
+  content: '';
+}
+
+.button:hover {
+  background: var(--row-hover);
+  color: var(--accent);
+}
+
+.button:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}

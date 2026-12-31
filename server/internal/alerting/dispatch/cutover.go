@@ -552,7 +552,7 @@ func (d *Dispatcher) planRows(ctx context.Context, tx *store.OrgTx, comp *policy
 // applyPlan applies plan rows to the open copies rows of their alert keys: the ended copies end
 // (with their sources), the kept ones take their route ids, the added ones join their groups
 // (created or lowered to their first deadline, the incident routes and rule fallbacks recorded as
-// planned), the dropped ones are withdrawn; every kept or added copy's routes are recorded.
+// planned), with the mark of an alert that a silence held back; the dropped ones are withdrawn; every kept or added copy's routes are recorded.
 func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []store.PlanRow, rows []store.EpisodeRow, now time.Time, token int64) error {
 	type copyKey struct {
 		key   [24]byte
@@ -565,7 +565,11 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 	}
 	byCopy := make(map[copyKey]store.EpisodeRow, len(rows))
 	byEpisode := make(map[epKey]store.EpisodeRow, len(rows))
+	held := map[epKey]bool{} // a silence held it back in a group
 	for _, r := range rows {
+		if r.MutedBy != "" {
+			held[epKey{r.Key, r.Start.UnixNano()}] = true
+		}
 		byCopy[copyKey{r.Key, r.Start.UnixNano(), r.GroupHash}] = r
 		if _, ok := byEpisode[epKey{r.Key, r.Start.UnixNano()}]; !ok {
 			byEpisode[epKey{r.Key, r.Start.UnixNano()}] = r
@@ -574,6 +578,7 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 	var upserts, drops, ended []store.EpisodeRow
 	var placedAt []store.RuleRoute
 	groups := map[[32]byte]store.PlacedGroup{}
+	var looks [][32]byte
 	for _, p := range plan {
 		r, ok := byCopy[copyKey{p.Key, p.Start.UnixNano(), p.Group}]
 		rule := ruleOf(p.Key)
@@ -608,7 +613,11 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 			for _, id := range p.RouteIDs {
 				placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
 			}
-			base.GroupHash, base.RouteIDs = p.Group, p.RouteIDs
+			base.GroupHash, base.RouteIDs, base.MutedBy = p.Group, p.RouteIDs, ""
+			if held[epKey{p.Key, p.Start.UnixNano()}] {
+				base.MutedBy = movedMark // the new group is asked at once whether it may tell the alert
+				looks = append(looks, p.Group)
+			}
 			upserts = append(upserts, base)
 			route := ""
 			if len(p.RouteIDs) > 0 {
@@ -652,6 +661,9 @@ func (d *Dispatcher) applyPlan(ctx context.Context, tx *store.OrgTx, plan []stor
 		if err := tx.PlaceGroup(ctx, groups[h]); err != nil {
 			return err
 		}
+	}
+	if err := tx.LookSoon(ctx, looks, d.testNow()); err != nil {
+		return err
 	}
 	return tx.UpsertRuleRoutes(ctx, placedAt, now)
 }

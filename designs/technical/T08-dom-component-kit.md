@@ -120,6 +120,7 @@ This document fixes:
 | [VL-020](../product/08-visual-language.md#vl-020--fixed-glyph-language) | §4.4 (glyph and icon set from tokens) | `ci:single-icon-set`: every icon reference resolves to the one line set; glyph meanings come from the token table |
 | [VL-021](../product/08-visual-language.md#vl-021--one-token-source-for-canvas-and-dom) | §4.7, T08-022 | `ci:hardcoded-colour`: fails on any colour literal outside generated outputs; `golden:accent-change` |
 | [VL-022](../product/08-visual-language.md#vl-022--component-and-mark-libraries-share-the-tokens) | §4.4, §4.7, T08-007 | `ci:token-usage`: kit components reference only generated token outputs |
+| [VL-029](../product/08-visual-language.md#vl-029--quiet-scroll-bars) | §4.4 | `unit:scroll-bars`: only the shared style sheet styles a scroll bar; `e2e:scroll-bars`: the thumb, its room and the fade |
 | [PRF-005](../product/09-performance-contract.md#prf-005--no-main-thread-long-tasks-during-interaction) | §4.2, §4.4.1, §7 | `bench:rooms-long-tasks`: 0 main-thread tasks > 16 ms during scripted room interactions |
 | [PRF-008](../product/09-performance-contract.md#prf-008--cold-load-to-interactive-shell) | §4.3 (shell first), §7 | `e2e:cold-load-shell` p75 < 1.0 s to `⌘K` accepted (T03 co-owns) |
 | [PRF-009](../product/09-performance-contract.md#prf-009--core-bundle-size-and-lazy-loading) | §4.1, §4.3 (lazy route chunks) | `ci:bundle-size` per chunk class ([ADR-0014](../adr/0014-typescript-react-web-client.md) §8); `e2e:lazy-load` (cold load fetches no room or workbench chunk) |
@@ -354,10 +355,10 @@ and `elevation.1`, primary `accent-fill` with `text-on-accent`, ghost transparen
 `ariaLabel` names it when its label is an abbreviation, starting with the label (WCAG 2.5.3: "1h"
 is "1h (Last 1 hour)"). Text fields, select triggers and text areas are `field` with a
 `border-field` boundary (≥ 3:1, VL-009), radius 6, 28 px high (text areas at least, `rows` tall).
-The checkbox is a 16 px `xs` box, `accent-fill` when checked. Popovers, menus, listboxes,
-tooltips and the Inspector take the `material-menu` material with `elevation.2` (opaque `surface-1`
-without `backdrop-filter`, under reduced transparency or forced colours) and radius `md` (8 px;
-tooltips 6); menu and listbox rows are 28 px, radius `xs`, and the focused row is `accent-fill`
+The checkbox is a 16 px `xs` box, `accent-fill` when checked. Popovers, menus, listboxes
+and the Inspector take the `material-menu` material with `elevation.2` (opaque `surface-1`
+without `backdrop-filter`, under reduced transparency or forced colours) and radius `md` (8 px).
+Tooltips, a chart's too, are plain: `surface-2` with a hairline, `elevation.2` and radius 6. Menu and listbox rows are 28 px, radius `xs`, and the focused row is `accent-fill`
 with `text-on-accent` (forced colours: `Highlight` / `HighlightText`). Modal dialogs are
 `surface-1` sheets with `elevation.3`, radius `lg` (10 px), over an unblurred `backdrop`. Cards
 (and board panels) are `material.card` (a `card-sheen` top sheen fading within 36 px) over
@@ -1010,4 +1011,5 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.23-rc | 2026-12-26 | #879 part B: §4.3 the areas Shared and Personal in the sidebar's tree |
 | 1.24-rc | 2026-12-28 | #877 part 2: §4.3 dragging in the sidebar's tree, and its filter |
 | 1.25-rc | 2026-12-29 | #883: §4.3 the sidebar on a phone; Satisfies VL-017 adds `e2e:phone-shell` |
-| 1.26-rc | 2026-12-30 | #877 parts 3 and 4: §4.3 the Boards page and the tree beside the rail |
+| 1.26-rc | 2026-12-30 | §4.2: tooltips are a plain surface, no material |
+| 1.27-rc | 2026-12-31 | #877 parts 3 and 4: §4.3 the Boards page and the tree beside the rail |

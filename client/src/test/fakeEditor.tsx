@@ -27,13 +27,16 @@ export function createPromSource(): PromSource {
 export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.Element {
   const el = useRef<HTMLTextAreaElement>(null);
   const latest = useRef(p);
+  const own = useRef<string | null>(null);
   useLayoutEffect(() => {
     latest.current = p;
   });
 
   useLayoutEffect(() => {
     const t = el.current;
-    if (t !== null && t.value !== p.value) {
+    const typedOn = own.current === p.value;
+    own.current = null;
+    if (t !== null && !typedOn && t.value !== p.value) {
       t.value = p.value;
       latest.current.onChange(p.value);
     }
@@ -42,6 +45,14 @@ export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.E
   useImperativeHandle(
     ref,
     () => ({
+      change: () => undefined,
+      reset: (text) => {
+        const t = el.current;
+        if (t === null) return;
+        t.value = text;
+        own.current = text;
+        latest.current.onChange(text);
+      },
       focus: () => {
         el.current?.focus();
       },
@@ -61,6 +72,7 @@ export function PromQLEditor({ ref, className, ...p }: PromQLEditorProps): JSX.E
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
+      own.current = e.currentTarget.value;
       latest.current.onRun();
     } else if (e.key === 'Escape') {
       // Handled, as the real view's keymap does: it goes no further (plan #64, T09-004).

@@ -12,7 +12,7 @@ covers the code in `client/src/inspector/` and its wiring; the design is
 ## The host
 
 `InspectorHost` (`inspector/host.tsx`) is mounted once per page: `BoardPage` (the board editor),
-`MetricsPage` and `LogsPage` (T25-001). It owns, in memory only:
+`PromPage` and `LogsPage` (T25-001). It owns, in memory only:
 
 - the page **selection** (`Selection`: series or stream keys and an optional `[fromMs, toMs)`);
 - the **Inspector** state: the request it shows, its sequence number, whether it is collapsed and
@@ -176,8 +176,8 @@ use the per-panel resolver stack.
 
 A click is a left press with no modifier that travelled less than `chart-brush-min` (4 px,
 Euclidean) and committed no camera move; anything more is the camera's. A finger's tap is a click too;
-a finger that scrolls the page is not. Series-table rows (Explore
-and the board legend below its chart; beside it there is none, for the names' room) have a leading **Select** toggle (T25-016): it writes the selection, and
+a finger that scrolls the page is not. Series-table rows below their chart (the board legend; a table beside its chart,
+as on the PromQL page, has none, for the names' room) have a leading **Select** toggle (T25-016): it writes the selection, and
 pressing it again clears it. The series name still isolates.
 
 ## Selection drawing
@@ -389,7 +389,7 @@ every tint, glow and band pseudo-element is hidden and the icons take `CanvasTex
 
 | Rule | Where |
 |---|---|
-| T25-001 one host per page | `InspectorHost` in `BoardPage`, `MetricsPage`, `LogsPage` |
+| T25-001 one host per page | `InspectorHost` in `BoardPage`, `PromPage`, `LogsPage` |
 | T25-002 envelope and union | `inspector/types.ts`, `charts/inspectTarget.ts`, `LogStream` |
 | T25-003, T25-004 sections and raw values | `inspector/model.ts`, `Inspector.tsx` |
 | T25-005 gestures | engine `select` (`canvas2d/select.ts`), `ChartFrame`, `LogStream` |

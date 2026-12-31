@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -69,7 +70,8 @@ const (
 	maxLineFields = 200
 	maxFieldDepth = 10
 	maxFieldName  = 256
-	sampleStepMs  = 60_000 // a line query has no use for a step, but the route wants one
+	sampleStepMs  = 60_000 // the least; see sampleStep
+	sampleSteps   = 1000
 )
 
 // LogSample runs one log query_range request and returns the fields of its lines. The lines themselves
@@ -78,7 +80,7 @@ func (c *Client) LogSample(ctx context.Context, rc *core.RequestCtx, q SampleQue
 	if q.LoNs < 0 || q.LoNs >= q.HiNs || q.Limit < 1 || q.Limit > MaxLogLimit {
 		return nil, protocolError()
 	}
-	p := &pager{c: c, ctx: ctx, rc: rc, q: LogRangeQuery{Query: q.Query, Grid: Grid{Step: sampleStepMs}, Direction: Backward, MaxBodyBytes: q.MaxBodyBytes}}
+	p := &pager{c: c, ctx: ctx, rc: rc, q: LogRangeQuery{Query: q.Query, Grid: Grid{Step: sampleStep(q)}, Direction: Backward, MaxBodyBytes: q.MaxBodyBytes}}
 	lr, _, err := p.fetch(q.LoNs, q.HiNs, q.Limit, false)
 	if err != nil {
 		return nil, err
@@ -93,6 +95,12 @@ func (c *Client) LogSample(ctx context.Context, rc *core.RequestCtx, q SampleQue
 		out.Lines = append(out.Lines, lines.read(lr.streams[e.stream].labels, e))
 	}
 	return out, nil
+}
+
+// sampleStep is the step of a sample's read. Lines have no use for one, but the route wants it, and refuses a grid of
+// more than 11,000 steps.
+func sampleStep(q SampleQuery) int64 {
+	return max(sampleStepMs, (q.HiNs-q.LoNs)/int64(time.Millisecond)/sampleSteps)
 }
 
 // PerTenant is how many interactive calls one tenant binding may have in flight.

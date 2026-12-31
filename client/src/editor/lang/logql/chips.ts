@@ -23,6 +23,8 @@ export interface Chip extends Span {
   readonly not: boolean;
   /** The values or texts asked for; null when it asks for something else, such as a pattern or a range. */
   readonly values: readonly string[] | null;
+  /** The values stand for all their spellings in large and small letters. */
+  readonly anyCase: boolean;
   /** The edits by place that it takes; none for what is kept as written. */
   readonly can: readonly ChipAction[];
 }
@@ -82,7 +84,9 @@ function eitherWords(f: Filter): string | null {
 function unitChip(u: Unit, kind: 'label' | 'field'): Chip {
   const { node, name, not, values } = u;
   const can = u.change === 'values' ? ALL : u.change === 'sign' ? NO_VALUES : REMOVE;
-  return { kind, words: unitWords(u), field: name, not, values, can, from: node.from, to: node.to };
+  const { anyCase } = u;
+  const { from, to } = node;
+  return { kind, words: unitWords(u), field: name, not, values, anyCase, can, from, to };
 }
 
 function lineChip(s: LineFilter): Chip {
@@ -102,6 +106,7 @@ function lineChip(s: LineFilter): Chip {
     field: null,
     not,
     values: isPlainLine(s) ? texts : null,
+    anyCase: false,
     can: isPlainLine(s) ? ALL : s.values.some((v) => v.variable) ? REMOVE : NO_VALUES,
     from: s.from,
     to: s.to,
@@ -122,6 +127,7 @@ export function chipsOf(query: string | LogQuery): Chip[] {
     field: null,
     not: false,
     values: null,
+    anyCase: false,
     can,
     from: at.from,
     to: at.to,

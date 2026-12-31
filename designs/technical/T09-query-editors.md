@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.25-rc · 2026-12-29 |
-| **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, visual builder, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
+| **Version** | 1.35-rc · 2026-12-31 |
+| **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
 
@@ -27,7 +27,7 @@ revised below.
 | `promql-parser` `prettify()` for formatting | **Not in M-UI1.** Formatting ships with the WASM crates (M-UI2, §11). A PulsusDB format route through the BFF (Q5) MAY bring it earlier, only once PulsusDB confirms the route. T09-011 stands |
 | `nucleo-matcher` fuzzy ranking | CodeMirror autocompletion's matcher plus the ranking boosts of §4.4 |
 | `pulsus-re2` regex screen (T09-016) | T09-016 revised |
-| Visual builder over the PulsusDB AST (§4.9) | Over the Lezer PromQL tree with a TS printer and a token-sequence loss check (§4.9 and T09-013 rewritten); no PulsusDB AST or printer is needed |
+| Visual builder over the PulsusDB AST (§4.9) | No builder: controls that are read from the text by the Lezer PromQL tree and edit it (§4.9, T09-020); no PulsusDB AST or printer is needed |
 | Leptos `QueryEditor`, `QueryBuilder` | React components (§5.1) |
 | Editor-worker suggest cache | Module-level LRU in the editor chunk, same keys and TTL (T09-007, T09-014). v1: `editor/suggestCache.ts`; key `(tenant, lang, kind, label, selector, bucket)` without `scope_fp` while data scopes are deferred (D12); TTL from settle; LRU by last get; eviction never aborts; an in-flight entry is tracked by key apart from the LRU, so an evicted one is re-joined by its key; a tenant switch or clear ends a generation, aborting every tracked call (metadata included) and rejecting its callers at once; a source with an ended token sends nothing; metadata is one TanStack query per tenant. #66: `lang` is `promql` or `logql`. #107: no entry is superseded by another key in any language: an in-flight entry aborts when its last signalled caller releases it and no unsignalled caller holds it, or when its generation ends |
 
@@ -66,7 +66,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 - Native-quality IME, selection, screen-reader and mobile-keyboard behaviour.
 - One editor core for the workbenches, alert rules, Board viewport editing, ⌘K and read-only
   snippets.
-- A PromQL visual builder at M-UI1 that round-trips with the text, built on the Lezer PromQL tree (§4.9).
+- Every PromQL task by controls beside the text at M-UI1, read from the text by the Lezer PromQL tree (§4.9).
 
 **Non-goals**
 - A general code editor (multi-cursor, minimap, folding, Vim mode). Vim mode is a candidate later.
@@ -81,9 +81,12 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-027](../product/04-surfaces.md#srf-027--promql-editor) | §4.2, §4.3, §4.4, §4.5, T09-002, T09-009 | `e2e:editor-error-on-run`: running `rate(http_server_duration_bucket{service="checkout"[5m])` against `pulsus-fake` shows PulsusDB's parse error inline, underlined at the returned position or across the whole query when none is returned, and keeps the previous result; `itest:editor-completion-metadata` (metric, label and value completion from seeded PulsusDB metadata); `unit:hover-docs-functions` |
 | [SRF-078](../product/04-surfaces.md#srf-078--positioned-query-diagnostics-before-run) | §4.2 (WASM validator), §4.5, T09-009 | `e2e:editor-missing-brace`: typing `rate(http_server_duration_bucket{service="checkout"[5m])` underlines the missing `}` at its byte offset before run, with no request sent |
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
-| [SRF-029](../product/04-surfaces.md#srf-029--visual-query-builder) | §4.9, T09-013 | `prop:builder-roundtrip`: for every query in the PromQL corpus the builder can represent, text → builder → text has the same non-whitespace Lezer token sequence and builder → text → builder is identical; every other corpus query (including reject cases and queries with `#` comments) yields a named refusal and leaves the text unchanged; `e2e:builder-toggle-invalid`: toggling `rate(http_server_duration_bucket{service="checkout"[5m])` names the syntax error and stays on text |
-| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 (the logic; the page follows) | `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
-| [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation) |
+| [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
+| [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
+| [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name` |
+| [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
+| [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.4 (`kind: cardinality`) | `itest:suggest-cardinality`: a seeded metric with 3.2k series, 2.9k from `pod`, returns `pod` as the largest entry with its count |
 | [INT-038](../product/03-interaction-model.md#int-038--query-detection) | §5.1 (`QueryLanguage::detect`) | `unit:lang-detect`: `rate(`, `{app=`, `{ span.`, `process_cpu:` each score highest for PromQL, LogQL, TraceQL, profile selector; `e2e:palette-query-detect` (T08 co-owns) |
@@ -237,7 +240,8 @@ Mechanics:
   adopted stylesheets, which `style-src 'self'` allows (ADR-0014 §9). Window-key exclusions read the
   whole `composedPath()`, so keys typed in the editor do not step the window (INT-032).
 - **v1 Explore keys (#63 Part C).** `Esc` with no popup open moves the focus to the page's **Run**
-  button, so the editor never traps focus; Shift+Enter and Mod+Enter run from the editor.
+  button, so the editor never traps focus; Enter and Mod+Enter run from the editor, and
+  Shift+Enter breaks the line. In a panel's fields Shift+Enter runs and Enter breaks the line.
 - **v1 board panel editor (#64 Part A).** The panel editor's PromQL Query field is the same editor,
   with the metric picker and a **Run query** button: Shift+Enter, Mod+Enter and Run query run the
   text for the preview and the panel behind, and so does focus leaving the field with a text that
@@ -515,46 +519,135 @@ without the query (AI-031).
 - **Canvas labels** that show queries pass `HighlightRuns` to GPU text as per-glyph colour
   ([T02](T02-vis-engine.md)).
 
-### 4.9 Visual query builder (PromQL at M-UI1)
+### 4.9 PromQL without its language: the text is the only query
 
-SRF-029 requires a builder (metric → filters → operations) as a toggle that round-trips with the text
-without loss for any query it can represent. *(Rewritten 1.4-rc for M-UI1: the builder runs in the
-browser on the Lezer PromQL tree; it needs neither PulsusDB's AST nor its printer.)*
+The PromQL page has four lists beside the text: metrics, labels, values and functions (SRF-029). There is no model behind
+them and no toggle. **The lists are a reading of the text, and every press is an edit of it.** *(Rewritten 1.27-rc; it was a
+builder with a printer, which would lose comments and what is written by hand.)*
 
-- **Model.** `BuilderModel` is a projection of the Lezer PromQL tree: `metric` (with type and unit
-  from metadata), `filters: Matcher[]` in written order (label pickers backed by `/suggest`), and an
-  ordered `ops: Op[]` pipeline, where `Op` ∈ range function (`rate`, `increase`, `*_over_time` with
-  a duration), aggregation (`sum`/`avg`/`min`/`max`/`count`/`topk`/`bottomk` with `by`/`without`),
-  `histogram_quantile(φ)`, scalar arithmetic and comparison with a constant, and binary operation
-  with another builder query (`A / B`, with `on`/`ignoring`). The model also keeps each written
-  form the printer needs to reproduce the text: duration and number literals as written, the quote
-  character of each string, and whether a grouping clause precedes or follows the aggregation body.
-- **Text → builder.** `project(tree, text) → BuilderModel | Refusal` walks the Lezer tree from the
-  outermost node inwards. It refuses, with a named reason shown by the toggle, when:
-  - the tree contains an error node: "fix the syntax error at offset n first" (the text stays in the
-    editor; the builder never repairs text);
-  - the text contains a `#` comment: "comments cannot be shown in the builder";
-  - a construct is outside the model, e.g. "subquery", "nested binary operation with vector
-    matching on both sides", "`label_replace`", "offset/@ modifiers inside an aggregation".
-- **Builder → text.** `print(model) → string` is a TS printer over the model, emitting the written
-  forms kept above with single spaces between tokens. The editor is updated with one CodeMirror
-  transaction, so it is one undoable edit. A model without a metric prints an empty query.
-- **Loss check.** Before switching to the builder, the toggle checks that `print(project(q))` has
-  the **same sequence of non-whitespace Lezer tokens** as `q`. Equal tokens mean the texts differ only
-  in whitespace between tokens, which PromQL ignores (comments, the one whitespace-sensitive case,
-  are refused above). On a mismatch the toggle stays on text and names the first differing token.
-- **Validity.** The builder never decides validity (T09-002). Text it prints is validated like any
-  other text: by PulsusDB on run in M-UI1 (SRF-027), and by the WASM crates before run from M-UI2
-  (SRF-078). Lezer accepting a query PulsusDB rejects is caught by T09-017.
-- **Accessibility.** The builder is kit form controls (comboboxes, lists with reorder buttons), fully
-  keyboard-operable ([T08](T08-dom-component-kit.md)).
-- LogQL and TraceQL builders follow at M-UI5 on the same pattern.
+**Reading.** `readProm(text)` walks the Lezer PromQL tree and gives every piece with its place: selectors with their filters,
+window, shift and moment; functions; aggregations; signs with one or two sides, and how these are paired. What it has no name
+for is one step "written by hand", and the selectors inside it are read all the same. Two things differ from the grammar:
+
+- Time macros and variables, which it doesn't know, are read by a stand-in of equal length.
+- It takes `a / b offset 1d` for `(a / b) offset 1d`; the database shifts only `b`, and so does the reader. The same holds for
+  `@` and windows.
+
+**Writing.** `editProm(text, edits, facts)` gives the new text with what it replaced, the steps that were set for the person,
+and what is to be said; or it refuses with a reason. The page gives it the *facts*: types, labels, and how many series have a
+value. A fact that isn't known is never guessed.
+
+| Press | Written |
+|---|---|
+| A counter | `rate(x[$__rate_interval])`, set for the person. So is `avg` or `sum` above 60 series, and for a histogram its percentile. These go when the metric goes, and are the person's once changed |
+| A value | ticked, `x="a"`, then `x=~"a\|b"`; a pattern on the same label stays |
+| Group by | into every aggregation on the way in; without one, an aggregation is put round the innermost piece. `topk`, percentiles and comparisons with a number stay round everything |
+| A function | round the whole query as it stands: `max` of `time() - x` is `max(time() - x)`. Only `rate` and its kind go on the selectors. An aggregation that is there, under a top or a sign with a number, changes its word and keeps its labels |
+
+**A bare counter** is drawn as its rate by the server, so a press that puts something round it writes the `rate` too. Not so for
+functions about the samples or the series themselves (`absent`, `changes`, `timestamp`, `count`): there a rate that was set goes.
+
+**Two sides** are compared by the values of a label, not by its name:
+
+- *Group by* with `/`, `+`, `-` or a comparison adds up both sides first, if they share values of the label. With `*`, `%` and `^`
+  the aggregation goes round the whole: the sum of products isn't the product of sums. Pairs made by `on (…)` have only those labels,
+  so other ones are refused there.
+- In a join (`group_left`) the aggregation goes round it, or into the many side if that is added up itself. What the other side lends, its
+  `on (…)` and its aggregation stay as they are.
+- A value goes to both sides if they are paired by the label, else to each side that has it, and it is said where it isn't. If nothing would be left on one of them,
+  the press is refused, for *Not* too. A number made of series, `scalar(b)`, is a side like any other; a plain number is none.
+- The filters of a side that isn't written count: if the value can't pass them, the press is refused.
+- **What the sides differ in is a comparison.** Sides asked for different values of a label, shifted differently, over different windows, or of different parts of a
+  histogram are never treated as one: such a press names a side, or is refused.
+
+**Two metrics.** The second one is chosen by its name. Before anything is written, the page shows its filters (those of the first where it has the label, each may be left out), how many series have a partner and by which labels
+(T07-037), and where several on both sides match offers to add up both. Only where there is nothing to say or to choose is it written at once. Afterwards the number stands in the row of the sign, and what was left out is said. No number is given where the lines aren't the first metric's series: with several metrics, or a label written by the query itself.
+
+**A label of another metric** is written as `x * on (p) group_left (n) group by (p, n) (b)`. `group` is 1 whatever the metric is, so a press for a label never changes the values. In a text, `max by (…)` round a metric named `_info`, or that metric alone, is read as the same; with any other metric it multiplies, and shows so. It is offered only if it has one value for every pair, among the labels and by name. The one side of a join keeps one line for each pair: a press that would give it several is refused.
+
+**The functions show as rows**, in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
+a day ago. In the last two both sides are the same but for what is compared, so they show once and are changed together, also when an average is compared with before; what can't go from all of them is refused. A row can be moved where the order of work allows it; where not, it says why.
+
+**The limit of a bucket** (`le`) is a label like any other where no percentile needs it. Under one it stays, unseen.
+
+**Which lines a top keeps** (SRF-079) changes what is drawn, so the page has it, in one menu in the header of the chart and in plain words: *Top 5 by average*.
+
+**The unit of a rate**, `* 60` or `* 3600`, belongs to the rate: it changes with it, and goes with it, which is said.
+
+**What must hold after every press**, checked in one place on the text before and after: two sides that differed don't become the same, lines paired by a label
+included; labels that pair two sides are still on both, and not asked for values that exclude each other; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
+person's own and stays allowed.
+
+**The page.** A press edits the text as it stands, typed or run, and is a step for Undo and for the browser's Back. What the edit must know the lists have
+usually read; else it is read then. Presses that wait are made in their order; only another metric takes the place of a metric that waits last. Of functions or values that replace each other the last one pressed counts. Each is about the thing that was pressed, found again in the text by then; if that is gone, the press is refused and it is said. They belong to the text and the scope they were
+made on: whatever else changes the text (typing, Undo, *Clear*, *Run*, the browser's Back), the tenant, the range or the filters ends them, and takes away what was said. A query without a metric doesn't run by itself: the metrics that fit are
+offered, and *Run* asks for it. A selector of everything is never sent. What is typed is never changed by the page.
+
+**Its numbers** have the unit of the metric, by the source or else by the base unit at the end of the name (`_bytes`, `_seconds`, `_ratio`, also before `_total`), followed through the steps that keep it; after a
+rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has none, the time between two is in seconds. What isn't sure has none. The table beside the chart begins with the highest value now.
+
+**Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
+reads 300 ms after the last key, and only if the filters or the words are new. The rows of labels and values stay until the next ones are there: one that went from under the pointer would take the press with it. An auto-refresh reads the query alone, a hidden tab nothing.
+
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
+Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
+`bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
+
+**Several queries** (SRF-030, up to six) are in one chart, each with a letter of its own, A to F, which stays when another one goes. Whatever is kept of a query (its last answer and earlier lines until the next come, the history of the field) is kept by its letter: nothing is ever shown or written under the letter of another. One of them is worked on: the lists, the functions and the field are about that one, whose letter is filled and stands beside its metric too. The others show as text; a press takes one in
+hand, which is no step, and runs what was typed in the one before. What was typed is a step of its own before any press, on a query or on a list. *Add query* gives an empty one, which changes nothing on the chart until it has a text; a query can be made once more, hidden (it isn't read then, and the others keep their names and colours) and taken out. The keys Alt+Shift with ↑, ↓, N and D do so from anywhere on the page, once while held, and not in a text field where they write a sign. A tick beside a metric is the short way to another query: the one in hand with that metric in place of its own, so with the filters, groups and functions that it can have; where that can't be, the metric alone. Undo and Back go through all that the page asks for,
+and take in hand the query that changed. Each query is a read of its own, with its own error; what fails goes from the chart and leaves the others. The keys of A's series stay, the others' are XORed with a constant of their letter. Colours are settled query by query, so another one changes none of
+those before it. Numbers in another unit than the first query's stand on the axis on the right; those of a metric of the same family (two words in common at the beginning) whose unit isn't known stay on the left, since on axes of their own the smaller could look the larger. A stat has a tile for each line, in its own unit, as on a board. A heatmap is for one query alone. The rules shown are those of the query in hand, on no
+chart. An alert is about the query in hand; a panel takes those that are shown, four at most, each in its own unit where the kind of chart can, else as plain numbers. It is made only when each of them has answered what is asked now: one that is still read is waited for, one that failed must be hidden or taken out first, since its unit isn't known. What is drawn of each query, in which unit and on which axis, is worked out once, and the chart, the limit, an alert and a panel go by that.
+
+**An earlier time and a limit** are of the page and not of the text: `cmp` and `line` in the address. The lines of the earlier time are the same query over the window moved back, asked for once the present is there, so one query is two reads. They are found by their labels, drawn dashed in the colour of the line now and moved onto its times.
+Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which *Save* says.
+
+**On a board** the panel draws what the page did, since the server plans both alike. What differs between the two is written into the panel: the label filters of the address as conditions of every selector; a counter that is drawn as it is
+(`rate=off`) in brackets, since only a bare one is rated; the kind that Auto chose, because a board's Auto chooses among fewer; the unit, which a board doesn't work out; for a top the way its lines are chosen; the table of the series as its legend, sorted as it was.
+The board is read when the panel is added, changed by the reducer of its own page and saved with the etag that was read. When somebody else has saved it in between, the panel is put on what they saved, once. When the answer to a save is lost, the page looks whether the panel is there, and says so; before it sends again it looks once more. It knows the panel by a random id of its own, never by its query or title. Only a new board that the server makes after that can be there twice, which is said. A query too deep to be taken apart isn't added while there are label filters. A board of a newer version is left alone.
+
+**A filter that a pattern on the same selector shuts out** is refused, as is taking off one whose label a step round it writes over (`label_replace`), in every way that a filter can be taken off.
+Tests of the page: `unit:prom-page-rank`, `unit:relabel-parts`, `unit:applied-steps`, `prop:applied-steps`, `unit:pattern-form`, `unit:two-metrics`, `unit:prom-page-line`, `e2e:prom-page-steps`, `unit:prom-page-press`, `unit:prom-value-unit`, `unit:prom-page-result`, `unit:prom-blanks`, `e2e:prom-typing`, `unit:prom-lists`, `unit:prom-page-sync`, `unit:prom-page-hand`, `unit:prom-typing-reads`, `unit:prom-reads`, `unit:prom-states`, `unit:prom-browse-api`.
 
 #### T09-013 — Builder round-trips or explains
-**MUST** — *(Revised 1.4-rc.)* Toggling from text to the builder MUST either produce a model whose
-printed text has the same sequence of non-whitespace Lezer tokens as the original, or refuse with a
-named reason (syntax error, comment, unrepresentable construct, or token mismatch) and leave the text
-unchanged. Toggling from the builder to text and back MUST restore an identical builder state.
+Withdrawn in 1.27-rc: there is no builder with a state of its own. Replaced by T09-020.
+
+#### T09-020 — A press on a PromQL query changes that one thing
+**MUST** —
+
+1. Nothing MUST be written unless a person acts. Reading a text and leaving it keeps every byte.
+2. An edit MUST replace only its own stretch. The new text MUST be read again, and its tree MUST be the old one with that change alone; else
+   nothing happens and the page says so. Comments, spacing, brackets, quotes and the side of `by` stay. Brackets are added only where the order
+   of work would change, and go with the sign that needed them.
+3. What the controls can't show MUST stay as written and run, and MUST show as written by hand. Everything around it, and every selector inside, keeps its
+   controls.
+4. In a text that doesn't parse, the place MUST be marked and a press MUST be refused.
+5. Time macros are read by a stand-in of equal length. A variable in a filter MUST be shown and kept.
+6. Values MUST be escaped by one function. A value is a pattern only if a person chose one.
+7. No press MUST change the meaning of what stands there unsaid. What was taken away or set is said. A press that would leave nothing, or that depends on
+   facts that aren't known, or that would leave two sides the same or without partners, MUST be refused with the reason.
+
+Tests: `unit:prom-read`, `prop:prom-read`, `unit:prom-edit`, `unit:prom-edit-product`, `prop:prom-edit` (also on what queries give over made-up series), `unit:prom-tasks`, `unit:prom-functions`,
+`unit:prom-reader-chunk`, `bench:prom-edit` (2 kB read and changed in 4 ms).
+
+#### T09-021 — No label is known by name
+**MUST** — The code of the PromQL page and its reader MUST name no label but those of the language: `__name__`, `le` and `quantile`. Which come first is read from the
+data. Test: `unit:prom-generic`.
+
+#### T09-022 — A saved query is the address in named fields
+**MUST** —
+
+1. What the PromQL or the LogQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
+   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with. A new key of either page MUST be
+   saved or be named here as not saved.
+2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`). Every other key that isn't the page's own stays too.
+3. A blank query isn't saved. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
+4. What the server refuses (a text that is too long, U+0000) MUST be sent as it stands and the refusal shown: nothing is cut or left out to get past it.
+5. `saved=<uid>.<etag>` in the address says which one was opened and in which state. A `saved` that can't be read says nothing, and the query runs all the same.
+
+It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
+`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`.
 
 ### 4.10 Log queries by click: the text is the truth
 
@@ -575,7 +668,12 @@ reading of these, and every click an edit of the text.
 - **Refused, with the reason, rather than guessed:** an edit that leaves no label with a value (the database refuses such a
   query), one of a query that counts, one of a selector still open.
 
-This is no builder (§4.9): there is no model to print, so nothing can be lost on the way back, and there is no other
+**The page.** What is typed and not run is part of the text: a click edits it as it stands and runs it. Each run is one entry of the browser's history. Undo and Redo
+go through the page's own list of these texts and put them into the address, so that the time and the look of the lines stay and nobody leaves the page. What is typed after Run stays, also
+before the address has the text that ran. The page makes at most four reads at once,
+the lines first; those of another query, range or tenant are cancelled.
+
+As on the PromQL page (§4.9) there is no model to print, so nothing can be lost on the way back, and there is no other
 state to come back to.
 
 #### T09-018 — An edit by click changes the smallest part of the text
@@ -584,17 +682,20 @@ stretches it names, and leave every other character, comments and spaces include
 asked for, or the edit MUST be refused with a reason. A part that can't be read MUST stay as
 written and MUST be shown. Reading MUST NOT throw for any text, and MUST take under 50 ms for 64,000 characters.
 
-Tests: `unit:logql-reader`, `prop:logql-reader`, `bench:logql-reader`.
+A field of the line whose name a label may have, and that a stage takes away, can't be asked for and MUST be refused.
+
+Tests: `unit:logql-reader`, `prop:logql-reader`, `bench:logql-reader`, `unit:log-page`.
 
 #### T09-019 — The search box prefers a search for text over a wrong filter
 **MUST** — A word MUST become a filter only when its name is a known field, by its exact name or the only one that differs in case or
-punctuation. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. Any other name
+punctuation. `level` stands for the field that the server names as the level's, and MUST NOT be taken for a label of that name. An address, a path, a time, a name that is no field and like none, and one that a port may follow MUST be searched for as text. A slash that begins the box, directly before what reads as a filter with no other slash, MUST be left out:
+`/` is the key to the box. Any other name
 like a known one MUST be answered with the nearest names and MUST NOT change the query. Words that no line could pass together MUST NOT change it either. While the fields aren't known, a word with a field's form MUST
 wait. Each word taken otherwise than it may have been meant MUST carry the reason.
 
 > **Rationale:** a search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
 
-Tests: `unit:logql-reader`.
+Tests: `unit:logql-reader`, `unit:log-page`.
 
 ## 5. Interfaces
 
@@ -739,7 +840,7 @@ budget in the editor worker, the same bound PulsusDB applies.
 | PulsusDB parser gives no position (on run or before run) | The whole query is underlined, labelled "position unknown" (T09-009) |
 | Client accepts but server rejects (version skew) | The server error is shown inline with "Dash and PulsusDB disagree: report" (telemetry counter). This is caught early by the parity CI below |
 | Query over 128 KB | Editing is allowed. Validation and completion pause, with an explanation (T09-015) |
-| Builder cannot represent the query | The toggle stays on text and names the construct (T09-013) |
+| The PromQL controls can't show a piece | It stays, runs, and shows as a step written by hand (T09-020) |
 
 ## 10. Testing
 
@@ -753,7 +854,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 | Highlighters: token boundaries equal PulsusDB's | M-UI1 |
 | Context parser: never throws, recovers on every reject case | M-UI1 |
 | Lezer PromQL tree: accepts exactly what PulsusDB accepts | M-UI1 |
-| Builder round-trip and refusals (T09-013) | M-UI1 |
+| PromQL read whole, and edits that change one thing (T09-020) | M-UI1 |
 | Formatter (T09-011) | When formatting ships: M-UI2 with the WASM crates, or earlier with a confirmed PulsusDB format route (Q5) |
 | WASM validator: errors and positions equal PulsusDB's (T09-009, SRF-078) | M-UI2 |
 
@@ -762,7 +863,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 - **Completion golden tests:** caret-annotated fixtures (`sum by (|) (rate(x{a="b"}[5m]))` →
   `GroupingLabel`) (`golden:completion-contexts`).
 - **IME and AT:** Playwright CDP composition scripts (ja, zh, ko), plus manual VoiceOver/NVDA passes
-  in the editor and the builder (`e2e:editor-ime`, `a11y:axe-editor`).
+  in the editor (`e2e:editor-ime`, `a11y:axe-editor`).
 - **Server-error parity:** a live job sends 1 000 invalid queries to a test PulsusDB and asserts the
   same message and position as the client (`itest:server-error-parity`).
 - **Scope:** `itest:suggest-scoped` for every `/suggest` kind.
@@ -771,7 +872,7 @@ fail on any mismatch. The same job pins the PulsusDB git revision Dash builds ag
 
 | Milestone | Ships |
 |---|---|
-| M-UI1 | PromQL: CodeMirror 6 editor, Lezer PromQL highlighting and context, PulsusDB validation through the BFF on run (SRF-027), metric/label/value completion via `/suggest`, metric browser and cardinality kinds, hover for functions and metrics, `VisHint`, explain (structure + `X-Pulsus-Explain`), **visual builder**, multiple editors A/B with expressions; ⌘K detection for PromQL; **LogQL validation (PulsusDB parser) and label/value completion** for LogQL panels (#49) |
+| M-UI1 | PromQL: CodeMirror 6 editor, Lezer PromQL highlighting and context, PulsusDB validation through the BFF on run (SRF-027), metric/label/value completion via `/suggest`, metric browser and cardinality kinds, hover for functions and metrics, `VisHint`, explain (structure + `X-Pulsus-Explain`), **every task by controls beside the text**, multiple editors A/B with expressions; ⌘K detection for PromQL; **LogQL validation (PulsusDB parser) and label/value completion** for LogQL panels (#49) |
 | M-UI2 | WASM validator (`dash-editor.wasm`, PulsusDB crates) for pre-run positioned diagnostics (SRF-078, [12](../product/12-roadmap.md) D11) and formatting (`⌘⇧F`, T09-011); TraceQL (incl. tags), LogQL detected fields, profile selectors, ⌘K detection for LogQL, TraceQL and profiles, history |
 | M-UI4 | Alert-rule editor integration (quick-fixes, variables), AI explain/generate, virtual-source completion and diagnostics |
 | M-UI5 | LogQL/TraceQL builders, Board variables UI |
@@ -836,3 +937,13 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.23-rc | 2026-11-27 | #303: §4.6 rate window `w = max(step + S, 4 × S)`, replacing `max(4 × step, step + S, 4 × S)` (T07-003 v1) |
 | 1.24-rc | 2026-12-01 | Owner decision: §4.3 (T09-004) size in the board panel editor: 3 lines at least, grows to 40 % of the column, soft-wraps, resizable |
 | 1.25-rc | 2026-12-29 | New §4.10, T09-018 and T09-019: the reader for log queries, edits by click and the search box; Satisfies row SRF-081 |
+| 1.26-rc | 2026-12-29 | §4.10 the page: a click edits the typed text, Undo and Back, four reads at once; T09-018 fields that share a label's name; T09-019 what `level` stands for, and a slash that begins the box; Undo has its own list; what is typed after Run stays |
+| 1.27-rc | 2026-12-30 | §4.9 rewritten: no builder; the lists of the PromQL page are read from the text and edit it. T09-013 withdrawn, new T09-020 and T09-021 |
+| 1.28-rc | 2026-12-30 | §4.9 the page: presses, what runs, its reads; Satisfies rows SRF-082 and VL-030 |
+| 1.29-rc | 2026-12-30 | §4.9 the page: presses wait for each other and end with their text; units; the order of the table |
+| 1.30-rc | 2026-12-30 | §4.9 the page: small charts in the rows and on the tiles |
+| 1.31-rc | 2026-12-30 | §4.9: two metrics, a label of another metric, functions as rows with their values and order; the last press counts; which lines a top keeps, in one menu |
+| 1.32-rc | 2026-12-31 | §4.9: what the page shows as a panel of a board |
+| 1.33-rc | 2026-12-31 | §4.9: several queries, an earlier time beside the present, a line at a limit |
+| 1.34-rc | 2026-12-31 | New T09-022: a saved query is the address in named fields |
+| 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |

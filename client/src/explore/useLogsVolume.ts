@@ -36,8 +36,12 @@ export interface LogsVolume {
   readonly fetching: boolean;
   /** `shown` answers the question asked now, or a refresh of it is out, and nothing failed (#888). */
   readonly settled: boolean;
+  /** `shown` answers another question than the one asked now, whatever came of that. */
+  readonly old: boolean;
   /** Cancels the key's request in flight, then fetches again. */
   rerun(): void;
+  /** Cancels the key's request in flight; `enabled` says whether there is another. */
+  stop(): void;
 }
 
 function isAbort(e: unknown): boolean {
@@ -118,6 +122,10 @@ export function useLogsVolume(a: {
     void queryClient.cancelQueries({ queryKey: key, exact: true }).then(() => refetch());
   }, [queryClient, key, refetch]);
 
+  const stop = useCallback(() => {
+    void queryClient.cancelQueries({ queryKey: key, exact: true });
+  }, [queryClient, key]);
+
   const [last, setLast] = useState<Last | null>(null);
   const data = query.data;
   // Kept while rendering (not in an effect): the last success of this key that is not a placeholder.
@@ -134,10 +142,12 @@ export function useLogsVolume(a: {
   const range = a.range ?? `${String(fromMs)}|${String(toMs)}`;
   const question = JSON.stringify([tenant, q, fJson, range]);
   const own = data !== undefined && shown === data && !query.isPlaceholderData && !query.isError;
-  const settled = useAnswers(shown, own, question) && !query.isError;
+  const answers = useAnswers(shown, own, question);
+  const settled = answers && !query.isError;
+  const old = shown !== null && !answers;
 
   return useMemo(
-    () => ({ shown, error, fetching: query.isFetching, settled, rerun }),
-    [shown, error, query.isFetching, settled, rerun],
+    () => ({ shown, error, fetching: query.isFetching, settled, old, rerun, stop }),
+    [shown, error, query.isFetching, settled, old, rerun, stop],
   );
 }

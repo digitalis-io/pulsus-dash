@@ -18,9 +18,9 @@ import (
 )
 
 // The routes that look at data to help with a query: the fields of log lines and what differs between
-// two stretches of them (logfields.go, T07-033), and how many series there are (cardinality.go,
-// T07-034). What they share is here, and is there to keep them from taking the database from the
-// boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
+// two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), how
+// many lines the services have (places.go, T07-035), and the reads of the PromQL page (promreads.go, T07-036 to T07-038). What they share is here, and is there to
+// keep them from taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
 
 const (
 	analysisDeadline = 20 * time.Second // of the whole work of a request
@@ -36,18 +36,30 @@ type analysisRoutes struct {
 	within  time.Duration // of the whole work of a run
 	flights flights
 	recent  recent
+	known   placesMemory
+	prom    *promReads
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
-	return &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}}
+	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}, known: placesMemory{now: q.now}}
+	a.prom = newPromReads(a)
+	return a
 }
 
 func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/fields", a.serveFields)
 	r.Post("/api/dash/v1/query/logql/field-values", a.serveFieldValues)
 	r.Post("/api/dash/v1/query/logql/compare", a.serveCompare)
+	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
+	r.Get("/api/dash/v1/prom/start", a.prom.serveStart)
+	r.Post("/api/dash/v1/prom/lists", a.prom.serveLists)
+	r.Post("/api/dash/v1/prom/label-heads", a.prom.serveLabelHeads)
+	r.Post("/api/dash/v1/prom/values", a.prom.serveValues)
+	r.Post("/api/dash/v1/prom/facets", a.prom.serveFacets)
+	r.Post("/api/dash/v1/prom/joins", a.prom.serveJoins)
+	r.Post("/api/dash/v1/prom/previews", a.prom.servePreviews)
 }
 
 // budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.

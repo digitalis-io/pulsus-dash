@@ -32,6 +32,7 @@ pub mod colour {
         pub const FAILING_TEXT: Rgba8 = Rgba8([0xEA, 0x4F, 0x83, 0xFF]);
         pub const FIELD: Rgba8 = Rgba8([0x11, 0x13, 0x17, 0xFF]);
         pub const FOCUS: Rgba8 = Rgba8([0x4D, 0x9B, 0xFF, 0xFF]);
+        pub const FOLDER_ON_ROW_SELECTED: Rgba8 = Rgba8([0xCB, 0xD0, 0xD8, 0xFF]);
         pub const HAIRLINE: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x14]);
         pub const HIGHLIGHT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x0F]);
         pub const KIND_FUCHSIA: Rgba8 = Rgba8([0xD9, 0x2B, 0xFA, 0xFF]);
@@ -52,6 +53,13 @@ pub mod colour {
         pub const OK: Rgba8 = Rgba8([0x2F, 0xB5, 0x9A, 0xFF]);
         pub const OK_TEXT: Rgba8 = Rgba8([0x2F, 0xB5, 0x9A, 0xFF]);
         pub const PATTERN_INK: Rgba8 = Rgba8([0x0B, 0x0D, 0x10, 0xA6]);
+        pub const QUERY_FUNCTION: Rgba8 = Rgba8([0xB6, 0x95, 0xFE, 0xFF]);
+        pub const QUERY_GAUGE: Rgba8 = Rgba8([0x35, 0xBE, 0x67, 0xFF]);
+        pub const QUERY_HISTOGRAM: Rgba8 = Rgba8([0xFF, 0x7A, 0xB8, 0xFF]);
+        pub const QUERY_LABEL: Rgba8 = Rgba8([0x00, 0xCA, 0xC9, 0xFF]);
+        pub const QUERY_METRIC: Rgba8 = Rgba8([0x00, 0xB0, 0xFF, 0xFF]);
+        pub const QUERY_ON: Rgba8 = Rgba8([0x0E, 0x10, 0x14, 0xFF]);
+        pub const QUERY_VALUE: Rgba8 = Rgba8([0xE9, 0xAB, 0x00, 0xFF]);
         pub const RAMP_1: Rgba8 = Rgba8([0x12, 0x30, 0x4F, 0xFF]);
         pub const RAMP_2: Rgba8 = Rgba8([0x11, 0x48, 0x77, 0xFF]);
         pub const RAMP_3: Rgba8 = Rgba8([0x11, 0x61, 0xA0, 0xFF]);
@@ -115,11 +123,6 @@ pub mod colour {
         pub const TEXT_ON_ACCENT: Rgba8 = Rgba8([0xF5, 0xF8, 0xFF, 0xFF]);
         pub const TEXT_ON_ROW_SELECTED: Rgba8 = Rgba8([0xE9, 0xEB, 0xEF, 0xFF]);
         pub const TEXT_ON_TINT: Rgba8 = Rgba8([0x0E, 0x10, 0x14, 0xFF]);
-        pub const TOOLTIP: Rgba8 = Rgba8([0x3F, 0x48, 0x56, 0xFF]);
-        pub const TOOLTIP_GLASS: Rgba8 = Rgba8([0x3F, 0x48, 0x56, 0xE0]);
-        pub const TOOLTIP_SHEEN: Rgba8 = Rgba8([0xE9, 0xEB, 0xEF, 0x1A]);
-        pub const TOOLTIP_TEXT: Rgba8 = Rgba8([0xE9, 0xEB, 0xEF, 0xFF]);
-        pub const TOOLTIP_TEXT_MUTED: Rgba8 = Rgba8([0xCB, 0xD0, 0xD8, 0xFF]);
         pub const UNKNOWN: Rgba8 = Rgba8([0x6B, 0x72, 0x80, 0xFF]);
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x82, 0x89, 0x98, 0xFF]);
         pub const VALUE_RAMP_1: Rgba8 = Rgba8([0x2B, 0x40, 0xA8, 0xFF]);
@@ -164,6 +167,7 @@ pub mod colour {
         pub const FAILING_TEXT: Rgba8 = Rgba8([0xB8, 0x28, 0x5C, 0xFF]);
         pub const FIELD: Rgba8 = Rgba8([0xFC, 0xFC, 0xFD, 0xFF]);
         pub const FOCUS: Rgba8 = Rgba8([0x18, 0x5F, 0xCC, 0xFF]);
+        pub const FOLDER_ON_ROW_SELECTED: Rgba8 = Rgba8([0xCD, 0xD1, 0xD6, 0xFF]);
         pub const HAIRLINE: Rgba8 = Rgba8([0x1C, 0x22, 0x33, 0x14]);
         pub const HIGHLIGHT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x99]);
         pub const KIND_FUCHSIA: Rgba8 = Rgba8([0xA3, 0x1A, 0xF5, 0xFF]);
@@ -184,6 +188,13 @@ pub mod colour {
         pub const OK: Rgba8 = Rgba8([0x17, 0x80, 0x6A, 0xFF]);
         pub const OK_TEXT: Rgba8 = Rgba8([0x09, 0x7A, 0x64, 0xFF]);
         pub const PATTERN_INK: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xB3]);
+        pub const QUERY_FUNCTION: Rgba8 = Rgba8([0x74, 0x40, 0xC8, 0xFF]);
+        pub const QUERY_GAUGE: Rgba8 = Rgba8([0x0F, 0x74, 0x36, 0xFF]);
+        pub const QUERY_HISTOGRAM: Rgba8 = Rgba8([0xB8, 0x1F, 0x66, 0xFF]);
+        pub const QUERY_LABEL: Rgba8 = Rgba8([0x00, 0x73, 0x6F, 0xFF]);
+        pub const QUERY_METRIC: Rgba8 = Rgba8([0x0A, 0x62, 0xBA, 0xFF]);
+        pub const QUERY_ON: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
+        pub const QUERY_VALUE: Rgba8 = Rgba8([0x8A, 0x57, 0x00, 0xFF]);
         pub const RAMP_1: Rgba8 = Rgba8([0xDD, 0xEF, 0xFE, 0xFF]);
         pub const RAMP_2: Rgba8 = Rgba8([0xB4, 0xDB, 0xFD, 0xFF]);
         pub const RAMP_3: Rgba8 = Rgba8([0x85, 0xC3, 0xF9, 0xFF]);
@@ -247,11 +258,6 @@ pub mod colour {
         pub const TEXT_ON_ACCENT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const TEXT_ON_ROW_SELECTED: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
         pub const TEXT_ON_TINT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
-        pub const TOOLTIP: Rgba8 = Rgba8([0x1C, 0x22, 0x2E, 0xFF]);
-        pub const TOOLTIP_GLASS: Rgba8 = Rgba8([0x1C, 0x22, 0x2E, 0xE0]);
-        pub const TOOLTIP_SHEEN: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0x24]);
-        pub const TOOLTIP_TEXT: Rgba8 = Rgba8([0xFF, 0xFF, 0xFF, 0xFF]);
-        pub const TOOLTIP_TEXT_MUTED: Rgba8 = Rgba8([0xCD, 0xD1, 0xD6, 0xFF]);
         pub const UNKNOWN: Rgba8 = Rgba8([0x7A, 0x81, 0x8C, 0xFF]);
         pub const UNKNOWN_TEXT: Rgba8 = Rgba8([0x65, 0x6C, 0x77, 0xFF]);
         pub const VALUE_RAMP_1: Rgba8 = Rgba8([0xB8, 0xCC, 0xF7, 0xFF]);
@@ -343,7 +349,6 @@ pub mod size {
     pub const LOG_ROW: f32 = 24.0;
     pub const LOG_SCROLLBAR: f32 = 12.0;
     pub const LOG_SCROLLBAR_THUMB_MIN: f32 = 24.0;
-    pub const LOG_SCROLLBAR_TRACK: f32 = 6.0;
     pub const LOG_SENTINEL: f32 = 40.0;
     pub const LOG_STREAM: f32 = 560.0;
     pub const LOG_TAG: f32 = 16.0;
@@ -351,6 +356,11 @@ pub mod size {
     pub const LOG_TREE_ROW: f32 = 20.0;
     pub const PAGE_PADDING: f32 = 20.0;
     pub const PAGE_PADDING_TOP: f32 = 12.0;
+    pub const SCROLL_BAR: f32 = 9.0;
+    pub const SCROLL_BAR_INSET: f32 = 3.0;
+    pub const SCROLL_BAR_INSET_HOVER: f32 = 2.0;
+    pub const SCROLL_BAR_THUMB_MIN: f32 = 36.0;
+    pub const SCROLL_FADE: f32 = 22.0;
     pub const SIDEBAR_COLLAPSED: f32 = 56.0;
     pub const SIDEBAR_EXPANDED: f32 = 212.0;
     pub const TABLE_ROW: f32 = 28.0;
@@ -380,6 +390,9 @@ pub mod opacity {
     pub const GLOW_SELECTED: f32 = 0.45;
     pub const ICON: f32 = 0.85;
     pub const PLANE: f32 = 0.22;
+    pub const QUERY_CHIP: f32 = 0.16;
+    pub const QUERY_HEAD: f32 = 0.2;
+    pub const QUERY_RING: f32 = 0.34;
     pub const SECTION_BAR: f32 = 0.16;
     pub const SECTION_BAR_LIGHT: f32 = 0.08;
     pub const SECTION_RING: f32 = 0.32;

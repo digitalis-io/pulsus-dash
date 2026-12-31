@@ -1063,9 +1063,6 @@ export const messages = {
   'explore.filters.title': 'Filters',
   'explore.filters.label': 'Label filters',
   'explore.filters.remove': 'Remove filter {pair}',
-  'explore.metrics.empty': 'Run a query to see a chart',
-  'explore.metrics.emptyDetail':
-    'Type a PromQL query or pick a metric, then press Shift+Enter or Run.',
   'explore.logs.title': 'LogQL',
   'explore.logs.empty': 'Run a query to see log lines',
   'explore.logs.emptyDetail':
@@ -1081,7 +1078,7 @@ export const messages = {
   'explore.logs.stream.label': 'Log lines',
   'explore.logs.order.backward': 'newest first',
   'explore.logs.order.forward': 'oldest first',
-  'explore.logs.status.streams': 'Log lines · {order}',
+  'explore.logs.status.streams': '{count} loaded · {order}',
   'explore.logs.status.all': '{count} log lines · {order}',
   'explore.logs.status.series': '{count} series · step {step}',
   'explore.error.positionUnknown': ' (position unknown)',
@@ -1096,7 +1093,6 @@ export const messages = {
   'explore.error.tooLong':
     'The query to send, with any rate applied, is over 64 KiB, the most the server accepts. Shorten it.',
   'explore.query.title': 'Query',
-  'explore.query.language': 'PromQL',
   'explore.query.label': 'PromQL query',
   'explore.query.placeholder': 'Type a PromQL query, for example rate(http_requests_total[5m])',
   'explore.query.loading': 'Loading the editor…',
@@ -1124,7 +1120,6 @@ export const messages = {
   'explore.vis.noBuckets': 'A heatmap needs histogram buckets: series with an le label.',
   'explore.vis.tooManyTimestamps':
     'Too many distinct timestamps to draw as bars. Choose Line, or narrow the time range.',
-  'explore.rate.label': 'Rate applied',
   // Stable top-k (#543; SRF-079, T07-032): the editor's choice and the note.
   'rank.label': 'Rank series by',
   'rank.labelRef': 'Rank series by ({ref})',

@@ -1,0 +1,155 @@
+-- Silences (ALR-077, ALR-078, ADR-0098, T11 §4.6). Every statement runs in an organisation-bound transaction (RLS)
+-- and names org_id explicitly (T11-002).
+
+-- LockSilences serialises the saves of the organisation's silences, and with LockSilencesShared a save with the deadlines: once a
+-- save has answered, every later decision sees it.
+-- name: LockSilences :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pulsus.silences:' || sqlc.arg(org_id)::uuid::text, 0));
+
+-- name: LockSilencesShared :exec
+SELECT pg_advisory_xact_lock_shared(hashtextextended('pulsus.silences:' || sqlc.arg(org_id)::uuid::text, 0));
+
+-- SilenceClock is the time by which silences begin and end: the database's, read after the lock. now() would be
+-- that of the transaction's start.
+-- name: SilenceClock :one
+SELECT clock_timestamp()::timestamptz AS at;
+
+-- ActiveSilences are those with a window at now, and when that window ends.
+-- name: ActiveSilences :many
+SELECT s.id, s.uid, s.etag, s.scope::text AS scope, s.schedule::text AS schedule, s.alert_keys, s.reason, s.created_by_kind, s.created_by,
+  w.ends_at::timestamptz AS ends_at
+FROM (SELECT x.silence_id, max(x.ends_at) AS ends_at FROM silence_windows x WHERE x.org_id = sqlc.arg(org_id)
+    AND x.ends_at > sqlc.arg(now)::timestamptz AND x.starts_at <= sqlc.arg(now)::timestamptz GROUP BY x.silence_id) w
+JOIN silences s ON s.org_id = sqlc.arg(org_id) AND s.id = w.silence_id AND s.ended_at IS NULL
+ORDER BY s.uid COLLATE "C";
+
+-- RuleScopeFacts is where the rules are: the path of their folder, the root for one that is gone, and the live boards
+-- they are linked to. What is in a Personal area is left out, so a silence on it matches nothing.
+-- name: RuleScopeFacts :many
+-- audience: shared
+SELECT r.id, coalesce(f.path, '/')::text AS path,
+  coalesce((SELECT array_agg(DISTINCT b.uid) FROM alert_rule_links l
+    JOIN boards b ON b.org_id = l.org_id AND b.uid = l.board_uid AND b.deleted_at IS NULL AND NOT l.board_gone
+    JOIN folders bf ON bf.org_id = b.org_id AND bf.id = b.folder_id AND bf.owner_id IS NULL
+    WHERE l.org_id = r.org_id AND l.rule_id = r.id), '{}')::text[] AS boards
+FROM alert_rules r LEFT JOIN folders f ON f.org_id = r.org_id AND f.id = r.folder_id AND f.deleted_at IS NULL AND f.owner_id IS NULL
+WHERE r.org_id = sqlc.arg(org_id) AND r.id = ANY(sqlc.arg(rule_ids)::uuid[]);
+
+-- InsertSilence writes nothing when the uid is taken.
+-- name: InsertSilence :execrows
+INSERT INTO silences (org_id, id, uid, scope, schedule, alert_keys, reason, last_end, created_at, created_by_kind, created_by,
+  updated_at, updated_by_kind, updated_by)
+VALUES (sqlc.arg(org_id), sqlc.arg(id), sqlc.arg(uid), sqlc.arg(scope)::text::jsonb, sqlc.arg(schedule)::text::jsonb, sqlc.arg(alert_keys)::bytea[],
+  sqlc.arg(reason), sqlc.arg(last_end), sqlc.arg(at), sqlc.arg(by_kind), sqlc.narg(by_id), sqlc.arg(at), sqlc.arg(by_kind), sqlc.narg(by_id))
+ON CONFLICT (org_id, uid) DO NOTHING;
+
+-- SilenceForUpdate locks the silence to COMMIT.
+-- name: SilenceForUpdate :one
+SELECT id, uid, etag, scope::text AS scope, schedule::text AS schedule, alert_keys, reason, last_end, created_at, created_by_kind, created_by,
+  updated_at, updated_by_kind, updated_by, ended_at, ended_by_kind, ended_by
+FROM silences WHERE org_id = $1 AND uid = $2 FOR UPDATE;
+
+-- UpdateSilence writes what can change; wake asks the leader to look at the groups that the silence mutes, and never takes back
+-- an earlier wish. ended_at is set once.
+-- name: UpdateSilence :one
+UPDATE silences SET etag = etag + 1, scope = sqlc.arg(scope)::text::jsonb, schedule = sqlc.arg(schedule)::text::jsonb,
+  alert_keys = sqlc.arg(alert_keys)::bytea[], reason = sqlc.arg(reason), last_end = sqlc.arg(last_end),
+  updated_at = sqlc.arg(at)::timestamptz, updated_by_kind = sqlc.arg(by_kind)::text, updated_by = sqlc.narg(by_id)::uuid,
+  ended_at = CASE WHEN sqlc.arg(ended)::boolean THEN sqlc.arg(at)::timestamptz END,
+  ended_by_kind = CASE WHEN sqlc.arg(ended)::boolean THEN sqlc.arg(by_kind)::text END, ended_by = CASE WHEN sqlc.arg(ended)::boolean THEN sqlc.narg(by_id)::uuid END,
+  wake_pending = wake_pending OR sqlc.arg(wake)::boolean
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND etag = sqlc.arg(etag) AND ended_at IS NULL
+RETURNING etag;
+
+-- name: SilenceWindows :many
+SELECT starts_at, ends_at, planned_end, ended_by_kind, ended_by FROM silence_windows
+WHERE org_id = $1 AND silence_id = $2 ORDER BY starts_at;
+
+-- DropSilenceWindows deletes the windows that aren't in keep, but never one that was ended by hand.
+-- name: DropSilenceWindows :exec
+DELETE FROM silence_windows WHERE org_id = sqlc.arg(org_id) AND silence_id = sqlc.arg(silence_id) AND planned_end IS NULL
+  AND starts_at <> ALL(sqlc.arg(keep)::timestamptz[]);
+
+-- PutSilenceWindows writes the windows; one that was ended by hand stays as it is.
+-- name: PutSilenceWindows :exec
+INSERT INTO silence_windows AS w (org_id, silence_id, starts_at, ends_at, planned_end, ended_by_kind, ended_by)
+SELECT sqlc.arg(org_id)::uuid, sqlc.arg(silence_id)::uuid, u.s, u.e, u.p, nullif(u.k, ''), u.b
+FROM ROWS FROM (unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(ends)::timestamptz[]), unnest(sqlc.arg(planned)::timestamptz[]),
+  unnest(sqlc.arg(by_kinds)::text[]), unnest(sqlc.arg(by_ids)::uuid[])) AS u(s, e, p, k, b)
+ON CONFLICT (org_id, silence_id, starts_at) DO UPDATE SET ends_at = EXCLUDED.ends_at, planned_end = EXCLUDED.planned_end,
+  ended_by_kind = EXCLUDED.ended_by_kind, ended_by = EXCLUDED.ended_by
+WHERE w.planned_end IS NULL AND (w.ends_at, w.planned_end) IS DISTINCT FROM (EXCLUDED.ends_at, EXCLUDED.planned_end);
+
+-- The dispatcher's (ADR-0098, T16 §4.8). test_now, in tests only, stands for the database's clock.
+
+-- SetMutedBy records what mutes each copy of the group ('' nothing), and when it was told after an earlier mute, for a copy that
+-- takes over from the alert's last one.
+-- name: SetMutedBy :exec
+UPDATE notify_alerts a SET muted_by = nullif(u.v, ''), unmuted_at = coalesce(u.t, a.unmuted_at)
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(vals)::text[]),
+  unnest(sqlc.arg(unmuted)::timestamptz[])) AS u(k, s, v, t)
+WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
+
+-- ToldAfterMute clears the mark of the copies that a message of this transaction tells, and keeps its time, which is that of its jobs.
+-- name: ToldAfterMute :exec
+UPDATE notify_alerts a SET muted_by = NULL, unmuted_at = now()
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(k, s)
+WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = sqlc.arg(group_hash) AND a.alert_key = u.k AND a.starts_at = u.s;
+
+-- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
+-- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
+-- the group is decided or looked at next. members name the episodes as nflog does.
+-- name: CopiesElsewhere :many
+SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
+  least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
+  EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
+  (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
+    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
+JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
+JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
+WHERE a.group_hash <> sqlc.arg(group_hash)::bytea AND (a.ends_at IS NULL OR a.ends_at > sqlc.arg(w)::timestamptz);
+
+-- MarkCopies marks copies of several groups that have no mark yet.
+-- name: MarkCopies :exec
+UPDATE notify_alerts a SET muted_by = sqlc.arg(mark)::text
+FROM ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[])) AS u(g, k, s)
+WHERE a.org_id = sqlc.arg(org_id) AND a.group_hash = u.g AND a.alert_key = u.k AND a.starts_at = u.s AND a.muted_by IS NULL;
+
+-- LookSoon makes groups due for a look. One that was never decided waits for its first deadline.
+-- name: LookSoon :exec
+UPDATE notify_groups g SET look_at = coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp())
+WHERE g.org_id = sqlc.arg(org_id) AND g.group_hash = ANY(sqlc.arg(group_hashes)::bytea[]) AND g.decided
+  AND (g.look_at IS NULL OR g.look_at > coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp()));
+
+-- WakeSilenced makes the groups that a changed or ended silence mutes due for a look, and takes back the silences' wish. A silence
+-- that is being saved is left for the next time.
+-- name: WakeSilenced :one
+WITH w AS (UPDATE silences s SET wake_pending = false WHERE s.org_id = sqlc.arg(org_id) AND s.id IN (
+    SELECT x.id FROM silences x WHERE x.org_id = sqlc.arg(org_id) AND x.wake_pending FOR UPDATE SKIP LOCKED) RETURNING s.id),
+  g AS (UPDATE notify_groups n SET look_at = coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp())
+    WHERE n.org_id = sqlc.arg(org_id) AND n.muted_by && (SELECT coalesce(array_agg(w.id), '{}') FROM w)
+      AND n.look_at > coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp()) RETURNING 1)
+SELECT (SELECT count(*) FROM g)::bigint AS groups;
+
+-- LookState is whether a silence wishes a wake, and by how many seconds the oldest look is late (-1: none is due). A group whose regular
+-- deadline is due needs no look.
+-- name: LookState :one
+SELECT EXISTS (SELECT 1 FROM silences s WHERE s.org_id = sqlc.arg(org_id) AND s.wake_pending)::boolean AS wake,
+  coalesce((SELECT extract(epoch FROM coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp()) - min(g.look_at)) FROM notify_groups g
+    WHERE g.org_id = sqlc.arg(org_id) AND g.look_at <= coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp())
+      AND g.next_flush_at > sqlc.arg(due)::timestamptz), -1)::float8 AS late;
+
+-- DueLooks are the groups to look at, the oldest first, but those whose regular deadline is due.
+-- name: DueLooks :many
+SELECT group_hash FROM notify_groups
+WHERE org_id = sqlc.arg(org_id) AND look_at <= coalesce(sqlc.narg(test_now)::timestamptz, clock_timestamp()) AND next_flush_at > sqlc.arg(due)::timestamptz
+  AND NOT (group_hash = ANY(sqlc.arg(skip)::bytea[]))
+ORDER BY look_at LIMIT sqlc.arg(n)::int;
+
+-- SetLook is all that a look writes when no mute has gone.
+-- name: SetLook :exec
+UPDATE notify_groups SET look_at = sqlc.narg(look_at), muted_by = sqlc.narg(muted_by)::uuid[]
+WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);

@@ -58,8 +58,6 @@ import styles from './BoardTree.module.css';
 
 export { TreeTools } from './TreeTools';
 
-/** The pointer or the focus rests on a row this long before its full path shows. */
-const HINT_MS = 500;
 /** A touch held this long opens the row's menu, unless it moved further than the slop. */
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 8;
@@ -377,12 +375,10 @@ export function BoardTree(p: BoardTreeProps) {
   }, []);
   useLayoutEffect(placeNote, [note, placeNote]);
 
-  // The hint: the row's full path, once the pointer or the keyboard's focus rests on it.
+  // The hint: the row's full path, at once when the pointer or the keyboard's focus is on it.
   const [hint, setHint] = useState<{ readonly text: string; readonly el: Element } | null>(null);
-  const hintTimer = useRef(0);
   const hintKey = useRef<string | null>(null);
   const endHint = useCallback((): void => {
-    window.clearTimeout(hintTimer.current);
     hintKey.current = null;
     setHint(null);
   }, []);
@@ -406,15 +402,13 @@ export function BoardTree(p: BoardTreeProps) {
     const about = node.kind === 'area' ? (node.personal ? notice : null) : pathText(node);
     if (about === null) return;
     hintKey.current = node.key;
-    hintTimer.current = window.setTimeout(() => {
-      const el = row(node.key)?.firstElementChild;
-      const name = document.getElementById(`${rowId(node.key)}-name`);
-      if (el === null || el === undefined || name === null) return;
-      // A short name at the top level already says it all.
-      const top = node.kind !== 'area' && node.parent.kind === 'area';
-      if (top && name.scrollWidth <= name.clientWidth) return;
-      setHint({ text: about, el });
-    }, HINT_MS);
+    const el = row(node.key)?.firstElementChild;
+    const name = document.getElementById(`${rowId(node.key)}-name`);
+    if (el === null || el === undefined || name === null) return;
+    // A short name at the top level already says it all.
+    const top = node.kind !== 'area' && node.parent.kind === 'area';
+    if (top && name.scrollWidth <= name.clientWidth) return;
+    setHint({ text: about, el });
   };
 
   const [menu, setMenu] = useState<MenuFor | null>(null);
@@ -731,7 +725,7 @@ export function BoardTree(p: BoardTreeProps) {
           text={text ?? ''}
           count={found?.count ?? null}
           over={!flyout}
-          focused
+          takesFocus={() => true}
           onText={(next) => {
             seek.current = null;
             treeFilter.set(next);
@@ -802,7 +796,14 @@ export function BoardTree(p: BoardTreeProps) {
         </div>
       )}
       <TreeNote note={note} shown={inPage && !dragging} onUndo={onUndo} onEnd={endNote} />
-      {hint !== null && <AnchoredTooltip label={hint.text} anchor={hint.el} />}
+      {hint !== null && (
+        <AnchoredTooltip
+          key={hint.el.parentElement?.id ?? hint.text}
+          label={hint.text}
+          anchor={hint.el}
+          instant
+        />
+      )}
       {menu !== null && (
         <TreeMenu
           menu={menu}

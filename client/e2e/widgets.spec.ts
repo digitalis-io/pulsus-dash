@@ -709,7 +709,12 @@ test.describe('Text widget', () => {
       const axe = info.project.name !== 'firefox';
       // Running transitions first (the header presets fade as the board's time replaces the URL).
       await page.evaluate(() =>
-        Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))),
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((x) => x.timeline === document.timeline)
+            .map((x) => x.finished.catch(() => undefined)),
+        ),
       );
       if (axe) expect(await axeSerious(page)).toEqual([]);
 
@@ -733,7 +738,12 @@ test.describe('Text widget', () => {
       await expect(preview).toContainText('Short.');
       // The dialog's entrance and the segmented thumb's colour change run first.
       await page.evaluate(() =>
-        Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))),
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((x) => x.timeline === document.timeline)
+            .map((x) => x.finished.catch(() => undefined)),
+        ),
       );
       if (axe) expect(await axeSerious(page)).toEqual([]);
       await editor
@@ -857,7 +867,12 @@ test.describe('Clock widget', () => {
       // The clock text is not live (T24-017): only the announcement region is.
       await expect(body.locator('[aria-live]')).toHaveCount(1);
       await page.evaluate(() =>
-        Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))),
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((x) => x.timeline === document.timeline)
+            .map((x) => x.finished.catch(() => undefined)),
+        ),
       );
       if (info.project.name !== 'firefox') expect(await axeSerious(page)).toEqual([]);
     } finally {

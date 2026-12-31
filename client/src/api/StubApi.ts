@@ -69,6 +69,8 @@ import {
   STUB_PROM_METRIC_NAMES,
   STUB_SCOPE,
 } from './stubData';
+import type { LogFieldsApi } from './logFields';
+import type { PromBrowseApi } from './promBrowse';
 import type {
   Completeness,
   InstantResult,
@@ -1446,6 +1448,14 @@ export class StubApi implements Api {
   ): Promise<{ readonly rule: AlertRule; readonly changed: boolean }> {
     const r = await this.rules();
     return settle(() => r.resync(uid, etag, board, panel, expect));
+  }
+
+  logFields(): Promise<LogFieldsApi> {
+    return import('./stub/logFields').then((m) => m.stubLogFields);
+  }
+
+  promBrowse(): Promise<PromBrowseApi> {
+    return import('./stub/promBrowse').then((m) => m.stubPromBrowse);
   }
 
   /** The stub's users (#60). */

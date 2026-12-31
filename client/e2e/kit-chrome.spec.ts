@@ -7,14 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { colour } from '../src/styles/tokens.ts';
 import { deleteBoard } from './boardApi.ts';
 import { HTTP_BFF } from './bff.ts';
-import {
-  animationsDone,
-  createTextBoard,
-  EXPLORE_RESULT,
-  LOGS_RESULT,
-  open,
-  openUserMenu,
-} from './helpers.ts';
+import { animationsDone, createTextBoard, LOGS_RESULT, open, openUserMenu } from './helpers.ts';
 
 type Theme = 'dark' | 'light';
 type Rgba = [number, number, number, number];
@@ -271,9 +264,9 @@ test.describe('kit chrome (#282)', () => {
     await current('collapsed');
     await page.getByRole('button', { name: 'Expand sidebar' }).click();
 
-    // Explore's result-card segmented control.
-    await open(page, EXPLORE_RESULT);
-    const group = page.getByRole('radiogroup', { name: 'Visualisation' });
+    // A segmented control: the order of the log lines.
+    await open(page, LOGS_RESULT);
+    const group = page.getByRole('radiogroup').filter({ hasText: 'Newest first' });
     await group.waitFor();
     expect(await css(group, 'border-top-left-radius')).toBe('6px');
     const radios = group.getByRole('radio');
@@ -344,8 +337,8 @@ test.describe('kit chrome (#282)', () => {
     await page.emulateMedia({ forcedColors: 'none' });
     await page.keyboard.press('Escape');
 
-    await open(page, EXPLORE_RESULT);
-    const group = page.getByRole('radiogroup', { name: 'Visualisation' });
+    await open(page, LOGS_RESULT);
+    const group = page.getByRole('radiogroup').filter({ hasText: 'Newest first' });
     await group.waitFor();
     await tabTo(page, group.locator('[aria-checked="true"]'));
     const seg = group.locator('[data-focus-visible]');

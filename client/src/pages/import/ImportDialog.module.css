@@ -187,7 +187,6 @@
   padding: var(--space-1);
   overflow: hidden auto;
   outline: none;
-  scrollbar-width: thin;
 }
 
 .row {
@@ -303,7 +302,6 @@
   overflow: hidden auto;
   border-radius: var(--radius);
   outline: none;
-  scrollbar-width: thin;
 }
 
 .detail > * {

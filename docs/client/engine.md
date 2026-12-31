@@ -431,7 +431,7 @@ Each Rust port is held to its TypeScript source by a JSON fixture in `engine/fix
 | Fixture | TS source | Rust test |
 |---|---|---|
 | `format.json` | `i18n/format.ts` `formatValue` | `unit:number-format` |
-| `ticks.json` | `canvas2d/valueTicks.ts`, whose powers come from `pow10` and `powBase` (no `**`, #126) | `unit:layout-parity` |
+| `ticks.json` | `canvas2d/valueTicks.ts`: 500 seeded rows, then some 400 of times, from seconds to years in each unit; its powers come from `pow10` and `powBase` (no `**`, #126) | `unit:layout-parity` |
 | `pow.json` | the JS engine's `**` under Node 24.22.3 (`10 ** k`, `1000 ** p`, `1024 ** p`), not the helpers it checks | `unit:layout-parity` (Rust `js_pow`), `unit:js-pow` (TS `pow10`, `powBase`) |
 | `ticks-extreme.json` | `canvas2d/valueTicks.ts` `valueTicks` and `extremeTicks`: 32 fixed rows, 8 fallback-fit rows, 57 power and decade edge rows and 300 seeded rows over the whole finite range, short plots included (#97) | `unit:layout-parity` (`value_ticks_or_extreme_match_ts`) |
 | `layout.json` | `canvas2d/layout.ts` `layoutPlot` and draw.ts's value axis (via `drawLayer` with label widths from the monospace advance); the `lane-0` … `lane-4` rows with their `laneBand` (#526 part B) | `unit:layout-parity`, `unit:layout-event-band` (`lane_band_layout`) |
@@ -457,7 +457,7 @@ prefix, per_second }`, `Bits { prefix, per_second }` (`Prefix::Iec` or `Prefix::
 "prefix":"si","perSecond":true}`): absent fields take their defaults and defaults are not written,
 so `{"kind":"bytes"}` is still IEC bytes (`Unit::bytes()`). `format_value` and `compact_samples`
 follow the TS rules ([Charts › Numbers](charts.md#numbers-vl-012-t08-027)), and `tick_base(unit)`
-(the TS `tickBase`: 1 024 for IEC bytes and bits, else 1 000) sets the base of `dash-axes`' ticks;
+(the TS `tickBase`: 1 024 for IEC bytes and bits, the length of a day in its unit for a time, else 1 000) sets the base of `dash-axes`' ticks;
 it replaced `dash-axes`' bytes-only `base_of`. A zero time with fixed decimals (`format_tick` with
 `Some(d)`) is `0.00 s`, as TS `formatTick` (#421; `zero_time_with_fixed_digits`).
 

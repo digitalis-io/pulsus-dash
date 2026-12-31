@@ -73,29 +73,34 @@ const SCENES: Readonly<Record<string, Scene>> = {
 };
 
 for (const [name, scene] of Object.entries(SCENES))
-  for (const theme of ['dark', 'light'] as const)
-    test(`golden:boards-page ${name} ${theme}`, async ({ page }) => {
-      if (scene.phone) await page.setViewportSize({ width: 390, height: 844 });
-      if (scene.narrow) await page.setViewportSize({ width: 768, height: 900 });
-      await seedTree(page, many(), [], theme);
-      if (scene.rail)
-        await page.addInitScript(() => {
-          localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+  test.describe(() => {
+    // On a phone no room is kept for a scroll bar.
+    test.use({ hasTouch: scene.phone === true });
+    for (const theme of ['dark', 'light'] as const)
+      test(`golden:boards-page ${name} ${theme}`, async ({ page }) => {
+        if (scene.phone) await page.setViewportSize({ width: 390, height: 844 });
+        if (scene.narrow) await page.setViewportSize({ width: 768, height: 900 });
+        await seedTree(page, many(), [], theme);
+        if (scene.rail)
+          await page.addInitScript(() => {
+            localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+          });
+        await open(page, `/t/demo/${scene.url}`);
+        await scene.act(page);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.evaluate(() => {
+          document.getAnimations().forEach((a) => {
+            a.finish();
+          });
         });
-      await open(page, `/t/demo/${scene.url}`);
-      await scene.act(page);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      await page.evaluate(() => {
-        document.getAnimations().forEach((a) => {
-          a.finish();
-        });
+        const file = `${name}-${theme}.png`;
+        if (scene.of === 'dialog') await expect(page.getByRole('dialog')).toHaveScreenshot(file);
+        else if (scene.of === 'header')
+          await expect(page.getByRole('banner')).toHaveScreenshot(file);
+        else if (scene.of === 'corner')
+          await expect(page).toHaveScreenshot(file, {
+            clip: { x: 0, y: 0, width: 420, height: 720 },
+          });
+        else await expect(page.getByRole('main')).toHaveScreenshot(file);
       });
-      const file = `${name}-${theme}.png`;
-      if (scene.of === 'dialog') await expect(page.getByRole('dialog')).toHaveScreenshot(file);
-      else if (scene.of === 'header') await expect(page.getByRole('banner')).toHaveScreenshot(file);
-      else if (scene.of === 'corner')
-        await expect(page).toHaveScreenshot(file, {
-          clip: { x: 0, y: 0, width: 420, height: 720 },
-        });
-      else await expect(page.getByRole('main')).toHaveScreenshot(file);
-    });
+  });

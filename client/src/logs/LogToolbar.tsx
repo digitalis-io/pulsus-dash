@@ -13,6 +13,7 @@ import { SegmentedControl } from '../kit/SegmentedControl';
 import { Select } from '../kit/Select';
 import { LogDisplayMenu, type LogDisplayMenuProps } from './LogDisplayMenu';
 import { LogFilterField } from './LogFilterField';
+import { PatternDisplayMenu, type Choice } from './PatternDisplayMenu';
 import {
   PATTERN_BASELINE_LABEL,
   PATTERN_BASELINES,
@@ -49,6 +50,8 @@ export interface LogToolbarProps {
   readonly wrap: boolean;
   readonly onWrapChange: (wrap: boolean) => void;
   readonly display: LogDisplayMenuProps;
+  /** On a phone: two rows, with the order and Wrap lines in the Display menu; Patterns has one, with Baseline and Sort in it. */
+  readonly compact?: boolean;
   /** Absent: no Show control (no patterns route), the stream is Lines. */
   readonly patterns?: LogToolbarPatterns;
 }
@@ -67,40 +70,70 @@ function ShowControl({ p }: { p: LogToolbarPatterns }): JSX.Element {
   );
 }
 
+function InlineSelect<T extends string>({ c }: { readonly c: Choice<T> }): JSX.Element {
+  return (
+    <div className={cx(styles['inlineSelect'])}>
+      <Select label={t(c.title)} value={c.value} options={c.options} onChange={c.onChange} />
+    </div>
+  );
+}
+
 export function LogToolbar(p: LogToolbarProps): JSX.Element {
   const pt = p.patterns;
   if (pt?.mode === 'patterns') {
+    const baseline: Choice<PatternBaseline> = {
+      title: 'logs.patterns.baseline',
+      value: pt.baseline,
+      options: PATTERN_BASELINES.map((id) => ({ id, label: t(PATTERN_BASELINE_LABEL[id]) })),
+      onChange: pt.onBaselineChange,
+    };
+    const sort: Choice<PatternSort> = {
+      title: 'logs.patterns.sort',
+      value: pt.sort,
+      options: PATTERN_SORTS.map((id) => ({ id, label: t(SORT_LABEL[id]) })),
+      onChange: pt.onSortChange,
+    };
+    if (p.compact === true) {
+      return (
+        <div className={cx(styles['toolbar'])} data-compact="one">
+          <ShowControl p={pt} />
+          <PatternDisplayMenu baseline={baseline} sort={sort} />
+        </div>
+      );
+    }
     return (
       <div className={cx(styles['toolbar'])}>
         <ShowControl p={pt} />
-        <div className={cx(styles['inlineSelect'])}>
-          <Select
-            label={t('logs.patterns.baseline')}
-            value={pt.baseline}
-            options={PATTERN_BASELINES.map((id) => ({ id, label: t(PATTERN_BASELINE_LABEL[id]) }))}
-            onChange={pt.onBaselineChange}
-          />
-        </div>
-        <div className={cx(styles['inlineSelect'])}>
-          <Select
-            label={t('logs.patterns.sort')}
-            value={pt.sort}
-            options={PATTERN_SORTS.map((id) => ({ id, label: t(SORT_LABEL[id]) }))}
-            onChange={pt.onSortChange}
-          />
-        </div>
+        <InlineSelect c={baseline} />
+        <InlineSelect c={sort} />
+      </div>
+    );
+  }
+  const find = (
+    <LogFilterField
+      value={p.filterText}
+      onChange={p.onFilterText}
+      count={p.count}
+      scanning={p.scanning}
+    />
+  );
+  if (p.compact === true) {
+    const { direction, onDirectionChange, wrap, onWrapChange } = p;
+    return (
+      <div className={cx(styles['toolbar'])} data-compact="">
+        {pt !== undefined && <ShowControl p={pt} />}
+        <LogDisplayMenu
+          {...p.display}
+          lines={{ direction, onDirectionChange, wrap, onWrapChange }}
+        />
+        {find}
       </div>
     );
   }
   return (
     <div className={cx(styles['toolbar'])}>
       {pt !== undefined && <ShowControl p={pt} />}
-      <LogFilterField
-        value={p.filterText}
-        onChange={p.onFilterText}
-        count={p.count}
-        scanning={p.scanning}
-      />
+      {find}
       <SegmentedControl
         label={t('logs.order')}
         options={[

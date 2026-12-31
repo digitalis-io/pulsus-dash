@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.21-rc · 2026-12-30 |
+| **Version** | 1.29-rc · 2026-12-31 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -542,21 +542,26 @@ PulsusDB `X-Pulsus-Explain`.
 *Acceptance:* Given a 7-day query, when the user opens explain, then the rollup resolution, rows read
 and server time are shown and match the response headers.
 
-#### SRF-029 — Visual query builder
+#### SRF-029 — Building a query without its language
 **MUST** · M-UI1 · Engineer, Platform
 
-A visual builder (metric → filters → operations) MUST be available as a toggle and MUST round-trip
-with the text query without loss for any query it can represent.
+Every task of a metrics query MUST be possible with controls that are always there beside the text,
+without typing a sign of the language. Controls are read from the text and change it; there is no
+second copy and no mode. What they can't show MUST stay as written, run, and be marked as written by
+hand.
 
-*Acceptance:* Given a query built visually, when toggled to text and back, then the builder state is
-identical; and given a text query the builder cannot represent, the toggle explains why.
+*Acceptance:* Given any query that parses, opening it changes nothing, and a press changes only its
+piece; and given `max_over_time((a / b)[1h:1m])`, filters of `a` can be changed and the rest stays to
+the letter.
 
 #### SRF-030 — Metrics auto-vis and multiple queries
 **MUST** · M-UI1 · Engineer, SRE
 
 The result MUST use the auto-vis rules of [05](05-visualisation-catalogue.md) §12 (histograms →
 heatmap, counters → rate line, gauges → line, single value → stat). Multiple queries (A, B, …) and
-expressions over them MUST be supported, shown overlaid or as small multiples.
+expressions over them MUST be supported, shown overlaid or as small multiples. On the PromQL page (up to six queries, overlaid) it
+MUST be plain which query the lists and functions are about; each has a letter that stays, and can be hidden, copied and taken out; one that fails MUST leave the others; numbers in another unit MUST stand on an axis of their own. The same
+queries at an earlier time, dashed, and a line at a limit can be drawn beside them. The address keeps all of it.
 
 *Acceptance:* Given a histogram metric, when run, then a heatmap is shown; and given queries A and B
 and expression `A / B`, the three can be shown overlaid or as small multiples.
@@ -576,7 +581,8 @@ bar chart, pie, bullet, gauge, bar gauge, and a stat or table on a range query) 
 set of k, ranked by its own reducer: last value for `last`, mean for `mean`, max for `max`, and last
 value for any other reducer; an explicit per-query statistic still wins. Nested top-k, instant
 queries and alert evaluation are unchanged. The board spec gains the per-query option at the next
-free version.
+free version. On the PromQL page the set and the choice are one menu in the header of the chart, in plain
+words ("Top 10 by average"); where the choice would change nothing there are only the words, with the reason.
 
 *Acceptance:* Given a 6 h range, when a line panel runs `topk(10, X)`, then at most 10 series are
 drawn, each continuous, and they are the top 10 of X by mean over the window; and the note reads
@@ -618,6 +624,31 @@ ratio.
 *Acceptance:* Given `http_` typed in the browser, then matching metrics list with type and
 cardinality; and sorting the series table by anomaly puts the most deviant series first.
 
+The numbers of a metric's labels and values are of the series under the query's other filters.
+
+#### SRF-082 — Metrics, labels, values and functions beside each other
+**MUST** · M-UI1 · Engineer, SRE, Support
+
+The four lists MUST be there together, be usable in any order and narrow each other. No label MUST be named in the code or chosen for the
+person; what comes first is read from the data. The type of a metric MUST show by icon, and in words at once on pointing at it. What a press did beside what
+it was for, and why one can't be done, MUST be said. On a phone one list shows at a time. Whoever may write boards MUST be able to put what the
+page shows on a board, one that is there or a new one, as a panel that draws the same.
+
+*Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
+
+#### SRF-083 — Saved queries
+**MUST** · M-UI1 · Engineer, SRE, Support
+
+What the PromQL or the LogQL page shows MUST be savable under a name, and be found, opened, renamed, changed and deleted there, all by visible
+controls. A saved query is **Personal**, for its owner alone, or **Shared**, for everyone ([02](02-information-architecture.md) IA-029). Everyone who may read
+queries MUST be able to save their own; sharing one, and changing or deleting a shared one, needs the right to write boards, whoever made it.
+Opening one MUST show what was saved; the time range stays the page's. A change MUST NOT be written over one that somebody else made meanwhile.
+
+*Acceptance:* Given a query saved as Personal by one user, when a second user, an administrator too, lists the saved queries or opens it, then it isn't
+there; when its owner shares it, then the second user finds it and opens the same.
+
+> **Note (2026-12-31):** the store and the service are there ([T11](../technical/T11-postgres-schema.md) §4.3); no route or page yet.
+
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
 
@@ -637,10 +668,10 @@ Mockup: [07-logs-workbench](../mockups/07-logs-workbench.svg).
 
 | Region | Contents |
 |---|---|
-| Query bar | LogQL query, field pickers, run, pause/tail control |
-| Volume | Histogram stacked by level, brushable |
-| Patterns (left) | Auto patterns with sparkline and count |
-| Detected fields (left, below patterns) | Facets with value counts |
+| Query bar | One box for words, fields and queries, with a chip for each part; below it always the LogQL text, run, share, alert |
+| Volume | Number of lines and of each level, histogram stacked by level, brushable |
+| Patterns | A view of the same query beside the lines: auto patterns with sparkline and count |
+| Detected fields (left) | The level first, then the useful fields: values with counts, Only and Not. A sheet from the bottom on a phone |
 | Stream (right) | GPU-rendered virtualised lines; expanded lines show parsed fields and trace links |
 
 #### SRF-033 — Log volume histogram
@@ -673,8 +704,13 @@ clicking a value MUST filter.
 *Acceptance:* Given detected field `upstream` with 3 values, when the user clicks `payments`, then the
 query gains that filter and the stream updates.
 
-> **Note (2026-12-29):** the server part is there (T07-033). It counts over a sample of its own, since PulsusDB's
-> `/detected_fields` has no counts of values.
+- **Only** and **Not** on each value, by pointer, keyboard and touch; the same on the fields of an opened line (SRF-037).
+- The level comes first and is the field that the server names (T07-033), whatever its name.
+- A count that is an estimate MUST say so, and from how many lines. Opening a field MUST count it in all lines, or say why not.
+- Numbers with many values MUST offer a range, fields with a value per line the search box instead of a list.
+
+> **Note (2026-12-29):** the server counts over a sample of its own, since PulsusDB's `/detected_fields` has no counts of values. The level is always
+> counted in all lines, since a sample can miss a burst of errors.
 
 #### SRF-081 — One box for words, fields and queries
 **MUST** · M-UI2 · SRE, Engineer, Support
@@ -688,6 +724,11 @@ the chips, and what the page can't read stays as written and shows as "written b
   page says so.
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
 - Every word MUST be in the query, or the page MUST say why it isn't.
+
+- A number MUST belong to the query and time that show, be marked as from before, or not be there.
+- Undo MUST step through clicks and edits alike, change the query alone and never leave the page; each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
+- A query that can't be answered MUST offer some that can: places to look in when it covers too many streams (a shorter time doesn't help then), a shorter time when it reads
+  too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
 query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
@@ -962,7 +1003,7 @@ The Alerts room MUST provide: active alerts projected onto the estate views of
 [15](15-estate-navigation.md) (map, topology, infra/cluster, segments, list, timeline); the alert list
 (firing, pending, silenced, grouped by entity); alert detail (state timeline plus the rule's query
 rendered with its threshold); the rule editor (author on a chart with backtest); routing and contact
-points; silences; maintenance windows; and history. Alert history is Dash-derived state stored in
+points; silences, also planned and repeating; and history. Alert history is Dash-derived state stored in
 PostgreSQL ([ADR-0012](../adr/0012-derived-state-in-postgres.md)).
 
 *Acceptance:* Given M-UI4, when a user navigates the Alerts room, then each listed surface is
@@ -1194,7 +1235,7 @@ release and in the team channel.
 | SRF-026 | Board library | MUST | M-UI5 |
 | SRF-027 | PromQL editor | MUST | M-UI1 |
 | SRF-028 | Query explain | MUST | M-UI1 |
-| SRF-029 | Visual query builder | MUST | M-UI1 |
+| SRF-029 | Building a query without its language | MUST | M-UI1 |
 | SRF-030 | Metrics auto-vis and multiple queries | MUST | M-UI1 |
 | SRF-031 | Metric browser and series table | MUST | M-UI1 |
 | SRF-032 | Cardinality explorer | MUST | M-UI1 |
@@ -1202,6 +1243,8 @@ release and in the team channel.
 | SRF-034 | Patterns as the default for large results | MUST | M-UI2 |
 | SRF-035 | Detected fields | MUST | M-UI2 |
 | SRF-081 | One box for words, fields and queries | MUST | M-UI2 |
+| SRF-082 | Metrics, labels, values and functions beside each other | MUST | M-UI1 |
+| SRF-083 | Saved queries | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1294,4 +1337,12 @@ release and in the team channel.
 | 1.18-rc | 2026-12-29 | SRF-032, SRF-035: notes on the server part; SRF-035 no longer names the source of the fields |
 | 1.19-rc | 2026-12-29 | New SRF-081: the search box of the logs workbench, and that chips and text are one query |
 | 1.20-rc | 2026-12-29 | #888 part D5: SRF-017 text variables |
-| 1.21-rc | 2026-12-30 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
+| 1.21-rc | 2026-12-29 | The logs workbench as built: §4.5 regions; SRF-035 Only and Not, honest counts, ranges; SRF-081 undo, the lit change, what is offered when a query can't be answered |
+| 1.22-rc | 2026-12-30 | SRF-029 rewritten: no builder behind a toggle, but controls beside the text for every task |
+| 1.23-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): SRF-059 planned work is a silence, no maintenance windows |
+| 1.24-rc | 2026-12-30 | New SRF-082: the PromQL page's four lists. SRF-031: what its numbers are about |
+| 1.25-rc | 2026-12-31 | SRF-079: on the PromQL page the set and the choice are one menu |
+| 1.26-rc | 2026-12-31 | SRF-082: what the PromQL page shows can be put on a board |
+| 1.27-rc | 2026-12-31 | SRF-030: several queries, an earlier time and a limit on the PromQL page |
+| 1.28-rc | 2026-12-31 | New SRF-083: saved queries |
+| 1.29-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |

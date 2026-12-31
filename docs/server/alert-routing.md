@@ -111,7 +111,7 @@ versioned, audited, imported and switched to with the tree:
 | Two-sided | When the target matches `sourceMatchers` too, sources that also match `targetMatchers` are skipped: an alert never inhibits itself, and a set of alerts that are all sources and targets never mutes itself. |
 | Result | The first rule (in order) with a source inhibits; the reported source is the one with the lowest alert key. |
 | Labels | A source's and a target's labels are their routing labels, with the rule's title and severity **in effect at the deadline** (below). |
-| Silences | Not sources (unlike some other systems), nor are paused rules' copies until they resume. |
+| Silences | A silenced alert is a source like any other: a silence stops messages, it doesn't say that the fault is gone. Paused rules' copies are none until they resume. |
 
 `Compiled.Inhibits` is the one inhibitor: the dispatcher calls it at each deadline and the
 simulator calls it too, so the two agree (`itest:routing-simulator-parity`).

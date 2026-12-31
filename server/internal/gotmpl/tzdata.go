@@ -33,6 +33,15 @@ var (
 
 var errZone = errors.New("gotmpl: unknown time zone")
 
+// Zone is the location name of the embedded zone database, the same on every host and replica; an error for "" and an
+// unknown name.
+func Zone(name string) (*time.Location, error) {
+	if name == "" {
+		return nil, errZone
+	}
+	return zone(name)
+}
+
 // zone returns the embedded location name ("UTC" included).
 func zone(name string) (*time.Location, error) {
 	if name == "UTC" || name == "" {

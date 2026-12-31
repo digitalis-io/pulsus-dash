@@ -1,7 +1,8 @@
 /**
  * `C` while a chart's tooltip shows: its values in a window of their own, as plain text that is
  * already selected, so Ctrl+C or Copy takes them (owner request 2026-12-22). They are the values at
- * the moment of the press: the chart behind may refresh. Mounted once, by the shell.
+ * the moment of the press: the chart behind may refresh. In a text field C is a letter, so there, and anywhere else,
+ * Ctrl+C (⌘C) does the same while no text is selected. Mounted once, by the shell.
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { t } from '../i18n/t';
@@ -10,7 +11,7 @@ import { cx } from '../kit/cx';
 import { ModalDialog } from '../kit/Dialog';
 import { inTextField } from '../kit/inTextField';
 import { SegmentedControl } from '../kit/SegmentedControl';
-import { currentGrab, grabText, type Grab, type GrabFormat } from './valueGrab';
+import { currentGrab, grabText, hasSelectedText, type Grab, type GrabFormat } from './valueGrab';
 import styles from './ValueGrabDialog.module.css';
 
 export function ValueGrabDialog(): JSX.Element | null {
@@ -21,9 +22,12 @@ export function ValueGrabDialog(): JSX.Element | null {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key.toLowerCase() !== 'c' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      // The whole path: an editor in a shadow root shows only its host as the target.
-      if (e.defaultPrevented || e.repeat || e.composedPath().some(inTextField)) return;
+      if (e.key.toLowerCase() !== 'c' || e.altKey || e.shiftKey) return;
+      if (e.defaultPrevented || e.repeat) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (hasSelectedText()) return;
+        // The whole path: an editor in a shadow root shows only its host as the target.
+      } else if (e.composedPath().some(inTextField)) return;
       const g = currentGrab();
       if (g === null) return;
       e.preventDefault();

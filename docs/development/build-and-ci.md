@@ -151,7 +151,7 @@ keep an entry alive that the app no longer imports (#135).
 | `initialJs` | the entry and the initial route module with their static imports | 200 000 |
 | `initialCss` | the CSS of those chunks | 30 000 |
 | `editorChunk` | one row, `editor closure (<n> files)`: the files of the `editorModules` entries (`src/editor/editor.ts`, `src/editor/lang/promql/promql.ts`, `src/editor/lang/logql/logql.ts`, `src/editor/logqlEditor.ts`; every entry is also a required lazy module, so a missing one fails as `missing-artefact`) and every `assets/editor-*.js` file reachable from them through static manifest `imports`. The walk goes only through `editor-*` files: an import of the entry, a shared chunk or the route chunk is neither counted nor walked through, and that file keeps its own row | 175 000 |
-| `lazyChunk` | each other non-initial `.js` file (the route chunk `MetricsPage-*` included) | 125 000 each (120 000 until #535: the shared chart chunk of the http build reached it with the hover emphasis; 122 000 until #543: the shared board and Explore route chunk reached it with the stable top-k's note, editor field and run; 124 000 until the 3D pan added its input to the same chunk) |
+| `lazyChunk` | each other non-initial `.js` file (the route chunk `PromPage-*` included) | 125 000 each (120 000 until #535: the shared chart chunk of the http build reached it with the hover emphasis; 122 000 until #543: the shared board and Explore route chunk reached it with the stable top-k's note, editor field and run; 124 000 until the 3D pan added its input to the same chunk) |
 | `fonts`, `totalExceptEngine`, `totalExceptEngineStub` | the fonts; every file except the engine's, as row `total` on a production build and `total (stub)` on a build with `src/dev/` modules (the stub build; owner decisions 2026-12-13 and 2026-12-26, ADR-0014 §8) | 150 000; 2 000 000; 2 100 000 |
 | `signinJs`, `signinCss` | the scripts and the style sheets of the sign-in page, which has a build of its own (`config/signinPage.ts`, `.vite/signin.json`); both also count in `totalExceptEngine`, never in the initial rows | 15 000; 8 000 |
 | `geoBasemap`, `geoGazetteer` | with `required.geoAssets`: rows `geo-basemap` and `geo-gazetteer`, the one `assets/basemap-<hash>.json` and the one `assets/gazetteer-<hash>.json` (none or several fails `missing-artefact:geo basemap` / `geo gazetteer`); both also count in `totalExceptEngine`. The `geo-assets` entry chunk that names them (`src/vis/geo/urls.ts`, an extra Rolldown input of `vite.config.ts`, plan #231) is a `lazyChunk` row and empty until a route imports it, so the initial JS does not move | 40 000; 104 000 |
@@ -443,7 +443,7 @@ build-origin check in [the supply chain page](../client/supply-chain.md).
     plot, and the page then answers an `evaluate` within 2 s.
   - **`e2e:ticks-parity`** (`e2e/ticks-parity.spec.ts`, Chromium, Firefox and WebKit; #97, 60 s
     limit): `src/engine/canvas2d/valueTicks.ts` is type-stripped (`node:module`
-    `stripTypeScriptTypes`) and loaded as a classic script into a blank page; each of the 897 rows
+    `stripTypeScriptTypes`) and loaded as a classic script into a blank page; each of the 1 291 rows
     of `engine/fixtures/ticks.json` and `ticks-extreme.json` is computed in the page and compared
     with its `out` (`===`, NaN equal to NaN) and its recorded `path` (#126): every engine must
     take the recorded path and equal `out` exactly (`min`, `max`, the tick count and every tick) on

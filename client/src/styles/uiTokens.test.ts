@@ -127,18 +127,15 @@ describe('unit:ui-token-contrast', () => {
       }
     });
 
-    // The tooltip is dark in both themes: its hovered row and key hint are lit by its own sheen.
-    it(`${theme}: a chart tooltip's text on the card and on its hovered row`, () => {
+    it(`${theme}: a tooltip's text on its surface, and on a chart tooltip's hovered row`, () => {
       const css = readFileSync('src/charts/ChartFrame.module.css', 'utf8');
       for (const rule of [/\.row\[data-hovered\] \{[^}]*\}/, /\.copyHint > kbd \{[^}]*\}/]) {
-        expect(rule.exec(css)?.[0]).toContain('background: var(--tooltip-sheen)');
+        expect(rule.exec(css)?.[0]).toContain('background: var(--row-hover)');
       }
-      for (const base of ['canvas', 'surface-1', 'surface-2', '#000000']) {
-        const card = [base, 'tooltip-glass', 'tooltip-sheen'];
-        for (const fg of ['tooltip-text', 'tooltip-text-muted'])
-          pair(theme, [...card, fg], card, 4.5);
-        const row = [...card, 'tooltip-sheen'];
-        pair(theme, [...row, 'tooltip-text'], row, 4.5);
+      const row = ['surface-2', 'row-hover'];
+      for (const fg of ['text', 'text-muted']) {
+        pair(theme, ['surface-2', fg], ['surface-2'], 4.5);
+        pair(theme, [...row, fg], row, 4.5);
       }
     });
 
@@ -287,6 +284,30 @@ describe('unit:ui-token-contrast', () => {
       for (const syn of ['syn-keyword', 'syn-func', 'syn-string', 'syn-number', 'syn-label'])
         atLeast(theme, [syn], [['code-surface']], 4.5);
       atLeast(theme, ['text', 'text-muted'], [['code-surface']], 4.5);
+    });
+
+    // unit:query-token-contrast (VL-030)
+    it(`${theme}: the kinds of things in a query, as text, as a filled row and as icons`, () => {
+      const words = ['query-metric', 'query-label', 'query-value', 'query-function'];
+      const marks = ['query-gauge', 'query-histogram'];
+      atLeast(theme, words, [['surface-1'], ['surface-2'], ['code-surface']], 4.5);
+      atLeast(theme, marks, [['surface-1'], ['surface-2']], 3);
+      for (const k of [...words, ...marks]) {
+        pair(theme, ['query-on'], [k], 4.5);
+        // The icon in its square, also of a chosen row.
+        const square = tint(theme, 'surface-1', k, alphaOf('query-chip'));
+        expect(onTint(theme, k, square), `${theme}: ${k} icon`).toBeGreaterThanOrEqual(3);
+        expect(onTint(theme, 'text', square), `${theme}: text on ${k}`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const k of words) {
+        // The words of a head begin 13 px down its 42, where the tint has faded by a fifth.
+        const head = tint(theme, 'surface-1', k, alphaOf('query-head') * 0.814);
+        for (const c of [k, 'text', 'text-muted'])
+          expect(
+            onTint(theme, c, head),
+            `${theme}: ${c} on the head of ${k}`,
+          ).toBeGreaterThanOrEqual(4.5);
+      }
     });
 
     it(`${theme}: the Inspector header's text under the accent's tint and glow`, () => {

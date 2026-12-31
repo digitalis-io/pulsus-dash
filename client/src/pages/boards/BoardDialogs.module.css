@@ -21,6 +21,28 @@
   display: none;
 }
 
+.notice {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.where {
+  align-self: flex-start;
+}
+
+.unread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--font-size-sm);
+}
+
+.unread > p {
+  margin: 0;
+}
+
 .dialogActions {
   display: flex;
   justify-content: flex-end;

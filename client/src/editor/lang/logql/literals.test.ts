@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../../test/random';
 import { lexLogQL } from './lexer';
 import {
+  amountOf,
   listOf,
   listPattern,
   matchesEmpty,
@@ -135,6 +136,18 @@ describe('unit:logql-reader literals', () => {
     expect(matchesEmpty('(?i)a*')).toBe(true);
     expect(matchesEmpty('(?P<x>a*)')).toBe(true);
     expect(matchesEmpty('(|)'.repeat(40) + 'x')).toBe(false);
+  });
+
+  it('knows the size of a number', () => {
+    expect(['1MiB', '1MB', '1kb', '7B', '1m30s', '1.5', 'x'].map(amountOf)).toEqual([
+      1_048_576,
+      1_000_000,
+      1000,
+      7,
+      90,
+      1.5,
+      NaN,
+    ]);
   });
 
   it('reads and writes numbers', () => {

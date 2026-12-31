@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.19-rc · 2026-12-28 |
+| **Version** | 1.20-rc · 2026-12-30 |
 | **Milestone** | M-UI2 (host, selection, Esc ladder, pivots on boards and Explore) → M-UI4 (Pin, Create alert, Ask AI) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0017](../adr/0017-react-router.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0025](../adr/0025-chart-frame-selection.md), [ADR-0027](../adr/0027-geomap-frame-seam.md), [ADR-0029](../adr/0029-bar-chart-keys-and-brush.md), [ADR-0032](../adr/0032-selection-dims-as-one-layer.md) |
 | **Source draft** | plans/164, plans/184 (not tracked) |
@@ -209,10 +209,12 @@ false until [IA-007](../product/02-information-architecture.md#ia-007--investiga
 "Available with investigations (M-UI4)", "… alerting (M-UI4)", "… the AI assistant (M-UI4)".
 
 #### T25-016 — Table-row source
-**MUST** — Series-table rows (Explore, and a board legend table below its chart; one beside its chart has none, since the
+**MUST** — Series-table rows below their chart (a board legend table; one beside its chart, as on the PromQL page, has none, since the
 names need the room ([T22-019](T22-value-categorical-and-table-panels.md#t22-019--list-legend-and-table-legend)), and a series is selected from the chart (§4.2)) gain a leading 24 px toggle "Select <name>"
 (`aria-pressed` = key selected). It calls `select({keys:[key], fromMs:null, toMs:null},
 {kind:'tableRow', panelId})`, or `select(null)` when already selected. The name button still isolates.
+
+On the PromQL page each label of an inspected series has **Only** and **Not**, as a field of a log line has on the log page: a filter in the text of the query (T09 §4.9). Boards have none.
 
 ### 4.2 Gestures and targets (T25-005)
 
@@ -555,3 +557,4 @@ None blocking. The translucent material is new; switching to opaque `surface-1` 
 | 1.17-rc | 2026-12-25 | #849: §4.3 a bar over time pivots to the step it covers, ± 1 min |
 | 1.18-rc | 2026-12-27 | #871: T25-005 a finger's tap is a click |
 | 1.19-rc | 2026-12-28 | #888 part D3: T25-016 no Select toggle in a legend table beside its chart |
+| 1.20-rc | 2026-12-30 | T25-016 the PromQL page's table is beside its chart; Only and Not on the labels of an inspected series there |

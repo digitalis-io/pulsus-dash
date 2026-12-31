@@ -225,7 +225,8 @@ func guideFake() *pulsusfake.Fake {
 	return pulsusfake.New(append(ts, pulsusfake.Default()...), pulsusfake.Options{Generate: true})
 }
 
-// guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed.
+// guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed. It
+// also has the places beside it, and guideMetrics.
 func guideLines(next http.Handler) http.Handler {
 	bad := time.Now().Add(-15 * time.Minute).UnixNano()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -254,10 +255,51 @@ func guideLines(next http.Handler) http.Handler {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
+		case r.URL.Path == "/api/logs/v1/label/app/values":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":["cart","checkout","gateway"]}`)
+		case strings.HasPrefix(q, "sum by (app, level, detected_level) ("): // gateway has too many streams to be counted
+			w.Header().Set("Content-Type", "application/json")
+			if strings.Contains(q, "gateway") {
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"status":"error","errorType":"too_broad","error":"query too broad: resolved 100001 streams"}`)
+				return
+			}
+			if !strings.Contains(q, "checkout") {
+				_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"app":"checkout","detected_level":"info"},"value":[1,"3528"]},{"metric":{"app":"checkout","detected_level":"error"},"value":[1,"72"]}]}}`)
+		case r.URL.Path == "/api/v1/query_range" && strings.HasPrefix(q, "label_replace(sum(rate("): // a small chart
+			at, _ := strconv.ParseInt(r.FormValue("start"), 10, 64)
+			to, _ := strconv.ParseInt(r.FormValue("end"), 10, 64)
+			step, _ := strconv.ParseInt(r.FormValue("step"), 10, 64)
+			for ; at <= to && step > 0; at += step {
+				got = append(got, fmt.Sprintf(`[%d,"41.5"]`, at))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pulsus_dash_preview":"0"},"values":[%s]}]}}`, strings.Join(got, ",")) // #nosec G705 -- numbers, for a test
+		case r.URL.Path == "/api/v1/series" && strings.Contains(r.FormValue("match[]"), "app_build_info"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4","image":"i4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5","image":"i5"},`+
+				`{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i5"},{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i6"}]}`)
+		case guideMetrics[r.URL.Path] != "":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":`+guideMetrics[r.URL.Path]+`}`)
 		default:
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// guideMetrics are the metrics, labels and values of the guide, whatever the matchers.
+var guideMetrics = map[string]string{
+	"/api/v1/label/__name__/values": `["http_requests_total","up"]`,
+	"/api/v1/labels":                `["__name__","job","pod"]`,
+	"/api/v1/label/job/values":      `["api","checkout","db"]`,
+	"/api/v1/label/pod/values":      `["api-0","checkout-1"]`,
+	"/api/v1/series":                `[{"__name__":"http_requests_total","job":"api","pod":"api-0","instance":"a"},{"job":"checkout","pod":"checkout-1","instance":"a"},{"job":"checkout","pod":"checkout-2","instance":"a"}]`,
+	"/api/v1/metadata":              `{"http_requests_total":[{"type":"counter","help":"Requests served","unit":""}]}`,
 }
 
 func TestAPIGuide(t *testing.T) {

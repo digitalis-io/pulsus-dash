@@ -2,7 +2,7 @@
  * e2e:board-stable-topk (#543; SRF-079 AC 1–3) against the PulsusDB fake through the http-mode BFF:
  * a line panel's `topk(10, pods_cpu)` over 6 h shows one set, the ten pods with the highest mean,
  * and says so; Per step in the editor runs the text as written (twenty pods over the range, no
- * note) and is saved; Explore ranks the same query and shows the note. The transcripts
+ * note) and is saved; the PromQL page ranks the same query and says so. The transcripts
  * `topk-pods-x` and `topk-pods-step` are the ones `itest:stable-topk` replays.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -82,9 +82,9 @@ test.describe('e2e:board-stable-topk (fake)', () => {
         .spec;
       expect(spec.panels[0]?.query.rankBy).toBe('step');
 
-      // Explore ranks the same query by default, with the same note.
+      // The PromQL page ranks the same query by default, and says so in its menu.
       await page.goto(`/t/demo/query/promql?${WIN}&q=${encodeURIComponent(Q)}`);
-      await expect(page.locator('[data-rank-note]')).toHaveText('Top 10 by mean over the range');
+      await expect(page.locator('[data-rank-menu]')).toHaveText('Top 10 by average');
     } finally {
       await deleteBoard(request, uid);
     }

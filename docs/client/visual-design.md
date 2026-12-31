@@ -57,7 +57,7 @@ token-lint](README.md#tokens-and-token-lint)).
 | `text-on-accent` | `#F5F8FF` | `#FFFFFF` | text and icons on `accent-fill` (never on `accent`) |
 | `backdrop` | `#05060899` | `#1B1E2540` | the modal overlay (no blur) |
 | `material-bar` | `#15171CE6` | `#FFFFFFD9` | unused since the header bar took the sidebar's material |
-| `material-menu` | `#1E2127EB` | `#FAFBFCE6` | popovers, menus, listboxes, tooltips, the Inspector |
+| `material-menu` | `#1E2127EB` | `#FAFBFCE6` | popovers, menus, listboxes, the Inspector |
 | `surface-float` | `#15171CF0` | `#FFFFFFF0` | the geomap overlay only |
 | `failing-glow` | `#E0457B26` | `#B8285C1A` | a failing board panel's glow only (a state colour, used only by `elevation.state`) |
 
@@ -101,7 +101,8 @@ naming the key. In Rust, `font::tracking::LG` is an `f32`, `elevation::E_1` and
 | Cards, board panels, the boards list table | `elevation-card`: one edge, its hairline ring (no border of their own), with a 1 px inner top highlight (`card-highlight`) and bottom shade (`card-shade`); the surface is `material-card` (a `card-sheen` top sheen fading within 36 px) over `surface-1`. Reduced transparency: plain `surface-1`; forced colours: a 1 px `CanvasText` border, plain `surface-1` | `material-card` | `md` |
 | A failing stat panel | `elevation-state` (failing ring and glow) | — | `md` |
 | A dragged board panel | `elevation-3` | — | `md` |
-| Popovers, menus, listboxes, tooltips | `elevation-2` | `material-menu` (popovers under a `surface-sheen`) | `md` (tooltips `default`) |
+| Popovers, menus, listboxes | `elevation-2` | `material-menu` (popovers under a `surface-sheen`) | `md` |
+| Tooltips, a chart's too | `elevation-2` | —: `surface-2` with a hairline | `default` |
 | The Inspector | `elevation-3` | `material-menu` under a `surface-sheen` | `md` |
 | Modal dialogs | `elevation-3` | — (`surface-1` under a `surface-sheen` and the `accent-wash` header; the overlay is `backdrop`, unblurred) | `lg` |
 | The header bar | — (a 1 px `sidebar-edge` below, no blur) | none: opaque `sidebar-top`, continuous with the sidebar | — |
@@ -114,7 +115,7 @@ implement `prefers-reduced-transparency` (Safari, Firefox) still show the materi
 `@media (prefers-reduced-transparency: reduce), (forced-colors: active)` rule sets it back to opaque
 `surface-1` with both filters `none`. The prefixed declaration comes first: the minifier keeps the
 last of the pair and adds the other where its targets need it. `unit:material-fallback`
-(`scripts/material-fallback.test.ts`) checks the popover, tooltip and Inspector modules for
+(`scripts/material-fallback.test.ts`) checks the popover and Inspector modules for
 this shape; `e2e:kit-materials` requires the popover material in Chromium, Firefox and WebKit, the
 opaque surface under an emulated `reduce` (Chromium) and under forced colours, and the header bar
 opaque `sidebar-top` with no blur.
@@ -287,6 +288,10 @@ and logged; the page keeps Inter. Under `data-platform="apple"`, `global.css` se
 `--font-ui: var(--font-ui-apple)` and zeroes `--tracking-lg`, `--tracking-xl` and
 `--tracking-display` (the system face tracks itself).
 
+**Code has no ligatures:** `!=`, `=>` and `>=` show the signs that were typed. `styles/fonts.css` switches them off in the `@font-face` rule of JetBrains Mono, so that holds for
+everything in that face, the editors' shadow roots and canvas text too. A part in Inter that shows values as they are written (chips and fields of the log page) sets
+`font-variant-ligatures: none` itself.
+
 Canvas text keeps `font.family.ui` (Inter) and `font.family.mono` on every platform
 (`engine/canvas2d/layout.ts`), so chart text and the future glyph atlas stay Inter and JetBrains
 Mono (VL-011). On Apple systems the DOM never asks for Inter, but the Canvas 2D engine still loads
@@ -383,6 +388,31 @@ checks each `border-radius*` value: it may only be made of `0`, `50%` (dots), `i
 (`var(--radius-pill)`, `9999px`) or a corner from another scale (`var(--space-8)`) fails the test
 with its file, line and value.
 
+## Scroll bars (VL-029)
+
+`src/styles/global.css` styles every scroll bar, so a new scrolling area needs nothing but its `overflow`.
+The bar is 9 px (`size.scroll-bar`) with a clear track and no buttons; the thumb is
+`border-field` while the pointer is over the area or the focus is in it, thicker and
+`text-muted` while the pointer is on it. Only the thumb's colour changes, so the room is the same.
+The page keeps the room on short pages too (`scrollbar-gutter: stable`), but not the sign-in page.
+
+- **Never set `scrollbar-width` or `scrollbar-color`** in another style sheet: in Chromium either one brings the
+  browser's own bar back. `unit:scroll-bars` fails on it. The board tree and the values of a log field alone hide theirs.
+- **`data-scroll-fade`** on a scrolling list fades its last 22 px (`size.scroll-fade`) while there are more rows below.
+  The scroll position drives it (`animation-timeline: scroll(self)`), without script; a browser without that has no
+  fade. It is a mask, which ends at the element's box: do not use it on an element with a border or a
+  shadow of its own, and draw its focus ring inside. Lists only a few lines high go without.
+- The board tree (`TreeScroller`) and the log list without the minimap (`LogScrollbar`) draw the same thumb themselves.
+- Under `prefers-contrast: more` the thumb always shows. Touch devices and forced colours keep the system's bar. An
+  engine without `::-webkit-scrollbar` gets its thin bar in the same colours.
+
+Playwright's `--hide-scrollbars` hides only the browser's own bars, not these: in the browser specs a page is 9 px
+narrower than its viewport, and so are the goldens. `e2e:scroll-bars` starts the browser without that flag, to be as
+a desktop is.
+
+A dialog's backdrop ends before the page's bar. `data-modal-scrim` on the kit's dialog gives that strip the backdrop's
+colour.
+
 ## The `shadow-token` lint (VL-004)
 
 `npm run token-lint` checks every `box-shadow` outside the generated files: the value is split on
@@ -416,6 +446,6 @@ same way. Only the committed goldens hold images.
 ## Tests
 
 `unit:tokens-gen`, `unit:ui-token-contrast`, `unit:shadow-token`, `unit:material-fallback`,
-`unit:radius-scale`, `ci:token-lint`, `unit:platform-face`, `e2e:font-origin` (Apple legs), `e2e:theme`,
+`unit:radius-scale`, `unit:scroll-bars`, `e2e:scroll-bars`, `ci:token-lint`, `unit:platform-face`, `e2e:font-origin` (Apple legs), `e2e:theme`,
 `e2e:kit-materials`, `e2e:kit-shapes`, `e2e:kit-focus`, `e2e:kit-motion` (`e2e/kit-chrome.spec.ts`),
 and the client and engine goldens.

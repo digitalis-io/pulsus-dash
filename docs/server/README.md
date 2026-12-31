@@ -282,7 +282,7 @@ Requests are matched in this order:
 | `/api/dash/v1/alerting/notification-templates…` | the [template library](templates.md#the-template-library) (#628) |
 | `POST /api/dash/v1/alerting/preview` | the [notification preview](alert-preview.md) (#709) |
 | `POST /api/dash/v1/csp-report` | [CSP reports](#csp-reports) |
-| `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume,patterns,fields,field-values,compare}`, `GET /api/dash/v1/prom/cardinality[/{metric}]`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
+| `POST /api/dash/v1/query/promql/{range,instant}`, `GET /api/dash/v1/prom/{labels,label/{name}/values,series,metadata}`, `POST /api/dash/v1/query/logql/{range,volume,patterns,fields,field-values,compare,places}`, `GET /api/dash/v1/prom/cardinality[/{metric}]`, `GET /api/dash/v1/prom/start`, `POST /api/dash/v1/prom/{lists,label-heads,values,facets,joins,previews}`, `GET /api/dash/v1/logs/{labels,label/{name}/values,series}`, `GET /api/dash/v1/datasource/check` | [the PulsusDB routes](pulsusdb.md#routes) |
 | `GET`/`HEAD /assets/*` | the file from the verified set with the asset headers; not in the set, or no set → 404 envelope |
 | `/api` or any path under `/api/`, any method | 404 envelope |
 | `GET /auth/options`, `POST /auth/password`, `/auth/logout`, `/auth/password/change` | [sign-in](authentication.md#routes) |
@@ -311,7 +311,7 @@ Under `serve --api-only` there is no set, so every row that serves a file is a 4
 | `POST …/query/promql/range`, `…/instant` | 200; 400, 404, 413, 422, 429, 502, 503, 504 | frames and completeness; the error envelope ([PulsusDB routes](pulsusdb.md#errors-t06-52)) |
 | `POST …/query/logql/range`, `…/volume` | 200; 400, 404, 413, 422, 429, 502, 503, 504 | a log page with its cursor, or frames, and completeness; the error envelope ([LogQL routes](pulsusdb.md#logql-routes)) |
 | `GET …/prom/labels`, `…/label/{name}/values`, `…/series`, `…/metadata`, `GET …/logs/labels`, `…/logs/label/{name}/values`, `…/logs/series` | 200; 400, 404, 422, 429 (with `Retry-After`), 502, 503, 504 | values, series or metadata with completeness; the error envelope |
-| `POST …/query/logql/fields`, `…/field-values`, `…/compare`; `GET …/prom/cardinality`, `…/cardinality/{metric}` | 200; 400, 404, 413, 422, 429, 502, 503, 504 | [fields and what changed](pulsusdb.md#log-fields-t07-033); [numbers of series](pulsusdb.md#cardinality-t07-034) |
+| `POST …/query/logql/fields`, `…/field-values`, `…/compare`, `…/places`; `GET …/prom/cardinality`, `…/cardinality/{metric}`, `…/prom/start`; `POST …/prom/lists`, `…/label-heads`, `…/values`, `…/facets`, `…/joins`, `…/previews` | 200; 400, 403, 404, 413, 422, 429, 502, 503, 504 | [fields and what changed](pulsusdb.md#log-fields-t07-033); [lines of each service](pulsusdb.md#places-t07-035); [numbers of series](pulsusdb.md#cardinality-t07-034); [lists of the PromQL page](pulsusdb.md#lists-of-the-promql-page-t07-036), its [facets and joins](pulsusdb.md#facets-and-joins-t07-037) and [small charts](pulsusdb.md#small-charts-t07-038) |
 | `GET /api/dash/v1/datasource/check` | 200; 400, 404, 503, 504 | `{"state":"ok\|unreachable\|unauthorised\|error","checked_at":<ms>}` ([check](pulsusdb.md#data-source-check-t06-025)) |
 | known path, wrong method | 405 | `{"error":{"code":"invalid","message":"method not allowed"}}` |
 | handler panic | 500 | `{"error":{"code":"internal","message":"internal error"}}`, stack logged at `error` |
@@ -539,6 +539,7 @@ Every record passes a scrub handler first (T18-030): URL credentials, bearer tok
 | `internal/alertlinks` | the query hash of a rule's links to board panels (T16-032) |
 | `internal/auth` | local users, passwords, sessions and the switch ([authentication](authentication.md)) |
 | `internal/authz` | what the built-in roles may do (`Roles`) and `ReadFilter`; `authz/authztest` is the tests' fixture, never linked into the binary ([authorization](authorization.md)) |
+| `internal/savedqueries` | the saved queries service: areas, bounds, ETags, audit events; no route yet ([saved queries](saved-queries.md)) |
 | `internal/annotations` | the annotations service: list by window, create and delete with an audit event each ([annotations API](annotations-api.md)) |
 | `internal/gateway` | router, error envelope, headers, access log, panic recovery, body limit, health, version and bootstrap routes, board routes, the annotations routes, the alert rule routes, the redaction policy routes, the PulsusDB routes and JSON frames, CSP reports, asset and document serving, the public-URL self-check; `api/` is generated |
 | `internal/gateway/accessgen` | writes who may call each route (`access.gen.go`) from the API file, for `make api-gen` ([authorization](authorization.md#every-route-declares-its-access)) |

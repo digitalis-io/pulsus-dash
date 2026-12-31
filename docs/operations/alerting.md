@@ -694,7 +694,7 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_email_thread_invalid_total` | counter | email notifications whose payload thread was malformed (sent unthreaded); should stay 0 |
 | `pulsus_redaction_policy_failures_total` | counter; `stage` (`read`, `compile`, `apply`) | redaction policy failures: a failed version read (the job is retried), an unusable stored document, a failed `Apply` (the job fails) |
 | `dash_alerting_dispatch_groups` | gauge | aggregation groups |
-| `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `reset`) | `nflog` rows written |
+| `dash_alerting_notifications_total` | counter; `reason` (`first`, `new_alerts`, `some_resolved`, `all_resolved`, `repeat`, `unmuted`, `reset`) | `nflog` rows written; `unmuted`: an alert is told again after a silence |
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
 | `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had no default contact point (each deadline while a notifying rule's group has something active) or no enabled integration |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff to be ingested |
@@ -710,6 +710,8 @@ The delivery engine and the dispatcher register these while delivery is enabled.
 | `dash_alerting_rate_limits_active` | gauge | 1 while rate limits are enforced, else 0 (on the leader) |
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from ([owner-of-origin routing](#owner-of-origin-routing)) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a dispatch pass |
+| `dash_alerting_silences_unreadable` | gauge | active [silences](../server/silences.md) that this release can't read: they mute nothing, their alerts are sent. The log line `alerting_silence_unreadable` names them |
+| `dash_alerting_look_overdue_seconds` | gauge | how late the oldest look at a group with a silenced alert is, else 0. Up to some minutes after the end of a broad silence; over 5 minutes `dispatch_stalled` follows |
 | `dash_alerting_new_lookup_failed_total` | counter | messages sent without saying which of their alerts are new, because the lookup failed or took over 1 s ([new alerts](../server/alert-delivery.md#new-alerts)) |
 | `dash_alerting_delivery_superseded_total` | counter; `kind` (`job`, `digest_member`, `newer`) | owner-of-origin work refused at the send gate after an owner change; `newer`: messages that a newer one of their group overtook |
 

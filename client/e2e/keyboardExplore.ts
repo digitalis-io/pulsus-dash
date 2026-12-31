@@ -1,11 +1,11 @@
 /**
  * Keyboard loops L32 (plan #63 Part C Appendix C.7): the Explore metrics page with a result — the
- * editor's Run keys and Escape, the crosshair, the rate chip, the table's sort buttons, rows and
- * region, the vis options and the metric picker — and with a query the server refuses (plan #112);
+ * four lists with their searches, steps and edges, the editor's Run keys and Escape, the crosshair,
+ * the table's sort buttons, rows and region, and the kinds of chart — and with a query the server refuses (plan #112);
  * and L33 (plan #66 Part C §5.3): Explore › Logs with the stub's stream — the editor, Run, the
  * volume's crosshair, the order options, Wrap lines, the Display menu and Previous and Next error
  * (#368), Filter lines (#288) and the `Log lines`
- * region. Run inside the one keyboard test, so the final coverage check covers them.
+ * region.
  */
 import { expect, test } from '@playwright/test';
 import { EXPLORE_RESULT, LOGS_RESULT } from './helpers.ts';
@@ -13,11 +13,64 @@ import { inspectorSheet } from './keyboardInspector.ts';
 import type { Script } from './keyboardScript.ts';
 
 const ROW = (i: number): RegExp => new RegExp(`^button "stub_metric\\{series="${String(i)}"\\}"$`);
-const SELECT = (i: number): RegExp =>
-  new RegExp(`^button "Select stub_metric\\{series="${String(i)}"\\}"$`);
 const REGION = 'region "Series. Choose a series to show it alone; choose it again to show all."';
 
-export async function exploreLoops(s: Script): Promise<void> {
+/** Operates every control of what is open, and closes it. */
+async function overlayLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
+  await expect(page.getByRole('dialog')).toBeVisible();
+  let atTop = false;
+  for (let guard = 0; guard < 80; guard++) {
+    const [next] = await h.pendingHere();
+    if (next === undefined) break;
+    const role = next.split(' ')[0] ?? '';
+    if (role === 'option') {
+      // The arrows go through a list, also from the search over it.
+      const inList = async () => /^(?:option|searchbox) /.test(await h.focusName());
+      for (let i = 0; i < 6 && !(await inList()); i++) await press('Tab');
+      // It opens at what is chosen.
+      if (!atTop) await press('Home');
+      atTop = true;
+      await press('ArrowDown');
+    } else if (role === 'radio')
+      await s.on(next, next.includes('All but') ? 'ArrowLeft' : 'ArrowRight');
+    else await s.on(next, 'End');
+  }
+  expect(await h.pendingHere()).toEqual([]);
+  await press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+
+/** Each field and arrow in the rows of a query's functions, with what it opens. */
+async function stepFields(s: Script, q: string): Promise<void> {
+  const { page, h } = s;
+  const url = `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
+  const FIELD =
+    /^(?:button|textbox) "(?:Time of|Unit of|Labels of|Number of|What |How |Earlier: |Later: |Take )/;
+  const begin = async () => {
+    await s.goto(url);
+    await expect(page.locator('[data-steps]')).toBeVisible();
+  };
+  await begin();
+  for (let guard = 0; guard < 60; guard++) {
+    // The numbers of a row, and which way it can go, come with the reads of the lists.
+    await page.waitForTimeout(300);
+    const next = (await h.pendingHere()).find((k) => FIELD.test(k));
+    if (next === undefined) {
+      if (s.search()['q'] === q) return;
+      // What a step before it has made of the query is done with.
+      await begin();
+      continue;
+    }
+    await s.on(next);
+    if ((await page.getByRole('dialog').count()) > 0) await overlayLoop(s);
+  }
+  throw new Error(`the functions of ${q} keep changing`);
+}
+
+/** L32, in K4. */
+export async function promqlLoop(s: Script): Promise<void> {
   const { page, h } = s;
   const { press } = h;
   await test.step('L32 Explore metrics', async () => {
@@ -25,48 +78,95 @@ export async function exploreLoops(s: Script): Promise<void> {
     const table = page.getByRole('table');
     await expect(table.getByRole('row')).toHaveCount(4);
 
+    // The lists: from the search over all into the first, through the rows, across the cards and back.
+    await s.focus('textbox "Search metrics, labels, values and functions at once"');
+    for (const list of ['Metrics', 'Labels', 'Values', 'Functions']) {
+      await press(list === 'Metrics' ? 'ArrowDown' : 'ArrowRight');
+      await expect.poll(() => h.focusName()).toBe(`grid "${list}"`);
+    }
+    for (const [name, list] of [
+      ['metric', 'Metrics'],
+      ['label', 'Labels'],
+      ['value', 'Values'],
+      ['function', 'Functions'],
+    ]) {
+      await s.on(`textbox "Find a ${name ?? ''}"`, 'ArrowDown');
+      await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
+    }
+
+    // A label in hand has two switches, and a way back to the values of all.
+    await s.focus('grid "Labels"');
+    await press('Enter');
+    await s.on('button "Is there"');
+    await s.on('button "Is there"');
+    await s.on('button "Is missing"');
+    await s.on('button "Is missing"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
+    await s.on('button "Values of every label"');
+
+    // The rate that the server draws is a step: out, and the function on again.
+    await s.on('button "Take rate out"');
+    await expect.poll(() => s.search()['rate']).toBe('off');
+    await s.focus('textbox "Find a function"');
+    await press('ArrowDown');
+    await press('Space');
+    await expect.poll(() => s.search()['q']).toContain('rate(');
+    await s.on('button "Undo"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
+
+    // The edges of the cards.
+    for (const name of [
+      'Width of Metrics, beside Labels',
+      'Width of Labels, beside Values',
+      'Width of Values, beside Functions',
+    ])
+      await s.on(`separator "${name}"`, 'ArrowRight');
+    await s.on('separator "Height of the lists"', 'ArrowDown');
+
     await s.focus('textbox "PromQL query"');
     await press('End');
-    await press('Shift+Enter');
+    await press('Space');
     await press('Escape');
     await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
     await s.on('button "Run"');
+    await s.on('button "Undo"');
+    await expect.poll(() => s.search()['q']).toBe('http_requests_total');
+
+    // Another query, empty at first; the same once more; one hidden, shown, worked on and taken out.
+    const queries = () => new URL(page.url()).searchParams.getAll('q').length;
+    await s.on('button "Add query"');
+    await expect.poll(queries).toBe(2);
+    await s.on('button "Take query B out"');
+    await expect.poll(queries).toBe(1);
+    await s.on('button "Copy query A as another one"');
+    await expect.poll(queries).toBe(2);
+    await s.on('button "Hide query B"');
+    await s.on('button "Show query B"');
+    await s.on('button "Query A: http_requests_total"');
+    await s.on('button "Take query B out"');
+    await expect.poll(queries).toBe(1);
 
     await s.on('slider "Crosshair: Query result"', 'ArrowRight');
 
-    await s.on('button "Rate applied"', 'Space');
-    await s.on('button "Rate applied"', 'Space');
-    await expect.poll(() => s.search()['rate']).toBeUndefined();
-
-    await s.on('button "Series"');
-    await s.on('button "Last"');
-    await s.on('button "Max"');
+    await s.on('button "3 series"');
+    await s.on('button "Now"');
+    await s.on('button "Average"');
+    await s.on('button "Highest"');
 
     for (const i of [0, 1, 2]) {
       await s.on(ROW(i));
       await press('Enter');
     }
-    // T25-016: each row's Select toggle selects its series on the page (and again clears it).
-    for (const i of [0, 1, 2]) {
-      await s.on(SELECT(i));
-      const toggle = page.getByRole('button', {
-        name: `Select stub_metric{series="${String(i)}"}`,
-      });
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    }
-    await press('Enter');
-    await expect(
-      page.getByRole('button', { name: 'Select stub_metric{series="2"}' }),
-    ).toHaveAttribute('aria-pressed', 'false');
 
     await s.focus(REGION);
 
-    await s.focus('radio "Auto (Line)"');
-    for (let i = 0; i < 4; i++) {
-      await press('Space');
-      await press('ArrowRight');
-    }
-    await press('Space');
+    // Down the kinds of chart to the last, and up again to Stat.
+    await s.on('button "Kind of chart: Auto (Line)"');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await press('Home');
+    for (let i = 0; i < 7; i++) await press('ArrowDown');
+    for (let i = 0; i < 3; i++) await press('ArrowUp');
+    await press('Enter');
     await expect.poll(() => s.search()['vis']).toBe('stat');
     // The stat's inspect button and the Inspector on Explore (T25, #192): no Explore pivot; Edit
     // query focuses the query editor.
@@ -87,27 +187,8 @@ export async function exploreLoops(s: Script): Promise<void> {
         await expect.poll(() => h.focusName()).toBe('textbox "PromQL query"');
       },
     });
-    await s.focus('radio "Stat"');
-    // Back to Auto with the arrows: React Aria's toolbar keys are the arrows only (no Home).
-    for (let i = 0; i < 4; i++) await press('ArrowLeft');
-    await press('Space');
+    await s.menuItem('button "Kind of chart: Stat"', 0);
     await expect.poll(() => s.search()['vis']).toBeUndefined();
-
-    for (let i = 0; i < 5; i++) {
-      await s.focus('combobox "Metric"');
-      // The list opens on focus; once, close it so the combobox itself is operated (ArrowDown
-      // reopens the list on its first option).
-      if (i === 0) await press('Escape');
-      for (let k = 0; k <= i; k++) await press('ArrowDown');
-      await press('Enter');
-    }
-    // Tab from the open list releases the inert page and moves on to the next control (C.11.1):
-    // Create alert (#637), then Run.
-    await s.focus('combobox "Metric"');
-    await press('Tab');
-    await expect(page.getByRole('button', { name: 'Create alert' })).toBeFocused();
-    await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(page.locator('[inert]')).toHaveCount(0);
 
     // A query refused before it runs (Explore has no variables, plan #112 §10 Q1; a templated
     // panel opened in Explore, L24, gives the same): the error, and the vis options without a
@@ -116,16 +197,155 @@ export async function exploreLoops(s: Script): Promise<void> {
       `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('up{r="$r"}')}`,
     );
     await expect(page.getByRole('alert')).toContainText('no value for variable $r');
-    await s.on('radio "Auto"', 'Space');
+
+    // The filter of a link goes; the Inspector's own way to an alert; the link of the query.
+    await s.goto(`${EXPLORE_RESULT}&f=series%3D0`);
+    await s.on('button "Remove filter series=0"');
+    // A scalar has a table of one row.
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('1 + 1')}`,
+    );
+    await s.on('button "1 series"');
+    await s.on('textbox "Number of +"');
+    await s.on('button "Kind of chart: Auto (Stat)"');
+    await press('Escape');
+    await s.on('button "Take + out"');
+    await s.goto(statUrl);
+    await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
+    await s.on('button "Inspect Query result"');
+    await expect(heading).toBeFocused();
+    // A label of the series as a filter: the metric hasn't it, so nothing changes and the sheet stays.
+    await s.on('button "Only series 0"');
+    await s.on('button "Not series 0"');
+    await s.on('button "Create alert"');
+    await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
+    await s.goto(EXPLORE_RESULT);
+    await s.menuItem('button "Save"', 2);
+
+    // Add to a board (SRF-082): a board there is, or a new one, and the way back.
+    await s.goto(EXPLORE_RESULT);
+    const FIND = 'searchbox "Find a board"';
+    const addTo = async () => {
+      await s.menuItem('button "Save"', 1);
+      await expect.poll(() => h.focusName()).toBe(FIND);
+    };
+    await addTo();
+    await h.type('a');
+    await s.on('button "Clear the filter"');
+    await s.focus(FIND);
+    // Through the boards: the last one is chosen.
+    await press('ArrowDown');
+    await press('End');
+    await expect(page.getByRole('treeitem', { selected: true })).toBeFocused();
+    await s.on('textbox "Panel title"', 'End');
+    await s.on('button "Add"');
+    await expect.poll(() => h.focusName()).toMatch(/^link "Open /);
+    await press('Enter');
+    await expect.poll(() => s.path()).toMatch(/^\/t\/demo\/board\//);
+    await s.goto(EXPLORE_RESULT);
+    await addTo();
+    await s.focus('radio "Existing board"');
+    await press('ArrowRight');
+    await press('Space');
+    await s.on('button "Add"');
+    await expect(page.getByText('Enter a name')).toBeVisible();
+    await s.on('textbox "Name"', 'End');
+    await s.on(/^button ".*Folder"$/);
+    await press('Escape');
+    await s.on('button "Cancel"');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);
-    await s.on('button "Create alert"');
+    await s.menuItem('button "Save"', 0);
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
-    await s.goto('/t/demo/query/promql');
-  });
+    // A query with two sides: which one the lists are about, and the steps of each.
+    const ratio =
+      'sum(rate(http_requests_total[5m])) / sum(rate(http_requests_total[5m] offset 1d))';
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&vis=line&q=${encodeURIComponent(ratio)}`,
+    );
+    const bothSides = async () => {
+      await s.focus('radio "Both sides"');
+      await press('ArrowRight');
+      await press('ArrowRight');
+      await press('ArrowLeft');
+    };
+    await bothSides();
+    await s.on('button "Kind of chart: Line"');
+    await press('Escape');
+    // The later of two alike first: without it the other has its name.
+    for (const step of ['rate', 'sum']) {
+      await s.on(`button "Take ${step} out" #2`);
+      await s.goto(
+        `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(ratio)}`,
+      );
+    }
+    await s.on('button "Take offset out"');
+    await s.goto(
+      `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('http_requests_in_flight / payments_pool_waiting')}`,
+    );
+    await bothSides();
+    await s.on('button "Take / out"');
+    // What went is said, with a way back beside the page's own.
+    await s.on('button "Undo" #2');
 
+    // The functions of a query: their values, what each opens, and their order.
+    for (const q of [
+      'sum by (service) (rate(http_requests_total[5m])) > 5',
+      ratio,
+      'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))',
+      'avg(http_requests_in_flight)',
+      'cache_hits_total / cache_misses_total',
+    ])
+      await stepFields(s, q);
+    await bothSides();
+
+    // A pattern of a label's values: how it fits, its text, and the other way round.
+    await s.goto(EXPLORE_RESULT);
+    await s.focus('grid "Labels"');
+    await press('Enter');
+    await s.on('button "Pattern"');
+    await expect.poll(() => h.focusName()).toMatch(/^textbox "Text to look for in /);
+    await h.type('a');
+    await s.on('button "How it fits"');
+    await overlayLoop(s);
+    await s.on('button "Not"');
+    await s.on('button "Not"');
+    await s.on('button "Add"');
+    await expect.poll(() => s.search()['q']).toContain('=~".*a.*"');
+
+    // Before a metric: the tiles, each a query, and back. Then Clear.
+    await s.goto('/t/demo/query/promql');
+    const tiles = page.locator('main ul button[data-type]');
+    await expect(tiles).toHaveCount(8);
+    for (let i = 0; i < 8; i++) {
+      await expect(tiles).toHaveCount(8);
+      const name = await tiles.nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
+      await s.on(new RegExp(`^button "${name.slice(0, name.indexOf('_') + 12)}`));
+      await expect(tiles).toHaveCount(0);
+      // What no query before had: the steps of a percentile and an average, and the rows of its answer.
+      await expect(page.getByRole('table')).toBeVisible();
+      const own = async () => {
+        // The answer to the step before may change what there is.
+        await page.waitForTimeout(300);
+        const mine = /^button "(?:stub_bucket|\d+ series"|Take |Kind of chart: )/;
+        return (await h.pendingHere()).find((k) => mine.test(k));
+      };
+      for (let k = await own(); k !== undefined; k = await own()) {
+        await s.on(k);
+        if (k.includes('Kind of chart')) await press('Escape');
+      }
+      await s.on('button "Clear"');
+    }
+  });
+}
+
+/** L33, in K5. */
+export async function logqlLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
   await test.step('L33 Explore logs', async () => {
     await s.goto(LOGS_RESULT);
     const rows = page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');
@@ -141,14 +361,15 @@ export async function exploreLoops(s: Script): Promise<void> {
     await s.on('slider "Crosshair: Log volume"', 'ArrowRight');
 
     // The order options: a toggle group whose arrow keys move the one tab stop and Space selects.
-    // A new order is a new run that remounts the list, so focus is found again by Tab.
+    // A new order is a new run; the lines before stay meanwhile, and the focus where it was.
     await s.on('radio "Newest first"', 'Space');
     await press('ArrowRight');
     await press('Space');
     await expect.poll(() => s.search()['dir']).toBe('forward');
     await expect(rows).toHaveCount(30);
-    // The remounted group's tab stop is its first option.
-    await s.on('radio "Newest first"', 'Space');
+    await expect(page.getByRole('radio', { name: 'Oldest first' })).toBeFocused();
+    await press('ArrowLeft');
+    await press('Space');
     await expect.poll(() => s.search()['dir']).toBeUndefined();
     await expect(rows).toHaveCount(30);
 
@@ -214,6 +435,35 @@ export async function exploreLoops(s: Script): Promise<void> {
 
     // The second `Log lines` region: the card's section is the first, the scroller the second.
     await s.focus('region "Log lines" #2');
+
+    // The box, the chips, the fields and Undo (SRF-035, SRF-081).
+    await s.goto(LOGS_RESULT);
+    await expect(rows).toHaveCount(30);
+    const q = () => s.search()['q'];
+    await press('/');
+    const box = page.getByRole('combobox', { name: 'Search the logs' });
+    await expect(box).toBeFocused();
+    await h.type('stat');
+    await press('ArrowDown');
+    await press('Enter');
+    await expect(box).toHaveValue('status:');
+    await h.type('504');
+    await press('Escape');
+    await press('Enter');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status="504"');
+    await expect(rows).toHaveCount(30);
+    await s.on('button "Turn “status is 504” into its opposite"');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
+    await s.on('button "Remove “status is not 504”"');
+    await expect.poll(q).toBe('{service_name="stub"}');
+    await s.on('button "Undo"');
+    await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
+    await expect(rows).toHaveCount(30);
+    await s.on('searchbox "Find a field"');
+    await press('Tab');
+    await press('ArrowDown');
+    await press('x');
+    await expect.poll(q).toBe('{service_name="stub", level!="info"} | json | status!="504"');
 
     // Create alert (#528 §3.5).
     await s.goto(LOGS_RESULT);

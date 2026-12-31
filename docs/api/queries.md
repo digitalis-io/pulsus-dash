@@ -193,6 +193,41 @@ With `exact` `false` the counts are of the sample, and `reason` says why:
 | `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
 | `too_slow`, `too_large`, `busy`, `failed` | The source of data took too long, refused, has too much to do, or failed |
 
+## Lines and errors of each service
+
+Which services have logs, and which of them have errors? `label` names what tells them apart, such as `service_name` or `app`:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{label: "app", from: $from, to: $to}' |
+  api "$PULSUSIX/api/dash/v1/query/logql/places?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{complete, more, places}'
+```
+
+```json
+{
+  "complete": true, "more": false,
+  "places": [
+    {"name": "cart", "state": "counted", "lines": 0, "errors": 0},
+    {"name": "checkout", "state": "counted", "lines": 3600, "errors": 72},
+    {"name": "gateway", "state": "too_big"}
+  ]
+}
+```
+
+- **`state` says whether there are numbers:**
+
+  | `state` | |
+  |---|---|
+  | `counted` | `lines` in the time range, and how many of them are `errors`, which are those of the levels error and critical. 0 means that there are none |
+  | `too_big` | It has too many log streams to be counted, whatever the time range. Its lines can be read all the same |
+  | `not_counted` | Nobody has looked yet |
+
+- **With `complete` `false` ask again, and the count goes on.** That happens at first when many services are too big: which ones they are has to be
+  found out, in up to 10 counts for each request. It is remembered for 6 hours, for everybody, and then one count is enough.
+- **The numbers may be a minute old.** They are kept so long, and `from`, `to` and `as_of` say what was counted and when.
+- The time range may be a day long. `filters`, such as `[{"name": "env", "value": "prod"}]`, counts only lines with these labels.
+- At most 1,000 services are counted, and none whose name is longer than 256 bytes or has a reserved word such as `ALERTS` in it. When there are others, `more` is `true` and `complete` is `false`.
+
 ## What changed
 
 What is different in the lines of the last 15 minutes from those before?
@@ -249,6 +284,145 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 - The numbers are of now (`as_of`), not of a time range, and may be a minute old.
 - The list has the 10,000 largest metrics. When `completeness.truncated` is `true` there are more: `total.metrics` and `matched`
   are then "at least", and a metric that isn't found may be a small one. Ask for it with `match`.
+
+## Finding metrics, labels and values
+
+These seven routes are what the PromQL page asks. Their answers are kept for some minutes for everybody (`as_of` says since when), so ask as often as you like.
+
+**What is there?** `want=metrics` or `want=labels`, those first that queries on shared boards use most:
+
+```sh
+api "$PULSUSIX/api/dash/v1/prom/start?tenant=default&want=metrics" | jq '.metrics[0]'
+```
+
+```json
+{"help": "Requests served", "name": "http_requests_total", "series": 1200, "type": "counter", "unit": "", "uses": 14}
+```
+
+- It is about the last hour, and has at most 10,000 metrics or labels; with more `completeness.truncated` is `true`.
+- `uses` is the number of queries. Boards in somebody's Personal area never count.
+- `want=labels` can take some seconds. `metrics` there says how many of the `sampled` metrics have the label.
+- `type` is `counter`, `gauge`, `histogram`, `summary` or `unknown`. A `gauge` that the source gives neither `help` nor a `unit` for says little, since many sources call everything
+  so. The name decides then: its family's type, a counter for `_total`, a histogram for `_bucket`; it stays a gauge if the name says nothing. This holds for the lists here, not for how a query is
+  turned into a rate.
+- When something couldn't be read, `missing` names it (`types`, `series`, `sample` or `uses`), and the rest is there. Ask again after a moment.
+
+**Which of them fit?** `lists` gives the `names` of the metrics, or their `labels`, for some matchers. `contains` looks for a part of the name:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{
+  matchers: [{label: "job", op: "=", value: "api"}], from: $from, to: $to, want: "names", contains: "request"
+}' | api "$PULSUSIX/api/dash/v1/prom/lists?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq .names
+```
+
+```json
+["http_requests_total"]
+```
+
+**Which values do these labels have?** `label-heads` takes up to 12 `labels` and gives the first `values` of each (3 if you don't say), with the number of metrics that have the value:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, labels: ["job", "pod"], values: 1}' |
+  api "$PULSUSIX/api/dash/v1/prom/label-heads?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq .labels
+```
+
+```json
+[
+  {"capped": false, "distinct": 2, "items": [{"metrics": 210, "value": "api"}], "name": "job"},
+  {"capped": true, "distinct": 1000, "items": [{"metrics": 35, "value": "api-0"}], "name": "pod"}
+]
+```
+
+- With `capped` there are more than the 1,000 values that were read. With `at_least` a number of `metrics` is a lower bound: 10,000 are counted at most.
+- Labels times values may be 36 at most. For certain values of one label send `only: ["api", "db"]`.
+- What the source refused or had no time for is missing: `failed` for a label, `null` for a number. Ask again, and what was read already is there at once.
+
+**Where is this value?** `values` looks for a part of it, in one `label` or in all:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, contains: "checkout"}' |
+  api "$PULSUSIX/api/dash/v1/prom/values?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq '{found, more, searched, of}'
+```
+
+```json
+{"found": [{"label": "job", "value": "checkout"}], "more": false, "searched": 12, "of": 40}
+```
+
+- With `label` every value is looked at. Without it a request looks in some of the labels, 12 or more: send `searched` as `after` to go on, until it is `of`. The same value can come twice.
+- At most `limit` values come back (100 if you don't say, up to 500), and without `label` at most 10 of each label. With `more` there are others. Going on
+  with `after` never leaves out a label.
+
+**What does this metric have?** `facets` gives all labels of one `metric`, with the number of `distinct` values, and the values of the `label` you name with their number of series:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{
+  matchers: [{label: "job", op: "=", value: "api"}], from: $from, to: $to, metric: "http_requests_total", label: "job"
+}' | api "$PULSUSIX/api/dash/v1/prom/facets?tenant=default" -H 'Content-Type: application/json' --data-binary @- |
+  jq '{series, matched, complete, labels, values}'
+```
+
+```json
+{
+  "series": 1200, "matched": 800, "complete": true,
+  "labels": [{"distinct": 2, "name": "job"}, {"distinct": 40, "name": "pod"}],
+  "values": {"label": "job", "distinct": 2, "found": 2, "items": [{"series": 800, "value": "api"}, {"series": 400, "value": "checkout"}]}
+}
+```
+
+- The series are read once and counted in the server, so other matchers cost PulsusDB nothing for five minutes. Of a range over a day they are those of its last 24 hours.
+- `matched` is under all matchers as you sent them. The numbers of a label's values leave out its own matchers.
+- `contains` looks for a part of a value; `only` asks for certain ones, with 0 for those that aren't there. `found` can be more than the `items`, of which there are at most `limit` (200 if you don't say, up to 500).
+- At most 50,000 series are read. Of a larger metric `complete` is `false`, and every number is "at least".
+
+**Which metric could be joined?** `joins` says by which labels two metrics pair. Name the second one in `with`:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, metric: "http_requests_total", with: {metric: "app_build_info"}}' |
+  api "$PULSUSIX/api/dash/v1/prom/joins?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq '.joins[0]'
+```
+
+```json
+{
+  "metric": "app_build_info", "on": ["job", "pod"], "dropped": [], "differ": ["instance"],
+  "shared": [{"both": 2, "label": "job", "left": 2, "right": 2}, {"both": 38, "label": "pod", "left": 40, "right": 38}],
+  "brings": ["version"], "clash": [{"label": "image", "reason": "twice_without_partner"}], "left": 1200, "paired": 1140, "many": "left"
+}
+```
+
+- `on` are the labels to pair by: those that both have with values in common. `differ` are labels of the same name whose values have nothing in common, so they would pair nothing. Both are told by all series of the two metrics, so matchers never change them, only how many series pair and the numbers in `shared`. 60 of the 1,200 series above have no partner.
+- `brings` are labels of the second metric with one value for every pair: `a * on (job, pod) group_left (version) group by (job, pod, version) (app_build_info)`. `group` is always 1, so the values of `a` stay as they are, whatever the second metric measures. It is `null` when only a part of the series could be read. Then
+  don't join: a pair may have two values.
+- `clash` are labels that you can't bring as it is, though they have one value for every pair. The `reason` is `twice_without_partner`: further series of the second metric, for which the first has no partner,
+  have several values of it for the same `on`, and then PulsusDB refuses the whole query ("found duplicate series"). Narrow the second metric too, for example by the matchers of the first that are about labels of `on`: put them
+  into `with.matchers`, ask again, and write them into its selector in the query.
+- `dropped` are labels left out of `on`. That is done only for one that is the address of the second metric itself: it has one single value there, which under a tenth of your series have. A label is never left out just to pair more.
+- With `on` you say yourself by which labels to pair. `with` always gives one entry, also when nothing pairs (`paired` is 0) or when `many` is `both`. `many` is about all series under the matchers, those without a partner too, and about the two metrics as they are: with `both`, PulsusDB refuses to join them so. A label in `brings` can be lent all the same, whatever `many` says, through `group by (<on>, <label>)` around the metric on the right.
+- Without `with` you get the metrics whose name ends in `_info` that can lend a label the first one hasn't, those that pair most first. Metrics with over 1,000 series aren't tried.
+  A metric is left out as well when each label of `on` has only one value in it, since it would give the same to everything. On a small estate that hides joins that are right: with a single node, a metric about nodes isn't
+  proposed. Name it in `with` to get its entry.
+
+**What does it look like?** `previews` draws up to 12 `names` as small charts of 60 points:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to, names: ["http_requests_total"]}' |
+  api "$PULSUSIX/api/dash/v1/prom/previews?tenant=default" -H 'Content-Type: application/json' --data-binary @- | jq '{step, previews}'
+```
+
+```json
+{"step": 65000, "previews": [{"name": "http_requests_total", "points": [41.5, 42, null]}]}
+```
+
+- A counter is drawn as its rate, a histogram as how often it was written to, both added up; anything else as its average.
+- The points go from `from` to `to`, `step` ms apart, over the last 24 hours at most. `null` is a moment without data, or one that is still to come.
+- Without points there is a `reason`: `too_many` for over 3,000 series, `no_data`, or `failed`. All of these are kept for a minute.
+- A reserved name, such as `ALERTS`, is `failed` too: the others get their charts. In a matcher or filter it is refused, as anywhere.
+
+For all of these:
+
+- A matcher has a `label`, an `op` (`=`, `!=`, `=~`, `!~`) and a `value`; up to 50. A pattern that takes too much work, such as many `a{999}`, is refused. `filters` are added as in a query.
+- In `label-heads`, `values` and `facets` the matchers of a label don't count for its own values. So you see the others that you could choose instead.
+- `contains` is plain text in any case, not a pattern.
+- With nothing but matchers such as `!=`, a large source refuses `lists` as `too_broad`. Add one that says what a label is.
 
 ## Labels and their values
 

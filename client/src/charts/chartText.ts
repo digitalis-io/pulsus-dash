@@ -32,7 +32,7 @@ const TOOLTIP_MIN_ROWS = 8;
 const TOOLTIP_COLUMNS = 4;
 /** A row with the space under it, and all of the card but its rows, CSS px. */
 const ROW_HEIGHT = 19;
-const CARD_CHROME = 100;
+const CARD_CHROME = 120;
 /** The page's width that a column needs, CSS px. */
 const COLUMN_WIDTH = 280;
 
@@ -213,27 +213,87 @@ export function tooltipGrid(n: number, width: number, height: number): TooltipGr
   return { columns: Math.max(1, Math.min(TOOLTIP_COLUMNS, Math.ceil(n / rows), fit)), rows };
 }
 
-const ONE_LABEL = /^\{([A-Za-z_][\w.]*)="((?:[^"\\]|\\.)*)"\}$/;
+/** `name{k="v", …}`, as `seriesName` writes it, and one of its pairs. */
+const SERIES = /^([A-Za-z_:][\w:.]*)?\{((?:[A-Za-z_][\w.]*="(?:[^"\\]|\\.)*"(?:, )?)+)\}$/;
+/** The query that a series is of, and how much earlier, round its name on the PromQL page: `A · {k="v"} · 1d earlier`. */
+const AROUND = /^(?:([A-Z]) · )?(.*?)(?: · ([\dsmhdwy]+ earlier))?$/s;
+const PAIR = /([A-Za-z_][\w.]*)="((?:[^"\\]|\\.)*)"/g;
+
+interface Named {
+  readonly metric: string;
+  readonly labels: ReadonlyMap<string, string>;
+  /** The query, where there are several. */
+  readonly query: string;
+  readonly when: string;
+  /** What it is called without labels; empty: it has some. */
+  readonly plain: string;
+}
+/** The names read last: a pointer on its way asks for the same ones at every move. */
+const read = new Map<string, Named | null>();
+const READ_MAX = 2_000;
+
+function named(name: string): Named | null {
+  const known = read.get(name);
+  if (known !== undefined) return known;
+  const [, query = '', bare = '', when = ''] = AROUND.exec(name) ?? [];
+  const m = SERIES.exec(bare);
+  const out =
+    m === null && query === ''
+      ? null
+      : {
+          metric: m?.[1] ?? '',
+          labels: new Map([...(m?.[2] ?? '').matchAll(PAIR)].map((x) => [x[1] ?? '', x[2] ?? ''])),
+          query,
+          when,
+          plain: m === null ? bare : '',
+        };
+  if (read.size >= READ_MAX) read.clear();
+  read.set(name, out);
+  return out;
+}
+
+/** Names as short as this are listed whole when their series have different labels. */
+const SHORT_NAME = 48;
 
 /**
- * The one label that names every row, as in `{pod="a"}` and `{pod="b"}`, with each row's value of it:
- * the card says the label once. Null when the names have anything else, or for a row alone.
+ * The labels that tell the rows apart, as `pod` for `{pod="a"}` and `{pod="b"}`, with each row's values of them in
+ * that order: the card says the labels once, and what is the same everywhere not at all. Null for a row alone,
+ * for names that aren't label sets of one metric (of one for each query), and where short names say it better.
  */
-export function oneLabel(
+export function rowLabels(
   rows: readonly HoverRow[],
 ): { readonly label: string; readonly values: ReadonlyMap<string, string> } | null {
   if (rows.length < 2) return null;
-  let label: string | null = null;
-  const values = new Map<string, string>();
+  const all: Named[] = [];
+  const metrics = new Map<string, string>();
   for (const r of rows) {
-    const m = ONE_LABEL.exec(r.name);
-    const [name, value] = [m?.[1], m?.[2]];
-    if (name === undefined || value === undefined || value === '') return null;
-    if (label !== null && label !== name) return null;
-    label = name;
-    values.set(r.key, value);
+    const n = named(r.name);
+    if (n === null || n.metric !== (metrics.get(n.query) ?? n.metric)) return null;
+    metrics.set(n.query, n.metric);
+    all.push(n);
   }
-  return label === null ? null : { label, values };
+  const names = new Set(all.flatMap((n) => [...n.labels.keys()]));
+  const differ = [...names]
+    .filter((k) => all.some((n) => n.labels.get(k) !== all[0]?.labels.get(k)))
+    .sort();
+  if (differ.length === 0) {
+    // A line and the same earlier: the name once.
+    if (!all.some((n) => n.when !== '' && n.plain === '')) return null;
+    const earlier = rows.flatMap((r, i) => {
+      const { query = '', when = '' } = all[i] ?? {};
+      return when === '' ? [] : [[r.key, query === '' ? when : `${query} · ${when}`] as const];
+    });
+    return { label: '', values: new Map(earlier) };
+  }
+  const isWhole = all.every((n) => differ.every((k) => (n.labels.get(k) ?? '') !== ''));
+  if (!isWhole && rows.every((r) => r.name.length <= SHORT_NAME)) return null;
+  const values = new Map<string, string>();
+  rows.forEach((r, i) => {
+    const n = all[i];
+    const own = n?.plain || differ.map((k) => n?.labels.get(k) || '–').join(', ');
+    values.set(r.key, [n?.query, own, n?.when].filter((x) => x).join(' · '));
+  });
+  return { label: differ.join(', '), values };
 }
 
 /**

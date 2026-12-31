@@ -24,7 +24,7 @@ function randomBytes(n: number, seed = 57): Buffer {
 
 const LAZY = [
   ['src/pages/board/BoardPage.tsx', 'assets/BoardPage-x.js'],
-  ['src/pages/explore/MetricsPage.tsx', 'assets/MetricsPage-r.js'],
+  ['src/pages/explore/prom/PromPage.tsx', 'assets/PromPage-r.js'],
   ['src/pages/explore/LogsPage.tsx', 'assets/LogsPage-x.js'],
   ['src/pages/admin/AdminPage.tsx', 'assets/AdminPage-x.js'],
   ['src/pages/admin/UsersPage.tsx', 'assets/UsersPage-x.js'],
@@ -49,6 +49,7 @@ const LAZY = [
   ['src/pages/board/PanelEditor.tsx', 'assets/PanelEditor-x.js'],
   ['src/pages/board/WidgetEditor.tsx', 'assets/WidgetEditor-x.js'],
   ['src/pages/board/PanelAlertDialogs.tsx', 'assets/PanelAlertDialogs-x.js'],
+  ['src/pages/boards/AddToBoardDialog.tsx', 'assets/AddToBoardDialog-x.js'],
   // The alerts of a chart's mark (#793): with the history's strings, read on the first press.
   ['src/pages/board/EventPicker.tsx', 'assets/EventPicker-x.js'],
   ['src/pages/alerts/contacts/ContactPointsPage.tsx', 'assets/ContactPointsPage-x.js'],
@@ -77,7 +78,7 @@ const E2 = 'assets/editor-e2.js';
 const E3 = 'assets/editor-e3.js';
 const E4 = 'assets/editor-e4.js';
 const S = 'assets/editor-s.js';
-const R = 'assets/MetricsPage-r.js';
+const R = 'assets/PromPage-r.js';
 /** The engine per mode (plan #68 C2d2 §3.4): wasm and worker (with its glue) of MT and ST. */
 const ENGINE_WASM = 'assets/dash-engine-mt-a.wasm';
 const ENGINE_WORKER = 'assets/dash-engine-mt-render.worker-a.js';
@@ -126,7 +127,7 @@ function makeDist(o: Overrides = {}): string {
     'src/editor/lang/promql/promql.ts': {
       file: E2,
       isDynamicEntry: true,
-      imports: ['_editor-s.js', 'src/pages/explore/MetricsPage.tsx'],
+      imports: ['_editor-s.js', 'src/pages/explore/prom/PromPage.tsx'],
     },
     'src/editor/lang/logql/logql.ts': { file: E3, isDynamicEntry: true, imports: ['_editor-s.js'] },
     'src/editor/logqlEditor.ts': { file: E4, isDynamicEntry: true, imports: ['_editor-s.js'] },
@@ -140,7 +141,7 @@ function makeDist(o: Overrides = {}): string {
       assets: [GEO_BASEMAP, GEO_GAZETTEER],
     },
   };
-  const metrics = manifest['src/pages/explore/MetricsPage.tsx'] as
+  const metrics = manifest['src/pages/explore/prom/PromPage.tsx'] as
     Record<string, unknown> | undefined;
   if (metrics !== undefined) {
     metrics['dynamicImports'] = [

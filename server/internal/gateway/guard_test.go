@@ -61,8 +61,16 @@ viewer
 	POST /api/dash/v1/query/logql/fields
 	POST /api/dash/v1/query/logql/field-values
 	POST /api/dash/v1/query/logql/compare
+	POST /api/dash/v1/query/logql/places
 	GET /api/dash/v1/prom/cardinality
 	GET /api/dash/v1/prom/cardinality/{metric}
+	GET /api/dash/v1/prom/start
+	POST /api/dash/v1/prom/lists
+	POST /api/dash/v1/prom/label-heads
+	POST /api/dash/v1/prom/values
+	POST /api/dash/v1/prom/facets
+	POST /api/dash/v1/prom/joins
+	POST /api/dash/v1/prom/previews
 	GET /api/dash/v1/logs/series
 	GET /api/dash/v1/datasource/check
 	GET /api/dash/v1/boards

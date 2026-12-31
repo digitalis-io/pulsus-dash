@@ -13,17 +13,31 @@ import {
   completionKeymap,
   type CompletionSource,
 } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyField,
+  historyKeymap,
+  isolateHistory,
+} from '@codemirror/commands';
 import { bracketMatching, forceParsing, syntaxTree } from '@codemirror/language';
 import { setDiagnostics } from '@codemirror/lint';
-import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
-import { EditorView, keymap, placeholder } from '@codemirror/view';
+import {
+  Compartment,
+  EditorState,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+  type Extension,
+} from '@codemirror/state';
+import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from '@codemirror/view';
 import { completionGuard } from './completionGuard';
 import { probedDispatch } from './probe';
 import { PROMQL_COMPLETION } from './lang/promql/complete';
 import { promqlExtensions } from './lang/promql/extensions';
 import type { Diagnostic, PromSource } from './lang/types';
-import { promqlTheme } from './theme';
+import { LIT_LINE, promqlTheme } from './theme';
 
 export interface PromQLViewOptions {
   readonly parent: HTMLElement;
@@ -37,6 +51,8 @@ export interface PromQLViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it. */
   readonly readOnly?: boolean;
+  /** Enter runs and Shift+Enter breaks the line (default false). */
+  readonly enterRuns?: boolean;
   /** Long lines soft-wrap (default false). */
   readonly wrap?: boolean;
 }
@@ -55,6 +71,80 @@ function readOnlyExtension(on: boolean): Extension {
 export function setReadOnly(view: EditorView, on: boolean): void {
   if (view.state.readOnly === on) return;
   view.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtension(on)) });
+}
+
+/** How long a changed part stays lit (T09 §4.10). */
+export const LIT_MS = 1_400;
+
+interface Stretch {
+  readonly from: number;
+  readonly to: number;
+}
+
+const setLit = StateEffect.define<readonly Stretch[]>();
+const litMark = Decoration.mark({ class: 'cm-lit' });
+
+/** The parts that a click has just changed. They go when something else is typed. */
+const litField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(lit, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setLit)) {
+        return Decoration.set(
+          e.value.filter((s) => s.to > s.from).map((s) => litMark.range(s.from, s.to)),
+        );
+      }
+    }
+    return tr.docChanged ? Decoration.none : lit;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** A change of the text made outside the editor: what is replaced in `before`, and where that stands after it. */
+export interface TextChange {
+  readonly before: string;
+  readonly splices: readonly (Stretch & { readonly insert: string })[];
+  readonly stretches: readonly Stretch[];
+}
+
+/**
+ * Makes just that change, one step of the undo history, and lights it up for a moment. False, and nothing happens, when
+ * the document isn't `before`.
+ */
+export function changeDocument(view: EditorView, c: TextChange): boolean {
+  if (view.state.doc.toString() !== c.before) return false;
+  view.dispatch({
+    changes: c.splices.map((s) => ({ from: s.from, to: s.to, insert: s.insert })),
+    effects: setLit.of(c.stretches),
+    userEvent: 'input.set',
+    annotations: isolateHistory.of('full'),
+  });
+  const lit = view.state.field(litField);
+  if (lit.size === 0) return true;
+  const still =
+    document.documentElement.dataset['motion'] === 'reduced' ||
+    typeof view.contentDOM.animate !== 'function';
+  if (!still) {
+    for (const el of view.contentDOM.querySelectorAll('.cm-lit')) {
+      el.animate(
+        [
+          { backgroundColor: 'var(--accent-wash)', boxShadow: LIT_LINE, offset: 0.6 },
+          { backgroundColor: 'transparent', boxShadow: 'none' },
+        ],
+        {
+          duration: LIT_MS,
+          fill: 'forwards',
+        },
+      );
+    }
+  }
+  setTimeout(() => {
+    // Another change may have its own by now, and the view may be gone.
+    if (view.dom.isConnected && view.state.field(litField) === lit) {
+      view.dispatch({ effects: setLit.of([]) });
+    }
+  }, LIT_MS);
+  return true;
 }
 
 /**
@@ -111,6 +201,8 @@ export interface QueryViewOptions {
   readonly onEscape: () => void;
   /** No edits by the user (default false); `setReadOnly` changes it (#64). */
   readonly readOnly?: boolean;
+  /** Enter runs and Shift+Enter breaks the line (the query pages); else the other way round. */
+  readonly enterRuns?: boolean;
   /** Long lines soft-wrap instead of scrolling sideways (the panel editor, 2026-12-01). */
   readonly wrap?: boolean;
 }
@@ -131,7 +223,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
   const state = EditorState.create({
     doc: o.doc,
     extensions: [
-      history(),
+      historyCompartment.of(history()),
       autocompletion({
         activateOnTypingDelay: o.completion.typingDelayMs,
         ...(o.completion.updateSyncMs === undefined
@@ -155,7 +247,8 @@ export function createQueryView(o: QueryViewOptions): EditorView {
       // handled and focus moves on (T09-004).
       Prec.highest(
         keymap.of([
-          { key: 'Shift-Enter', run },
+          // Where Enter runs, Shift+Enter is the new line (the default keys have it).
+          { key: o.enterRuns === true ? 'Enter' : 'Shift-Enter', run },
           { key: 'Mod-Enter', run },
           { key: 'Escape', run: escape },
           { key: 'Tab', run: g.whenFree(acceptCompletion) },
@@ -172,6 +265,7 @@ export function createQueryView(o: QueryViewOptions): EditorView {
         if (u.docChanged) o.onChange(u.state.doc.toString());
       }),
       g.extension,
+      litField,
       readOnlyCompartment.of(readOnlyExtension(o.readOnly === true)),
       o.wrap === true ? EditorView.lineWrapping : [],
     ],
@@ -197,6 +291,44 @@ export function setDocument(view: EditorView, text: string): void {
     selection: { anchor: text.length },
     userEvent: 'input.set',
     annotations: isolateHistory.of('full'),
+  });
+}
+
+const historyCompartment = new Compartment();
+/** A history with nothing in it. */
+const EMPTY_HISTORY = EditorState.create({ extensions: history() }).field(historyField);
+
+/** Which of several texts a field has, by a name of its own, and which there are. */
+export interface FieldTurn {
+  readonly was: string;
+  readonly is: string;
+  readonly all: readonly string[];
+}
+
+/** The histories of the texts that a view doesn't have just now, each with the text that it leads to. */
+const histories = new WeakMap<
+  EditorView,
+  Map<string, { readonly text: string; readonly history: unknown }>
+>();
+
+/**
+ * Puts another one of several texts in the field, with its own undo history: Ctrl+Z never leads into the text of another
+ * one. The history is empty when it hasn't been here, or has been changed elsewhere since.
+ */
+export function turnDocument(view: EditorView, text: string, { was, is, all }: FieldTurn): void {
+  const kept = histories.get(view) ?? new Map<string, never>();
+  histories.set(view, kept);
+  kept.set(was, { text: view.state.doc.toString(), history: view.state.field(historyField) });
+  for (const name of [...kept.keys()]) if (!all.includes(name)) kept.delete(name);
+  const own = kept.get(is);
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: text.length },
+    annotations: Transaction.addToHistory.of(false),
+  });
+  const now = own?.text === text ? own.history : EMPTY_HISTORY;
+  view.dispatch({
+    effects: historyCompartment.reconfigure([history(), historyField.init(() => now)]),
   });
 }
 

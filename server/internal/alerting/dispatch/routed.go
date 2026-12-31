@@ -13,7 +13,6 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/policy"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -107,9 +106,10 @@ func sortedUUIDs(m map[uuid.UUID]bool) []uuid.UUID {
 //  5. The recorded receiver's lineage is retired when the contact point or its revision changed
 //     (@default: the route revision; an explicit uid: its receiver revision). An owner-of-origin
 //     group (#703, ownerReceiver) resolves its receiver first and compares the receiver pair; the
-//     retired lineage is also superseded, which the send gate refuses.
-//  6. to 9. WindowRouted and DecideRouted with the shortest repeat; a sending row records each
-//     member's rule revision; cleanup; decided.
+//     retired lineage is also superseded, which the send gate refuses. It waits while a told alert runs
+//     muted and nothing else is active (retire).
+//  6. to 9. WindowRouted and DecideRouted with the shortest repeat, over the inhibitions at W* and the silences now
+//     (quietAt); a sending row records each member's rule revision; the marks and the next look; cleanup; decided.
 func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.OrgID, g store.NotifyGroupRow, now time.Time, fence core.Fence,
 	c *cut, enabled time.Time, routed int64, out *flushed) error {
 	ref := policy.DefaultRef
@@ -187,7 +187,8 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	rules := sortedUUIDs(contributing)
 	hold := func() error {
-		g.NextFlushAt, g.Cutoff, g.CutoffHolds = w.Add(tm.GroupInterval), nil, nil
+		g.NextFlushAt, g.Cutoff, g.CutoffHolds = nextRegular(&g, w, tm.GroupInterval), nil, nil
+		d.holdLook(&g)
 		out.again = dueAgain(g.NextFlushAt, now, c)
 		return tx.UpdateNotifyGroup(ctx, g)
 	}
@@ -328,7 +329,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		}
 	}
 	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: w, now: now, fence: fence, out: out, cut: c, gi: tm.GroupInterval,
-		routeID: h.routeID, rev: func(e Episode) int64 { return states[ruleOf(e.Key)].Revision },
+		looked: g.LookAt != nil, routeID: h.routeID, rev: func(e Episode) int64 { return states[ruleOf(e.Key)].Revision },
 		wait: func(future []Episode) time.Duration {
 			var fr []store.EpisodeRow
 			for _, e := range future {
@@ -337,54 +338,33 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 			return routedTiming(comp, fr).GroupWait
 		}, owner: owner}
 
-	// Retire the recorded receiver's lineage when the contact point or its revision changed. An
-	// owner group compares the receiver pair (contact point, receiver revision) whatever its
-	// reference, and its retired lineage is superseded in this transaction (§4.8.2).
 	explicit := ref != policy.DefaultRef
 	cur, rec := snap.RouteRevision, g.RouteRevision
 	if explicit {
 		cur, rec = snap.ReceiverRevision, g.ReceiverRevision
 	}
-	if g.Receiver != nil {
-		old, ok, err := tx.OpenLineage(ctx, *g.Receiver, g.Hash)
-		if err != nil {
-			return err
-		}
-		if ok && (!snap.Found || snap.Receiver != *g.Receiver || rec == nil || *rec != cur) {
-			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
-				return err
-			}
-			if owner {
-				if err := tx.SupersedeLineage(ctx, old.ID, w); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	g.Receiver = nil
-	if snap.Found {
-		g.Receiver = &snap.Receiver
-	}
-	if explicit {
-		g.ReceiverRevision = &cur
-	} else {
-		g.RouteRevision = &cur
-	}
-	if owner {
-		g.EffectiveRef = nil
-		if snap.Found {
-			uid := snap.UID
-			g.EffectiveRef = &uid
-		}
-	}
 	legacyRev := int64(0)
 	if g.NotifyRevision != nil {
 		legacyRev = *g.NotifyRevision
 	}
+	// The recorded receiver's lineage, and the current one's, are locked before the rules' rows.
+	var old store.Lineage
+	changed := false
+	if g.Receiver != nil {
+		l, ok, err := tx.OpenLineage(ctx, *g.Receiver, g.Hash)
+		if err != nil {
+			return err
+		}
+		old, changed = l, ok && (!snap.Found || snap.Receiver != *g.Receiver || rec == nil || *rec != cur)
+	}
+	if snap.Found && (g.Receiver == nil || *g.Receiver != snap.Receiver) {
+		if _, _, err := tx.OpenLineage(ctx, snap.Receiver, g.Hash); err != nil {
+			return err
+		}
+	}
 	// The deadline's inhibition (#635 §4.2 step 1a), after the group's and the lineages' locks:
 	// the sources in effect at W, their rules' rows held FOR SHARE.
 	var in *inhibitor
-	inhibited := func(Episode) bool { return false }
 	if comp.HasInhibit() {
 		var targets []Episode
 		for _, e := range eps {
@@ -395,13 +375,107 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		if in, err = d.inhibitorAt(ctx, tx, comp, targets, w); err != nil {
 			return err
 		}
-		inhibited = func(e Episode) bool { return in.of(e) != nil }
+	}
+	// Then who else may not be told (ADR-0098): the silences, read under their lock on the database's clock, not at W.
+	if f.q, err = d.quietAt(ctx, tx, org, in, snap.Rules, w, true); err != nil {
+		return err
+	}
+	f.marksOf(eps)
+	window := func(last Last) (RoutedWindow, error) {
+		if err := f.q.find(ctx, tx, g.Hash, f.here, latestMembers(last), f.heldBack, d.testNow()); err != nil {
+			return RoutedWindow{}, err
+		}
+		return WindowRouted(eps, last, w, states, legacyRev, f.q.carries, f.q.runs), nil
 	}
 	prevInhibited := map[[33]byte]string{}
 	for _, r := range rows {
 		if r.InhibitedBy != "" {
 			e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}}
 			prevInhibited[e.Bytes()] = r.InhibitedBy
+		}
+	}
+	// eligible are the latest members still to be resolved or kept without a new row: of a rule that still
+	// notifies at the revision the member was sent with (a held member qualifies too). A disabled or
+	// revision-stale identity never keeps a group alive.
+	eligible := func(last Last) []Member {
+		var out []Member
+		for _, m := range latestMembers(last) {
+			rs, ok := states[ruleOf(m.Key)]
+			n, has := last.Revs[m.Bytes()]
+			if !has {
+				n = legacyRev
+			}
+			if !ok || (rs.Notify && n == rs.Revision) {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+
+	// Retire the recorded receiver's lineage when the contact point or its revision changed. An
+	// owner group compares the receiver pair (contact point, receiver revision) whatever its
+	// reference, and its retired lineage is superseded in this transaction (§4.8.2). A retirement
+	// resolves the incident, so while nothing is active it waits as long as a told alert runs muted: nobody
+	// would hear of that alert. A contact point that was only edited goes on with the lineage meanwhile, so that all of it hears
+	// the ends. With something active it takes the muted members over as carried, so its new incident lasts until they end
+	// too, and those that ended, to tell their end.
+	last := Last{}
+	keep := false
+	if changed {
+		prior, err := f.last(old)
+		if err != nil {
+			return err
+		}
+		win, err := window(prior)
+		if err != nil {
+			return err
+		}
+		same := snap.Found && snap.Receiver == *g.Receiver
+		switch retire(win, same) {
+		case goOn:
+			keep = true
+		case retireWait:
+			if err := f.markInhibited(in, eps, prevInhibited, *g.Receiver, h.routePath); err != nil {
+				return err
+			}
+			if err := f.mark(eps, win, states, *g.Receiver, h.routePath); err != nil {
+				return err
+			}
+			if err := f.lookNext(eps, win, states, false); err != nil {
+				return err
+			}
+			g.Decided = true
+			return f.cleanup(eps, &old, eligible(prior), true, enabled)
+		default:
+			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
+				return err
+			}
+			if owner {
+				if err := tx.SupersedeLineage(ctx, old.ID, w); err != nil {
+					return err
+				}
+			}
+			if same {
+				last = takenOver(win, prior)
+			}
+		}
+	}
+	if !keep {
+		g.Receiver = nil
+		if snap.Found {
+			g.Receiver = &snap.Receiver
+		}
+		if explicit {
+			g.ReceiverRevision = &cur
+		} else {
+			g.RouteRevision = &cur
+		}
+	}
+	if owner {
+		g.EffectiveRef = nil
+		if snap.Found {
+			uid := snap.UID
+			g.EffectiveRef = &uid
 		}
 	}
 	cp := uuid.Nil
@@ -413,45 +487,26 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	}
 	var open *store.Lineage
 	var latest []Member
+	var win RoutedWindow
+	sent := false
 	if snap.Found {
-		last := Last{}
 		l, ok, err := tx.OpenLineage(ctx, snap.Receiver, g.Hash)
 		if err != nil {
 			return err
 		}
 		if ok {
 			open = &l
-			row, found, err := tx.LastNflog(ctx, l.ID)
-			if err != nil {
+			if last, err = f.last(l); err != nil {
 				return err
 			}
-			if found {
-				ms, revs, err := parseSentRevs(row.Firing)
-				if err != nil {
-					return err
-				}
-				cs, crevs, err := parseSentRevs(carriedOf(row))
-				if err != nil {
-					return err
-				}
-				maps.Copy(revs, crevs)
-				last = Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs, Carried: cs}
-			}
 		}
-		// Without a new row, cleanup retains only the latest members still eligible to be resolved
-		// or kept: a rule that still notifies at the revision the member was sent with (a held
-		// member qualifies too). A disabled or revision-stale identity never keeps a group alive.
-		for _, m := range latestMembers(last) {
-			rs, ok := states[ruleOf(m.Key)]
-			n, has := last.Revs[m.Bytes()]
-			if !has {
-				n = legacyRev
-			}
-			if !ok || (rs.Notify && n == rs.Revision) {
-				latest = append(latest, m)
-			}
+		latest = eligible(last)
+		if win, err = window(last); err != nil {
+			return err
 		}
-		win := WindowRouted(eps, last, w, states, legacyRev, inhibited)
+		if err := f.mark(eps, win, states, cp, h.routePath); err != nil {
+			return err
+		}
 		dec := DecideRouted(last, win, w, tm.RepeatInterval, rt.sendResolved)
 		if dec.Send {
 			if len(rt.integ) > 0 || dec.Reason == "all_resolved" {
@@ -480,11 +535,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					}
 				}
 				n.PauseCheckRules = &check
-				// Told before and still firing, but muted: the worker lists them if the message that told
-				// them was passed before its delivery (#772).
-				for _, e := range win.Carried {
-					n.Carried = append(n.Carried, notify.AlertRef{Key: hexKey(e.Key), State: e.State, StartsAt: e.Start.UTC()})
-				}
+				n.Carried = carriedRefs(win.Carried)
 				// The held members follow the eligible firing ones: their rule moves to heldRuleId, so
 				// a worker of an earlier release (which checks ruleId) does not hold the job back.
 				for i := len(win.Active); i < len(firing) && i < len(n.Alerts); i++ {
@@ -495,6 +546,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				if err != nil {
 					return err
 				}
+				sent = true
 				open, latest = l, append(membersOf(firing), membersOf(win.Carried)...)
 				if owner && g.RoutingEntityKey == nil && dec.Reason == "first" {
 					// The first page fixes the entity (T16-042: later origins and merges move nothing).
@@ -505,11 +557,40 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				out.skipped = "no_integration"
 			}
 		}
-	} else if len(WindowRouted(eps, Last{}, w, states, legacyRev, inhibited).Active) > 0 {
-		out.skipped = "no_receiver"
+	} else {
+		if win, err = window(Last{}); err != nil {
+			return err
+		}
+		if err := f.mark(eps, win, states, cp, h.routePath); err != nil {
+			return err
+		}
+		if len(win.Active) > 0 {
+			out.skipped = "no_receiver"
+		}
+	}
+	if err := f.lookNext(eps, win, states, sent); err != nil {
+		return err
 	}
 	g.Decided = true
-	return f.cleanup(eps, open, latest, enabled)
+	return f.cleanup(eps, open, latest, len(win.Carried) > 0, enabled)
+}
+
+// last is the lineage's latest row as a decision reads it (Found false without one).
+func (f *flusher) last(l store.Lineage) (Last, error) {
+	row, found, err := f.tx.LastNflog(f.ctx(), l.ID)
+	if err != nil || !found {
+		return Last{}, err
+	}
+	ms, revs, err := parseSentRevs(row.Firing)
+	if err != nil {
+		return Last{}, err
+	}
+	cs, crevs, err := parseSentRevs(carriedOf(row))
+	if err != nil {
+		return Last{}, err
+	}
+	maps.Copy(revs, crevs)
+	return Last{Found: true, Seq: row.Seq, Firing: ms, SentAt: row.SentAt, Revs: revs, Carried: cs}, nil
 }
 
 // errNeedOwnerView rolls back an owner group's deadline whose organisation has no ownership view

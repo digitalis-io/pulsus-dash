@@ -1,0 +1,316 @@
+/* The fields in the row of a function, and what they open (T09 §4.9). A field is 22 px high in a row of 28. */
+.typed,
+.opens {
+  height: calc(var(--space-6) - var(--space-0-5));
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--field);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+.typed {
+  /* As wide as what is in it, where the browser can. */
+  field-sizing: content;
+  min-width: calc(var(--space-6) + var(--space-1));
+  max-width: 100%;
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  font-family: var(--font-mono);
+}
+
+.typed:focus,
+.input:focus {
+  outline: 0;
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--focus);
+}
+
+.typed[aria-invalid],
+.input[aria-invalid] {
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--query-value);
+}
+
+.typed::placeholder,
+.input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.opens {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-1) 0 calc(var(--space-1) + var(--space-0-5));
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.opens b {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.opens > span:last-child:not(.text) {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+}
+
+.opens:is([data-hovered], [aria-expanded='true']) {
+  background: var(--control-hover);
+}
+
+.opens[data-focus-visible] {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+}
+
+.text,
+.metric {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.metric {
+  color: var(--query-metric);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The other metric, with how many pair. A long name goes on in the next line, and the number after it stays whole. */
+.other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-2) + var(--space-0-5));
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Its words begin where the name does when it stands under it. */
+.other > .quiet {
+  margin-left: calc(-1 * var(--space-1));
+}
+
+.other .metric {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A number that says more when it is pressed. */
+.quiet {
+  flex: none;
+  padding: 0 var(--space-1);
+  background: none;
+  box-shadow: none;
+  font-size: var(--font-size-xs);
+}
+
+.quiet [data-partly] {
+  color: var(--query-value);
+}
+
+/* What opens. */
+.pop {
+  display: flex;
+  flex-direction: column;
+  min-width: calc(var(--space-16) * 3);
+  max-width: calc(var(--space-16) * 6);
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  outline: none;
+  padding: var(--space-2) var(--space-3) 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.list {
+  max-height: calc(var(--space-16) * 4 + var(--space-6));
+}
+
+.wide {
+  width: calc(var(--space-16) * 6);
+  max-width: 100%;
+}
+
+.find {
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.how {
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: var(--field);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+}
+
+.input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.own,
+.line {
+  display: grid;
+  grid-template-columns: calc(var(--space-16) + var(--space-3)) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.own {
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0 var(--space-1);
+  padding: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.own > p {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--font-size-xs);
+}
+
+.own > p:empty {
+  display: none;
+}
+
+.line .opens {
+  justify-self: start;
+  height: var(--size-control);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: calc(var(--space-16) * 5);
+  max-width: 100%;
+  padding: var(--space-3);
+}
+
+.form .title {
+  padding: 0;
+}
+
+.form .list {
+  margin: 0 calc(-1 * var(--space-2));
+}
+
+.form .find {
+  padding: 0;
+}
+
+.ticks {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--font-size-sm);
+}
+
+.ticks > legend {
+  padding: 0 0 var(--space-1);
+  color: var(--text-muted);
+}
+
+.words {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.words:empty {
+  display: none;
+}
+
+.words p {
+  margin: 0;
+}
+
+.words small,
+.note {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.pop > .words {
+  max-width: calc(var(--space-16) * 5);
+  padding: var(--space-3);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.foot {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+/* Back stands where the text begins. */
+.foot > button:first-child:not(:last-child) {
+  margin-right: auto;
+  margin-left: calc(-1 * var(--space-2));
+}
+
+/* The form for a pattern, in the card of values. */
+.pattern {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-0-5) calc(var(--space-2) + var(--space-0-5)) var(--space-2);
+}
+
+.pattern > :is(.input, .opens) {
+  height: var(--size-target-min);
+}
+
+.patternFoot {
+  display: flex;
+  grid-column: 1 / 3;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.patternFoot > p {
+  flex: 1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (width < 700px) {
+  .typed,
+  .opens {
+    height: var(--space-8);
+  }
+
+  .typed,
+  .input {
+    font-size: var(--font-size-lg);
+  }
+}

@@ -75,6 +75,8 @@ async function settled(page: Page): Promise<void> {
     Promise.all(
       document
         .getAnimations()
+        // A list's fade (VL-029) follows its scroll position and never finishes.
+        .filter((a) => a.timeline === document.timeline)
         .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
         .map((a) => a.finished.catch(() => undefined)),
     ).then(() => undefined),
@@ -172,7 +174,8 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     await page.goto(
       `/t/demo/query/promql?${WINDOW}&q=http_requests_total&rate=off&f=job%3Dcheckout`,
     );
-    await page.getByRole('button', { name: 'Create alert' }).click();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Alert me' }).click();
     await expect(page).toHaveURL(/\/alerts\/rules\/new/);
     expect(page.url()).not.toContain('http_requests_total');
     expect(page.url()).not.toContain('job');

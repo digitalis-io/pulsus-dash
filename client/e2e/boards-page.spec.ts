@@ -119,7 +119,11 @@ test.describe('e2e:boards-page-folders', () => {
             over: ends.some((r, i) => i > 0 && r.left < (ends[i - 1]?.right ?? 0) - 0.5),
           };
         });
-        expect(seen.shows, `${uid}: the name`).toBeGreaterThanOrEqual(Math.min(seen.needs, 56) - 1);
+        // At 640 px 48: the room kept for the page's scroll bar is out of the name.
+        const least = width === 640 ? 48 : 56;
+        expect(seen.shows, `${uid}: the name`).toBeGreaterThanOrEqual(
+          Math.min(seen.needs, least) - 1,
+        );
         expect(seen, uid).toMatchObject({ out: 0, over: false });
         await expect(page.getByRole('button', { name: 'Star board' })).toBeInViewport({ ratio: 1 });
         await expect(place(page)).toBeInViewport({ ratio: 1 });
@@ -148,35 +152,36 @@ test.describe('e2e:boards-page-folders', () => {
     await expect(table(page, 'Boards in Shop').getByRole('row')).toHaveCount(3);
   });
 
-  test('on a phone nothing is wider than the screen, and each target is large enough', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await seedTree(page, DEEP);
-    const fits = async (what: string): Promise<void> => {
-      await animationsDone(page);
-      const w = await page.evaluate(() => document.documentElement.scrollWidth);
-      expect(w, what).toBe(390);
-      const small = await page
-        .locator('main a:visible, main button:visible, header a:visible, header button:visible')
-        .evaluateAll((all) =>
-          all
-            .map((e) => [e.textContent, e.getBoundingClientRect()] as const)
-            .filter(([, b]) => b.height < 23.5 || b.right > 390.5)
-            .map(([text]) => text),
-        );
-      expect(small, what).toEqual([]);
-    };
-    await open(page, '/t/demo/boards?folder=zone');
-    await expect(table(page, 'Boards in Zone b, spare brokers kept warm')).toBeVisible();
-    await fits('five folders deep');
-    await field(page).fill('to');
-    await expect(table(page, 'Boards and folders found')).toBeVisible();
-    await fits('a search');
-    await open(page, '/t/demo/board/k-1');
-    // Of the way here only the last folder.
-    await expect(crumbs(page).getByRole('link')).toHaveText(['Zone b, spare brokers kept warm']);
-    await expect(place(page)).toBeInViewport({ ratio: 1 });
-    await fits('a board');
+  test.describe('on a phone', () => {
+    // With a finger no room is kept for a scroll bar.
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    test('nothing is wider than the screen, and each target is large enough', async ({ page }) => {
+      await seedTree(page, DEEP);
+      const fits = async (what: string): Promise<void> => {
+        await animationsDone(page);
+        const w = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(w, what).toBe(390);
+        const small = await page
+          .locator('main a:visible, main button:visible, header a:visible, header button:visible')
+          .evaluateAll((all) =>
+            all
+              .map((e) => [e.textContent, e.getBoundingClientRect()] as const)
+              .filter(([, b]) => b.height < 23.5 || b.right > 390.5)
+              .map(([text]) => text),
+          );
+        expect(small, what).toEqual([]);
+      };
+      await open(page, '/t/demo/boards?folder=zone');
+      await expect(table(page, 'Boards in Zone b, spare brokers kept warm')).toBeVisible();
+      await fits('five folders deep');
+      await field(page).fill('to');
+      await expect(table(page, 'Boards and folders found')).toBeVisible();
+      await fits('a search');
+      await open(page, '/t/demo/board/k-1');
+      // Of the way here only the last folder.
+      await expect(crumbs(page).getByRole('link')).toHaveText(['Zone b, spare brokers kept warm']);
+      await expect(place(page)).toBeInViewport({ ratio: 1 });
+      await fits('a board');
+    });
   });
 });

@@ -16,7 +16,7 @@ The BFF side (the pager, the `(ts, skip)` cursor and its binding) is in
 
 On Query › LogQL (`src/pages/explore/LogsPage.tsx`) the input is `pagerInput({tenant, q, window,
 step, dir})` (the URL text, the Context window, the width held per grid step and the URL
-direction), the generation is `${refreshEpoch}.${runSeq}`, and `LogsStreamCard` renders `LogStream`
+direction), the generation is `${refreshEpoch}.${runSeq}`, and `LogLinesCard` renders `LogStream`
 in a 560 px box (`size.log-stream`) with `wrap` and the order from the URL. A minimal page:
 
 ```tsx
@@ -145,7 +145,7 @@ slice and no native vertical scrolling: the list moves itself, a frame at a time
 | Wheel | a non-passive listener on the viewport. A nested scroller under the pointer that can scroll that way takes the whole event (natively); the list takes the next one once it is at its boundary, and no event is split. `ctrlKey` (pinch zoom) and a dominant `deltaX` are left alone. Pixels: mode 0 as is, lines × 24, pages × (viewport − 24). The event is `preventDefault`ed only when the list can move that way, or within the 300 ms latch (`LATCH_MS`: the list moved, and the previous wheel came, under 300 ms ago); otherwise it chains natively to the board or the page. A prevented event over 72 px (a mouse notch) glides over `motion.fast` with ease-out, extending a running glide; a smaller one, or any under reduced motion, moves in the next frame. A wheel stops momentum |
 | Touch and pen | a primary touch or pen press stops motion and captures the pointer; each move goes to the nested scroller under the press while it can scroll that way, else to the list 1:1. On release the velocity over the last 100 ms (from the last move before them, so moves further apart still count, and a finger held still then lifted has none) continues as momentum `v₀ · e^(−t / 325 ms)` (`Momentum`), stopping below 0.02 px/ms, at an end (the nested scroller's boundary for its momentum) or on any press, wheel or key; it is kept under reduced motion (the platform's response, not added motion). A cancelled pointer has no momentum. A mouse press on a row (a text selection) held above or below the viewport moves the list by up to 40 rows a second, in proportion to the distance up to 96 px |
 | Keys | on the viewport or a focused row (not from an editable target or a nested control): ↑ ↓ on the viewport move 24 px (a row keeps its own focus move, then the row is kept in view); Page Up, Page Down, Space and Shift+Space glide by the viewport less 24 px; Home and End glide to the first row and the end, and from more than two viewports away jump to one viewport short first. A key stops momentum. From a focused row, when the glide ends (at once under reduced motion) focus goes, without scrolling, to the first row (Home), the last (End), else the first fully visible row (T26-064). Space on a row with an Inspector host inspects it and does not page (T25-005) |
-| Scrollbar | with the minimap on, its strip and box are the scrollbar (press and drag jump, T26-003). With it off, `LogScrollbar` (`logs/LogScrollbar.tsx`, T26-065): a 12 px column (`size.log-scrollbar`) at the inline end with a 6 px track (`size.log-scrollbar-track`, `segment-track`, 3 px corners) and a thumb (`segment-thumb`, a 1 px `border-control` edge, 3 px corners) `clamp(track × visible / n, 24, track)` px high (`size.log-scrollbar-thumb-min`) at `fraction / fractionEnd` of the free track. A thumb drag seeks the row fraction at most once a frame; a press on the track pages towards the pointer; any press stops motion. The column is `aria-hidden` (the keys are the accessible form); forced colours: the thumb `CanvasText`, the track outlined |
+| Scrollbar | with the minimap on, its strip and box are the scrollbar (press and drag jump, T26-003). With it off, `LogScrollbar` (`logs/LogScrollbar.tsx`, T26-065): a 12 px column (`size.log-scrollbar`) at the inline end with a clear 9 px track (`size.scroll-bar`) and the thumb of every scroll bar ([VL-029](visual-design.md#scroll-bars-vl-029): seen while the pointer or the focus is in the list, always on touch) `clamp(track × visible / n, 24, track)` px high (`size.log-scrollbar-thumb-min`) at `fraction / fractionEnd` of the free track. A thumb drag seeks the row fraction at most once a frame; a press on the track pages towards the pointer; any press stops motion. The column is `aria-hidden` (the keys are the accessible form); forced colours: the thumb `CanvasText`, always shown |
 | Anchoring | the anchor is the position itself (T26-067): eviction at the head or a head page shifts `index` by the rows that went before it (`shiftForEviction`), so the top row keeps its ordinal and offset and nothing on screen moves; motion keeps running. A tail page while a fling or a glide runs extends the list under it and the motion carries on. A wrap or Prettify JSON change keeps the index (so the top row's ordinal), with no re-apply loop. `scrollToOrd(ord)` and `scrollToIndex(i)` set `{i, 0}`, clamped; a new pager starts at `{0, 0}` |
 | Handle | `LogStreamHandle`: `scrollToOrd`, `scrollToIndex`, `scrollBy(dy)` (at once) and `position()` (`{index, offset, ord}`; the head sentinel stands for the row before the first held one); `onFrame` receives each `FrameSample`. `DerivedLogListHandle` adds `scrollBy`, `scrollToFraction`, `pageBy`, `stop` and `position`; its `onView(v, topOrd)` reports each move |
 
@@ -192,6 +192,14 @@ the unfiltered list neither loads nor protects, and its input is off.
 | tail | at the end | End of results; nothing with 0 entries: the list then says "No data", "No log lines in this time range" in its middle (`kit/NoData.tsx`, #888) |
 | tail | otherwise | Load more lines |
 | head (an evicted head) | loading / failed / drift / idle | Loading earlier lines… / Could not load log lines. + Retry / the drift notice + Run again / Load earlier lines |
+
+### On a phone
+
+With `compact` (`LogLinesCard` under 700 px) the toolbar is two rows: Show and Display, then Filter lines. The order and Wrap lines are the first items of
+Display. In Patterns it is one row: Show, and Display with Baseline and Sort (`PatternDisplayMenu`). Board panels keep the one toolbar.
+
+A row is the level and the short time (`shortLogTime`) over two rows of its text, or all of it with Wrap lines (`compactRow.ts`). Such rows are measured, as wrapped ones are. A pattern has its
+numbers and chart over two rows of its text, 68 px in all.
 
 ### Filter lines (#288)
 
@@ -273,7 +281,7 @@ then a 24 px column (`size.log-minimap`) at the inline end: **Previous error** a
 |---|---|
 | Shown list | the strip maps the rows of the list on screen, top to bottom: every held row `[firstOrd, endOrd)` (`heldSource`, row `i` = ordinal `firstOrd + i`), or the matches the filtered list lists while Filter lines narrows it (`matchSource(buffer, ords, n)`: one pass over the `n` listed matches makes a prefix of their errors). Row `i` of `n` occupies `[i / n, (i + 1) / n)` of the strip; `n = 0` is an empty track. A metric result draws nothing |
 | Bins | `B` = the strip's height in device pixels, at most `MINIMAP_MAX_BINS` 2 048; with `n ≤ B` each row is its own bin. `minimapBins(src, B)` gives `min(B, n)` densities, bin `b` over rows `[⌊b·n/B⌋, ⌊(b+1)·n/B⌋)`, `d = errors / lines`; a held redraw reads only the prefix arrays (no per-row work) |
-| Bars | `barLength(d, dmax, 12)`: 0 for `d = 0`, else `max(2, round(12 × d / dmax))` px from the track's inline start, `dmax` the strip's densest bin: one error never vanishes, the densest band is the longest bar. Length, not colour, carries density (VIZ-067) |
+| Bars | `barLength(d, dmax)`: 0 for `d = 0`, else `max(2, round(4 × d / dmax))` px from the track's inline start, `dmax` the strip's densest bin: one error never vanishes, the densest band is the longest bar. Length, not colour, carries density (VIZ-067) |
 | Look | the track is 12 px (`size.log-minimap-track`), centred, `segment-track` fill, 3 px corners (`radius.tag`), clipping the canvas; the viewport box under the bars is `segment-thumb` with a 1 px `border-control` edge and 3 px corners, at least 4 px high (`size.log-minimap-box-min`, `boxOf`); bars are the canvas's CSS colour, `level-error` in the current theme. Forced colours: bars `CanvasText`, the box edge `Highlight`, the track outlined in `CanvasText` |
 | Redraw (T26-011) | one `requestAnimationFrame` per change of the shown list (a page in or out, a published filter step, the listed match count), the strip's size (a `ResizeObserver`), the theme (`data-theme`) or forced colours, never on scroll. The canvas records `data-draw-ms` and `data-draws` (the gates read them). No 2D context: no strip, the buttons stay |
 | Box | placed through CSSOM (`translateY` and height, T08-023) by the handle's `place(top, visible)`, which each list calls after each move with its top row (fractional: `index + offset / height`) and visible count: scrolling moves only the box. The column is memoised and re-renders only when the shown list changes |
@@ -298,6 +306,7 @@ staged: the tree; links from values come later). On board Logs panels and Query 
 | Height | without wrap an open row is exactly `24 + 20 × min(nodes, 100) + 4` px (`openRowPx`): the list's estimate and CSSOM set it, it is never measured, and a row closing above the viewport keeps the view in place. With wrap an open row is measured as wrapped rows are (its estimate adds the tree) |
 | Open state | `expandOf(pager)` (`logs/expand.ts`): the pager's open rows and, per row, its open containers (by JSON Pointer) and pages shown; one state for the unfiltered and the filtered list. At most `EXPAND_MAX` 50 open rows: opening a 51st closes the least recently opened. A row evicted from the held range drops its state, so re-fetched it shows closed. A new pager starts with none open |
 | Keys | on a focused structured row, → opens it and → again focuses its first node; ← closes it. In the tree (`role="tree"`, named "Fields of the line at ‹time›"; `treeitem`s with `aria-level`, `aria-setsize`, `aria-posinset` among their siblings and `aria-expanded` on containers): ↑ ↓ move, → opens a container or enters an open one, ← closes an open container or goes to the parent, Home and End go to the first and last node, Enter on **Show more** shows the next page (focus on its first new node); ← on a closed top-level node and Esc return focus to the row. Handled keys are not passed on: they never move the list's row focus, and Esc is `preventDefault`ed so the page's Esc ladder skips it (T25-007). A press on a container node opens or closes it; on Show more it shows the next page |
+| Only and Not | where the page gives `LineActionsContext` ([the log page](log-page.md); a board doesn't): two buttons after each value that is a field for a query, on hover and focus, always where nothing can hover. `o` and `x` on the focused node do the same. Lists, `null`, empty texts and what is in a list are no fields. The Inspector has them on a line's labels, metadata and parsed fields |
 
 ### Prettify JSON (#370)
 
@@ -336,7 +345,7 @@ browser. The browser never reads the query to choose (ADR-0021): the route's ans
 | Summary | A 24 px line in `font.size.xs` `text-muted`: "3 patterns · 1 new · baseline 7 days earlier", then "· top 1,000 patterns" when the list hit the cap and "· 2 not checked" when `pattern_coverage.unverified` is above 0; "No lines in the baseline window; NEW is not shown" and "No patterns in this time range" stand alone. The polite announcer says "3 patterns, 1 new" once per answer |
 | States | Loading: "Loading patterns…" and an empty list with `aria-busy`; a rejection: "Could not load patterns." and **Retry**; an abort is not an error |
 | Keys | The list is a region "Log patterns", a tab stop, holding a `list`; rows are `listitem`s with `tabIndex=-1`, `aria-posinset`, `aria-setsize` and the name "NEW, absent from the baseline. 1,832 lines. ‹template›". Enter on the region focuses the first visible row; ↑ and ↓ move by one row. The row last focused is the list's active pattern, a roving tab stop: after a sort or a new answer it is the one row with tabindex 0 (the first row when its pattern is gone) and is scrolled into view, while focus stays on the select that changed it, so Tab back into the list lands on it; the region is the tab stop until a row is active, or while the active row is outside the viewport (an overscan row may be mounted off-screen, so its laid-out box is read against the scroll offset) |
-| Notice and badge | While Patterns is shown, Explore's notice (`LogsStreamCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
+| Notice and badge | While Patterns is shown, Explore's notice (`LogLinesCard`) and the board panel's header badge (`PanelFrame`) read `patternsCompleteness(entry)`: the answer's completeness (its `truncated` includes the 1 000 cap, its warnings "NEW not verified for n patterns") with the note "NEW compares templates with the baseline window; n not checked" when the diff ran. While the answer loads, after an error and for the `pipeline` answer there is no notice and no badge; Lines shows the pager's again |
 
 ### Patterns of loaded lines (#377)
 
@@ -368,8 +377,8 @@ T26-049, T26-052). Everything below is in the lazy `PatternList` chunk (`logs/te
 state colour (VL-003); and `size.log-row` (24, was 20), `size.log-tag` (16), `size.log-sentinel` (40)
 and `size.log-level-bar` (3, no longer drawn since the tag replaced the bar); `size.log-tree-row`
 (20) and `size.log-tree-indent` (16) for the line tree (#369); `size.log-minimap` (24),
-`size.log-minimap-track` (12) and `size.log-minimap-box-min` (4) (#368); `size.log-scrollbar` (12),
-`size.log-scrollbar-track` (6) and `size.log-scrollbar-thumb-min` (24) for the scrollbar (#379).
+`size.log-minimap-track` (12) and `size.log-minimap-box-min` (4) (#368); `size.log-scrollbar` (12)
+and `size.log-scrollbar-thumb-min` (24) for the scrollbar (#379), whose look is every scroll bar's (`size.scroll-bar*`).
 
 ## The harness and its gates
 
@@ -488,7 +497,7 @@ pool update).
   (`log-scrollbar-<theme>.png`; T26-065). The earlier pages' baselines are unchanged by #379.
 - `unit:log-patterns-view` (`logs/patterns.test.ts`, `logs/patternCache.test.ts`,
   `logs/LogStream.patterns.test.tsx`, `data/decodePatterns.test.ts`, `api/HttpApiPatterns.test.ts`,
-  the stub's patterns in `api/StubApi.test.ts`, `pages/explore/LogsStreamCard.test.tsx`, BL34–BL36
+  the stub's patterns in `api/StubApi.test.ts`, `pages/explore/logs/LogLinesCard.test.tsx`, BL34–BL36
   in `pages/board/BoardLogPanels.test.tsx` and LP24 in `pages/explore/LogsPage.test.tsx`): the sort
   orders, the sparkline path, the summary, the decoder, the request body, one call per pager and
   baseline, the rows, the states, the announcement, the keys, Lines keeping its top row, motion

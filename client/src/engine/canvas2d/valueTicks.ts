@@ -7,7 +7,25 @@
  * `ticks-extreme.json`) in every browser engine (#126): the integer powers come from `pow10` and
  * `powBase`, which return V8's `**` values (`pow.json`, as dash-scales `js_pow` does) through a
  * correctly rounded decimal parse and exact multiplication, never the engine's own `**`.
+ *
+ * An axis of times from a minute on has the steps of a clock (`timeSteps`).
  */
+import type { Unit } from '../../i18n/format';
+
+/** A day in each unit of time. */
+const DAY = { s: 86_400, ms: 86_400_000, us: 86_400_000_000, ns: 86_400_000_000_000 } as const;
+
+/**
+ * The base of the ticks of values in `u` (= the engine's `dash_units::tick_base`): 1024 for IEC bytes and bits; for a
+ * time the length of a day in its unit, whose steps below a minute are as of base 1000; else 1000.
+ */
+export function tickBase(u: Unit): number {
+  if (u.kind === 'time') return DAY[u.base];
+  return (u.kind === 'bytes' && u.prefix !== 'si') || (u.kind === 'bits' && u.prefix === 'iec')
+    ? 1024
+    : 1000;
+}
+
 export interface ValueTicks {
   readonly min: number;
   readonly max: number;
@@ -125,6 +143,33 @@ function niceAtLeast(x: number): number {
   return pow10(k + 1);
 }
 
+interface TimeSteps {
+  /** A minute, an hour or a day. */
+  readonly unit: number;
+  /** The smallest step at least `x`, both in that unit. */
+  readonly atLeast: (x: number) => number;
+}
+
+/**
+ * The steps of an axis of times whose farthest value is `far`: those that divide the next larger unit, of minutes, hours or
+ * days, the largest that `far` reaches; then days as numbers. None is finer than a label of three digits can say. Null: the
+ * axis spans less than one of that unit, or `far` is below a minute.
+ */
+function timeSteps(day: number, far: number, span: number): TimeSteps | null {
+  const [unit, steps] =
+    far >= day
+      ? [day, [0.25, 0.5]]
+      : far >= day / 24
+        ? [day / 24, [0.25, 0.5, 1, 2, 3, 6, 12, 24]]
+        : [day / 1440, [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]];
+  if (far < unit || span < unit) return null;
+  const finest = far < 10 * unit ? 0.25 : far < 100 * unit ? 0.5 : 1;
+  return {
+    unit,
+    atLeast: (x) => steps.find((s) => s >= finest && s >= x) ?? niceAtLeast(Math.max(x, finest)),
+  };
+}
+
 function round12(x: number): number {
   return Number(x.toPrecision(12));
 }
@@ -148,7 +193,7 @@ export function niceValueTicks(
   dataMax: number,
   heightPx: number,
   labelHeightPx: number,
-  base: 1000 | 1024,
+  base: number,
 ): ValueTicks | null {
   if (!(Number.isFinite(dataMin) && Number.isFinite(dataMax) && Number.isFinite(heightPx))) {
     return null;
@@ -160,13 +205,13 @@ export function niceValueTicks(
   const lo = dataMin;
   const hi = dataMax === dataMin ? dataMin + 1 : dataMax;
   if (hi <= lo) return null;
-  const p = Math.max(
-    0,
-    Math.floor(Math.log(Math.max(Math.abs(lo), Math.abs(hi))) / Math.log(base)),
-  );
-  const unit = powBase(base, p);
+  const far = Math.max(Math.abs(lo), Math.abs(hi));
+  const time = base > 1024 ? timeSteps(base, far, hi - lo) : null;
+  const powers = base === 1024 ? 1024 : 1000;
+  const p = Math.max(0, Math.floor(Math.log(far) / Math.log(powers)));
+  const unit = time?.unit ?? powBase(powers, p);
   const target = (hi - lo) / unit / Math.max(2, Math.floor(heightPx / (2.5 * labelHeightPx)));
-  let stepUnits = niceAtLeast(target);
+  let stepUnits = (time?.atLeast ?? niceAtLeast)(target);
   let { min, max } = snapped(lo, hi, stepUnits * unit);
   let done = false;
   for (let n = 0; n < MAX_TICK_STEPS; n++) {
@@ -177,7 +222,7 @@ export function niceValueTicks(
       done = true;
       break;
     }
-    stepUnits = nextNice(stepUnits);
+    stepUnits = time?.atLeast(stepUnits * 1.001) ?? nextNice(stepUnits);
     ({ min, max } = snapped(lo, hi, stepUnits * unit));
   }
   const step = stepUnits * unit;
@@ -241,7 +286,7 @@ export function valueTicks(
   dataMax: number,
   heightPx: number,
   labelHeightPx: number,
-  base: 1000 | 1024,
+  base: number,
 ): ValueTicks {
   return (
     niceValueTicks(dataMin, dataMax, heightPx, labelHeightPx, base) ??

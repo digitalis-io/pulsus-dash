@@ -1,0 +1,134 @@
+# The log page: box, chips, text and fields
+
+Query › LogQL (`client/src/pages/explore/LogsPage.tsx`,
+[SRF-033 to SRF-037, SRF-081](../../designs/product/04-surfaces.md#45-logs-workbench),
+[T09 §4.10](../../designs/technical/T09-query-editors.md#410-log-queries-by-click-the-text-is-the-truth)). How it is used is in the
+[user guide](../user/explore-logs.md). The logic of the edits is in [Log queries by click](log-queries.md), the list of lines in [Log stream](logs.md), what the
+page shares with the other query page in [Query](explore.md#logs-page).
+
+**One query.** The LogQL text in the address (`q`) is what runs. The text in the query field may be ahead of it (`Draft`). Chips and marks in the fields are read
+from the draft; clicks, chips and the box are edits of the draft, and run it. There is no other state of the query.
+
+| Module | What it does |
+|---|---|
+| `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
+| `explore/query/steps.ts` | The queries that ran, for Undo and Redo |
+| `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
+| `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
+| `explore/logs/suggest.ts` | The word at the caret and what fits it |
+| `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
+| `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
+| `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
+| `explore/query/readGate.ts`, `explore/logs/gatedApi.ts` | At most four reads at once, and which comes first |
+| `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
+| `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
+| `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
+| `logs/useKeptPager.ts` | The lines before, until the new ones are there |
+| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
+
+The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
+load or a board.
+
+## A click
+
+1. `editQuery` makes the change in the draft, with the parsers that clicks have added to this text before, and the names of all labels, so that it can refuse what
+   it can't filter for certain.
+2. The editor makes the same splices (`QueryEditorHandle.change`), so the caret and the rest of the text stay. What is new is lit for `LIT_MS` and fades; under
+   reduced motion it only goes.
+3. The new text is pushed to the address, and that is the run. The entry is marked as a step.
+
+A refusal changes nothing and is said under the text (`no.*` in the messages).
+
+**Undo** outside a text field, or in the empty box: a text that was typed and never run goes first. Then it goes through the page's own list of queries (`Steps`), and changes the query
+alone: the time, the order and Wrap lines stay, and it never leaves the page. The list knows at once where it is, so keys pressed in one go are steps too. Each step is an entry of the
+history as well. The browser's Back and Forward are the browser's; where they lead to the query before or after, the list follows.
+
+The list belongs to the tenant: another one begins with the query it comes with.
+
+**The running query, put into the box while other text is typed,** takes the place of that text (`run`), though the address doesn't change.
+
+**What is typed after Run stays,** also before the address has the text that ran: `QueryEditorHost` and `QueryFallback` don't put a text in place that was run there, here, on
+Query › PromQL and in the panel editor. The draft follows the address only when that changed from outside the page.
+
+**Keys** without a field in focus: `/` the box, `j` and `k` the lines (then the list's own, `rowStep`), `a` an alert.
+
+## The box
+
+- While the fields of the query aren't known, words run at once and `field:value` stays in the box. It goes on by itself when the fields are there.
+- Before any query only the labels are known. Other names wait until a place is chosen, since they may be fields.
+- `level:` means the field that the server names as the level's. Before that is known it waits; it is never taken for a label called `level`.
+- The suggestions open on a press into the box, on typing and on the arrow keys, not when a click elsewhere or `/` puts the focus there: they would cover the query and the fields.
+- Suggestions come from the fields of the sample; the values of the field that is typed are asked for (`field-values`, or the label's values before any query).
+- **A slash before the first word** is left out when a filter follows (`/level:error`): the box has the focus after a place is chosen, and `/` is its key. A path stays text.
+
+## The fields
+
+| Shown | When |
+|---|---|
+| The level | Always first, and counted in all lines: a sample can miss a burst of errors |
+| Then | Fields the query asks something of, those in at least 20 % of the lines with more than one value, and all others; each in the server's order |
+| Open at first | The first four with a list of values, the others closed. After that each keeps its place and its state (`shownAs`, `inOrder`), so nothing moves under the pointer |
+| A range | Numbers with more than 12 values |
+| "Find another…" | More values than are listed |
+
+- **Counts are those of the sample, scaled to all lines and rounded to two digits,** with a "~". When nobody knows how many lines there are, shares are shown instead. Why, and from how many lines, is
+  in the hint beside the row (`whyAbout`, `useHint`): after a rest, as it is on every such row. The whole of a name that is cut is there at once. When every line was read, the counts are exact.
+- **An opened field is counted in all lines,** of the query without what it asks of this field, so that other values can be chosen. So is one that the query takes some values of (`takesIn`), opened or not:
+  its lines have no others. Until the counts are there the values from before keep their places (`inPlace`). A field that is open at first and has all its values
+  in the sample isn't read until somebody opens it. A closed one never is. If it can't be counted the estimates stay, and the hint gives the reason.
+- **The values of a field have a sample of their own** (`LogFieldValuesResult.sample`): they are asked for without the field's own filter, so they are about other lines than the page's.
+  `lines: null` means that all were counted, and nobody knows how many they are.
+- **What answers another question is marked:** `old` of `useLogFields`, `useFieldValues` and `useLogsVolume`, whatever comes of the new read. A refresh asks the same question.
+- **The last label of a query can't go,** so its other values are those of the label in the time range, by name and without numbers.
+- **A tick** takes one more value in, or out again: `=~` of all that are ticked. While some are taken in, the others have no **Not**: there is nothing to leave out. The key `x` says so.
+- At most the last 31 days are asked for (`isCut`), as the server takes no more.
+- The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
+- Every surface ends at the list's right side, every number and button 6 px before it, and the scroll bar stands 8 px beside it. The values of a field scroll without a bar of their own.
+- Under 1,000 px they are a sheet from the bottom (`useNarrow`).
+
+## What is read, and when
+
+| Read | When | Rank |
+|---|---|---|
+| Lines (`logql/range`) | Each run; pages while scrolling | 0 |
+| Volume | Each run, but not for a query that counts | 1 |
+| Fields | Once the lines are there | 1 |
+| Values of an open field: the level, one with values taken in, one with more values than the sample gives, one opened by hand. Of a typed field | With the fields; on opening; on typing `field:` | 2 |
+| Names and values of labels | Once a visit and range; for the places and the box | 2 |
+| Lines and errors of the places (`logql/places`, one read) | At the start, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
+| Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |
+
+- **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
+  and the Inspector don't go through it.
+- **Another query, range, order or tenant, and leaving the page, cancel the reads before.** Each read belongs to a key, so a late answer has nowhere to go.
+- **An auto-refresh reads the lines and the volume, not the fields.** Refresh now reads all.
+
+## States
+
+| State | What shows |
+|---|---|
+| First read | Grey rows as high as lines and fields |
+| Another query | The lines, bars and fields from before, dimmed (`data-old`), never across tenants or label filters |
+| Slow, from 3 s | How long, "Last 15 minutes", Stop, over the lines |
+| Stopped | The lines from before, "Read again" |
+| Too many streams | Values of a label to look in: the best of `PLACES` that the query doesn't pin down. No shorter time, as that doesn't help |
+| Too much for other reasons, or too late | A shorter time, errors only, or again |
+| No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
+| An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
+| No query | The same places as above, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list, and as of when the numbers are once they are 5 minutes behind the range |
+| Too many streams, in a query that a click can't change | What to change in its text, and no places (`takesPlace`) |
+| Stopped or failed on the first read | No grey rows, and nothing says that it is read |
+
+**An alert** made here from a query that lists lines counts them over 5 minutes ([`countQuery`](log-queries.md#when-the-numbers-differ)).
+
+## Tests
+
+| Gate | |
+|---|---|
+| `unit:log-page` | `explore/logs/*.test.ts`, `logs/lineField.test.ts`, `pages/explore/LogsPage.query.test.tsx` |
+| `unit:log-page truth` | `pages/explore/LogsPage.truth.test.tsx`: whose numbers show, Undo, nothing typed is lost, buttons that work |
+| `unit:editor-typed-on` | `editor/typedOn.test.tsx` |
+| `unit:log-fields-page` | `api/http/logFields.test.ts` |
+| `unit:logs-page` | `pages/explore/LogsPage*.test.tsx`: the run, the address, the cards |
+| `e2e:log-page` | `e2e/log-page.spec.ts`: the lit change, nothing moves, axe in both themes, the sheet on a phone |
+| `e2e:keyboard` L33 | `e2e/keyboardExplore.ts` |

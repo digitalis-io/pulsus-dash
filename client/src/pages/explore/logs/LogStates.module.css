@@ -1,0 +1,322 @@
+/* The states of the log page: places to look in, slow reads, nothing found. */
+.places {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-0-5) var(--space-2);
+  align-items: center;
+}
+
+.head h2 {
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-lg);
+}
+
+.head p {
+  grid-column: 2;
+  max-width: calc(var(--space-16) * 9);
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.places:not([data-refused]) .head {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.places:not([data-refused]) .head > * {
+  grid-column: 1;
+}
+
+.warn {
+  color: var(--accent);
+}
+
+.find {
+  position: relative;
+  display: block;
+  flex: 0 1 calc(var(--space-16) * 5);
+}
+
+.find > span:first-child {
+  position: absolute;
+  top: 50%;
+  left: var(--space-2);
+  color: var(--text-muted);
+  transform: translateY(-50%);
+}
+
+.find input {
+  width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2) 0 calc(var(--space-6) + var(--space-1));
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.find input:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--space-16) * 4.5), 100%), 1fr));
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.grid li {
+  position: relative;
+  height: var(--size-control);
+}
+
+/* A name that is cut shows whole under the pointer and the focus, over the row below. */
+.place {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  min-height: 100%;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--segment-track);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-hover) var(--motion-easing-out);
+}
+
+.place:hover {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+.place:hover,
+.place:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.place:is(:hover, :focus-visible) .name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.place:is(:hover, :focus-visible) .counts,
+.place:is(:hover, :focus-visible) .errors {
+  color: inherit;
+}
+
+.place:focus-visible {
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counts {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+:global(:where(:root[data-motion='full'])) .counts {
+  animation: come var(--motion-standard) var(--motion-easing-out);
+}
+
+@keyframes come {
+  from {
+    opacity: 0;
+  }
+}
+
+.errors {
+  color: var(--text);
+}
+
+.errors i {
+  display: inline-block;
+  width: calc(var(--space-1) * 1.5);
+  height: calc(var(--space-1) * 1.5);
+  margin-inline-end: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--level-error);
+}
+
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+.key {
+  margin-inline-start: auto;
+  font-size: var(--font-size-sm);
+}
+
+.ghost {
+  height: var(--size-control);
+  border-radius: var(--radius);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.message {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: center;
+  max-width: calc(var(--space-16) * 8);
+  margin: auto;
+  padding: var(--space-4);
+  text-align: center;
+  pointer-events: auto;
+}
+
+.message p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.message .messageTitle {
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.message .row {
+  justify-content: center;
+  min-height: var(--size-control);
+  margin-top: var(--space-1);
+}
+
+/* Over the lines, so nothing moves when it comes and goes. */
+.bar {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--size-control) + var(--space-6));
+  left: 50%;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: calc(100% - var(--space-4));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  transform: translateX(-50%);
+}
+
+.lines {
+  position: absolute;
+  z-index: 1;
+  inset: calc(var(--size-control) + var(--space-2)) 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-1);
+}
+
+.lines i {
+  flex: none;
+  width: var(--w);
+  height: var(--space-3);
+  margin: calc((var(--size-log-row) - var(--space-3)) / 2) var(--space-1);
+  border-radius: var(--radius-tag);
+}
+
+.lines i,
+.ghost {
+  background: var(--segment-track);
+}
+
+:global(:where(:root[data-motion='full'])) .lines i,
+:global(:where(:root[data-motion='full'])) .grid[data-skeleton] {
+  animation: breathe calc(var(--motion-standard) * 6) var(--motion-easing-smooth) infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.55;
+  }
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .places,
+  .bar,
+  .place {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
+
+@media (width < 480px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grid li {
+    height: calc(var(--size-control) + var(--space-3));
+  }
+
+  .bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 100%;
+  }
+}

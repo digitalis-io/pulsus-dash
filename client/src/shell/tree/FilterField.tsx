@@ -18,8 +18,8 @@ export function FilterField({
   text,
   count,
   over = false,
-  focused = over,
   hint = label,
+  takesFocus,
   ref,
   onText,
   onClear,
@@ -31,10 +31,10 @@ export function FilterField({
   text: string;
   /** What was found; null: nothing is looked for. */
   count: number | null;
-  /** It lies over the Boards row. */
+  /** It lies over the Boards row, and takes the focus as it opens. */
   over?: boolean;
-  /** It takes the focus as it opens. */
-  focused?: boolean;
+  /** Asked as it opens: whether it takes the focus; absent: only `over`. */
+  takesFocus?: () => boolean;
   /** What the empty field says. */
   hint?: string;
   ref?: Ref<HTMLInputElement>;
@@ -52,11 +52,12 @@ export function FilterField({
   useEffect(() => {
     announce(now);
   }, [announce, now]);
-  const field = useRef<HTMLInputElement>(null);
-  useImperativeHandle(ref, () => field.current as HTMLInputElement);
+  const input = useRef<HTMLInputElement>(null);
+  useImperativeHandle(ref, () => input.current as HTMLInputElement);
+  const isWanted = useRef(() => over || takesFocus?.() === true);
   useLayoutEffect(() => {
-    if (focused) field.current?.focus();
-  }, [focused]);
+    if (isWanted.current()) input.current?.focus();
+  }, []);
   const onKeyDown = (e: KeyboardEvent): void => {
     // Keys that choose among an input method's words are not for the list.
     if (e.nativeEvent.isComposing) return;
@@ -78,7 +79,7 @@ export function FilterField({
     >
       <span className={cx(styles['glass'])} aria-hidden="true" />
       <input
-        ref={field}
+        ref={input}
         type="text"
         role="searchbox"
         aria-label={label}
@@ -105,7 +106,7 @@ export function FilterField({
           onClick={() => {
             onClear();
             // The button goes; a field that stays has the focus.
-            field.current?.focus();
+            input.current?.focus();
           }}
         >
           <Icon name="x" />

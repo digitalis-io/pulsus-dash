@@ -156,6 +156,7 @@ export function ImportList({
         aria-activedescendant={at < 0 ? undefined : `${id}-${String(rows[at]?.id)}`}
         tabIndex={0}
         className={cx(styles['list'])}
+        data-scroll-fade=""
         onKeyDown={onKeyDown}
       >
         {rows.map((r) => {

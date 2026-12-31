@@ -1,6 +1,6 @@
-/* The log list's scrollbar with the minimap off (T26-065): a 12 px column, a 6 px track
-   (`segment-track`) and the thumb (`segment-thumb`, a 1 px `border-control` edge), 3 px corners.
-   The thumb is placed through CSSOM (T08-023). */
+/* The log list's scrollbar with the minimap off (T26-065): a 12 px column with the look of every
+   scroll bar (VL-029): a clear track, and a thumb seen while the pointer or the focus is in the
+   list. The thumb is placed through CSSOM (T08-023). */
 
 .column {
   display: flex;
@@ -18,10 +18,8 @@
 
 .track {
   position: relative;
-  width: var(--size-log-scrollbar-track);
+  width: var(--size-scroll-bar);
   height: 100%;
-  border-radius: var(--radius-tag);
-  background: var(--segment-track);
   cursor: default;
   touch-action: none;
   user-select: none;
@@ -34,19 +32,32 @@
   box-sizing: border-box;
   width: 100%;
   height: var(--size-log-scrollbar-thumb-min);
-  border: var(--border-hairline) solid var(--border-control);
-  border-radius: var(--radius-tag);
-  background: var(--segment-thumb);
+  border: var(--size-scroll-bar-inset) solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent content-box;
+}
+
+[data-log-stream]:hover .thumb,
+[data-log-stream]:focus-within .thumb {
+  background-color: var(--border-field);
+}
+
+/* A finger does not hover. */
+@media (hover: none), (prefers-contrast: more) {
+  .thumb {
+    background-color: var(--text-muted);
+  }
+}
+
+.column .track .thumb:hover,
+.column .track:active .thumb {
+  border-width: var(--size-scroll-bar-inset-hover);
+  background-color: var(--text-muted);
 }
 
 @media (forced-colors: active) {
-  .track {
-    border: var(--border-hairline) solid CanvasText;
-  }
-
-  .thumb {
+  .column .track .thumb {
     forced-color-adjust: none;
-    border-color: CanvasText;
-    background: CanvasText;
+    background-color: CanvasText;
   }
 }

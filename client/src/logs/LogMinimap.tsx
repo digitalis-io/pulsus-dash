@@ -195,7 +195,7 @@ function LogMinimapImpl(props: LogMinimapProps): JSX.Element {
         ctx.fillStyle = getComputedStyle(canvas).color;
         const count = bins.length;
         for (let b = 0; b < count; b += 1) {
-          const len = barLength(bins[b] ?? 0, dmax, TRACK_PX);
+          const len = barLength(bins[b] ?? 0, dmax);
           if (len === 0) continue;
           const y0 = Math.floor((b * h) / count);
           const y1 = Math.max(y0 + 1, Math.floor(((b + 1) * h) / count));

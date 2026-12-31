@@ -50,6 +50,8 @@ export interface SeriesTableProps {
   /** The value columns after Series, in order. */
   readonly columns: readonly ValueColumn[];
   readonly maxRows: number;
+  /** Other names for columns (the PromQL page: Now, Average, Highest). */
+  readonly labels?: Readonly<Partial<Record<SortColumn, string>>>;
   /** The threshold state of a value; absent = no highlight. */
   readonly cellState?: (v: number | null) => ThresholdState | null;
   /**
@@ -142,6 +144,7 @@ function SelectCell({
 
 export function SeriesTable(p: SeriesTableProps): JSX.Element {
   const { caption } = p;
+  const labelOf = (c: SortColumn): string => p.labels?.[c] ?? columnLabel(c);
   const host = useInspector();
   const selection = useSelection();
   const beside = p.beside === true;
@@ -164,7 +167,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
     [
       r.name,
       ...p.columns.map((c) => {
-        const label = c === 'last' && hovered !== null ? hovered.label : columnLabel(c);
+        const label = c === 'last' && hovered !== null ? hovered.label : labelOf(c);
         return `${label} ${num(cell(r, c), r.key)}`;
       }),
     ].join('\n');
@@ -173,6 +176,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
       {/* A scrolling region must be reachable by keyboard (WCAG 2.1.1). */}
       <div
         className={cx(styles['tableWrap'], beside && styles['beside'])}
+        data-scroll-fade=""
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         role="region"
@@ -207,7 +211,7 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                       }}
                     >
                       {at === null ? (
-                        columnLabel(c.id)
+                        labelOf(c.id)
                       ) : (
                         <span
                           className={cx(styles['hoveredLabel'])}
@@ -266,9 +270,12 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                   <td className={cx(styles['seriesCell'])}>
                     {p.onIsolate !== null && p.swatchEdit?.button(r)}
                     {p.onIsolate === null ? (
-                      <span className={cx(styles['rowText'])}>
+                      <span
+                        className={cx(styles['rowText'])}
+                        data-short={r.short === undefined ? undefined : ''}
+                      >
                         {swatch}
-                        <span className={cx(styles['rowName'])}>{r.name}</span>
+                        <span className={cx(styles['rowName'])}>{r.short ?? r.name}</span>
                       </span>
                     ) : (
                       <button
@@ -277,12 +284,14 @@ export function SeriesTable(p: SeriesTableProps): JSX.Element {
                         {...p.swatchEdit?.rowKeys}
                         data-row-button=""
                         aria-pressed={r.key === p.isolatedKey}
+                        aria-label={r.short === undefined ? undefined : r.name}
+                        data-short={r.short === undefined ? undefined : ''}
                         onClick={() => {
                           p.onIsolate?.(r.key);
                         }}
                       >
                         {swatch}
-                        <span className={cx(styles['rowName'])}>{r.name}</span>
+                        <span className={cx(styles['rowName'])}>{r.short ?? r.name}</span>
                       </button>
                     )}
                   </td>

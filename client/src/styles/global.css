@@ -69,6 +69,128 @@ input {
   font: inherit;
 }
 
+@property --scroll-near {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Scroll bars (VL-029): thin, on a clear track, the thumb seen while the pointer or the focus is in
+   its area. Its room stays, so nothing moves as it comes and goes. A `scrollbar-width` or
+   `scrollbar-color` anywhere would bring the browser's own bar back. Touch and forced colours keep
+   the system's. */
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  /* The page's own: a long page is as wide as a short one. Not the sign-in page, whose scene fills
+     the window. */
+  :root:has(#root) {
+    scrollbar-gutter: stable;
+  }
+
+  /* A dialog's backdrop ends before that room, which only the root paints, and only in one colour: the
+     root takes the backdrop's, and the body covers the rest with the page's own. */
+  :root:has([data-modal-scrim]) {
+    background: var(--backdrop);
+  }
+
+  :root:has([data-modal-scrim]) body {
+    background: var(--canvas);
+  }
+
+  ::-webkit-scrollbar {
+    width: var(--size-scroll-bar);
+    height: var(--size-scroll-bar);
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    min-width: var(--size-scroll-bar-thumb-min);
+    min-height: var(--size-scroll-bar-thumb-min);
+    border: var(--size-scroll-bar-inset) solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent content-box;
+  }
+
+  /* Chromium paints a bar again only when a style of its element changes: this one, which nothing
+     reads and which, not inherited, restyles no child. */
+  :hover,
+  :focus-within {
+    --scroll-near: 1;
+  }
+
+  :hover::-webkit-scrollbar-thumb,
+  :focus-within::-webkit-scrollbar-thumb {
+    background-color: var(--border-field);
+  }
+
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    border-width: var(--size-scroll-bar-inset-hover);
+    background-color: var(--text-muted);
+  }
+
+  @media (prefers-contrast: more) {
+    ::-webkit-scrollbar-thumb {
+      background-color: var(--text-muted);
+    }
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-field) transparent;
+    }
+  }
+}
+
+/* A list whose last rows fade while there are more below (VL-029). The scroll position itself drives
+   the fade, so a list that ends in sight, or that is at its end, has none. The bar stays clear of it. */
+@property --scroll-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes scroll-fade {
+  from {
+    --scroll-fade: var(--size-scroll-fade);
+  }
+
+  to {
+    --scroll-fade: 0;
+  }
+}
+
+@media (forced-colors: none) {
+  @supports (animation-timeline: scroll()) {
+    [data-scroll-fade] {
+      /* The row that the keyboard brings into sight stands clear of the fade. */
+      scroll-padding-block-end: var(--size-scroll-fade);
+      mask:
+        linear-gradient(
+            0deg,
+            transparent calc(var(--scroll-fade) / -4),
+            var(--text) var(--scroll-fade)
+          )
+          left / calc(100% - var(--size-scroll-bar)) 100% no-repeat,
+        linear-gradient(var(--text), var(--text)) right / var(--size-scroll-bar) 100% no-repeat;
+      animation-name: scroll-fade;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: scroll(self);
+      animation-range: calc(100% - var(--size-scroll-fade)) 100%;
+    }
+  }
+}
+
 /* React Aria's usePress would inject this rule as an inline <style>, which the CSP forbids
    (style-src 'self'). It is shipped here instead, and main.tsx marks it as installed. */
 @layer {

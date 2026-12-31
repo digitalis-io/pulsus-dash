@@ -250,9 +250,11 @@ describe('unit:logs-run', () => {
       ).toEqual({ kind: 'ok', text: '3 log lines · newest first' });
     });
     it('7 streams', () => {
-      expect(logsStatusView({ ...base, dir: 'forward', state: STREAMS })).toEqual({
+      expect(
+        logsStatusView({ ...base, dir: 'forward', state: { ...STREAMS, endOrd: 1000 } }),
+      ).toEqual({
         kind: 'ok',
-        text: 'Log lines · oldest first',
+        text: '1,000 loaded · oldest first',
       });
     });
     it('8 series', () => {

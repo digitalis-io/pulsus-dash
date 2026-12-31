@@ -103,15 +103,17 @@ const SCENES: Readonly<Record<string, Scene>> = {
       await menu(page).getByRole('button', { name: 'New board', exact: true }).waitFor();
     },
   },
-  // The browser draws the label under the pointer itself: it is in no picture.
+  // The browser draws the label under the pointer itself: it is in no picture. The dragged row stands clear
+  // of the list's lower edge: near it a drag scrolls the list, by as much as the machine's pace allows.
   drop: {
     seed: DEEP,
     url: 'admin',
     opened: ['shop'],
     act: async (page) => {
-      await startDrag(page, 'Release health');
+      await startDrag(page, 'Checkout latency');
       await dragOver(page, rowOf(page, 'Basket size'));
       await expect(item(page, 'Shop')).toHaveAttribute('data-drop', '');
+      expect(await page.locator('[data-tree-area]').evaluate((a) => a.scrollTop)).toBe(0);
     },
   },
   bar: {
