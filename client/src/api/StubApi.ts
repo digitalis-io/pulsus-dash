@@ -42,13 +42,14 @@
  * `private: true` answers as once people sign in, #879); `pulsus-dash.stub.failTree`, a count, fails `getBoardTree`.
  * `pulsus-dash.stub.rules`, a JSON array of alert rule specs, creates those rules when the rule
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
- * anything but an array adds none. HTTP builds compile these hooks out.
+ * anything but an array adds none. `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
+ * HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
 import type { StubTokens } from './stub/tokens';
-import type { StubSilences } from './stub/silences';
+import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
@@ -218,6 +219,7 @@ export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
 export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
 export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
+export const STUB_SILENCES_KEY = 'pulsus-dash.stub.silences';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
 /** The most boards `listBoards` and the most starred boards `listStarred` return (as the BFF). */
@@ -1466,7 +1468,14 @@ export class StubApi implements Api {
       import('./stub/silences'),
       this.events(),
       this.rules(),
-    ]).then(([m, events, rules]) => new m.StubSilences(this.now, events, rules));
+    ]).then(([m, events, rules]) => {
+      const s = new m.StubSilences(this.now, events, rules);
+      if (import.meta.env.VITE_API_MODE !== 'http') {
+        const raw = parseJson(read(STUB_SILENCES_KEY));
+        if (Array.isArray(raw)) s.seed(raw as StubSilenceSeed[]);
+      }
+      return s;
+    });
     return this.silencesStore;
   }
 

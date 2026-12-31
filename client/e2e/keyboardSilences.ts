@@ -1,0 +1,98 @@
+/**
+ * The keyboard script's silences (ALR-077, ALR-078; L36, K9): an alert is silenced from its row and the silence ended, and one that
+ * repeats is planned with the week, without a pointer; then every control of the list, the two forms and what they open.
+ */
+import { expect, test } from '@playwright/test';
+import type { Script } from './keyboardScript.ts';
+import { seedSilences } from './silenceSeeds.ts';
+
+const HISTORY = '/t/demo/alerts/history?from=now-6h&to=now&refresh=off';
+const LIST = '/t/demo/alerts/silences';
+
+export async function silenceLoop(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press, type } = h;
+  const said = page.locator('[data-silence-said]');
+  const count = page.locator('[data-muted-count]');
+
+  await test.step('L36 Silence an alert, and end it', async () => {
+    await s.goto(HISTORY);
+    const row = page.locator('[data-event]').first();
+    await expect(row).toBeVisible();
+    while (!(await row.evaluate((e) => e === document.activeElement))) await press('Tab');
+    await press('ArrowRight');
+    await press('Enter');
+    const form = page.getByRole('dialog', { name: /^Silence: / });
+    await expect(count).toHaveText('1');
+    await s.focus('textbox "Reason"');
+    await type('Disk is being swapped');
+    await press('Enter');
+    await expect(form).toHaveCount(0);
+    await expect(said).toContainText('1 alert silenced until 14:03.');
+    // The focus is back in the row that it came from.
+    await expect(row.getByRole('button', { name: /^Silence / })).toBeFocused();
+    await s.on('link "1 silence now"', 'Enter', { back: true });
+    await expect.poll(() => s.path()).toBe(LIST);
+    await s.on('button "End now: Disk is being swapped"');
+    await expect(said).toContainText('Ended. The alert it muted is told now');
+    await expect(page.getByText(/^Nothing is muted\./)).toBeVisible();
+  });
+
+  await test.step('L36 Plan every Saturday with the week', async () => {
+    await s.goto(LIST);
+    await s.on('link "New silence"');
+    await expect.poll(() => s.path()).toBe(`${LIST}/new`);
+    await s.ready();
+    await expect(page.getByRole('checkbox', { name: 'orders, 1 alert now' })).toBeAttached();
+    await s.on('checkbox "orders, 1 alert now"', 'Space');
+    await expect(count).toHaveText('1');
+    await s.focus('radio "Never"');
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('Space');
+    const block = page.getByRole('slider');
+    await s.focus(/^slider "Silence\./);
+    await press('ArrowRight');
+    await press('ArrowRight');
+    await press('Shift+ArrowDown');
+    await expect(block).toHaveAttribute('aria-valuetext', 'Sat 21 Nov 13:30 to 14:45');
+    await s.focus('textbox "Reason"');
+    await type('Weekly patching');
+    await press('Enter');
+    await expect.poll(() => s.path()).toBe(LIST);
+    await expect(page.getByText('Every Saturday')).toBeVisible();
+  });
+
+  await test.step('L36 Every control', async () => {
+    await seedSilences(page);
+    await s.drain('silences', () => s.goto(LIST));
+    await s.drain('a silence', () => s.goto(`${LIST}/patch`));
+    await s.drain('new silence', () => s.goto(`${LIST}/new`));
+    // The dialog, from the page of an alert, whose other controls K1 drains.
+    const quick = page.locator('[data-quick-silence]');
+    await s.goto(HISTORY);
+    await press('Tab');
+    const link = page.locator('[data-event] a').first();
+    const event = (await link.getAttribute('href')) ?? '';
+    const open = async (): Promise<void> => {
+      await s.goto(`${event}?from=now-1h&to=now&refresh=off`);
+      await s.on('button "Silence"');
+      await expect(count).toBeVisible();
+    };
+    await s.drain('quick silence', open, 1, undefined, quick);
+    await s.drain(
+      'quick silence, weekly',
+      async () => {
+        await open();
+        await s.on(/^button "Another time/);
+        await s.focus('radio "Never"');
+        await press('ArrowRight');
+        await press('ArrowRight');
+        await press('Space');
+      },
+      1,
+      undefined,
+      quick,
+    );
+  });
+}

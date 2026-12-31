@@ -1,7 +1,7 @@
 # Silences
 
-**In parts.** The tables, what a silence matches, its schedules, the decisions of the [dispatcher](alert-dispatcher.md#silences) and [the API](#the-api) are there.
-The screens, the marks in the alert lists and quiet hours follow. How to use the API: [the guide](../api/silences.md).
+**In parts.** The tables, what a silence matches, its schedules, the decisions of the [dispatcher](alert-dispatcher.md#silences), [the API](#the-api) and
+[the screens](../client/alerts.md#silences) are there. The marks in the alert lists and quiet hours follow. How to use them: [in the app](../user/alerting.md#silences) and [over the API](../api/silences.md).
 
 Nobody is told about the alerts that a silence matches while one of its windows lasts. Planned work is a silence that starts later or
 repeats. States, history and incidents go on as if there were none.

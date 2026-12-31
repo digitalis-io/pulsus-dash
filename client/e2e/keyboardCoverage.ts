@@ -43,6 +43,7 @@ export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
 const OPERATING =
   /^(?:Shift\+)?(?:Enter|Space| |ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/;
 
+const SILENCE_TIME = /^(?:((?:Start|End|Last) day): .*|Silence (?:until|from|every) .*)$/;
 const TIME_RANGE_NAME =
   /^(?:Last \d+ (?:minutes?|hours?|days?)|\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{2}:\d{2}:\d{2} – |now[-/\w]* to )/;
 
@@ -99,6 +100,9 @@ export function parseSnapshot(yaml: string): string[] {
     if (role === 'button' && AT_CROSSHAIR.test(name)) continue;
     // The time range trigger is named by the current range; every range is the same control.
     if (role === 'button' && TIME_RANGE_NAME.test(name)) name = '<time range>';
+    // The days and the Save of a silence are named by the time that is chosen: each is one control.
+    if (role === 'button')
+      name = name.replace(SILENCE_TIME, (_, day?: string) => day ?? '<silence>');
     const base = `${role} "${name}"`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
@@ -121,6 +125,9 @@ const ROUTES: readonly (readonly [RegExp, string])[] = [
     /^\/t\/[^/]+\/alerts\/history\/[^/]+\/[^/]+\/[^/]+$/,
     '/t/:tenant/alerts/history/:rule/:instance/:at',
   ],
+  [/^\/t\/[^/]+\/alerts\/silences$/, '/t/:tenant/alerts/silences'],
+  [/^\/t\/[^/]+\/alerts\/silences\/new$/, '/t/:tenant/alerts/silences/new'],
+  [/^\/t\/[^/]+\/alerts\/silences\/[^/]+$/, '/t/:tenant/alerts/silences/:uid'],
   [/^\/t\/[^/]+\/alerts\/routing$/, '/t/:tenant/alerts/routing'],
   [/^\/t\/[^/]+\/alerts\/contact-points$/, '/t/:tenant/alerts/contact-points'],
   [/^\/t\/[^/]+\/alerts\/contact-points\/new$/, '/t/:tenant/alerts/contact-points/new'],

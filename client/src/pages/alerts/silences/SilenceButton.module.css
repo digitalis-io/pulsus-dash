@@ -1,0 +1,17 @@
+.button > span:first-child {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  color: var(--text-muted);
+}
+
+.row {
+  min-height: calc(var(--space-6) + var(--space-0-5));
+  padding: 0 var(--space-2);
+  gap: calc(var(--space-1) + var(--space-0-5));
+  font-size: var(--font-size-sm);
+}
+
+.icon {
+  width: var(--size-control);
+  padding: 0;
+}

@@ -34,7 +34,11 @@
       "src/pages/alerts/history/HistoryPage.tsx",
       "src/pages/alerts/contacts/ContactPointsPage.tsx",
       "src/pages/alerts/contacts/ContactPointEditorPage.tsx",
-      "src/pages/alerts/routing/RoutingPage.tsx"
+      "src/pages/alerts/routing/RoutingPage.tsx",
+      "src/pages/alerts/silences/SilenceMark.tsx",
+      "src/pages/alerts/silences/QuickSilence.tsx",
+      "src/pages/alerts/silences/SilencesPage.tsx",
+      "src/pages/alerts/silences/SilenceFormPage.tsx"
     ],
     "fonts": ["inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"],
     "initialCss": true,

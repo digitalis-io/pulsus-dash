@@ -1,0 +1,119 @@
+/* The mark in the header while something is silenced, and the message after a save. Tokens only. */
+
+.mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--size-control);
+  margin-inline-start: auto;
+  border-radius: var(--radius);
+  background: var(--control);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.link {
+  display: inline-flex;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 calc(var(--space-2) + var(--space-0-5)) 0 var(--space-2);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.link:hover {
+  background: var(--control-hover);
+}
+
+.link:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--border-hairline));
+}
+
+.link b {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* The one hue of what is muted. */
+.link .bell {
+  color: var(--section-hue-3);
+}
+
+.soon {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 var(--space-1) 0 calc(var(--space-2) + var(--space-0-5));
+  border-inline-start: var(--border-hairline) solid var(--border-control);
+  color: var(--state-text);
+}
+
+.soon:not(:has(button)) {
+  padding-inline-end: calc(var(--space-2) + var(--space-0-5));
+}
+
+.soon button {
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+}
+
+/* ---- The message ---- */
+
+.said {
+  position: fixed;
+  bottom: calc(var(--space-5) + var(--space-0-5));
+  left: 50%;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100vw - var(--space-6));
+  transform: translateX(-50%);
+}
+
+.message {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  font-weight: var(--font-weight-medium);
+}
+
+.message > span:first-child {
+  flex: none;
+  color: var(--section-hue-3);
+}
+
+.closeSaid {
+  width: var(--size-control);
+  margin-inline-start: calc(-1 * var(--space-2));
+  padding: 0;
+  color: var(--text-muted);
+}
+
+@media (width < 720px) {
+  .word {
+    display: none;
+  }
+
+  .message {
+    width: calc(100vw - var(--space-6));
+  }
+
+  .message > span:nth-child(2) {
+    flex: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .mark,
+  .message {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}

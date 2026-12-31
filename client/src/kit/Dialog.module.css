@@ -127,6 +127,10 @@
   width: calc(var(--space-16) * 10);
 }
 
+.fit {
+  width: auto;
+}
+
 .title {
   display: flex;
   align-items: center;

@@ -16,6 +16,7 @@ import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { StateEncoding } from '../../../theme/stateEncoding';
+import { SilenceButton } from '../silences/SilenceButton';
 import styles from './History.module.css';
 import { ShareButton } from './ShareButton';
 
@@ -240,6 +241,14 @@ export function EventRow(p: EventRowProps): JSX.Element {
             <span className={cx(styles['ackWord'])}>{th('history.col.ack')} </span>
             {moment(e.ackedAt)}
           </span>
+        )}
+      </div>
+      <div role="gridcell" className={cx(styles['silence'])}>
+        {running && !gone && !e.rule.deleted && (
+          <SilenceButton
+            as="row"
+            target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
+          />
         )}
       </div>
       <div role="gridcell" className={cx(styles['share'])}>

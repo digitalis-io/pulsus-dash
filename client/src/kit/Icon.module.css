@@ -213,6 +213,10 @@
   mask-image: url('../icons/bell.svg');
 }
 
+.bellOff {
+  mask-image: url('../icons/bell-off.svg');
+}
+
 .layers {
   mask-image: url('../icons/layers.svg');
 }

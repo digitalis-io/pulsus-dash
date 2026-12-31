@@ -30,6 +30,7 @@ export const alertsMessages = {
   'alerts.rules.columns.links': 'Links',
   'alerts.rules.columns.version': 'Version',
   'alerts.rules.columns.updated': 'Updated',
+  'alerts.rules.columns.silence': 'Silence',
   'alerts.rules.columns.state': 'State',
   'alerts.rules.columns.evaluated': 'Last evaluated',
   'alerts.rules.stateFilter': 'State',

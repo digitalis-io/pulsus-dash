@@ -26,6 +26,7 @@ export const messages = {
   'nav.alerts': 'Alerts',
   'nav.rules': 'Rules',
   'nav.alertHistory': 'History',
+  'nav.silences': 'Silences',
   'nav.routing': 'Routing',
   'nav.contactPoints': 'Contact points',
   'nav.starred': 'Starred',

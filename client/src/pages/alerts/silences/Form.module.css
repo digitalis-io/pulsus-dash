@@ -1,0 +1,683 @@
+/* The two forms of a silence: the page with the week in it, and the dialog over an alert. Tokens only. */
+
+/* ---- The page: three columns that fill the window; only what is in them scrolls ---- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+  );
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  min-width: 0;
+  min-height: calc(var(--space-16) * 10);
+}
+
+:global(body:has([data-engine-mode-banner])) .page {
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+      var(--space-6)
+  );
+}
+
+.notice {
+  flex: none;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-wash);
+}
+
+.columns {
+  display: grid;
+  flex: 1;
+  grid-template:
+    'what when mutes' minmax(0, 1fr)
+    'what when why' auto / calc(var(--space-16) * 4.4) minmax(0, 1fr) calc(var(--space-16) * 4.6);
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.what {
+  grid-area: what;
+}
+
+.when {
+  grid-area: when;
+}
+
+.mutes {
+  grid-area: mutes;
+}
+
+.reasonCard {
+  grid-area: why;
+}
+
+.whenTop {
+  flex: none;
+  padding: var(--space-3);
+}
+
+.zone {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Not the person's own zone: it must not be overlooked. */
+.elsewhere {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  background: var(--accent-wash);
+}
+
+.saveIn {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.partWrong {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+  font-weight: var(--font-weight-medium);
+}
+
+.atFoot {
+  flex: none;
+  padding-top: var(--space-2);
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.unread {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.unread > div {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+/* ---- What it mutes ---- */
+
+.muted {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The numbers of an earlier question, while those of this one are on their way. */
+.muted[data-stale] {
+  opacity: var(--opacity-updating);
+}
+
+.nothing {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: calc(var(--space-16) * 1.5);
+  padding: var(--space-3);
+  color: var(--text-muted);
+}
+
+.nothing > span[aria-hidden] {
+  width: var(--space-12);
+  height: var(--space-12);
+  opacity: var(--opacity-dimmed);
+}
+
+.total {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+}
+
+.total > b {
+  font-size: calc(var(--font-size-title) + var(--space-1));
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-tight);
+}
+
+.total > span {
+  font-weight: var(--font-weight-medium);
+}
+
+.total > .ofRules {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+.scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.unsure {
+  margin: var(--space-1) 0 var(--space-2);
+  padding: var(--space-2) calc(var(--space-2) + var(--space-0-5));
+  border-inline-start: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+}
+
+.unsure b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.unsure details {
+  margin-top: var(--space-1);
+}
+
+.unsure summary {
+  display: inline-block;
+  min-height: var(--size-target-min);
+  color: var(--accent);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.unsure summary::before {
+  content: '▸ ';
+}
+
+.unsure details[open] > summary::before {
+  content: '▾ ';
+}
+
+.unsure ul,
+.notes,
+.ruleOf ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unsure li {
+  overflow-wrap: anywhere;
+}
+
+.note {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-0-5) 0;
+  color: var(--text-muted);
+  line-height: var(--space-5);
+}
+
+.note > span:first-child {
+  margin-top: var(--space-0-5);
+}
+
+.notes:not(:empty) {
+  margin-bottom: var(--space-2);
+}
+
+.ruleOf {
+  margin-bottom: var(--space-2);
+}
+
+.ruleOf h4 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--space-6);
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ruleOf h4 > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mark {
+  flex: none;
+  width: calc(var(--space-2) + var(--border-hairline));
+  height: calc(var(--space-2) + var(--border-hairline));
+  border-radius: var(--space-0-5);
+  background: var(--state-colour);
+}
+
+.ruleOf li {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-inline-start: calc(var(--space-4) + var(--border-hairline));
+  padding: var(--space-0-5) 0;
+  border-bottom: var(--border-hairline) solid var(--hairline);
+}
+
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ruleOf time {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.rest {
+  color: var(--text-muted);
+}
+
+.failed {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ---- Why, and Save ---- */
+
+.why {
+  padding: var(--space-3);
+}
+
+.reason {
+  width: 100%;
+  min-height: var(--space-8);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: calc(var(--radius) - var(--border-hairline));
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.reason::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.reason:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.reason[data-need] {
+  border-color: var(--text);
+  border-style: dashed;
+}
+
+.reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  margin-top: var(--space-2);
+}
+
+.suggestion {
+  min-height: calc(var(--space-6) + var(--space-0-5));
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: calc(var(--radius) - var(--border-hairline));
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.suggestion[data-hovered] {
+  background: var(--control-hover);
+}
+
+.suggestion[data-selected] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.suggestion[data-focus-visible],
+.length[data-focus-visible] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.needed {
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.save {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.saveButton {
+  width: 100%;
+  min-height: calc(var(--space-10) - var(--space-1));
+  font-size: calc(var(--font-size-md) + var(--border-hairline));
+}
+
+.saveButton > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saveButton[data-waiting] {
+  opacity: var(--opacity-updating);
+}
+
+.wrong {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  font-weight: var(--font-weight-medium);
+}
+
+.ask {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-field);
+}
+
+.ask b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.askActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+/* ---- The dialog ---- */
+
+.close {
+  position: absolute;
+  top: calc(var(--space-5) + var(--space-0-5));
+  right: var(--space-5);
+}
+
+.quick {
+  display: grid;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  width: min(calc(var(--space-16) * 13), calc(100vw - var(--space-16) * 1.75));
+  max-height: calc(100dvh - var(--space-16) * 2.25);
+}
+
+.quickLeft,
+.quickFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Only this scrolls in a low window: Save, and what it would mute, stay in sight. */
+.quickFields {
+  flex: 1;
+  overflow: auto;
+  /* Room for the cards' light and the focus rings. */
+  margin: calc(-1 * var(--space-1));
+  padding: var(--space-1);
+}
+
+.quickFields > * {
+  flex: none;
+}
+
+.quickLeft .saveButton {
+  min-height: calc(var(--space-10) + var(--space-0-5));
+}
+
+/* As high as the other column, whatever is in its list. */
+.quickWhat {
+  min-height: calc(var(--space-16) * 5.75);
+  contain: size;
+}
+
+.offered {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.length {
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.length[data-hovered] {
+  background: var(--control-hover);
+}
+
+.length > b,
+.length > small {
+  display: block;
+}
+
+.length > b {
+  font-size: calc(var(--font-size-md) + var(--border-hairline));
+  font-weight: var(--font-weight-semibold);
+}
+
+.length > small {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.length[data-selected] {
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--accent-fill);
+  color: var(--text-on-accent);
+}
+
+.length[data-selected] > small {
+  color: inherit;
+}
+
+.otherTime {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.lines {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: var(--space-0-5);
+  max-height: calc(var(--space-16) * 3.5);
+  overflow: auto;
+  padding: var(--space-2) var(--space-2) 0;
+}
+
+.line {
+  border-radius: calc(var(--radius) - var(--border-hairline));
+}
+
+.line[data-on] {
+  background: var(--accent-wash);
+}
+
+.line:not(p):hover {
+  background: var(--row-hover);
+}
+
+.line[data-on]:hover {
+  background: var(--accent-wash);
+}
+
+p.line,
+.line label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+}
+
+.line > div {
+  width: 100%;
+}
+
+.lineName {
+  flex: 0 0 calc(var(--space-16) * 1.25);
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  flex: none;
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+}
+
+/* ---- Narrow ---- */
+
+@media (width < 1240px) {
+  .page {
+    height: auto;
+  }
+
+  .columns {
+    grid-template:
+      'what when' minmax(calc(var(--space-16) * 10), auto)
+      'mutes why' auto / calc(var(--space-16) * 4.4) minmax(0, 1fr);
+  }
+
+  .mutes {
+    max-height: calc(var(--space-16) * 6);
+  }
+
+  .what {
+    contain: size;
+  }
+}
+
+@media (width < 800px) {
+  .columns {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .what {
+    height: calc(var(--space-16) * 6.75);
+  }
+
+  .when header {
+    flex-wrap: wrap;
+  }
+
+  .mutes {
+    order: 1;
+    min-height: calc(var(--space-16) * 3);
+  }
+
+  .reasonCard {
+    order: 2;
+  }
+
+  .zone {
+    display: none;
+  }
+
+  .quick {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    width: calc(100vw - var(--space-16) * 1.6);
+  }
+
+  .quickLeft {
+    display: contents;
+  }
+
+  .quickFields {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .quickLeft .saveButton {
+    min-height: var(--space-12);
+  }
+
+  .quick .save,
+  .quick .ask {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+
+  .quickWhat {
+    order: -1;
+    flex: none;
+    min-height: 0;
+    contain: none;
+  }
+
+  .quickWhat .scroll {
+    max-height: calc(var(--space-16) * 2.25);
+  }
+
+  .reason {
+    min-height: var(--space-10);
+    font-size: var(--font-size-lg);
+  }
+
+  .suggestion {
+    min-height: calc(var(--space-8) + var(--space-0-5));
+  }
+}
+
+@media (forced-colors: active) {
+  .length[data-selected],
+  .suggestion[data-selected] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

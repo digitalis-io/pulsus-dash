@@ -12,6 +12,8 @@ export const routeModules = {
   alertHistory: () => import('../pages/alerts/history/HistoryPage'),
   contactPoints: () => import('../pages/alerts/contacts/ContactPointsPage'),
   contactPoint: () => import('../pages/alerts/contacts/ContactPointEditorPage'),
+  silences: () => import('../pages/alerts/silences/SilencesPage'),
+  silenceForm: () => import('../pages/alerts/silences/SilenceFormPage'),
   routing: () => import('../pages/alerts/routing/RoutingPage'),
 } as const;
 

@@ -341,11 +341,11 @@ Designs: [IA-015, IA-021](../../designs/product/02-information-architecture.md),
 
 ## Keyboard coverage
 
-`e2e/keyboard.spec.ts` drives the app by keyboard only (loops L1–L34) through
+`e2e/keyboard.spec.ts` drives the app by keyboard only (loops L1–L36) through
 `e2e/keyboardCoverage.ts`; its steps are in `e2e/keyboardScript.ts` (focus by Tab, operate, menus,
 text, `drain`, `shellAfter`), the board loops L23–L31, L34 and L35 in `e2e/keyboardBoards.ts` (`boardSteps(s)`,
 one function per step) and the Explore loops L32 (metrics) and L33 (logs) in
-`e2e/keyboardExplore.ts`. The loops run as eight
+`e2e/keyboardExplore.ts`. The loops run as nine
 independent tests, the parts (#130, #411), each in its own browser context from the same preamble (the
 clipboard stub and the fixed clock), in parallel and in any CI shard:
 
@@ -359,10 +359,11 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 | K4 b-3 and b-2 view tools, PromQL | `@kbd @kbd-c` | L24 on b-3 and b-2; L32, with every field in the rows of a query's functions and what it opens (`promqlLoop`) |
 | K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
 | K5 guard, sections, variables, filters, LogQL | `@kbd` | L28–L31, L33 (`logqlLoop`) |
+| K9 silences | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. K1's drain of an alert's page leaves the dialog to it |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;
-nothing is written when the part fails). The coverage rule holds over the union of a project's eight
+nothing is written when the part fails). The coverage rule holds over the union of a project's nine
 files: a control collected by one part may be operated by another. The check runs at the end of a
 full `npm run e2e` (the reporter) and, on CI, over the five shards' files in the `e2e-report` job
 (`scripts/keyboard-coverage.ts`; see
@@ -482,7 +483,7 @@ project.
 | Redundant drain (K7 and K6, #130 plan 7; K2, #411) | K7, split from K4, spent its time draining keys K1, K3 or K4 already operate; K6, split from K3, did the same with K3's | every key in `operated(K7) ∩ earlier(K7)` in every (engine, run) pair of the part files used (runs 11 and 12; firefox's run 12 had no K7 file), then the clean-up once. The same rule applies to a new part made by the timeout fallback, from the part files of a run after the part exists |
 
 Each addition carries a comment naming the backing part(s). After it, run P alone and the merged
-check of all eight parts, remove every entry that `keyboard-skip-unused` or `keyboard-skip-unbacked`
+check of all nine parts, remove every entry that `keyboard-skip-unused` or `keyboard-skip-unbacked`
 reports, and repeat. If a drain failure has no qualifying key, or a coverage-gap round adds no key
 while keys stay uncovered, the part has a real gap: operate the control in a loop instead.
 

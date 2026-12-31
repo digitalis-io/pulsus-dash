@@ -26,8 +26,8 @@ async function open(o: Parameters<typeof openSilences>[1] = {}) {
   await form.findByText('alert muted right now');
   return { ...app, form };
 }
-const save = (form: ReturnType<typeof within>) =>
-  form.getByRole('button', { name: /^Silence until/ });
+type Form = Awaited<ReturnType<typeof open>>['form'];
+const save = (form: Form) => form.getByRole('button', { name: /^Silence until/ });
 const count = (): string => document.querySelector('[data-muted-count]')?.textContent ?? '';
 
 describe('from an alert', () => {
@@ -88,6 +88,29 @@ describe('from an alert', () => {
     });
   });
 
+  it('a press before the count is there waits for it, and holds only for the same number', async () => {
+    const { form, user, stub } = await open();
+    await user.type(form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await user.click(form.getByRole('button', { name: /^30 min/ }));
+    await user.click(form.getByRole('button', { name: /^Silence until 13:33/ }));
+    await waitFor(() => {
+      expect(stub.sent[0]?.body).toMatchObject({ schedule: { minutes: 30 } });
+    });
+    cleanup();
+    const wide = await open();
+    await wide.user.type(wide.form.getByRole('textbox', { name: 'Reason' }), 'Known');
+    await wide.user.click(wide.form.getByRole('checkbox', { name: /^host/ }));
+    await wide.user.keyboard('{Tab}');
+    await wide.user.click(save(wide.form));
+    await waitFor(() => {
+      expect(count()).toBe('2');
+    });
+    await waitFor(() => {
+      expect(save(wide.form)).not.toHaveAttribute('aria-disabled');
+    });
+    expect(wide.stub.sent).toEqual([]);
+  });
+
   it('every alert is asked about once more, and a second Enter doesn’t agree to it', async () => {
     const { form, user, stub } = await open();
     for (const c of form.getAllByRole('checkbox')) await user.click(c);
@@ -144,7 +167,7 @@ describe('from an alert', () => {
       within(grid).getAllByRole('button', { name: /^Silence / })[0] as HTMLElement,
     );
     const form = within(await screen.findByRole('dialog'));
-    expect(await form.findByText('2 rules can’t be judged now')).toBeInTheDocument();
+    expect(await form.findByText('2 rules can’t be judged now.')).toBeInTheDocument();
     expect(form.getByText('Queue is long')).toBeInTheDocument();
     expect(form.getByText('and 1 more')).toBeInTheDocument();
     expect(form.getByText(/3 other alerts are held back/)).toBeInTheDocument();

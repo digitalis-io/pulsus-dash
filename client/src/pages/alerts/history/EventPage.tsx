@@ -36,6 +36,7 @@ import pages from '../../pages.module.css';
 import styles from './Event.module.css';
 import { EventChart } from './EventChart';
 import { EventLinks, EventLog, EventMessages } from './EventLog';
+import { SilenceButton } from '../silences/SilenceButton';
 import { ShareButton } from './ShareButton';
 
 export type Moment = (ms: number) => string;
@@ -78,6 +79,8 @@ function Ack(p: {
   const { e } = p;
   const ack = useAck(p.at);
   const mayAck = useCan('alert.ack');
+  const maySilence = useCan('alert.silence');
+  const runs = e.end === undefined;
   const acked = e.ackedAt !== undefined;
   return (
     <div className={cx(styles['ack'])} data-acked={acked}>
@@ -86,7 +89,14 @@ function Ack(p: {
           ? th('event.unacked')
           : th('event.acked', { time: p.moment(e.ackedAt) })}
       </span>
-      {e.end === undefined && (e.canAck || !mayAck) && (
+      {runs && !e.rule.deleted && (
+        <SilenceButton
+          as="page"
+          target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
+          {...(maySilence ? {} : { describedBy: 'ack-role' })}
+        />
+      )}
+      {runs && (e.canAck || !mayAck) && (
         <Button
           variant={acked ? 'ghost' : 'primary'}
           isDisabled={!mayAck}
@@ -99,7 +109,7 @@ function Ack(p: {
           {th(acked ? 'event.unack' : 'event.ack')}
         </Button>
       )}
-      {e.end === undefined && !mayAck && (
+      {runs && !(mayAck && maySilence) && (
         <span id="ack-role" className={cx(styles['ackNote'])}>
           {th('event.ack.role')}
         </span>

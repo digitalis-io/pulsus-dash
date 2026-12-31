@@ -4,7 +4,9 @@
  * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
+import { chunkLoader } from '../app/chunkLoader';
 import { useApi } from '../app/providers';
+import { useChunk } from '../app/useChunk';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
 import { PhoneMenu } from './PhoneMenu';
@@ -25,6 +27,15 @@ function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
   return board.isSuccess ? <StarToggle tenant={tenant} uid={uid} /> : null;
 }
 
+/** Says that alerts are silenced. It has a chunk of its own, and a page without it goes on. */
+const markLoader = chunkLoader(() =>
+  import('../pages/alerts/silences/SilenceMark').then((m) => m.SilenceMark),
+);
+function Silenced() {
+  const chunk = useChunk(markLoader);
+  return chunk.kind === 'ready' ? <chunk.value /> : null;
+}
+
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
@@ -37,6 +48,7 @@ export function Header() {
           {title}
         </h1>
         {routeId === 'board' && uid !== undefined && <BoardStar tenant={tenant} uid={uid} />}
+        <Silenced />
       </div>
       <div className={cx(styles['right'])}>
         <div className={cx(styles['timeGroup'])}>
