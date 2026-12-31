@@ -14,6 +14,7 @@ import {
 } from '../../../api/savedQueries';
 import { isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
+import type { Changes } from '../../../explore/saved/saving';
 import { formatDate } from '../../../i18n/format';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { t } from '../../../i18n/t';
@@ -33,6 +34,9 @@ import { useMaySave, useMayShare } from './useSavedQueries';
 
 export interface SavedQueriesDialogProps {
   readonly lang: SavedQueryLang;
+  readonly changes: Changes;
+  /** Remembers where the page is, and says later whether it is there still. */
+  readonly here: () => () => boolean;
   readonly onClose: () => void;
   readonly onOpen: (q: SavedQuery) => void;
   /** Renamed here, from the state `sent`. */
@@ -87,7 +91,8 @@ function RenameField(p: {
   readonly title: string;
   readonly busy: boolean;
   readonly onSave: (title: string) => void;
-  readonly onLeave: () => void;
+  /** `isKey`: by Escape, not because the focus went elsewhere. */
+  readonly onLeave: (isKey: boolean) => void;
 }): JSX.Element {
   const [title, setTitle] = useState(p.title);
   const field = useRef<HTMLInputElement>(null);
@@ -118,11 +123,11 @@ function RenameField(p: {
         // Escape leaves the field, not the dialog.
         e.stopPropagation();
         if (e.key === 'Enter') p.onSave(title);
-        else p.onLeave();
+        else p.onLeave(true);
       }}
       onBlur={(e) => {
         // To another window: it is still being typed.
-        if (!p.busy && e.relatedTarget !== null) p.onLeave();
+        if (!p.busy && e.relatedTarget !== null) p.onLeave(false);
       }}
     />
   );
@@ -148,6 +153,7 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
   const [told, setTold] = useState<Told | null>(null);
   const [busy, setBusy] = useState(false);
   const isBusy = useRef(false);
+  /** Until somebody closes it: then it is still drawn for a moment. */
   const isHere = useRef(false);
   useEffect(() => {
     isHere.current = true;
@@ -224,10 +230,12 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
     setBusy(false);
   };
   const onOpen = (q: SavedQuerySummary): void => {
+    const isThere = p.here();
     void doing({ uid: q.uid, kind: 'open' }, async () => {
       const now = await (await api.savedQueries()).get(q.uid);
-      // Closed in the meantime: nobody wants it any more.
-      if (isHere.current) p.onOpen(now);
+      // Closed in the meantime, or the page has gone on: nobody wants it any more.
+      if (isHere.current && isThere()) p.onOpen(now);
+      else setAct(null);
     });
   };
   const onRename = (q: SavedQuerySummary, raw: string): void => {
@@ -237,17 +245,13 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
       return;
     }
     void doing({ uid: q.uid, kind: 'rename' }, async () => {
-      try {
-        const now = await (await api.savedQueries()).update(q.uid, q.etag, { title });
-        putRow(now);
-        p.onRenamed(now, q.etag);
-      } catch (e) {
-        // It has the name: the answer before was lost. What else is new in it may be somebody else's, so it is only seen.
-        const there = currentOf(e);
-        if (there?.title !== title) throw e;
-        putRow(there);
-        p.onSeen(there);
-      }
+      const { q: now, isSure } = await p.changes.change(await api.savedQueries(), q.uid, q.etag, {
+        title,
+      });
+      putRow(now);
+      // An answer before was lost: what else is new in it may be somebody else's, so it is only seen.
+      if (isSure) p.onRenamed(now, q.etag);
+      else p.onSeen(now);
       announce(tsq('said.renamed', { title }));
       setAct(null);
       focusRow(q.uid, 'more');
@@ -268,10 +272,10 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
       searchRef.current?.focus();
     });
   };
-  const leave = (uid: string): void => {
+  const leave = (uid: string, isKey = true): void => {
     setAct(null);
     setTold(null);
-    focusRow(uid, 'more');
+    if (isKey) focusRow(uid, 'more');
   };
 
   /** Up and down between the names, and from the first one back into the search. */
@@ -299,8 +303,8 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
               onSave={(title) => {
                 onRename(q, title);
               }}
-              onLeave={() => {
-                leave(q.uid);
+              onLeave={(isKey) => {
+                leave(q.uid, isKey);
               }}
             />
           ) : (
@@ -400,7 +404,11 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
       title={tsq('list')}
       size="list"
       isOpen
-      onCloseRequest={() => !isBusy.current || act?.kind === 'open'}
+      onCloseRequest={() => {
+        if (isBusy.current && act?.kind !== 'open') return false;
+        isHere.current = false;
+        return true;
+      }}
       onOpenChange={(isOpen) => {
         if (!isOpen) p.onClose();
       }}

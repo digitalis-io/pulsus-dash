@@ -4,7 +4,7 @@
  */
 import { isUidTaken, type SavedQueriesApi, type SavedQuery } from '../../api/savedQueries';
 import { isApiError } from '../../api/types';
-import { changeQuery, isAs, type Asked } from './saving';
+import { Changes, isAs, type Asked } from './saving';
 import { newUid } from './uid';
 
 /** One new query, from the opening of the dialog until it is saved. */
@@ -24,7 +24,7 @@ export class NewQuery {
     const there = await this.#there(api);
     if (there !== null && isAs(there, asked)) return there;
     if (there !== null && this.#sent.some((s) => isAs(there, s)))
-      return changeQuery(api, this.#uid, there.etag, asked);
+      return (await new Changes().change(api, this.#uid, there.etag, asked)).q;
     // Somebody has changed it since, or taken it: that stays, and this becomes another one.
     this.#uid = newUid();
     this.#sent = [asked];

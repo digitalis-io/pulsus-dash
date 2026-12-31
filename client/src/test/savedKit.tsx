@@ -210,11 +210,12 @@ export function hold(s: Saved, what: Call): { readonly go: () => Promise<void> }
       }),
   };
 }
-/** The next call of `what` is done, and its answer lost. */
+/** The next call of `what` that isn't refused is done, and its answer lost. */
 export function lose(s: Saved, what: Call): void {
   const real = s.store[what].bind(s.store) as (...a: unknown[]) => Promise<never>;
-  vi.spyOn(s.store, what).mockImplementationOnce(async (...a: unknown[]) => {
+  const spy = vi.spyOn(s.store, what).mockImplementation(async (...a: unknown[]) => {
     await real(...a);
+    spy.mockRestore();
     throw new ApiError('network', 'lost');
   });
 }

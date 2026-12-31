@@ -2,6 +2,10 @@
  * Saved queries on a query page (SRF-083, T09-022): finding one, saving what the page shows, and the line that says which one is
  * open. Its dialogs load when they are first asked for. What is sent with a change is the state that was opened (`StepNames.now`),
  * never that of what is only read here.
+ *
+ * Between a press and its answer the page may go on: Back works behind a dialog too. So what is asked for remembers its place
+ * (`placeNow`), and an answer changes the page only while that is there. What is known of a saved query itself (its state after a
+ * change, that it is gone) holds wherever the page is.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -16,20 +20,20 @@ import { isApiError } from '../../../api/types';
 import { useCan } from '../../../app/can';
 import { useApi } from '../../../app/providers';
 import type { StepNames } from '../../../explore/query/useTextQuery';
-import { changeQuery } from '../../../explore/saved/saving';
+import { Changes } from '../../../explore/saved/saving';
 import { addressOf, isAsSaved, logSpecOf, promSpecOf } from '../../../explore/saved/spec';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { t } from '../../../i18n/t';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { cx } from '../../../kit/cx';
 import type { SearchParamPair } from '../../../state/contextSearch';
-import type { SavedParam } from '../../../state/savedParam';
+import { isLater, savedText, type SavedParam } from '../../../state/savedParam';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { dialogLoader, LazyDialog } from '../../board/lazyDialog';
 import { refusalOf } from './refusal';
 import styles from './saved.module.css';
 import type { SavedQueriesDialogProps } from './SavedQueriesDialog';
-import { SavedLine } from './SavedLine';
+import { SavedLine, UnreadLine } from './SavedLine';
 import type { SaveQueryDialogProps } from './SaveQueryDialog';
 
 const listLoader = dialogLoader<SavedQueriesDialogProps>(async () => {
@@ -85,11 +89,15 @@ export interface SavedQueries {
 
 /** The last word about one, until something else is done with it. */
 interface Told {
-  readonly uid: string;
+  /** Of which state: another one of it may be open by now. */
+  readonly of: SavedParam;
   readonly text: string;
   /** Only as a new one can it be saved now. */
   readonly isLost: boolean;
 }
+
+type IsThere = () => boolean;
+type What = SaveQueryDialogProps['what'];
 
 /** Gives the focus to `find()`, after a dialog's own try, which is in an animation frame. */
 function focusLater(find: () => HTMLElement | null): void {
@@ -97,6 +105,11 @@ function focusLater(find: () => HTMLElement | null): void {
     setTimeout(() => find()?.focus(), 0);
   });
 }
+
+/** The same, unless something else has it. */
+const focusIfLost = (find: () => HTMLElement | null): void => {
+  focusLater(() => (document.activeElement === document.body ? find() : null));
+};
 
 export function useSavedQueries(p: SavedInput): SavedQueries {
   const { lang, saved } = p;
@@ -109,10 +122,11 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
   const mayShare = useMayShare();
   const { text: live, announce } = usePoliteAnnouncer();
   // An answer may come when the page has gone on: it is about the page as it is then.
-  const latest = useRef(p);
+  const latest = useRef({ ...p, search, rest });
   useEffect(() => {
-    latest.current = p;
+    latest.current = { ...p, search, rest };
   });
+  const [changes] = useState(() => new Changes());
 
   const uid = saved?.uid ?? null;
   const read = useQuery({
@@ -128,7 +142,12 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
 
   const keep = useCallback(
     (q: SavedQuery) => {
-      queryClient.setQueryData(['savedQuery', q.uid], q);
+      const queryKey = ['savedQuery', q.uid];
+      // A read on its way may have it from before.
+      void queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<SavedQuery>(queryKey, (was) =>
+        was !== undefined && isLater(was.etag, q.etag) ? was : q,
+      );
       void queryClient.invalidateQueries({ queryKey: ['savedQueries'] });
     },
     [queryClient],
@@ -138,13 +157,23 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     return (lang === 'promql' ? promSpecOf : logSpecOf)(pairsOf(names.typed()));
   };
 
+  /** Remembers where the page is and what it asks for; says later whether it is there still. */
+  const placeNow = (): IsThere => {
+    const isThere = latest.current.names.here();
+    const spec = JSON.stringify(specNow());
+    return () => isThere() && JSON.stringify(specNow()) === spec;
+  };
+  const tell = (text: string, isLost: boolean, of = latest.current.names.now()): void => {
+    if (of !== null) setTold({ of, text, isLost });
+  };
+
   // --- the dialogs ---
 
   const listRef = useRef<HTMLButtonElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
-  const [dialog, setDialog] = useState<'list' | (SaveQueryDialogProps['what'] & object) | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<
+    'list' | { readonly what: What; readonly isThere: IsThere } | null
+  >(null);
   const opener = useRef<HTMLElement | null>(null);
   const close = (): void => {
     setDialog(null);
@@ -153,36 +182,42 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
   const save = (isNew: boolean, from: HTMLElement | null): void => {
     const spec = specNow();
     if (spec === null) {
-      if (uid !== null) setTold({ uid, text: tsq('nothing'), isLost: false });
+      tell(tsq('nothing'), false);
       return;
     }
     const now = p.names.now();
     opener.current = from;
     setDialog({
-      spec,
-      name: p.nameOf(spec),
-      // Which one is changed, and from which state, is as the dialog opened.
-      open: open !== null && now?.uid === open.uid ? { ...open, etag: now.etag } : null,
-      isNew,
+      what: {
+        spec,
+        name: p.nameOf(spec),
+        // Which one is changed, and from which state, is as the dialog opened.
+        open: open !== null && now?.uid === open.uid ? { ...open, etag: now.etag } : null,
+        isNew,
+      },
+      isThere: placeNow(),
     });
   };
-  const onSaved = (q: SavedQuery, sent: string | null): void => {
+  const onSaved = (q: SavedQuery, sent: string | null, isThere: IsThere): void => {
     const { names, settle } = latest.current;
+    // Before the state after the change is known: the place is that of the press.
+    const isStill = isThere();
     keep(q);
-    setTold(null);
-    if (sent === null) names.give(q);
-    else {
-      names.became(q.uid, sent, q.etag);
-      settle();
+    if (sent !== null) names.became(q.uid, sent, q.etag);
+    if (isStill) {
+      setTold(null);
+      if (sent === null) names.give(q);
+      else settle();
     }
     announce(tsq('said.saved', { title: q.title }));
     close();
   };
   const onOpened = (q: SavedQuery): void => {
-    const to = addressOf(q, { search, rest });
-    p.onOpen();
-    p.names.open(new URLSearchParams(to));
-    queryClient.setQueryData(['savedQuery', q.uid], q);
+    const now = latest.current;
+    const to = addressOf(q, now);
+    now.onOpen();
+    now.names.open(new URLSearchParams(to));
+    keep(q);
     setTold(null);
     void navigate(pathname + to);
     announce(tsq('said.opened', { title: q.title }));
@@ -196,9 +231,6 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     // The page is on its way to another one.
     if (busy || open === null || now?.uid !== open.uid) return;
     const spec = specNow();
-    const tell = (text: string, isLost: boolean): void => {
-      setTold({ uid: open.uid, text, isLost });
-    };
     if (spec === null) {
       tell(tsq('nothing'), false);
       return;
@@ -211,22 +243,30 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     }
     setTold(null);
     setBusy(true);
+    const isThere = placeNow();
     try {
-      const q = await changeQuery(await api.savedQueries(), open.uid, now.etag, { spec });
+      const { q } = await changes.change(
+        await api.savedQueries(),
+        open.uid,
+        now.etag,
+        { spec },
+        { title: open.title, area: open.area },
+      );
       keep(q);
       latest.current.names.became(q.uid, now.etag, q.etag);
       announce(tsq('said.saved', { title: q.title }));
-      // The button goes with the change.
-      focusLater(() => (from?.isConnected === false ? saveRef.current : null));
+      // The button goes with the change, and the focus with it.
+      focusIfLost(() => (isThere() && from?.isConnected === false ? saveRef.current : null));
     } catch (e) {
       const current = currentOf(e);
       if (current !== null) keep(current);
       const isLost = current !== null || isApiError(e, 'notFound');
-      tell(refusalOf(e).text, isLost);
+      tell(refusalOf(e).text, isLost, now);
     }
     setBusy(false);
   };
-  const word = told !== null && told.uid === uid ? told : null;
+  const at = told === null ? null : p.names.now();
+  const word = told !== null && savedText(told.of) === savedText(at) ? told : null;
   const mayChange = open !== null && (open.area === 'personal' || mayShare);
   const line =
     open !== null ? (
@@ -252,6 +292,19 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     ) : uid !== null && read.isPending ? (
       // Its place, so that nothing moves when it is read.
       <div className={cx(styles['line'])} aria-hidden="true" />
+    ) : uid !== null && read.data === undefined && !isApiError(read.error, 'notFound') ? (
+      <UnreadLine
+        busy={read.isFetching}
+        onAgain={() => {
+          void read.refetch().then(() => {
+            focusIfLost(() => saveRef.current);
+          });
+        }}
+        onOff={() => {
+          p.names.forget(uid);
+          focusLater(() => saveRef.current);
+        }}
+      />
     ) : null;
 
   return {
@@ -281,6 +334,8 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
             onClose={close}
             props={{
               lang,
+              changes,
+              here: placeNow,
               onClose: close,
               onOpen: onOpened,
               onRenamed: (q, sent) => {
@@ -290,6 +345,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
               onSeen: keep,
               onDeleted: (gone) => {
                 latest.current.names.forget(gone);
+                // Also a read on its way.
                 queryClient.removeQueries({ queryKey: ['savedQuery', gone] });
               },
             }}
@@ -301,7 +357,15 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
               title={tsq('save.title')}
               failed={t('lazy.failed')}
               onClose={close}
-              props={{ tenant: p.tenant, what: dialog, onClose: close, onSaved }}
+              props={{
+                tenant: p.tenant,
+                what: dialog.what,
+                changes,
+                onClose: close,
+                onSaved: (q, sent) => {
+                  onSaved(q, sent, dialog.isThere);
+                },
+              }}
             />
           )
         )}

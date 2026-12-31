@@ -13,7 +13,7 @@ import {
 import type { SavedQuery, SavedQueryArea, SavedQuerySpec } from '../../../api/savedQueries';
 import { useApi } from '../../../app/providers';
 import { NewQuery } from '../../../explore/saved/newQuery';
-import { changeQuery } from '../../../explore/saved/saving';
+import type { Changes } from '../../../explore/saved/saving';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
@@ -40,6 +40,7 @@ export interface SaveQueryDialogProps {
     /** A new one is wanted. */
     readonly isNew: boolean;
   };
+  readonly changes: Changes;
   readonly onClose: () => void;
   /** `sent`: the state that it was changed from; null: it is a new one. */
   readonly onSaved: (q: SavedQuery, sent: string | null) => void;
@@ -118,7 +119,7 @@ export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
       const q =
         changed === null
           ? await made.save(saved, asked)
-          : await changeQuery(saved, changed.uid, changed.etag ?? '', asked);
+          : (await p.changes.change(saved, changed.uid, changed.etag ?? '', asked)).q;
       p.onSaved(q, changed?.etag ?? null);
     } catch (e) {
       setWrong(refusalOf(e));

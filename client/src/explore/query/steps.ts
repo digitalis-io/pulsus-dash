@@ -62,6 +62,11 @@ export class Steps {
     return { uid: name.uid, etag };
   }
 
+  /** Which of them it is at, for as long as none is new. */
+  get at(): number {
+    return this.#at;
+  }
+
   get canUndo(): boolean {
     return this.#at > 0;
   }

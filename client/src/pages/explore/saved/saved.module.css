@@ -9,7 +9,11 @@
   white-space: nowrap;
 }
 
-/* The line, at the top of the card of the query. */
+/* The line, at the top of the card of the query. How it is laid out goes by its own width: the menu may be open or not. */
+.room {
+  container-type: inline-size;
+}
+
 .line {
   display: flex;
   gap: var(--space-1) var(--space-2);
@@ -43,8 +47,13 @@
   flex: none;
 }
 
-.told {
+.told,
+.unread {
   color: var(--text);
+}
+
+.unread {
+  flex: 1;
 }
 
 .small {
@@ -347,27 +356,48 @@
   margin: 0;
 }
 
-/* A phone: rows for a finger, and fields of 16 px, below which it zooms in. */
-@media (width < 700px) {
-  .line {
+/* With less room the name and × have the first row, so that the name can be read; what is said and the button come under them. */
+@container (width < 1160px) {
+  .line[data-told] {
     flex-wrap: wrap;
     padding-block: var(--space-0-5);
   }
 
-  /* The name and × have the first row, so that the name can be read; what is said and the button come under them. */
-  .open {
+  .line[data-told] .open {
     flex-basis: calc(100% - var(--space-16));
   }
 
-  .told {
+  .line[data-told] .told {
     flex: 1 1 calc(var(--space-16) * 3);
     order: 1;
     padding-bottom: var(--space-1);
   }
 
-  .small {
+  .line[data-told] .small {
     order: 1;
     margin-bottom: var(--space-1);
+  }
+}
+
+@container (width < 560px) {
+  .line {
+    flex-wrap: wrap;
+    padding-block: var(--space-0-5);
+  }
+
+  .line .open {
+    flex-basis: calc(100% - var(--space-16));
+  }
+
+  .open ~ .small {
+    order: 1;
+    margin-bottom: var(--space-1);
+  }
+}
+
+/* A phone: rows for a finger, and fields of 16 px, below which it zooms in. */
+@media (width < 700px) {
+  .small {
     height: calc(var(--space-8) + var(--space-0-5));
   }
 

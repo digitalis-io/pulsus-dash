@@ -144,7 +144,12 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     const look = lang === 'promql' ? 'vis=bars' : 'dir=forward';
-    await go(p, `${p.router.state.location.pathname}${p.router.state.location.search}&${look}`);
+    const { pathname, search } = p.router.state.location;
+    // In the order in which the page writes it.
+    await go(
+      p,
+      pathname + (lang === 'promql' ? `${search}&${look}` : search.replace('&q=', `&${look}&q=`)),
+    );
     const d = await openSave(p.user, lang);
     await go(p, -1);
     await asNew(p, lang, d);
@@ -203,7 +208,7 @@ describe.each(LANGS)('unit:saved-late %s: opening', (lang) => {
     await answer.go();
     await settled();
     expect([p.text(), p.saved()]).toEqual([a, was]);
-    expect(box(lang)).toHaveValue(a);
+    expect(screen.getByRole('textbox', { name: /QL query$/, hidden: true })).toHaveValue(a);
     // Pressed again it opens, from here.
     await p.user.click(await rowIn(d, 'Beta'));
     await noDialog();
@@ -336,6 +341,8 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
     await waitFor(() => {
       expect(p.saved()).toBeNull();
     });
-    expect(screen.queryByText('Its name couldn’t be read.')).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText('Its name couldn’t be read.')).toBeNull();
+    });
   });
 });

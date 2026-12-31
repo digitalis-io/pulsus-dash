@@ -213,7 +213,18 @@ Both query pages have them (SRF-083); the log page uses the same parts. What is 
 list. So a change of somebody else always ends in a 409, also after a reload, by a link, after a rename in the list, or after opening the newer one and Undo. A `saved` without an ETag is treated like a 409, and nothing is sent.
 
 **An answer that is lost.** The page makes the uid. If a create is refused with `uid_taken`, `NewQuery` reads what is there. It is done if that is what is asked for now. If it is something this dialog sent before, it is changed to what is asked for now. If somebody has changed it since, it stays, and
-a new uid is taken. A change that is refused as `stale`, though all that it asks for is there, is done.
+a new uid is taken. A change that is refused as `stale`, though all that it asks for is there, is done. `Changes` remembers what this page has sent from
+each state: if one of those is what is there, the next change goes on from it. Only what was sent, or was known of the state before, counts as one's own: a name that somebody else may have given isn't written over. After a rename that went on like this, the open query's state is only seen,
+not taken over (`isSure`).
+
+**An answer belongs to the place that it was asked for at.** The browser's Back works behind a dialog too, and a page can be left while something is on its way. `placeNow` in `useSavedQueries` remembers the step, its name, what is asked for with what is typed, and the tenant. Whatever changes the page when an answer
+comes asks it first: giving the name to what was saved, running it, opening one. If the page has gone on, the query is saved all the same and the page is left alone.
+
+- What is known of the saved query itself holds wherever the page is: which state a change has made (`became`), and that it was deleted (`forget`). Once the page is gone, neither writes an address.
+- A refusal in the line is about one state (`Told.of`). It doesn't show on a newer one that was opened since.
+- `keep` stops a read of the query that is on its way, and never puts an older state over a newer one.
+- The focus goes to a button only if nothing else has taken it.
+- If the open query can't be read for any reason but 404, the line says so, with *Try again*.
 
 Undo doesn't bring back the kind of chart, `rank`, the filters, or the order and view of log lines. Where two saved queries differ in these, the line says *changed since* after Undo.
 

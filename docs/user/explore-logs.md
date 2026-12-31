@@ -388,6 +388,9 @@ to what was there before.
 - **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save query…**.
 - **Save as a new one…** stands there if your role can't change shared queries.
 - **×** goes on without the name. The query stays.
+- **Try again** stands there if the name couldn't be read. The query itself runs all the same.
+
+If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved queries**.
 
 The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
 

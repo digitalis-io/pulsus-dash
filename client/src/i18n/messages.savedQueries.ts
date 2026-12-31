@@ -20,6 +20,8 @@ const savedQueriesMessages = {
   change: 'Save changes',
   asNew: 'Save as a new one…',
   off: 'Go on without the name “{title}”',
+  'off.unread': 'Go on without the name',
+  'line.unread': 'Its name couldn’t be read.',
   stale: 'Somebody changed it. Save yours as a new one, or open it again from Saved queries.',
   deleted: 'It was deleted. Save yours as a new one.',
   nothing: 'There is no query to save.',

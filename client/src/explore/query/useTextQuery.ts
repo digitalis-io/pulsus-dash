@@ -63,6 +63,8 @@ export interface StepNames {
   readonly typed: () => string;
   /** The one now, with the state that a change of it must be sent with (`Steps.name`). */
   readonly now: () => SavedParam | null;
+  /** Remembers this place: the step, its name, and what stands in the field. What it gives says whether the page is there still. */
+  readonly here: () => () => boolean;
   /**
    * The page is about to go to `search`, where a saved one is opened: a step, before which what was typed has one of its own.
    * Undo and the field are there at once, so that nothing pressed in between is about the query before.
@@ -253,14 +255,32 @@ export function useTextQuery(
     },
     [draft, send, settle],
   );
+  // An answer may come when the page is gone: it must not lead back to it.
+  const isShown = useRef(false);
+  useLayoutEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
   const names = useMemo<StepNames>(() => {
     const rewrite = (): void => {
-      set({ q: steps.now, saved: steps.name }, { replace: true });
+      if (isShown.current) set({ q: steps.now, saved: steps.name }, { replace: true });
     };
     const typed = () => whole.withText(steps.now, draft.get());
     return {
       typed,
       now: () => steps.name,
+      here: () => {
+        const [at, uid, text] = [steps.at, steps.name?.uid, typed()];
+        return () =>
+          isShown.current &&
+          // Of the same tenant.
+          seen.current.steps === steps &&
+          steps.at === at &&
+          steps.name?.uid === uid &&
+          typed() === text;
+      },
       open: (search) => {
         settle();
         const to = read(search);

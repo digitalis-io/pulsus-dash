@@ -772,6 +772,7 @@ the merge train), nightly (release blocker).
 | `unit:saved-line` | T09-022, on both query pages: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of the other language has no line, and the query runs |
 | `unit:saved-once` | A create or a change whose answer was lost is there once, as it was asked for last, and what somebody else made of it in between stays (SRF-083) |
 | `unit:saved-query-http` | What `SavedQueriesApi` asks of each route, `If-Match`, and its refusals (T06-030) |
+| `unit:saved-late` | T09-022 rule 8, on both query pages: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
 | `unit:saved-dialogs` | SRF-083, IA-029, on both query pages: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
@@ -1176,7 +1177,7 @@ the merge train), nightly (release blocker).
 | `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
 | `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
 | `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal, by a drop too, after the question and back by Undo; an alert on a personal board | PR | yes |
-| `e2e:saved-queries` | On the real server: saved, there after a reload, found and opened with the same address; by keys alone; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
+| `e2e:saved-queries` | On the real server: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
@@ -2230,7 +2231,7 @@ Meta-testing:
 | 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
 | 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.244-rc | 2026-12-31 | §7.1 adds `unit:silence-when`, `-choice`, `-words`, `-quick`, `-list` and `-form`, `e2e:silence` and `golden:silences` |
-| 1.250-rc | 2026-12-31 | §7.1 adds `unit:query-steps`, `unit:saved-line`, `unit:saved-once`, `unit:saved-query-http`, `unit:saved-dialogs`, `e2e:saved-queries` |
+| 1.250-rc | 2026-12-31 | §7.1 adds `unit:query-steps`, `unit:saved-line`, `unit:saved-once`, `unit:saved-query-http`, `unit:saved-late`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | 1.243-rc | 2026-12-31 | §7.1 adds `unit:saved-query-routes` and `itest:saved-queries-api` |
 | 1.247-rc | 2026-12-31 | #877 parts 3 and 4: §7.1 adds `unit:boards-page-folders`, `unit:boards-page-sources`, `unit:breadcrumb-folders`, `unit:board-copy`, `unit:board-tree-flyout`, `e2e:boards-page-folders`, `e2e:board-tree-flyout` and `golden:boards-page` |
 | 1.246-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |

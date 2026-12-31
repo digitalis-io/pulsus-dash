@@ -22,33 +22,39 @@ export const isAs = (q: SavedQuery, asked: SavedQueryChange): boolean =>
   (asked.area === undefined || q.area === asked.area) &&
   (asked.spec === undefined || isSameSpec(q.spec, asked.spec));
 
-/** The changes that one page sends. */
+/**
+ * The changes that one page sends. An answer that is lost leaves it open whether it was done, so what was sent from a state is
+ * remembered: one that is refused is done if all of it is there already, and goes on from there if that is what was sent before.
+ */
 export class Changes {
-  /** Changes `uid` from the state `etag`. */
+  /** By uid and state: how the query is if that was done, as far as it is known. */
+  readonly #sent = new Map<string, SavedQueryChange[]>();
+
+  /**
+   * Changes `uid` from the state `etag`. `was`: what is known of that state beside `asked`. `isSure`: it is one change of that
+   * state; else somebody else may have changed what wasn't asked for.
+   */
   async change(
     api: SavedQueriesApi,
     uid: string,
     etag: string,
     asked: SavedQueryChange,
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- not yet
-    _was: SavedQueryChange = {},
-  ): Promise<SavedQuery> {
-    return changeQuery(api, uid, etag, asked);
-  }
-}
-
-/** Changes `uid` from the state `etag`. One that is refused though it says all of it already was sent before: it is done. */
-export async function changeQuery(
-  api: SavedQueriesApi,
-  uid: string,
-  etag: string,
-  asked: SavedQueryChange,
-): Promise<SavedQuery> {
-  try {
-    return await api.update(uid, etag, asked);
-  } catch (e) {
-    const now = currentOf(e);
-    if (now !== null && isAs(now, asked)) return now;
-    throw e;
+    was: SavedQueryChange = {},
+  ): Promise<{ readonly q: SavedQuery; readonly isSure: boolean }> {
+    const key = `${uid}.${etag}`;
+    const sent = this.#sent.get(key) ?? [];
+    this.#sent.set(key, sent);
+    sent.push({ ...was, ...asked });
+    try {
+      return { q: await api.update(uid, etag, asked), isSure: true };
+    } catch (e) {
+      const there = currentOf(e);
+      if (there === null) throw e;
+      if (isAs(there, asked)) return { q: there, isSure: false };
+      // Only over what is known to be one's own.
+      const isOwn = sent.some((s) => Object.keys(asked).every((k) => k in s) && isAs(there, s));
+      if (!isOwn) throw e;
+      return { q: await api.update(uid, there.etag, asked), isSure: false };
+    }
   }
 }

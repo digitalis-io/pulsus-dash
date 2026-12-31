@@ -21,11 +21,12 @@ const lost = new ApiError('network', 'lost');
 function store() {
   let now = 1000;
   const s = new StubSavedQueries(() => ++now, ME, true);
-  /** Does the next one, and loses its answer. */
+  /** Does the next one that isn't refused, and loses its answer. */
   const lose = (what: 'create' | 'update'): void => {
     const real = s[what].bind(s) as (...a: unknown[]) => Promise<never>;
-    vi.spyOn(s, what).mockImplementationOnce(async (...a: unknown[]) => {
+    const spy = vi.spyOn(s, what).mockImplementation(async (...a: unknown[]) => {
       await real(...a);
+      spy.mockRestore();
       throw lost;
     });
   };
@@ -85,7 +86,7 @@ describe('unit:saved-once', () => {
     const { uid, etag } = await s.create({ uid: 'x', ...asked('a') });
     const done = await s.update(uid, etag, { spec: spec('b') });
     const c = new Changes();
-    expect(await c.change(s, uid, etag, { spec: spec('b') })).toEqual(done);
+    expect((await c.change(s, uid, etag, { spec: spec('b') })).q).toEqual(done);
     await expect(new Changes().change(s, uid, etag, { spec: spec('c') })).rejects.toSatisfy(
       isStale,
     );
@@ -104,7 +105,7 @@ describe('unit:saved-once', () => {
       lose('update');
       await expect(c.change(s, uid, etag, { spec: spec(text) })).rejects.toBe(lost);
     }
-    expect((await c.change(s, uid, etag, { spec: spec('d') })).spec).toEqual(spec('d'));
+    expect((await c.change(s, uid, etag, { spec: spec('d') })).q.spec).toEqual(spec('d'));
   });
 
   it.each([
@@ -141,7 +142,7 @@ describe('unit:saved-once', () => {
     await expect(
       c.change(s, uid, at, { spec: spec('d') }, { title: 'T', area: 'shared' }),
     ).rejects.toBe(lost);
-    expect(await c.change(s, uid, at, { ...asked('e'), title: 'Mine' })).toMatchObject({
+    expect((await c.change(s, uid, at, { ...asked('e'), title: 'Mine' })).q).toMatchObject({
       title: 'Mine',
       spec: spec('e'),
     });
