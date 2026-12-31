@@ -3,7 +3,7 @@
  * of a board and the volume of the logs page say that a part of the page could not be loaded and
  * that a reload helps, not that the server is away.
  */
-import { waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import createClient from 'openapi-fetch';
 import { afterEach, beforeEach, expect, it, describe, vi } from 'vitest';
 import streamsRaw from '../../../../wire/fixtures/json/logql-streams-backward-1.json?raw';
@@ -16,7 +16,14 @@ import {
   uninstallIntersectionObserver,
 } from '../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { logsUrl, openLogs, ready, scriptedLogsPageApi } from '../../test/logsPageKit';
+import {
+  logsUrl,
+  openLogs,
+  page,
+  ready,
+  rowsOf,
+  scriptedLogsPageApi,
+} from '../../test/logsPageKit';
 import type { paths } from '../gen/schema';
 import { HttpApi } from '../HttpApi';
 import { logDecoder } from './logDecoder';
@@ -67,16 +74,27 @@ describe('unit:logs-decoder-late', () => {
     });
   });
 
-  it("the logs page's volume and its lines ask for a reload", async () => {
+  it("the logs page's volume asks for a reload", async () => {
     const s = scriptedLogsPageApi();
-    s.api.queryLogs = http.queryLogs.bind(http);
     s.api.queryVolume = http.queryVolume.bind(http);
     openLogs(logsUrl('{app="a"}'), { api: s.api });
     await ready();
     await waitFor(() => {
-      const said = [...document.querySelectorAll('[role="alert"]')].map((e) => e.textContent);
-      expect(said.filter((x) => x.includes(GONE))).toHaveLength(2);
-      expect(said.join()).toContain(`The volume could not be loaded: ${GONE}`);
+      expect(s.logs).toHaveLength(1);
     });
+    await s.logs[0]?.resolve(page(rowsOf(3), null));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('region', { name: 'Volume' })).getByRole('alert'),
+      ).toHaveTextContent(`The volume could not be loaded: ${GONE}`);
+    });
+  });
+
+  it("the logs page's lines ask for a reload", async () => {
+    const s = scriptedLogsPageApi();
+    s.api.queryLogs = http.queryLogs.bind(http);
+    openLogs(logsUrl('{app="a"}'), { api: s.api });
+    await ready();
+    expect(await screen.findByText(GONE)).toBeInTheDocument();
   });
 });

@@ -122,7 +122,7 @@ import type { AlertRuleSpec } from '../alerts/spec';
 import { errorFromRow, rangeFromDecoded } from '../data/dsfRange';
 import { HttpContacts } from './http/contacts';
 import { eventMessages, eventSeries, getEvent, listEvents, setAck } from './http/events';
-import { logDecoder } from './http/logDecoder';
+import { wantLogDecoder } from './http/logDecoder';
 import { HttpRouting } from './http/routing';
 import { messageOf, queryError } from './queryError';
 import { refusal, USER_HEADER, type SessionGate } from './sessionGate';
@@ -298,7 +298,6 @@ function toBoard(b: WireBoard): Board {
 // default-non-nullable rule); the BFF applies the default, so the client omits it when unset.
 type RangeBody = components['schemas']['PromRangeRequest'];
 type InstantBody = components['schemas']['PromInstantRequest'];
-type LogDecoder = typeof import('./http/logs');
 type LogsBody = components['schemas']['LogqlRangeRequest'];
 type VolumeBody = components['schemas']['LogqlVolumeRequest'];
 type PatternsBody = components['schemas']['LogqlPatternsRequest'];
@@ -407,25 +406,6 @@ function decoded<T>(decode: (b: unknown) => T, body: unknown): T {
     }
     throw e;
   }
-}
-
-/** Starts the import of the log decoder, beside a request; a failure shows when it is needed. */
-function wantLogDecoder(): void {
-  logDecoder.load().catch(() => undefined);
-}
-
-/**
- * Decodes a 200 body with the log decoder, once that is in. If its import failed it is tried again
- * here, and then by the next request: `network`, as it comes from where the answers come from.
- */
-async function logDecoded<K extends 'decodeLogs' | 'decodeVolume'>(
-  name: K,
-  body: unknown,
-  signal: AbortSignal | undefined,
-): Promise<ReturnType<LogDecoder[K]>> {
-  const m = await send(() => logDecoder.load());
-  signal?.throwIfAborted();
-  return decoded(m[name] as (b: unknown) => ReturnType<LogDecoder[K]>, body);
 }
 
 /** The query of a `/prom/*` read: `match` repeated in order and omitted when empty. */
@@ -1127,7 +1107,7 @@ export class HttpApi implements Api {
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...filtersMember(req.filters),
     } as LogsBody;
-    wantLogDecoder();
+    const decoder = wantLogDecoder();
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/range', {
         params: { query: { tenant } },
@@ -1136,7 +1116,7 @@ export class HttpApi implements Api {
       }),
     );
     if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
-    return logDecoded('decodeLogs', data, signal);
+    return decoded((await decoder(signal)).decodeLogs, data);
   }
 
   /** POST …/query/logql/volume. */
@@ -1154,7 +1134,7 @@ export class HttpApi implements Api {
       ...(req.vars === undefined ? {} : { vars: { ...req.vars } }),
       ...filtersMember(req.filters),
     } as VolumeBody;
-    wantLogDecoder();
+    const decoder = wantLogDecoder();
     const { data, error, response } = await send(() =>
       this.client.POST('/api/dash/v1/query/logql/volume', {
         params: { query: { tenant } },
@@ -1163,7 +1143,7 @@ export class HttpApi implements Api {
       }),
     );
     if (data === undefined) throw refusedQuery(response, error, decodeLogqlPlanned);
-    return logDecoded('decodeVolume', data, signal);
+    return decoded((await decoder(signal)).decodeVolume, data);
   }
 
   /**
