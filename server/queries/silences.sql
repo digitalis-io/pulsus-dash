@@ -102,9 +102,15 @@ SELECT now()::timestamptz AS at;
 
 -- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
 -- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
--- the group is decided or looked at next. waiting_since: when the group's latest row was decided, if its message only tells alerts after a mute and, single or in a digest,
--- still waits its turn (delivery_jobs.after_mute), so nobody has heard of it yet. It is found by its key (notify.JobKey), which the row's key gives. members name the episodes as nflog does.
+-- the group is decided or looked at next. waiting_since: when the group's latest row was decided, if its message to an integration still waits its turn, so nobody there has
+-- heard of it yet. members name the episodes as nflog does.
+-- A message is found by its key (notify.JobKey), which the row's key and the integration's index at that time give: all indexes are tried (a contact point has at most 20
+-- integrations), since the contact point may have been edited. In a lane it waits as long as it, one before it or its own part is put behind others (after_mute) or was put off or
+-- tried by the worker (last_error): an ordinary one that is due now counts as sent, as everywhere. In a digest that a rate limit made it waits until that was sent. The digest's
+-- members have the key until the worker freezes its body, then the digest's message names it, its short form too (digests).
 -- name: CopiesElsewhere :many
+WITH digests AS MATERIALIZED (SELECT decode(k, 'hex') AS key FROM delivery_jobs j, jsonb_array_elements_text(j.payload#>'{digest,keys}') k
+  WHERE j.org_id = sqlc.arg(org_id) AND j.done_at IS NULL AND j.order_key IS NULL AND j.payload#>>'{digest,cause}' <> 'schedule')
 SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
   least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
   EXISTS (SELECT 1 FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
@@ -112,15 +118,15 @@ SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean
       AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
   (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
     WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell,
-  (SELECT max(n.sent_at) FROM contact_points p JOIN nflog_lineages l ON l.org_id = p.org_id AND l.receiver = p.id AND l.group_hash = a.group_hash AND l.closed_at IS NULL
-    JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
-    CROSS JOIN LATERAL generate_series(0, jsonb_array_length(p.integrations) - 1) i
+  (SELECT max(n.sent_at) FROM nflog_lineages l JOIN nflog n ON n.org_id = l.org_id AND n.lineage_id = l.id AND n.seq = l.last_seq
+    CROSS JOIN LATERAL generate_series(0, 19) i
     CROSS JOIN LATERAL (SELECT sha256('d1'::bytea || int4send(32) || n.idem_key || int2send(i::smallint)) AS key) k
-    WHERE p.org_id = a.org_id AND p.id = g.receiver
-      AND (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = p.org_id AND j.idem_key = k.key AND j.after_mute AND j.done_at IS NULL)
+    WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+      AND (EXISTS (SELECT 1 FROM delivery_jobs j JOIN delivery_jobs p ON p.org_id = j.org_id AND p.order_key = j.order_key AND p.order_seq <= j.order_seq
+          WHERE j.org_id = l.org_id AND j.idem_key = k.key AND j.status <> 'delivered' AND p.done_at IS NULL AND (p.after_mute OR p.last_error IS NOT NULL))
         OR EXISTS (SELECT 1 FROM notify_digest_members m JOIN notify_digests d ON d.org_id = m.org_id AND d.id = m.digest_id
-          LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
-          WHERE m.org_id = p.org_id AND m.idem_key = k.key AND (d.state = 'open' AND d.cause = 'after_mute' OR j.after_mute AND j.done_at IS NULL))))::timestamptz AS waiting_since
+          WHERE m.org_id = l.org_id AND m.idem_key = k.key AND d.state = 'open' AND d.cause <> 'schedule')
+        OR EXISTS (SELECT 1 FROM digests x WHERE x.key = k.key)))::timestamptz AS waiting_since
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
 JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
 JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash

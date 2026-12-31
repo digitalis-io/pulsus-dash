@@ -184,11 +184,11 @@ WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg
 
 -- SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 -- freeze persists its filtered members for the retries, #703).
--- A digest's short form (#806) may be stored again: its body is made anew from what is still news.
+-- A digest's short form (#806) and one after a mute (ADR-0098) may be stored again: the body is made anew from what is still news.
 -- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = sqlc.arg(body), body_hash = sqlc.arg(body_hash), template_fallback = sqlc.narg(template_fallback),
   payload = coalesce(sqlc.narg(payload)::text::jsonb, payload)
-WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL);
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL OR payload#>>'{digest,cause}' = 'after_mute');
 
 -- BumpAttempt counts a send started, under the claim's token; the row lock serialises the numbers.
 -- A test job and a parked heartbeat job are never marked at or after their expires_at (#600,
@@ -282,10 +282,12 @@ UPDATE delivery_jobs SET
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND claim_token = sqlc.arg(token) AND done_at IS NULL
   AND expires_at > now();
 
--- NewWaitsForToken is whether a job that isn't after_mute waits for a send token of the integration, or of its host when host is not ''.
+-- NewWaitsForToken is whether a job that isn't after_mute waits for the next token of a log with a limit of one: of the integration's if own is set, of its host's when host is not
+-- ''. Which log a job waits for isn't recorded, but until when it does: the token that is there now, or comes back within a second, is meant only for one that is due by then.
 -- name: NewWaitsForToken :one
 SELECT EXISTS (SELECT 1 FROM delivery_jobs d WHERE d.org_id = sqlc.arg(org_id) AND NOT d.after_mute AND d.done_at IS NULL AND d.last_error = sqlc.arg(token)::text
-  AND (d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid)
+  AND coalesce(d.gate_due_at, d.digest_due_at, d.due_at) <= clock_timestamp() + interval '1 second'
+  AND (sqlc.arg(own)::boolean AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid)
     OR sqlc.arg(host)::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
       AND h.integration_uid = d.integration_uid AND h.host = sqlc.arg(host)::text)))::boolean;
 

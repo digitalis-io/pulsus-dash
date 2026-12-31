@@ -31,6 +31,18 @@ const movedMark = "moved"
 // also have ended there and begun anew, so the message that tells it is as good as a new alert's (tellsAfterMute).
 const askedMark = "asked"
 
+// cameWith is the mark of a copy in a group that its alert came to from others, whose copies have the marks was (what earlier ones gave) and mark: movedMark, but askedMark when
+// that is all that any of them has: the alert still may have begun anew.
+func cameWith(was, mark string) string {
+	switch {
+	case mark == "":
+		return was
+	case mark == askedMark && (was == "" || was == askedMark):
+		return askedMark
+	}
+	return movedMark
+}
+
 // lookTime is when a group with a mute until end, asked at now, is looked at next.
 func lookTime(end, now time.Time) time.Time {
 	at := end.Add(time.Second)
@@ -217,8 +229,8 @@ const waitSent = 30 * time.Second
 // await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
 // told here before (waits): else a contact point would hear that an alert is over which still runs, and nobody that it does. A copy
 // there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline. Once one group has told
-// the alert, one that has nobody to tell isn't waited for. A group whose message still waits behind those of new alerts (tellsAfterMute) has told nobody yet:
-// the end here isn't put behind others, and would arrive first.
+// the alert, one that has nobody to tell isn't waited for. A group whose message still waits its turn, behind those of new alerts (tellsAfterMute), for a token, for another
+// attempt or in a digest, has told nobody yet (WaitingSince): the end here would arrive first.
 func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, held map[[24]byte]bool, testNow *time.Time) error {
 	var ms []store.RunningMember
 	for k := range held {

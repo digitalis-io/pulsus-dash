@@ -101,9 +101,12 @@ At the end of a broad [silence](silences.md) thousands of messages can wait that
 - **The claim** takes the other jobs first. In the slots that are left it takes marked ones, the oldest first, but never more than half of all the worker's slots at a time, and one at the least. So a receiver that
   takes 10 s for each message can't fill the worker. It is one statement for each of the two, over `delivery_jobs_claim`, so a backlog of marked jobs isn't read to find a new one.
 - **The send log.** A marked job needs a token of the shared logs and of its own (`s:m:…`), which have half the count, at least one. So half of a limit stays for new alerts. A limit of a single message
-  can't be halved: there a marked job lets the token go, and asks again a second later, while a new alert's job waits for it.
+  can't be halved: there a marked job lets the token go, and asks again a second later, while a new alert's job waits for that token (`NewWaitsForToken`). One that waits for another log, with the limit of its own contact point at the
+  same host, isn't meant: it is due only when that log has a token.
 - **Order.** A marked job waits for the earlier ones of its lane as any other. The dispatcher takes the mark from those that a new message of the group stands behind; when that comes just as the
   worker finds no token for one, it isn't put off (`HoldForToken`), but asks at once as an ordinary one. The [own part](#order) of a refused message and the short form of a digest keep its mark.
+- **A digest of marked messages** has no lane, and can wait for hours for a slot, a token or its next attempt while newer messages of its groups go ahead. So before each send it goes through the guard of a
+  [short form](#rate-limits-and-digests) (`remade`, `freshDigest`): what a newer message made old goes, and a body that was stored already is made anew. An old "it fires" is never the last word. The history records what was sent when the job ends.
 
 So a backlog of any size delays a new page only where the limit is one message (by one interval) or the worker has one slot (by one send).
 
@@ -476,12 +479,12 @@ the members' lineages are deleted when the body is stored.
   annotations. With 100 groups of 20 alerts and the longest names the bodies measured 63 KiB (webhook), 14 KiB (Slack), 23 KiB (Teams) and
   76 KiB (email), so no kind cuts a line. The status is that of the alerts in it. The history records the alerts that the body identifies: a
   webhook's `alerts`, elsewhere those of members with one alert. They are noted in the payload with the body (`digest.says`) and written
-  when the job ends (`recordShort`), not at the freeze, so the history has what was sent last. A short form that still waits is not
+  when the job ends (`recordRemade`), not at the freeze, so the history has what was sent last. A short form that still waits is not
   in it. The public URL passes the redaction policy; without one the text has no link.
-- **The guard** (`freshShort`, `ToldNewer`) runs before each send, in a transaction of its own of at most 1 s. It reads the
+- **The guard** (`freshDigest`, `ToldNewer`), which a digest of messages [after a mute](#messages-after-a-mute) has too, runs before each send, in a transaction of its own of at most 1 s. It reads the
   integration's messages that are delivered or still wait and are newer than a member's `collectedAt`, by the database's clock: a single message by
   its `created_at`, a digest's member by its own `collectedAt`. An alert that fires is left out when its group has any newer
-  message, since that one lists what fires; an ended one when a newer message names it. Unlike what the dispatcher
+  message, since that one lists what fires; an ended one when a newer message names it. In a digest after a mute one that fires stays when the newest message of its group has it too, as firing in the same state or as muted (`carried`). Unlike what the dispatcher
   [leaves out of a digest](alert-dispatcher.md#what-a-digest-leaves-out), a doubt drops the alert here: without the short form nobody
   would hear of it, and an old "it fires" must not come after the end.
 - **A stored body is made anew** when the guard finds something, also on a retry, from what is left and under the same key. This is
@@ -782,7 +785,7 @@ same decision row ("not sent within delivery lifetime") the worker writes.
 ## Metrics
 
 They are registered on `serve`'s Prometheus registry and served on the [admin listener](alerting-status.md#the-admin-listener).
-The job backlog gauges (`dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds`)
+The job backlog gauges (`dash_alerting_delivery_jobs_pending`, `dash_alerting_delivery_oldest_due_seconds`, and `dash_alerting_delivery_after_mute_…` for the messages after a silence)
 are measured on every process by the [backlog refresher](alerting-status.md#the-backlog-gauges),
 also with delivery disabled.
 

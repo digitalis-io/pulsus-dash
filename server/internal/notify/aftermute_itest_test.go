@@ -177,3 +177,56 @@ func TestAfterMuteOtherLog(t *testing.T) {
 		waitFor(t, 10*time.Second, "the marked message to the other contact point", e.done(t, marked))
 	})
 }
+
+// TestAfterMuteDigestRemade: a digest after a mute, of which two of five members fitted, is tried in vain. Then newer messages come: the alert of the first member ended, that of the second
+// still fires. The next attempt tells the second alone, the rest stays where it is, and the history has what was sent. When nothing is left, nothing is sent.
+func TestAfterMuteDigestRemade(t *testing.T) {
+	for _, left := range []bool{true, false} {
+		eachCluster(t, map[bool]string{true: "one is left", false: "none is left"}[left], func(t *testing.T, e *env) {
+			rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+				if i == 0 {
+					w.Header().Set("Retry-After", "600")
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+			})
+			cp := e.digestPoint(t, rc.URL, 2)
+			ms := shortMembers(5)
+			job, _ := e.digestJobOf(t, cp, "webhook", ms)
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET after_mute = true, payload = jsonb_set(payload, '{digest,cause}', '\"after_mute\"') WHERE id = $1", job)
+			w := e.start(t, wopts{})
+			waitFor(t, 15*time.Second, "the 503", func() bool { return e.job(t, job).attempt == 1 && !e.job(t, job).claimed })
+			w.stop()
+			ended, fires := ms[0].Alerts[0], ms[1].Alerts[0]
+			at := time.Now().UTC()
+			ended.Status, ended.EndsAt = "resolved", &at
+			second := []notify.Alert{fires}
+			if !left {
+				second = nil // told as over before, so the newest message doesn't list it
+			}
+			for _, id := range []uuid.UUID{e.news(t, cp, "g1", ended), e.news(t, cp, "g2", second...)} {
+				storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() + interval '1 hour' WHERE id = $1", id)
+			}
+			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET digest_due_at = now() WHERE id = $1", job)
+			e.start(t, wopts{})
+			waitFor(t, 15*time.Second, "its end", e.done(t, job))
+			want, status, posts := "firing m2", "delivered", 2
+			if !left {
+				want, status, posts = "", "expired", 1
+			}
+			if got := e.job(t, job).status; got != status || rc.count() != posts {
+				t.Fatalf("the digest ends %s after %d requests, want %s after %d", got, rc.count(), status, posts)
+			}
+			if left {
+				if s := saidOf(t, rc.all()[1].body); s.names() != want {
+					t.Errorf("the second attempt says %q, want %q", s.names(), want)
+				}
+				if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(sent_as || ' ' || encode(labels_hash, 'hex'), ',') FROM alert_notifications WHERE job_id = $1", job); got != "firing "+fires.Key[32:] {
+					t.Errorf("the history says %q, want the second alone", got)
+				}
+			}
+			if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(payload->>'groupKey' || ' ' || cause, ',' ORDER BY seq) FROM notify_digest_members m JOIN notify_digests d ON d.id = m.digest_id"); got != "g3 after_mute,g4 after_mute,g5 after_mute" {
+				t.Errorf("the rest waits as %q", got)
+			}
+		})
+	}
+}

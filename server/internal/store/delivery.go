@@ -569,9 +569,10 @@ func (t *OrgTx) holdDeliveryJob(ctx context.Context, id uuid.UUID, token int64, 
 	return n, nil
 }
 
-// NewWaitsForToken reports whether a job of the integration, or of one with its host ("" none), that isn't AfterMute waits with the last_error token.
-func (t *OrgTx) NewWaitsForToken(ctx context.Context, cp uuid.UUID, integration, host, token string) (bool, error) {
-	waits, err := t.q.NewWaitsForToken(ctx, dbgen.NewWaitsForTokenParams{OrgID: pgUUID(t.org), Token: token, ContactPointID: pgUUID(cp),
+// NewWaitsForToken reports whether a job that isn't AfterMute waits with the last_error token and is due within a second: one of the integration when own is set, or of an
+// integration with the host ("" none).
+func (t *OrgTx) NewWaitsForToken(ctx context.Context, cp uuid.UUID, integration string, own bool, host, token string) (bool, error) {
+	waits, err := t.q.NewWaitsForToken(ctx, dbgen.NewWaitsForTokenParams{OrgID: pgUUID(t.org), Token: token, Own: own, ContactPointID: pgUUID(cp),
 		IntegrationUid: integration, Host: host})
 	if err != nil {
 		return false, fmt.Errorf("store: jobs that wait for a token: %w", err)

@@ -265,8 +265,8 @@ type CopyRef struct {
 }
 
 // OtherCopy is a copy in another group: Told whether a message of that group told it, CanTell whether the group has anybody to tell, Marked
-// whether the copy has a mark, Due when the group is decided or looked at next. WaitingSince is since when the group's latest message, which only tells alerts
-// after a mute, waits its turn, so that nobody has heard yet what the group told; nil when none does.
+// whether the copy has a mark, Due when the group is decided or looked at next. WaitingSince is since when the group's latest message waits
+// its turn at an integration, in whatever form, so that what the group told isn't heard there yet; nil when it doesn't.
 type OtherCopy struct {
 	CopyRef
 	Due                   time.Time

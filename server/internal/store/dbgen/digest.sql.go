@@ -360,6 +360,22 @@ func (q *Queries) DigestMembers(ctx context.Context, arg DigestMembersParams) ([
 	return items, nil
 }
 
+const dropEmptyDigests = `-- name: DropEmptyDigests :exec
+DELETE FROM notify_digests d WHERE d.org_id = $1 AND d.id = ANY($2::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id)
+`
+
+type DropEmptyDigestsParams struct {
+	OrgID   pgtype.UUID
+	Digests []pgtype.UUID
+}
+
+// DropEmptyDigests deletes those of the digests that have no member left.
+func (q *Queries) DropEmptyDigests(ctx context.Context, arg DropEmptyDigestsParams) error {
+	_, err := q.db.Exec(ctx, dropEmptyDigests, arg.OrgID, arg.Digests)
+	return err
+}
+
 const dueDigests = `-- name: DueDigests :many
 SELECT d.id FROM notify_digests d
 LEFT JOIN contact_points c ON c.org_id = d.org_id AND c.id = d.contact_point_id AND c.deleted_at IS NULL
@@ -428,6 +444,50 @@ func (q *Queries) EnsureRateBuckets(ctx context.Context, arg EnsureRateBucketsPa
 	return err
 }
 
+const groupWaits = `-- name: GroupWaits :one
+SELECT (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = $2::bytea AND j.done_at IS NULL AND NOT j.after_mute)
+    OR EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
+      WHERE d.org_id = $1 AND d.contact_point_id = $3 AND d.integration_uid = $4 AND d.cause = 'rate_limit'
+        AND d.state = 'open' AND m.payload->>'groupKey' = $5::text)
+    OR EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.contact_point_id = $3 AND j.integration_uid = $4
+        AND j.done_at IS NULL AND NOT j.after_mute AND (j.digest_due_at IS NOT NULL OR j.gate_due_at IS NOT NULL) AND j.digest_lifetime IS NOT NULL
+        AND j.payload#>>'{digest,cause}' = 'rate_limit'
+        AND j.payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', $5::text))))::boolean AS ordinary,
+  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = $2::bytea AND j.done_at IS NULL
+    AND (j.after_mute OR j.last_error = $6::text))::boolean AS in_lane
+`
+
+type GroupWaitsParams struct {
+	OrgID          pgtype.UUID
+	OrderKey       []byte
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	GroupKey       string
+	Token          string
+}
+
+type GroupWaitsRow struct {
+	Ordinary bool
+	InLane   bool
+}
+
+// GroupWaits is what waits of a group's messages at an integration (ADR-0098): ordinary, whether one does that isn't after a mute, in the lane, in a digest that is open
+// or in a digest's message; in_lane, whether one of the lane is after a mute or waits for a send token (last_error token), so that the next one follows it there. A schedule digest
+// isn't meant: it has a time of its own.
+func (q *Queries) GroupWaits(ctx context.Context, arg GroupWaitsParams) (GroupWaitsRow, error) {
+	row := q.db.QueryRow(ctx, groupWaits,
+		arg.OrgID,
+		arg.OrderKey,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.GroupKey,
+		arg.Token,
+	)
+	var i GroupWaitsRow
+	err := row.Scan(&i.Ordinary, &i.InLane)
+	return i, err
+}
+
 const integrationHost = `-- name: IntegrationHost :one
 SELECT h.host FROM notify_integration_hosts h
 JOIN contact_points c ON c.org_id = h.org_id AND c.id = h.contact_point_id
@@ -447,81 +507,6 @@ func (q *Queries) IntegrationHost(ctx context.Context, arg IntegrationHostParams
 	var host string
 	err := row.Scan(&host)
 	return host, err
-}
-
-const liftDigestJobs = `-- name: LiftDigestJobs :exec
-UPDATE delivery_jobs SET after_mute = false,
-  digest_due_at = CASE WHEN claim_expires_at IS NULL AND (digest_due_at <= now() OR last_error = $1::text) THEN now() ELSE digest_due_at END,
-  gate_due_at = CASE WHEN claim_expires_at IS NULL AND gate_due_at IS NOT NULL AND (gate_due_at <= now() OR last_error = $1::text) THEN now() ELSE gate_due_at END
-WHERE org_id = $2 AND contact_point_id = $3 AND integration_uid = $4 AND after_mute AND done_at IS NULL
-  AND digest_lifetime IS NOT NULL AND payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', $5::text))
-`
-
-type LiftDigestJobsParams struct {
-	Token          string
-	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-	GroupKey       string
-}
-
-// LiftDigestJobs does so with the digest messages that are on their way, as LiftAfterMute does with those of a lane. One that waits for a slot counts as due from
-// now on (LiftedDigestWaits).
-func (q *Queries) LiftDigestJobs(ctx context.Context, arg LiftDigestJobsParams) error {
-	_, err := q.db.Exec(ctx, liftDigestJobs,
-		arg.Token,
-		arg.OrgID,
-		arg.ContactPointID,
-		arg.IntegrationUid,
-		arg.GroupKey,
-	)
-	return err
-}
-
-const liftDigests = `-- name: LiftDigests :exec
-UPDATE notify_digests d SET cause = 'rate_limit', due_at = least(d.due_at, $1::timestamptz)
-WHERE d.org_id = $2 AND d.contact_point_id = $3 AND d.integration_uid = $4 AND d.cause = 'after_mute'
-  AND EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id AND m.payload->>'groupKey' = $5::text)
-`
-
-type LiftDigestsParams struct {
-	Now            pgtype.Timestamptz
-	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-	GroupKey       string
-}
-
-func (q *Queries) LiftDigests(ctx context.Context, arg LiftDigestsParams) error {
-	_, err := q.db.Exec(ctx, liftDigests,
-		arg.Now,
-		arg.OrgID,
-		arg.ContactPointID,
-		arg.IntegrationUid,
-		arg.GroupKey,
-	)
-	return err
-}
-
-const liftedDigestWaits = `-- name: LiftedDigestWaits :one
-SELECT EXISTS (SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND contact_point_id = $2 AND integration_uid = $3
-  AND NOT after_mute AND done_at IS NULL AND body IS NULL AND digest_lifetime IS NOT NULL AND payload#>>'{digest,cause}' = 'after_mute'
-  AND coalesce(digest_due_at, gate_due_at) BETWEEN now() - interval '10 seconds' AND now())::boolean
-`
-
-type LiftedDigestWaitsParams struct {
-	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-}
-
-// LiftedDigestWaits is whether such a digest message is due and its body isn't stored yet: the next digest of the integration waits for it, but no longer than
-// 10 seconds.
-func (q *Queries) LiftedDigestWaits(ctx context.Context, arg LiftedDigestWaitsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, liftedDigestWaits, arg.OrgID, arg.ContactPointID, arg.IntegrationUid)
-	var column_1 bool
-	err := row.Scan(&column_1)
-	return column_1, err
 }
 
 const limitsActive = `-- name: LimitsActive :one
@@ -550,6 +535,39 @@ func (q *Queries) LimitsState(ctx context.Context) (string, error) {
 	var state string
 	err := row.Scan(&state)
 	return state, err
+}
+
+const lockAfterMuteDigests = `-- name: LockAfterMuteDigests :many
+SELECT id FROM notify_digests WHERE org_id = $1 AND contact_point_id = $2 AND integration_uid = $3
+  AND cause = 'after_mute' AND state = 'open' ORDER BY opened_at, id FOR UPDATE
+`
+
+type LockAfterMuteDigestsParams struct {
+	OrgID          pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+}
+
+// TakeAfterMute takes the group's members out of the integration's open after_mute digests, in their order: an ordinary notification of the group follows, and joins a digest
+// of rate_limit behind them (ADR-0098). The digests are locked first, as a flush does.
+func (q *Queries) LockAfterMuteDigests(ctx context.Context, arg LockAfterMuteDigestsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAfterMuteDigests, arg.OrgID, arg.ContactPointID, arg.IntegrationUid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []pgtype.UUID
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockDigest = `-- name: LockDigest :one
@@ -938,34 +956,6 @@ func (q *Queries) RestampIntegrationHosts(ctx context.Context, arg RestampIntegr
 	return err
 }
 
-const sealForLifted = `-- name: SealForLifted :exec
-UPDATE notify_digests o SET sealed = true
-WHERE o.org_id = $1 AND o.contact_point_id = $2 AND o.integration_uid = $3 AND o.cause = 'rate_limit' AND NOT o.sealed
-  AND EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
-    WHERE d.org_id = o.org_id AND d.contact_point_id = o.contact_point_id AND d.integration_uid = o.integration_uid AND d.cause = 'after_mute' AND NOT d.sealed
-      AND m.payload->>'groupKey' = $4::text)
-`
-
-type SealForLiftedParams struct {
-	OrgID          pgtype.UUID
-	ContactPointID pgtype.UUID
-	IntegrationUid string
-	GroupKey       string
-}
-
-// A notification that isn't after a mute follows one of its group in an after_mute digest (ADR-0098), and must not arrive before it. LiftDigests makes that digest
-// an ordinary one that is due by now, so the notification joins it when it is still open to more. The one that others collect in is sealed for that first
-// (SealForLifted): an integration has one of each cause that is open to more.
-func (q *Queries) SealForLifted(ctx context.Context, arg SealForLiftedParams) error {
-	_, err := q.db.Exec(ctx, sealForLifted,
-		arg.OrgID,
-		arg.ContactPointID,
-		arg.IntegrationUid,
-		arg.GroupKey,
-	)
-	return err
-}
-
 const sealedDigestsDue = `-- name: SealedDigestsDue :one
 SELECT max(due_at)::timestamptz AS due FROM notify_digests WHERE org_id = $1 AND contact_point_id = $2
   AND integration_uid = $3 AND cause = $4 AND sealed
@@ -991,17 +981,69 @@ func (q *Queries) SealedDigestsDue(ctx context.Context, arg SealedDigestsDuePara
 	return due, err
 }
 
+const takeAfterMute = `-- name: TakeAfterMute :many
+WITH m AS (DELETE FROM notify_digest_members x WHERE x.org_id = $1 AND x.digest_id = ANY($2::uuid[])
+    AND x.payload->>'groupKey' = $3::text RETURNING x.digest_id, x.seq, x.idem_key, x.payload, x.coalesced_at, x.lineage_id)
+SELECT m.seq, m.idem_key, m.payload::text AS payload, m.coalesced_at, m.lineage_id
+FROM m JOIN notify_digests d ON d.org_id = $1 AND d.id = m.digest_id ORDER BY d.opened_at, d.id, m.seq
+`
+
+type TakeAfterMuteParams struct {
+	OrgID    pgtype.UUID
+	Digests  []pgtype.UUID
+	GroupKey string
+}
+
+type TakeAfterMuteRow struct {
+	Seq         int64
+	IdemKey     []byte
+	Payload     string
+	CoalescedAt pgtype.Timestamptz
+	LineageID   pgtype.UUID
+}
+
+func (q *Queries) TakeAfterMute(ctx context.Context, arg TakeAfterMuteParams) ([]TakeAfterMuteRow, error) {
+	rows, err := q.db.Query(ctx, takeAfterMute, arg.OrgID, arg.Digests, arg.GroupKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TakeAfterMuteRow
+	for rows.Next() {
+		var i TakeAfterMuteRow
+		if err := rows.Scan(
+			&i.Seq,
+			&i.IdemKey,
+			&i.Payload,
+			&i.CoalescedAt,
+			&i.LineageID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const toldNewer = `-- name: ToldNewer :many
-WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at
+WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at,
+    coalesce(j.payload#>>'{digest,cause}' = 'after_mute', false) AS muted
   FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i) WHERE j.org_id = $1 AND j.id = $2),
-x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
+x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce(v->'carried', '[]') AS carried, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
   FROM delivery_jobs d JOIN delivery_jobs j ON j.org_id = d.org_id AND j.contact_point_id = d.contact_point_id AND j.integration_uid = d.integration_uid
     AND j.id <> d.id AND j.kind = 'notification' AND j.status IN ('pending', 'delivered') AND j.created_at > (SELECT min(at) FROM m)
   CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.payload#>'{digest,members}', jsonb_build_array(j.payload))) v
-  WHERE d.org_id = $1 AND d.id = $2)
+  WHERE d.org_id = $1 AND d.id = $2),
+n AS (SELECT x.grp, x.alerts, x.carried, x.at, rank() OVER (PARTITION BY x.grp ORDER BY x.at DESC) = 1 AS newest FROM x)
 SELECT DISTINCT (m.i - 1)::bigint AS member, (a.k - 1)::bigint AS alert
-FROM m JOIN x ON x.grp = m.grp AND x.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
-WHERE a.v->>'status' = 'firing' OR x.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key'))
+FROM m JOIN n ON n.grp = m.grp AND n.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
+WHERE CASE WHEN a.v->>'status' = 'firing' THEN NOT m.muted OR n.newest
+    AND NOT n.alerts @> jsonb_build_array(jsonb_build_object('status', 'firing', 'key', a.v->'key', 'labels', jsonb_build_object('pulsus_state', a.v#>'{labels,pulsus_state}')))
+    AND NOT n.carried @> jsonb_build_array(jsonb_build_object('key', a.v->'key', 'state', a.v#>'{labels,pulsus_state}'))
+  ELSE n.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key')) END
 `
 
 type ToldNewerParams struct {
@@ -1015,7 +1057,8 @@ type ToldNewerRow struct {
 }
 
 // ToldNewer are the alerts of a digest job's members, by index of both, that a newer message of the member's group makes old,
-// delivered or waiting (#806): one that fires, as each message lists what fires, and an ended one that it names. Newer is by the
+// delivered or waiting (#806, ADR-0098): one that fires, as each message lists what fires, and an ended one that it names. In a digest after a mute one that fires is old only if the newest of
+// them doesn't have it, neither as firing in the same state nor as muted (carried): else nobody might hear of it. Newer is by the
 // database's clock: queued, or as a digest's member collected, after the member was collected.
 func (q *Queries) ToldNewer(ctx context.Context, arg ToldNewerParams) ([]ToldNewerRow, error) {
 	rows, err := q.db.Query(ctx, toldNewer, arg.OrgID, arg.ID)

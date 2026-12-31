@@ -25,13 +25,15 @@ thing: nobody is told about these alerts from then until then.
    interval. One that began while muted is told then for the first time, with its true start. Every kind of contact point hears it: a ticket, which hears only of news
    otherwise, gets a comment, or a successor when a person closed it. The time of that decision goes with every later message, so the news outlasts a message that was replaced.
 3. **No false all-clear.** A told alert isn't reported as over, withdrawn or moved while it still runs, in any state or group, and all its
-   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it, and its message no longer waits behind those of new alerts (§4).
+   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it, and that message no longer waits: behind those of new alerts (§4), for a token or another attempt, or in a rate limit's digest.
    One exception: when the group's contact point became a different one and another alert of the group must be told there, the old incident closes at once, as moved; the
    new contact point hears of the muted alert at the end of the mute.
 4. **New alerts first.** Messages that only tell alerts coming out of a mute are marked, decided at a bounded pace and claimed after all others,
    so the end of a broad silence doesn't delay a new page. They use at most half of a worker's slots and of each rate limit, and have a digest of their own. A
-   message that also tells a new alert, or another's end, isn't marked, nor is one behind a new alert's message that still waits: an on-call tool hears only
-   the later of the two. A message without the mark takes it from the ones before it in its group, and from a digest that has one, so the order within a group (ADR-0086) stays.
+   message that also tells a new alert, or another's end, isn't marked.
+   **The order within a group (ADR-0086) comes before speed.** Where an ordinary message of its group still waits at an integration, singly or in a digest, a message isn't marked either; an on-call tool hears only
+   the later of the two. An ordinary message takes the marked ones of its group along, before it: those of its lane lose the mark, those in an open digest move to the digest of new alerts. No digest changes its
+   kind or place. A digest of marked messages that is on its way already leaves out, before each send, what newer messages made old, as a short form does (ADR-0086 §9; the body is made anew, ADR-0074 §4).
 5. **Two concepts.** A **silence** belongs to alerts and always ends. It is from now, planned, or repeating; planned work is a silence
    and has no object, state or calendar of its own. **Quiet hours** belong to a route of the notification policy and stay until the route is changed.
 6. **What a silence matches** has parts: alerts, rules, folders, boards, conditions on labels, or everything. An alert must satisfy every
@@ -56,6 +58,8 @@ thing: nobody is told about these alerts from then until then.
 - Windows are up to a year old when a country changes its clocks at short notice. Saving the schedule anew corrects them.
 - After a broad silence a backlog can last for hours at a receiver with a low limit. A new page is delayed only where the limit is one message, by one interval, or where a
   worker has one slot, by one send.
+- What the order costs: a message after a silence that finds an ordinary one of its group waiting uses the tokens and slots of new alerts, one per group. A new alert in a group whose message still waits in an open digest goes into a digest
+  itself, due with the next token, instead of alone. And a receiver can hear that an alert ended without having heard that it was told again.
 - A deadline reads the active silences. With none that is one indexed read.
 
 ## Alternatives considered
@@ -66,4 +70,5 @@ thing: nobody is told about these alerts from then until then.
 | Dropping messages in the delivery worker | The dispatcher has recorded them as told: a dropped one is a lost alert |
 | A maintenance window as an object of its own | The same matching, permission and effect under a second name |
 | Recurrence rules read at each decision | Every reader needs the same zone database and the same reading of a clock change; a window ended by hand needs a row in any case |
+| Making the digest that a new message follows an ordinary one | It then stands in one line with the digests of new alerts, for all of its groups: whatever its place there, one of them can hear an end before the page |
 | Reading a missing label as an empty value | *is not* would then match every alert that has no such label, more than anybody means |

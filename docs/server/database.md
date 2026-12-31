@@ -833,8 +833,8 @@ section (T11-012); the reverse is dropping what this adds, which loses only unde
 (the [rollback procedure](../operations/alerting.md#upgrading-to-schema-22) drains them first).
 
 `ToldNewer` (#806, no migration) reads which alerts of a digest job a newer message of the same integration and group made old, delivered or
-waiting, for the [short form of a refused digest](alert-delivery.md#rate-limits-and-digests). `SetDeliveryJobBody` stores a body once,
-except for such a short form (`payload.digest.short`), whose body is made anew.
+waiting, for the [short form of a refused digest](alert-delivery.md#rate-limits-and-digests) and a digest [after a silence](alert-delivery.md#messages-after-a-mute). `SetDeliveryJobBody` stores a body once,
+except for these two (`payload.digest.short`, `payload.digest.cause` `after_mute`), whose body is made anew.
 
 ## Schema (migration 23)
 

@@ -43,12 +43,15 @@ import (
 func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
 
 // TestSilenceNeverLosesFound: runs that once found a fault: two changes of the state between two deadlines; an alert that ended and began anew elsewhere, whose
-// message was put behind those of new alerts.
+// message was put behind those of new alerts; a digest after a silence that was sent before an older one with the page of the alert that it says is over; an end that was told while the message
+// to another group waited in a digest on its way.
 func TestSilenceNeverLosesFound(t *testing.T) {
 	t.Setenv("DASH_SILENCE_RUNS", "")
 	t.Setenv("DASH_SILENCE_FIRST", "")
 	neverLoses(t, foundKinds, 91310, 5)
 	neverLoses(t, foundKinds, 70285, 5)
+	neverLoses(t, digestKinds, 2020, 5)
+	neverLoses(t, digestKinds, 2685, 5)
 }
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:
@@ -385,8 +388,10 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 					fail("pod %d (%s) is told while it is silenced", lh, state)
 				}
 				m.open[cp][lh], m.says[cp][lh], m.at[cp][lh] = true, state, now
-				if m.heldBack[lh] || m.worker.tells[lh].key != "" {
+				if was := m.worker.tells[lh]; m.heldBack[lh] || was.cp == cp && was.state == state {
 					m.worker.tells[lh] = modelTeller{cp: cp, state: state, key: r[5]}
+				} else {
+					delete(m.worker.tells, lh) // it moves as any other
 				}
 				delete(m.heldBack, lh) // from here on it moves as any other
 			case m.mutedRun(lh) && !m.toldNow(lh, now):

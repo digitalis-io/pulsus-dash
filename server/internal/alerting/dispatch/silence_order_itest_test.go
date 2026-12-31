@@ -62,7 +62,7 @@ func TestMovedWaits(t *testing.T) {
 		}
 	}
 	// refuse ends the job that waits, as one that was refused, and has fn add what follows it.
-	refuse := func(fn func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, seq int64) error) func(*testing.T, *silEnv) {
+	refuse := func(fn func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, refused uuid.UUID, seq int64) error) func(*testing.T, *silEnv) {
 		return func(t *testing.T, x *silEnv) {
 			t.Helper()
 			id := uuid.MustParse(x.q("SELECT id::text FROM delivery_jobs WHERE "+waiting, uuid.UUID(x.org)))
@@ -74,7 +74,7 @@ func TestMovedWaits(t *testing.T) {
 			was.IdemKey = sha256.Sum256(append([]byte("next"), id[:]...))
 			seq := x.n(t, "SELECT coalesce(order_seq, 0) FROM delivery_jobs WHERE id = $1", id)
 			freeze("status = 'failed', done_at = now()")(t, x)
-			if err := x.db.Tx(itestCtx(t), x.org, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx, was, int64(seq)) }); err != nil {
+			if err := x.db.Tx(itestCtx(t), x.org, func(ctx context.Context, tx *store.OrgTx) error { return fn(ctx, tx, was, id, int64(seq)) }); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -88,8 +88,8 @@ func TestMovedWaits(t *testing.T) {
 		{"waits for a slot", false, func(*testing.T, *silEnv) {}},
 		{"held, no longer marked", false, job("after_mute = false, " + held)},
 		{"retried, no longer marked", false, job("after_mute = false, " + frozen + ", " + failed + ", due_at = now() + interval '1 hour'")},
-		{"own part", false, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, seq int64) error {
-			_, err := tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: was, Seq: seq, CreatedAt: time.Now()}})
+		{"own part", false, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, refused uuid.UUID, seq int64) error {
+			_, err := tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: was, Seq: seq, CreatedAt: time.Now(), Refused: refused}})
 			return err
 		})},
 		{"digest on its way", true, func(*testing.T, *silEnv) {}},
@@ -106,7 +106,7 @@ func TestMovedWaits(t *testing.T) {
 			storetest.Exec(t, x.tdb.SuperURL, "UPDATE notify_digests SET state = 'open', sealed = true, due_at = $2, job_id = gen_random_uuid(), cause = 'rate_limit' WHERE org_id = $1", uuid.UUID(x.org), x.at(9000))
 			x.delivered(t)
 		}},
-		{"short form of a digest", true, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, _ int64) error {
+		{"short form of a digest", true, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, _ uuid.UUID, _ int64) error {
 			_, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{was})
 			return err
 		})},

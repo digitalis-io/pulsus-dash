@@ -520,7 +520,7 @@ is a later step.
 per replica ≈ workers ÷ median send latency: 16 workers at 0.5 s is about 32 sends per second, and
 all replicas share the queue. A worker claims at most 32 jobs per organisation per pass. A slow or
 dead receiver holds a worker for up to its timeout (at most 30 s) per attempt, so raise `workers`
-if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow.
+if `dash_alerting_delivery_oldest_due_seconds` grows while receivers are slow. A backlog [after a broad silence](#after-a-broad-silence) isn't in that gauge and needs no more workers.
 
 **Dispatch.** The dispatcher runs on the leader after the evaluator, within 1.5 s per pass: it
 ingests at most 1,000 outbox events per organisation and pass, then flushes due groups in one
@@ -656,8 +656,10 @@ every replica reports the same values whatever its own clock; alert on `max`.
 |---|---|---|
 | `dash_alerting_outbox_pending` | gauge | outbox events the dispatcher has not ingested |
 | `dash_alerting_outbox_oldest_pending_seconds` | gauge | age of the oldest of them since it became visible |
-| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs |
-| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due unfinished job has waited (0 while none is due) |
+| `dash_alerting_delivery_jobs_pending` | gauge | unfinished delivery jobs, but those after a silence |
+| `dash_alerting_delivery_oldest_due_seconds` | gauge | how long the oldest due one of these has waited (0 while none is due) |
+| `dash_alerting_delivery_after_mute_jobs_pending` | gauge | unfinished delivery jobs that only tell alerts at the [end of a silence](#after-a-broad-silence) |
+| `dash_alerting_delivery_after_mute_oldest_due_seconds` | gauge | how long the oldest due one of these has waited. Hours are normal after a broad silence, where a receiver has a low limit |
 | `dash_alerting_incident_grouper_lag_seconds` | gauge | age of the oldest transition event the incident grouper has not read (above its cursor), over every organisation; 0 or a few seconds when healthy (an event read but held for the watermark is no longer counted) ([incident grouping](#incident-grouping)) |
 
 The incident grouper registers two counters on every replica (only the leader's move):
@@ -774,7 +776,7 @@ Alert on the metrics; the logs and tables in the third column find the cause
 | Dispatch behind | `max(dash_alerting_outbox_oldest_pending_seconds) > 60` | unconsumed `alert_events` ([nothing is sent](#nothing-is-sent)) |
 | Notifications with nowhere to go | `sum(increase(dash_alerting_dispatch_skipped_total[15m])) > 0` | `alerting_dispatch_no_receiver` (hourly per organisation) |
 | Dispatcher failing | `sum(increase(dash_alerting_dispatch_failed_total[15m])) > 0` | `alerting_dispatch_failed` with `stage` |
-| Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at` |
+| Deliveries backing up | `max(dash_alerting_delivery_oldest_due_seconds) > 60` | `delivery_jobs` pending count and oldest `due_at`. The messages [after a broad silence](#after-a-broad-silence) aren't counted: they may wait for hours, behind these |
 | Deliveries failing or expiring | `sum(increase(dash_alerting_delivery_attempts_total{outcome=~"failed\|expired"}[15m])) > 0` | `alerting_delivery_failed`, `alerting_delivery_expired`; `contactPoints[].health` in the status |
 | Egress denials | `sum by (reason) (increase(dash_egress_denied_total[15m])) > 0` | `alerting_delivery_refused` with its `reason`; [egress denied](#egress-denied) |
 | Redaction policy | `sum by (stage) (increase(pulsus_redaction_policy_failures_total[15m])) > 0` | `alerting_delivery_failed class=redaction`, `alerting_delivery_deferred class=redaction_unavailable`, `redaction_policy_unusable` |
@@ -1198,10 +1200,6 @@ ordinary jobs, invisible to older replicas (their `due_at` is `infinity`; the re
 `digest_due_at`). Nothing is dropped: a held notification waits in a digest or in the queue, and
 ends `expired` only past `job_lifetime` like any job.
 
-**After a broad silence** the messages about alerts that come out of it wait behind those of new alerts and use at most half of each limit and of each worker's slots
-([how](../server/alert-delivery.md#messages-after-a-mute)). `dash_alerting_delivery_jobs_pending` and `dash_alerting_delivery_oldest_due_seconds` can be high for a long time then: 2,000 groups at 30 messages a minute take over
-two hours. New pages aren't held up. To see how many wait (after binding the organisation as below): `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`.
-
 **A refused digest.** A receiver that refuses a digest for its content or size gets one short message instead (one more send
 token). If a contact point often fails with 413, set its webhook's `maxAlerts` or raise the receiver's limit. The
 short form needs 64 KiB for a webhook at most, with a public URL of usual length.
@@ -1249,6 +1247,13 @@ SELECT d.integration_uid, d.cause, d.state, d.members, d.due_at, d.host, j.statu
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id ORDER BY d.due_at;
 SELECT bucket, cardinality(sent_at), updated_at FROM notify_rate_buckets ORDER BY bucket;
 ```
+
+### After a broad silence
+
+The messages about alerts that come out of a broad [silence](../server/silences.md) wait behind those of new alerts and use at most half of each limit and of each worker's slots
+([how](../server/alert-delivery.md#messages-after-a-mute)). That can take long: 2,000 groups at 30 messages a minute take over two hours. New pages aren't held up, and more workers don't help. These messages have gauges of
+their own, `dash_alerting_delivery_after_mute_jobs_pending` and `dash_alerting_delivery_after_mute_oldest_due_seconds`; the two without `after_mute` go on showing whether other messages back up. One that a new message of its group
+follows counts as ordinary from then on. In the database (bind the organisation first, as for the [limits](#rate-limits-and-digests)) they are `SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND after_mute`, and those still in a digest `SELECT sum(members) FROM notify_digests WHERE cause = 'after_mute' AND state = 'open'`.
 
 ### Webhook client certificates and OAuth2
 

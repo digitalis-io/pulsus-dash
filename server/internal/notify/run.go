@@ -125,6 +125,8 @@ type job struct {
 	diag        func(model.SlotError)
 	digestFixed int
 	oversize    []byte
+	// remaking: a digest's stored body is made anew (freshDigest).
+	remaking bool
 	// The send gate's freeze of a digest (#703): the payload's digest and pause rules as claimed
 	// (each render's freeze filters them afresh) and the owner members' lineages by hex key.
 	origDigest    *model.Digest
@@ -873,8 +875,8 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 					again, err = r.sendAgain(ctx, tx, o)
 				}
 			}
-			if err == nil && rows > 0 && final && r.short() {
-				err = r.recordShort(ctx, tx)
+			if err == nil && rows > 0 && final && r.remade() {
+				err = r.recordRemade(ctx, tx)
 			}
 			return err
 		})
@@ -948,6 +950,11 @@ func (r *job) expire(ctx context.Context, reason string) {
 		}
 		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", reason); err != nil || rows == 0 {
 			return err
+		}
+		if r.remade() {
+			if err := r.recordRemade(ctx, tx); err != nil {
+				return err
+			}
 		}
 		return tx.InsertDeliveryDecision(ctx, r.decision(decision))
 	})

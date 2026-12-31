@@ -1056,24 +1056,28 @@ func (q *Queries) MarkLostUnknown(ctx context.Context, arg MarkLostUnknownParams
 
 const newWaitsForToken = `-- name: NewWaitsForToken :one
 SELECT EXISTS (SELECT 1 FROM delivery_jobs d WHERE d.org_id = $1 AND NOT d.after_mute AND d.done_at IS NULL AND d.last_error = $2::text
-  AND (d.contact_point_id = $3 AND d.integration_uid = $4
-    OR $5::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
-      AND h.integration_uid = d.integration_uid AND h.host = $5::text)))::boolean
+  AND coalesce(d.gate_due_at, d.digest_due_at, d.due_at) <= clock_timestamp() + interval '1 second'
+  AND ($3::boolean AND d.contact_point_id = $4 AND d.integration_uid = $5
+    OR $6::text <> '' AND EXISTS (SELECT 1 FROM notify_integration_hosts h WHERE h.org_id = d.org_id AND h.contact_point_id = d.contact_point_id
+      AND h.integration_uid = d.integration_uid AND h.host = $6::text)))::boolean
 `
 
 type NewWaitsForTokenParams struct {
 	OrgID          pgtype.UUID
 	Token          string
+	Own            bool
 	ContactPointID pgtype.UUID
 	IntegrationUid string
 	Host           string
 }
 
-// NewWaitsForToken is whether a job that isn't after_mute waits for a send token of the integration, or of its host when host is not ”.
+// NewWaitsForToken is whether a job that isn't after_mute waits for the next token of a log with a limit of one: of the integration's if own is set, of its host's when host is not
+// ”. Which log a job waits for isn't recorded, but until when it does: the token that is there now, or comes back within a second, is meant only for one that is due by then.
 func (q *Queries) NewWaitsForToken(ctx context.Context, arg NewWaitsForTokenParams) (bool, error) {
 	row := q.db.QueryRow(ctx, newWaitsForToken,
 		arg.OrgID,
 		arg.Token,
+		arg.Own,
 		arg.ContactPointID,
 		arg.IntegrationUid,
 		arg.Host,
@@ -1371,7 +1375,7 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
   payload = coalesce($4::text::jsonb, payload)
-WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL)
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL OR payload#>>'{digest,cause}' = 'after_mute')
 `
 
 type SetDeliveryJobBodyParams struct {
@@ -1386,7 +1390,7 @@ type SetDeliveryJobBodyParams struct {
 
 // SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 // freeze persists its filtered members for the retries, #703).
-// A digest's short form (#806) may be stored again: its body is made anew from what is still news.
+// A digest's short form (#806) and one after a mute (ADR-0098) may be stored again: the body is made anew from what is still news.
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,

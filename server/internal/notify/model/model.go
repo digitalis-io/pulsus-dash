@@ -60,7 +60,7 @@ type Digest struct {
 	// Sent is how many of Members the frozen body has (#806). Short is set on a refused digest's short form: the refusal.
 	Sent  int    `json:"sent,omitempty"`
 	Short string `json:"short,omitempty"`
-	// Says is what a short form's stored body says, as the history records it at the job's end.
+	// Says is what the stored body of a short form or of an after_mute digest says, which may be made anew, as the history records it at the job's end.
 	Says json.RawMessage `json:"says,omitempty"`
 }
 
