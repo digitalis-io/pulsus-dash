@@ -11,11 +11,11 @@ export const isObj = (v: unknown): v is Obj =>
 export const isCount = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
-/** The body of a 200; an abort as it is, any other failure an `ApiError`. */
-export async function answer(
+/** What a 200 brought, whatever it is; an abort as it is, any other failure an `ApiError`. */
+export async function answered(
   request: () => Promise<{ data?: unknown; error?: unknown; response: Response }>,
   planned?: PlannedDecoder,
-): Promise<Obj> {
+): Promise<unknown> {
   let r: Awaited<ReturnType<typeof request>>;
   try {
     r = await request();
@@ -29,6 +29,12 @@ export async function answer(
     if (after !== null) e.detail.hint = { ...e.detail.hint, retryAfter: after };
     throw e;
   }
-  if (!isObj(r.data)) throw bad('the answer');
   return r.data;
+}
+
+/** The object a 200 brought; anything else is `badResponse`. */
+export async function answer(...of: Parameters<typeof answered>): Promise<Obj> {
+  const body = await answered(...of);
+  if (!isObj(body)) throw bad('the answer');
+  return body;
 }

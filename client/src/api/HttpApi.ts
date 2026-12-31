@@ -932,7 +932,7 @@ export class HttpApi implements Api {
   }
 
   traces(): Promise<TracesApi> {
-    return import('./http/traces').then((m) => m.notYet);
+    return import('./http/traces').then((m) => new m.HttpTraces(this.client));
   }
 
   users(): Promise<UsersApi> {

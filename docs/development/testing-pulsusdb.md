@@ -133,7 +133,7 @@ HTTP server notices that the client went away only once the body was read.
 ## In the dev stack: the generator
 
 `cmd/pulsus-fake` (`--listen`, default `localhost:9091`; `--transcripts DIR`, default the embedded
-set; `--generate`, default `true`; `--control`, default `false`, [below](#in-the-e2e-suite-control-mode)) serves the fake for `make dev-up` ([dev stack](dev-stack.md)).
+set; `--generate`, default `true`; `--traces`, default `true`, [below](#made-up-traces); `--control`, default `false`, [below](#in-the-e2e-suite-control-mode)) serves the fake for `make dev-up` ([dev stack](dev-stack.md)).
 With the generator on, an unmatched `/api/v1/query_range` or `/api/v1/query` gets one series
 `{fake="generated"}` with the value `sin(t / 600)` (t in seconds) on the request's grid or at its
 time, and `X-Pulsus-Query-Id: fake-generated`, so any query draws a line. It writes one JSON log
@@ -143,6 +143,36 @@ The image is `dev/pulsus-fake.Dockerfile`, a static binary on `scratch`; its
 `dev/pulsus-fake.Dockerfile.dockerignore` sends only `server/` (without `server/build`). The CI gate
 `ci:fake-image` builds and runs it and checks that `runtimeinfo` answers with
 `X-Pulsus-Query-Id: fake-runtimeinfo-1` within 10 s.
+
+## Made-up traces
+
+`internal/pulsusfake/tracegen` makes up traces, and `pulsus-fake` answers PulsusDB's routes of traces from them
+(`/api/traces/v1/`: `trace/{id}`, `search`, `tags`, `tag/{tag}/values`, `metrics/query_range`), after any transcript that matches.
+`--traces=false` turns it off; in tests `pulsusfake.Options.Traces` turns it on. All names, ids and values are invented.
+
+**The world.** One request every ten seconds, for ever: six in ten pay (`POST /checkout`, about 0.8 s and 55 steps in 8 services), the others read.
+From minute 20 to 40 of each hour the payments in `eu-west` are slow, as `typical` is. The same second always has the same request, so a search, numbers over time and a trace by its id
+agree with each other.
+
+**Named traces**, found by their ids alone (`tracegen.ID(name)`, `7ace` and then 1 to 7 in 28 hex digits):
+
+| Name | Id ends in | What it is for |
+|---|---|---|
+| `typical` | 1 | the story of the approved pictures: 2.84 s, 66 steps in 8 services, three attempts that each wait 589 ms for a connection, 18 equal queries in a row |
+| `wide` | 2 | 100,000 steps |
+| `deep` | 3 | 5,000 steps, each inside the one before |
+| `broken` | 4 | a parent that is missing, a ring, an id twice, a clock that differs, a step that still runs, one that outlives its parent |
+| `plain` | 5 | names and times, and nothing else |
+| `other` | 6 | told apart by a hall; no service anywhere |
+| `over` | 7 | past 256 MB and 250,000 steps; made while it is written, never held |
+
+**What is read of TraceQL:** one `{ … }`, or several joined by `&&` in a search; comparisons of attributes and of `name`, `kind`, `status`, `statusMessage`, `duration`,
+`trace:duration`, `trace:id`, `span:id`, `span:parentID`, `rootName` and the sign of `nestedSetParent`; `select`; `rate`, `count_over_time`, `sum`, `avg`, `min`, `max`, `quantile` and
+`histogram_over_time` with `by`, `topk` and `bottomk`; `compare`. The form of the answers is that of a development PulsusDB on 2026-12-31. Anything else, such as `>>`, is refused with
+400 and a text that says so, and so is a time of over 8 days.
+
+`wire/fixtures/trace-lines/*.ndjson` are three of these traces as our own API sends them (`TraceLine`,
+[ADR-0099](../../designs/adr/0099-one-trace-as-columns-in-lines.md)). The stub shows them. After a change of the generator: `go test ./internal/pulsusfake/tracegen -update` in `server/`.
 
 ## The flip generator (bench:leader-capacity)
 
@@ -366,6 +396,8 @@ with the `captured`, `pulsusdb`, `method` and `sanitised` header, and run the `l
 | `unit:query-hash` | `internal/keyhash/keyhash_test.go` |
 | `unit:contract-window` | `internal/pulsusdb/contract_window_test.go` |
 | `ci:go-test` (control mode, e2e transcripts) | `cmd/pulsus-fake/control_test.go`, `cmd/pulsus-fake/transcripts_test.go` |
+| `unit:tracegen` | `internal/pulsusfake/tracegen/tracegen_test.go`, `internal/pulsusfake/fake_test.go` (`TestTraces`) |
+| `unit:trace-lines` (the fixtures) | `internal/gateway/openapi_traces_test.go`, `internal/pulsusfake/tracegen/tracegen_test.go` (`TestLines`) |
 | `ci:go-test` (the flip generator, #591) | `internal/pulsusfake/fake_test.go` (`TestFlipValues`, `TestFlipRate`, `TestGenerateDelay`), `cmd/pulsus-fake/main_test.go` (`TestFlipFlags`) |
 | `unit:stream-decode`, `unit:updec`, `unit:decoration`, `unit:retry-budget`, `unit:tenant-limit`, `unit:timeout-budget`, `unit:credential-strength`, `unit:virtual-guard`, `unit:sanitise`, `unit:error-position`, `unit:promql-step` | `internal/pulsusdb/*_test.go` |
 | `unit:range-golden`, `unit:range-streams`, `unit:range-abort`, `unit:prom-routes`, `unit:body-validation`, `unit:upstream-errors`, `unit:deadlines`, `unit:body-limits`, `unit:redact-adversarial`, `unit:redact-prop`, `unit:permission-declared` | `internal/gateway/*_test.go` |

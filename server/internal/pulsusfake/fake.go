@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/tracegen"
 )
 
 // Options configure a Fake. Generate answers an unmatched /api/v1/query_range or /api/v1/query
@@ -34,7 +36,7 @@ type Options struct {
 	// GenerateDelay is waited before every generated answer; a request cancelled meanwhile is
 	// recorded as for a transcript's DelayMs.
 	GenerateDelay time.Duration
-	// Traces answers the routes of traces from made-up ones; not there yet.
+	// Traces answers what no transcript answers under /api/traces/v1/ from the made-up traces of tracegen.
 	Traces bool
 }
 
@@ -102,10 +104,11 @@ func (f *Fake) Serve(w http.ResponseWriter, r *http.Request) Recorded {
 		}
 	}
 	generate := t == nil && f.o.Generate && (r.URL.Path == "/api/v1/query_range" || r.URL.Path == "/api/v1/query")
+	traces := t == nil && f.o.Traces && tracegen.Serves(r.URL.Path)
 	switch {
 	case t != nil:
 		rec.Transcript = t.Name
-	case generate:
+	case generate, traces:
 		rec.Transcript = "generated"
 	}
 	f.add(rec)
@@ -114,6 +117,13 @@ func (f *Fake) Serve(w http.ResponseWriter, r *http.Request) Recorded {
 		f.replay(w, r, rec, t.Response)
 	case generate:
 		f.generate(w, r, rec)
+	case traces:
+		tracegen.Serve(w, r)
+		if r.Context().Err() != nil {
+			f.cancelled(rec)
+			break
+		}
+		f.update(rec, func(x *Recorded) { x.Completed = true })
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
