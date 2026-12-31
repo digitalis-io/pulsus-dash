@@ -18,6 +18,10 @@ const RIGHT = 14;
 const LONG = 2_840_000;
 
 const lanes = (page: Page) => page.getByRole('application');
+/** The details of a step. */
+const details = (page: Page) => page.locator('[data-trace-step]');
+/** The lanes have moved aside for them. */
+const aside = (page: Page) => page.locator('[data-room] [data-trace-step]');
 const moment = (page: Page) => page.getByRole('region', { name: 'At this moment' });
 const sentence = (page: Page) => page.locator('main').getByRole('heading', { level: 2 }).first();
 
@@ -101,6 +105,7 @@ test.describe('e2e:trace-page', () => {
     expect(from).toBeCloseTo(1_139_000 - 0.15 * 589_000, -4);
     expect(to).toBeCloseTo(1_728_000 + 0.15 * 589_000, -4);
 
+    await expect(aside(page)).toBeVisible();
     await page.getByRole('button', { name: 'Zoom out' }).click();
     await expect.poll(() => view(page)[1] - view(page)[0]).toBeCloseTo(2 * (to - from), -4);
     const bar = page.locator('[title="Drag to move through the trace"]');
@@ -120,7 +125,7 @@ test.describe('e2e:trace-page', () => {
     const b = await box(page);
     const fraud = b.y + b.height * 0.72;
     await page.mouse.click(b.at(2.2 / 2.84), fraud);
-    const sheet = page.getByRole('complementary');
+    const sheet = details(page);
     await expect(sheet.getByRole('heading', { name: 'wait for connection' })).toBeVisible();
     // The lanes make room once no second click can come: nothing of them is under the details.
     const right = async (): Promise<number> => {
@@ -151,7 +156,7 @@ test.describe('e2e:trace-page', () => {
     const b = await box(page);
     await page.mouse.dblclick(b.at(2.2 / 2.84), b.y + b.height * 0.72);
     await expect.poll(() => view(page)[0]).toBeGreaterThan(1_700_000);
-    await expect(page.getByRole('complementary')).toBeVisible();
+    await expect(details(page)).toBeVisible();
   });
 
   test('under reduced motion every move is a cut', async ({ page }) => {
