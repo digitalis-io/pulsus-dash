@@ -28,7 +28,7 @@ func isBusy(err error) string {
 const short, never = 100 * time.Millisecond, time.Hour
 
 func fewPlaces() bigReadLimits {
-	return bigReadLimits{places: 4, tenant: 2, large: 2, waiting: 3, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}
+	return bigReadLimits{places: 4, tenant: 2, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}
 }
 
 func enterOne(t *testing.T, b *BigReads, who uuid.UUID, token bool) *Place {
@@ -123,7 +123,7 @@ func TestBigReadsLarge(t *testing.T) {
 	until(t, "the second waits", func() bool { return b.big.waiting.Load() == 1 })
 	a3, third := large(ada, false)
 	until(t, "the third waits", func() bool { return b.big.waiting.Load() == 2 })
-	for _, token := range []bool{true, false} { // its seats are taken, though the server has two more
+	for _, token := range []bool{true, false} { // its seats are taken
 		p, got := large(ada, token)
 		if err := soon("a tenant's fourth", got); isBusy(err) != "large_read_places" {
 			t.Errorf("a tenant's fourth: %v", err)
@@ -182,9 +182,48 @@ func TestBigReadsLarge(t *testing.T) {
 	}
 }
 
+// Two tenants that ask for more large traces than they may have wait for themselves alone: a third one is queued for the server's
+// place, and gets it as soon as one is free.
+func TestBigReadsThirdTenant(t *testing.T) {
+	ctx := context.Background()
+	b := newBigReads(bigReadLimits{places: 20, tenant: 10, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: short, waitLarge: never}, nil)
+	var first []*Place
+	waited := make(chan error, 4)
+	for _, who := range []uuid.UUID{uuid.New(), uuid.New()} {
+		p := enterOne(t, b, who, false)
+		if err := p.Large(ctx); err != nil {
+			t.Fatal(err)
+		}
+		first = append(first, p)
+		for range 2 {
+			p := enterOne(t, b, who, false)
+			go func() {
+				err := p.Large(ctx)
+				p.Release()
+				waited <- err
+			}()
+		}
+	}
+	until(t, "two of each wait", func() bool { return b.big.waiting.Load() == 4 })
+	third, got := enterOne(t, b, uuid.New(), false), make(chan error, 1)
+	go func() { got <- third.Large(ctx) }()
+	until(t, "the third tenant waits or is refused", func() bool { return b.big.waiting.Load() == 5 || len(got) == 1 })
+	first[0].Release()
+	if err := <-got; err != nil {
+		t.Errorf("the third tenant: %v", err)
+	}
+	third.Release()
+	first[1].Release()
+	for range 4 {
+		if err := <-waited; err != nil {
+			t.Errorf("who waited: %v", err)
+		}
+	}
+}
+
 // Whatever happens at once, never more than the limits have a place, and all are free in the end.
 func TestBigReadsRace(t *testing.T) {
-	l := bigReadLimits{places: 5, tenant: 3, large: 2, waiting: 3, tenantLarge: 1, tenantWaiting: 2, wait: 5 * time.Millisecond, waitLarge: 5 * time.Millisecond}
+	l := bigReadLimits{places: 5, tenant: 3, large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: 5 * time.Millisecond, waitLarge: 5 * time.Millisecond}
 	b := newBigReads(l, nil)
 	tenants := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
 	var in, large [4]atomic.Int64 // of each tenant, and of all
