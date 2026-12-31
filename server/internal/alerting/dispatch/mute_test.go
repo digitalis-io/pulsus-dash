@@ -143,7 +143,7 @@ func TestInherit(t *testing.T) {
 // TestHeldCopies: which marks the new copies of an alert that changes its state start with.
 func TestHeldCopies(t *testing.T) {
 	at := func(s int) time.Time { return time.Unix(int64(1_800_000_000+s), 0).UTC() }
-	a, b := Copy{Group: [32]byte{1}}, Copy{Group: [32]byte{2}}
+	a, b, d := Copy{Group: [32]byte{1}}, Copy{Group: [32]byte{2}}, Copy{Group: [32]byte{3}}
 	ep := func(from, until int, cs ...Copy) Placed {
 		p := Placed{Episode: Episode{Member: Member{State: stateFiring, Start: at(from)}}, Copies: cs}
 		if until > 0 {
@@ -170,9 +170,45 @@ func TestHeldCopies(t *testing.T) {
 		{"not held back", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): ""}, map[store.CopyRef]string{}},
 		{"told since", []Placed{ep(0, 10, a), ep(10, 20, b), ep(20, 0, a)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 10): ""}, map[store.CopyRef]string{}},
 		{"over in between", []Placed{ep(0, 10, a), ep(15, 0, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x"}, map[store.CopyRef]string{}},
+		{"asked for, to another group", []Placed{ep(0, 10, a), ep(10, 0, b)}, map[store.CopyRef]string{ref(a, 0): askedMark}, map[store.CopyRef]string{ref(b, 10): askedMark}},
+		{"asked for, in its group", []Placed{ep(0, 10, a), ep(10, 0, a)}, map[store.CopyRef]string{ref(a, 0): askedMark}, map[store.CopyRef]string{ref(a, 10): askedMark}},
+		{"asked for in one group, held back in another", []Placed{ep(0, 10, a, b), ep(10, 0, d)}, map[store.CopyRef]string{ref(a, 0): askedMark, ref(b, 0): "silence:x"},
+			map[store.CopyRef]string{ref(d, 10): movedMark}},
 		{"nothing new", []Placed{ep(0, 0, a, b)}, map[store.CopyRef]string{ref(a, 0): "silence:x", ref(b, 0): ""}, map[store.CopyRef]string{}},
 	} {
 		if got := heldCopies(k.list, k.marks); !maps.Equal(got, k.want) {
+			t.Errorf("%s: %v, want %v", k.name, got, k.want)
+		}
+	}
+}
+
+// TestTellsAfterMute: a message is marked when all that it tells comes out of a mute, for the first time or again, and each end in it is of an
+// alert that goes on in another state with it.
+func TestTellsAfterMute(t *testing.T) {
+	a, b, c := key(ruleR, 1), key(ruleR, 2), key(ruleS, 3)
+	muted := func(e Episode) Episode { e.MutedBy = "silence:x"; return e }
+	ea, eb, ec := ep(a, "firing", 0, nil, 1), ep(b, "firing", 0, nil, 2), ep(c, "firing", 0, nil, 3)
+	aEnd, aNow, bEnd := ep(a, "firing", 0, tp(50), 4), ep(a, "nodata", 50, nil, 5), ep(b, "firing", 0, tp(50), 6)
+	told := Last{Found: true, Firing: []Member{ea.Member}, Carried: []Member{eb.Member}}
+	for _, k := range []struct {
+		name string
+		last Last
+		win  RoutedWindow
+		want bool
+	}{
+		{"told again", told, RoutedWindow{Active: []Episode{muted(ea), eb}, Unmuted: []Episode{muted(ea)}}, true},
+		{"never told before", Last{}, RoutedWindow{Active: []Episode{muted(ec)}}, true},
+		{"another group waits for it", Last{}, RoutedWindow{Active: []Episode{func(e Episode) Episode { e.MutedBy = askedMark; return e }(ec)}}, false},
+		{"a new alert too", told, RoutedWindow{Active: []Episode{muted(ea), ec}}, false},
+		{"a new alert alone", told, RoutedWindow{Active: []Episode{ea, ec}}, false},
+		{"a repeat", told, RoutedWindow{Active: []Episode{ea, eb}}, false},
+		{"NoData now", told, RoutedWindow{Active: []Episode{muted(aNow), eb}, Resolved: []Episode{aEnd}}, true},
+		{"another's end", told, RoutedWindow{Active: []Episode{muted(aNow)}, Resolved: []Episode{aEnd, bEnd}}, false},
+		{"NoData now, but no mute", told, RoutedWindow{Active: []Episode{aNow, muted(eb)}, Resolved: []Episode{aEnd}}, false},
+		{"an end alone", told, RoutedWindow{Resolved: []Episode{aEnd, bEnd}}, false},
+		{"the rule notifies anew", told, RoutedWindow{Active: []Episode{muted(ea), eb}, Fresh: true}, false},
+	} {
+		if got := tellsAfterMute(k.last, k.win); got != k.want {
 			t.Errorf("%s: %v, want %v", k.name, got, k.want)
 		}
 	}

@@ -103,6 +103,8 @@ ok := hmac.Equal([]byte("sha256="+hex.EncodeToString(mac.Sum(nil))), []byte(r.He
 A request that timed out may still be processed late by your service. After a long wait (a paused rule, a long
 `Retry-After`) a newer message can pass an older one. It then also lists the alerts that ended in the older one,
 `resolved` with their own `endsAt`, and the older one is not sent: [order](alert-delivery.md#order).
+`status` is that of the group: it can be `firing` in a request that lists only alerts that ended, when an earlier request told of others that still fire
+([what is left of an older message](alert-delivery.md#nothing-older-than-what-was-sent)).
 
 ## Client certificates
 

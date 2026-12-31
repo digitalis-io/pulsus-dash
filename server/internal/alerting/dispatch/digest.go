@@ -23,9 +23,11 @@ import (
 // The dispatcher's side of the rate limits and digests (#633, T16-015): admission at enqueue
 // (§4.2), the digest flush phase (§4.3) and a digest job's payload (§3.4).
 
-// The digest causes and the coalesced rows' reasons.
+// The digest causes and the coalesced rows' reasons. causeAfterMute is the rate limit's for messages that only tell alerts after a mute
+// (ADR-0098); their rows' reason is the rate limit too.
 const (
 	causeRateLimit = "rate_limit"
+	causeAfterMute = "after_mute"
 	causeSchedule  = "schedule"
 	reasonUnknown  = "host_unknown"
 )
@@ -49,9 +51,14 @@ func (d *Dispatcher) hostKeys() []string {
 // email digest mode taking every alert's severity (schedule); an unknown host with host limits set
 // (rate_limit, due now); no limit (a job); a pending digest of the integration or its host (rate
 // limit, due no earlier than it, no token taken); a token of every log (a job); else coalesced,
-// due when the tokens return.
-func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte) (bool, error) {
+// due when the tokens return. A notification afterMute has half of each limit and a digest of its own, for which no other waits (ADR-0098); the worker keeps
+// the order of a group whatever goes first (ADR-0086 §10).
+func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, afterMute bool) (bool, error) {
 	ctx, tx := f.ctx(), f.tx
+	cause := causeRateLimit
+	if afterMute {
+		cause = causeAfterMute
+	}
 	cp, uid := rt.snap.Receiver, rt.uids[idx]
 	if dg := rt.digests[idx]; dg != nil && scheduleMatch(n, dg.Severities) {
 		return false, f.coalesce(rt, idx, key, n, payload, causeSchedule, causeSchedule, "", f.now.Add(time.Duration(dg.IntervalSeconds)*time.Second))
@@ -65,15 +72,18 @@ func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification,
 		if !ok {
 			f.out.hostUnknown++
 			f.d.log.Warn("alerting_host_unknown", "org", f.org.String(), "contact_point", cp.String(), "integration", uid)
-			return false, f.coalesce(rt, idx, key, n, payload, causeRateLimit, reasonUnknown, "", f.now)
+			return false, f.coalesce(rt, idx, key, n, payload, cause, reasonUnknown, "", f.now)
 		}
 		host = h
 	}
 	lim := notify.Limits("a", cp, uid, rt.rateLimit, host, f.d.o.HostLimits)
+	if afterMute {
+		lim = notify.AfterMuteLimits(lim)
+	}
 	if len(lim) == 0 {
 		return true, nil
 	}
-	_, maxDue, err := tx.PendingDigests(ctx, cp, uid, host)
+	_, maxDue, err := tx.PendingDigests(ctx, cp, uid, host, afterMute)
 	if err != nil {
 		return false, err
 	}
@@ -82,13 +92,13 @@ func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification,
 		if err != nil {
 			return false, err
 		}
-		return false, f.coalesce(rt, idx, key, n, payload, causeRateLimit, causeRateLimit, host, maxTime(*maxDue, due))
+		return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, maxTime(*maxDue, due))
 	}
 	ok, due, err := notify.TakeAll(ctx, tx, lim, f.now, f.fence.Token, false)
 	if err != nil || ok {
 		return ok, err
 	}
-	return false, f.coalesce(rt, idx, key, n, payload, causeRateLimit, causeRateLimit, host, due)
+	return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, due)
 }
 
 // coalesce adds the notification to the integration's open digest of cause, opening one due at
@@ -124,8 +134,8 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 			return err
 		}
 	}
-	// The database's time, as the created_at of a later job is, under the group's lock (#789). The payload has more
-	// than n: the thread.
+	// The database's time, as the created_at of a later job is, under the group's lock (#789), and the place among the group's messages, as its
+	// order_seq is (ADR-0086 §10). The payload has more than n: the thread.
 	var placed notify.Notification
 	if err := json.Unmarshal(payload, &placed); err != nil {
 		return fmt.Errorf("dispatch: digest member: %w", err)
@@ -135,6 +145,9 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 		return err
 	}
 	placed.CollectedAt = &at
+	if placed.Seq, err = tx.NextOrderSeq(ctx); err != nil {
+		return err
+	}
 	if payload, err = json.Marshal(placed); err != nil {
 		return fmt.Errorf("dispatch: digest member: %w", err)
 	}
@@ -332,6 +345,9 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 	var lim map[string]RateLimit
 	if active {
 		lim = notify.Limits("a", dg.ContactPointID, dg.IntegrationUID, rt.rateLimit, host, d.o.HostLimits)
+		if dg.Cause == causeAfterMute {
+			lim = notify.AfterMuteLimits(lim)
+		}
 		if dg.DueAt.After(now) && (len(lim) > 0 || (dg.Cause == causeSchedule && scheduled)) {
 			return nil
 		}
@@ -368,7 +384,7 @@ func (d *Dispatcher) flushDigest(ctx context.Context, tx *store.OrgTx, org core.
 	if _, err := tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: dg.JobID, IdemKey: notify.JobKey(key[:], int(dg.IntegrationIdx)),
 		ContactPointID: dg.ContactPointID, IntegrationUID: dg.IntegrationUID, IntegrationIdx: dg.IntegrationIdx, IntegrationKind: dg.IntegrationKind,
 		Kind: "notification", MaxAttempts: rt.maxAttempts, TimeoutMs: rt.timeoutMs, Lifetime: d.o.JobLifetime, Fencing: fence.Token, Payload: payload,
-		DigestDue: true}}); err != nil {
+		DigestDue: true, AfterMute: dg.Cause == causeAfterMute}}); err != nil {
 		return err
 	}
 	if err := tx.MarkDigestSending(ctx, dg.ID, fence.Token); err != nil {
@@ -474,7 +490,7 @@ func dropTold(ms []store.DigestMember, told toldAlerts, version int64) ([]store.
 			if err := json.Unmarshal(m.Payload, &n); err != nil {
 				return nil, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
 			}
-			rest, left := withoutTold(n, gone)
+			rest, left := notify.Without(n, gone)
 			if !left {
 				continue
 			}
@@ -486,35 +502,6 @@ func dropTold(ms []store.DigestMember, told toldAlerts, version int64) ([]store.
 		out = append(out, m)
 	}
 	return out, nil
-}
-
-// withoutTold is n without the alerts that were told, by index: its status, its common labels and annotations, and the rules
-// whose pause holds it are those of the rest. It reports false when every alert was told.
-func withoutTold(n notify.Notification, told []bool) (notify.Notification, bool) {
-	if !slices.Contains(told, true) {
-		return n, true
-	}
-	rest := make([]notify.Alert, 0, len(n.Alerts))
-	stay, gone := map[uuid.UUID]bool{}, map[uuid.UUID]bool{} // rules
-	n.Status = "resolved"
-	for i, a := range n.Alerts {
-		if told[i] {
-			gone[a.RuleID] = true
-			continue
-		}
-		rest, stay[a.RuleID] = append(rest, a), true
-		if a.Status == "firing" {
-			n.Status = "firing"
-		}
-	}
-	n.Alerts = rest
-	n.CommonLabels = common(rest, func(a notify.Alert) map[string]string { return a.Labels })
-	n.CommonAnnotations = common(rest, func(a notify.Alert) map[string]string { return a.Annotations })
-	if n.PauseCheckRules != nil {
-		rules := slices.DeleteFunc(slices.Clone(*n.PauseCheckRules), func(r uuid.UUID) bool { return gone[r] && !stay[r] })
-		n.PauseCheckRules = &rules
-	}
-	return n, len(rest) > 0
 }
 
 // namedAlerts is how many alerts a message of kind can have for each to be named in it. A webhook's body has them all; the

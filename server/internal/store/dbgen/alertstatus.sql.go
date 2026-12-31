@@ -16,21 +16,26 @@ SELECT
   (SELECT count(*) FROM alert_events e WHERE e.org_id = $1 AND e.consumed_at IS NULL)::bigint AS events,
   greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(e.visible_at, e.created_at))) FROM alert_events e
     WHERE e.org_id = $1 AND e.consumed_at IS NULL), 0))::float8 AS events_age_s,
-  (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL)::bigint AS jobs,
-  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.digest_due_at, j.send_at, j.due_at))) FROM delivery_jobs j
-    WHERE j.org_id = $1 AND j.done_at IS NULL), 0))::float8 AS jobs_due_age_s
+  (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL AND NOT j.after_mute)::bigint AS jobs,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.gate_due_at, j.digest_due_at, j.send_at, j.due_at))) FROM delivery_jobs j
+    WHERE j.org_id = $1 AND j.done_at IS NULL AND NOT j.after_mute), 0))::float8 AS jobs_due_age_s,
+  (SELECT count(*) FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL AND j.after_mute)::bigint AS muted_jobs,
+  greatest(0, COALESCE((SELECT extract(epoch FROM now() - min(coalesce(j.gate_due_at, j.digest_due_at, j.send_at, j.due_at))) FROM delivery_jobs j
+    WHERE j.org_id = $1 AND j.done_at IS NULL AND j.after_mute), 0))::float8 AS muted_due_age_s
 `
 
 type BacklogProbeRow struct {
-	Events      int64
-	EventsAgeS  float64
-	Jobs        int64
-	JobsDueAgeS float64
+	Events       int64
+	EventsAgeS   float64
+	Jobs         int64
+	JobsDueAgeS  float64
+	MutedJobs    int64
+	MutedDueAgeS float64
 }
 
 // BacklogProbe is the backlog gauges' read of one organisation (#580): pending outbox events and
 // unfinished delivery jobs, and the oldest of each as an age in seconds computed by Postgres (now()
-// minus visible_at, or due_at; 0 for none or a time ahead), so a replica's own clock never enters.
+// minus visible_at, or the due time, which for a gated job is gate_due_at; 0 for none or a time ahead), so a replica's own clock never enters. The jobs after a mute (ADR-0098) are apart: they may wait for hours.
 func (q *Queries) BacklogProbe(ctx context.Context, orgID pgtype.UUID) (BacklogProbeRow, error) {
 	row := q.db.QueryRow(ctx, backlogProbe, orgID)
 	var i BacklogProbeRow
@@ -39,6 +44,8 @@ func (q *Queries) BacklogProbe(ctx context.Context, orgID pgtype.UUID) (BacklogP
 		&i.EventsAgeS,
 		&i.Jobs,
 		&i.JobsDueAgeS,
+		&i.MutedJobs,
+		&i.MutedDueAgeS,
 	)
 	return i, err
 }

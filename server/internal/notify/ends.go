@@ -2,7 +2,6 @@ package notify
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -56,6 +55,7 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 		}
 	}
 	var firing, ended []Alert // taken over
+	var from []TookRef        // of ended
 	for seq := *r.j.OrderSeq; ; {
 		p, ok, err := tx.PreviousInLane(ctx, r.j.OrderKey, seq, msgStuck)
 		if err != nil {
@@ -75,6 +75,10 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 		for _, id := range passed {
 			seen[alertID{id[0], id[1]}] = true
 		}
+		var took []TookRef // what p took over itself, if it is frozen
+		if err := json.Unmarshal(p.Took, &took); err != nil {
+			return 0, fmt.Errorf("notify: alerts that an earlier message took over: %w", err)
+		}
 		fires := map[alertID]bool{}
 		for i := range as {
 			if as[i].Status == "firing" {
@@ -93,6 +97,11 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 				firing = append(firing, a)
 			case a.Status != "firing" && ends && !seen[id] && !fires[id]:
 				ended = append(ended, a)
+				t := TookRef{AlertRef: refOf(&a), Seq: p.Seq, At: p.CreatedAt.UTC()}
+				if i := slices.IndexFunc(took, func(x TookRef) bool { x.StartsAt = x.StartsAt.UTC(); return x.AlertRef == t.AlertRef && x.Seq > 0 }); i >= 0 {
+					t = took[i]
+				}
+				from = append(from, t)
 			}
 		}
 		for i := range as {
@@ -106,8 +115,11 @@ func (r *job) takeOver(ctx context.Context, tx *store.OrgTx) (int, error) {
 	for _, a := range slices.Concat(firing, ended) {
 		keepShared(r.n.CommonLabels, a.Labels)
 		keepShared(r.n.CommonAnnotations, a.Annotations)
-		r.n.Took = append(r.n.Took, refOf(&a))
 	}
+	for _, a := range firing { // it still fires by this message
+		r.n.Took = append(r.n.Took, TookRef{AlertRef: refOf(&a), Seq: *r.j.OrderSeq, At: r.j.CreatedAt.UTC()})
+	}
+	r.n.Took = append(r.n.Took, from...)
 	if len(firing) > 0 {
 		// Before the ended ones, as the dispatcher lists them: a long message is cut from its end.
 		at := slices.IndexFunc(r.n.Alerts, func(a Alert) bool { return a.Status != "firing" })
@@ -161,7 +173,7 @@ func ownPart(n Notification) Notification {
 	took := make(map[AlertRef]bool, len(n.Took))
 	for _, t := range n.Took {
 		t.StartsAt = t.StartsAt.UTC()
-		took[t] = true
+		took[t.AlertRef] = true
 	}
 	all := n.Alerts
 	n.Alerts, n.Status, n.Took, n.Alone = make([]Alert, 0, len(all)), "resolved", nil, true
@@ -174,6 +186,12 @@ func ownPart(n Notification) Notification {
 			n.Status = "firing"
 		}
 	}
+	shareAgain(&n)
+	return n
+}
+
+// shareAgain sets the common labels and annotations of n to those that its alerts share.
+func shareAgain(n *Notification) {
 	n.CommonLabels, n.CommonAnnotations = map[string]string{}, map[string]string{}
 	if len(n.Alerts) > 0 {
 		maps.Copy(n.CommonLabels, n.Alerts[0].Labels)
@@ -183,14 +201,14 @@ func ownPart(n Notification) Notification {
 		keepShared(n.CommonLabels, n.Alerts[i].Labels)
 		keepShared(n.CommonAnnotations, n.Alerts[i].Annotations)
 	}
-	return n
 }
 
 // sendAgain queues the own part of the job's message, which the receiver has refused, in the transaction that
 // ends the job (#790, ADR-0086 §7): a new job, so with a key of its own, at the same place in the lane. The
 // earlier messages, which this one passed, are due now and go first, unless they wait for something other
 // than the receiver. Its created_at is just after the refused job's, so the history has it before the later
-// messages; stuck counts its age from there. It returns the new job's id, or a zero one when the own part exists already.
+// messages; stuck counts its age from there. It is AfterMute if the refused one is; if that isn't, the earlier ones aren't any more either, since it passed them. It returns the
+// new job's id, or a zero one when the own part exists already.
 // A digest is sent again in its short form (#806).
 func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.UUID, error) {
 	if r.n.Digest != nil {
@@ -200,14 +218,11 @@ func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.U
 	if err != nil {
 		return uuid.UUID{}, fmt.Errorf("notify: a refused message's own part: %w", err)
 	}
-	id := uuidOf("oa1", r.j.ID)
-	n, err := tx.EnqueueInLane(ctx, []store.LaneJob{{Seq: *r.j.OrderSeq, CreatedAt: r.j.CreatedAt.Add(time.Microsecond), NewDeliveryJob: store.NewDeliveryJob{ID: id,
-		IdemKey: sha256.Sum256(append([]byte("alone1"), r.j.IdemKey[:]...)), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
-		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs,
-		ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload, LineageID: r.j.LineageID, OrderKey: r.j.OrderKey}}})
+	own := r.next("alone1", "oa1", payload)
+	n, err := tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: own, Seq: *r.j.OrderSeq, CreatedAt: r.j.CreatedAt.Add(time.Microsecond)}})
 	if err != nil || n == 0 {
 		return uuid.UUID{}, err
 	}
-	_, err = tx.WakeEarlierInLane(ctx, r.j.OrderKey, *r.j.OrderSeq, []string{msgRulePaused, msgSendToken, msgStuck})
-	return id, err
+	_, err = tx.WakeEarlierInLane(ctx, r.j.OrderKey, *r.j.OrderSeq, !r.j.AfterMute, msgSendToken, []string{msgRulePaused, msgSendToken, msgStuck})
+	return own.ID, err
 }

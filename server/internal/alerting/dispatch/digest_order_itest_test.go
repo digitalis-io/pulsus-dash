@@ -398,7 +398,7 @@ func TestDigestToldReadFails(t *testing.T) {
 }
 
 // TestDigestToldPartly (#789 §3): of G's three collected notifications a later mail told some alerts. C's end is told by the
-// digest alone, so it stays; H, which has no later message, stays whole. The digest counts what is left.
+// digest alone, so it stays, but not that C fires, which that mail no longer lists; H, which has no later message, stays whole. The digest counts what is left.
 func TestDigestToldPartly(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -425,15 +425,12 @@ func TestDigestToldPartly(t *testing.T) {
 			e.passAt(t, d, w, at(3600).Add(tt.GroupWait))
 			e.drain(t)
 			e.wantTold(t, map[uuid.UUID]string{g: "g", x: "h"}, "g: A B", "digest g: -C; h: A")
-			if got := e.digested(t, g); got != "C | -C" {
-				t.Errorf("G in the digest: %q, want C, then its end", got)
-			}
 			mail := string(srv.Data()[1])
-			if !strings.Contains(mail, "Subject: Digest: 3 notifications") {
-				t.Errorf("the digest does not count the 3 notifications left: %s", mail)
+			if !strings.Contains(mail, "Subject: Digest: 2 notifications") {
+				t.Errorf("the digest does not count the 2 notifications left: %s", mail)
 			}
 			if got := e.q(`SELECT string_agg((m->>'status') || ' ' || (m->'commonLabels'->>'series'), ', ' ORDER BY m->>'status', m->'commonLabels'->>'series')
-				FROM delivery_jobs j, jsonb_array_elements(j.payload->'digest'->'members') m WHERE j.org_id = $1`, uuid.UUID(e.org)); got != "firing A, firing C, resolved C" {
+				FROM delivery_jobs j, jsonb_array_elements(j.payload->'digest'->'members') m WHERE j.org_id = $1 AND j.status = 'delivered'`, uuid.UUID(e.org)); got != "firing A, resolved C" {
 				t.Errorf("status and common labels %q, want those of the alerts left", got)
 			}
 		})
@@ -611,7 +608,7 @@ func TestDigestToldHistory(t *testing.T) {
 }
 
 // TestDigestStaysDigest (#789): a digest in trouble stays one message. (i) The receiver puts a digest of 20 groups off
-// while their ends are collected: 2 digests. (ii) A rule of a mail digest is paused and resumed while the digest is
+// while their ends are collected: a second digest, and the first isn't sent any more, which would tell after the ends that the alerts fire. (ii) A rule of a mail digest is paused and resumed while the digest is
 // retried: 1 mail.
 func TestDigestStaysDigest(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -651,9 +648,8 @@ func TestDigestStaysDigest(t *testing.T) {
 			e.passAt(t, d, w, at(125))
 			e.drain(t)
 			got := e.told(t, rules)
-			if len(got) != 3 || !strings.HasPrefix(got[1], "digest ") || !strings.HasPrefix(got[2], "digest ") ||
-				strings.Count(got[1], ";") != 19 || strings.Count(got[2], ";") != 19 {
-				t.Errorf("delivered %d messages %q, want the first and 2 digests of 20 groups", len(got), got)
+			if len(got) != 2 || !strings.HasPrefix(got[1], "digest ") || strings.Count(got[1], ": -A") != 20 {
+				t.Errorf("delivered %d messages %q, want the first and a digest of the ends of 20 groups", len(got), got)
 			}
 			if n := e.plainJobs(t, e.org); n != 1 {
 				t.Errorf("%d single messages, want 1: no group leaves", n)

@@ -365,10 +365,10 @@ SELECT d.id FROM notify_digests d
 LEFT JOIN contact_points c ON c.org_id = d.org_id AND c.id = d.contact_point_id AND c.deleted_at IS NULL
 WHERE d.org_id = $1 AND d.state = 'open'
   AND (d.due_at <= $2 OR $3::bool OR c.id IS NULL
-    OR (d.cause = 'rate_limit' AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY($4::text[])))
+    OR (d.cause IN ('rate_limit', 'after_mute') AND c.delivery->'rateLimit' IS NULL AND NOT (coalesce(d.host, '') = ANY($4::text[])))
     OR (d.cause = 'schedule' AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(c.integrations) i
         WHERE i->>'uid' = d.integration_uid AND jsonb_typeof(i->'settings'->'digest') = 'object')))
-ORDER BY d.due_at, d.opened_at, d.id
+ORDER BY d.cause = 'after_mute', d.due_at, d.opened_at, d.id
 LIMIT $5::int
 `
 
@@ -381,9 +381,9 @@ type DueDigestsParams struct {
 }
 
 // DueDigests are the open digests to flush: due by now, or every open one while the limits are
-// not active, or one whose limits are gone (a deleted contact point; a rate_limit digest with no
+// not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 // rateLimit and no host limit of its host; a schedule digest whose integration has no digest
-// mode); by due time, opening time and id.
+// mode); by due time, opening time and id, those of alerts after a mute last: a limit may let only one go.
 func (q *Queries) DueDigests(ctx context.Context, arg DueDigestsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, dueDigests,
 		arg.OrgID,
@@ -615,6 +615,18 @@ func (q *Queries) MoveDigest(ctx context.Context, arg MoveDigestParams) error {
 	return err
 }
 
+const nextOrderSeq = `-- name: NextOrderSeq :one
+SELECT nextval('delivery_order_seq')::bigint AS seq
+`
+
+// NextOrderSeq is the place of a digest's member among its group's messages, taken under the group's lock as a job's order_seq is (ADR-0086 §10).
+func (q *Queries) NextOrderSeq(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, nextOrderSeq)
+	var seq int64
+	err := row.Scan(&seq)
+	return seq, err
+}
+
 const openDigest = `-- name: OpenDigest :one
 SELECT id, job_id, contact_point_id, integration_uid, integration_idx, integration_kind, cause, state, coalesce(host, '')::text AS host,
   opened_at, due_at, members, sealed
@@ -676,9 +688,9 @@ const pendingDigests = `-- name: PendingDigests :many
 SELECT d.id, d.job_id, d.contact_point_id, d.integration_uid, d.integration_idx, d.integration_kind, d.cause, d.state,
   coalesce(d.host, '')::text AS host, d.opened_at, d.due_at, d.members, d.sealed
 FROM notify_digests d LEFT JOIN delivery_jobs j ON j.org_id = d.org_id AND j.id = d.job_id
-WHERE d.org_id = $1 AND d.cause = 'rate_limit'
-  AND ((d.contact_point_id = $2 AND d.integration_uid = $3)
-       OR ($4::text <> '' AND d.host = $4::text))
+WHERE d.org_id = $1 AND (d.cause = 'rate_limit' OR $2::boolean AND d.cause = 'after_mute')
+  AND ((d.contact_point_id = $3 AND d.integration_uid = $4)
+       OR ($5::text <> '' AND d.host = $5::text))
   AND (d.state = 'open' OR (j.id IS NOT NULL AND j.done_at IS NULL AND j.body IS NULL))
 ORDER BY d.due_at, d.opened_at, d.id
 FOR UPDATE OF d
@@ -686,6 +698,7 @@ FOR UPDATE OF d
 
 type PendingDigestsParams struct {
 	OrgID          pgtype.UUID
+	AfterMute      bool
 	ContactPointID pgtype.UUID
 	IntegrationUid string
 	Host           string
@@ -709,10 +722,11 @@ type PendingDigestsRow struct {
 
 // PendingDigests are the rate_limit digests of the integration, or with the host when it is not
 // ”: open, or sending while their job is pending with no body yet. The integration's own rows
-// are locked.
+// are locked. Those of alerts after a mute (after_mute, ADR-0098) only count for another such message: a new alert doesn't wait for them.
 func (q *Queries) PendingDigests(ctx context.Context, arg PendingDigestsParams) ([]PendingDigestsRow, error) {
 	rows, err := q.db.Query(ctx, pendingDigests,
 		arg.OrgID,
+		arg.AfterMute,
 		arg.ContactPointID,
 		arg.IntegrationUid,
 		arg.Host,
@@ -884,50 +898,4 @@ func (q *Queries) SealedDigestsDue(ctx context.Context, arg SealedDigestsDuePara
 	var due pgtype.Timestamptz
 	err := row.Scan(&due)
 	return due, err
-}
-
-const toldNewer = `-- name: ToldNewer :many
-WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at
-  FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i) WHERE j.org_id = $1 AND j.id = $2),
-x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
-  FROM delivery_jobs d JOIN delivery_jobs j ON j.org_id = d.org_id AND j.contact_point_id = d.contact_point_id AND j.integration_uid = d.integration_uid
-    AND j.id <> d.id AND j.kind = 'notification' AND j.status IN ('pending', 'delivered') AND j.created_at > (SELECT min(at) FROM m)
-  CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.payload#>'{digest,members}', jsonb_build_array(j.payload))) v
-  WHERE d.org_id = $1 AND d.id = $2)
-SELECT DISTINCT (m.i - 1)::bigint AS member, (a.k - 1)::bigint AS alert
-FROM m JOIN x ON x.grp = m.grp AND x.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
-WHERE a.v->>'status' = 'firing' OR x.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key'))
-`
-
-type ToldNewerParams struct {
-	OrgID pgtype.UUID
-	ID    pgtype.UUID
-}
-
-type ToldNewerRow struct {
-	Member int64
-	Alert  int64
-}
-
-// ToldNewer are the alerts of a digest job's members, by index of both, that a newer message of the member's group makes old,
-// delivered or waiting (#806): one that fires, as each message lists what fires, and an ended one that it names. Newer is by the
-// database's clock: queued, or as a digest's member collected, after the member was collected.
-func (q *Queries) ToldNewer(ctx context.Context, arg ToldNewerParams) ([]ToldNewerRow, error) {
-	rows, err := q.db.Query(ctx, toldNewer, arg.OrgID, arg.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ToldNewerRow
-	for rows.Next() {
-		var i ToldNewerRow
-		if err := rows.Scan(&i.Member, &i.Alert); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }

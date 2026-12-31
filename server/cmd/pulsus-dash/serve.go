@@ -176,6 +176,13 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if code != exitOK {
 		return fail(e, code, msg)
 	}
+	// Without its index the check before each send reads every kept message: slow, and on a large table no message goes out. The server can still do all the rest.
+	if ok, err := db.DigestIndexReady(ctx); err != nil {
+		logger.Warn("alerting_delivery_index_unknown", "error", err.Error())
+	} else if !ok {
+		logger.Error("alerting_delivery_index_missing", "index", "delivery_jobs_digests",
+			"help", "each alert that is sent reads all kept messages, and with many of them alerts are late or expire unsent; build the index: run pulsus-dash migrate with this version")
+	}
 	// 7b. The secret store's KEK (T18-019, T19-010, #571 §4.5): refused when unreadable or
 	// malformed; absent = the store is disabled. No database read.
 	ring, code, msg := loadKeyring(cfg, logger)
