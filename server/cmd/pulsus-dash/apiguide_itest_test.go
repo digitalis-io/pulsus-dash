@@ -203,7 +203,8 @@ func (g *guide) run(t *testing.T, page, typed string) {
 	}
 }
 
-// guideFake answers the metrics and log queries of the guide with labels and lines like those on its pages.
+// guideFake answers the metrics and log queries of the guide with labels and lines like those on its pages, and those of
+// traces from the made-up ones.
 func guideFake() *pulsusfake.Fake {
 	metrics, logs := "sum by (job) (rate(http_", `{app="checkout"} |= "timeout"`
 	at := time.Now().Add(-time.Minute).UnixNano()
@@ -222,7 +223,7 @@ func guideFake() *pulsusfake.Fake {
 	}
 	body("guide-cardinality", "GET", "/api/v1/status/tsdb", `{"status":"success","data":{"headStats":{"numSeries":1300},"seriesCountByMetricName":[{"name":"http_requests_total","value":1200},{"name":"up","value":100}]}}`)
 	body("guide-values", "GET", "/api/logs/v1/query", `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"pulsus_dash_field":"200"},"value":[1,"2880"]},{"metric":{"pulsus_dash_field":"502"},"value":[1,"720"]}]}}`)
-	return pulsusfake.New(append(ts, pulsusfake.Default()...), pulsusfake.Options{Generate: true})
+	return pulsusfake.New(append(ts, pulsusfake.Default()...), pulsusfake.Options{Generate: true, Traces: true})
 }
 
 // guideLines answers {app="checkout"} before the fake does: a line a second, and in the last 15 minutes four of five failed. It

@@ -52,6 +52,8 @@ func (f field) of(s *step) any {
 			}
 		}
 		return nil
+	case "instrumentation":
+		return nil
 	}
 	switch f.key {
 	case "name":
@@ -153,7 +155,7 @@ type parser struct {
 	ids  []func(string) bool
 }
 
-var token = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|\\d*\\.?\\d+(?:ns|us|µs|ms|s|m|h)(?:\\d+(?:ns|us|µs|ms|s|m|h))*|-?\\d+(?:\\.\\d+)?|-?\\.\\d+|(?:resource|span|event|scope|link|instrumentation)?\\.(?:\"(?:[^\"\\\\]|\\\\.)*\"|[A-Za-z_][\\w.\\-/]*)|[A-Za-z_][\\w:]*|&&|\\|\\||>>|=~|!~|!=|>=|<=|[{}()|=<>,~!]")
+var token = regexp.MustCompile("\"(?:[^\"\\\\\n]|\\\\.)*\"|`[^`]*`|\\d*\\.?\\d+(?:ns|us|µs|ms|s|m|h)(?:\\d+(?:ns|us|µs|ms|s|m|h))*|-?\\d+(?:\\.\\d+)?|-?\\.\\d+|(?:resource|span|event|scope|link|instrumentation)?\\.(?:\"(?:[^\"\\\\\n]|\\\\.)*\"|[A-Za-z_][\\w.\\-/]*)|[A-Za-z_][\\w:]*|&&|\\|\\||>>|=~|!~|!=|>=|<=|[{}()|=<>,~!]")
 
 func parse(src string) (*query, error) {
 	p := &parser{src: src}
@@ -301,6 +303,9 @@ func (p *parser) field() (field, error) {
 	case "":
 		scope = "any"
 	case "resource", "span", "event":
+	case "instrumentation": // no made-up step has attributes there, so nothing is found
+	case "scope": // the source's own words (asked on 2026-12-31)
+		return field{}, fmt.Errorf("unexpected identifier \"scope\" at byte %d: expected an intrinsic (name, duration, status, kind) or a scoped attribute (span., resource., or the unscoped . form)", strings.Index(p.src, t))
 	default:
 		return field{}, fmt.Errorf("%s isn't made up in this source: no step has attributes there", t)
 	}
@@ -444,7 +449,9 @@ func (p *parser) stage(q *query) error {
 	var err error
 	switch {
 	case name == "select" && q.fn == "":
-		q.fields, err = p.fields()
+		var more []field
+		more, err = p.fields()
+		q.fields = append(q.fields, more...)
 		return err
 	case (name == "topk" || name == "bottomk") && q.fn != "" && q.top == 0:
 		n, err := strconv.Atoi(p.peek())
