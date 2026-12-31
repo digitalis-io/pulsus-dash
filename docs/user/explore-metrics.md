@@ -201,7 +201,9 @@ query as written.
 ## The series table
 
 Beside the chart, one row per series shows what tells it from the others, its value now, its average
-and its highest. Its whole name shows on pointing at it.
+and its highest. **All labels**, over the table, opens every series with all its labels in columns, whole and as text that you can
+select. What is the same for all stands once above. **Copy series** takes each series on a line, as a query names it, and **Copy as CSV** each label
+in a column of its own, with the values.
 
 - The highest value now is on top. **Now**, **Average**, **Highest** and the number of series sort the table;
   the same header again reverses the order.

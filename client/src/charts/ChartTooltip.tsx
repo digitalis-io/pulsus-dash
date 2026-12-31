@@ -37,7 +37,7 @@ import {
   rowWindow,
   singleRow,
   sortedRows,
-  oneLabel,
+  rowLabels,
   tooltipGrid,
 } from './chartText';
 import { StateLines } from './StateTooltip';
@@ -297,7 +297,7 @@ export function ChartTooltip({
   );
   const grid = tooltipGrid(n, globalThis.innerWidth, height);
   const { columns } = grid;
-  const label = one === null && nearby === null ? oneLabel(rows) : null;
+  const label = one === null && nearby === null ? rowLabels(rows) : null;
   const [start, end] = rowWindow(n, columns * grid.rows, keyboard ? selected : null);
   const listed = drawn.slice(start, end);
   // The hovered line's row, where the list hasn't room for it.
@@ -470,7 +470,7 @@ export function ChartTooltip({
           )}
         </>
       )}
-      {card && keyboard && <CopyHint />}
+      {card && !plain && <CopyHint />}
     </div>
   );
 }
