@@ -53,6 +53,8 @@ const NOTHING: TraceRead = {
 
 /** Silhouettes that are kept beside the whole one: where one zooms in and out again. */
 const CLOSER = 3;
+/** Steps whose attributes are kept: the pointer goes over many. */
+const DETAILS = 2000;
 
 export interface Ask {
   readonly tenant: string;
@@ -174,6 +176,8 @@ export class TraceStore {
       case 'span': {
         // One that hasn't come is asked for again when all has.
         const details = new Map(this.now.details).set(m.i, m.detail);
+        const [oldest] = details.keys();
+        if (details.size > DETAILS && oldest !== undefined) details.delete(oldest);
         this.set({ details });
         return;
       }
