@@ -65,7 +65,7 @@ func newOneTraceRoutes(q *dataRoutes) *oneTraceRoutes {
 	if q.d.PulsusDB != nil {
 		calls = q.d.PulsusDB.PerTenant()
 	}
-	t.reads = newBigReads(bigReadLimits{places: 16, tenant: max(1, min(8, calls/2)), large: 2, waiting: 4, tenantLarge: 1, tenantWaiting: 2, wait: t.times.wait, waitLarge: t.times.waitLarge}, q.d.Registerer)
+	t.reads = newBigReads(bigReadLimits{places: 16, tenant: max(1, min(8, calls/2)), large: 2, tenantLarge: 1, tenantWaiting: 2, wait: t.times.wait, waitLarge: t.times.waitLarge}, q.d.Registerer)
 	return t
 }
 

@@ -126,11 +126,17 @@ func readSummary(d *upstreamDecoder, asked bool) (TraceSummary, error) {
 	step := func() error {
 		var status string
 		agreed := asked
+		var began, took int64
 		err := membersOpen(d, func(key string) error {
 			switch key {
+			case "startTimeUnixNano":
+				var err error
+				began, err = readInt(d)
+				return err
 			case "durationNanos":
-				ns, err := readInt(d)
-				longest = max(longest, ns)
+				var err error
+				took, err = readInt(d)
+				longest = max(longest, took)
 				return err
 			case "attributes":
 				return eachElement(d, func() error {
@@ -144,6 +150,9 @@ func readSummary(d *upstreamDecoder, asked bool) (TraceSummary, error) {
 			}
 			return skipValue(d)
 		})
+		if s.FoundNs == 0 {
+			s.FoundNs, s.FoundFor = max(0, began), max(0, took)
+		}
 		if agreed && (status == "unset" || status == "ok" || status == "error") {
 			told++
 			failed = failed || status == "error"

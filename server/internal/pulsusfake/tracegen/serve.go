@@ -51,6 +51,8 @@ func Serve(w http.ResponseWriter, r *http.Request) {
 		answer(w, r, search)
 	case path == "metrics/query_range":
 		answer(w, r, metrics)
+	case path == "metrics/query":
+		answer(w, r, numbers)
 	case path == "tags":
 		answer(w, r, tags)
 	case isTag && isValues:
@@ -76,6 +78,7 @@ type ask struct {
 	limit, spss int
 	scope       string      // of tags; "" is all
 	gone        func() bool // nobody waits any more
+	whole       bool        // one number for all of the time
 }
 
 func answer(w http.ResponseWriter, r *http.Request, f func(ask) (any, error)) {

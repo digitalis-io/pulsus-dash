@@ -2500,6 +2500,58 @@ paths:
         '200': { description: 'One `TraceLine` a line', headers: { Vary: { schema: { type: string } } }, content: { application/x-ndjson: { schema: { $ref: '#/components/schemas/TraceLine' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
         default: { description: 'Error (400, 403, 404, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/splits:
+    post:
+      operationId: postTraceSplits
+      summary: 'Find what tells the steps of traces apart'
+      tags: [query]
+      description: 'The attributes by whose values the steps of the traces of a query can be told apart, the one to take first: the one whose value changes most at calls from one place to another, and least inside. Looked at are the 200 most recent traces, and for which attributes there are, up to ten of them that are read whole. The query may have several `{ … }`. An answer is kept for ten minutes for the same query and length of time. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceSplitsRequest' } } } }
+      responses:
+        '200': { description: 'Attributes, the best first', content: { application/json: { schema: { $ref: '#/components/schemas/TraceSplitsResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/groups:
+    post:
+      operationId: postTraceGroups
+      summary: 'Count steps by attributes'
+      tags: [query]
+      description: 'How many steps of a query have each value of one to three attributes, how many of them failed, and how long half of them and 95 of 100 took at most. All steps in the time are counted. With `usual` the same for the time a day before, with `points` how many steps there were in equal slices of the time. A query about two steps of one request is refused with `traces.two_steps`. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceGroupsRequest' } } } }
+      responses:
+        '200': { description: 'Groups, those with the most steps first', content: { application/json: { schema: { $ref: '#/components/schemas/TraceGroupsResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/compare:
+    post:
+      operationId: postTraceCompare
+      summary: 'Find what is different about a part of the requests'
+      tags: [query]
+      description: 'What the requests with steps in a part of the picture, by when they began and how long they took, have that the others do not: the values whose shares of the requests differ most, counted over up to 200 requests of each side with all their steps. A request has a value when one of its steps has it. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceCompareRequest' } } } }
+      responses:
+        '200': { description: 'Values, the greatest difference first', content: { application/json: { schema: { $ref: '#/components/schemas/TraceCompareResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/held:
+    post:
+      operationId: postTraceHeld
+      summary: 'Tell who held traces'
+      tags: [query]
+      description: 'Who held each of up to 50 traces, from its beginning to its end: a strip of the values of one attribute, and who held it longest. It is worked out as on the page of one trace, from the up to 100 steps that a search gives of each; up to ten traces that this does not answer as they are, of at most 5,000 steps, are read whole. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceHeldRequest' } } } }
+      responses:
+        '200': { description: Traces in the order asked, content: { application/json: { schema: { $ref: '#/components/schemas/TraceHeldResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/datasource/check:
     get:
       operationId: getDatasourceCheck
@@ -3490,8 +3542,8 @@ components:
       additionalProperties: false
       required: [items, traces, completeness]
       properties:
-        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TraceSplit' }, description: The best first }
-        traces: { type: integer, minimum: 0, description: How many traces were looked at }
+        items: { type: array, maxItems: 20, items: { $ref: '#/components/schemas/TraceSplit' }, description: 'The one to take first. The name of the steps is always among them: first when no attribute has a score above 0, else last' }
+        traces: { type: integer, minimum: 0, description: 'How many traces were looked at, up to 100 steps of each' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     TraceGroupsRequest:
       type: object
@@ -3526,14 +3578,14 @@ components:
         failed: { type: integer, format: int64, minimum: 0 }
         p50_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
         p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
-        usual: { $ref: '#/components/schemas/TraceGroupNumbers' }
-        line: { type: array, maxItems: 48, items: { type: number } }
+        usual: { $ref: '#/components/schemas/TraceGroupNumbers', description: 'A day before. Not there when that time has no such step, was not asked for or could not be read; `completeness` says the last' }
+        line: { type: array, maxItems: 48, items: { type: number }, description: 'Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for' }
     TraceGroupsResponse:
       type: object
       additionalProperties: false
       required: [rows, completeness]
       properties:
-        rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceGroup' } }
+        rows: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceGroup' }, description: 'The most steps first' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     TraceSelection:
       type: object
@@ -3564,8 +3616,8 @@ components:
       properties:
         selected: { type: integer, minimum: 0, maximum: 200 }
         others: { type: integer, minimum: 0, maximum: 200 }
-        at_ms: { type: array, maxItems: 400, items: { type: integer, format: int64 }, description: The selected ones first }
-        duration_ns: { type: array, maxItems: 400, items: { type: integer, format: int64 } }
+        at_ms: { type: array, maxItems: 400, items: { type: integer, format: int64 }, description: 'When the step of each request that the query found began; the selected ones first' }
+        duration_ns: { type: array, maxItems: 400, items: { type: integer, format: int64 }, description: 'How long that step took: where it stands in the picture' }
     TraceCompareRow:
       type: object
       additionalProperties: false
@@ -3582,11 +3634,11 @@ components:
       additionalProperties: false
       required: [selected, others, sample, rows, same, completeness]
       properties:
-        selected: { type: integer, format: int64, minimum: 0 }
-        others: { type: integer, format: int64, minimum: 0 }
+        selected: { type: integer, format: int64, minimum: 0, description: 'How many steps of the query are in the selection; for a query about first steps, requests' }
+        others: { type: integer, format: int64, minimum: 0, description: 'How many are not' }
         sample: { $ref: '#/components/schemas/TraceCompareSample' }
         rows: { type: array, maxItems: 12, items: { $ref: '#/components/schemas/TraceCompareRow' } }
-        same: { type: integer, minimum: 0, description: How many values differ too little to be listed }
+        same: { type: integer, minimum: 0, description: 'How many values differ by less than 5 of 100 requests, though at least that many have them' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     TraceHeldRequest:
       type: object
@@ -3599,7 +3651,7 @@ components:
         split: { $ref: '#/components/schemas/TraceAttribute' }
         timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
     TraceHeldStretch:
-      description: 'A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began.'
+      description: 'A stretch of a trace: who held it (null: a step without the attribute, or nobody, between several beginnings), from and to in ns after the trace began.'
       type: array
       minItems: 3
       maxItems: 3
@@ -3620,9 +3672,9 @@ components:
         trace_id: { type: string, pattern: '^[0-9a-f]{32}$' }
         duration_ns: { type: integer, format: int64, minimum: 0 }
         errors: { type: integer, minimum: 0 }
-        about: { type: boolean, description: Worked out from a part of its steps }
-        strip: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/TraceHeldStretch' } }
-        most: { oneOf: [ { $ref: '#/components/schemas/TraceHeldMost' }, { type: 'null' } ] }
+        about: { type: boolean, description: 'Worked out from a part of its steps, so `strip`, `most` and `errors` may be others' }
+        strip: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/TraceHeldStretch' }, description: 'Without gaps, until the first step ended. Of more than 64 stretches the shortest are joined to the one before' }
+        most: { description: 'Who held it longest, by the steps of one value and name. null: nobody may be named, since no one held a quarter of it, or it can not be told whether other steps were waited for', oneOf: [ { $ref: '#/components/schemas/TraceHeldMost' }, { type: 'null' } ] }
     TraceHeldResponse:
       type: object
       additionalProperties: false
