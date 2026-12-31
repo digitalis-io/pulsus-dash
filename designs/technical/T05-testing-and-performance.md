@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.243-rc · 2026-12-31 |
+| **Version** | 1.244-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -740,7 +740,7 @@ the merge train), nightly (release blocker).
 | `unit:editor-composition` | During IME composition the editor closes an open popup, opens none, makes no lookup, accepts nothing and holds arriving results; it re-evaluates completion once after the last `compositionend` (T09-005) |
 | `unit:editor-size` | Above 128 KB of UTF-8, measured on every change, completion and lookups pause and an open popup closes, while editing, undo and run keys go on; shortening the query resumes completion; at and below the limit a long document completes (T09-015) |
 | `unit:explore-run-size` | Explore Run refusal (#63, T09-015): above 128 KB of UTF-8 in the draft or the URL query, Run (button, Shift+Enter, Mod+Enter, URL load) sends nothing and shows the size message, which also shows while editing; between 64 KiB on the **sent** text (rewrite included) and 128 KB completion works and Run is refused with the 64 KiB message; Run is not accepted until the metric metadata and the chart width are known, so the check always uses the plan that would be sent |
-| `unit:lang-table` | `LANGUAGES` resolves each built language to its `QueryLanguage` and rejects the languages not built yet (T09-001, [ADR-0018](../adr/0018-query-language-modules.md)); `LANGUAGES` resolves PromQL and LogQL (whose `shape` claims nothing, ADR-0021 §4) and rejects TraceQL and profiles (#66) |
+| `unit:lang-table` | `LANGUAGES` resolves each built language to its `QueryLanguage` and rejects the languages not built yet (T09-001, [ADR-0018](../adr/0018-query-language-modules.md)); `LANGUAGES` resolves PromQL, LogQL and TraceQL (the `shape` of the last two claims nothing, ADR-0021 §4) and rejects profiles (#66) |
 | `unit:logql-lex` | The LogQL scanner cuts selectors, line filters, pipes, operators, strings (escapes, unterminated at LF, backtick across lines), numbers, durations and bytes; a `#` outside a string is one `error` token and the scan goes on, as LogQL has no comments (#121); any text lexes without throwing into contiguous tokens (T09-003, #66) |
 | `unit:logql-reader` | The reader for log queries, edits by click, chips and the search box over made-up queries and fields: parts and their places, unfinished texts, where each field goes, quoting, refusals, how each form of a word is taken (SRF-081, T09-018, T09-019) |
 | `prop:logql-reader` | Over generated texts, good, cut off or mixed up: read whole and without throwing; an edit's splices make its text and nothing else changes; the same edit again changes nothing; what is added and removed leaves the text as it was; judged by the lines that pass, "only", "not", texts, chips and boxes do what they say (T09-018, T09-019) |
@@ -748,6 +748,11 @@ the merge train), nightly (release blocker).
 | `unit:trace-lines` | T04-020: each line of `wire/fixtures/trace-lines` is a `TraceLine` of the API, from `head` to `end`, a line of another form isn't one, and the generator still writes these bytes. The server's own writer joins with its route |
 | `unit:traces-api` | T06-031, T04-020: what `TracesApi` asks of each route and takes as an answer, a refusal with its time to wait, and a trace handed on in chunks as it comes, broken off or given up. The stub's numbers agree with each other |
 | `unit:trace-routes` | IA-022, T09-023: the four pages of traces by their addresses, any other address is not found, and no item of the menu leads there until they can be used |
+| `unit:traceql-lex` | The tokens of TraceQL: strings, raw ones over lines, keys in quotes or with a minus, numbers, durations of several units, operators; any text lexes into tokens without a gap; what the editor marks (T09-003) |
+| `unit:traceql-chips` | SRF-084, T09-024: each task of the find page as edits with its exact text; what is read and what stays by hand, word for word; each refusal leaves the text; values keep their type; the words of the chips |
+| `prop:traceql-roundtrip` | T09-024, over made-up queries, by controls, typed, cut off or mixed up: what was asked for comes back; what is read finds the steps that the source finds; an edit does what it says to what is found; reading never throws |
+| `unit:traceql-meaning` | The TraceQL that the client's tests judge by is the one that the made-up source reads: 400 texts of `wire/fixtures/traceql/meaning.json` with the steps each finds, checked by `TestMeaning` on the server's side |
+| `unit:traces-params` | IA-022, T09-023: the keys of the four pages of traces come back from the address, other keys stay, a key that can't be read says nothing |
 | `unit:logs-decoder-late` | The decoder of log answers is a chunk of its own: its import starts with the request and never holds it back, a failed one is tried again, a request given up gives no answer |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
@@ -2265,3 +2270,4 @@ Meta-testing:
 | 1.152-rc | 2026-12-16 | #593: §7.1 adds `itest:alerting-pulsusdb-yield` (PostgreSQL 15 and 16; the seven yield and handoff cases) |
 | 1.151-rc | 2026-12-16 | #563: §7.1 `itest:plan-authority`: the PromQL instant route substitutes the range macros from `range_ms` and refuses them (`query.no_window`) only without it |
 | 1.243-rc | 2026-12-31 | §7.1 `ci:no-built-in-names`, `unit:tracegen`, `unit:trace-lines`, `unit:traces-api`, `unit:trace-routes`, `unit:logs-decoder-late` |
+| 1.244-rc | 2026-12-31 | §7.1 `unit:traceql-lex`, `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-params`; `unit:lang-table` has TraceQL |
