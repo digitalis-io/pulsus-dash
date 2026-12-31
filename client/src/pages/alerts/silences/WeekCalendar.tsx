@@ -8,17 +8,17 @@ import { useDrag } from '../../../alerts/silences/drag';
 import { ts } from '../../../alerts/silences/t';
 import {
   fromSchedule,
-  startOf,
+  heldStart,
+  placed,
   windowsIn,
-  withStart,
   type When,
 } from '../../../alerts/silences/when';
 import { monthName, timesText, weekdayShort, windowText } from '../../../alerts/silences/words';
-import { DAY_MIN, dateOf, localOf, MIN, momentOf, weekdayOf } from '../../../alerts/silences/zoned';
+import { DAY_MIN, dateOf, localOf, momentOf, weekdayOf } from '../../../alerts/silences/zoned';
 import { formatHourMinute } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Pic, Placed, useWidth } from './parts';
+import { Pic, Placed, useWidth, valueOf } from './parts';
 import styles from './When.module.css';
 
 /** A phone has room for three days. */
@@ -84,6 +84,13 @@ function othersIn(
   }).flat();
 }
 
+/** How the name stands in a block, by its width in px and its part of the day: across, down it (in lines where they fit), or in its tooltip alone. */
+function nameIn(width: number, high: number): 'lines' | 'line' | 'down' | 'downs' | 'none' {
+  if (width > 58) return high > 0.08 ? 'lines' : high > 0.03 ? 'line' : 'none';
+  if (high >= 0.08) return width > 34 ? 'downs' : width > 14 ? 'down' : 'none';
+  return width > 44 && high > 0.03 ? 'line' : 'none';
+}
+
 export interface Shown {
   /** The first day in sight. */
   readonly first: number;
@@ -92,7 +99,7 @@ export interface Shown {
 
 /** The first day that brings the silence in sight, a day before it when it has one. */
 export const firstShown = (w: When, now: number): number =>
-  Math.max(localOf(now, w.zone).day, localOf(startOf(w, now), w.zone).day - 1);
+  Math.max(localOf(now, w.zone).day, localOf(heldStart(w, now), w.zone).day - 1);
 
 /** The month in sight and the way to another week, for the head of the card. */
 export function WeekSteps(p: {
@@ -164,11 +171,14 @@ export function WeekCalendar(p: {
   const today = localOf(now, zone).day;
   const [panned, setPanned] = useState<number | null>(null);
 
+  const from = momentOf(first, 0, zone, 'start');
+  const to = momentOf(first + cols, 0, zone, 'end');
   const size = (): DOMRect => days.current?.getBoundingClientRect() ?? new DOMRect(0, 0, 1, 1);
   const change = (next: When): void => {
     p.onChange(next);
-    // Its first day comes in sight, wherever it went.
-    const day = localOf(startOf(next, now), zone).day;
+    // It stays in sight, wherever it went.
+    if (windowsIn(next, now, Math.max(from, now), to, 1).length > 0) return;
+    const { day } = localOf(heldStart(next, now), zone);
     if (day < first) shown.set(Math.max(today, day));
     else if (day >= first + cols) shown.set(day - cols + 1);
   };
@@ -190,7 +200,7 @@ export function WeekCalendar(p: {
       const min = Math.floor((((e.clientY - r.top) / r.height) * DAY_MIN) / 30) * 30;
       if (e.clientX < r.left || min < 0) return;
       const at = momentOf(day, Math.min(min, DAY_MIN - 30), zone, 'start');
-      if (at > now) p.onChange(withStart(w, at, now));
+      if (at > now) p.onChange(placed(w, at, now));
     },
     onPan: (dx, done) => {
       const from = panned ?? first;
@@ -200,9 +210,8 @@ export function WeekCalendar(p: {
     },
   });
 
-  const from = momentOf(first, 0, zone, 'start');
-  const to = momentOf(first + cols, 0, zone, 'end');
-  const own = windowsIn(w, now, from, to).flatMap((x) =>
+  // A time of it that is over is none that it will mute.
+  const own = windowsIn(w, now, Math.max(from, now), to).flatMap((x) =>
     piecesOf(x, first, cols, zone).map((piece) => ({ x, piece })),
   );
   const others = othersIn(p.others, first, cols, zone, now);
@@ -253,6 +262,7 @@ export function WeekCalendar(p: {
         ))}
         {others.map((o) => {
           const text = `${o.s.reason}: ${windowText(o.w, now, zone)}`;
+          const name = nameIn((width * col) / o.lanes, o.piece.to - o.piece.from);
           return (
             <Placed
               key={`${o.s.uid} ${String(o.w.start)} ${String(o.piece.col)}`}
@@ -265,11 +275,9 @@ export function WeekCalendar(p: {
               }}
               title={text}
               data-other=""
+              data-name={name}
             >
-              {!o.piece.goesOn &&
-                o.piece.to - o.piece.from > 0.03 &&
-                (width * col) / o.lanes > 58 &&
-                o.s.reason}
+              {name !== 'none' && o.s.reason}
             </Placed>
           );
         })}
@@ -286,7 +294,7 @@ export function WeekCalendar(p: {
                 '--h': piece.to - piece.from,
               }}
               title={windowText(x, now, zone)}
-              data-block=""
+              data-block={x.start}
               data-fixed={p.begun ? '' : undefined}
               data-thin={piece.to - piece.from < 0.055 ? '' : undefined}
               {...(isFirst
@@ -294,12 +302,12 @@ export function WeekCalendar(p: {
                     role: 'slider',
                     tabIndex: 0,
                     'aria-label': ts('cal.block'),
-                    'aria-valuenow': Math.round((x.start - now) / MIN),
+                    ...valueOf(x.start, now),
                     'aria-valuetext': windowText(x, now, zone),
                     onKeyDown: (e) => {
                       const min = { ArrowUp: -15, ArrowDown: 15 }[e.key] ?? 0;
                       const day = { ArrowLeft: -1, ArrowRight: 1 }[e.key] ?? 0;
-                      drag.onKey(e, day, min);
+                      drag.onKey(e, day, min, x.start);
                     },
                   }
                 : { 'aria-hidden': true })}

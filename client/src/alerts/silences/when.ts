@@ -51,7 +51,7 @@ export interface When {
   readonly repeat: Repeating | null;
 }
 
-/** The longest that one time of a repeating silence lasts. */
+/** The longest that one time of a repeating silence lasts, and the last minute at which it ends: the seventh day's midnight. */
 const MAX_TIME = 7 * DAY_MIN;
 /** For how long a new repeating silence goes on, in days. */
 const SERIES = 90;
@@ -137,6 +137,10 @@ export function endOf(w: When, now: number): number {
 export const nextWindow = (w: When, now: number): SilenceWindow | null =>
   windowsIn(w, now, now, now + 800 * DAY, 1)[0] ?? null;
 
+/** The start of the time that the forms are about: of a repeating one the next that isn't over, not the first that ever was. */
+export const heldStart = (w: When, now: number): number =>
+  nextWindow(w, now)?.start ?? startOf(w, now);
+
 /* ---- Changes ---- */
 
 const later = (now: number, step: number): number => Math.ceil(now / step) * step;
@@ -190,7 +194,11 @@ export function withStart(w: When, at: number, now: number): When {
   const r = w.repeat;
   if (r === null) return { ...w, start: at, end: { lasts: endOf(w, now) - startOf(w, now) } };
   const { day, min } = localOf(at, w.zone);
-  return withRepeat(w, r, { ...onFirst(r, day), from: min, to: min + r.to - r.from });
+  return withRepeat(w, r, {
+    ...onFirst(r, day),
+    from: min,
+    to: Math.min(min + r.to - r.from, MAX_TIME),
+  });
 }
 
 /** From now on, as long as before. */
@@ -212,18 +220,19 @@ export function withEnd(w: When, at: number, now: number): When {
     return { ...w, end: w.start === null ? { at: end } : { lasts: end - start } };
   }
   const to = (day - firstDay(r)) * DAY_MIN + min;
-  return withRepeat(w, r, { to: Math.min(to, r.from + MAX_TIME) });
+  return withRepeat(w, r, { to: Math.min(to, MAX_TIME) });
 }
 
 /** How often. A start of now becomes the next half hour, since a repeat has times of its own. */
 export function withUnit(w: When, unit: Unit | null, now: number): When {
   if (unit === null) {
-    const [start, end] = [startOf(w, now), endOf(w, now)];
+    // Its next time, or the one that holds now.
+    const { start, end } = nextWindow(w, now) ?? { start: startOf(w, now), end: endOf(w, now) };
     return { ...w, repeat: null, start, end: { lasts: end - start } };
   }
   const r = w.repeat;
   if (r !== null) {
-    const day = firstDay(r);
+    const { day } = localOf(heldStart(w, now), w.zone);
     return withRepeat(w, r, {
       unit,
       every: 1,
@@ -253,7 +262,7 @@ export function withUnit(w: When, unit: Unit | null, now: number): When {
 /** A daily time that takes the day or more would be no repeat, and none may be longer than 7 days: an hour then. */
 function fits(unit: Unit, from: number, to: number): Pick<Repeating, 'from' | 'to'> {
   const isTooLong = to - from > MAX_TIME || (unit === 'day' && to - from >= DAY_MIN);
-  return { from, to: isTooLong ? from + 60 : to };
+  return { from, to: isTooLong ? from + 60 : Math.min(to, MAX_TIME) };
 }
 
 export function withWeekday(w: When, weekday: number): When {
@@ -279,39 +288,59 @@ export const withLast = (w: When, last: number): When =>
   w.repeat === null ? w : withRepeat(w, w.repeat, { last: Math.max(last, firstDay(w.repeat)) });
 
 /**
- * Moved by days and minutes, as a block in the calendar is. Of a repeating one all weekdays move, and it starts no earlier than
- * now.
+ * Moved by days and minutes, as a block in the calendar is; `start` is that of the time that was taken hold of. Of a repeating one
+ * all its days move with it. It goes no further back than now, or than where it was.
  */
 export function moved(
   w: When,
   days: number,
   minutes: number,
   now: number,
-  start = startOf(w, now),
+  start = heldStart(w, now),
 ): When {
-  const l = localOf(start, w.zone);
-  const at = Math.max(now, momentOf(l.day + days, l.min + minutes, w.zone, 'start'));
   const r = w.repeat;
-  if (r === null) return withStart(w, at, now);
-  const to = localOf(at, w.zone);
-  const by = to.day - firstDay(r);
-  return withRepeat(w, r, {
-    ...onFirst(r, to.day),
-    weekdays: r.weekdays.map((d) => weekdayOf(d - 3 + by)).sort((a, b) => a - b),
-    from: to.min,
-    to: to.min + r.to - r.from,
-  });
+  const was = localOf(start, w.zone);
+  const min = (r?.from ?? was.min) + minutes;
+  const least = Math.min(now, start);
+  let to = { day: was.day + days + Math.floor(min / DAY_MIN), min: modulo(min, DAY_MIN) };
+  const at = momentOf(to.day, to.min, w.zone, 'start');
+  if (r === null) return withStart(w, Math.max(least, at), now);
+  if (at < least) to = localOf(least, w.zone);
+  const times = { from: to.min, to: Math.min(to.min + r.to - r.from, MAX_TIME) };
+  const by = to.day - was.day;
+  if (by === 0) return withRepeat(w, r, times);
+  const next: Repeating = {
+    ...r,
+    ...times,
+    weekdays: r.weekdays.map((d) => modulo(d + by, 7)).sort((a, b) => a - b),
+    on: onOf(r.on, to.day),
+    last: Math.max(r.last, to.day),
+  };
+  // With "every 2 weeks" a day can move into a week between: the weeks are then counted so that this one is where it was put.
+  let first = firstDay(r) + by;
+  while (first < to.day && !isOn({ ...next, first }, to.day)) first++;
+  return { ...w, repeat: { ...next, first } };
 }
 
-/** On a free place of a picture of time. */
-export const placed = (w: When, at: number, now: number): When => withStart(w, at, now);
+const modulo = (a: number, b: number): number => ((a % b) + b) % b;
+
+/** Put on a moment, as by a press on a free place: of a repeating one the time that is nearest to that day, and all with it. */
+export function placed(w: When, at: number, now: number): When {
+  const to = localOf(at, w.zone);
+  const far = 400 * DAY;
+  const [near] = windowsIn(w, now, Math.max(now, at - far), at + far)
+    .map((x) => ({ start: x.start, by: to.day - localOf(x.start, w.zone).day }))
+    .sort((a, b) => Math.abs(a.by) - Math.abs(b.by));
+  if (w.repeat === null || near === undefined) return withStart(w, at, now);
+  return moved(w, near.by, to.min - w.repeat.from, now, near.start);
+}
 
 /** Its end (or its start) moved by minutes; a quarter of an hour is left at least. */
 export function resized(w: When, edge: 'start' | 'end', minutes: number, now: number): When {
   const r = w.repeat;
   if (r !== null) {
     if (edge === 'end') {
-      const to = Math.max(r.from + SHORTEST, Math.min(r.from + MAX_TIME, r.to + minutes));
+      const to = Math.max(r.from + SHORTEST, Math.min(MAX_TIME, r.to + minutes));
       return withRepeat(w, r, { to });
     }
     return withRepeat(w, r, {
@@ -431,9 +460,13 @@ const LASTS = { '30m': 30 * MIN, '1h': HOUR, '4h': 4 * HOUR } as const;
 export const lengthEnd = (l: Length, start: number, zone: string): number =>
   l === 'morning' ? morningAfter(start, zone) : start + LASTS[l];
 
+/** What a length counts from: the start, or now when a single one has begun. */
+const countsFrom = (w: When, now: number): number =>
+  w.repeat === null ? Math.max(startOf(w, now), now) : startOf(w, now);
+
 export function withLength(w: When, l: Length, now: number): When {
   if (w.repeat !== null || w.start !== null || l === 'morning') {
-    return withEnd(w, lengthEnd(l, startOf(w, now), w.zone), now);
+    return withEnd(w, lengthEnd(l, countsFrom(w, now), w.zone), now);
   }
   return { ...w, end: { lasts: LASTS[l] } };
 }
@@ -444,6 +477,6 @@ export function lengthOf(w: When, now: number): Length | null {
     const { lasts } = w.end;
     return LENGTHS.find((l) => l !== 'morning' && LASTS[l] === lasts) ?? null;
   }
-  const [start, end] = [startOf(w, now), endOf(w, now)];
+  const [start, end] = [countsFrom(w, now), endOf(w, now)];
   return LENGTHS.find((l) => Math.abs(lengthEnd(l, start, w.zone) - end) < MIN) ?? null;
 }

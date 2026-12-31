@@ -327,8 +327,8 @@ export function WhenFields(p: {
             label={ts('when.endTime')}
             min={e.min}
             onChange={(min) => {
-              // Of a repeating one the time alone is said: the next one after the start.
-              const day = r === null ? e.day : s.day;
+              // Of a repeating one the time alone is said, the next one after the start; unless it lasts a day or more.
+              const day = r === null || r.to - r.from >= DAY_MIN ? e.day : s.day;
               onChange(withEnd(w, momentOf(day, min, zone, 'end'), now));
             }}
           />

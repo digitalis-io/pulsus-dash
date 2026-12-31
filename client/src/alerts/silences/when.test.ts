@@ -303,14 +303,14 @@ describe('changes', () => {
       firstDay: '2027-01-01',
     });
     const tuesday = placed(w, at('2027-01-05 10:00'), NOW);
-    expect(windowsIn(tuesday, NOW, NOW, NOW + 7 * DAY).map((x) => text(x.start))).toEqual([
+    expect(windowsIn(tuesday, NOW, NOW, NOW + 8 * DAY).map((x) => text(x.start))).toEqual([
       '2027-01-02 10:00',
       '2027-01-05 10:00',
       '2027-01-07 10:00',
     ]);
     // On one of its days the time alone changes.
     const monday = placed(w, at('2027-01-04 10:00'), NOW);
-    expect(windowsIn(monday, NOW, NOW, NOW + 6 * DAY).map((x) => text(x.start))).toEqual([
+    expect(windowsIn(monday, NOW, NOW, NOW + 7 * DAY).map((x) => text(x.start))).toEqual([
       '2027-01-01 10:00',
       '2027-01-04 10:00',
       '2027-01-06 10:00',

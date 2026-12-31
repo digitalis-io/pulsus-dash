@@ -561,6 +561,23 @@
   line-height: var(--line-height-tight);
 }
 
+.other[data-name='lines'] {
+  overflow-wrap: anywhere;
+}
+
+.other[data-name='line'],
+.other[data-name='down'] {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside others there is no room across, but there is down it. */
+.other[data-name^='down'] {
+  padding: calc(var(--space-1) + var(--border-hairline)) 0;
+  line-height: var(--space-4);
+  writing-mode: vertical-rl;
+}
+
 .week .block {
   display: block;
   padding: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));

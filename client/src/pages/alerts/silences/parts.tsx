@@ -13,6 +13,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import type { SilenceRef, SilenceScope } from '../../../api/silences';
 import { tokensOf, type Names, type Token } from '../../../alerts/silences/scope';
 import { ts, type SilenceMessageId } from '../../../alerts/silences/t';
+import { DAY_MIN, MIN } from '../../../alerts/silences/zoned';
 import { cx } from '../../../kit/cx';
 import styles from './parts.module.css';
 
@@ -84,6 +85,16 @@ export function Placed({
     for (const [k, v] of Object.entries(at)) ref.current?.style.setProperty(k, String(v));
   }, [at]);
   return <span ref={ref} {...rest} />;
+}
+
+/** The value of a block that is a slider: the minutes until it starts, with room for the furthest start and one long begun. */
+export function valueOf(start: number, now: number) {
+  const value = Math.round((start - now) / MIN);
+  return {
+    'aria-valuenow': value,
+    'aria-valuemin': Math.min(value, 0),
+    'aria-valuemax': Math.max(value, 366 * DAY_MIN),
+  };
 }
 
 /** The width of an element, `fallback` until it has one. */

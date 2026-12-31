@@ -2,7 +2,7 @@
 import { useRef, useState, type JSX } from 'react';
 import { useDrag } from '../../../alerts/silences/drag';
 import { ts } from '../../../alerts/silences/t';
-import { endOf, startOf, windowsIn, withStart, type When } from '../../../alerts/silences/when';
+import { endOf, placed, startOf, windowsIn, type When } from '../../../alerts/silences/when';
 import { dateText, longText, weekdayShort, windowText } from '../../../alerts/silences/words';
 import {
   DAY,
@@ -15,7 +15,7 @@ import {
 } from '../../../alerts/silences/zoned';
 import { formatHourMinute } from '../../../i18n/format';
 import { cx } from '../../../kit/cx';
-import { Placed, useWidth } from './parts';
+import { Placed, useWidth, valueOf } from './parts';
 import styles from './When.module.css';
 
 interface View {
@@ -74,7 +74,7 @@ export function TimeStrip(p: {
       const left = box.current?.getBoundingClientRect().left ?? 0;
       const at = view.from + ((e.clientX - left) / width) * view.span;
       const start = Math.round(at / (15 * MIN)) * 15 * MIN;
-      if (start > now) p.onChange(withStart(w, start, now));
+      if (start > now) p.onChange(placed(w, start, now));
     },
   });
   // While it is dragged the time under it stands still; then it is brought in sight again.
@@ -132,7 +132,8 @@ export function TimeStrip(p: {
     const toNow = (x(now) - x(at)) * width;
     return (1 - x(at)) * width > 44 && !(toNow > 0 && toNow < 40);
   };
-  const windows = windowsIn(w, now, view.from, to, 60);
+  // A time of it that is over is none that it will mute.
+  const windows = windowsIn(w, now, Math.max(view.from, now), to, 60);
   return (
     <div
       ref={box}
@@ -171,20 +172,20 @@ export function TimeStrip(p: {
             key={i}
             className={cx(styles['block'])}
             at={{ '--x': x(q.start), '--w': (q.end - q.start) / view.span }}
-            data-block=""
+            data-block={q.start}
             title={text}
             {...(i === 0
               ? {
                   role: 'slider',
                   tabIndex: 0,
                   'aria-label': ts('cal.block'),
-                  'aria-valuenow': Math.round((q.start - now) / MIN),
+                  ...valueOf(q.start, now),
                   'aria-valuetext': text,
                   onKeyDown: (e) => {
                     const by = view.span > 4 * DAY ? 60 : 15;
                     const dir =
                       { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key] ?? 0;
-                    drag.onKey(e, 0, dir * by);
+                    drag.onKey(e, 0, dir * by, q.start);
                   },
                 }
               : { 'aria-hidden': true })}
