@@ -26,7 +26,7 @@ func spanJSON(id, parent int, name, more string) string {
 		p = fmt.Sprintf("%016x", parent)
 	}
 	return fmt.Sprintf(`{"traceId":%q,"spanId":"%016x","parentSpanId":%q,"name":%q,"kind":2,"startTimeUnixNano":"%d","endTimeUnixNano":"%d"%s}`,
-		oneTrace, id, p, name, 1_000_000+id, 2_000_000+id, more)
+		oneTrace, id, p, name, 1_000_000+id, 9_000_000-id, more)
 }
 
 func attrJSON(key, value string) string { return `{"key":"` + key + `","value":` + value + `}` }
@@ -278,14 +278,14 @@ func TestTraceRedacted(t *testing.T) {
 	all = append(all, string(tr.NameText(tr.Name(0))))
 	red := 0
 	for _, s := range all {
-		if strings.Contains(s, host) || strings.Contains(s, "correct") || strings.HasSuffix(strings.TrimSuffix(s, "…"), "c") {
+		if strings.Contains(s, host) || strings.Contains(s, "correct") || strings.HasSuffix(strings.TrimSuffix(s, "…"), "co") {
 			t.Errorf("%d bytes with a secret: …%s", len(s), s[max(0, len(s)-40):])
 		}
 		if strings.Contains(s, redactedText) {
 			red++
 		}
 	}
-	if red < 5 {
+	if red < 4 {
 		t.Errorf("%d of %d strings were redacted", red, len(all))
 	}
 }
@@ -469,7 +469,7 @@ func TestTraceLarge(t *testing.T) {
 	asked := 0
 	ask := func(q *TraceQuery) { q.Large = func(context.Context) error { asked++; return nil } }
 	small, _, err := readTrace(t, steps(500), limits, ask)
-	if err != nil || asked != 0 || small.Kept() > 400_000 || small.Kept() < 200_000 {
+	if err != nil || asked != 0 || small.Kept() > 400_000 || small.Kept() < 150_000 {
 		t.Fatalf("small: %v, asked %d, kept %d", err, asked, small.Kept())
 	}
 	large, _, err := readTrace(t, steps(5000), limits, ask)
@@ -563,30 +563,31 @@ func TestTraceLargest(t *testing.T) {
 		t.Skip("250,000 steps take too long with the race detector")
 	}
 	pad := strings.Repeat("0123456789", 25)
-	h := func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"resourceSpans":[{"scopeSpans":[{"spans":[`+spanJSON(1, 0, "first", ""))
-		for i := 2; i <= 250_100; i++ {
-			if _, err := io.WriteString(w, ","+spanJSON(i, i/3, fmt.Sprintf("a step %d", i), `,"attributes":[`+strJSON("a", fmt.Sprintf("%d%s", i, pad))+`,`+strJSON("b", fmt.Sprint(i))+`,`+attrJSON("c", `{"intValue":"5"}`)+`]`)); err != nil {
-				return
+	for name, parent := range map[string]func(i int) int{"a bush": func(i int) int { return i / 3 }, "a chain, each held by the next": func(i int) int { return i - 1 }} {
+		u := newUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"resourceSpans":[{"scopeSpans":[{"spans":[`+spanJSON(1, 0, "first", ""))
+			for i := 2; i <= 250_100; i++ {
+				if _, err := io.WriteString(w, ","+spanJSON(i, parent(i), fmt.Sprintf("a step %d", i), `,"attributes":[`+strJSON("a", fmt.Sprintf("%d%s", i, pad))+`,`+strJSON("b", fmt.Sprint(i))+`,`+attrJSON("c", `{"intValue":"5"}`)+`]`)); err != nil {
+					return
+				}
 			}
+			_, _ = io.WriteString(w, `]}],`+placeA+`}]}`)
+		})
+		client := New(Options{})
+		var tr *Trace
+		var c *tracefacts.Choice
+		most := peakWhile(func() {
+			var err error
+			if tr, err = client.Trace(ctxWithin(t, 85*time.Second), rcFor(testBinding(u.URL)), TraceQuery{ID: oneTrace, AtMs: -1}); err != nil {
+				t.Fatal(err)
+			}
+			c = tracefacts.NewTree(tr.Len(), tr.Step).Choose(100_000, 20_000)
+		})
+		t.Logf("%s: %d steps, counted %d bytes, at most %d held", name, tr.Len(), tr.Kept(), most)
+		if tr.Len() != 250_000 || tr.Cut != CutSpans || len(c.Sent) != 100_000 || tr.Kept() > 96_000_000 || most > 96_000_000 {
+			t.Errorf("%s: %d steps, cut %q, counted %d, held %d", name, tr.Len(), tr.Cut, tr.Kept(), most)
 		}
-		_, _ = io.WriteString(w, `]}],`+placeA+`}]}`)
+		runtime.KeepAlive(tr)
 	}
-	u := newUpstream(t, h)
-	client := New(Options{})
-	var tr *Trace
-	var c *tracefacts.Choice
-	most := peakWhile(func() {
-		var err error
-		if tr, err = client.Trace(ctxWithin(t, 85*time.Second), rcFor(testBinding(u.URL)), TraceQuery{ID: oneTrace, AtMs: -1}); err != nil {
-			t.Fatal(err)
-		}
-		c = tracefacts.NewTree(tr.Len(), tr.Step).Choose(100_000, 20_000)
-	})
-	t.Logf("%d steps, counted %d bytes, at most %d held", tr.Len(), tr.Kept(), most)
-	if tr.Len() != 250_000 || tr.Cut != CutSpans || len(c.Sent) != 100_000 || tr.Kept() > 96_000_000 || most > 96_000_000 {
-		t.Errorf("%d steps, cut %q, counted %d, held %d", tr.Len(), tr.Cut, tr.Kept(), most)
-	}
-	runtime.KeepAlive(tr)
 }

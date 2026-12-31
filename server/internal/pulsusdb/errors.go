@@ -81,6 +81,8 @@ type Error struct {
 	bodyCap bool
 	// noSeries marks the fault of a source that means "no series" (call.noSeries).
 	noSeries bool
+	// noTrace marks a 404 for one trace.
+	noTrace bool
 }
 
 func (e *Error) Error() string { return "pulsusdb: " + e.Kind.String() + ": " + e.Message }
