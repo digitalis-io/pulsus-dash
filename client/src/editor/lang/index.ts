@@ -21,6 +21,6 @@ const unavailable = (lang: LangId) => () =>
 export const LANGUAGES: Readonly<Record<LangId, () => Promise<QueryLanguage>>> = Object.freeze({
   promql: () => import('./promql/promql').then((m) => m.promql),
   logql: () => import('./logql/logql').then((m) => m.logql),
-  traceql: unavailable('traceql'),
+  traceql: () => import('./traceql/traceql').then((m) => m.traceql),
   profile: unavailable('profile'),
 });

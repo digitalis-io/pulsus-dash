@@ -671,6 +671,15 @@ type switchSource struct {
 	mu     sync.Mutex
 	firing map[uuid.UUID]bool
 	n      int
+	none   error // answered in place of the series: errNoSeries for no series, or the query's error
+}
+
+var errNoSeries = errors.New("no series")
+
+func (s *switchSource) setNone(err error) {
+	s.mu.Lock()
+	s.none = err
+	s.mu.Unlock()
 }
 
 func (s *switchSource) set(rule uuid.UUID, on bool) {
@@ -681,8 +690,13 @@ func (s *switchSource) set(rule uuid.UUID, on bool) {
 
 func (s *switchSource) fn(r *eval.Rule, _ time.Time) (eval.Answer, error) {
 	s.mu.Lock()
-	on := s.firing[r.ID]
+	on, none := s.firing[r.ID], s.none
 	s.mu.Unlock()
+	if errors.Is(none, errNoSeries) {
+		return eval.Answer{}, nil
+	} else if none != nil {
+		return eval.Answer{}, none
+	}
 	v := 0.0
 	if on {
 		v = 1

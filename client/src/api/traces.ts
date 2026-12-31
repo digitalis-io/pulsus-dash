@@ -2,6 +2,7 @@
  * Traces (SRF-040 to 048): what the server is asked and answers. The shapes are the generated ones of
  * `api/openapi.yaml`, under shorter names; nothing is declared here a second time (ADR-0015).
  */
+import { fieldText } from '../traces/query/field';
 import type { components } from './gen/schema';
 
 type S = components['schemas'];
@@ -76,9 +77,5 @@ export interface TracesApi {
   calls(tenant: string, req: CallsRequest, signal?: AbortSignal): Promise<Calls>;
 }
 
-/** An attribute as TraceQL writes it: `resource."a b"`, `name`. */
-export function attributeText(a: TraceAttribute): string {
-  if ('intrinsic' in a) return a.intrinsic;
-  const plain = /^[A-Za-z_][\w./-]*$/.test(a.key);
-  return `${a.scope}.${plain ? a.key : JSON.stringify(a.key)}`;
-}
+/** An attribute as TraceQL writes it: `resource."a b"`, `name`; blank for one without a key, which there isn't. */
+export const attributeText = (a: TraceAttribute): string => fieldText(a) ?? '';
