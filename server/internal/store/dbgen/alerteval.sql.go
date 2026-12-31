@@ -436,8 +436,8 @@ func (q *Queries) RuleSpecsAt(ctx context.Context, arg RuleSpecsAtParams) ([]Rul
 const ruleTickState = `-- name: RuleTickState :one
 SELECT coalesce(bool_or(r.paused AND r.deleted_at IS NULL), false)::boolean AS paused, coalesce(max(r.eval_epoch), 0)::bigint AS epoch,
   coalesce(bool_or(r.starts_fresh), false)::boolean AS fresh,
-  max(CASE WHEN r.starts_fresh THEN greatest((SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id),
-    (SELECT max(s.resumed_at) + interval '1 microsecond' FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)) END)::timestamptz AS back_at
+  max(greatest((SELECT max(d.restored_at) FROM alert_rule_deletions d WHERE d.org_id = r.org_id AND d.rule_id = r.id),
+    (SELECT max(s.resumed_at) + interval '1 microsecond' FROM rule_pause_spans s WHERE s.org_id = r.org_id AND s.rule_id = r.id)))::timestamptz AS back_at
 FROM alert_rules r WHERE r.org_id = $1 AND r.id = $2
 `
 
@@ -456,8 +456,8 @@ type RuleTickStateRow struct {
 // RuleTickState is a rule's pause flag (#616) and evaluation epoch (#682) as a tick starts: the
 // tick does not trust the cached rule, whose refresh is debounced. A deleted rule reads as not
 // paused, with its epoch; no row reads as (false, 0). fresh: the rule was brought back and no tick has run since; back_at is when,
-// by the database's clock; for one that was back paused and was resumed since, just after the resume: a tick at or before that wouldn't
-// settle the pause (SettlePauseSpans), and what it finds would be told a whole interval later.
+// by the database's clock, or just after the rule's newest resume, whether it was ever deleted or not, when that is later: a tick that was
+// due before that but read this settles the pause then (SettlePauseSpans), else what it finds would be told a whole interval later.
 func (q *Queries) RuleTickState(ctx context.Context, arg RuleTickStateParams) (RuleTickStateRow, error) {
 	row := q.db.QueryRow(ctx, ruleTickState, arg.OrgID, arg.ID)
 	var i RuleTickStateRow
@@ -533,8 +533,8 @@ type SettlePauseSpansParams struct {
 	Ats []pgtype.Timestamptz
 }
 
-// SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick: the
-// tick ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
+// SettlePauseSpans (#616) settles each given rule's resumed, unsettled pause spans at its tick, or just after the
+// resume when that is later: the tick read the rule and ran unpaused after the resume and left no instance Paused or awaiting damping confirmation.
 func (q *Queries) SettlePauseSpans(ctx context.Context, arg SettlePauseSpansParams) error {
 	_, err := q.db.Exec(ctx, settlePauseSpans, arg.Ids, arg.Ats)
 	return err
