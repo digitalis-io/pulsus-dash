@@ -212,4 +212,36 @@ test.describe('e2e:lazy-views', () => {
     await expectFocusIn(p);
     await expectStayed(page);
   });
+
+  test('the decoder of log answers is gone: the lines and the chart ask for a reload, and a refresh brings them', async ({
+    page,
+    request,
+  }) => {
+    const bars = {
+      ...LOGS,
+      id: 'p3',
+      title: 'Volume',
+      grid: [0, 18, 12, 8],
+      vis: { kind: 'bars' },
+    };
+    uid = await createBoard(request, `LV ${crypto.randomUUID()}`, [LOGS, bars as PanelInput]);
+    const failing = await abort(page, js('logs'));
+    await open(page, LOGS.title, LOGS_FROM, LOGS_FROM + 3_600_000);
+    const [lines, chart] = [panel(page, 'p2'), panel(page, 'p3')];
+    for (const p of [lines, chart]) {
+      await p.scrollIntoViewIfNeeded();
+      const said = p.getByRole('alert').first();
+      await expect(said).toContainText('A new version may have been released');
+      await expect(said).toContainText('reload the page');
+      await expect(p.getByText('could not be reached')).toHaveCount(0);
+    }
+    await failing.end();
+    await page.getByRole('button', { name: 'Refresh now' }).click();
+    for (const p of [lines, chart]) {
+      await p.scrollIntoViewIfNeeded();
+      await expect(p.getByText('A new version may have been released')).toHaveCount(0);
+    }
+    await expect(lines.getByRole('list', { name: `Log lines: ${LOGS.title}` })).toBeVisible();
+    await expectStayed(page);
+  });
 });
