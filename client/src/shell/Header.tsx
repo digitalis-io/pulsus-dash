@@ -5,6 +5,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useState, useSyncExternalStore } from 'react';
+import { useParams } from 'react-router';
 import { chunkLoader } from '../app/chunkLoader';
 import { useApi } from '../app/providers';
 import { useChunk } from '../app/useChunk';
@@ -53,6 +54,8 @@ export function Header() {
   const board = routeId === 'board' ? uid : undefined;
   useQuiet(board !== undefined && place === null, tenant, board ?? null, loadPlace);
   const [left, setLeft] = useState<HTMLElement | null>(null);
+  // One trace has a time of its own: a range or a refresh would do nothing there.
+  const isTrace = useParams()['*']?.startsWith('trace/') === true && routeId === 'traces';
   return (
     <header className={cx(styles['header'])}>
       <div className={cx(styles['line'])}>
@@ -78,10 +81,12 @@ export function Header() {
         <Silenced />
       </div>
       <div className={cx(styles['right'])}>
-        <div className={cx(styles['timeGroup'])}>
-          <TimeRangePicker />
-          <RefreshControl />
-        </div>
+        {!isTrace && (
+          <div className={cx(styles['timeGroup'])}>
+            <TimeRangePicker />
+            <RefreshControl />
+          </div>
+        )}
         <UserMenu />
       </div>
     </header>

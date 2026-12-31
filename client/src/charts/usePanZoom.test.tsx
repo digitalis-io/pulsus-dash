@@ -62,6 +62,22 @@ describe('the mouse', () => {
     expect(rig.busy()).toBe(false);
   });
 
+  it('exactly 4 px are a drag, on both axes and on one', () => {
+    for (const make of [flame, trace]) {
+      const rig = make();
+      rig.control.step(1);
+      rig.next(16, 40);
+      const was = rig.control.view();
+      rig.send('pointerdown', 300, 100);
+      rig.wait(16);
+      rig.send('pointermove', 304, 100);
+      expect(rig.control.view().px).toBeCloseTo(was.px + 4);
+      rig.send('pointerup', 304, 100);
+      expect(rig.presses).toEqual([]);
+      rig.unmount();
+    }
+  });
+
   it('ends when the left button is let go while another is held', () => {
     const rig = flame();
     drag(rig, [300, 340]);
@@ -539,4 +555,20 @@ it('ends with the component', () => {
   expect(rig.busy()).toBe(false);
   rig.send('wheel', 300, 100, { deltaY: -100 });
   expect(rig.told).toEqual([]);
+});
+
+it('ends with the last frame seen when the canvas goes away and the component stays', () => {
+  const rig = trace();
+  drag(rig, [600, 660, 720]);
+  expect(rig.told.at(-1)?.moving).toBe(true);
+  const { frame } = rig;
+  // As a page that measures its canvas: without one it throws.
+  const gone = (): Frame => {
+    throw new Error('there is no canvas');
+  };
+  rig.rerender({ canvas: { current: null }, frame: gone });
+  const last = rig.told.at(-1);
+  expect(last?.moving).toBe(false);
+  expect(last?.v).toEqual(wholeOf(frame));
+  expect(rig.busy()).toBe(false);
 });

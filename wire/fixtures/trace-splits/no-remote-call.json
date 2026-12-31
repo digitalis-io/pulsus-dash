@@ -1,0 +1,17 @@
+{
+  "about": "No call goes elsewhere: a share of no calls is 0, so nothing is above 0.",
+  "steps": [
+    { "parent": -1, "kind": 1, "resource": { "zone": "a" }, "attrs": {} },
+    { "parent": 0, "kind": 1, "resource": { "zone": "a" }, "attrs": {} },
+    { "parent": 1, "kind": 1, "resource": { "zone": "b" }, "attrs": {} },
+    { "parent": 1, "kind": 3, "resource": { "zone": "b" }, "attrs": {} }
+  ],
+  "splits": [
+    {
+      "by": { "scope": "resource", "key": "zone" },
+      "values": 2,
+      "score": -0.6666666666666666
+    }
+  ],
+  "chosen": { "intrinsic": "name" }
+}
