@@ -1748,7 +1748,7 @@ Below the number stands what it can't tell: rules that nobody can judge now, mes
 4. **It mutes** shows what fires now and would be muted. For work ahead that is often nothing, which is fine.
 5. Say why and save.
 
-Of a silence that repeats on several weekdays all days move together, and a press on a free place moves the nearest one there.
+Of a silence that repeats on several weekdays all days move together, and a press on a free place moves the nearest one there. Above the button stands when it would begin at once.
 
 Times are in your time zone, which stands above the week. A silence that repeats keeps the zone in which it was made: when that isn't yours, the list and the form say so.
 
@@ -1765,7 +1765,7 @@ Times are in your time zone, which stands above the week. A silence that repeats
 | make another one like it | the two sheets, or **Make again** at one that has ended |
 
 **While anything is silenced, every page says so in its header**, with a crossed-out bell and the number of silences; it leads to the list. In the last quarter of an hour of a silence whose alerts still fire it says that too, with
-**+1 hour** beside it. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then.
+**+1 hour** beside it. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then. The forms say so too.
 
 **What goes on.** The alert is evaluated as before. It stays in the lists and on the charts, and its history and incidents go on. Alerts that [an inhibition rule](#routing-notifications) holds back because of a silenced one stay held back:
 the fault is still there.

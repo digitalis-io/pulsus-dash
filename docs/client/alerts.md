@@ -1607,14 +1607,16 @@ again.
 
 **Time.** All that the forms draw is worked out in the zone of the form: the person's (the header's), or that of the repeat being changed, which the page then says. `when.test.ts` holds the windows against the cases of the server's own
 test. "Now" and lengths go out as `minutes`, so the server's clock counts. A time that repeats is moved from the one that was taken hold of, or the next one, never from the first of the series, which can be long over (`heldStart`, `moved`); all its weekdays move with
-it, also by a press on a free place (`placed`).
+it, also by a press on a free place (`placed`). After every change its next time is in sight, which can be earlier than the one that was moved, and the form says above Save when it would hold at once
+(`atOnceText`).
 
 **"Now" is the server's.** Every list of silences brings the `Date` of its answer; when the browser's clock is off by 5 s or more, `useNow` and `serverNow` correct it, so times left are right on a computer whose clock is wrong.
 What holds is what the server's `state` says; the time only decides when to read again.
 
 **The mark** is a chunk of its own, loaded after the header, and reads the silences in effect every 30 s and when the next one begins or ends. It counts silences, not alerts: one alert can be covered twice, and the API has no
 total. While they can't be read it says **Silences unknown**, or beside what was known since when that is (**as of**);
-when its chunk doesn't load, the header shows a button that loads it again (`shell/silenceMark.ts`). So a page never looks as if nothing were silenced when nobody knows. It isn't on the pages of silences, which say more.
+when its chunk doesn't load, the header shows a button that loads it again (`shell/silenceMark.ts`). So a page never looks as if nothing were silenced when nobody knows. The forms say the same above the week and above the alerts
+(`Doubtful`, over `doubtOf`). The mark isn't on the pages of silences, which say more.
 
 **Not there yet**: an alert's own mark that it is silenced, in the history, on its page and on charts; the ways in from a panel, a board, a folder, a message and selected rows.
 
