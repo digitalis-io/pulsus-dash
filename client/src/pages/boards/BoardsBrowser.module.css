@@ -233,21 +233,16 @@
   color: var(--text);
 }
 
+/* No narrower than 72 px, or than its text where that is shorter ("Shared /"): the automatic minimum is
+   the smaller of the two, for a box that clips and doesn't scroll. */
 .lead,
 .last {
-  overflow: hidden;
+  flex: 0 1 max-content;
+  width: calc(var(--space-16) + var(--space-2));
+  min-width: auto;
+  overflow: clip;
   white-space: pre;
   text-overflow: ellipsis;
-}
-
-.lead {
-  flex: 0 1 auto;
-  min-width: calc(var(--space-16) + var(--space-2));
-}
-
-.last {
-  flex: 0 1 max-content;
-  min-width: calc(var(--space-16) + var(--space-2));
 }
 
 /* The ring stays inside the cell, which clips. */

@@ -226,7 +226,7 @@ test.describe('e2e:boards-page-folders', () => {
         await expect(link).toBeInViewport({ ratio: 1 });
         await expect(mark).toHaveAttribute('data-room', step);
         await expect(more).toHaveCount(step === 'all' ? 1 : 0);
-        await expect(mark).toContainText('1 ends in 8 minutes');
+        await expect(mark).toContainText('1 ends in 8 min');
       }
     }
     await page.setViewportSize({ width: 900, height: 800 });
@@ -234,7 +234,7 @@ test.describe('e2e:boards-page-folders', () => {
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     await expect(page.getByRole('tooltip')).toContainText('Disk is being replaced: ');
-    await expect(page.getByRole('tooltip')).toContainText('8 minutes left');
+    await expect(page.getByRole('tooltip')).toContainText('8 min left');
   });
 
   test('a search shows where a folder is without a gap', async ({ page }) => {
