@@ -20,7 +20,7 @@ SELECT sqlc.arg(org_id)::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, 
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
   CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
   u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END,
-  u.after_mute AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id)::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
+  coalesce(u.after_mute, false) AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = sqlc.arg(org_id)::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
 FROM ROWS FROM (
     unnest(sqlc.arg(ids)::uuid[]),
     unnest(sqlc.arg(idem_keys)::bytea[]),

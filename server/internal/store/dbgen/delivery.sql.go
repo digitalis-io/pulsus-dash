@@ -508,7 +508,7 @@ SELECT $1::uuid, u.id, u.idem_key, u.cp, u.iuid, u.iidx, u.ikind, u.kind,
   u.fencing, u.payload::jsonb, CASE WHEN u.digest THEN now() END,
   CASE WHEN u.digest THEN make_interval(secs => u.lifetime_ms / 1000.0) END, u.lineage,
   u.order_key, CASE WHEN u.order_key IS NOT NULL THEN nextval('delivery_order_seq') END,
-  u.after_mute AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = $1::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
+  coalesce(u.after_mute, false) AND NOT EXISTS (SELECT 1 FROM delivery_jobs p WHERE p.org_id = $1::uuid AND p.order_key = u.order_key AND p.done_at IS NULL AND NOT p.after_mute)
 FROM ROWS FROM (
     unnest($2::uuid[]),
     unnest($3::bytea[]),
