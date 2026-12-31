@@ -264,6 +264,7 @@ export class StubRouting {
         { routeId: 'root', at: [], depth: 0, evaluated: true, matched: true, continue: false },
       ],
       inhibition: { scope: 'all', inhibitedBy: null, rules: [] },
+      silencedBy: [],
       ...this.trace(req),
     };
   }
