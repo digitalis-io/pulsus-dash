@@ -346,6 +346,8 @@ The critical path is computed client-side by the waterfall layout ([T02 §4.8](T
 before its children, and times MUST be exact ns from `head.start_ns`. A reader MUST take a body without `end`, or with the line `error`, as failed, and MUST NOT rely on a chunk ending with a line. An attribute has its place in `keys`, its type and the place of its value in the texts,
 so nothing is sent twice.
 
+The attributes of a step are its own: those of its instrumentation scope MUST NOT be mixed with them, and aren't sent. An event whose time is 0, or 2^53 ns or more away from the start, MUST be sent with the time null, never with a wrong one.
+
 Tests: `unit:trace-lines` (the fixtures `wire/fixtures/trace-lines` are lines of the schema, from `head` to `end`), `unit:traces-api`.
 
 **`profile_flame/1`** and **`profile_flame_diff/1`**. These come from the Connect `FlameGraph`, whose

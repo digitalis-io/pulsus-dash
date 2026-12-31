@@ -1273,6 +1273,10 @@ such answer MUST say from how many, and a sample MUST be spread over the time th
 
 A query of two steps of one request can be searched but not counted: the routes that count MUST refuse it with `traces.two_steps`.
 
+A value of an attribute MUST be answered with its type (`TraceValue`), since TraceQL tells `"1"` from `1`: a page makes a condition from what is pressed as it is. The source leaves out the label of an attribute that a step lacks, so labels MUST be read by their keys, never by their places; a missing one is null.
+
+A filter of a board is added to every `{ … }` as `.name = "value"`: the attribute of just this name, on the step or its resource, with the value as text. All routes that take a query take filters. A name isn't translated, so `a_b` doesn't meet `a.b`; a panel MUST show the filters it follows.
+
 Tests (owed): `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:calls`.
 
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
@@ -1553,4 +1557,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.33-rc | 2026-12-29 | §4.16, T07-035: the lines and errors of each service, counted once for everybody; Satisfies row SRF-081 |
 | 1.32-rc | 2026-12-29 | §4.16, T07-033, T07-034: the fields of log lines, what differs between two stretches, and the number of series; Satisfies rows SRF-032 and SRF-035 |
 | 1.33-rc | 2026-12-29 | #888 part D5: T07-031 what a typed text is sent as |
-| 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087 |
+| 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087. Values have their type, labels are read by key, filters of a board |

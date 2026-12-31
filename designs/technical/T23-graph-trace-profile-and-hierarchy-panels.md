@@ -352,7 +352,7 @@ start to the earlier of its end and the moment, by the same rule. What is left d
 | Reading stopped early | No path, nothing held, no findings |
 
 #### T23-041 — One rule chooses the split
-**MUST** — Candidates are attributes with 2 to 24 values that at least 90 % of the steps have. The score is the share of remote calls (a client or producer step and its child on the other side) where the value changes, less the share of inner calls where it changes; a share of no calls is 0. The highest is
+**MUST** — Candidates are attributes of the step or its resource with 2 to 24 values that at least 90 % of the steps have; those of events and of the instrumentation scope can't split a trace. The score is the share of remote calls (a client or producer step and its child on the other side) where the value changes, less the share of inner calls where it changes; a share of no calls is 0. The highest is
 taken; of equal ones that with fewer values, then shorter values, then by name. If none is above 0, the split is the step's name: with over 24 names the 23 that held longest and one lane for the rest. The split MUST be named where it is used, be changeable there, and a remembered choice MUST win if it has two values here.
 
 #### T23-042 — Lanes say who held it
