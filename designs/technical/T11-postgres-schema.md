@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.74-rc · 2026-12-31 |
+| **Version** | 1.75-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -477,7 +477,8 @@ CREATE INDEX saved_queries_area ON saved_queries (org_id, owner_id);
 - *Bounds.* 500 in Shared and 500 of each person, counted under the tree lock when a query comes into the area. Turning sign-in on may take Shared over it.
 - *Audit.* `saved_query.create`, `.update` and `.delete`, with a diff only of what is shared. The delete of a shared one keeps the whole of it, since the row is gone.
 - *The day sign-in is turned on.* The local principal's rows lose their owner in the transaction that turns it, under the tree lock; their `etag` goes up by 1.
-- *Leavers.* The queries of a disabled user stay, and nobody can count, share or delete them.
+- *Leavers.* The queries of a disabled user stay. Nobody can see, share or delete them, and no answer counts them. The audit log has an event for each write,
+  with who, which uid and when, so whoever reads it can work out how many there are, not what they are.
 
 #### T11-028 — A personal saved query is its owner's alone
 **MUST** — Every statement on `saved_queries` MUST name its audience and compare `owner_id` with the viewer, or with null for Shared, as those on
@@ -2675,4 +2676,5 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.74-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.6 a digest's member has a place from `delivery_order_seq`; T11-013 the follow-up index `delivery_jobs_digests`; no migration |
 | 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
+| 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

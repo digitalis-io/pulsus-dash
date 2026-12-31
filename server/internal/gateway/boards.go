@@ -50,7 +50,8 @@ type boards struct{ deps Deps }
 type requestCtxKey struct{}
 
 // boardRequest returns the envelope a request's body must have: a BoardCreate, a BoardUpdate, and of
-// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove, or the lookup of imports (#888).
+// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove, or the lookup of imports (#888),
+// or a SavedQueryCreate or a SavedQueryUpdate (SRF-083).
 func boardRequest(r *http.Request) (spec.Envelope, bool) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/dash/v1/")
 	if !ok {
@@ -70,11 +71,15 @@ func boardRequest(r *http.Request) (spec.Envelope, bool) {
 		return spec.FolderCreateEnvelope, true
 	case r.Method == http.MethodPatch && parts[0] == "folders" && len(parts) == 2:
 		return spec.FolderUpdateEnvelope, true
+	case r.Method == http.MethodPost && rest == "saved-queries":
+		return spec.SavedQueryCreateEnvelope, true
+	case r.Method == http.MethodPatch && parts[0] == "saved-queries" && len(parts) == 2:
+		return spec.SavedQueryUpdateEnvelope, true
 	}
 	return 0, false
 }
 
-// boardBody validates the whole body of a board or folder write before the generated decoder
+// boardBody validates the whole body of a board, folder or saved query write before the generated decoder
 // sees it (plan #61 review r1 #1). The generated decoder reads one JSON value into a struct, so it
 // would accept unknown, wrongly cased or repeated envelope keys and trailing data, and could stop
 // before the 2 MiB limit. boardBody reads the body to its end through bodyLimit's MaxBytesReader
@@ -86,6 +91,9 @@ func boardBody(next http.Handler) http.Handler {
 		if !ok {
 			next.ServeHTTP(w, r)
 			return
+		}
+		if e == spec.SavedQueryCreateEnvelope || e == spec.SavedQueryUpdateEnvelope {
+			r.Body = http.MaxBytesReader(w, r.Body, maxSavedQueryBody)
 		}
 		body, err := io.ReadAll(r.Body)
 		var tooLarge *http.MaxBytesError

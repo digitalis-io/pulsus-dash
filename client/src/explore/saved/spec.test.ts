@@ -1,5 +1,8 @@
 // prop:saved-address, unit:saved-is-as-saved (SRF-083, T09-022)
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { components } from '../../api/gen/schema';
 import { RANK_BY } from '../../boards/rank';
 import { DEDUPE_MODES } from '../../logs/dedupe';
 import { LOG_MODES, PATTERN_BASELINES } from '../../logs/patternMode';
@@ -143,6 +146,8 @@ function address(rnd: Rnd, lang: Lang): Pairs {
 }
 
 const blank = (text: string) => text.replaceAll('\u0085', '').trim() === '';
+const NUL = '\u0000';
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** All that the page shows of what can be saved, by its own readers. */
 function view(lang: Lang, rest: Pairs): unknown {
   const { filters } = readBoardParams(rest);
@@ -163,7 +168,7 @@ function others(lang: Lang, rest: Pairs): unknown {
   return { pairs, ...(lang === 'logql' ? { wrap, prettify, minimap } : {}) };
 }
 
-/** Every rule of the server's check of a spec that an address can meet (`server/internal/spec/savedquery.go`). */
+/** The server's check of a spec (`server/internal/spec/savedquery.go`); the examples below are tested on both sides. */
 function faults(s: SavedQuerySpec): string[] {
   const out: string[] = [];
   const must = (ok: boolean, what: string) => {
@@ -177,18 +182,20 @@ function faults(s: SavedQuerySpec): string[] {
   s.queries.forEach((x, i) => {
     must(/^[A-F]$/.test(x.ref) && x.ref > (s.queries[i - 1]?.ref ?? ''), 'ref');
     must(isProm || (x.ref === 'A' && !('rate' in x) && !('hidden' in x)), 'logql');
-    must(!blank(x.text), 'text');
+    must(!blank(x.text) && !x.text.includes(NUL), 'text');
   });
+  must(s.queries.reduce((sum, x) => sum + bytes(x.text), 0) <= 65_536, 'texts');
   const names = (s.filters ?? []).map((f) => f.name);
   must(names.length <= 20 && new Set(names).size === names.length, 'filters');
   for (const f of s.filters ?? []) {
     must(/^[A-Za-z_][A-Za-z0-9_.]{0,99}$/.test(f.name), 'name');
-    must(f.value !== '' && Array.from(f.value).length <= 200, 'value');
+    must(f.value !== '' && Array.from(f.value).length <= 200 && !f.value.includes(NUL), 'value');
   }
   must(isProm ? s.lines === undefined : s.chart === undefined, 'the other language');
   of(s.chart?.vis, VIS, 'vis');
   of(s.chart?.rankBy, ['mean', 'max', 'p95', 'last', 'step'], 'rankBy');
-  must(s.chart?.compare === undefined || agoMs(s.chart.compare) !== null, 'compare');
+  const { compare } = s.chart ?? {};
+  must(compare === undefined || (agoMs(compare) !== null && compare.length <= 64), 'compare');
   must(s.chart?.limit === undefined || Number.isFinite(s.chart.limit), 'limit');
   of(s.lines?.order, ['newest', 'oldest'], 'order');
   of(s.lines?.dedupe, ['exact', 'numbers', 'signature'], 'dedupe');
@@ -330,6 +337,33 @@ describe('an address, its spec and the address again (prop:saved-address)', () =
   });
 });
 
+/** Read by the server's tests too, and by those of the API's schema. */
+const EXAMPLES = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, '../../../../api/fixtures/saved-queries/specs.json'),
+    'utf8',
+  ),
+) as Record<
+  'accepted' | 'refused',
+  { name: string; spec: components['schemas']['SavedQuerySpec'] }[]
+>;
+
+describe('the examples that the server is tested with', () => {
+  it.each(EXAMPLES.accepted)('$name: opens as it was saved', ({ spec }) => {
+    expect(faults(spec)).toEqual([]);
+    const there = read(addressOf(saved(spec), { search: NOW, rest: [] })).rest;
+    expect(isAsSaved(spec, there)).toBe(true);
+    const again = specOf[spec.lang](there);
+    expect(again).not.toBeNull();
+    if (again !== null) expect(isAsSaved(again, there)).toBe(true);
+    expect(again?.queries.map((x) => x.text)).toEqual(spec.queries.map((x) => x.text));
+  });
+
+  it.each(EXAMPLES.refused)('$name: is a fault here too', ({ spec }) => {
+    expect(faults(spec)).not.toEqual([]);
+  });
+});
+
 describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
   const prom =
     '?from=now-1h&to=now&refresh=off&cmp=1d&f=a%3Db&hide=C&letters=AC&line=9&q=up&q=c&rank=max&rateOff=C&vis=bars';
@@ -441,5 +475,13 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
   it('a page without a query is no longer it', () => {
     expect(asSaved('promql', prom, [])).toBe(false);
     expect(asSaved('logql', logs, [])).toBe(false);
+  });
+
+  it('nor is anything a query that the page reads as nothing', () => {
+    for (const lang of ['promql', 'logql'] as const) {
+      const spec = { lang, queries: [{ ref: 'A', text: '\uFEFF' }] };
+      for (const rest of [[], [['q', '\uFEFF']]] as Pairs[])
+        expect(isAsSaved(spec, rest), lang).toBe(false);
+    }
   });
 });
