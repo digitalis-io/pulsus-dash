@@ -658,6 +658,7 @@
 @media (width < 700px) {
   .foot {
     flex-wrap: wrap;
+    row-gap: var(--space-1);
   }
 
   .facts {
