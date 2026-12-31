@@ -54,11 +54,11 @@ function wholeScale(f: Frame): number {
   return f.axes === 'x' ? x : Math.min(x, roomY(f) / f.size[1]);
 }
 
-/** The scale between its limits, coming from `now`: a fit may be past them, and is never passed the wrong way. */
+/** The scale between its limits, coming from `now`. A fit may be past them; from there it goes back evenly. */
 function boundScale(s: number, now: number, f: Frame): number {
   const least = f.edge === 'whole' ? wholeScale(f) : f.least;
   const most = Math.max(least, f.most);
-  return s < now ? Math.min(now, Math.max(least, s)) : Math.max(now, clamp(s, least, most));
+  return s < now ? Math.min(now, Math.max(least, s)) : Math.max(now, Math.min(s, most));
 }
 
 /** What a pull of `d` past the end gives, and the pull that gives `g`. */

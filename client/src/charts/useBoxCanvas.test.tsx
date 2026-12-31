@@ -161,6 +161,7 @@ describe('unit:box-canvas', () => {
     width = 50;
     picture(vi.fn());
     expect(boxText(pen, 'main', '12px x', 99).width).toBe(50);
+    next();
   });
 
   it('one picture that fails takes no other with it', () => {

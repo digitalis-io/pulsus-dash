@@ -68,6 +68,27 @@ export function onFrame(step: (now: number) => void): () => void {
   };
 }
 
+/** Tells of a screen of other dots, which needn't come with a `resize`; returns what ends it. */
+function watchDots(tell: () => void): () => void {
+  let query: MediaQueryList | null = null;
+  const changed = (): void => {
+    watch();
+    tell();
+  };
+  const end = (): void => query?.removeEventListener('change', changed);
+  const watch = (): void => {
+    end();
+    // A query asks for one density: each change needs another.
+    query =
+      typeof globalThis.matchMedia === 'function'
+        ? globalThis.matchMedia(`(resolution: ${String(globalThis.devicePixelRatio)}dppx)`)
+        : null;
+    query?.addEventListener('change', changed);
+  };
+  watch();
+  return end;
+}
+
 class Painter {
   readonly ref: { current: HTMLCanvasElement | null } = { current: null };
   private draw: Draw = () => undefined;
@@ -98,19 +119,22 @@ class Painter {
     this.g = canvas?.getContext('2d') ?? null;
     waiting.delete(this);
     if (canvas === null) return;
+    // A font may have come while nobody listened.
+    forgetWidths();
     const sizes = new ResizeObserver(this.ask);
     sizes.observe(canvas);
     const fonts = (): void => {
       forgetWidths();
       this.ask();
     };
-    // The window's `resize` also tells of another zoom or screen.
     window.addEventListener('resize', this.ask);
+    const unwatch = watchDots(this.ask);
     const { fonts: set } = document as { fonts?: FontFaceSet };
     set?.addEventListener('loadingdone', fonts);
     this.off = () => {
       sizes.disconnect();
       window.removeEventListener('resize', this.ask);
+      unwatch();
       set?.removeEventListener('loadingdone', fonts);
     };
   }

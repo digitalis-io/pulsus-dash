@@ -47,7 +47,7 @@ const zoom = usePanZoom({
   onPress: select,
   onDouble: (x, y) => zoom.fly(fitTo(blockAt(x, y), frame())),
 });
-return <canvas ref={box.ref} />;
+return <canvas ref={box.ref} className={styles.picture} />; // width: 100%; height: 100%
 ```
 
 The control stays the same object for as long as the component lives: `view()`, `set(v)`,
@@ -59,8 +59,13 @@ The control stays the same object for as long as the component lives: `view()`, 
   has rested 300 ms. Write an address or start slow work then.
 - **Another size** of canvas or picture isn't told, because the canvas is drawn then anyway: `view()`
   gives the view that shows the same. With one axis that is the same range, else the same scale and
-  middle. The whole stays the whole. While the canvas has no size there is no view to `set`; it begins
-  with the whole.
+  middle. The whole stays the whole. It begins with the whole.
+- **Before there is a canvas size and a picture** nothing happens and nothing is told: `set` and `fly`
+  are lost, and the wheel is the page's. Set a view of the address once the content is there.
+- Each `set` tells `moving: false`. A position bar that sets at every move ends a movement each time:
+  the page knows its own drag.
+- With another number of rows the view keeps its place in proportion, so a root at the bottom moves.
+  To hold a row still, `set` the view with the new content.
 - During a drag the element has `data-dragging`, for the cursor.
 
 ## What each input does
@@ -101,19 +106,22 @@ runs on.
 
 `unit:mockup-zoom` holds both against `client/src/test/panZoom.recorded.json`: what the approved
 mockups' own code did, input by input and frame by frame, under a made-up clock. Every position is
-within 1 px. Four things differ on purpose, all of them faults of the mockups:
+within 1 px. Five things differ on purpose, all of them faults of the mockups:
 
 - a button at the end of the scale does nothing; there it moved the picture;
 - a view that is caught past the end is dragged on without a jump, and goes back when it is let go;
 - a wheel outwards from a whole that is under `least` doesn't zoom in;
+- inwards from there it grows evenly; there the first notch jumped to `least`;
 - only the left button drags; the right one keeps the browser's menu.
 
 ## Drawing
 
-`useBoxCanvas(draw)` sizes the canvas to its element and the screen's pixels and calls `draw` with a
-cleared context in CSS px. It draws when the component renders, when size, zoom of the browser or
-fonts change, and in the next frame after `ask()`; however often it is asked, once a frame. What a
-flight or the run-out asks for is drawn in the same frame. Without a size nothing is drawn.
+The canvas element needs a width and a height from CSS: without them its own pixels are its size,
+and on a dense screen it grows at every draw. `useBoxCanvas(draw)` sizes the canvas to its element
+and the screen's pixels and calls `draw` with a cleared context in CSS px. It draws when the
+component renders, when size, zoom of the browser or fonts change, and in the next frame after
+`ask()`; however often it is asked, once a frame. What a flight or the run-out asks for is drawn in
+the same frame. Without a size nothing is drawn.
 
 `boxText(g, text, font, room)` gives `{ text, width, whole }`: the name, or its longest beginning
 with "…" that fits, or an empty text when not two characters do. It leaves `font` set. The widths of

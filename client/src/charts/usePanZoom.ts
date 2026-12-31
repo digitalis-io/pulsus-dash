@@ -90,6 +90,8 @@ interface Drag {
   /** The view it left; another one now means that something else moved the picture. */
   left: View;
   moved: boolean;
+  /** Too far for a press, be it up or down where only sideways moves. */
+  strayed: boolean;
   lastX: number;
   lastY: number;
   at: number;
@@ -126,8 +128,9 @@ const sameFrame = (a: Frame, b: Frame): boolean =>
 
 const near = (a: number, b: number): boolean =>
   Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+/** The scale only beside itself: with units of a ns it is tiny. */
 const sameView = (a: View, b: View): boolean =>
-  near(a.s, b.s) && near(a.px, b.px) && near(a.py, b.py);
+  Math.abs(a.s - b.s) <= 1e-9 * Math.max(a.s, b.s) && near(a.px, b.px) && near(a.py, b.py);
 
 const isSound = (v: View): boolean => v.s > 0 && Number.isFinite(v.s + v.px + v.py);
 
@@ -135,8 +138,6 @@ const isSound = (v: View): boolean => v.s > 0 && Number.isFinite(v.s + v.px + v.
 const isThere = (f: Frame): boolean => f.w > 0 && f.h > 0 && f.size[0] > 0 && f.size[1] > 0;
 
 class PanZoom implements PanZoomControl {
-  /** Set before anything can happen: the element is followed after it. */
-  private o!: PanZoomOptions;
   private el: HTMLElement | null = null;
   private off: (() => void) | null = null;
   private now: View = { s: 1, px: 0, py: 0 };
@@ -152,6 +153,8 @@ class PanZoom implements PanZoomControl {
   private tap: Tap | null = null;
   private byFinger = false;
 
+  constructor(private o: PanZoomOptions) {}
+
   take(o: PanZoomOptions): void {
     this.o = o;
   }
@@ -162,30 +165,42 @@ class PanZoom implements PanZoomControl {
   }
 
   set(v: View): void {
-    if (!isSound(v)) return;
+    const f = this.fitFrame();
+    if (f === null || !isSound(v)) return;
     this.halt();
-    this.put(inside(v, this.fitFrame()), false);
+    this.put(inside(v, f), false);
   }
 
   fly(v: View, ms = this.o.ms.fit): void {
-    if (isSound(v)) this.flyTo(inside(v, this.fitFrame()), ms, false);
+    const f = this.fitFrame();
+    if (f !== null && isSound(v)) this.flyTo(inside(v, f), f, ms, false);
   }
 
   stop(): void {
     this.halt();
-    if (this.moving) this.put(inside(this.now, this.fitFrame()), false);
+    const f = this.fitFrame();
+    if (f !== null && this.moving) this.put(inside(this.now, f), false);
   }
 
   whole(): void {
-    this.flyTo(wholeOf(this.fitFrame()), this.o.ms.fit, true);
+    const f = this.fitFrame();
+    if (f !== null) this.flyTo(wholeOf(f), f, this.o.ms.fit, true);
   }
 
   step(by: 1 | -1): void {
     const f = this.fitFrame();
+    if (f === null) return;
     const { buttonStep, ms } = this.o;
     const [top, right, bottom, left] = f.pad;
     const [x, y] = f.middle ?? [(left + f.w - right) / 2, (top + f.h - bottom) / 2];
-    this.flyTo(zoomAt(this.now, by === 1 ? buttonStep : 1 / buttonStep, x, y, f), ms.step, false);
+    const to = zoomAt(this.now, by === 1 ? buttonStep : 1 / buttonStep, x, y, f);
+    this.flyTo(to, f, ms.step, false);
+  }
+
+  /** The component is gone: nothing more is told. */
+  leave(): void {
+    this.moving = false;
+    this.follow(null);
   }
 
   /** Listens on the element that the component has now; null lets go of it. */
@@ -193,7 +208,7 @@ class PanZoom implements PanZoomControl {
     if (el === this.el) return;
     this.off?.();
     this.off = null;
-    this.halt();
+    this.stop();
     this.letGo();
     this.fingers.clear();
     this.pinch = null;
@@ -224,16 +239,17 @@ class PanZoom implements PanZoomControl {
     this.o.onView(v, moving);
   }
 
-  /** The frame now, with the view brought over from the one before: the same range or the same middle, and the whole stays the whole. */
-  private fitFrame(): Frame {
+  /**
+   * The frame now, with the view brought over from the one before. While there is no canvas or
+   * picture it is the last one; null until there was one: then nothing happens and nothing is told.
+   */
+  private fitFrame(): Frame | null {
     const f = this.o.frame();
     const was = this.seen;
-    if (!isThere(f)) return was ?? f;
+    if (!isThere(f)) return was;
     this.seen = f;
     if (was === null) this.now = wholeOf(f);
-    else if (!sameFrame(was, f)) {
-      this.now = sameView(this.now, wholeOf(was)) ? wholeOf(f) : carried(this.now, was, f);
-    }
+    else if (!sameFrame(was, f)) this.now = carried(this.now, was, f);
     return f;
   }
 
@@ -245,20 +261,26 @@ class PanZoom implements PanZoomControl {
     this.rest = undefined;
   }
 
-  private flyTo(to: View, ms: number, toWhole: boolean): void {
+  private flyTo(goal: View, f: Frame, ms: number, toWhole: boolean): void {
     this.halt();
     if (ms <= 0 || reducedMotion()) {
-      this.put(to, false);
+      this.put(goal, false);
       return;
     }
-    const f = this.fitFrame();
-    const from = this.now;
+    let to = goal;
+    let from = this.now;
+    let frame = f;
     // Sideways the two ends of the range move evenly, else the scale and the place.
     const ends = f.axes === 'x' ? { from: rangeOf(from, f), to: rangeOf(to, f) } : null;
     const began = performance.now();
     const fly = (now: number): void => {
       const t = Math.min(1, Math.max(0, (now - began) / ms));
-      const g = this.fitFrame();
+      const g = this.fitFrame() ?? frame;
+      if (!sameFrame(frame, g)) {
+        from = carried(from, frame, g);
+        to = carried(to, frame, g);
+        frame = g;
+      }
       if (t >= 1) {
         this.halt();
         this.put(toWhole ? wholeOf(g) : ends === null ? to : viewOf(...ends.to, g), false);
@@ -278,8 +300,9 @@ class PanZoom implements PanZoomControl {
   }
 
   /** Let go at `speed`: it runs on a little and settles inside the whole. */
-  private settle(speed: number): void {
-    const f = this.fitFrame();
+  private settle(speed: number, f: Frame): void {
+    // A flight may have begun since the pointer went down.
+    this.halt();
     if (reducedMotion() || (speed === 0 && sameView(inside(this.now, f), this.now))) {
       this.put(inside(this.now, f), false);
       return;
@@ -287,7 +310,7 @@ class PanZoom implements PanZoomControl {
     let v = speed;
     let last = performance.now();
     const run = (now: number): void => {
-      const g = this.fitFrame();
+      const g = this.fitFrame() ?? f;
       const dt = Math.min(LONGEST_FRAME_MS, Math.max(0, now - last));
       last = now;
       const free = { ...this.now, px: this.now.px + v * dt };
@@ -313,6 +336,12 @@ class PanZoom implements PanZoomControl {
     this.cancel = onFrame(run);
   }
 
+  /** An input is over that didn't throw the picture: what it stopped or left past the end comes to rest. */
+  private comeToRest(f: Frame): void {
+    const goesOn = this.cancel !== null || this.rest !== undefined;
+    if ((this.moving && !goesOn) || !sameView(inside(this.now, f), this.now)) this.settle(0, f);
+  }
+
   private at(e: MouseEvent): Point {
     const box = this.el?.getBoundingClientRect();
     return { x: e.clientX - (box?.left ?? 0), y: e.clientY - (box?.top ?? 0) };
@@ -327,13 +356,14 @@ class PanZoom implements PanZoomControl {
     const p = this.at(e);
     const f = this.fitFrame();
     this.byFinger = e.pointerType === 'touch';
+    if (f === null) return;
     if (this.byFinger) {
       this.fingers.set(e.pointerId, p);
       if (this.fingers.size === 2) {
         this.halt();
         this.letGo();
         this.tap = null;
-        this.startPinch();
+        this.startPinch(f);
       }
       if (this.fingers.size > 1) return;
     } else if (e.button !== 0) return;
@@ -347,6 +377,7 @@ class PanZoom implements PanZoomControl {
       start: unsoft(this.now, f),
       left: this.now,
       moved: false,
+      strayed: false,
       lastX: p.x,
       lastY: p.y,
       at: e.timeStamp,
@@ -357,20 +388,21 @@ class PanZoom implements PanZoomControl {
   };
 
   private readonly onMove = (e: PointerEvent): void => {
+    const f = this.fitFrame();
+    if (f === null) return;
     const p = this.at(e);
     if (this.fingers.has(e.pointerId)) this.fingers.set(e.pointerId, p);
     if (this.pinch !== null) {
-      this.movePinch(this.pinch);
+      this.movePinch(this.pinch, f);
       return;
     }
     const d = this.drag;
     if (d?.id !== e.pointerId) return;
-    if (e.buttons === 0 && d.pointer === 'mouse') {
+    if ((e.buttons & 1) === 0 && d.pointer === 'mouse') {
       // It was let go where nobody told us.
       this.onCancel(e);
       return;
     }
-    const f = this.fitFrame();
     if (this.now !== d.left) {
       this.halt();
       d.start = d.left = this.now;
@@ -379,6 +411,7 @@ class PanZoom implements PanZoomControl {
     }
     const dx = p.x - d.x;
     const dy = p.y - d.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) >= DRAG_PX) d.strayed = true;
     if (!d.moved) {
       const far = f.axes === 'x' ? Math.abs(dx) : Math.abs(dx) + Math.abs(dy);
       if (far < DRAG_PX) return;
@@ -403,23 +436,23 @@ class PanZoom implements PanZoomControl {
   private readonly onUp = (e: PointerEvent): void => {
     const pinched = this.pinch !== null;
     this.fingers.delete(e.pointerId);
+    const f = this.fitFrame();
+    if (f === null) return;
     if (pinched) {
-      this.fewerFingers();
+      this.fewerFingers(f);
       return;
     }
     const d = this.drag;
     if (d?.id !== e.pointerId) return;
     this.letGo();
     const p = this.at(e);
-    if (d.moved) {
-      if (!this.canDrag(d, this.fitFrame())) return;
+    if (d.moved && this.canDrag(d, f)) {
       const still = e.timeStamp - d.at >= STILL_MS;
-      this.settle(this.o.runOut && !still ? d.speed : 0);
+      this.settle(this.o.runOut && !still ? d.speed : 0, f);
       return;
     }
-    // It may have caught a flight, or a run-out past the end.
-    if (!sameView(inside(this.now, this.fitFrame()), this.now)) this.settle(0);
-    else if (this.moving) this.put(this.now, false);
+    this.comeToRest(f);
+    if (d.moved || d.strayed) return;
     this.o.onPress(p.x, p.y);
     if (d.pointer === 'finger') this.tapped(p, e.timeStamp);
   };
@@ -434,7 +467,7 @@ class PanZoom implements PanZoomControl {
   }
 
   private readonly onDoubleClick = (e: MouseEvent): void => {
-    if (this.byFinger || e.button !== 0) return;
+    if (this.byFinger || e.button !== 0 || this.fitFrame() === null) return;
     const p = this.at(e);
     this.o.onDouble(p.x, p.y);
   };
@@ -442,19 +475,26 @@ class PanZoom implements PanZoomControl {
   /** The page took the finger, or the pointer is gone: what was moved stays, inside the whole. */
   private readonly onCancel = (e: PointerEvent): void => {
     this.fingers.delete(e.pointerId);
+    const f = this.fitFrame();
+    if (f === null) return;
     if (this.pinch !== null) {
-      this.fewerFingers();
+      this.fewerFingers(f);
       return;
     }
     if (this.drag?.id !== e.pointerId) return;
     this.letGo();
-    const to = inside(this.now, this.fitFrame());
-    if (this.moving || !sameView(to, this.now)) this.put(to, false);
+    const to = inside(this.now, f);
+    if (!this.moving && sameView(to, this.now)) return;
+    this.halt();
+    this.put(to, false);
   };
 
-  private startPinch(): void {
+  private startPinch(f: Frame): void {
     const [a, b] = [...this.fingers.values()];
     if (a === undefined || b === undefined) return;
+    // Two fingers don't pull past an end: they begin inside.
+    const start = inside(this.now, f);
+    if (!sameView(start, this.now)) this.put(start, true);
     this.pinch = {
       start: this.now,
       left: this.now,
@@ -464,13 +504,12 @@ class PanZoom implements PanZoomControl {
     };
   }
 
-  private movePinch(p: Pinch): void {
+  private movePinch(p: Pinch, f: Frame): void {
     const [a, b] = [...this.fingers.values()];
     if (a === undefined || b === undefined) return;
-    const f = this.fitFrame();
     if (this.now !== p.left) {
       this.halt();
-      this.startPinch();
+      this.startPinch(f);
       return;
     }
     const x = (a.x + b.x) / 2;
@@ -481,13 +520,13 @@ class PanZoom implements PanZoomControl {
   }
 
   /** The two that are left go on from here; one alone does nothing until it is lifted. */
-  private fewerFingers(): void {
+  private fewerFingers(f: Frame): void {
     if (this.fingers.size > 1) {
-      this.startPinch();
+      this.startPinch(f);
       return;
     }
     this.pinch = null;
-    if (this.moving) this.put(this.now, false);
+    this.comeToRest(f);
   }
 
   private readonly onTouch = (e: TouchEvent): void => {
@@ -496,8 +535,9 @@ class PanZoom implements PanZoomControl {
 
   private readonly onWheel = (e: WheelEvent): void => {
     if (this.o.wheel === 'ctrl' && !e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
     const f = this.fitFrame();
+    if (f === null) return;
+    e.preventDefault();
     const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? f.h : 1;
     const dx = e.deltaX * unit;
     const dy = e.deltaY * unit;
@@ -518,9 +558,12 @@ class PanZoom implements PanZoomControl {
   };
 }
 
-/** `v` of the frame `a` in the frame `b`: the same range sideways, else the same scale and middle. */
+/**
+ * `v` of the frame `a` in the frame `b`: the whole stays the whole, else the same range sideways, or
+ * the same scale and middle.
+ */
 function carried(v: View, a: Frame, b: Frame): View {
-  if (a.axes !== b.axes) return wholeOf(b);
+  if (a.axes !== b.axes || sameView(v, wholeOf(a))) return wholeOf(b);
   if (b.axes === 'x') return viewOf(...rangeOf(v, a), b);
   return inside(
     { s: v.s, px: (v.px * b.size[0]) / a.size[0], py: (v.py * b.size[1]) / a.size[1] },
@@ -530,14 +573,14 @@ function carried(v: View, a: Frame, b: Frame): View {
 
 /** The control of a canvas; the same object for as long as the component lives. */
 export function usePanZoom(o: PanZoomOptions): PanZoomControl {
-  const [control] = useState(() => new PanZoom());
+  const [control] = useState(() => new PanZoom(o));
   useLayoutEffect(() => {
     control.take(o);
     control.follow(o.canvas.current);
   });
   useLayoutEffect(
     () => () => {
-      control.follow(null);
+      control.leave();
     },
     [control],
   );

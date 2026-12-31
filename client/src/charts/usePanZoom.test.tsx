@@ -246,7 +246,7 @@ describe('flights and the run-out', () => {
     rig.send('pointerdown', 300, 100);
     expect(rig.busy()).toBe(false);
     rig.send('pointerup', 300, 100);
-    expect(rig.control.view()).toBe(was);
+    expect(rig.control.view()).toEqual(was);
     expect(rig.told.at(-1)).toEqual({ v: was, moving: false });
     rig.control.whole();
     rig.send('wheel', 300, 100, { deltaY: -100 });
