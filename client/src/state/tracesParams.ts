@@ -1,5 +1,12 @@
+/**
+ * What the pages of traces show, in the address (IA-022, T09-023). Attributes and values stand as TraceQL writes them, so a
+ * value keeps its type. A key that can't be read says nothing. Other keys stay as they are, `saved` too (`savedParam.ts`).
+ * Read when the page is, not with the shell.
+ */
 import type { TraceAttribute } from '../api/traces';
-import type { Value } from '../traces/query/value';
+import { fieldText, isAttribute, readField } from '../traces/query/field';
+import { readValue } from '../traces/query/read';
+import { literalOf, type Value } from '../traces/query/value';
 import type { SearchParamPair } from './contextSearch';
 
 type Pairs = readonly SearchParamPair[];
@@ -50,27 +57,97 @@ export interface MapAsks {
   readonly stands: boolean;
 }
 
-export const readFind = (rest: Pairs): FindAsks => ({
-  q: `${rest.length}?`,
-  by: null,
-  sel: null,
-  show: '',
-  stands: false,
+const first = (rest: Pairs, key: string): string => rest.find(([k]) => k === key)?.[1] ?? '';
+
+/** So many whole numbers, none below 0; null when it is anything else. */
+function wholes(text: string, by: string, n: number): number[] | null {
+  const parts = text.split(by);
+  if (parts.length !== n || !parts.every((x) => /^(?:0|[1-9]\d{0,15})$/.test(x))) return null;
+  const out = parts.map(Number);
+  return out.every(Number.isSafeInteger) ? out : null;
+}
+
+function attribute(rest: Pairs, key: string): TraceAttribute | null {
+  const f = readField(first(rest, key));
+  return f !== null && isAttribute(f) ? f : null;
+}
+
+const id = (text: string, form: RegExp): string | null =>
+  form.test(text) ? text.toLowerCase() : null;
+const TRACE = /^(?:[0-9a-f]{16}|[0-9a-f]{32})$/i;
+const STEP = /^[0-9a-f]{16}$/i;
+
+/** `rest` with these values in place of those it had, sorted by key; blank ones aren't written. */
+function written(rest: Pairs, own: Readonly<Record<string, string | null>>): SearchParamPair[] {
+  const out = rest.filter(([k]) => !Object.hasOwn(own, k));
+  for (const [k, v] of Object.entries(own)) if (v !== null && v !== '') out.push([k, v]);
+  return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
+
+const name = (a: TraceAttribute | null): string | null => (a === null ? null : fieldText(a));
+
+export function readFind(rest: Pairs): FindAsks {
+  const [from = 0, to = 0, min = 0, max = 0] = wholes(first(rest, 'sel'), ',', 4) ?? [];
+  return {
+    q: first(rest, 'q'),
+    by: attribute(rest, 'by'),
+    sel: from < to && min < max ? { from, to, min, max } : null,
+    show: first(rest, 'show'),
+    stands: first(rest, 'view') === '3d',
+  };
+}
+
+export const writeFind = (rest: Pairs, { q, by, sel, show, stands }: FindAsks): SearchParamPair[] =>
+  written(rest, {
+    q: q.trim() === '' ? '' : q,
+    by: name(by),
+    sel: sel === null ? null : [sel.from, sel.to, sel.min, sel.max].join(','),
+    show,
+    view: stands ? '3d' : null,
+  });
+
+export function readOne(rest: Pairs): OneAsks {
+  const [from = 0, to = 0] = wholes(first(rest, 'view'), '-', 2) ?? [];
+  const [at = null] = wholes(first(rest, 'at'), ',', 1) ?? [];
+  return {
+    split: attribute(rest, 'split'),
+    step: id(first(rest, 'step'), STEP),
+    view: from < to ? { from, to } : null,
+    at,
+  };
+}
+
+export const writeOne = (rest: Pairs, { split, step, view, at }: OneAsks): SearchParamPair[] =>
+  written(rest, {
+    split: name(split),
+    step,
+    view: view === null ? null : `${view.from}-${view.to}`,
+    at: at === null ? null : String(at),
+  });
+
+export const readTwo = (rest: Pairs): TwoAsks => ({
+  a: id(first(rest, 'a'), TRACE),
+  b: id(first(rest, 'b'), TRACE),
+  split: attribute(rest, 'split'),
 });
-export const writeFind = (_rest: Pairs, _p: FindAsks): SearchParamPair[] => [];
-export const readOne = (rest: Pairs): OneAsks => ({
-  split: null,
-  step: null,
-  view: null,
-  at: rest.length,
-});
-export const writeOne = (_rest: Pairs, _p: OneAsks): SearchParamPair[] => [];
-export const readTwo = (rest: Pairs): TwoAsks => ({ a: `${rest.length}?`, b: null, split: null });
-export const writeTwo = (_rest: Pairs, _p: TwoAsks): SearchParamPair[] => [];
-export const readMap = (rest: Pairs): MapAsks => ({
-  q: `${rest.length}?`,
-  by: null,
-  focus: null,
-  stands: false,
-});
-export const writeMap = (_rest: Pairs, _p: MapAsks): SearchParamPair[] => [];
+
+export const writeTwo = (rest: Pairs, { a, b, split }: TwoAsks): SearchParamPair[] =>
+  written(rest, { a, b, split: name(split) });
+
+export function readMap(rest: Pairs): MapAsks {
+  const value = readValue(first(rest, 'focus'));
+  return {
+    q: first(rest, 'q'),
+    by: attribute(rest, 'by'),
+    focus: value === undefined ? null : { value },
+    stands: first(rest, 'view') === '3d',
+  };
+}
+
+export const writeMap = (rest: Pairs, { q, by, focus, stands }: MapAsks): SearchParamPair[] =>
+  written(rest, {
+    q: q.trim() === '' ? '' : q,
+    by: name(by),
+    focus: focus === null ? null : literalOf(focus.value),
+    view: stands ? '3d' : null,
+  });

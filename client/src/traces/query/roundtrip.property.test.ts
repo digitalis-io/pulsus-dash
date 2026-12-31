@@ -236,6 +236,7 @@ describe('prop:traceql-roundtrip', () => {
 
   it('what is added can be taken out again, and the text is as it was', () => {
     const r = mulberry32(5);
+    let done = 0;
     for (let n = 0; n < ROUNDS; n++) {
       const text = typedQuery(r);
       const q = readQuery(text);
@@ -244,6 +245,7 @@ describe('prop:traceql-roundtrip', () => {
       // Into braces with nothing in them, or round an `||`, it puts more than itself.
       if (step === undefined || last === undefined || (last.kind === 'hand' && last.either))
         continue;
+      done++;
       const condition: Condition = {
         kind: 'is',
         field: { scope: 'span', key: 'new' },
@@ -253,5 +255,6 @@ describe('prop:traceql-roundtrip', () => {
       const more = readQuery(apply(q, { do: 'add', condition }));
       expect(apply(more, { do: 'remove', at: { step: 0, item: step.items.length } })).toBe(text);
     }
+    expect(done).toBeGreaterThan(ROUNDS / 2);
   });
 });

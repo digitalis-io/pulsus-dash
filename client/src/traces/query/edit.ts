@@ -1,4 +1,24 @@
-import type { Condition, Count, Range, Reading } from './read';
+/**
+ * Edits of a trace query by a press (SRF-084, T09-024). An edit changes the smallest part of the text and leaves every other
+ * character; or it is refused, with the reason, and the text stays. What is written by hand can be taken out whole, and
+ * no more.
+ */
+import { listPattern, quote } from '../../editor/lang/strings';
+import { lexTraceQL } from '../../editor/lang/traceql/lexer';
+import { fieldText, sameField, takes, takesSize, takesText, type Field } from './field';
+import {
+  FIRST,
+  readQuery,
+  type Bound,
+  type Condition,
+  type Count,
+  type Item,
+  type Measure,
+  type Range,
+  type Reading,
+  type Span,
+} from './read';
+import { decimal, literalOf, sameValue, valueOf, type Value } from './value';
 
 /** Which condition of which `{ … }`. */
 export interface Place {
@@ -42,5 +62,294 @@ export type Refusal =
   /** There is no such place, or nothing to turn round. */
   | 'nothing-there';
 
-export const whyNot = (_r: Reading, _e: Edit): Refusal | null => null;
-export const apply = (r: Reading, _e: Edit): string => r.text;
+type Result = { readonly text: string } | { readonly refused: Refusal };
+
+const refused = (why: Refusal): Result => ({ refused: why });
+
+const DURATION: Field = { intrinsic: 'duration' };
+const WHOLE: Field = { intrinsic: 'trace:duration' };
+
+const BOUNDS = ['int', 'float', 'duration'];
+
+/** The condition with each value in its one form and once; null for one that can't be asked for. */
+function checked(c: Condition): Condition | null {
+  switch (c.kind) {
+    case 'first':
+      return c;
+    case 'is': {
+      const values: (Value | null)[] = [];
+      for (const v of c.values) {
+        const own = v === null ? null : valueOf(v.type, v.value);
+        if ((v !== null && own === null) || !takes(c.field, own)) return null;
+        if (!values.some((x) => sameValue(x, own))) values.push(own);
+      }
+      return values.length === 0 ? null : { ...c, values };
+    }
+    case 'contains':
+      return c.text !== '' && takesText(c.field) && valueOf('string', c.text) !== null ? c : null;
+    case 'matches':
+      return takesText(c.field) && valueOf('string', c.pattern) !== null ? c : null;
+    case 'range': {
+      const { field } = c;
+      const bounds: Bound[] = [];
+      for (const b of [c.min, c.max]) {
+        if (b === undefined) continue;
+        const value = valueOf(b.value.type, b.value.value);
+        if (value === null || !BOUNDS.includes(value.type) || !takes(field, value)) return null;
+        bounds.push({ value, closed: b.closed });
+      }
+      const [a, b] = bounds;
+      if (a === undefined || !takesSize(field)) return null;
+      if (b === undefined)
+        return { kind: 'range', field, ...(c.min === undefined ? { max: a } : { min: a }) };
+      if ((a.value.type === 'duration') !== (b.value.type === 'duration')) return null;
+      return { kind: 'range', field, min: a, max: b };
+    }
+  }
+}
+
+/** A condition as text, without brackets of its own unless it needs them; null for one that can't be asked for. */
+export function conditionText(condition: Condition): string | null {
+  const c = checked(condition);
+  if (c === null) return null;
+  if (c.kind === 'first') return FIRST;
+  const field = fieldText(c.field);
+  if (field === null) return null;
+  switch (c.kind) {
+    case 'is': {
+      const parts = c.values.map((v) => `${field} ${c.not ? '!=' : '='} ${literalOf(v) ?? ''}`);
+      return parts.length === 1 ? (parts[0] ?? null) : `(${parts.join(c.not ? ' && ' : ' || ')})`;
+    }
+    case 'contains':
+      // `(?s)`: a text of several lines may have it on any of them.
+      return `${field} ${c.not ? '!~' : '=~'} ${quote(`(?s).*${listPattern([c.text])}.*`)}`;
+    case 'matches':
+      return `${field} ${c.not ? '!~' : '=~'} ${quote(c.pattern)}`;
+    case 'range': {
+      const part = (sign: string, b: Bound | undefined) =>
+        b === undefined
+          ? []
+          : [`${field} ${sign}${b.closed ? '=' : ''} ${literalOf(b.value) ?? ''}`];
+      return [...part('>', c.min), ...part('<', c.max)].join(' && ');
+    }
+  }
+}
+
+const FUNCTIONS: Readonly<Record<Measure['of'], string>> = {
+  rate: 'rate',
+  count: 'count_over_time',
+  sum: 'sum_over_time',
+  avg: 'avg_over_time',
+  min: 'min_over_time',
+  max: 'max_over_time',
+  histogram: 'histogram_over_time',
+  quantile: 'quantile_over_time',
+};
+
+/** `| rate() by (…) | topk(5)`; null for what can't be asked for. */
+export function countText({ measure, by, keep }: Count): string | null {
+  const args: (string | null)[] = [];
+  if ('field' in measure) {
+    const { of, field } = measure;
+    // The source has no such picture of whole requests.
+    const none = of === 'histogram' && sameField(field, WHOLE);
+    args.push(takesSize(field) && !none ? fieldText(field) : null);
+  }
+  if ('at' in measure) {
+    if (measure.at.length === 0) return null;
+    for (const n of measure.at) args.push(n >= 0 && n <= 1 ? decimal(String(n)) : null);
+  }
+  const fields = by.map(fieldText);
+  if (args.includes(null) || fields.includes(null)) return null;
+  if (keep !== null && !(Number.isInteger(keep.n) && keep.n > 0 && keep.n < 1e6)) return null;
+  return [
+    `| ${FUNCTIONS[measure.of]}(${args.join(', ')})`,
+    fields.length === 0 ? '' : ` by (${fields.join(', ')})`,
+    keep === null ? '' : ` | ${keep.which}k(${keep.n})`,
+  ].join('');
+}
+
+const OPPOSITE: Readonly<Record<string, string>> = {
+  '=': '!=',
+  '!=': '=',
+  '=~': '!~',
+  '!~': '=~',
+  '||': '&&',
+  '&&': '||',
+};
+
+class Editor {
+  readonly #r: Reading;
+
+  constructor(r: Reading) {
+    this.#r = r;
+  }
+
+  /** The text with `put` in place of a stretch. */
+  #put(at: Span, put: string): Result {
+    const { text } = this.#r;
+    return { text: text.slice(0, at.from) + put + text.slice(at.to) };
+  }
+
+  #items(step: number): readonly Item[] {
+    return this.#r.steps[step]?.items ?? [];
+  }
+
+  #insideOf(step: number): Span {
+    const { from, to } = this.#r.steps[step] ?? { from: 0, to: 0 };
+    return { from: from + 1, to: to - 1 };
+  }
+
+  /** `text` as one more condition of a step. */
+  #add(step: number, text: string): Result {
+    const items = this.#items(step);
+    const last = items.at(-1);
+    if (last === undefined) return this.#put(this.#insideOf(step), ` ${text} `);
+    if (last.kind === 'hand' && last.either) {
+      return this.#put(last, `(${this.#r.text.slice(last.from, last.to)}) && ${text}`);
+    }
+    return this.#put({ from: last.to, to: last.to }, ` && ${text}`);
+  }
+
+  #removeStep(step: number): Result {
+    const { steps } = this.#r;
+    const own = steps[step];
+    if (own === undefined) return refused('nothing-there');
+    const [before, after] = [steps[step - 1], steps[step + 1]];
+    if (before !== undefined) return this.#put({ from: before.to, to: own.to }, '');
+    if (after !== undefined) return this.#put({ from: own.from, to: after.from }, '');
+    return own.items.length === 0 ? { text: this.#r.text } : this.#put(own, '{ }');
+  }
+
+  /** With `&&` a step that meets anything is no condition, so an empty one goes. */
+  #remove({ step, item }: Place): Result {
+    const items = this.#items(step);
+    const own = items[item];
+    if (own === undefined) return refused('nothing-there');
+    if (items.length === 1) return this.#removeStep(step);
+    const [before, after] = [items[item - 1], items[item + 1]];
+    return before === undefined
+      ? this.#put({ from: own.from, to: after?.from ?? own.to }, '')
+      : this.#put({ from: before.to, to: own.to }, '');
+  }
+
+  /** One edit after the other, or none of them. */
+  #each(edits: readonly Edit[]): Result {
+    let r = this.#r;
+    for (const e of edits) {
+      const done = new Editor(r).run(e);
+      if ('refused' in done) return done;
+      r = readQuery(done.text);
+    }
+    return { text: r.text };
+  }
+
+  #only({ condition, within = {} }: Extract<Edit, { do: 'only' }>): Result {
+    const items = this.#items(0);
+    const some = within.min !== undefined || within.max !== undefined;
+    const range = (field: Field): Condition[] =>
+      some ? [{ kind: 'range', field, ...within }] : [];
+    const add = (c: Condition): Edit => ({ do: 'add', condition: c });
+    const known = items.flatMap((i) => (i.kind === 'condition' ? [i.condition] : []));
+    if (!known.some((c) => c.kind === 'first'))
+      return this.#each([condition, ...range(DURATION)].map(add));
+    const lengths = known.filter((c) => c.kind === 'range' && sameField(c.field, DURATION));
+    const more = lengths.length + known.filter((c) => c.kind === 'first').length < items.length;
+    if (more) {
+      // What it says of the first step is untrue of another one.
+      const step: Edit = { do: 'addStep', conditions: [condition] };
+      return this.#each([...range(DURATION).map(add), step]);
+    }
+    const whole = lengths.map((c) => ({ ...c, field: WHOLE }));
+    const texts = [condition, ...whole, ...range(WHOLE)].map(conditionText);
+    if (texts.includes(null)) return refused('value');
+    return this.#put(this.#insideOf(0), ` ${[...new Set(texts)].join(' && ')} `);
+  }
+
+  run(e: Edit): Result {
+    const r = this.#r;
+    if (r.kind === 'hand') return refused('by-hand');
+    if (r.kind === 'empty') {
+      if (e.do !== 'add' && e.do !== 'addStep' && e.do !== 'only' && e.do !== 'count')
+        return refused('nothing-there');
+      if (e.do === 'count' && e.count === null) return { text: r.text };
+      return new Editor(readQuery('{ }')).run(e.do === 'add' ? { ...e, step: 0 } : e);
+    }
+    switch (e.do) {
+      case 'add': {
+        const { step = 0 } = e;
+        if (r.steps[step] === undefined) return refused('nothing-there');
+        const text = conditionText(e.condition);
+        if (text === null) return refused('value');
+        const there = this.#items(step).some(
+          (i) => i.kind === 'condition' && !i.variable && conditionText(i.condition) === text,
+        );
+        return there ? { text: r.text } : this.#add(step, text);
+      }
+      case 'replace': {
+        const own = this.#items(e.at.step)[e.at.item];
+        if (own === undefined) return refused('nothing-there');
+        if (own.kind === 'hand') return refused('by-hand');
+        if (own.variable) return refused('variable');
+        const text = conditionText(e.condition);
+        if (text === null) return refused('value');
+        return conditionText(own.condition) === text ? { text: r.text } : this.#put(own, text);
+      }
+      case 'negate': {
+        const own = this.#items(e.at.step)[e.at.item];
+        if (own === undefined) return refused('nothing-there');
+        if (own.kind === 'hand') return refused('by-hand');
+        if (!canNegate(own.condition)) return refused('nothing-there');
+        const text = r.text.slice(own.from, own.to);
+        const turned = lexTraceQL(text).map((t) => {
+          const word = text.slice(t.from, t.to);
+          return t.kind === 'op' ? (OPPOSITE[word] ?? word) : word;
+        });
+        return this.#put(own, turned.join(''));
+      }
+      case 'remove':
+        return this.#remove(e.at);
+      case 'addStep': {
+        const texts = e.conditions.map(conditionText);
+        if (texts.length === 0 || texts.includes(null)) return refused('value');
+        if (r.tail !== null) return refused(r.tail.kind === 'hand' ? 'by-hand' : 'two-steps');
+        const to = r.steps.at(-1)?.to ?? 0;
+        const conditions = texts.join(' && ');
+        if (r.steps.length === 1 && this.#items(0).length === 0) return this.#add(0, conditions);
+        return this.#put({ from: to, to }, ` && { ${conditions} }`);
+      }
+      case 'removeStep':
+        return this.#removeStep(e.step);
+      case 'only':
+        return this.#only(e);
+      case 'count': {
+        const { tail } = r;
+        const end = r.steps.at(-1)?.to ?? 0;
+        // A tail goes with the space before it.
+        if (e.count === null)
+          return tail === null ? { text: r.text } : this.#put({ from: end, to: tail.to }, '');
+        const text = countText(e.count);
+        if (text === null) return refused('value');
+        if (r.steps.length > 1) return refused('two-steps');
+        if (tail === null) return this.#put({ from: end, to: end }, ` ${text}`);
+        if (tail.kind === 'hand') return refused('by-hand');
+        return countText(tail.count) === text ? { text: r.text } : this.#put(tail, text);
+      }
+    }
+  }
+}
+
+/** Whether there is an opposite of it that is one condition again. */
+export const canNegate = (c: Condition): boolean => c.kind !== 'range' && c.kind !== 'first';
+
+/** Why an edit can't be made, for a control that is off; null when it can. */
+export function whyNot(r: Reading, e: Edit): Refusal | null {
+  const done = new Editor(r).run(e);
+  return 'refused' in done ? done.refused : null;
+}
+
+/** The text after an edit; as it was, when the edit is refused. */
+export function apply(r: Reading, e: Edit): string {
+  const done = new Editor(r).run(e);
+  return 'refused' in done ? r.text : done.text;
+}
