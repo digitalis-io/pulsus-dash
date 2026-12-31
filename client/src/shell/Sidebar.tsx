@@ -77,6 +77,13 @@ const RULES: NavItem = {
   module: 'alertRules',
   ids: ['alertRules', 'alertRuleNew', 'alertRule'],
 };
+const SILENCES: NavItem = {
+  label: 'nav.silences',
+  icon: 'bell-off',
+  path: 'alerts/silences',
+  module: 'silences',
+  ids: ['silences', 'silenceNew', 'silenceEdit'],
+};
 const ROUTING: NavItem = {
   label: 'nav.routing',
   icon: 'git-branch',
@@ -304,6 +311,7 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
           <ul className={cx(styles['list'])}>
             <NavLink item={HISTORY} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={RULES} collapsed={collapsed} showLabel={showLabel} />
+            <NavLink item={SILENCES} collapsed={collapsed} showLabel={showLabel} />
             {routing && <NavLink item={ROUTING} collapsed={collapsed} showLabel={showLabel} />}
             {contacts && (
               <NavLink item={CONTACT_POINTS} collapsed={collapsed} showLabel={showLabel} />

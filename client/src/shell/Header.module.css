@@ -20,6 +20,14 @@
   }
 }
 
+.line {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .left {
   display: flex;
   flex: 1 1 auto;
@@ -171,7 +179,7 @@
     align-content: center;
   }
 
-  .left {
+  .line {
     flex: 1 0 100%;
   }
 

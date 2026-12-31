@@ -152,7 +152,7 @@ func (t *OrgTx) WriteEvalBatch(ctx context.Context, b core.EvalBatch) (deleted [
 	var sp dbgen.SettlePauseSpansParams
 	for _, m := range b.Marks {
 		if m.Settle && in[m.Rule] {
-			sp.Ids, sp.Ats = append(sp.Ids, pgUUID(m.Rule)), append(sp.Ats, stamp(m.At))
+			sp.Ids, sp.Ats = append(sp.Ids, pgUUID(m.Rule)), append(sp.Ats, stamp(m.SettleAt))
 		}
 	}
 	if len(sp.Ids) > 0 {

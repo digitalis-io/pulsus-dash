@@ -1,10 +1,10 @@
 /**
  * `e2e:a11y-rooms` keyboard script (plan #57 §5.3, IA-015, T01-007, T08-008, INT-032; plan #58 L22;
  * plan #61 Part B L23–L28, Appendix B-A §A.5; Part C L29–L31, Appendix C-A §A.3; plan #63 L32;
- * plan #66 Part C L33; plan #67 L34): loops L1–L36, keyboard only, as eight independent parts,
- * K1–K8 (#130, #411). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
+ * plan #66 Part C L33; plan #67 L34): loops L1–L37, keyboard only, as nine independent parts,
+ * K1–K9 (#130, #411). Input goes through `press` and `type` of `keyboardCoverage.ts` (ESLint bans other input
  * here). Each part that passes writes what it collected, operated and visited (`keyboardParts.ts`);
- * the coverage check over all eight (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
+ * the coverage check over all nine (`scripts/keyboard-coverage.ts`, run by the reporter at the end of
  * a full run and by CI over the merged shards) fails on any control never operated and any state
  * never visited.
  */
@@ -24,6 +24,7 @@ import {
   type PartCoverage,
 } from './keyboardParts.ts';
 import { script, TRIGGER, type Script } from './keyboardScript.ts';
+import { silenceLoop } from './keyboardSilences.ts';
 import { styleSection } from './keyboardStyle.ts';
 import {
   enc,
@@ -100,7 +101,7 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   );
   part(
     'K6',
-    'b-1 view tools 2, legend colours, folders (L24 b-1, L27, L36)',
+    'b-1 view tools 2, legend colours, folders (L24 b-1, L27, L37)',
     ['@kbd', '@kbd-b'],
     async (s) => {
       const b = boardSteps(s);
@@ -130,6 +131,7 @@ test.describe('e2e:a11y-rooms keyboard', () => {
     await b.filters();
     await logqlLoop(s);
   });
+  part('K9', 'silences (L36)', ['@kbd', '@kbd-a'], (s) => silenceLoop(s, chrome));
 });
 
 /** One part: today's session preamble, the part's loops, then its coverage file (only on a pass). */
@@ -223,6 +225,7 @@ async function shellLoops(s: Script): Promise<void> {
       'link "LogQL logs"',
       'link "History"',
       'link "Rules"',
+      'link "Silences"',
       'link "Routing"',
       'link "Contact points"',
       'link "Service overview"',
@@ -277,6 +280,7 @@ async function shellLoops(s: Script): Promise<void> {
       ['LogQL logs', '/t/demo/query/logql'],
       ['History', '/t/demo/alerts/history'],
       ['Rules', '/t/demo/alerts/rules'],
+      ['Silences', '/t/demo/alerts/silences'],
       ['Routing', '/t/demo/alerts/routing'],
       ['Contact points', '/t/demo/alerts/contact-points'],
       ['Admin', '/t/demo/admin'],
@@ -891,10 +895,13 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(row(9)).toBeFocused();
     await press('Home');
     await expect(row(0)).toBeFocused();
-    // Right to the row's Share, and back (#794).
+    // Right to the row's Silence and its Share, and back (#794).
+    await press('ArrowRight');
+    await expect(row(0).getByRole('button', { name: /^Silence / })).toBeFocused();
     await press('ArrowRight');
     await press('Enter');
     await expect(row(0).getByRole('status')).toHaveText('Link copied');
+    await press('ArrowLeft');
     await press('ArrowLeft');
     await expect(row(0)).toBeFocused();
     await press('Enter');

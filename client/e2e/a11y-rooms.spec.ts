@@ -21,6 +21,7 @@ import {
   openUserMenu,
   SHELL_PAGES,
 } from './helpers.ts';
+import { seedSilences } from './silenceSeeds.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -210,6 +211,41 @@ test.describe('e2e:a11y-rooms axe', () => {
       // The suggestions of a rule's own labels are open while a label is typed.
       await panel.getByRole('button', { name: 'Remove label 1' }).click();
       await expect(panel.getByText('This route takes every alert.')).toBeVisible();
+      await clean();
+    });
+  }
+
+  // Silences (ALR-077, ALR-078): the list, the form with the week, and the dialog over an alert, each with what it asks.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} silences: list, form, dialog`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await seedSilences(page);
+      const clean = async (): Promise<void> => {
+        expect(await seriousViolations(page)).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
+      };
+      await open(page, '/t/demo/alerts/silences');
+      await expect(page.locator('[data-silence]')).toHaveCount(6);
+      await clean();
+      await open(page, '/t/demo/alerts/silences/patch');
+      await page.getByRole('button', { name: /turn into/ }).click();
+      await expect(page.locator('[data-muted-count]')).not.toHaveText('0');
+      await clean();
+      await page.getByRole('button', { name: /^Start day/ }).click();
+      await expect(page.getByRole('dialog', { name: 'Start day' })).toBeVisible();
+      await clean();
+      await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
+      await page.locator('[data-silence]').first().click();
+      const form = page.getByRole('dialog', { name: /^Silence: / });
+      await form.getByRole('button', { name: /^Another time/ }).click();
+      for (const line of await form.locator('label').all()) await line.click();
+      await expect(form.locator('[data-muted-count]')).toHaveText('5');
+      await form.getByRole('button', { name: 'Restart' }).click();
+      await clean();
+      await form.getByRole('button', { name: /^Silence until/ }).click();
+      await expect(form.getByRole('alertdialog')).toBeVisible();
       await clean();
     });
   }

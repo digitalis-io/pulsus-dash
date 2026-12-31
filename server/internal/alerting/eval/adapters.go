@@ -32,7 +32,7 @@ type orgReader interface {
 	RuleEvalMarks(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]time.Time, error)
 	Instances(ctx context.Context, ids []uuid.UUID, fn func(core.InstanceRow) error) error
 	// RuleTickState reads a rule's pause flag (#616; false for a deleted rule), evaluation
-	// epoch (#682) and whether it was just brought back, now.
+	// epoch (#682), whether it was just brought back, and when it was last brought back or resumed, now.
 	RuleTickState(ctx context.Context, id uuid.UUID) (core.RuleTick, error)
 	// GrouperFrontier reads the frontier the incident grouper persisted (#694; nil: none), the
 	// organisation's floor.

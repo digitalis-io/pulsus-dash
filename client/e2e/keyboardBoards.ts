@@ -1,5 +1,5 @@
 /**
- * Keyboard loops L23–L31 and L34–L36 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
+ * Keyboard loops L23–L31 and L34, L35 and L37 (plan #61 Part B, Appendix B-A §A.5; Part C, Appendix C-A §A.3;
  * plan #67 §5.3): the board list and its dialogs, the board log panels, the board in View and Edit mode, the panel tools, Share, the layout buttons, the panel editor dialog
  * and its selects, the guard and the conflict dialog. Each loop asserts its behaviours, then drains its
  * states. The keyboard parts (keyboard.spec.ts, #130) call them; coverage is checked over all parts.
@@ -244,11 +244,11 @@ export function boardSteps(s: Script) {
       });
     },
     /**
-     * L36 (#877 part 3): three folders, the innermost with b-1 in it. The rows of folders and their menus, the
+     * L37 (#877 part 3): three folders, the innermost with b-1 in it. The rows of folders and their menus, the
      * way to a folder, the steps in a board's header with "…", and the header's own menu.
      */
     async folders(): Promise<void> {
-      await test.step('L36 Folders', async () => {
+      await test.step('L37 Folders', async () => {
         const seed = (value: string | null): Promise<void> =>
           page.evaluate((v) => {
             if (v === null) localStorage.removeItem('pulsus-dash.stub.folders');

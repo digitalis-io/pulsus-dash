@@ -61,6 +61,10 @@ const LAZY = [
   ['src/pages/alerts/contacts/ContactPointsPage.tsx', 'assets/ContactPointsPage-x.js'],
   ['src/pages/alerts/contacts/ContactPointEditorPage.tsx', 'assets/ContactPointEditorPage-x.js'],
   ['src/pages/alerts/routing/RoutingPage.tsx', 'assets/RoutingPage-x.js'],
+  ['src/pages/alerts/silences/SilenceMark.tsx', 'assets/SilenceMark-x.js'],
+  ['src/pages/alerts/silences/QuickSilence.tsx', 'assets/QuickSilence-x.js'],
+  ['src/pages/alerts/silences/SilencesPage.tsx', 'assets/SilencesPage-x.js'],
+  ['src/pages/alerts/silences/SilenceFormPage.tsx', 'assets/SilenceFormPage-x.js'],
   ['src/pages/alerts/history/EventPage.tsx', 'assets/EventPage-x.js'],
   ['src/pages/alerts/history/HistoryPage.tsx', 'assets/HistoryPage-x.js'],
 ] as const;
@@ -77,12 +81,14 @@ interface Overrides {
 
 /**
  * The editor entries E1, E2 and their shared chunk S (plan #63 Part C §5 (h)–(k)), the LogQL
- * language entry E3 (plan #66 Part A §3.11) and the Logs page's editor entry E4 (Part C).
+ * language entry E3 (plan #66 Part A §3.11) and the Logs page's editor entry E4 (Part C); the
+ * TraceQL language entry E5.
  */
 const E1 = 'assets/editor-e1.js';
 const E2 = 'assets/editor-e2.js';
 const E3 = 'assets/editor-e3.js';
 const E4 = 'assets/editor-e4.js';
+const E5 = 'assets/editor-e5.js';
 const S = 'assets/editor-s.js';
 const R = 'assets/PromPage-r.js';
 /** The engine per mode (plan #68 C2d2 §3.4): wasm and worker (with its glue) of MT and ST. */
@@ -136,6 +142,11 @@ function makeDist(o: Overrides = {}): string {
       imports: ['_editor-s.js', 'src/pages/explore/prom/PromPage.tsx'],
     },
     'src/editor/lang/logql/logql.ts': { file: E3, isDynamicEntry: true, imports: ['_editor-s.js'] },
+    'src/editor/lang/traceql/traceql.ts': {
+      file: E5,
+      isDynamicEntry: true,
+      imports: ['_editor-s.js'],
+    },
     'src/editor/logqlEditor.ts': { file: E4, isDynamicEntry: true, imports: ['_editor-s.js'] },
     '_editor-s.js': { file: S, imports: ['index.html'] },
     'virtual:dash-engine': { file: MT_GLUE, isDynamicEntry: true },
@@ -186,6 +197,7 @@ function makeDist(o: Overrides = {}): string {
     [E2]: Buffer.from('export const e2 = 1'),
     [E3]: Buffer.from('export const e3 = 1'),
     [E4]: Buffer.from('export const e4 = 1'),
+    [E5]: Buffer.from('export const e5 = 1'),
     [S]: Buffer.from('export const s = 1'),
     // The engine (plan #68 C1): its wasm and a worker entry.
     [ENGINE_WASM]: Buffer.from('wasm'),
@@ -297,7 +309,7 @@ describe('bundle-size editor closure (PRF-009)', () => {
     expect(r.findings.map((f) => f.rule)).toEqual(['over-budget:editorChunk']);
     const editor = r.rows.filter((x) => x.cls === 'editorChunk');
     expect(editor).toHaveLength(1);
-    expect(editor[0]?.file).toBe('editor closure (5 files)');
+    expect(editor[0]?.file).toBe('editor closure (6 files)');
     expect(editor[0]?.bytes).toBeGreaterThan(180_000);
     expect(r.rows.some((x) => x.cls === 'lazyChunk' && x.file === S)).toBe(false);
     const route = r.rows.find((x) => x.cls === 'lazyChunk' && x.file === R);

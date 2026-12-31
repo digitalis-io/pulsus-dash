@@ -4,7 +4,8 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { DEEP, many, seedTree, WAYS } from './boardTreeKit.ts';
-import { animationsDone, open } from './helpers.ts';
+import { animationsDone, open, T } from './helpers.ts';
+import { seedSilences } from './silenceSeeds.ts';
 
 const main = (page: Page) => page.getByRole('main');
 const field = (page: Page) => main(page).getByRole('searchbox', { name: 'Search boards' });
@@ -142,6 +143,38 @@ test.describe('e2e:boards-page-folders', () => {
         }
       }
     });
+
+  test('while something is silenced, the way there gives up its room to the mark', async ({
+    page,
+  }) => {
+    const HOUR = 3_600_000;
+    await seedTree(page, WAYS);
+    await seedSilences(page, [
+      {
+        uid: 'x',
+        scope: { rules: ['disk-full'] },
+        schedule: { from: T - HOUR, until: T + 5 * HOUR },
+        reason: 'Work',
+      },
+    ]);
+    for (const width of [900, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const uid of ['w-4', 'w-9']) {
+        await open(page, `/t/demo/board/${uid}`);
+        await place(page).waitFor();
+        await page.locator('[data-silence-mark]').waitFor();
+        await animationsDone(page);
+        const at = `${uid} at ${String(width)} px`;
+        const name = await page.locator('header h1').boundingBox();
+        const button = await place(page).boundingBox();
+        const mark = await page.locator('[data-silence-mark]').boundingBox();
+        expect(name?.width, at).toBeGreaterThanOrEqual(47);
+        expect((button?.x ?? 0) + (button?.width ?? 0), at).toBeLessThanOrEqual(mark?.x ?? 0);
+        await expect(page.getByRole('button', { name: 'Star board' })).toBeInViewport({ ratio: 1 });
+        await expect(place(page)).toBeInViewport({ ratio: 1 });
+      }
+    }
+  });
 
   test('the menu of a folder in the tree shows it on the page', async ({ page }) => {
     await seedTree(page, DEEP);

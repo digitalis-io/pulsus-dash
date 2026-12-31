@@ -43,8 +43,28 @@ export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
 const OPERATING =
   /^(?:Shift\+)?(?:Enter|Space| |ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/;
 
+const SILENCE_TIME = /^(?:((?:Start|End|Last) day): .*|Silence (?:until|from|every) .*)$/;
 const TIME_RANGE_NAME =
   /^(?:Last \d+ (?:minutes?|hours?|days?)|\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{2}:\d{2}:\d{2} – |now[-/\w]* to )/;
+
+/** The names on the page that a name of `parseSnapshot` stands for, where it isn't the name itself. */
+export function namesOfKey(name: string): string | RegExp {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (name.endsWith(': <reason>')) return new RegExp(`^${escaped.replace('<reason>', '')}`);
+  if (/ alerts? now$/.test(name)) return new RegExp(`^${escaped}(?:, not silenced)?$`);
+  if (name === '<silence>') return /^Silence (?:until|from|every) /;
+  if (/^(?:Start|End|Last) day$/.test(name)) return new RegExp(`^${name}: `);
+  return name;
+}
+
+/** What is done to a silence is named by its reason: one control, whichever silence it is of. */
+const OF_SILENCE = /^(End now|Cancel it|Change|Copy|Make again|\+30 min|\+1 hour): .*$/;
+/** A value that a silence leaves out is the same checkbox. */
+const LEFT_OUT = /^(.* alerts? now), not silenced$/;
+
+/** The dialog of a silence is one dialog, wherever it was opened. */
+const stateKey = (route: string, overlay: string): string =>
+  `${overlay.startsWith('dialog "Silence: ') ? 'silence' : route} + ${overlay}`;
 
 export interface SnapshotEntry {
   role: string;
@@ -99,7 +119,13 @@ export function parseSnapshot(yaml: string): string[] {
     if (role === 'button' && AT_CROSSHAIR.test(name)) continue;
     // The time range trigger is named by the current range; every range is the same control.
     if (role === 'button' && TIME_RANGE_NAME.test(name)) name = '<time range>';
+    // The days and the Save of a silence are named by the time that is chosen: each is one control.
+    if (role === 'button')
+      name = name.replace(SILENCE_TIME, (_, day?: string) => day ?? '<silence>');
+    if (role === 'button' || role === 'link') name = name.replace(OF_SILENCE, '$1: <reason>');
+    if (role === 'checkbox') name = name.replace(LEFT_OUT, '$1');
     const base = `${role} "${name}"`;
+    if (name.endsWith(': <reason>') && seen.has(base)) continue;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     keys.push(n === 1 ? base : `${base} #${String(n)}`);
@@ -121,6 +147,9 @@ const ROUTES: readonly (readonly [RegExp, string])[] = [
     /^\/t\/[^/]+\/alerts\/history\/[^/]+\/[^/]+\/[^/]+$/,
     '/t/:tenant/alerts/history/:rule/:instance/:at',
   ],
+  [/^\/t\/[^/]+\/alerts\/silences$/, '/t/:tenant/alerts/silences'],
+  [/^\/t\/[^/]+\/alerts\/silences\/new$/, '/t/:tenant/alerts/silences/new'],
+  [/^\/t\/[^/]+\/alerts\/silences\/[^/]+$/, '/t/:tenant/alerts/silences/:uid'],
   [/^\/t\/[^/]+\/alerts\/routing$/, '/t/:tenant/alerts/routing'],
   [/^\/t\/[^/]+\/alerts\/contact-points$/, '/t/:tenant/alerts/contact-points'],
   [/^\/t\/[^/]+\/alerts\/contact-points\/new$/, '/t/:tenant/alerts/contact-points/new'],
@@ -314,7 +343,7 @@ export function keyboardHarness(
         : overlay.kind === 'popover'
           ? page.locator(POPOVER).last()
           : page.locator('[role="dialog"]').last();
-    return { state: `${route} + ${overlay.key}`, root };
+    return { state: stateKey(route, overlay.key), root };
   }
 
   /** Let a navigation or overlay change finish rendering before reading the page. */
@@ -335,7 +364,7 @@ export function keyboardHarness(
   let last = '';
   async function stateNow(): Promise<string> {
     const { h1, overlay } = await readState(page);
-    last = `${routeOf(new URL(page.url()).pathname, h1)} + ${overlay.key}`;
+    last = stateKey(routeOf(new URL(page.url()).pathname, h1), overlay.key);
     return last;
   }
 
@@ -413,7 +442,10 @@ export function keyboardHarness(
     const keys = parseSnapshot(yaml).filter((k) => k === first || k.startsWith(`${first} #`));
     if (keys.length <= 1) return first;
     const same = root
-      .getByRole(role as Parameters<Page['getByRole']>[0], { name: m[2] ?? '', exact: true })
+      .getByRole(role as Parameters<Page['getByRole']>[0], {
+        name: namesOfKey(m[2] ?? ''),
+        exact: true,
+      })
       .and(page.locator(OUTSIDE_TREE));
     const n = await same.count();
     for (let i = 0; i < n; i++) {

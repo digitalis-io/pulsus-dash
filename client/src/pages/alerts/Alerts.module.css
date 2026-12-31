@@ -134,7 +134,25 @@
 }
 
 .colTitle {
-  width: 40%;
+  width: 28%;
+}
+
+.ruleTable .colKind {
+  width: calc(var(--space-16) * 1.5);
+}
+
+.ruleTable .colSeverity {
+  width: calc(var(--space-16) * 1.375);
+}
+
+.ruleTable .colVersion {
+  width: calc(var(--space-16) * 1.25);
+}
+
+/* One button, whatever the others take. */
+.ruleTable .colSilence {
+  width: calc(var(--size-control) + var(--space-4));
+  padding: 0 var(--space-2);
 }
 
 .meta {

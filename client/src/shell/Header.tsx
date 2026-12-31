@@ -7,16 +7,20 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, useSyncExternalStore } from 'react';
 import { chunkLoader } from '../app/chunkLoader';
 import { useApi } from '../app/providers';
+import { useChunk } from '../app/useChunk';
 import { Breadcrumb } from './Breadcrumb';
 import { usePageTitleValue } from './PageTitle';
 import { PhoneMenu } from './PhoneMenu';
 import { RefreshControl } from './RefreshControl';
+import { silenceMarkLoader } from './silenceMark';
 import { StarToggle } from './StarToggle';
 import { TimeRangePicker } from './TimeRangePicker';
 import { UserMenu } from './UserMenu';
 import { useQuiet } from './useQuiet';
 import { useShellRoute } from './useShellRoute';
 import styles from './Header.module.css';
+import { t } from '../i18n/t';
+import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 
 function BoardStar({ tenant, uid }: { tenant: string; uid: string }) {
@@ -34,6 +38,14 @@ const loadPlace = (): void => {
   boardPlaceLoader.load().catch(() => undefined);
 };
 
+function Silenced() {
+  const chunk = useChunk(silenceMarkLoader);
+  if (chunk.kind === 'ready') return <chunk.value />;
+  if (chunk.kind === 'loading') return null;
+  // A page mustn't look as if nothing were silenced.
+  return <Button onPress={chunk.retry}>{t('silences.unknown')}</Button>;
+}
+
 export function Header() {
   const title = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
@@ -43,23 +55,27 @@ export function Header() {
   const [left, setLeft] = useState<HTMLElement | null>(null);
   return (
     <header className={cx(styles['header'])}>
-      <div ref={setLeft} className={cx(styles['left'])}>
-        <PhoneMenu />
-        <Breadcrumb
-          routeId={routeId}
-          tenant={tenant}
-          folders={
-            place &&
-            board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} bar={left} />
-          }
-        />
-        <h1 className={cx(styles['title'])} title={title}>
-          {title}
-        </h1>
-        {board !== undefined && <BoardStar tenant={tenant} uid={board} />}
-        {place && board !== undefined && (
-          <place.FolderButton key={board} tenant={tenant} uid={board} />
-        )}
+      <div className={cx(styles['line'])}>
+        <div ref={setLeft} className={cx(styles['left'])}>
+          <PhoneMenu />
+          <Breadcrumb
+            routeId={routeId}
+            tenant={tenant}
+            folders={
+              place &&
+              board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} bar={left} />
+            }
+          />
+          <h1 className={cx(styles['title'])} title={title}>
+            {title}
+          </h1>
+          {board !== undefined && <BoardStar tenant={tenant} uid={board} />}
+          {place && board !== undefined && (
+            <place.FolderButton key={board} tenant={tenant} uid={board} />
+          )}
+        </div>
+        {/* Beside the name's part, whose width says how much of the way there fits. */}
+        <Silenced />
       </div>
       <div className={cx(styles['right'])}>
         <div className={cx(styles['timeGroup'])}>

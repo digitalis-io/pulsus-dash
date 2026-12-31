@@ -27,6 +27,7 @@
       "src/editor/editor.ts",
       "src/editor/lang/promql/promql.ts",
       "src/editor/lang/logql/logql.ts",
+      "src/editor/lang/traceql/traceql.ts",
       "src/editor/logqlEditor.ts",
       "src/widgets/text/TextMarkdown.tsx",
       "src/charts/GeoMapFrame.tsx",
@@ -42,7 +43,11 @@
       "src/pages/alerts/history/HistoryPage.tsx",
       "src/pages/alerts/contacts/ContactPointsPage.tsx",
       "src/pages/alerts/contacts/ContactPointEditorPage.tsx",
-      "src/pages/alerts/routing/RoutingPage.tsx"
+      "src/pages/alerts/routing/RoutingPage.tsx",
+      "src/pages/alerts/silences/SilenceMark.tsx",
+      "src/pages/alerts/silences/QuickSilence.tsx",
+      "src/pages/alerts/silences/SilencesPage.tsx",
+      "src/pages/alerts/silences/SilenceFormPage.tsx"
     ],
     "fonts": ["inter-latin-wght-normal", "jetbrains-mono-latin-wght-normal"],
     "initialCss": true,
@@ -70,6 +75,7 @@
     "src/editor/editor.ts",
     "src/editor/lang/promql/promql.ts",
     "src/editor/lang/logql/logql.ts",
+    "src/editor/lang/traceql/traceql.ts",
     "src/editor/logqlEditor.ts"
   ]
 }
