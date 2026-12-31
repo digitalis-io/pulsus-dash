@@ -246,9 +246,9 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 	if err != nil {
 		return err
 	}
-	told := map[[24]byte]bool{}
+	told, found := map[[24]byte]bool{}, map[[24]byte]bool{}
 	for _, c := range copies {
-		told[c.Key] = told[c.Key] || c.Told && c.WaitingSince == nil
+		found[c.Key], told[c.Key] = true, told[c.Key] || c.Told && c.WaitingSince == nil
 	}
 	wait := func(key [24]byte, at time.Time) {
 		if was := q.waits[key]; was == nil || at.Before(*was) {
@@ -276,6 +276,12 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 			at = last
 		}
 		wait(c.Key, at)
+	}
+	for _, m := range ms {
+		// A leader whose clock is behind the last one's: at w the alert runs in a state that is over by the events, of which no group keeps a copy. Who is to tell the one after it is known at a later w.
+		if !found[m.Key] {
+			wait(m.Key, q.t.Add(waitTold))
+		}
 	}
 	if err := tx.MarkCopies(ctx, askedMark, marks); err != nil {
 		return err
