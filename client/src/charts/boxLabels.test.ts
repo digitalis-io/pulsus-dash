@@ -46,6 +46,24 @@ describe('the names of a scene of boxes', () => {
     expect(at.map((p) => p !== null)).toEqual([false, true, true, true, false]);
   });
 
+  it('to keep step over one another, or under it where there is no room above', () => {
+    const chip = name({ keep: true, side: 'over' });
+    const at = (y: number) =>
+      placeNames(
+        [chip, chip, chip],
+        [
+          [100, y, 1],
+          [120, y + 3, 1],
+          [90, y + 1, 1],
+        ],
+        400,
+        300,
+      );
+    // 16 px high and 2 px apart.
+    expect(at(200).map((p) => p?.[1])).toEqual([182, 164, 146]);
+    expect(at(26).map((p) => p?.[1])).toEqual([8, 26, 44]);
+  });
+
   it('hide out of sight, beyond the canvas and before the first places; a kept one stays inside', () => {
     const at = placeNames(
       [name(), name(), name({ keep: true }), name({ keep: true }), name()],
