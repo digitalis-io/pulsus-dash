@@ -357,23 +357,46 @@ func TestTraceOver(t *testing.T) {
 
 // After the room for attributes is used up steps come without theirs, but with their resource, whenever that comes.
 func TestTraceAttributesRunOut(t *testing.T) {
+	// Whatever it is that no longer fits: an attribute, the name of an event or one of its attributes, a message.
+	forms := map[string]string{
+		"attributes": `,"attributes":[%s,%s],"status":{"message":"why","code":2}`,
+		"events":     `,"events":[{"name":"short","attributes":[%s,{"key":"n","value":{"intValue":"1"}}],"timeUnixNano":"7"},{"timeUnixNano":"8","name":"b","attributes":[%s]}],"attributes":[],"status":{"code":2}`,
+		"names":      `,"events":[{"name":"%.700s","timeUnixNano":"7"},{"name":"%.700s","attributes":[],"timeUnixNano":"8"}],"status":{"code":2}`,
+		"messages":   `,"status":{"message":"%.700s","code":1,"code":2},"links":[{"traceId":"%.0s"}]`,
+	}
+	for form, more := range forms {
+		t.Run(form, func(t *testing.T) { runOut(t, form, more) })
+	}
+}
+
+func runOut(t *testing.T, form, more string) {
 	var spans []string
 	for i := 1; i <= 400; i++ {
-		spans = append(spans, spanJSON(i, i-1, "step", `,"attributes":[`+strJSON("text", fmt.Sprintf("%d %s", i, strings.Repeat("x", 900)))+`],"status":{"message":"why"}`))
+		text := func(k int) string {
+			s := fmt.Sprintf("%d.%d %s", i, k, strings.Repeat("x", 900))
+			if form == "attributes" || form == "events" {
+				return strJSON("text", s)
+			}
+			return s
+		}
+		spans = append(spans, spanJSON(i, i-1, "step", fmt.Sprintf(more, text(1), text(2))))
 	}
 	list := `"scopeSpans":[{"spans":[` + strings.Join(spans, ",") + `]}]`
 	for name, block := range map[string]string{"first": "{" + placeA + "," + list + "}", "last": "{" + list + "," + placeA + "}"} {
 		tr := mustRead(t, traceJSON(block), Options{Limits: Limits{TraceAttrs: 100_000}})
 		with := 0
 		for i := range tr.Len() {
-			if len(detailOf(tr, i).Attrs) == 1 {
+			if d := detailOf(tr, i); len(d.Attrs)+len(d.Events)+len(d.Links) > 0 || d.Message > 0 {
 				with++
+			}
+			if s := tr.Step(i); s.Status != 2 || s.ID != uint64(i)+1 || s.Parent != uint64(i) { //nolint:gosec // few
+				t.Fatalf("%s: step %d is %+v", name, i, s)
 			}
 			if r := tr.Resource(i); r < 0 || !slices.Equal(attrText(tr, tr.ResourceAttrs(r, nil)), []string{"place s a"}) {
 				t.Fatalf("%s: step %d has resource %d", name, i, r)
 			}
 		}
-		if tr.Len() != 400 || with < 60 || with > 110 || !has(tr.Completeness.Warnings, fmt.Sprintf("%d steps have no attributes", 400-with)) || !tr.Completeness.Truncated {
+		if tr.Len() != 400 || with < 30 || with > 150 || !has(tr.Completeness.Warnings, fmt.Sprintf("%d steps have no attributes", 400-with)) || !tr.Completeness.Truncated {
 			t.Errorf("%s: %d steps, %d with attributes, %q", name, tr.Len(), with, tr.Completeness.Warnings)
 		}
 	}
