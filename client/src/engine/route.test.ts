@@ -896,3 +896,29 @@ describe('unit:route-engine-retry (a failure earlier in the session)', () => {
     expect(sessionStorage.getItem('pulsus-dash.engine-failed')).toBe('3');
   });
 });
+
+describe('scenes of boxes (ADR-0100)', () => {
+  it('the booted engine makes them, on the canvas itself', async () => {
+    const b = backend();
+    const e = new RoutingEngine(() => Promise.resolve(b), fakeEngine());
+    const got = await e.boxes();
+    if (typeof got === 'string') throw new Error(got);
+    expect(got.name).toBe('wasm-webgpu');
+    const onFail = vi.fn();
+    got.createBoxes(document.createElement('canvas'), 's1', onFail);
+    expect(transfers).toBe(1);
+    expect(b.inner.createCalls[0]?.init).toEqual({ timeZone: 'UTC', keyTarget: null, id: 's1' });
+    b.fails[0]?.('restart');
+    expect(onFail).toHaveBeenCalledWith('restart');
+    expect(e.isDead()).toBe(false);
+    b.fails[0]?.('trap');
+    expect(e.isDead()).toBe(true);
+    await expect(e.boxes()).resolves.toBe('engine');
+  });
+
+  it('a failed boot is told as its category', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const e = new RoutingEngine(() => Promise.reject(new Error('a path /x')), fakeEngine());
+    await expect(e.boxes()).resolves.toBe('error');
+  });
+});

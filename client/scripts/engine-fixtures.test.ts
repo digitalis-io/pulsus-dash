@@ -10,6 +10,7 @@ describe('unit:engine-fixtures', () => {
       'alert-under.json',
       'area-pieces.json',
       'axes.json',
+      'boxes.json',
       'columns.json',
       'format.json',
       'hover.json',

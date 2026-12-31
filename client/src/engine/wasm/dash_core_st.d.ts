@@ -18,6 +18,16 @@ export class BootStatus {
 }
 
 /**
+ * The content of frame `id`'s scene: the arrays of the client's `BoxFrame`, an absent one empty.
+ */
+export function boxes_set_data(id: number, plan: Float32Array | number[], stand: Float32Array | number[], colour: Uint32Array | number[], ids: Uint32Array | number[], bright: Uint8Array | number[], ribbon: Float32Array | number[], ribbon_stand: Float32Array | number[], ribbon_of: Uint32Array | number[], ribbon_px: Float32Array | number[], ribbon_colour: Uint32Array | number[], ribbon_speed: Float32Array | number[]): void;
+
+/**
+ * Frame `id` shows a scene of boxes (ADR-0100) as `json` (`dash_scene::boxes::BoxSpec`) says.
+ */
+export function boxes_set_spec(id: number, json: string): void;
+
+/**
  * One input batch of the single-thread engine (plan #68 C2d2 §3.2): its records are decoded
  * (`input::drain_batch`) and queued, and the next tick applies them first (T03-019). A bad record
  * counts in `INPUT_BAD` and skips the rest of the batch. Returns the records queued.
@@ -65,7 +75,7 @@ export function engine_tick(now_ms: number): string;
 /**
  * Whether another animation frame is needed (dirty, awaiting a read-back, events queued, or a
  * device loss); otherwise the worker goes idle unless the input ring has records
- * (`input::before_sleep`): then it ticks again.
+ * (`input::before_sleep`): then it ticks again. A dead engine wants one only while it decodes.
  */
 export function engine_wants_frame(): boolean;
 
@@ -167,6 +177,8 @@ export interface InitOutput {
     readonly __wbg_set_bootstatus_cb: (a: number, b: number) => void;
     readonly __wbg_set_bootstatus_status: (a: number, b: number) => void;
     readonly bootstatus_adapter: (a: number) => [number, number];
+    readonly boxes_set_data: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => [number, number];
+    readonly boxes_set_spec: (a: number, b: number, c: number) => [number, number];
     readonly engine_input_batch: (a: number, b: number) => number;
     readonly engine_on_wake: (a: any) => void;
     readonly engine_start: (a: number, b: number, c: number) => any;
@@ -194,13 +206,13 @@ export interface InitOutput {
     readonly frame_set_spec: (a: number, b: number, c: number) => [number, number];
     readonly frame_set_theme: (a: number, b: number) => void;
     readonly frame_set_zone: (a: number, b: number, c: number) => void;
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___js_sys_d91882e5995570d3___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined___js_sys_d91882e5995570d3___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___js_sys_be52c92aec9bbeee___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined___js_sys_be52c92aec9bbeee___Function_fn_wasm_bindgen_c668c5b1fab83e48___JsValue_____wasm_bindgen_c668c5b1fab83e48___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___JsValue__core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__37: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__38: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_658df1a0c27ca3b4___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__36: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true_: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__39: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wasm_bindgen_c668c5b1fab83e48___sys__JsNullable_wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_28b6126153244bc8___result__Result_____wasm_bindgen_c668c5b1fab83e48___JsError___true__40: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_c668c5b1fab83e48___convert__closures_____invoke___wgpu_8bed4cf09911008b___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__38: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

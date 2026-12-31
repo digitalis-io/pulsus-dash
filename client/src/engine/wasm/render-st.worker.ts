@@ -32,6 +32,8 @@ import init, {
   engine_text_face,
   engine_text_face_failed,
   engine_text_wants,
+  boxes_set_spec,
+  boxes_set_data,
   engine_input_batch,
 } from 'virtual:dash-engine-st';
 import { runRender, type ProbeExports } from './renderCore';
@@ -65,6 +67,8 @@ runRender({
   engine_text_face,
   engine_text_face_failed,
   engine_text_wants,
+  boxes_set_spec,
+  boxes_set_data,
   engine_input_batch,
   probe: async () => (await import('virtual:dash-engine-st')) as unknown as ProbeExports,
 });

@@ -1218,6 +1218,8 @@ export interface FrameEvents {
 
 export interface ChartEngine {
   createFrame(canvas: HTMLCanvasElement, init: FrameInit): ChartFrame;
+  /** What draws scenes of boxes (ADR-0100), or why nothing here can (a category). */
+  boxes?(): Promise<BoxEngine | string>;
 }
 
 export interface ChartFrame {
@@ -1267,3 +1269,15 @@ export interface ChartFrame {
 
 // #611: the failure-reason allowlist, for the adapter too (it imports only this seam, T03-001).
 export { engineReason, type EngineReason } from './reason';
+// ADR-0100: the seam's boxes, for the adapter too.
+export {
+  BOX_FOV,
+  boxWire,
+  type BoxEngineFrame,
+  type BoxesSpec,
+  type BoxEvents,
+  type BoxFrame,
+  type BoxPlaces,
+  type BoxPose,
+} from './boxes';
+import type { BoxEngine } from './boxes';

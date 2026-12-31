@@ -2,6 +2,7 @@
 //! ([`frames`]) and its events ([`events`]), both target-independent, and on wasm32 the
 //! wasm-bindgen exports, the GPU surfaces, the frame loop and the rayon pool (`web`).
 
+pub mod boxes;
 #[cfg(feature = "mt")]
 pub mod decode;
 pub mod error;
