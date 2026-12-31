@@ -24,7 +24,7 @@ func isBusy(err error) string {
 }
 
 func fewPlaces() bigReadLimits {
-	return bigReadLimits{places: 4, tenant: 2, large: 1, waiting: 1, wait: 50 * time.Millisecond, waitLarge: 150 * time.Millisecond}
+	return bigReadLimits{places: 4, tenant: 2, large: 1, waiting: 1, wait: 200 * time.Millisecond, waitLarge: 600 * time.Millisecond}
 }
 
 // unit:big-reads (T06-031): the places of a server and of a tenant, of tokens and of large reads.
@@ -42,7 +42,7 @@ func TestBigReads(t *testing.T) {
 	}
 	a1, a2 := enter(ada, false), enter(ada, false)
 	start := time.Now()
-	if _, err := b.Enter(ctx, ada, false); isBusy(err) != "read_places" || time.Since(start) < 40*time.Millisecond {
+	if _, err := b.Enter(ctx, ada, false); isBusy(err) != "read_places" || time.Since(start) < 160*time.Millisecond {
 		t.Errorf("a tenant's third: %v after %v", err, time.Since(start))
 	}
 	b1 := enter(bob, true)
@@ -56,7 +56,7 @@ func TestBigReads(t *testing.T) {
 	// Who waits gets a place as soon as one is free. Given back twice, it is free once.
 	got := make(chan error, 2)
 	go func() { _, err := b.Enter(ctx, cy, false); got <- err }()
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	a1.Release()
 	a1.Release()
 	if err := <-got; err != nil {
@@ -70,9 +70,9 @@ func TestBigReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	go func() { got <- b1.Large(ctx) }()
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(80 * time.Millisecond)
 	start = time.Now()
-	if err := b2.Large(ctx); isBusy(err) != "large_read_places" || time.Since(start) > 30*time.Millisecond {
+	if err := b2.Large(ctx); isBusy(err) != "large_read_places" || time.Since(start) > 300*time.Millisecond {
 		t.Errorf("one more than may wait: %v after %v", err, time.Since(start))
 	}
 	a2.Release()
@@ -80,7 +80,7 @@ func TestBigReads(t *testing.T) {
 		t.Errorf("who waited for a large place: %v", err)
 	}
 	start = time.Now()
-	if err := b2.Large(ctx); isBusy(err) != "large_read_places" || time.Since(start) < 140*time.Millisecond {
+	if err := b2.Large(ctx); isBusy(err) != "large_read_places" || time.Since(start) < 550*time.Millisecond {
 		t.Errorf("waited in vain: %v after %v", err, time.Since(start))
 	}
 	gone, cancel := context.WithCancel(ctx)

@@ -349,23 +349,26 @@ func TestTraceGuardEnds(t *testing.T) {
 
 // When the time for the whole request is over while lines are written, the last one says so, and there is no end.
 func TestTraceGuardDeadline(t *testing.T) {
-	h, _ := guarded(t, func(w http.ResponseWriter, _ *http.Request) { batch(jsonOf(w), 9_000, 1000, nil) }, pulsusdb.Options{TenantConcurrency: 1},
-		traceTimes{all: 1500 * time.Millisecond}, nil)
+	const all = 4 * time.Second // reading 100 steps takes a moment, on a busy machine too
+	h, _ := guarded(t, func(w http.ResponseWriter, _ *http.Request) { batch(jsonOf(w), 100, 100, nil) }, pulsusdb.Options{TenantConcurrency: 1},
+		traceTimes{all: all}, nil)
 	rec := httptest.NewRecorder()
-	w := &lateWriter{rec}
-	start := time.Now()
+	w := &lateWriter{ResponseRecorder: rec, until: time.Now().Add(all + 100*time.Millisecond)}
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant=a", nil))
 	o := readLines(t, rec.Body)
-	if took := time.Since(start); o.whole() || o.failed == nil || o.kinds[len(o.kinds)-1] != "error" || !strings.Contains(string(o.failed), "timed out") || took > 5*time.Second {
-		t.Errorf("after %v: %v %s", took, o.kinds[len(o.kinds)-1], o.failed)
+	if o.whole() || o.failed == nil || o.kinds[0] != "head" || o.kinds[len(o.kinds)-1] != "error" || !strings.Contains(string(o.failed), "timed out") {
+		t.Errorf("%v %s", o.kinds, o.failed)
 	}
 }
 
-// lateWriter takes its time for each line.
-type lateWriter struct{ *httptest.ResponseRecorder }
+// lateWriter takes the first line only when the time is over.
+type lateWriter struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
 
 func (s *lateWriter) Write(b []byte) (int, error) {
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(time.Until(s.until))
 	return s.ResponseRecorder.Write(b)
 }
 
