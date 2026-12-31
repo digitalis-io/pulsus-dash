@@ -75,11 +75,54 @@ func TestTraceLineFixtures(t *testing.T) {
 	}
 	for _, l := range []string{
 		`{"t":"texts","at":0}`, `{"t":"nothing"}`, `{"t":"texts","at":0,"v":[],"more":1}`,
+		`{"t":"detail","at":0,"attrs":[[]],"events":[[["soon","e",[]]]],"links":[[]],"message":[""]}`,
 		`{"t":"resource","at":0,"attrs":[[[0,"q",0]]]}`, `{"t":"resource","at":0,"attrs":[[[0,"s"]]]}`,
 	} {
 		if valid(l) == nil {
 			t.Errorf("%s is taken for a line", l)
 		}
+	}
+}
+
+// A value of an attribute always has its type, as TraceQL tells "1" from 1: what is pressed can be put back into the
+// query. A box of the map has what is usual, by which it needs a look (T23-047). Every query of a list takes filters.
+func TestTraceValuesAreTyped(t *testing.T) {
+	const one, half = `{"type":"int","value":"1"}`, `"count":2,"failed":0.5,"p95_ns":7`
+	for _, c := range []struct {
+		schema, form string // %s is a value
+		none         bool   // null is one: steps without the attribute
+	}{
+		{"TraceTagValuesResponse", `{"values":[%s],"completeness":{"truncated":false,"warnings":[],"infos":[]}}`, false},
+		{"TraceGroup", `{"values":[%s],"count":1,"failed":0,"p50_ns":1,"p95_ns":1}`, true},
+		{"TraceCompareRow", `{"attribute":{"scope":"span","key":"attempt"},"value":%s,"selected":1,"others":0,"with":[],"has":"AQ=="}`, false},
+		{"TraceCallNode", `{"id":0,"value":%s,"tier":0,"rate":1,` + half + `,"recorded":true}`, true},
+		{"TraceCallNode", `{"id":0,"value":%s,"tier":0,"rate":1,` + half + `,"recorded":true,"usual":{` + half + `}}`, true},
+		{"TraceHeldStretch", `[%s,0,5]`, true},
+		{"TraceHeldMost", `{"value":%s,"share":0.5}`, true},
+		{"TraceHeldBy", `{"value":%s,"ns":5}`, true},
+	} {
+		s := traceSchema(t, c.schema)
+		for v, want := range map[string]bool{one: true, `"1"`: false, `1`: false, `{"value":"1"}`: false, `null`: c.none} {
+			inst, err := jsonschema.UnmarshalJSON(strings.NewReader(strings.Replace(c.form, "%s", v, 1)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Validate(inst); (err == nil) != want {
+				t.Errorf("%s with the value %s: %v", c.schema, v, err)
+			}
+		}
+	}
+	for _, n := range []string{"TraceqlRange", "TraceSplits", "TraceGroups", "TraceCompare", "TraceHeldRange", "TraceCalls"} {
+		if traceSchema(t, n+"Request").Properties["filters"] == nil {
+			t.Errorf("%s takes no filters", n)
+		}
+	}
+	event, err := jsonschema.UnmarshalJSON(strings.NewReader(`[null,"never",[]]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := traceSchema(t, "TraceEvent").Validate(event); err != nil {
+		t.Errorf("an event without a time: %v", err)
 	}
 }
 

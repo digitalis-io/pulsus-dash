@@ -14,13 +14,16 @@ describe('unit:trace-routes', () => {
     ['/trace/0123456789abcdef', 'Trace'],
     ['/compare', 'Two traces'],
     ['/map', 'Map of calls'],
+    ['/map/', 'Map of calls'],
+    ['/compare/', 'Two traces'],
+    [`/trace/${ID}/`, 'Trace'],
   ])('query/traceql%s is the page %s, which says that it is not built', async (path, title) => {
     renderApp(`/t/demo/query/traceql${path}`);
     expect(await screen.findByText('Not built yet.')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   });
 
-  it.each(['/trace', '/trace/xyz', `/trace/${ID}0`, '/other', '/constructor'])(
+  it.each(['/trace', '/trace/xyz', `/trace/${ID}0`, '/other', '/map//', '/constructor'])(
     'query/traceql%s is no page',
     async (path) => {
       renderApp(`/t/demo/query/traceql${path}`);
