@@ -625,6 +625,16 @@ p.line,
     flex-wrap: wrap;
   }
 
+  /* A line of its own when the zone, which must be readable, leaves no room beside the title. */
+  .when header > div {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+
+  .when .zone {
+    flex: none;
+  }
+
   .mutes {
     order: 1;
     min-height: calc(var(--space-16) * 3);
