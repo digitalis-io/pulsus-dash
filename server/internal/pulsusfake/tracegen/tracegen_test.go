@@ -549,6 +549,11 @@ func TestRefused(t *testing.T) {
 			t.Errorf("%v: %d %.100s", v, w.Code, w.Body.String())
 		}
 	}
+	for _, q := range []string{"{ } | count_over_time() by (name, resource.k8s.pod.name, resource.cloud.region)", "{ } | compare({ status = error })"} {
+		if code, body := get(t, "metrics/query_range", url.Values{"q": {q}, "start": {"1798690000000000000"}, "end": {to}, "step": {"1s"}}); code != 400 || !strings.Contains(body, "points") {
+			t.Errorf("%s by the second: %d %.100s", q, code, body)
+		}
+	}
 	if code, body := get(t, "tags", url.Values{"scope": {"nothing"}}); code != 400 || !strings.Contains(body, "scope") {
 		t.Errorf("an unknown scope: %d %.100s", code, body)
 	}

@@ -9,12 +9,15 @@ import (
 	"time"
 )
 
-// maxPoints is the source's most points of a line.
-const maxPoints = 11_000
+// maxPoints is the most points of a line, and maxCells of all lines together, so that no question takes much memory.
+const (
+	maxPoints = 11_000
+	maxCells  = 500_000
+)
 
 var (
 	errNoMetrics = errors.New("type mismatch: a metrics query requires a metrics function stage (rate, count_over_time, a *_over_time aggregation, or compare())")
-	errPoints    = errors.New("the answer has more than 11000 points; ask for a longer step")
+	errPoints    = errors.New("the answer has too many points, over 11000 a line or 500000 in all; ask for a longer step")
 	errTooMany   = errors.New("the query has more than 1000 series")
 )
 
@@ -87,6 +90,9 @@ func metrics(a ask) (any, error) {
 		}
 		if len(all) > maxSeries {
 			return nil, errTooMany
+		}
+		if int64(len(all))*g.n > maxCells {
+			return nil, errPoints
 		}
 	}
 	if len(all) == 0 && len(a.q.by) == 0 && a.q.fn != "histogram_over_time" {
@@ -239,6 +245,9 @@ func (a ask) compare() (any, error) {
 			for _, at := range s.Attrs {
 				one(field{"span", at.Key}, at.Value)
 			}
+		}
+		if int64(len(count))*g.n > maxCells {
+			return nil, errPoints
 		}
 	}
 	// Of each side and attribute the most frequent values.
