@@ -3,8 +3,8 @@ import other from '../../../../../wire/fixtures/trace-lines/other.ndjson?raw';
 import plain from '../../../../../wire/fixtures/trace-lines/plain.ndjson?raw';
 import quick from '../../../../../wire/fixtures/trace-lines/quick.ndjson?raw';
 import typical from '../../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
-import type { TraceLine } from '../../traces';
-import { DREW, madeAt, MS, REGIONS, type Made } from './made';
+import type { TraceAttribute, TraceLine, TraceValue } from '../../traces';
+import { DREW, madeAt, MS, REGIONS, text, type Made } from './made';
 
 /** The id of a request of the stub: when it began, in seconds. */
 const REQUEST = '7ace000000000001';
@@ -66,4 +66,28 @@ export function traceLines(id: string): string | null {
   if (r === null) return null;
   const lines = linesOf(r.slow ? typical : quick).map((l) => JSON.stringify(lineOf(l, id, r)));
   return `${lines.join('\n')}\n`;
+}
+
+/** The steps of `quick` by name and by the value of an attribute of where they ran: how often, and the longest, in ns. */
+export function stepsOf(by: TraceAttribute | undefined) {
+  const lines = linesOf(quick);
+  const head = lines.find((l) => l.t === 'head');
+  const texts = lines.find((l) => l.t === 'texts')?.v ?? [];
+  const places = lines.find((l) => l.t === 'resource')?.attrs ?? [];
+  const tree = lines.find((l) => l.t === 'tree');
+  const out = new Map<
+    string,
+    { name: string; value: TraceValue | null; ns: number; times: number }
+  >();
+  tree?.dur.forEach((ns, i) => {
+    const name = head?.names[tree.name[i] ?? 0] ?? '';
+    const attr = places[tree.resource[i] ?? 0]?.find(
+      ([key]) => by !== undefined && 'key' in by && head?.keys[key] === by.key,
+    );
+    const value = attr === undefined ? null : text(texts[attr[2]] ?? '');
+    const key = JSON.stringify([name, value]);
+    const row = out.get(key) ?? { name, value, ns: 0, times: 0 };
+    out.set(key, { ...row, ns: Math.max(row.ns, ns), times: row.times + 1 });
+  });
+  return [...out.values()];
 }

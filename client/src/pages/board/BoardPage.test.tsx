@@ -664,7 +664,7 @@ describe('navigation and time', () => {
 
   it('saved time applied from links', async () => {
     const { user, router } = open('/t/demo/boards?from=now-1h&to=now&refresh=off');
-    const table = await screen.findByRole('table', { name: 'All boards' });
+    const table = await screen.findByRole('table', { name: 'Boards in Shared' });
     await user.click(within(table).getByRole('link', { name: 'Service overview' }));
     await waitFor(() => {
       expect(router.state.location.search).toBe('?from=now-6h&to=now&refresh=off');

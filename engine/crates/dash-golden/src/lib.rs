@@ -1,6 +1,7 @@
 //! Headless golden renders on lavapipe (T05-004, T05-005), ꟻLIP comparison and the decimation
 //! references (plan #68 §3.12, A.4, A.15.2).
 
+pub mod boxes;
 pub mod depth;
 pub mod flip;
 pub mod reference;

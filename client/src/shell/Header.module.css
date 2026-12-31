@@ -20,6 +20,14 @@
   }
 }
 
+.line {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .left {
   display: flex;
   flex: 1 1 auto;
@@ -29,6 +37,7 @@
   /* A long range never lies over the way here; a focus ring still shows. */
   overflow: clip;
   overflow-clip-margin: var(--space-1);
+  container-type: inline-size;
 }
 
 .right {
@@ -38,24 +47,31 @@
   gap: var(--space-2);
 }
 
-.breadcrumb {
-  flex: none;
-  min-width: 0;
+/* Each step stands in the bar itself: a folder's (`BoardPlace`) gives up its space before the title does. */
+.breadcrumb,
+.crumbs {
+  display: contents;
+  list-style: none;
 }
 
-.crumbs {
-  display: flex;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Here a name has no room beside a way to it; the folder's button beside the star says where a board is. */
+@container (width < 200px) {
+  .breadcrumb {
+    display: none;
+  }
 }
 
 .crumb {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   max-width: var(--size-crumb-max);
+}
+
+/* "…" has Boards in it. */
+.crumb:has(~ [data-more='boards']) {
+  display: none;
 }
 
 .crumbLink,
@@ -163,7 +179,7 @@
     align-content: center;
   }
 
-  .left {
+  .line {
     flex: 1 0 100%;
   }
 
@@ -180,7 +196,9 @@
     min-width: 0;
   }
 
-  .breadcrumb {
+  /* Of the way here, only the folder that a board is in. */
+  .breadcrumb:not(:has([data-place])),
+  .crumb:not([data-place]) {
     display: none;
   }
 }

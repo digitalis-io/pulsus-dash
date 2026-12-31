@@ -32,29 +32,31 @@ func ID(name string) string {
 //   - other: told apart by something that isn't a service
 //   - over: more than 256 MB and 250,000 steps
 //   - quick: the request of typical on a good day, 818 ms; one attempt, nothing fails
-func Named(name string) (Trace, bool) {
-	id := ID(name)
+func Named(name string) (Trace, bool) { return tell(name, ID(name), namedAt) }
+
+// tell makes the named trace with an id of its own, from start on.
+func tell(name, id string, start int64) (Trace, bool) {
 	switch name {
 	case "typical":
-		s := newStory(namedAt, 4)
+		s := newStory(start, 4)
 		checkout(s, true, "eu-west")
 		return s.trace(id), true
 	case "quick":
-		s := newStory(namedAt, 8)
+		s := newStory(start, 8)
 		checkout(s, false, "eu-west")
 		return s.trace(id), true
 	case "wide":
-		return wide(id, namedAt), true
+		return wide(id, start), true
 	case "deep":
-		return deep(id, namedAt), true
+		return deep(id, start), true
 	case "broken":
-		return broken(id, namedAt), true
+		return broken(id, start), true
 	case "plain":
-		return plain(id, namedAt), true
+		return plain(id, start), true
 	case "other":
-		return other(id, namedAt), true
+		return other(id, start), true
 	case "over":
-		return over(id, namedAt), true
+		return over(id, start), true
 	}
 	return Trace{}, false
 }

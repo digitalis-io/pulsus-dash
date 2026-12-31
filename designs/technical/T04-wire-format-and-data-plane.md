@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.17-rc · 2026-12-31 |
+| **Version** | 1.19-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (metric matrix, framing, cancel, R1 harness (A1 decode)) → M-UI1 (heatmap, IndexedDB, priorities, events) → M-UI2 (all signals) → M-UI3 (pyramids, compare, change feed) |
 | **Related ADRs** | [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T04-wire-format-and-data-plane.md (not tracked) |
@@ -346,9 +346,16 @@ The critical path is computed client-side by the waterfall layout ([T02 §4.8](T
 before its children, and times MUST be exact ns from `head.start_ns`. A reader MUST take a body without `end`, or with the line `error`, as failed, and MUST NOT rely on a chunk ending with a line. An attribute has its place in `keys`, its type and the place of its value in the texts,
 so nothing is sent twice.
 
+The line `path` is there when steps were left out and the trace was read to its end. It MUST be worked out from all steps that were read, by T23-040. A stretch of a step that isn't sent goes to the next step above it that is, `-1` is nobody, between several beginnings, and `unsure` is how much of a stretch lies
+under steps of which nobody can tell whether they were waited for. Without `path`, a trace with `cut` names nobody (SRF-086). Each step that is left out counts once, in the `hidden` of the nearest one above it that is sent; one whose parent wasn't received or where a ring was cut, with all below it, in that of the first step. With several beginnings those count for nobody, and `total` alone says it. A step without a parent may come anywhere among those at the top; the server sends the first step first.
+
+The line `error` MUST begin on a line of its own; the one before it may have been broken off, and a reader MUST then take `error`, not the broken line, as the reason. `head`, with all names and keys, is at most 8 MB and a few numbers.
+
+A line SHOULD end at 256 KB of texts, resources or attributes. A time of 2^53 ns or more after the start can't be sent: such a trace is refused with `trace.too_long`.
+
 The attributes of a step are its own: those of its instrumentation scope MUST NOT be mixed with them, and aren't sent. An event whose time is 0, or 2^53 ns or more away from the start, MUST be sent with the time null, never with a wrong one.
 
-Tests: `unit:trace-lines` (the fixtures `wire/fixtures/trace-lines` are lines of the schema, from `head` to `end`), `unit:traces-api`.
+Tests: `unit:trace-lines` (the fixtures `wire/fixtures/trace-lines` are lines of the schema, from `head` to `end`, and the server writes what they say), `unit:trace-cut`, `unit:traces-api`.
 
 **`profile_flame/1`** and **`profile_flame_diff/1`**. These come from the Connect `FlameGraph`, whose
 nodes are `[x offset (delta), total, self, name index]` per level (API §5). The BFF prefix-sums the
@@ -1085,3 +1092,5 @@ support in the BFF for one release.
 | 1.16-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §6.1 the memory tier: requests of one length per step with a pad, fresh buckets kept, settled after the longer of 5 min and the pad, the coarse pass skipped when it saves no request |
 | 1.14-rc | 2026-12-03 | #609 (with #556): §5.2 note: a DSF answer waits for a decode slot instead of a JSON retry, and at the waiting answers' 32 MiB bound pauses reading instead of being refetched; the JSON retry stays for `limit`, `ids`, `gone` and an engine full with none of the client's decodes; each retry marked `rum:dsf_declined` |
 | 1.17-rc | 2026-12-31 | New T04-020: a trace is lines of columns; §4.3 `trace_tree/1` amended (ADR-0099) |
+| 1.18-rc | 2026-12-31 | T04-020: the line `path` and its column `unsure`, how long a line is, times that can't be sent |
+| 1.19-rc | 2026-12-31 | T04-020: the line `error` after one that was broken off, how long `head` is |

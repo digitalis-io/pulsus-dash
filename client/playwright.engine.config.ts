@@ -18,7 +18,8 @@
  * http-mode BFF (port 4174). The frame benches (plan #68 C2d1), `bench:frame-gallery` and
  * `bench:frame-line-1e8`, run in project `bench` (lavapipe, the probe build, one worker), which
  * exists only with `ENGINE_BENCH=1` (`make engine-bench`), so `make engine-e2e` never runs them;
- * the bench then starts only the fake and the probe BFF.
+ * the bench then starts only the fake and the probe BFF. `golden:boxes` and `e2e:boxes` (ADR-0100)
+ * run on `lavapipe` and `swiftshader`, `bench:boxes-1e4` in `bench`.
  */
 import { defineConfig, devices } from '@playwright/test';
 import { ENGINE_ONLY_SPECS, ENGINE_SHARED_SPECS } from './config/engineSpecs.ts';
@@ -52,7 +53,7 @@ export default defineConfig({
   testDir: 'e2e',
   // config/engineSpecs.ts (plan #263): the engine-only specs and the shared ones.
   testMatch: [...ENGINE_ONLY_SPECS, ...ENGINE_SHARED_SPECS],
-  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:colour-by|e2e:hover-emphasis|e2e:panel-tooltip|e2e:panel-field-overrides: |e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis|e2e:engine-boot-slow/,
+  grep: /mode-matrix|line presence|engine-line|engine-recovery|csp-violations \(engine\)|e2e:shim-fuzz|bench:shim-input-cost|e2e:engine-camera|e2e:engine-hover|e2e:engine-layer|e2e:engine-selection|selection-sources \(engine\)|e2e:engine-dsf|e2e:morph-3d|e2e:workspace-3d|e2e:colour-by|e2e:hover-emphasis|e2e:panel-tooltip|e2e:panel-field-overrides: |e2e:engine-kind-swap|e2e:engine-labels|e2e:text-fallback|e2e:text-dom-match|e2e:no-dom-vis|e2e:engine-boot-slow|golden:boxes|e2e:boxes/,
   retries: 0,
   workers: 2,
   reporter: [['list'], ['./e2e/engineLegsReporter.ts']],
@@ -144,8 +145,9 @@ export default defineConfig({
               'bench-frame-gallery.spec.ts',
               'bench-frame-line-1e8.spec.ts',
               'bench-morph-3d.spec.ts',
+              'bench-boxes.spec.ts',
             ],
-            grep: /bench:frame-gallery|bench:frame-line-1e8|bench:morph-3d/,
+            grep: /bench:frame-gallery|bench:frame-line-1e8|bench:morph-3d|bench:boxes-1e4/,
             workers: 1,
             use: {
               ...devices['Desktop Chrome'],

@@ -6,7 +6,7 @@ import { scanLabelInName } from '../src/test/labelInName.ts';
 import { createAnnotation, deleteAnnotations } from './annotationApi.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { createBoard, deleteBoard } from './boardApi.ts';
-import { AREAS, DEEP, openTree, rowOf, seedTree } from './boardTreeKit.ts';
+import { AREAS, DEEP, many, openTree, rowOf, seedTree } from './boardTreeKit.ts';
 import {
   ALL_PAGES,
   dropTreeLabels,
@@ -382,6 +382,38 @@ test.describe('e2e:a11y-rooms axe', () => {
       );
       expect(await seriousViolations(page), 'New folder').toEqual([]);
       expect(await smallTargets(page), 'New folder').toEqual([]);
+    });
+  }
+
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} the Boards page, a board’s place, a copy and the boards beside the rail`, async ({
+      page,
+    }) => {
+      await seedTree(page, many(), [], theme);
+      const check = async (what: string): Promise<void> => {
+        expect(await seriousViolations(page), what).toEqual([]);
+        expect(await smallTargets(page), what).toEqual([]);
+      };
+      await open(page, '/t/demo/boards?folder=eu');
+      await page.getByRole('table', { name: 'Boards in Europe west' }).waitFor();
+      await check('a folder');
+      await page.getByRole('searchbox', { name: 'Search boards' }).fill('con');
+      await page.getByRole('table', { name: 'Boards and folders found' }).waitFor();
+      await check('a search');
+      await open(page, '/t/demo/board/eu-0-1');
+      await page.getByRole('button', { name: 'Move or copy this board' }).click();
+      await check('a board’s place');
+      await page.getByRole('menuitem', { name: 'Make a copy…' }).click();
+      await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).waitFor();
+      await check('a copy');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+      await page
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('button', { name: 'Boards', exact: true })
+        .click();
+      await page.getByRole('dialog', { name: 'Boards' }).getByRole('tree').waitFor();
+      await check('beside the rail');
     });
   }
 

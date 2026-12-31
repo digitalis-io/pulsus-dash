@@ -112,6 +112,7 @@ by `_`. The ones a deployment sets:
 | `server.trusted_proxies` | `PULSUS_DASH_SERVER_TRUSTED_PROXIES` | signing in | the CIDRs of the proxies in front, or an empty list for none ([sign-in](sign-in.md#servertrusted_proxies)) |
 | `bootstrap.sign_in` | `PULSUS_DASH_BOOTSTRAP_SIGN_IN` | the first `migrate`, optional | `true` by default: a new installation starts with [sign-in](sign-in.md) on. An installation that exists isn't changed by it, and an older release refuses it |
 | `log.level`, `log.format` | `PULSUS_DASH_LOG_LEVEL`, `PULSUS_DASH_LOG_FORMAT` | optional | `info` and `json` by default |
+| `selftelemetry.*` | `PULSUS_DASH_SELFTELEMETRY_…` | optional | the server's own profiles, off by default ([guide](self-profiles.md)) |
 | `client.http2_in_flight` | `PULSUS_DASH_CLIENT_HTTP2_IN_FLIGHT` | optional | board queries a browser runs at once when it reaches the server over HTTP/2 or HTTP/3: 6 to 64, default `16`. Over HTTP/1.1 the browser keeps 6 |
 | `pulsusdb.alerting_concurrency` | `PULSUS_DASH_PULSUSDB_ALERTING_CONCURRENCY` | optional | alert rule queries in flight per tenant binding, in a lane of their own beside the board queries' `pulsusdb.tenant_concurrency`: 1 to 1024, default `32` ([sizing](../server/alert-query-source.md#the-alerting-lane)) |
 | `alerting.lease.dsn_ref` | `PULSUS_DASH_ALERTING_LEASE_DSN_REF` | behind a transaction-mode pooler | a secret reference to a direct or session-mode URL for the lease connections, as `pulsus_app` ([alerting leader](#alerting-leader-and-poolers)) |
@@ -241,7 +242,8 @@ same host).
   and logs it, so a proxy that sets one ties its logs to the server's.
 - **Limits.** Request bodies over 2 MiB get 413. Query responses are streamed as they are
   produced, and a query may run for up to 120 s (`timeout_ms`, default 30 s): allow a read timeout
-  of at least 120 s and do not buffer `/api/dash/v1/query/*`.
+  of at least 120 s and do not buffer `/api/dash/v1/query/*` and `/api/dash/v1/traces/trace/*`: their answers
+  come line by line (a trace says so with `X-Accel-Buffering: no`, which not every proxy heeds).
 - **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
   ETags; the proxy need not compress them again.
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,

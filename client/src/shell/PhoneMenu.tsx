@@ -6,26 +6,21 @@
  */
 import { useState } from 'react';
 import { Dialog, DialogTrigger, Modal, ModalOverlay } from 'react-aria-components';
-import { NavigationType, useLocation, useNavigationType } from 'react-router';
 import { t } from '../i18n/t';
 import { cx } from '../kit/cx';
 import { IconButton } from '../kit/IconButton';
 import { usePhone } from '../state/usePhone';
 import { Sidebar } from './Sidebar';
+import { useVisit } from './useVisit';
 import styles from './PhoneMenu.module.css';
 
 export function PhoneMenu() {
   const phone = usePhone();
   const [was, setWas] = useState(phone);
   const [open, setOpen] = useState(false);
-  const { key, pathname } = useLocation();
-  const type = useNavigationType();
-  const [at, setAt] = useState({ key, pathname });
-  if (at.key !== key) {
-    setAt({ key, pathname });
-    // A page that only replaces its own address (its time, its variables) leaves the menu open.
-    if (at.pathname !== pathname || type !== NavigationType.Replace) setOpen(false);
-  }
+  useVisit(() => {
+    setOpen(false);
+  });
   const close = (): void => {
     setOpen(false);
   };

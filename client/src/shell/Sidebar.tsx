@@ -205,7 +205,7 @@ function useSelectionIndicator(key: string) {
       });
     };
     const place = (): void => {
-      const row = root.querySelector<HTMLElement>('a[aria-current="page"]');
+      const row = root.querySelector<HTMLElement>(':is(a, button)[aria-current="page"]');
       if (row === null || row.offsetHeight === 0) {
         delete root.dataset['indicator'];
         return;
@@ -293,7 +293,7 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
         <span ref={indicatorRef} className={cx(styles['indicator'])} aria-hidden="true" />
         <div className={cx(styles['groups'])} data-sidebar-groups="">
           <ul className={cx(styles['list'])}>
-            <BoardsNav rail={!showLabel} onMarked={setInTree}>
+            <BoardsNav rail={!showLabel} marked={inTree} onMarked={setInTree}>
               <NavAnchor
                 item={BOARDS}
                 collapsed={collapsed}

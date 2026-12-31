@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-31 |
+| **Version** | 1.22-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (binary + image + basic chart) → M-UI4 (worker roles, HA evaluator, self-observability, derived-state sizing) → M-UI6 (air-gapped, SaaS cells) |
 | **Related ADRs** | [ADR-0016](../adr/0016-asset-integrity-verified-by-bff.md), [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0073](../adr/0073-leader-elected-alert-evaluation.md) |
 | **Source draft** | plans/tech/T19-deployment.md (not tracked) |
@@ -387,7 +387,7 @@ Rules of thumb (assumptions to verify):
   exploring; after R1, about 1 per 40. Virtual-source queries over alert history add little; budget
   0.5 vCPU per 100 concurrent history viewports.
 - **API memory:** 1 GiB base + query buffers capped at 256 MiB per in-flight scene (the T07 budget). The base has room for the reads of traces
-  (T06-031): at most 320 MB for traces being read, 32 MB a tenant for lists and 32 MB of kept slices.
+  (T06-031): at most 450 MB for traces being read (320 MB kept, 8 MB of room to work for each of 16), 32 MB a tenant for lists and 32 MB of kept slices.
 - **Evaluator:** about 1 vCPU per 2k rule-queries per minute. Most of the time is spent waiting on
   PulsusDB, so concurrency matters more than CPU.
 - **Worker:** the anomaly sweep is about 1 vCPU per 10k entity × signal series at a 30 s cadence;
@@ -447,7 +447,7 @@ secret MUST NOT be stored or logged.
 [kek]      provider = "file"   key_ref = "file:/var/run/secrets/kek/key"   extra_key_refs = []   # #571: unwrap-only extras, at most 4; rotation: docs/operations/secrets-kek.md (#603)
 [egress]   mode = "allowlist"  proxy = ""   allow_private = ["10.20.0.0/16"]
 [ai]       enabled = true      # provider configured per org in Admin
-[selftelemetry] otlp_endpoint = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  sample_traces = 0.05
+[selftelemetry] url = "https://pulsusdb.example:3100"  tenant = "pulsus-dash-self"  credentials_ref = "file:…"  sample_traces = 0.05   # profiles.{enabled = false, interval = "1m"}: T19-020; the others with the exporter
 [audit_export]  enabled = false   # kind = "otlp" | "syslog"; endpoint = "…"; tenant = "…"
 [airgapped] enabled = false
 ```
@@ -455,8 +455,8 @@ secret MUST NOT be stored or logged.
 ### 4.10 Dash self-observability
 
 #### T19-011 — Dash writes to PulsusDB only self-telemetry and the audit export
-**MUST** — The only PulsusDB write paths in the binary MUST be (a) the self-telemetry OTLP exporter
-and (b) the audit export sink when `[audit_export]` is enabled with an OTLP PulsusDB target. No
+**MUST** — The only PulsusDB write paths in the binary MUST be (a) self-telemetry (the OTLP exporter
+and the server's own profiles, T19-020) and (b) the audit export sink when `[audit_export]` is enabled with an OTLP PulsusDB target. No
 derived state (alert history, `ALERTS`, anomaly scores, baselines, change events, pyramids) MAY be
 written to PulsusDB ([ADR-0012](../adr/0012-derived-state-in-postgres.md)). A CI test runs the
 storyboard and the alerting suite against a recording PulsusDB proxy and asserts this
@@ -528,6 +528,21 @@ storyboard and the alerting suite against a recording PulsusDB proxy and asserts
 #### T19-012 — Self-telemetry never blocks
 **MUST** — If the self-telemetry target is down, self-telemetry MUST be buffered (bounded at
 50 MiB, then dropped with a counter) and MUST NOT block or slow any request, evaluation or delivery.
+Profiles (T19-020) aren't buffered: what can't be sent in its round is dropped and counted.
+
+#### T19-020 — The server's own profiles only on request, cheap and without a trace of people
+**MUST** — `serve` MUST take and send profiles of itself only while `selftelemetry.profiles.enabled` is true
+(default false), to `selftelemetry.url` under `selftelemetry.tenant` (default `pulsus-dash-self`), as pprof on
+PulsusDB's native route for profiles.
+- **Kinds:** CPU without gaps, memory, goroutines, locks and blocking, one round an interval (default 1 min, 15 s to
+  10 min). What the runtime counts from its start on (allocations, locks, blocking) is sent as what has come since the
+  round before, because the source adds profiles up.
+- **Cost:** under 1 % of a core at the default interval; with the option off the runtime samples nothing.
+- **Bounds:** one goroutine, one round held, one request at a time, 10 s a round and never more than half the interval;
+  16,000 stacks and 4 MiB a profile, the rest added up as one call `other`.
+- **Failure:** `dash_selftelemetry_profiles_total{kind,result}` counts what was sent and dropped; the log says once that
+  profiles don't arrive and once that they do again, at most once an hour, and never names the address.
+- **Content:** labels `service_name`, `service_version` and `node`; no label of a sample, no path of a machine.
 
 **The alert pack's install path** (decided in #645, built in
 [#659](https://github.com/digitalis-io/pulsus-dash/issues/659)): the same leader step upserts, through
@@ -687,6 +702,7 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 - `itest:airgap-no-egress`: a cluster with egress fully blocked must pass the full smoke suite with
   zero denied-connection logs other than expected probes.
 - `itest:no-pulsusdb-writes`: recording PulsusDB proxy (T19-011).
+- `unit:self-profiles` and `itest:self-profiles`: a receiver that takes, refuses, hangs or is away (T19-020).
 - `bench:pg-derived-state` and `bench:sizing-profiles`: S/M/L synthetic estates for 24 h; measured
   Postgres size and write rates are compared to Table 4.7 and the table is corrected before GA.
 - Restore drill automation (`drill:pitr-restore`): PITR to a new cluster, then verify the audit hash
@@ -775,3 +791,5 @@ all other Dash-derived state) is in Postgres, plus optional object storage for l
 | 1.18-rc | 2026-12-21 | #603: §4.9 `postgres.maint_url_ref` for the `secrets` commands; §4.12 a KEK rotation and the backups made before it |
 | 1.19-rc | 2026-12-22 | #797: T19-002 `server.public_url` has no path, query or fragment; one that has fails `serve`, `migrate`, `config check` and the `secrets` commands |
 | 1.20-rc | 2026-12-31 | §4.7 the memory of reads of traces |
+| 1.21-rc | 2026-12-31 | §4.7 traces being read: with their room to work |
+| 1.22-rc | 2026-12-31 | T19-020 the server's own profiles, off by default; T19-011 and T19-012 name them; §4.9 `[selftelemetry]` has `url` |

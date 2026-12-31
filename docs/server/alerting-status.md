@@ -130,6 +130,7 @@ The registry carries the Go runtime (`go_*`) and process (`process_*`) collector
 
 | Metrics | Registered by | Page |
 |---|---|---|
+| `dash_big_reads_taken{kind}`, `dash_big_reads_waiting{kind}`, `dash_big_reads_refused_total{kind}` | the places for large traces, on every process | [the routes of traces](traces-api.md#places-for-large-reads) |
 | `dash_alerting_leader`, `dash_alerting_lease_fencing`, `dash_alerting_leader_changes_total{reason}`, `dash_alerting_lease_renew_seconds`, `dash_alerting_fenced_writes_rejected_total`, `dash_alerting_clock_offset_seconds` | the lease, on every process | [below](#lease-and-tick-metrics) |
 | `dash_alerting_ticks_total{outcome}`, `dash_alerting_tick_lag_seconds` | the evaluator, counted while the process leads | [below](#lease-and-tick-metrics) |
 | `dash_alerting_rules_skipped{reason}` | the evaluator's rule cache, on every process | [below](#lease-and-tick-metrics) |

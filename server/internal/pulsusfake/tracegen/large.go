@@ -67,6 +67,28 @@ func batches(id string, start int64, steps int, text string) Trace {
 	}}
 }
 
+// Batches is such a job of any size from the time of the named traces on; each step has textBytes of text of its own in one
+// attribute, for tests of what a large trace costs.
+func Batches(id string, steps, textBytes int) Trace {
+	t := batches(id, namedAt, steps, strings.Repeat("0123456789", textBytes/10))
+	if textBytes == 0 {
+		return t
+	}
+	return Trace{ID: id, Spans: func(yield func(*Span) bool) {
+		n := 0
+		for sp := range t.Spans {
+			for i := range sp.Attrs {
+				if sp.Attrs[i].Key == "note" {
+					sp.Attrs[i].Value = fmt.Sprintf("%d %s", n, sp.Attrs[i].Value)
+				}
+			}
+			if n++; !yield(sp) {
+				return
+			}
+		}
+	}}
+}
+
 func wide(id string, start int64) Trace { return batches(id, start, wideSteps, "") }
 
 func over(id string, start int64) Trace {

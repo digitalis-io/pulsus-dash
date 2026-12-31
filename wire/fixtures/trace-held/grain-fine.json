@@ -1,0 +1,17 @@
+{
+  "about": "The same lengths with starts to the ns: it did go on.",
+  "start_ns": "1767268800000000123",
+  "steps": [
+    {"name": "GET /", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 9.676, "lane": "web"},
+    {"name": "render", "parent": 0, "kind": 1, "start_ms": 1, "end_ms": 9.9, "lane": "web"}
+  ],
+  "expect": {
+    "waited": [null, "no"],
+    "path": [
+      ["GET /", 0, 9.676]
+    ],
+    "own": [9.676, 8.9],
+    "sentence": "web held this request for 9.7 ms of 9.7 ms, in GET /.",
+    "findings": []
+  }
+}

@@ -1,0 +1,189 @@
+{
+  "about": "An attribute of 30 values is out, one of 2 stays.",
+  "steps": [
+    {
+      "parent": -1,
+      "kind": 3,
+      "resource": { "hall": "a" },
+      "attrs": { "cell": "c0" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c1" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c2" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c3" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c4" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c5" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c6" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c7" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c8" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c9" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c10" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c11" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c12" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c13" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c14" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c15" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c16" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c17" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c18" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c19" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c20" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c21" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c22" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c23" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c24" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c25" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c26" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c27" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c28" }
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "hall": "b" },
+      "attrs": { "cell": "c29" }
+    }
+  ],
+  "splits": [
+    { "by": { "scope": "resource", "key": "hall" }, "values": 2, "score": 1 }
+  ],
+  "chosen": { "scope": "resource", "key": "hall" }
+}

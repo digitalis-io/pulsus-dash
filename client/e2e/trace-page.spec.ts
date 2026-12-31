@@ -1,0 +1,235 @@
+/**
+ * `e2e:trace-page` (SRF-042, SRF-086, T23-042 to T23-044): the page of one trace on the stub. Drag, wheel, buttons, bar and
+ * keys move it as approved; its address brings back what one saw; 100,000 steps open; all of it works by the keys and
+ * without a finding of axe.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { animationsDone, open, searchOf } from './helpers.ts';
+
+const id = (n: number): string => `7ace${String(n).padStart(28, '0')}`;
+const PAGE = (n: number, more = ''): string =>
+  `/t/demo/query/traceql/trace/${id(n)}?from=now-1h&to=now&refresh=off${more}`;
+
+/** The names' column and the room at the right, px. */
+const NAMES = 178;
+const RIGHT = 14;
+/** `typical` takes 2.84 s. */
+const LONG = 2_840_000;
+
+const lanes = (page: Page) => page.getByRole('application');
+const moment = (page: Page) => page.getByRole('region', { name: 'At this moment' });
+const sentence = (page: Page) => page.locator('main').getByRole('heading', { level: 2 }).first();
+
+async function shown(page: Page, n: number, more = ''): Promise<void> {
+  await open(page, PAGE(n, more));
+  await expect(lanes(page)).toBeVisible();
+}
+
+/** What is in sight, µs, from the address once the view rests. */
+function view(page: Page): readonly [number, number] {
+  const [from = 0, to = LONG] = (searchOf(page)['view'] ?? '')
+    .split('-')
+    .filter(Boolean)
+    .map(Number);
+  return [from, to];
+}
+
+async function box(page: Page) {
+  const b = await lanes(page).boundingBox();
+  if (b === null) throw new Error('no lanes');
+  const plot = b.width - NAMES - RIGHT;
+  return { ...b, plot, at: (part: number) => b.x + NAMES + part * plot };
+}
+
+test.describe('e2e:trace-page', () => {
+  test('the wheel zooms at the pointer, a drag moves and never chooses, the lanes stay where they are', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    const y = b.y + 300;
+    await page.mouse.move(b.at(0.5), y);
+    await page.mouse.wheel(0, -600);
+    await expect.poll(() => view(page)).not.toEqual([0, LONG]);
+    const [from, to] = view(page);
+    // e^1.2 times closer, and the middle stays under the pointer.
+    expect((to - from) / LONG).toBeCloseTo(Math.exp(-1.2), 2);
+    expect((from + to) / 2 / LONG).toBeCloseTo(0.5, 2);
+
+    const chosen = await moment(page).textContent();
+    await page.mouse.down();
+    await page.mouse.move(b.at(0.5) - 150, y + 60, { steps: 6 });
+    // Held still, it doesn't run on.
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(from);
+    const [moved, end] = view(page);
+    expect(end - moved).toBeCloseTo(to - from, -2);
+    expect(((moved - from) / (to - from)) * b.plot).toBeCloseTo(150, -1);
+    expect(await moment(page).textContent()).toBe(chosen);
+  });
+
+  test('a throw runs on and settles inside the trace', async ({ page }) => {
+    await shown(page, 1, '&view=1000000-1500000');
+    const b = await box(page);
+    await page.mouse.move(b.at(0.8), b.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(b.at(0.3), b.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(1_250_000 + 20_000);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.move(b.at(0.95), b.y + 200);
+      await page.mouse.down();
+      await page.mouse.move(b.at(0.02), b.y + 200, { steps: 4 });
+      await page.mouse.up();
+    }
+    await expect.poll(() => view(page)[1]).toBe(LONG);
+  });
+
+  test('a press chooses, a double-click fits, the buttons and the bar move', async ({ page }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    // The second attempt, 1139 to 1728 ms, in the lane that is highest.
+    const fraud = b.y + b.height * 0.72;
+    await page.mouse.click(b.at(1.4 / 2.84), fraud);
+    await expect(moment(page)).toContainText('At 1.4');
+    await expect(moment(page).getByRole('button', { name: /wait for connection/ })).toBeVisible();
+    await page.mouse.dblclick(b.at(1.4 / 2.84), fraud);
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(1_040_000);
+    const [from, to] = view(page);
+    expect(from).toBeCloseTo(1_139_000 - 0.15 * 589_000, -4);
+    expect(to).toBeCloseTo(1_728_000 + 0.15 * 589_000, -4);
+
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.poll(() => view(page)[1] - view(page)[0]).toBeCloseTo(2 * (to - from), -4);
+    const bar = page.locator('[title="Drag to move through the trace"]');
+    const track = await bar.boundingBox();
+    if (track === null) throw new Error('no bar');
+    await page.mouse.click(track.x + 3, track.y + track.height / 2);
+    await expect.poll(() => view(page)[0]).toBe(0);
+    await page.getByRole('button', { name: 'Show all' }).click();
+    await expect.poll(() => searchOf(page)['view']).toBeUndefined();
+    await expect(page.getByRole('button', { name: 'Show all' })).toBeDisabled();
+  });
+
+  test('under reduced motion every move is a cut', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await shown(page, 1);
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    // Told once, at the end: at the first look it is there.
+    await expect.poll(() => view(page)).toEqual([LONG / 4, (LONG * 3) / 4]);
+  });
+
+  test('the address brings the view, the split and the open step back, and Back undoes one', async ({
+    page,
+  }) => {
+    await shown(page, 1, '&split=name&step=4ad91ee0fec74f83&view=400000-1200000');
+    await expect(sentence(page)).toContainText('wait for connection held this request');
+    const sheet = page.getByRole('complementary', { name: 'wait for connection' });
+    await expect(sheet).toContainText('pool.waiting');
+    await expect(page.getByRole('button', { name: 'Show all' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    expect(searchOf(page)).toMatchObject({ split: 'name', view: '400000-1200000' });
+    await page.goBack();
+    await expect(sheet).toBeVisible();
+  });
+
+  test('by the keys alone: along the path, closer, a step, another split, the table', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    await lanes(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(moment(page)).toContainText('At 1.044 s');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('f');
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(380_000);
+    const [from] = view(page);
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(from);
+    await page.keyboard.press('Home');
+    await expect.poll(() => searchOf(page)['view']).toBeUndefined();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('complementary', { name: 'wait for connection' });
+    await expect(sheet.getByRole('heading', { name: 'wait for connection' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(lanes(page)).toBeFocused();
+    await page.keyboard.press('Shift+T');
+    await expect(page.getByRole('grid', { name: 'Steps of the trace' })).toBeVisible();
+    await page.keyboard.press('Shift+T');
+    await page.getByRole('button', { name: /: change what the lanes are$/ }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => searchOf(page)['split']).toBe('resource.k8s.pod.name');
+  });
+
+  test('100,000 steps open, each is counted, and closer they are drawn one by one', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await shown(page, 2);
+    await expect(page.getByText(/^100,000 steps in/)).toBeVisible();
+    // The first step is the only one that stands alone.
+    await expect(page.getByText('99,999 steps drawn as how many work at once')).toBeVisible();
+    const b = await box(page);
+    await page.mouse.move(b.at(0.5), b.y + 200);
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -600);
+    await expect(page.getByText(/steps drawn as how many work at once/)).toHaveCount(0);
+  });
+
+  for (const [n, words] of [
+    [3, /held this trace|No single step stands out/],
+    [4, /^made-up-cart held this request/],
+    [5, /^read held this trace/],
+    [6, /^made-up-packing held/],
+    [7, /^At least 250,000 steps\. Too large/],
+  ] as const)
+    test(`trace ${String(n)} says what it can`, async ({ page }) => {
+      test.setTimeout(90_000);
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await shown(page, n);
+      await expect(sentence(page)).toHaveText(words);
+      await animationsDone(page);
+      expect(errors).toEqual([]);
+    });
+
+  for (const theme of ['dark', 'light'] as const)
+    test(`axe finds nothing, ${theme}`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await shown(page, 1);
+      const found = async () => {
+        await animationsDone(page);
+        const { violations } = await new AxeBuilder({ page }).include('main').analyze();
+        return violations.map((v) => `${v.id}: ${v.nodes.map((x) => x.html).join(' ')}`);
+      };
+      expect(await found()).toEqual([]);
+      await page.getByRole('button', { name: 'Open step' }).click();
+      await expect(page.getByRole('complementary', { name: 'wait for connection' })).toContainText(
+        'pool.waiting',
+      );
+      expect(await found()).toEqual([]);
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Shift+T');
+      await expect(page.getByRole('grid')).toBeVisible();
+      expect(await found()).toEqual([]);
+    });
+
+  test('on a phone the lanes keep a height, and nothing is wider than the window', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shown(page, 1);
+    const b = await box(page);
+    expect(b.height).toBeGreaterThanOrEqual(280);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  });
+});

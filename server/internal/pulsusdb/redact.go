@@ -1,6 +1,7 @@
 package pulsusdb
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"net/http"
@@ -71,6 +72,16 @@ func (r redactor) redact(s string) string {
 		}
 	}
 	return s
+}
+
+// redactBytes is redact for bytes; without a needle in them they are b itself.
+func (r redactor) redactBytes(b []byte) []byte {
+	for _, n := range r.needles {
+		if bytes.Contains(b, []byte(n)) {
+			return []byte(r.rep.Replace(string(b)))
+		}
+	}
+	return b
 }
 
 // cleanText makes an upstream text safe to show: every control byte (0x00-0x1F, 0x7F) becomes a

@@ -29,6 +29,7 @@ const LAST: ReadonlySet<GalleryId> = new Set(['line-alerts', 'line-mixed']);
 import { galleryBarcharts, type BarchartGalleryEntry } from './galleryBars';
 import { galleryPies, type PieGalleryEntry } from './galleryPies';
 import { PieChart } from '../charts/PieChart';
+import { BoxGallery } from './BoxGallery';
 import { Gallery3d } from './Gallery3d';
 import { galleryStats } from './galleryStats';
 
@@ -101,10 +102,13 @@ export function GalleryPage() {
   const bench = query.get('bench') === 'categories';
   // #69 Part 1: the 3D set (the 3D forms, the T27 overlay keys, the engine's text).
   const set3d = query.get('set') === '3d';
+  // ADR-0100: the scenes of boxes.
+  const setBoxes = query.get('set') === 'boxes';
   const entries = useMemo(() => galleryEntries({ fromMs, toMs }), [fromMs, toMs]);
   const bars = useMemo(() => galleryBarcharts(), []);
   const pies = useMemo(() => galleryPies(), []);
   const stats = useMemo(() => galleryStats({ fromMs, toMs }), [fromMs, toMs]);
+  if (setBoxes) return <BoxGallery />;
   return (
     <div className={cx(styles['page'])}>
       <p className={cx(styles['intro'])}>{t('gallery.intro', { seed: GALLERY_SEED })}</p>

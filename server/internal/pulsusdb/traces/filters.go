@@ -156,6 +156,8 @@ func allSteps(text string) (found []steps, ok bool) {
 			case at.place == inStages && besides(text, i):
 				*at = bracket{want: true}
 				i++
+			case at.place == inStages && (c == '~' || strings.HasPrefix(text[i:], ">>") || strings.HasPrefix(text[i:], "<<")):
+				return nil, false // no stage has an operator between steps, so what follows would be a part of its own
 			}
 		case c == '(':
 			if !at.want {

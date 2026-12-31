@@ -1,0 +1,21 @@
+{
+  "about": "One poll handles its messages one after the other.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "poll", "parent": -1, "kind": 5, "start_ms": 0, "end_ms": 100, "lane": "mail"},
+    {"name": "handle order", "parent": 0, "kind": 5, "start_ms": 5, "end_ms": 40, "lane": "mail"},
+    {"name": "handle order", "parent": 0, "kind": 5, "start_ms": 40, "end_ms": 95, "lane": "mail"}
+  ],
+  "expect": {
+    "waited": [null, "yes", "yes"],
+    "path": [
+      ["poll", 0, 5],
+      ["handle order", 5, 40],
+      ["handle order", 40, 95],
+      ["poll", 95, 100]
+    ],
+    "own": [10, 35, 55],
+    "sentence": "mail held this trace for 90 ms of 100 ms, in handle order.",
+    "findings": []
+  }
+}

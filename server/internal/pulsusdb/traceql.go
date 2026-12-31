@@ -309,7 +309,14 @@ func (c *Client) traceObject(ctx context.Context, rc *core.RequestCtx, cl call, 
 	comp := newComp(resp.hdr, c.o.Limits)
 	if resp.format == formatJSON {
 		d := newUpstreamDecoder(resp.body, resp.red)
+		if cl.one != nil {
+			d.keep = traceString
+		}
 		err = decodeObject(d, func(key string) error { return member(d, comp, key) })
+		if cl.one != nil && IsBodyCap(err) {
+			cl.one.capped()
+			err = nil
+		}
 	} else {
 		err = protocolError() // the traces bodies have one decoder
 	}

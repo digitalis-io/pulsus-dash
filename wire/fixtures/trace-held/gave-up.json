@@ -1,0 +1,23 @@
+{
+  "about": "The caller stopped waiting; the other side worked on for 5 s and failed.",
+  "start_ns": "1767268800000000000",
+  "steps": [
+    {"name": "GET /score", "parent": -1, "kind": 2, "start_ms": 0, "end_ms": 650, "lane": "shop"},
+    {"name": "call risk", "parent": 0, "kind": 3, "start_ms": 10, "end_ms": 614, "lane": "shop", "failed": true},
+    {"name": "POST /risk", "parent": 1, "kind": 2, "start_ms": 15, "end_ms": 5015, "lane": "risk", "failed": true}
+  ],
+  "expect": {
+    "waited": [null, "yes", "no"],
+    "path": [
+      ["GET /score", 0, 10],
+      ["call risk", 10, 614],
+      ["GET /score", 614, 650]
+    ],
+    "own": [46, 604, 5000],
+    "sentence": "shop held this request for 604 ms of 650 ms, in call risk. An error began there and stopped at shop.",
+    "findings": [
+      "1 error began in shop · stopped at shop, which carried on",
+      "1 error began in risk · nobody was waiting for it"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "about": "No step says its kind, so no call is known to go elsewhere.",
+  "steps": [
+    { "parent": -1, "kind": 0, "resource": { "zone": "a" }, "attrs": {} },
+    { "parent": 0, "kind": 0, "resource": { "zone": "b" }, "attrs": {} },
+    { "parent": 1, "kind": 0, "resource": { "zone": "b" }, "attrs": {} },
+    { "parent": 2, "kind": 0, "resource": { "zone": "b" }, "attrs": {} },
+    { "parent": 3, "kind": 0, "resource": { "zone": "b" }, "attrs": {} }
+  ],
+  "splits": [
+    {
+      "by": { "scope": "resource", "key": "zone" },
+      "values": 2,
+      "score": -0.25
+    }
+  ],
+  "chosen": { "intrinsic": "name" }
+}

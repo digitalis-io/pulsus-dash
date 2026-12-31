@@ -1,7 +1,7 @@
 # Traces in the client
 
 How the pages of traces work inside ([T09 §4.11](../../designs/technical/T09-query-editors.md#411-trace-queries-by-controls-the-text-is-the-truth)). The pages
-themselves aren't built yet; what stands here is what they are made from.
+are built one after the other: so far there is [the page of one trace](#the-page-of-one-trace), and what the find page is made from.
 
 ## A query and its conditions
 
@@ -117,6 +117,74 @@ isn't the one for the number 1. What can't be read says nothing.
 
 `LANGUAGES.traceql()` gives the `QueryLanguage` for the text field: highlighting, and where a run failed. It has no completion, since every task has a control.
 
+## The page of one trace
+
+Who held one request ([SRF-042](../../designs/product/04-surfaces.md#srf-042--who-held-the-request),
+[T23 §4.3](../../designs/technical/T23-graph-trace-profile-and-hierarchy-panels.md#43-traces), [ADR-0099](../../designs/adr/0099-one-trace-as-columns-in-lines.md)). For users: [reading a trace](../user/query-traces.md).
+
+A trace is read in an application worker of its own and drawn on a 2D canvas; the engine isn't loaded. No attribute is known by name: `ci:no-built-in-names`.
+
+| Module | What it does |
+|---|---|
+| `traces/read/trace.worker.ts` | The worker: takes chunks of the body, answers with columns, facts and silhouettes |
+| `traces/read/protocol.ts` | What page and worker say to each other. Times are ns after the trace began; a step is a place in the columns |
+| `traces/read/columns.ts` | The lines into columns; one first step for all; a step's attributes when they are asked for |
+| `traces/read/cover.ts` | What steps cover together, and how much of it lies before a moment |
+| `traces/read/path.ts` | Whether each step was waited for, who held, the time in which that isn't known, own time (T23-040) |
+| `traces/read/values.ts` | What can split the trace, and the rule that chooses (T23-041) |
+| `traces/read/tree.ts`, `lanes.ts`, `findings.ts`, `silhouette.ts` | Children by start; lanes and levels; what stands out and the sentence, as kinds and numbers; how many work at once |
+| `traces/read/store.ts` | The page's side: one store and one worker for each reading, ended when the page leaves or when a later reading has a picture |
+| `traces/draw/scene.ts`, `find.ts`, `paint.ts`, `took.ts` | Where lanes and steps stand; which step is where; the drawing; times as text |
+| `pages/traces/one/OnePage.tsx`, `Trace.tsx` | What there is before a trace, and why there is none; what is chosen, and the moment |
+| `pages/traces/one/Lanes.tsx`, `lanesView.ts` | The canvas with its buttons and bar; what the hand does with it ([canvas tools](pan-zoom.md)) |
+| `pages/traces/one/Head.tsx`, `Moment.tsx`, `StepSheet.tsx`, `StepTable.tsx`, `StepTip.tsx` | The parts. `StepActions.tsx` is the row of ways on from a step |
+| `pages/traces/one/useBefore.ts`, `useLogs.ts` | What is usual and what changed before; the way to the logs. Read once all steps are here |
+| `state/useOneTraceParams.ts` | The keys `split`, `step`, `view`, `at` (T09-023) |
+
+### Reading
+
+1. The body goes to the worker chunk by chunk, handed over, not copied.
+2. After the last line of the tree (with steps left out: after `path`) the worker posts `trace` and `facts`: the page draws. Attributes come later.
+3. The lines of attributes are kept as bytes. Each is read once for its values, and again when one of its steps is opened.
+4. After `end` the steps' own attributes can split the trace, too. If the rule then chooses another one, the lanes change once.
+
+A body without `end`, a line that can't be read and the line `error` are said above what came before them. A line may be broken off because the server's time ran out within it: if the next one is `error`, that is what is said.
+
+When the connection breaks or the reading is stopped, the worker is told that nothing more comes: steps that were asked for too early are asked for again, and what isn't there "wasn't read". A fault of the worker's own code is an
+error of its own (`work`), not a reader that couldn't start.
+
+An own attribute is given up as soon as it can't be on 90 % of the steps any more, and has a byte for each step only from an eighth of them on: a trace may have thousands of keys that one step each has.
+
+**Rules where the design leaves room** (the server's half has to do the same; `wire/fixtures/trace-held` and `trace-splits`):
+
+- A step without the attribute changes nothing at a call, whichever side it is on.
+- A step whose parent wasn't received, or that was cut out of a ring, hangs under the first step and is never on the path. Any step may have called it, so it makes the time that it covers unsure for whoever held it. If no step has a caller that was received, one is the first step and of several nobody is named.
+- The heading names the step in doubt only if all of the time that it tells is that step's own; else it speaks of steps.
+- Clocks of two processes differ, but no step begins before the one that called it. "Went on after the answer" is said only if a step ended later even when each process on the way began as early as that allows (`earliestEnd`).
+- "For 310 ms of it nothing was recorded" is said only if the one who is named held all of that time. The gap is among the findings all the same.
+- A step whose caller isn't known may have been called in any gap, so its time counts as recorded for every step. Where steps were left out no gap is told, and below their parent no attempts and no row.
+- "Has waited" is the time since a step began less what it held itself.
+- In the lane that the rest of over 24 values share, the sentence tells only errors of the step that it names.
+- "Nobody waited for it" is said of a step or a lane only if that is known; else that it held nothing, or may have held it.
+- While steps are missing, "nothing was at work" is said of the steps shown only.
+- Two stretches of one step in a row are one.
+- Steps that waited together and are the callers of others that did aren't told: those they waited for are.
+- Of findings alike in kind, name and lane the longest stands for all.
+
+### Drawing
+
+Per lane the steps stand by start, with the latest end of each 64: only those in sight are visited. From 150 in sight a lane is a silhouette: the worker counts 4,096 slices of what is in sight and half as much on each side; until
+the closer one is there the last one stretches. On a canvas over 2,450 px less stands beside the view, and what can't get finer isn't asked for again. The path is drawn step by step, those under a pixel joined; if that is over 4,000 shapes, those under two pixels, and so on. What is joined or in a silhouette is counted in the line
+under the sentence.
+
+A lane is as high as what it held, by a square root, at least 30 px (22 from 13 lanes on). If the lanes need more than the window has, the page scrolls.
+
+`strengthRamp` gives each lane three colours: the hue for the path, its pale end for steps that wait, a step between for those that work beside it.
+
+### Numbers
+
+100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s in four shapes (batches, all below one step, doubtful steps and steps of unknown callers between calls), `bench:trace-lanes-1e5` the script of a frame to 8 ms.
+
 ## Tests
 
 | Gate | What it covers |
@@ -126,5 +194,14 @@ isn't the one for the number 1. What can't be read says nothing.
 | `prop:traceql-roundtrip` | thousands of made-up queries, typed and by controls: what comes back is what was asked for, and each edit does what it says, judged by the steps that are found |
 | `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds about 450 texts with the steps each finds, and `TestMeaning` asks the source the same |
 | `unit:traces-params` | the keys of the addresses |
+| `unit:held` | whether steps were waited for, who held, and all sentences about it, over `wire/fixtures/trace-held`: `pages/traces/one/held.test.ts` |
+| `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |
+| `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
+| `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
+| `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |
+| `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-lanes-1e5` | the same in a browser: `e2e/trace-page.spec.ts`, `golden-trace-lanes.spec.ts`, `perf-trace-lanes.spec.ts` |
 
 After a change of the language in the made-up source or in the judge: `npx vitest run src/traces/query/meaning.test.ts -u` in `client/`, then `go test ./internal/pulsusfake/tracegen -run TestMeaning` in `server/`.
+
+The stub has the traces of the server's `tracegen` under the same ids, `7ace` and the number in 28 digits: 1 `typical`, 2 `wide` (100,000 steps), 3 `deep`, 4 `broken`, 5 `plain`, 6 `other`, 7 `over` (cut off), 8 `quick`. The large ones
+are made in the browser when they are opened (`api/stub/traces/large.ts`), by a small writer of lines (`build.ts`) that tests use for any tree.

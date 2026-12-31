@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-31); its schemas are in the API, the server's part and the page follow |
+| **Status** | Proposed (2026-12-31); its schemas, the server's part and the page of one trace are there |
 | **Amends** | [T04](../technical/T04-wire-format-and-data-plane.md) §4.3 `trace_tree/1`, whose four Arrow parts it replaces for a trace that a page or a program opens |
 | **Applies** | [ADR-0007](0007-in-house-vis-engine.md), [ADR-0014](0014-typescript-react-web-client.md), [ADR-0015](0015-go-bff.md), [ADR-0021](0021-query-planning-is-server-side.md), [ADR-0042](0042-app-worker-policy.md) |
 | **See** | [04](../product/04-surfaces.md) SRF-042, SRF-086; T04-020; [T06](../technical/T06-bff-architecture.md) T06-031; [T23](../technical/T23-graph-trace-profile-and-hierarchy-panels.md) T23-040 to T23-045 |
@@ -21,7 +21,7 @@ doesn't need: lanes for 20,000 steps took 4.1 ms of script a frame on a 2D canva
 2. **Whole or not.** A body without `end` is an error, never a finished trace. What fails after the 200 has gone out is the line `error`.
 3. **One form.** Browser and programs read the same.
 4. **Limits are said.** Reading ends at the end of the trace, at 256 MB or at 250,000 steps; at most 100,000 are sent, chosen level by level from the first step, and
-   each says how many are hidden below it. `cut` says that reading stopped early: then the number of steps is "at least", and nobody is named as the one who held the request.
+   each says how many are hidden below it; the path is then worked out from all that were read, and a step on it that isn't sent gives its time to the next one above it. `cut` says that reading stopped early: then the number of steps is "at least", and nobody is named as the one who held the request.
 5. **An application worker** (`traces/read/trace.worker.ts`, on the list of ADR-0042) reads the lines and works out path, lanes and findings. The page gets columns it can draw.
 6. **Canvas 2D** draws the lanes, the durations and the map from above. The engine is loaded for what stands up ([ADR-0100](0100-boxes-that-stand-up.md)) and for line charts.
 

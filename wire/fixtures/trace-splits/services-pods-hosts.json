@@ -1,0 +1,103 @@
+{
+  "about": "A service, its pods and their hosts change at calls: all calls but one for the host. Fewer values win over more.",
+  "steps": [
+    {
+      "parent": -1,
+      "kind": 2,
+      "resource": {
+        "service.name": "a",
+        "k8s.pod.name": "a-1",
+        "host.name": "h1"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 0,
+      "kind": 3,
+      "resource": {
+        "service.name": "a",
+        "k8s.pod.name": "a-1",
+        "host.name": "h1"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 1,
+      "kind": 2,
+      "resource": {
+        "service.name": "b",
+        "k8s.pod.name": "b-1",
+        "host.name": "h1"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 2,
+      "kind": 3,
+      "resource": {
+        "service.name": "b",
+        "k8s.pod.name": "b-1",
+        "host.name": "h1"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 3,
+      "kind": 2,
+      "resource": {
+        "service.name": "c",
+        "k8s.pod.name": "c-1",
+        "host.name": "h2"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 0,
+      "kind": 3,
+      "resource": {
+        "service.name": "a",
+        "k8s.pod.name": "a-1",
+        "host.name": "h1"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 5,
+      "kind": 2,
+      "resource": {
+        "service.name": "c",
+        "k8s.pod.name": "c-2",
+        "host.name": "h2"
+      },
+      "attrs": {}
+    },
+    {
+      "parent": 6,
+      "kind": 1,
+      "resource": {
+        "service.name": "c",
+        "k8s.pod.name": "c-2",
+        "host.name": "h2"
+      },
+      "attrs": {}
+    }
+  ],
+  "splits": [
+    {
+      "by": { "scope": "resource", "key": "service.name" },
+      "values": 3,
+      "score": 1
+    },
+    {
+      "by": { "scope": "resource", "key": "k8s.pod.name" },
+      "values": 4,
+      "score": 1
+    },
+    {
+      "by": { "scope": "resource", "key": "host.name" },
+      "values": 2,
+      "score": 0.6666666666666666
+    }
+  ],
+  "chosen": { "scope": "resource", "key": "service.name" }
+}

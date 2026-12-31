@@ -217,6 +217,11 @@ its default.
 | `bootstrap.sign_in` | `true` | seed only: whether a new installation starts with [sign-in](../operations/sign-in.md) on. One that exists isn't changed by it. An older release refuses the key | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
 | `log.format` | `json` | `json`, `text` | — |
+| `selftelemetry.url` | `""` | the PulsusDB that takes what the server tells of itself: `http`/`https`, a host, no credentials, query or fragment ([the server's own profiles](../operations/self-profiles.md)) | `selftelemetry.profiles.enabled` |
+| `selftelemetry.tenant`, `.database`, `.node` | `pulsus-dash-self`, `""`, `""` | `^[A-Za-z0-9_.-]{1,150}$` or `""` | — |
+| `selftelemetry.credentials_ref` | `""` | secret reference to `user:password` (`must be user:password`); read only with profiles enabled | — |
+| `selftelemetry.profiles.enabled` | `false` | `true` sends the server's own profiles (`needs selftelemetry.url`) | — |
+| `selftelemetry.profiles.interval` | `1m` | 15 s to 10 m (`must be between 15s and 10m`) | — |
 | `allow_inline_secrets` | `false` | `true` or `false` | — |
 
 Errors read `config: <key>: <message>`, for example `config: postgres.pool_max: must be between 1
@@ -313,6 +318,7 @@ Under `serve --api-only` there is no set, so every row that serves a file is a 4
 | `GET …/prom/labels`, `…/label/{name}/values`, `…/series`, `…/metadata`, `GET …/logs/labels`, `…/logs/label/{name}/values`, `…/logs/series` | 200; 400, 404, 422, 429 (with `Retry-After`), 502, 503, 504 | values, series or metadata with completeness; the error envelope |
 | `POST …/query/logql/fields`, `…/field-values`, `…/compare`, `…/places`; `GET …/prom/cardinality`, `…/cardinality/{metric}`, `…/prom/start`; `POST …/prom/lists`, `…/label-heads`, `…/values`, `…/facets`, `…/joins`, `…/previews` | 200; 400, 403, 404, 413, 422, 429, 502, 503, 504 | [fields and what changed](pulsusdb.md#log-fields-t07-033); [lines of each service](pulsusdb.md#places-t07-035); [numbers of series](pulsusdb.md#cardinality-t07-034); [lists of the PromQL page](pulsusdb.md#lists-of-the-promql-page-t07-036), its [facets and joins](pulsusdb.md#facets-and-joins-t07-037) and [small charts](pulsusdb.md#small-charts-t07-038) |
 | `POST …/query/traceql/range`; `GET …/traces/tags`, `…/traces/tag/{tag}/values` | 200; 400, 403, 404, 413, 422, 429, 502, 503, 504 | traces, or frames; attributes or values; with completeness ([the routes of traces](traces-api.md)) |
+| `GET …/traces/trace/{id}` | 200; 400, 403, 404, 422, 429 (with `Retry-After`), 502, 503, 504 | [one trace](traces-api.md#one-trace) as JSON lines, zipped if the caller takes gzip |
 | `GET /api/dash/v1/datasource/check` | 200; 400, 404, 503, 504 | `{"state":"ok\|unreachable\|unauthorised\|error","checked_at":<ms>}` ([check](pulsusdb.md#data-source-check-t06-025)) |
 | known path, wrong method | 405 | `{"error":{"code":"invalid","message":"method not allowed"}}` |
 | handler panic | 500 | `{"error":{"code":"internal","message":"internal error"}}`, stack logged at `error` |

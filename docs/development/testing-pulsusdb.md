@@ -181,6 +181,39 @@ and a value of another type than the field's (`status = "error"`). As at the sou
 `wire/fixtures/trace-lines/*.ndjson` are four of these traces as our own API sends them (`TraceLine`,
 [ADR-0099](../../designs/adr/0099-one-trace-as-columns-in-lines.md)). The stub shows them. After a change of the generator: `go test ./internal/pulsusfake/tracegen -update` in `server/`.
 
+## Sending made-up traces to a real source
+
+`cmd/pulsus-send-traces` sends the traces of `tracegen` to a PulsusDB as OTLP over HTTP (`POST /v1/traces`, JSON), so that the pages of traces can be tried on a real
+source. It is a developer's tool and no part of the product. Send only to a source whose owner agrees; what is sent stays there until the source's own retention removes it.
+
+```bash
+cd server
+go run ./cmd/pulsus-send-traces --to http://localhost:3100 --for 1h --dry-run    # only counts
+go run ./cmd/pulsus-send-traces --to http://localhost:3100 --for 1h              # the world
+go run ./cmd/pulsus-send-traces --to http://localhost:3100 --trace typical,quick,broken,other
+go run ./cmd/pulsus-send-traces --to http://localhost:3100 --trace wide          # 100,000 steps
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--to` | none, needed also with `--dry-run` | the source's base address; no credentials, query or fragment in it |
+| `--for` | none, needed; `10m` with `--trace` | stop by itself after this time, at most 168 h |
+| `--trace` | none | send these once and end, instead of the world: `typical`, `wide`, `deep`, `broken`, `other`, `quick`. It prints each one's id |
+| `--steps-per-second` | 500 | at most 5,000 |
+| `--max-steps` | 200,000 | in all, at most 2,000,000; a trace that would go past it isn't begun |
+| `--dry-run` | | sends nothing and counts traces, steps, bytes and requests |
+
+**Who sends** is told by the environment alone, never by an option: `PULSUS_SEND_CREDENTIALS` (`user:password`) or `PULSUS_SEND_TOKEN` (a bearer token), `PULSUS_SEND_TENANT` and
+`PULSUS_SEND_DATABASE`; or each with `_FILE` at its end, the path of a file that holds it. None of them, nor the address or what the source answers, is printed.
+
+**The world** is one request every ten seconds, each sent once when it is over, up to 20 s after it began: about 13,000 steps an hour in 8 services. **Named traces** end at the moment
+they are sent, and each sending has an id of its own that begins with `7ace`. `plain` isn't sent, as it has no service that could bear the mark, nor is `over`, which is made to
+break limits.
+
+**When the source is in trouble:** 429, 5xx, no answer within 30 s or no connection: up to three tries, after 2 s and 8 s; then the trace is left out and counted, and after five
+requests in a row that failed it ends with code 1. Any other answer, a redirect, or a request of which the source refused some steps ends it at once. Ctrl-C ends it. A
+request has at most 1,000 steps. `unit:send-traces` tests all of this against receivers of its own.
+
 ## The flip generator (bench:leader-capacity)
 
 `bench:leader-capacity` ([build and CI](build-and-ci.md#chaos-alerting-and-bench-leader)) needs a PulsusDB whose rule
@@ -404,7 +437,10 @@ with the `captured`, `pulsusdb`, `method` and `sanitised` header, and run the `l
 | `unit:contract-window` | `internal/pulsusdb/contract_window_test.go` |
 | `ci:go-test` (control mode, e2e transcripts) | `cmd/pulsus-fake/control_test.go`, `cmd/pulsus-fake/transcripts_test.go` |
 | `unit:tracegen` | `internal/pulsusfake/tracegen/tracegen_test.go`, `internal/pulsusfake/fake_test.go` (`TestTraces`) |
-| `unit:trace-lines` (the fixtures) | `internal/gateway/openapi_traces_test.go`, `internal/pulsusfake/tracegen/tracegen_test.go` (`TestLines`) |
+| `unit:trace-lines` (the fixtures; the server's own lines) | `internal/gateway/openapi_traces_test.go`, `internal/pulsusfake/tracegen/tracegen_test.go` (`TestLines`), `internal/gateway/traceone_test.go` |
+| `unit:trace-decode`, `unit:trace-over` | `internal/pulsusdb/traceone_test.go` |
+| `unit:trace-cut`, `unit:held-parity`, `prop:path-covers` (server half) | `internal/tracefacts/*_test.go` |
+| `unit:big-reads`, `itest:trace-guards` | `internal/gateway/bigreads_test.go`, `traceguards_test.go` |
 | `ci:go-test` (the flip generator, #591) | `internal/pulsusfake/fake_test.go` (`TestFlipValues`, `TestFlipRate`, `TestGenerateDelay`), `cmd/pulsus-fake/main_test.go` (`TestFlipFlags`) |
 | `unit:stream-decode`, `unit:updec`, `unit:decoration`, `unit:retry-budget`, `unit:tenant-limit`, `unit:timeout-budget`, `unit:credential-strength`, `unit:virtual-guard`, `unit:sanitise`, `unit:error-position`, `unit:promql-step` | `internal/pulsusdb/*_test.go` |
 | `unit:range-golden`, `unit:range-streams`, `unit:range-abort`, `unit:prom-routes`, `unit:body-validation`, `unit:upstream-errors`, `unit:deadlines`, `unit:body-limits`, `unit:redact-adversarial`, `unit:redact-prop`, `unit:permission-declared` | `internal/gateway/*_test.go` |

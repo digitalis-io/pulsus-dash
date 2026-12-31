@@ -171,6 +171,7 @@ describe('unit:board-tree-keys', () => {
       'New board here',
       'New folder here',
       'Import dashboards here…',
+      'Show on the Boards page',
       'Rename',
       'Move to…',
       'Delete…',
@@ -185,7 +186,7 @@ describe('unit:board-tree-keys', () => {
       within(other)
         .getAllByRole('menuitem')
         .map((x) => x.textContent),
-    ).toEqual(['Open in new tab', '☆Star', 'Rename', 'Move to…', 'Delete…']);
+    ).toEqual(['Open in new tab', '☆Star', 'Rename', 'Move to…', 'Make a copy…', 'Delete…']);
   });
 });
 
@@ -303,7 +304,8 @@ describe('unit:board-tree-states', () => {
     vi.spyOn(a, 'getBoardTree').mockResolvedValue({ ...whole, truncated: true });
     await show('/t/demo/admin', ['infra', 'empty'], a);
     expect(screen.getByText('Empty')).toBeVisible();
-    expect(screen.getByText('Not all boards are shown')).toBeVisible();
+    expect(screen.getByText('Not all boards are shown.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Search all boards' })).toBeVisible();
   });
 });
 
