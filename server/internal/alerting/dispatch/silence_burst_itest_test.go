@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,8 @@ func TestAfterMuteMark(t *testing.T) {
 			}, "new_alerts:false"},
 			{"another began in the silence", func(x *silEnv) { x.podIs(t, 3, "n3", "firing", 20) }, "new_alerts:true"},
 			{"another began after its last deadline", func(x *silEnv) { x.podIs(t, 3, "n3", "firing", 91) }, "new_alerts:false"},
+			// Its old incident is closed at once, so the message that opens the new one may not wait.
+			{"the contact point was edited", func(x *silEnv) { x.editDefault(t) }, "first:false retired:false"},
 			{"over", func(x *silEnv) {
 				x.podIs(t, 1, "n1", "resolved", 70)
 				x.podIs(t, 2, "n2", "resolved", 70)
@@ -415,6 +418,43 @@ func TestBurstKeepsPage(t *testing.T) {
 			t.Errorf("PagerDuty's messages are %s, want neither marked", got)
 		}
 	})
+}
+
+// TestBurstMoved: a told alert has gone to another group in the silence. At its end that group's message waits behind new alerts: as long as it does, singly
+// or in a digest, the old group doesn't tell the end, which would arrive first.
+func TestBurstMoved(t *testing.T) {
+	for _, digest := range []bool{false, true} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(fmt.Sprintf("%s/in a digest %v", c.Name, digest), func(t *testing.T) {
+				t.Parallel()
+				x := newSilEnv(t, c, noWorkerEnv(false, silTiming, silTree(silTiming, byState, "")))
+				x.podIs(t, 1, "n1", "firing", 0)
+				x.pass(t, 0, 1)
+				x.delivered(t)
+				if digest {
+					second := uuid.MustParse(x.q("SELECT id::text FROM contact_points WHERE uid = 'second'"))
+					x.limit(t, second, 1, 300)
+					x.activate(t)
+					x.super.String("INSERT INTO notify_rate_buckets (org_id, bucket, sent_at, updated_at, fencing) VALUES ($1, 'a:i:' || $2::text || ':hook', ARRAY[$3::timestamptz], now(), 1) RETURNING 1",
+						uuid.UUID(x.org), second, x.at(60))
+				}
+				x.silence(t, "s", podsScope, 10, 90)
+				x.podIs(t, 1, "n1", "nodata", 20)
+				x.pass(t, 20, 61, 92, 97, 121, 181)
+				if got := x.messages(t, 1); digest && len(got) != 0 || !digest && !slices.Equal(got, []string{"second first[shop-1:nodata|]"}) {
+					t.Fatalf("while the message waits the webhooks are told %q", got)
+				}
+				if digest {
+					x.pass(t, 361)
+				}
+				x.delivered(t)
+				x.pass(t, 392, 393)
+				if got := x.messages(t, 1); len(got) != 2 || got[1] != "oncall "+over1 {
+					t.Errorf("after it was sent the webhooks are told %q, want the end in the old group", got)
+				}
+			})
+		}
+	}
 }
 
 // TestBurstNoStall: 5,000 looks are due at once: as long as none is more than 5 minutes late the organisation's progress is stamped, so no

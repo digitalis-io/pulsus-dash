@@ -207,10 +207,14 @@ func (q *quietness) find(ctx context.Context, tx *store.OrgTx, group [32]byte, h
 // waitTold is how soon a group asks again whether an alert was told where it runs now.
 const waitTold = 5 * time.Second
 
+// waitSent is how soon it asks again whether the message that told it was sent.
+const waitSent = 30 * time.Second
+
 // await finds which of the alerts, that run in other groups and that nothing mutes any more, a group there hasn't told. Their end isn't
 // told here before (waits): else a contact point would hear that an alert is over which still runs, and nobody that it does. A copy
 // there without a mark gets one, and its group a look, so that this doesn't take until its regular deadline. Once one group has told
-// the alert, one that has nobody to tell isn't waited for.
+// the alert, one that has nobody to tell isn't waited for. A group whose message still waits behind those of new alerts (tellsAfterMute) has told nobody yet:
+// the end here isn't put behind others, and would arrive first.
 func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, held map[[24]byte]bool, testNow *time.Time) error {
 	var ms []store.RunningMember
 	for k := range held {
@@ -228,12 +232,20 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 	}
 	told := map[[24]byte]bool{}
 	for _, c := range copies {
-		told[c.Key] = told[c.Key] || c.Told
+		told[c.Key] = told[c.Key] || c.Told && !c.Waiting
+	}
+	wait := func(key [24]byte, at time.Time) {
+		if was := q.waits[key]; was == nil || at.Before(*was) {
+			q.waits[key] = &at
+		}
 	}
 	var marks []store.CopyRef
 	var groups [][32]byte
 	for _, c := range copies {
 		if c.Told {
+			if c.Waiting {
+				wait(c.Key, q.t.Add(waitSent))
+			}
 			continue
 		}
 		if !c.Marked {
@@ -247,9 +259,7 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 		if last := q.t.Add(maxLookWait); at.After(last) {
 			at = last
 		}
-		if was := q.waits[c.Key]; was == nil || at.Before(*was) {
-			q.waits[c.Key] = &at
-		}
+		wait(c.Key, at)
 	}
 	if err := tx.MarkCopies(ctx, movedMark, marks); err != nil {
 		return err

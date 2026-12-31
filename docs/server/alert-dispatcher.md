@@ -433,6 +433,8 @@ still bad, and nobody that it is.
   muted here), runs only in other groups and isn't muted any more, is asked for there: `CopiesElsewhere` are its running copies, and whether the latest row of their group's open
   lineage has them. While one is untold, the alert stays Carried here: its group, its lineage and its incident stay. This is asked of the rows themselves each time, so it holds
   whatever came first, the move, the silence or a deadline, and whoever leads.
+- **Told means sent.** The new group's message can wait its turn behind those of [new alerts](#new-alerts-first), and the old group's end never does. So as long as a message of the new group is
+  marked `after_mute` and waits, singly or in a digest, the end waits too; that is asked again every 30 s.
 - **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
 - **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
@@ -474,7 +476,7 @@ When a broad silence ends, thousands of alerts are told again. A new alert must 
 - **Here** regular deadlines come first in each pass, and looks decide at most 20 groups in it: 2,000 groups take about 50 s.
 - **The mark.** `tellsAfterMute` (`mute.go`) says of each row whether it only tells alerts that come out of a mute; its jobs then have `after_mute`. Every alert that it tells for
   the first time or again must have a mark, and every end in it must be of an alert that goes on in another state and comes out of the mute with it. In doubt it isn't: with a
-  new alert or another's end beside them, after a change of the rule's notify settings, and for a repeat. An alert that began in the silence counts as one that comes out of it.
+  new alert or another's end beside them, after a change of the rule's notify settings, when the contact point was edited (the old incident closes at once, so the new one may not wait), and for a repeat. An alert that began in the silence counts as one that comes out of it.
 - **Behind a new alert's message** of the same lane that still waits, a message isn't marked either. An on-call tool or a ticket hears only the latest of a lane, so that one replaces the page and
   must not be put off.
 - **Lifted** (`lift` in `flush.go`). A message without the mark takes it, in its transaction, from the group's messages to the same integration that still wait, and those that wait for a send token are due now
@@ -993,7 +995,7 @@ cost nothing that shows (budget 5 ms more); 2,000 firing groups are told again i
 
 After a silence: the unit tests `TestTellsAfterMute`, `TestAfterMuteLimits` and `TestJiraAfterMute`; `silence_kinds_itest_test.go` (`itest:silence-kinds`: `TestSilenceKinds` with an integration of all
 eight kinds, open, closed by a person and deleted there; `TestSilenceKindsReplaced`, `TestSilenceKindsJoined`, `TestSilenceKindsDigest`); `silence_burst_itest_test.go`
-(`itest:silence-burst`: `TestAfterMuteMark`, `TestMuteEndOrder`, `TestBurstSlowReceiver`, `TestBurstRateLimited`, `TestBurstKeepsOrder`, `TestBurstKeepsPage`, `TestBurstNoStall`, `TestBurstPolicySave`); at the
+(`itest:silence-burst`: `TestAfterMuteMark`, `TestMuteEndOrder`, `TestBurstSlowReceiver`, `TestBurstRateLimited`, `TestBurstKeepsOrder`, `TestBurstKeepsPage`, `TestBurstDigestOrder`, `TestBurstMoved`, `TestBurstNoStall`, `TestBurstPolicySave`); at the
 worker `TestAfterMuteSlots`, `TestAfterMuteTokens`, `TestAfterMuteLifted`, `TestAfterMuteOwnPart`; in the store `TestClaimAfterMute`, `TestAfterMuteBehindNew`, `TestLiftAfterMute`. `bench:silences-2000`
 (`TestSilences2000Bench`, with `DASH_BENCH=1`, about 9 minutes): the end of a silence on 2,000 groups, with a PagerDuty that takes 10 s for each message and with one limited to 30 a minute, while a
 new page starts every 5 s. BENCHFIGURES

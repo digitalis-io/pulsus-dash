@@ -400,7 +400,7 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 				}
 				n := buildNotification(info, dec, Window{Active: win.Active, Resolved: win.Resolved}, eps, rt.sendResolved, d.o.PublicURL)
 				n.Carried = carriedRefs(win.Carried)
-				l, err := f.sendRouted(open, rt, dec, win.Active, win.Resolved, win.Carried, n, tellsAfterMute(last, win))
+				l, err := f.sendRouted(open, rt, dec, win.Active, win.Resolved, win.Carried, n, !f.retired && tellsAfterMute(last, win))
 				if err != nil {
 					return err
 				}
@@ -523,6 +523,8 @@ type flusher struct {
 	here  map[[24]byte]Episode
 	// looked: something was muted here when the group was decided last.
 	looked bool
+	// retired: this decision closed a lineage, and the incident of it, so the message that opens the next one goes with those of new alerts.
+	retired bool
 }
 
 // marksOf keeps the stored marks of the copies and lets those that took over from an earlier one inherit its marks.
@@ -591,6 +593,7 @@ const (
 // labels, no alerts, the lineage's thread (so its dedup key), reason why, in the lineage's order
 // lane. The reset row counts those jobs; every other kind gets nothing, as before.
 func (f *flusher) reset(l store.Lineage, receiver uuid.UUID, why string) error {
+	f.retired = true
 	rt, owed, err := f.owedResolves(l, receiver)
 	if err != nil {
 		return err

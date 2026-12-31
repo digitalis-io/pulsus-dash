@@ -545,7 +545,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 					r := n.Alerts[i].RuleID
 					n.Alerts[i].HeldRuleID, n.Alerts[i].RuleID = &r, uuid.UUID{}
 				}
-				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, win.Carried, n, tellsAfterMute(last, win))
+				l, err := f.sendRouted(open, rt, dec, firing, win.Resolved, win.Carried, n, !f.retired && tellsAfterMute(last, win))
 				if err != nil {
 					return err
 				}

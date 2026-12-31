@@ -25,7 +25,7 @@ thing: nobody is told about these alerts from then until then.
    interval. One that began while muted is told then for the first time, with its true start. Every kind of contact point hears it: a ticket, which hears only of news
    otherwise, gets a comment, or a successor when a person closed it. The time of that decision goes with every later message, so the news outlasts a message that was replaced.
 3. **No false all-clear.** A told alert isn't reported as over, withdrawn or moved while it still runs, in any state or group, and all its
-   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it.
+   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it, and its message no longer waits behind those of new alerts (§4).
    One exception: when the group's contact point became a different one and another alert of the group must be told there, the old incident closes at once, as moved; the
    new contact point hears of the muted alert at the end of the mute.
 4. **New alerts first.** Messages that only tell alerts coming out of a mute are marked, decided at a bounded pace and claimed after all others,

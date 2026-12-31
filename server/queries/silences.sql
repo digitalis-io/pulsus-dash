@@ -102,7 +102,8 @@ SELECT now()::timestamptz AS at;
 
 -- CopiesElsewhere are the copies, in other groups, of the episodes that run at w. told: the latest row of the group's open lineage has it. can_tell:
 -- the group's contact point, as it was decided last, has an integration that is enabled; true as long as the group was never decided. due is when
--- the group is decided or looked at next. members name the episodes as nflog does.
+-- the group is decided or looked at next. waiting: a message of the group that only tells alerts after a mute, single or in a digest, still waits its turn
+-- (delivery_jobs.after_mute), so nobody has heard of it yet. members name the episodes as nflog does.
 -- name: CopiesElsewhere :many
 SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean AS marked,
   least(g.next_flush_at, coalesce(g.look_at, g.next_flush_at))::timestamptz AS due,
@@ -110,7 +111,11 @@ SELECT a.group_hash, a.alert_key, a.starts_at, (a.muted_by IS NOT NULL)::boolean
     WHERE l.org_id = a.org_id AND l.receiver = g.receiver AND l.group_hash = a.group_hash AND l.closed_at IS NULL
       AND (n.firing @> u.m::jsonb OR n.carried @> u.m::jsonb))::boolean AS told,
   (NOT g.decided OR EXISTS (SELECT 1 FROM contact_points p, jsonb_array_elements(p.integrations) i
-    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell
+    WHERE p.org_id = a.org_id AND p.id = g.receiver AND p.deleted_at IS NULL AND i->'disabled' IS DISTINCT FROM 'true'::jsonb))::boolean AS can_tell,
+  (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = a.org_id AND j.after_mute AND j.done_at IS NULL
+      AND (j.payload->>'groupKey' = g.group_key OR j.payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', g.group_key))))
+    OR EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
+      WHERE d.org_id = a.org_id AND d.cause = 'after_mute' AND d.state = 'open' AND m.payload->>'groupKey' = g.group_key))::boolean AS waiting
 FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]), unnest(sqlc.arg(members)::text[])) AS u(k, s, m)
 JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s
 JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash

@@ -190,7 +190,8 @@ func ownPart(n Notification) Notification {
 // ends the job (#790, ADR-0086 §7): a new job, so with a key of its own, at the same place in the lane. The
 // earlier messages, which this one passed, are due now and go first, unless they wait for something other
 // than the receiver. Its created_at is just after the refused job's, so the history has it before the later
-// messages; stuck counts its age from there. It is AfterMute if the refused one, whose row the transaction holds, still is. It returns the new job's id, or a zero one when the own part exists already.
+// messages; stuck counts its age from there. It is AfterMute if the refused one, whose row the transaction holds, still is. It returns the
+// new job's id, or a zero one when the own part exists already.
 // A digest is sent again in its short form (#806).
 func (r *job) sendAgain(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.UUID, error) {
 	if r.n.Digest != nil {
