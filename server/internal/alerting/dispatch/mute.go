@@ -27,6 +27,10 @@ const maxLookWait = 5 * time.Minute
 // movedMark is the mark of a copy whose alert was held back before it came to this group, which has decided nothing about it yet.
 const movedMark = "moved"
 
+// askedMark is the mark of a copy that another group, where the alert was held back, waits for (await), and that no decision here found held back. The alert may
+// also have ended there and begun anew, so the message that tells it is as good as a new alert's (tellsAfterMute).
+const askedMark = "asked"
+
 // lookTime is when a group with a mute until end, asked at now, is looked at next.
 func lookTime(end, now time.Time) time.Time {
 	at := end.Add(time.Second)
@@ -261,7 +265,7 @@ func (q *quietness) await(ctx context.Context, tx *store.OrgTx, group [32]byte, 
 		}
 		wait(c.Key, at)
 	}
-	if err := tx.MarkCopies(ctx, movedMark, marks); err != nil {
+	if err := tx.MarkCopies(ctx, askedMark, marks); err != nil {
 		return err
 	}
 	return tx.LookSoon(ctx, groups, testNow)
@@ -350,7 +354,7 @@ func (f *flusher) mark(eps []Episode, win RoutedWindow, rules map[uuid.UUID]Rule
 			m = f.q.mute(run)
 		}
 		if m != nil {
-			if runs && (e.MutedBy == "" || e.MutedBy == movedMark) {
+			if runs && (e.MutedBy == "" || e.MutedBy == movedMark || e.MutedBy == askedMark) {
 				err := f.tx.InsertDeliveryDecision(f.ctx(), store.DeliveryAttempt{Status: "silenced", Reason: m.reason, ContactPointID: contactPoint,
 					GroupKey: gk[:], RouteID: f.routeID, RoutePath: routePath, Fencing: f.fence.Token, RuleID: ruleOf(e.Key), LabelsHash: e.Key[16:]})
 				if err != nil {
@@ -479,10 +483,11 @@ func tellsAfterMute(last Last, win RoutedWindow) bool {
 	}
 	after := map[[24]byte]bool{}
 	for _, e := range win.Active {
-		if e.MutedBy != "" {
-			after[e.Key] = true
-		} else if !told[e.Bytes()] {
+		switch {
+		case e.MutedBy == askedMark, e.MutedBy == "" && !told[e.Bytes()]:
 			return false
+		case e.MutedBy != "":
+			after[e.Key] = true
 		}
 	}
 	for _, e := range win.Resolved {

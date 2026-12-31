@@ -53,7 +53,7 @@ type EpisodeRow struct {
 	// InhibitedBy is the inhibition rule the copy was inhibited by at its group's last decision
 	// ("" none, #635).
 	InhibitedBy string
-	// MutedBy is what muted the copy ("silence:<id>", ADR-0098), or "moved" when the alert was held back before it came to this group, until
+	// MutedBy is what muted the copy ("silence:<id>", ADR-0098), or "moved" or "asked" when the alert was held back before it came to this group, until
 	// a message tells its alert again; UnmutedAt when one did last.
 	MutedBy   string
 	UnmutedAt *time.Time

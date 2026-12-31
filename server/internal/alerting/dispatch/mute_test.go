@@ -194,6 +194,7 @@ func TestTellsAfterMute(t *testing.T) {
 	}{
 		{"told again", told, RoutedWindow{Active: []Episode{muted(ea), eb}, Unmuted: []Episode{muted(ea)}}, true},
 		{"never told before", Last{}, RoutedWindow{Active: []Episode{muted(ec)}}, true},
+		{"another group waits for it", Last{}, RoutedWindow{Active: []Episode{func(e Episode) Episode { e.MutedBy = askedMark; return e }(ec)}}, false},
 		{"a new alert too", told, RoutedWindow{Active: []Episode{muted(ea), ec}}, false},
 		{"a new alert alone", told, RoutedWindow{Active: []Episode{ea, ec}}, false},
 		{"a repeat", told, RoutedWindow{Active: []Episode{ea, eb}}, false},

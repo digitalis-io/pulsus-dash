@@ -38,11 +38,13 @@ import (
 // names its seed, and the environment of five seeds that it belongs to.
 func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
 
-// TestSilenceNeverLosesFound: a run that once found a fault: two changes of the state between two deadlines.
+// TestSilenceNeverLosesFound: runs that once found a fault: two changes of the state between two deadlines; an alert that ended and began anew elsewhere, whose
+// message was put behind those of new alerts.
 func TestSilenceNeverLosesFound(t *testing.T) {
 	t.Setenv("DASH_SILENCE_RUNS", "")
 	t.Setenv("DASH_SILENCE_FIRST", "")
 	neverLoses(t, modelKinds, 91310, 5)
+	neverLoses(t, modelKinds, 70285, 5)
 }
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:

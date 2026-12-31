@@ -435,7 +435,7 @@ still bad, and nobody that it is.
   whatever came first, the move, the silence or a deadline, and whoever leads.
 - **Told means sent.** The new group's message can wait its turn behind those of [new alerts](#new-alerts-first), and the old group's end never does. So as long as a message of the new group is
   marked `after_mute` and waits, singly or in a digest, the end waits too; that is asked again after a second, then less often, up to every 30 s, by the key of the message (`notify.JobKey`), so a backlog costs nothing.
-- **The new group is asked soon.** In the same transaction such a copy gets the mark `moved` and its group a look now, once. The old group asks again a second after the new one is
+- **The new group is asked soon.** In the same transaction such a copy gets the mark `asked`, if it has none, and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
 - **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved` (`heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
   group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
@@ -476,7 +476,7 @@ When a broad silence ends, thousands of alerts are told again. A new alert must 
 - **Here** regular deadlines come first in each pass, and looks decide at most 20 groups in it: 2,000 groups take about 50 s.
 - **The mark.** `tellsAfterMute` (`mute.go`) says of each row whether it only tells alerts that come out of a mute; its jobs then have `after_mute`. Every alert that it tells for
   the first time or again must have a mark, and every end in it must be of an alert that goes on in another state and comes out of the mute with it. In doubt it isn't: with a
-  new alert or another's end beside them, after a change of the rule's notify settings, when the contact point was edited (the old incident closes at once, so the new one may not wait), and for a repeat. An alert that began in the silence counts as one that comes out of it.
+  new alert or another's end beside them, after a change of the rule's notify settings, when the contact point was edited (the old incident closes at once, so the new one may not wait), for a repeat, and for an alert that only its old group knows as held back (`asked`: it may have ended there and begun anew). An alert that began in the silence counts as one that comes out of it.
 - **Behind a new alert's message** of the same lane that still waits, a message isn't marked either. An on-call tool or a ticket hears only the latest of a lane, so that one replaces the page and
   must not be put off.
 - **Lifted** (`lift` in `flush.go`). A message without the mark takes it, in its transaction, from the group's messages to the same integration that still wait, and those that wait for a send token are due now
