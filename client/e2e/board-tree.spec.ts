@@ -298,6 +298,18 @@ test.describe('e2e:board-tree-selection', () => {
   });
 });
 
+/** Every entry that is always there. */
+const FIXED = [
+  'PromQL metrics',
+  'LogQL logs',
+  'History',
+  'Rules',
+  'Silences',
+  'Routing',
+  'Contact points',
+  'Admin',
+];
+
 test.describe('e2e:board-tree-layout', () => {
   for (const n of [30, 300]) {
     for (const [width, height] of [
@@ -310,14 +322,7 @@ test.describe('e2e:board-tree-layout', () => {
         await page.setViewportSize({ width, height });
         await seedTree(page, flat(n));
         await openTree(page, '/t/demo/boards');
-        for (const name of [
-          'PromQL metrics',
-          'LogQL logs',
-          'History',
-          'Rules',
-          'Routing',
-          'Contact points',
-        ])
+        for (const name of FIXED)
           await expect(menu(page).getByRole('link', { name })).toBeInViewport({ ratio: 1 });
         // The second visit keeps the tree's space until it is in.
         await page.addInitScript(() => {
@@ -339,6 +344,34 @@ test.describe('e2e:board-tree-layout', () => {
       });
     }
   }
+
+  test('three more entries at 1280×640: all in view, and three rows of the tree', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 640 });
+    await seedTree(page, flat(300));
+    // Before the menu measures itself: what a page of its own under Query will add.
+    await page.addInitScript(() => {
+      new MutationObserver((_, o) => {
+        const row = document.querySelector('aside nav a[href*="/query/logql"]')?.closest('li');
+        if (row == null) return;
+        o.disconnect();
+        for (let i = 0; i < 3; i++) row.after(row.cloneNode(true));
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await openTree(page, '/t/demo/boards');
+    await expect(menu(page).getByRole('link', { name: 'LogQL logs' })).toHaveCount(4);
+    // The menu counts its entries when what it shows changes.
+    await menu(page).getByRole('link', { name: 'Rules' }).click();
+    await expect.poll(() => path(page)).toBe('/t/demo/alerts/rules');
+    for (const name of FIXED)
+      for (const link of await menu(page).getByRole('link', { name }).all())
+        await expect(link).toBeInViewport({ ratio: 1 });
+    const rows = await page
+      .locator('[data-tree-area]')
+      .evaluate((e) => e.clientHeight / (e.querySelector('[data-tree-row]')?.clientHeight ?? 1));
+    expect(rows).toBeGreaterThanOrEqual(3);
+  });
 });
 
 test.describe('e2e:board-tree-narrow', () => {
