@@ -34,6 +34,8 @@ type Options struct {
 	// GenerateDelay is waited before every generated answer; a request cancelled meanwhile is
 	// recorded as for a transcript's DelayMs.
 	GenerateDelay time.Duration
+	// Traces answers the routes of traces from made-up ones; not there yet.
+	Traces bool
 }
 
 // Flip makes the generator answer an instant query (/api/v1/query) with Series series
