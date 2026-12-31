@@ -59,6 +59,8 @@ export const promStepMessages = {
   'own.time': '90s, 2h, 3d',
   'own.moment': '2026-01-31 14:00',
   'own.bad.time': 'A number and s, m, h, d or w',
+  'own.zero.time': 'Longer than nothing',
+  'own.order.time': 'The longest unit first, as 1h30m',
   'own.bad.moment': 'A day and a time, as 2026-01-31 14:00',
   'bad.number': 'A number',
   'bad.label': 'Letters, digits and _',
@@ -84,6 +86,10 @@ export const promStepMessages = {
   'second.unless': '{n} of {all} series have a partner. Those don’t show.',
   'second.or': '{n} of {all} series have a partner. Of {metric} the others are added.',
   'second.none.pair': 'No series has a partner there.',
+  'second.several':
+    'The query has several metrics, so how many lines have a partner isn’t known before.',
+  'second.made':
+    'The query writes {label} itself, so how many lines have a partner isn’t known before.',
   'second.dropped': 'Not compared: {labels}',
   'second.many': 'Several series match on both sides, so each side is added up by {labels}.',
   'second.add': 'Add',
@@ -113,6 +119,7 @@ export const promStepMessages = {
   'relabel.with': 'Write',
   'relabel.to': 'New label',
   'relabel.over': 'Takes the place of {label}.',
+  'relabel.unread': 'Only the database can read this pattern, so there is no example.',
   'relabel.example': '{from} gives {to}',
   'relabel.misses': '{from} doesn’t fit, so nothing is written.',
   'part.whole': 'all of it',

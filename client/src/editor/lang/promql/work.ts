@@ -35,6 +35,8 @@ export type FitReason =
   | 'onlyLent'
   /** Both sides would be the same: what they compare would be gone. */
   | 'sameSides'
+  /** The query is compared with an earlier time, which must go first. */
+  | 'compared'
   /** The lines of the two sides wouldn't find each other any more. */
   | 'unpaired'
   | 'tooLong';

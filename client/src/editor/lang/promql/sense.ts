@@ -76,9 +76,17 @@ interface Faults {
   readonly lost: readonly string[];
   /** How many `scalar(…)` get lines with labels, so more than one. */
   readonly many: number;
-  /** Of each join, whether its one side is added up, and which labels tell lines apart there that nothing pairs by. */
+  /** Of each side that must have one line for a pair, whether it is added up, and which labels tell lines apart there that nothing pairs by. */
   readonly ones: readonly { readonly isAdded: boolean; readonly labels: readonly string[] }[];
 }
+
+const SETS: ReadonlySet<string> = new Set(['and', 'or', 'unless']);
+
+/** Whether every line of a piece has the same value of a label, by its filters. */
+const isOneValue = (n: PromNode, label: string): boolean =>
+  selectorsIn(n).every((s) =>
+    s.matchers.some((m) => m.label === label && !m.op.startsWith('!') && m.values?.length === 1),
+  );
 
 function faultsOf(r: PromReading, facts: Facts): Faults {
   const alike: string[] = [];
@@ -94,14 +102,23 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
     if (hasSides(n)) {
       const labels = unpairedLabels(n, names, facts);
       if (labels.length > 0) unpaired.push({ fn: n.fn, labels });
-      if (n.group !== null && n.match?.how === 'on') {
-        const { many: side, labels: lent } = n.group;
-        const one = side === 'left' ? n.right : n.left;
-        const known = [...n.match.names, ...(lent?.names ?? [])];
-        const apart = [...names].filter(
-          (l) => !known.includes(l) && outputs(one, l, facts) === true,
-        );
-        ones.push({ isAdded: outerGroup(one) !== null, labels: apart });
+      if (n.match?.how === 'on' && !SETS.has(n.fn)) {
+        const known = [...n.match.names, ...(n.group?.labels?.names ?? [])];
+        const { group, match } = n;
+        // Without one of the labels on both sides no line finds another.
+        const isPaired =
+          group !== null ||
+          match.names.every((l) =>
+            [n.left, n.right].every((side) => outputs(side, l, facts) !== false),
+          );
+        const single =
+          group === null ? [n.left, n.right] : [group.many === 'left' ? n.right : n.left];
+        for (const one of single) {
+          const apart = [...names].filter(
+            (l) => !known.includes(l) && outputs(one, l, facts) === true && !isOneValue(one, l),
+          );
+          ones.push({ isAdded: isPaired && outerGroup(one) !== null, labels: apart });
+        }
       }
     }
     if (n.kind === 'aggregate' && n.grouping?.how === 'by')
@@ -130,7 +147,7 @@ function faultsOf(r: PromReading, facts: Facts): Faults {
  */
 function isAlike(r: PromReading, n: Binary, names: ReadonlySet<string>, facts: Facts): boolean {
   if (selectorsIn(n.left).length !== selectorsIn(n.right).length) return false;
-  const isSet = n.fn === 'and' || n.fn === 'or' || n.fn === 'unless';
+  const isSet = SETS.has(n.fn);
   const paired = isSet ? [] : [...names].filter((l) => pairedBy(n, l, facts) === true);
   const without = new Set(paired);
   // `x{a="1"} unless x` leaves nothing: whatever is on the left is on the right.

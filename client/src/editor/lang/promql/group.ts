@@ -500,11 +500,12 @@ export function editGroup(w: Work, e: GroupEdit): void {
   });
 }
 
-export function underQuantile(w: Work, s: PromNode): boolean {
-  for (let n = w.parents.get(s); n !== undefined; n = w.parents.get(n))
+export function isUnderPercentile(parents: ReadonlyMap<PromNode, PromNode>, s: PromNode): boolean {
+  for (let n = parents.get(s); n !== undefined; n = parents.get(n))
     if (n.kind === 'call' && n.fn === 'histogram_quantile') return true;
   return false;
 }
+export const underQuantile = (w: Work, s: PromNode): boolean => isUnderPercentile(w.parents, s);
 
 /** Takes the label out of every aggregation, but not out of what a join lends or is paired by. */
 export function ungroup(w: Work, label: string): void {

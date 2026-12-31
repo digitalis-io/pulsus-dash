@@ -650,6 +650,8 @@ describe('unit:prom-edit steps', () => {
     ['(-2) ^ g', [set(0, { numbers: ['-3'] })], '(-3) ^ g'],
     ['2 ^ g', [set(0, { numbers: ['3'] })], '3 ^ g'],
     ['2 * g', [set(0, { numbers: ['-2'] })], '-2 * g'],
+    ['g > -2', [set(0, { numbers: ['3'] })], 'g > 3'],
+    ['quantile(-1, g)', [set(0, { numbers: ['0.5'] })], 'quantile(0.5, g)'],
     ['g ^ 2', [set(0, { numbers: ['-2'] })], 'g ^ -2'],
   ]);
   rows('no time is no time', [

@@ -13,7 +13,7 @@ import {
 import { baseOf, drawnAs } from './facts';
 import { functionOf, type FnId } from './functions';
 import { Grouping, isGrouped, labelList, lend, underQuantile, usualWord } from './group';
-import { selectorsIn } from './labels';
+import { madeLabel, selectorsIn, uncounted } from './labels';
 import { addRate, liftAuto, selectorText } from './metric';
 import {
   childrenOf,
@@ -296,6 +296,9 @@ const rest = (w: Work, s: HistogramSide): string => {
 function histogramOf(w: Work): HistogramPart {
   const [first, second, ...more] = w.selectors;
   if (first === undefined) return refuse('needsHistogram');
+  const before = (s: Selector) =>
+    s.offset === null ? '' : w.text.slice(s.offset.from, s.offset.to);
+  if (more.length > 0 && new Set(w.selectors.map(before)).size > 1) refuse('compared');
   let side = sideOf(w, first);
   let node = side.node;
   if (second !== undefined) {
@@ -558,10 +561,36 @@ function otherText(w: Work, arg: FnArg, op: string): string {
   return kind === 'counter' && w.rate ? `rate(${s}[${RATE_WINDOW}])${unit}` : s;
 }
 
-function sayPairs(w: Work, join: Join): void {
-  if (join.left > join.paired)
+function sayPairs(w: Work, join: Join, of: PromNode): void {
+  if (join.left > join.paired && uncounted(of, join.on) === null)
     w.say('leftOut', { metric: join.metric, count: join.left - join.paired });
   for (const label of join.dropped) w.say('notCompared', { label, metric: join.metric });
+}
+
+/** Whether a metric under these filters has whatever is on the left, so that nothing stays without it. */
+function hasAll(w: Work, root: PromNode, arg: FnArg): boolean {
+  const { metric } = arg;
+  if (metric === undefined) return false;
+  const kind = drawnAs(metric, w.facts);
+  const isRated = kind === 'counter' && w.rate;
+  const isKept = (n: PromNode): boolean => {
+    // One that was there before may have gone since; one with another label pairs with none.
+    if (n.kind === 'range') {
+      const window = w.text.slice(n.window.from, n.window.to);
+      return isRated && isRate(n) && n.sub === null && window === RATE_WINDOW && isKept(n.of);
+    }
+    if (n.kind !== 'selector') return madeLabel(n) === null && childrenOf(n).every(isKept);
+    return (
+      n.metric === metric &&
+      n.offset === null &&
+      n.at === null &&
+      (n.window !== null) === isRated &&
+      (arg.filters ?? []).every((f) =>
+        n.matchers.some((m) => m.label === f.label && m.op === f.op && m.value === f.value),
+      )
+    );
+  };
+  return isKept(root);
 }
 
 function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
@@ -585,8 +614,9 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
   const other = arg.query ?? otherText(w, arg, op);
   if (isNumber(root)) refuse('noMetric');
   // Whatever is on the left has a partner, so none would stay.
-  if (op === 'unless' && join !== undefined && join.left > 0 && join.paired === join.left)
-    refuse('wouldEmpty');
+  const isEach = join !== undefined && uncounted(root, join.on) === null;
+  if (op === 'unless' && isEach && join.left > 0 && join.paired === join.left) refuse('wouldEmpty');
+  if (op === 'unless' && arg.query === undefined && hasAll(w, root, arg)) refuse('wouldEmpty');
   if (isGrouped(root)) {
     grouped(w, root, { arg, join }, other, put, SETS.has(op));
     return;
@@ -610,7 +640,7 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
     const by = `sum by ${labelList(join.on)} (`;
     put('', `${by}${other})`, by);
     w.say('bothSides');
-    sayPairs(w, join);
+    sayPairs(w, join, root);
     return;
   }
   const names = (m: string | null | undefined) => (m == null ? null : w.facts.labelsOf(m));
@@ -619,7 +649,7 @@ function second(w: Work, id: FnId, arg: FnArg, join: Join | undefined): void {
   );
   const group = SETS.has(op) || join.many === 'none' ? '' : ` group_${join.many} ()`;
   put(alike && mine.length === 1 && group === '' ? '' : ` on ${labelList(join.on)}${group}`, other);
-  sayPairs(w, join);
+  sayPairs(w, join, root);
 }
 
 /** The first side is added up: so is the second, by the same labels as far as it has them. */
@@ -671,7 +701,10 @@ function grouped(
   put(words, `${word}${by}(${other})`);
 }
 
-/** A label of another metric beside each line: `x * on (p) group_left (n) max by (p, n) (b_info)`. */
+/**
+ * A label of another metric beside each line: `x * on (p) group_left (n) group by (p, n) (b)`. `group` is 1 whatever the
+ * metric is, so the values stay; and several series of it that agree on the label are one.
+ */
 function labelFrom(w: Work, arg: FnArg, join: Join | undefined): void {
   const labels = arg.labels ?? [];
   if (labels.length === 0) refuse('noLabel');
@@ -693,14 +726,16 @@ function labelFrom(w: Work, arg: FnArg, join: Join | undefined): void {
   }
   if (join === undefined) refuse('labelsUnknown');
   if (join.on.length === 0 || join.paired === 0) refuse('noCommonValue');
-  if (join.many === 'right' || join.many === 'both') refuse('manyToMany');
+  if (join.brings == null) {
+    if (join.many === 'right' || join.many === 'both') refuse('manyToMany');
+  } else if (labels.some((l) => join.brings?.includes(l) === false)) refuse('severalValues');
   draw(w);
   const s = single(w) ?? refuse(w.selectors.length === 0 ? 'noMetric' : 'oneSide');
   const p = w.parents.get(s);
   const leaf: PromNode = p?.kind === 'range' && p.sub === null ? p : s;
   if (leaf === s && s.window !== null) refuse('hand');
   const both = [...join.on, ...labels.filter((l) => !join.on.includes(l))];
-  const lender = `max by ${labelList(both)} (${selectorText(name, filtersText(arg))})`;
+  const lender = `group by ${labelList(both)} (${selectorText(name, filtersText(arg))})`;
   w.change((d) => {
     d.wrap(leaf, {
       before: '',
@@ -709,7 +744,7 @@ function labelFrom(w: Work, arg: FnArg, join: Join | undefined): void {
       tight: tightOf('*'),
     });
   });
-  sayPairs(w, join);
+  sayPairs(w, join, s);
 }
 
 export interface AddEdit {

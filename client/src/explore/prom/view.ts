@@ -139,14 +139,22 @@ function copyOf(
     : { fn: 'histogram_share', of: n.left, limit: limit?.value ?? '' };
 }
 
-/** The step of the metric that lends a label: none, or `max by (…)` round the metric alone. */
+/** A metric that is always 1, by how people name them. */
+const isInfo = (n: PromNode): boolean =>
+  n.kind === 'selector' && n.metric?.endsWith('_info') === true;
+
+/**
+ * The step of the metric that lends a label: `group by (…)` round the metric alone, or as people write it for one that is
+ * 1 by its name, `max by (…)` or nothing. Any other sign multiplies by the values of the metric, which is no label.
+ */
 function lenderOf(n: Binary): PromNode | null {
   if (n.fn !== '*' || (n.group?.labels?.names.length ?? 0) === 0) return null;
   const one = n.group?.many === 'left' ? n.right : n.left;
   const isBare = (x: PromNode) =>
     x.kind === 'selector' && x.window === null && x.offset === null && x.at === null;
-  if (isBare(one)) return one;
-  return one.kind === 'aggregate' && one.fn === 'max' && isBare(one.of) ? one : null;
+  if (isBare(one)) return isInfo(one) ? one : null;
+  if (one.kind !== 'aggregate' || !isBare(one.of)) return null;
+  return one.fn === 'group' || (one.fn === 'max' && isInfo(one.of)) ? one : null;
 }
 
 /** The rows of a query, in the order in which its functions work. */
@@ -243,9 +251,18 @@ export function viewOf(r: PromReading, typeOf: (metric: string) => MetricKind): 
   const twoOf = (n: PromNode): FnId | null =>
     hasSides(n) && !isNumber(n) ? (TWO[(n as Binary).fn] ?? null) : null;
 
-  /** The copies of a step, and the copies of those. */
-  const twinsOf = (at: number): readonly number[] =>
-    (twins.get(at) ?? []).flatMap((t) => [t, ...twinsOf(t)]);
+  /** The copies of a step, and the copies of those: each once, though a side that is compared may have copies in it too. */
+  const twinsOf = (at: number, found = new Set<number>()): readonly number[] => {
+    for (const t of twins.get(at) ?? []) {
+      if (found.has(t)) continue;
+      found.add(t);
+      twinsOf(t, found);
+    }
+    return [...found];
+  };
+
+  /** The last first, so that the numbers of those before it stay. */
+  const down = (all: readonly number[]) => [...new Set(all)].toSorted((a, b) => b - a);
 
   return r.steps.flatMap((step): Row[] => {
     if (hidden.has(step.index)) return [];
@@ -259,9 +276,10 @@ export function viewOf(r: PromReading, typeOf: (metric: string) => MetricKind): 
         twins: mine,
         sides: sidesOf(pieceOf.get(step.index) ?? step.node),
         isWhole: whole !== undefined,
-        parts: [...mine, step.index].toSorted((a, b) => b - a),
         ...(unit === undefined ? {} : { unit }),
         ...whole,
+        // Each of its steps goes with its copies.
+        parts: down((whole?.parts ?? [step.index]).flatMap((k) => [k, ...twinsOf(k)])),
       },
     ];
   });

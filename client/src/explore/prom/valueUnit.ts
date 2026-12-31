@@ -142,11 +142,12 @@ class Units {
   }
 }
 
-/** Whether a side is a metric that is always 1, by the naming convention, alone or added up to one a pair. */
+/** Whether a side is always 1: a `group`, or a metric by the naming convention, alone or added up to one a pair. */
 const lends = (n: PromNode): boolean =>
   n.kind === 'selector'
     ? n.metric?.endsWith('_info') === true
-    : n.kind === 'aggregate' && /^(?:max|min|avg|group)$/.test(n.fn) && lends(n.of);
+    : n.kind === 'aggregate' &&
+      (n.fn === 'group' || (/^(?:max|min|avg)$/.test(n.fn) && lends(n.of)));
 
 /** A unit for each second. Seconds of work for each second are a plain number: how many were at work, such as processors. */
 const eachSecond = (u: Unit): Unit => {

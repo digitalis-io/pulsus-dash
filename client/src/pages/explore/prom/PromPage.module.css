@@ -400,6 +400,19 @@
   font-size: var(--font-size-sm);
 }
 
+/* It gives way before the others in the row do. */
+.rank {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.rank > b {
+  overflow: hidden;
+  font-weight: var(--font-weight-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kind > span {
   width: var(--space-3);
   height: var(--space-3);

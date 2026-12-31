@@ -384,8 +384,8 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
       expect(document.querySelector('[data-step="sum"]')).not.toBeNull();
     });
     expect(document.querySelector('[data-step="max"], [data-step="min"]')).toBeNull();
-    await press('function', /^abs, /);
-    await waitText(p, 'abs(sum(http_requests_in_flight))');
+    await press('function', /^avg, /);
+    await waitText(p, 'avg(http_requests_in_flight)');
   });
 
   it('Undo brings back a counter as it is', async () => {

@@ -12,6 +12,9 @@ const ROUNDS = 2500;
 const typeOf = (name: string) => trueFacts(METRICS, name).typeOf(name);
 const view = (q: string) => viewOf(readProm(q), typeOf);
 const edit = (q: string, edits: readonly PromEdit[]) => editProm(q, edits, trueFacts(METRICS, q));
+/** Without the rate that the server draws of a bare counter: what a query says, and no more. */
+const plainly = (q: string, edits: readonly PromEdit[]) =>
+  editProm(q, edits, trueFacts(METRICS, q), { rate: false });
 const same = (a: readonly Line[], b: readonly Line[]) => {
   const key = (l: Line) =>
     JSON.stringify(
@@ -61,7 +64,7 @@ describe('prop:applied-steps', () => {
       const alone = view(q).find((x) => x.step.index === row.step.index);
       if (alone === undefined) continue;
       const less = edit(q, takenOut(readProm(q), alone));
-      const again = less.ok ? edit(less.text, [{ do: 'add', fn: 'change' }]) : less;
+      const again = less.ok ? plainly(less.text, [{ do: 'add', fn: 'change' }]) : less;
       if (!again.ok) continue;
       const [a, b] = [linesOf(again.text, METRICS), linesOf(off.text, METRICS)];
       if (a === null || b === null) continue;

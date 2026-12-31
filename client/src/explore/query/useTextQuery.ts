@@ -5,6 +5,7 @@
  */
 import {
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -12,7 +13,11 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import { useLocation } from 'react-router';
+import {
+  NavigationType,
+  UNSAFE_DataRouterContext as DataRouterContext,
+  useLocation,
+} from 'react-router';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import type { TextChange } from '../../editor/view';
 import { Draft } from './draft';
@@ -63,6 +68,25 @@ export function useTextQuery(
     if (steps.arrived(q) || (before.steps !== steps && before.q !== q)) draft.set(q);
     if (beside !== undefined && steps.now === q) steps.note(beside);
   }, [draft, steps, q, key, beside]);
+
+  // Back, before the page has drawn the query that a press has just run: the entry drawn is the one that the history is at
+  // again, so nothing is committed and the effect above says nothing. The router does.
+  const router = useContext(DataRouterContext)?.router;
+  const drawn = useRef(key);
+  useLayoutEffect(() => {
+    drawn.current = key;
+  }, [key]);
+  useLayoutEffect(
+    () =>
+      router?.subscribe(({ historyAction, location, navigation }) => {
+        if (historyAction !== NavigationType.Pop || navigation.state !== 'idle') return;
+        const { q: text, steps: all } = seen.current;
+        if (location.key !== drawn.current || !all.arrived(text)) return;
+        editor.current?.reset(text);
+        draft.set(text);
+      }),
+    [router, editor, draft],
+  );
 
   const send = useCallback(
     (text: string): boolean => {

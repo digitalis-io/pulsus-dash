@@ -4,8 +4,11 @@
  */
 import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import type { FnArg, PromEdit, Refusal } from '../../../editor/lang/promql/edit';
+import { isUnderPercentile } from '../../../editor/lang/promql/group';
 import { functionOf } from '../../../editor/lang/promql/functions';
-import { isNumber, type PromNode, type Step } from '../../../editor/lang/promql/read';
+import { isNumber, isWritten, type PromNode, type Step } from '../../../editor/lang/promql/read';
+import { selectorsIn } from '../../../editor/lang/promql/labels';
+import { parentsOf } from '../../../editor/lang/promql/rewrite';
 import { unquote } from '../../../editor/lang/strings';
 import { isAuto } from '../../../explore/prom/asked';
 import { takenOut, type Row } from '../../../explore/prom/view';
@@ -239,9 +242,6 @@ function StepRow(p: {
 
 const UNITS = ['second', 'minute', 'hour'] as const;
 
-/** Whether a number stands in a place that a field may write. */
-const isPlain = (n: PromNode): boolean => n.kind === 'number' && !/^["'`]/.test(n.text);
-
 interface FieldsProps {
   readonly b: Browsing;
   readonly row: Row;
@@ -264,7 +264,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
     </>
   );
   const number = (label: string, x: PromNode, all: readonly PromNode[]) =>
-    isPlain(x) ? (
+    isWritten(x) ? (
       <Typed
         key={label}
         label={label}
@@ -297,7 +297,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
             own={{
               value: '',
               placeholder: ts('own.time'),
-              check: time.badTime,
+              check: time.badShift,
               onSet: (window) => {
                 set({ window });
               },
@@ -347,7 +347,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
         <>
           {row.fn !== 'predict_linear' &&
             others.map((x) => number(ts('name.number', { fn: name }), x, others))}
-          {row.fn === 'predict_linear' && first !== undefined && isPlain(first) && (
+          {row.fn === 'predict_linear' && first !== undefined && isWritten(first) && (
             <Choice
               title={ts('name.ahead', { fn: name })}
               text={muted(ts('in'), time.timeOf(at(first)))}
@@ -359,7 +359,7 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
               own={{
                 value: '',
                 placeholder: ts('own.time'),
-                check: (v) => (/^\$/.test(v) ? ts('own.bad.time') : time.badTime(v)),
+                check: time.badShift,
                 onSet: (v) => {
                   set({ numbers: [time.secondsOf(v)] });
                 },
@@ -420,13 +420,19 @@ function Fields({ b, row, name }: FieldsProps): JSX.Element | null {
     case 'aggregate': {
       const isPick = row.fn !== null && functionOf(row.fn).fields.includes('each');
       const how = n.grouping?.how ?? 'by';
-      const names = (n.grouping?.names ?? []).filter((l) => l !== 'le');
+      // Under a percentile the limit of the buckets is there for that; anywhere else it is a label.
+      const isNeeded = how === 'by' && isUnderPercentile(parentsOf(b.reading.root), n);
+      const names = (n.grouping?.names ?? []).filter((l) => !isNeeded || l !== 'le');
+      const hasLimit =
+        !isNeeded &&
+        !b.labels.includes('le') &&
+        selectorsIn(n).some((s) => b.labelsOf(s.metric ?? '')?.includes('le') === true);
       const word = isPick ? ts('each') : ts(how);
       const none = ts(isPick ? 'ofAll' : how === 'without' ? 'none' : 'all');
       const { param } = n;
       // Those that can be had here, or why none can.
       const refused: Refusal[] = [];
-      const could = b.labels.filter((l) => {
+      const could = [...b.labels, ...(hasLimit ? ['le'] : [])].filter((l) => {
         if (names.includes(l)) return true;
         const with_: FnArg = { labels: [...names, l], ...(isPick ? {} : { how }) };
         const done = b.may(

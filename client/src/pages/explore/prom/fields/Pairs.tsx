@@ -2,6 +2,7 @@
 import type { JSX } from 'react';
 import type { Pairing } from '../../../../api/promBrowse';
 import { isGrouped } from '../../../../editor/lang/promql/group';
+import { uncounted, type Uncounted } from '../../../../editor/lang/promql/labels';
 import type { Binary, PromNode, Selector } from '../../../../editor/lang/promql/read';
 import { childrenOf } from '../../../../editor/lang/promql/read';
 import { onOf, pairingNeed, type PairingNeed } from '../../../../explore/prom/facts';
@@ -23,8 +24,13 @@ const firstIn = (n: PromNode): Selector | undefined =>
         .find((s) => s !== undefined);
 
 /** How the two sides pair, in a few lines. */
-export function PairWords(p: { readonly pairing: Pairing; readonly fn: string }): JSX.Element {
-  const { pairing: x, fn } = p;
+export function PairWords(p: {
+  readonly pairing: Pairing;
+  readonly fn: string;
+  /** The lines aren't those series, so no number of them is said. */
+  readonly without?: Uncounted | null;
+}): JSX.Element {
+  const { pairing: x, fn, without = null } = p;
   const numbers = {
     n: count(x.paired),
     all: count(x.left),
@@ -35,15 +41,19 @@ export function PairWords(p: { readonly pairing: Pairing; readonly fn: string })
   return (
     <div className={cx(styles['words'])}>
       <p data-pairs="">
-        {x.paired === 0
-          ? ts('second.none.pair')
-          : fn === 'unless'
-            ? ts('second.unless', numbers)
-            : fn === 'or'
-              ? ts('second.or', numbers)
-              : x.paired === x.left
-                ? ts('second.whole', numbers)
-                : ts('second.part', numbers)}
+        {without !== null
+          ? without.why === 'several'
+            ? ts('second.several')
+            : ts('second.made', { label: without.label })
+          : x.paired === 0
+            ? ts('second.none.pair')
+            : fn === 'unless'
+              ? ts('second.unless', numbers)
+              : fn === 'or'
+                ? ts('second.or', numbers)
+                : x.paired === x.left
+                  ? ts('second.whole', numbers)
+                  : ts('second.part', numbers)}
       </p>
       {x.on.length > 0 && <small>{ts('second.by', names(x.on))}</small>}
       {x.differ.length > 0 && <small>{ts('second.differ', names(x.differ))}</small>}
@@ -67,6 +77,7 @@ export function Pairs({ b, row }: { readonly b: Browsing; readonly row: Row }): 
       : onOf(b.reading, first.index, other.index, b.labelsOf);
   const ask: PairingNeed | null = need === null || on === null || !isPlain ? null : { ...need, on };
   const { data } = usePairing(b.scope, ask);
+  const isCounted = [many, one].every((side) => uncounted(side, on ?? []) === null);
   const metric = other?.metric ?? '';
   const lent = n.group?.labels?.names ?? [];
   const own = new Set(b.labelsOf(first?.metric ?? '') ?? []);
@@ -91,7 +102,7 @@ export function Pairs({ b, row }: { readonly b: Browsing; readonly row: Row }): 
         <span className={cx(styles['metric'])} data-tip={metric} data-tip-cut="">
           {metric}
         </span>
-        {data !== undefined && (
+        {data !== undefined && isCounted && (
           <Opens
             quiet
             title={ts('name.pairs')}

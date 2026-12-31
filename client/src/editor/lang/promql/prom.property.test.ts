@@ -1,6 +1,7 @@
 /** `prop:prom-read` and `prop:prom-edit` (T09-020). */
 import { describe, expect, it } from 'vitest';
 import { madeFacts } from '../../../test/promFacts';
+import { linesOf } from '../../../test/promMeaning';
 import { anyEdit, anyQuery, anyText, METRICS, pick } from '../../../test/promTexts';
 import { mulberry32 } from '../../../test/random';
 import type { Span } from '../change';
@@ -161,6 +162,8 @@ describe('prop:prom-edit', () => {
       if (there.auto.some((a) => a.why === 'kind')) continue;
       const back = go(there.text, [edit[1]], { auto: there.auto });
       const what = `${q}\n${JSON.stringify(edit)}\n${there.text}`;
+      // The database would refuse the text as it was: a side has several lines for a pair.
+      if (!back.ok && back.reason === 'manyToMany' && linesOf(q, METRICS) === null) continue;
       if (edit[0].do === 'group' && /group_left|on \(|without/.test(q)) continue;
       expect(back.ok ? back.text : back.reason, what).toBe(q);
       made++;

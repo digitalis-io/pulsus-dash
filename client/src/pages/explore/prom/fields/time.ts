@@ -1,6 +1,6 @@
 /** Times as the fields of a function write and show them. */
 import { fromAbsolute, parseDateTime, toZoned } from '@internationalized/date';
-import { NUMBER, WINDOW } from '../../../../editor/lang/promql/args';
+import { NUMBER, SHIFT, WINDOW } from '../../../../editor/lang/promql/args';
 import { ts } from '../../../../i18n/messages.promSteps';
 import type { Option } from './fields';
 
@@ -24,8 +24,16 @@ export const steps: readonly Option[] = [
 ];
 export const aheads = options(['1h', '4h', '1d', '7d']);
 
-export const badTime = (text: string): string | null =>
-  WINDOW.test(text) ? null : ts('own.bad.time');
+const bad =
+  (rule: RegExp) =>
+  (text: string): string | null => {
+    if (rule.test(text)) return null;
+    if (!/^-?(?:\d+(?:ms|[smhdwy]))+$/.test(text)) return ts('own.bad.time');
+    return ts(/[1-9]/.test(text) ? 'own.order.time' : 'own.zero.time');
+  };
+export const badTime = bad(WINDOW);
+/** How far back: no macro, since the database takes none there. */
+export const badShift = bad(SHIFT);
 export const badNumber = (text: string): string | null =>
   NUMBER.test(text) ? null : ts('bad.number');
 export const badLabel = (text: string): string | null =>

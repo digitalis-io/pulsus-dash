@@ -62,8 +62,10 @@ export interface FnArg {
   };
 }
 
-export const WINDOW = /^(?:(?:\d+(?:ms|[smhdwy]))+|\$__(?:interval|rate_interval|range))$/;
-export const SHIFT = /^-?(?:\d+(?:ms|[smhdwy]))+$/;
+/** `1h30m`: each unit once, the longest first, as the database reads it; and not nothing. */
+const LONG = String.raw`(?=\d)(?!(?:0+(?:ms|[smhdwy]))+$)(?:\d+y)?(?:\d+w)?(?:\d+d)?(?:\d+h)?(?:\d+m(?!s))?(?:\d+s)?(?:\d+ms)?`;
+export const WINDOW = new RegExp(`^(?:${LONG}|\\$__(?:interval|rate_interval|range))$`);
+export const SHIFT = new RegExp(`^-?${LONG}$`);
 export const NUMBER = /^[-+]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[iI]nf|[nN]a[nN])$/;
 export const checked = (v: string, rule: RegExp): string =>
   rule.test(v) ? v : refuse('wouldChange');

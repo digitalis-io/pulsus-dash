@@ -56,7 +56,7 @@ describe('unit:applied-steps the rows', () => {
     // Each copy once, though a side is compared twice.
     [
       '(sum(rate(h_sum[w])) / sum(rate(h_count[w])) / (sum(rate(h_sum[w] offset 1d)) / sum(rate(h_count[w] offset 1d))) - 1) * 100',
-      ['rate(0+5+8+2)', 'sum(1+6+9+3)', 'histogram_average(4+11) whole', 'change(7+10) whole'],
+      ['rate(0+2+9+6)', 'sum(1+3+10+7)', 'histogram_average(4+11) whole', 'change(5+8) whole'],
     ],
     [
       `${A} / rate(b_total[w]) * 100`,
@@ -127,6 +127,12 @@ describe('unit:applied-steps taken out', () => {
   it.each<readonly [string, string, readonly object[]]>([
     ['sum(g)', 'sum', [{ do: 'drop', step: 0 }]],
     ['(g / g offset 1d - 1) * 100', 'change', [3, 2, 1].map((step) => ({ do: 'drop', step }))],
+    // A share that is compared goes from both sides.
+    [
+      '((g / k * 100) / (g offset 1d / k offset 1d * 100) - 1) * 100',
+      'share_of',
+      [5, 4, 1, 0].map((step) => ({ do: 'drop', step })),
+    ],
     [`${A} / rate(b_total[w]) * 100`, 'share_of', [3, 2].map((step) => ({ do: 'drop', step }))],
     [
       `sum by (y, n) (${A} * on (p, q) group_left (n) ${LENT})`,

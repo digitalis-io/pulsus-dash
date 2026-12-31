@@ -3,7 +3,13 @@ import { useId, useState, type JSX, type ReactNode } from 'react';
 import type { FnArg } from '../../../../editor/lang/promql/edit';
 import { unquote } from '../../../../editor/lang/strings';
 import { matchersOf } from '../../../../explore/prom/asked';
-import { partOf, PARTS, relabelled, type PartId } from '../../../../explore/prom/parts';
+import {
+  isNoPattern,
+  partOf,
+  PARTS,
+  relabelled,
+  type PartId,
+} from '../../../../explore/prom/parts';
 import { useFacets } from '../../../../explore/prom/reads';
 import { ts } from '../../../../i18n/messages.promSteps';
 import { Button } from '../../../../kit/Button';
@@ -93,7 +99,7 @@ export function RelabelForm({ b, args, onDone }: FormProps): JSX.Element {
   const values = useValues(b, from);
   const examples = values.map((v) => [v, relabelled(v, pattern, write)] as const);
   const [value, given] = examples.find(([, g]) => typeof g === 'string') ?? examples[0] ?? [];
-  const isBad = given === undefined && value !== undefined;
+  const isBad = isNoPattern(pattern);
   const isReady = from !== '' && badLabel(to) === null && !isBad;
   return (
     <form
@@ -153,9 +159,11 @@ export function RelabelForm({ b, args, onDone }: FormProps): JSX.Element {
       <div className={cx(styles['words'])} role="status">
         {value !== undefined && !isBad && (
           <small>
-            {typeof given === 'string'
-              ? ts('relabel.example', { from: value, to: given === '' ? '""' : given })
-              : ts('relabel.misses', { from: value })}
+            {given === undefined
+              ? ts('relabel.unread')
+              : given === null
+                ? ts('relabel.misses', { from: value })
+                : ts('relabel.example', { from: value, to: given === '' ? '""' : given })}
           </small>
         )}
         {to !== oldTo && b.labels.includes(to) && (

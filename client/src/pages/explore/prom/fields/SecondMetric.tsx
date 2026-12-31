@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import type { PromMatcher } from '../../../../api/promBrowse';
 import type { PromEdit } from '../../../../editor/lang/promql/edit';
 import { functionOf, type FnId } from '../../../../editor/lang/promql/functions';
+import { uncounted } from '../../../../editor/lang/promql/labels';
 import { conditionWords } from '../../../../explore/prom/words';
 import { listOf } from '../../../../editor/lang/strings';
 import { findNames } from '../../../../explore/prom/names';
@@ -125,6 +126,8 @@ function Details(
   const ask = labels === undefined ? null : pairAsk(r, { metric, filters }, labels);
   const pairing = usePairing(b.scope, ask);
   const join = pairing.data;
+  // The numbers are those of the first metric's series.
+  const without = join === undefined || r.root === null ? null : uncounted(r.root, join.on);
   const isKnown = labels !== undefined && (ask === null || join !== undefined);
   const isSet = functionOf(fn).name === 'and' || KEEPS.has(fn);
   // Several series on both sides: only sums of them can be put beside each other.
@@ -142,6 +145,7 @@ function Details(
     could.length === 0 &&
     no === null &&
     !isMany &&
+    without === null &&
     (join === undefined ||
       (join.paired === join.left && join.dropped.length === 0 && !KEEPS.has(fn)));
 
@@ -190,10 +194,10 @@ function Details(
         ) : (
           <>
             {join !== undefined && groupedBy(r) === null && (
-              <PairWords pairing={join} fn={functionOf(fn).name} />
+              <PairWords pairing={join} fn={functionOf(fn).name} without={without} />
             )}
             {isMany && no === null && <p>{ts('second.many', { labels: join.on.join(', ') })}</p>}
-            {no !== null && join?.paired !== 0 && <p>{whyNot(no)}</p>}
+            {no !== null && (join?.paired !== 0 || without !== null) && <p>{whyNot(no)}</p>}
           </>
         )}
       </div>

@@ -207,7 +207,7 @@ describe('unit:applied-steps the limit of a bucket', () => {
 describe('unit:applied-steps a time that is none', () => {
   it.each<readonly [string, string, string, string]>([
     [R, 'Time of rate', '0s', 'Longer than nothing'],
-    [R, 'Time of rate', '5m1h', 'A number and s, m, h, d or w'],
+    [R, 'Time of rate', '5m1h', 'The longest unit first, as 1h30m'],
     [`${G} offset 1d`, 'How far offset goes back', '$__range', 'A number and s, m, h, d or w'],
     [`${G} offset 1d`, 'How far offset goes back', '0s', 'Longer than nothing'],
   ])('%s, %s: %s', async (q, name, text, why) => {
@@ -470,7 +470,14 @@ describe('unit:two-metrics a label of another metric', () => {
   });
   it('of a metric that isn’t 1: the values stay', async () => {
     const q = 'rate(container_network_receive_bytes_total[w])';
-    const p = await openProm(long(q));
+    const { api } = listApi({
+      pairing: async (...a) => ({
+        ...(await stubPromBrowse.pairing(...a)),
+        brings: ['node'],
+        clash: [],
+      }),
+    });
+    const p = await openProm(long(q), { api });
     const { user, dialog } = await ask('group_left', /^group_left, /);
     await user.type(within(dialog).getByRole('searchbox'), 'container memory working');
     await user.click(

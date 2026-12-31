@@ -1,8 +1,9 @@
 /** Two metrics together (T09 §4.9): what the second one is asked for, and what must be known before the press. */
 import type { PromMatcher } from '../../api/promBrowse';
 import type { FnArg } from '../../editor/lang/promql/args';
-import { isGrouped } from '../../editor/lang/promql/group';
+import { isGrouped, isUnderPercentile } from '../../editor/lang/promql/group';
 import type { PromReading } from '../../editor/lang/promql/read';
+import { parentsOf } from '../../editor/lang/promql/rewrite';
 import { outerGroup } from '../../editor/lang/promql/work';
 import { matchersOf } from './asked';
 import type { PairingNeed } from './facts';
@@ -42,7 +43,9 @@ export const filtersFor = (r: PromReading, labels: readonly string[]): readonly 
 /** The labels that the lines are named by when they are added up; null when they aren't. */
 export function groupedBy(r: PromReading): readonly string[] | null {
   if (r.root === null || !isGrouped(r.root)) return null;
-  return (outerGroup(r.root)?.grouping?.names ?? []).filter((l) => l !== 'le');
+  const g = outerGroup(r.root);
+  const isPercent = g !== null && isUnderPercentile(parentsOf(r.root), g);
+  return (g?.grouping?.names ?? []).filter((l) => !isPercent || l !== 'le');
 }
 
 /** What is asked of the source about the two; null when nothing has to pair. */

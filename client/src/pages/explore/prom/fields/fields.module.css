@@ -80,13 +80,19 @@
   font-weight: var(--font-weight-medium);
 }
 
-/* The other metric, with how many pair. */
+/* The other metric, with how many pair. A long name goes on in the next line, and the number after it stays whole. */
 .other {
   display: flex;
-  gap: calc(var(--space-1) + var(--space-0-5));
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-1) + var(--space-0-5));
   align-items: center;
   min-width: 0;
   max-width: 100%;
+}
+
+.other .metric {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* A number that says more when it is pressed. */

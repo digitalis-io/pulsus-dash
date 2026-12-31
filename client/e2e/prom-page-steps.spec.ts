@@ -100,7 +100,7 @@ test.describe('e2e:prom-page-steps', () => {
       await row.hover();
       await row.getByRole('button', { name: `Group by ${s.label}` }).click();
       await query(page).toBe(
-        `sum by (${s.label}) (rate(${s.metric}${W}) * on (${s.on}) group_left (${s.label}) max by (${s.on}, ${s.label}) (${s.from}))`,
+        `sum by (${s.label}) (rate(${s.metric}${W}) * on (${s.on}) group_left (${s.label}) group by (${s.on}, ${s.label}) (${s.from}))`,
       );
       await expect(ready(page)).toBeVisible();
       await expectTidy(page);
