@@ -123,6 +123,9 @@ func TestSilenceCountUnknown(t *testing.T) {
 		}
 		began := time.Now()
 		unknown("a preview", e.do("POST", route+"/preview", body, 200))
+		if d := time.Since(began); d >= 2*time.Second {
+			t.Errorf("a preview waited %v for the count, want about half a second", d)
+		}
 		unknown("a new silence", e.do("POST", route, body, 201))
 		if got := e.muting(); got != "work" {
 			t.Errorf("the dispatcher goes by %q", got)
@@ -144,7 +147,7 @@ func TestSilenceCountUnknown(t *testing.T) {
 }
 
 // TestSilenceUnsureRules: of a rule without an alert of a series nobody can say now whether a condition on a label of its series covers it.
-// Such rules are named, and count towards the rules to confirm.
+// Such rules are named, and count towards the rules to confirm when the scope says only what it doesn't cover.
 func TestSilenceUnsureRules(t *testing.T) {
 	clusters(t, func(t *testing.T, e *env) {
 		var want []string
@@ -176,21 +179,46 @@ func TestSilenceUnsureRules(t *testing.T) {
 			}
 			return strings.Join(out, " ")
 		}
-		for _, c := range []struct{ op, value string }{{"isNot", "db-1"}, {"is", "db-2"}, {"startsWith", "db-"}} {
-			scope := `{"conditions":[{"label":"server","op":"` + c.op + `","values":["` + c.value + `"]},{"label":"server","op":"isNot","values":["none"]}]}`
+		cond := func(label, op, value string) string {
+			return `{"label":"` + label + `","op":"` + op + `","values":["` + value + `"]}`
+		}
+		is, not := cond("server", "is", "db-2"), cond("server", "isNot", "none")
+		// Named and warned of always; confirmed only when nothing but "isNot" is open: "is" and "startsWith" name what they cover.
+		for _, c := range []struct {
+			what, conditions string
+			covers, confirm  int64
+		}{
+			{"is", is, 1, 1},
+			{"startsWith", cond("server", "startsWith", "db-"), 1, 1},
+			{"isNot", cond("server", "isNot", "db-1"), 0, 0},
+			{"isNot twice", cond("server", "isNot", "db-1") + "," + not, 1, 28},
+			{"is and isNot", is + "," + not, 1, 1},
+			{"is and isNot, of two labels", is + "," + cond("site", "isNot", "ams"), 0, 0},
+			{"isNot, with an is that the rule itself answers", not + "," + cond("severity", "is", "SEV2"), 1, 28},
+		} {
+			if c.what == "isNot" { // it covers the rule with the label of its own too
+				c.covers, c.confirm = 2, 29
+			}
+			scope := `{"conditions":[` + c.conditions + `]}`
 			p := e.preview(scope)
-			if covers(p) != "0 alerts of 1 rules: 0 firing, 0 pending, 0 nodata, 0 error" || p.obj("unsure").num("count") != 27 || uids(p) != strings.Join(want, " ") ||
-				p.num("confirmRules") != 28 || p.strs("warnings") != "nothingNow ruleLevelNotCovered unsureRules broad" {
-				t.Errorf("%s: %s", c.op, text(p))
+			ask := c.confirm > c.covers
+			if p.obj("covers").num("rules") != c.covers || p.obj("unsure").num("count") != 27 || uids(p) != strings.Join(want, " ") || p.num("confirmRules") != c.confirm ||
+				!strings.Contains(p.strs("warnings"), "unsureRules") || strings.Contains(p.strs("warnings"), "broad") != ask {
+				t.Errorf("%s: %s", c.what, text(p))
 			}
-			o := e.refused("POST", route, silence(scope, forHour), 409, "silence.confirm")
-			if h := o.obj("error").obj("hint"); h.num("confirmRules") != 28 || h.num("unsure") != 27 {
-				t.Errorf("the refusal says %v", h)
+			sent := fmt.Sprintf(`"confirmRules":%d`, c.confirm)
+			if ask {
+				o := e.refused("POST", route, silence(scope, forHour), 409, "silence.confirm")
+				if h := o.obj("error").obj("hint"); h.num("confirmRules") != c.confirm || h.num("unsure") != 27 {
+					t.Errorf("%s: the refusal says %v", c.what, h)
+				}
+				e.refused("POST", route, silence(scope, forHour, fmt.Sprintf(`"confirmRules":%d`, c.confirm-1)), 409, "silence.confirm")
+			} else {
+				e.do("POST", route, silence(scope, forHour), 201)
 			}
-			e.refused("POST", route, silence(scope, forHour, `"confirmRules":27`), 409, "silence.confirm")
-			o = e.do("POST", route, silence(scope, forHour, `"confirmRules":28`), 201)
+			o := e.do("POST", route, silence(scope, forHour, sent), 201)
 			if o.obj("unsure").num("count") != 27 || uids(o) != strings.Join(want, " ") {
-				t.Errorf("the save says %v", o["unsure"])
+				t.Errorf("%s: the save says %v", c.what, o["unsure"])
 			}
 		}
 		// Where nothing is in doubt: a rule by its name, a label that the rules set themselves, no rule in place.
@@ -202,6 +230,15 @@ func TestSilenceUnsureRules(t *testing.T) {
 			}
 			if c := p.obj("covers").num("rules"); p.num("confirmRules") != c {
 				t.Errorf("%s: %d to confirm, want %d", scope, p.num("confirmRules"), c)
+			}
+		}
+		// Rules that lose their series between the preview and the save don't refuse a narrow silence, nor one of a script with a count of its own.
+		seen := e.preview(`{"conditions":[` + is + `]}`)
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM alert_instances WHERE rule_id IN (SELECT id FROM alert_rules WHERE uid LIKE 'z-%')")
+		for _, n := range []int64{seen.num("confirmRules"), 5} {
+			o := e.do("POST", route, silence(`{"conditions":[`+is+`]}`, forHour, fmt.Sprintf(`"confirmRules":%d`, n)), 201)
+			if o.obj("unsure").num("count") != 67 {
+				t.Errorf("after the loss: %v", o["unsure"])
 			}
 		}
 	})
