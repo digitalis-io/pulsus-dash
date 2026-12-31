@@ -65,7 +65,7 @@ func (m *lineMeter) Write(b []byte) (int, error) {
 }
 
 // Whatever somebody writes into a trace, by the real route: what the server holds until the last line is written stays within a
-// large place and the room for one line, and no line is long.
+// large place and the room to work, and no line is long.
 func TestTraceGuardHostile(t *testing.T) {
 	if raceOn || testing.Short() {
 		t.Skip("bodies of up to 256 MB")
@@ -178,7 +178,8 @@ func TestTraceGuardHostile(t *testing.T) {
 		if most > 96_000_000+roomToWrite {
 			t.Errorf("%s: %d bytes were held", name, most)
 		}
-		if m.longest > 17_000_000 {
+		// With names and keys the longest is the first one, which has all of them; else that of the path or the tree.
+		if m.longest > 12_000_000 || (strings.HasPrefix(name, "keys") || strings.HasPrefix(name, "names")) && m.longest > 8_100_000 {
 			t.Errorf("%s: a line of %d bytes", name, m.longest)
 		}
 	}

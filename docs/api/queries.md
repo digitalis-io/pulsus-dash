@@ -525,17 +525,17 @@ jq -s '(map(select(.t == "head"))[0].names) as $names
   | sort_by(-.ms)[:5]' trace.ndjson
 ```
 
-- **A body without `end` isn't a whole answer.** If something fails after the first line, the last one is `{"t":"error","error":{…}}`, or the connection ends.
+- **A body without `end` isn't a whole answer.** If something fails after the first line, the last one is `{"t":"error","error":{…}}`, or the connection ends. The line before `error` may have been broken off, so read line by line and expect one that is no JSON there.
 - Names, keys, resources and texts are known by their places: `name` in `names`, `resource` among all `resource` lines, `parent` among the steps (`-1`: none). `at` says which place a line begins with. An attribute is
-  `[key, type, text]`, with the type `s` (text), `i` (whole number), `d` (number), `b` (boolean) or `x` (anything else, as JSON).
+  `[key, type, text]`, with the type `s` (text), `i` (whole number), `d` (number), `b` (boolean) or `x` (anything else, as JSON; also a value that isn't what the source says it is).
 - Times are nanoseconds after `start_ns`, which is a text, since the number is too long for many programs.
 - **`flags`** adds up what is odd about a step: 1 its parent wasn't received, 2 a ring of parents was cut, 4 its id is there twice, 8 it begins before its parent, 16 it still runs.
 - At most 100,000 steps are sent: those that held the request longest and what is above them, then level by level. `total` says how many were read, and `hidden` how many were left out below each. Those without a parent that were left out, and all below them, count for the first step. Then `path` says who held the request, worked out from all.
 - Reading stops at 256 MB or 250,000 steps. `cut` then says `bytes` or `spans`, and `total` is "at least".
-- A step has at most 128 attributes, 256 events and 128 links here, a value 4,096 bytes, and all attributes together 64 MB. What was left out is in `completeness`.
+- A step has at most 128 attributes, 256 events and 128 links here, a value 4,096 bytes, all attributes together 64 MB, and the different keys 4 MB. What was left out is in `completeness`. Its `warnings` also count steps that end before they begin (`dur` is 0) and steps with an end that can't be read (flag 16).
 - `at`, about when the trace was, in milliseconds, may help the source to find an old one. Without it, it looks everywhere.
-- **404** (`trace.not_found`): there is no such trace, or it is no longer kept.
-- **429**: too many traces are being read, by you or by others. Wait for `Retry-After` seconds. An answer must be taken steadily: who takes no megabyte within 10 seconds is cut off. After 120 seconds every answer ends.
+- **404** (`trace.not_found`): there is no such trace, or it is no longer kept. **422**: it is longer than 104 days, or none of its steps can be used.
+- **429**: too many traces are being read, by you or by others. A tenant reads one large trace at a time, and two may wait. Wait for `Retry-After` seconds. An answer must be taken steadily: who takes nothing for 10 seconds is cut off. After 120 seconds every answer ends, with the piece that is being written then.
 
 ## Attributes of traces and their values
 

@@ -80,16 +80,21 @@ A call is sent again only while no body has begun ([retries](pulsusdb.md#retries
 
 1. **Checks.** The id is 16 or 32 hex digits, not all 0; it is checked before it is used. `at` is sent on as a day before and after it; the source ignores a time as of now.
 2. **A place** ([below](#places-for-large-reads)), then one `GET` for the source's OTLP JSON. It is asked a second time only if nothing of a body has come. A 404, and an answer without a step, are 404 `trace.not_found`; so is another tenant's trace, since the source sees only the tenant's own.
+   A 404 that speaks of the address (`page not found`, or a page of HTML) is 502 instead: the binding's address is likely wrong. Any other 404 counts as "no such trace", so if all traces seem to be gone, check the data source. A trace none of whose steps has a usable id and a beginning is 422, with how many there were.
 3. **Reading.** Each step is kept as soon as its last byte is there; nothing waits for the end of a block, whose resource may come before or after its steps. All that is kept is counted first:
 
    | What | Kept |
    |---|---|
    | A step | 112 bytes: 56 for itself, 56 for what is worked out later |
    | Names of steps | 4 MB together, each once, at most 1,024 bytes; then steps come without a name |
-   | Attributes, events, links, messages, resources | 64 MB together, each text once, with 40 bytes for its place; the last sixteenth is for resources. Then steps come without theirs |
+   | Keys of attributes | 4 MB together, likewise, the last sixteenth for resources; then attributes with a new key are left out, all others stay |
+   | Attributes, events, links, messages, resources | 64 MB together, keys included, each text once, with 40 bytes for its place; the last sixteenth is for resources. Then steps come without theirs |
    | An attribute's value; a key; an event's name | 4,096; 1,024; 1,024 bytes |
    | Of a step | 128 attributes, 256 events with 128 attributes each, 128 links |
-   | A string, a number, or a nest of lists without an end | 16 KB of a string; a longer number and over 1,000 levels are 502 |
+   | A string, a number, or a nest of lists without an end | 16 KB of a string; a longer number and over 1,000 levels are 502. Of a nested value 4,096 bytes in all, with the keys of the levels that are still open |
+
+   Memory is counted when it is taken, a whole piece at a time, so what is left at the end of a piece counts, too. Names and keys count as they are written, with their escapes, since all of them are in the first line: it is never longer than about 8 MB.
+   A value that isn't what it says, such as `{"intValue":null}` or a whole number over 64 bits, is kept as it was written, with the type `x`. A step that ends before it begins is shown without a length, and one whose end can't be read as still running; both are counted in `warnings`, without `truncated`, as nothing is missing.
 
    A secret in a string is taken out before the string is cut, and where the string was longer than what was read, so is the end that could be the beginning of one.
 4. **The end.** Reading ends at the end of the trace, at 256 MB (`cut: bytes`) or at 250,000 steps (`cut: spans`), and the source is told to stop. What was read whole up to there is the answer. On every other route a body over the limit is still an error.
@@ -99,9 +104,10 @@ A call is sent again only while no body has begun ([retries](pulsusdb.md#retries
 6. **Who held it** follows T23-040: whether a step was waited for is `yes`, `no` or `unsure`, by the kinds and times of it and its parent. A step whose caller wasn't received (flag 1 or 2) is never on the path; any step may have called it, so it is in doubt in every stretch that it lies over, also between several beginnings. The page works out the same in its worker; both are held against `wire/fixtures/trace-held`.
 7. **Choosing.** Over 100,000 steps: first those that held longest, up to 20,000, each with all above it; then level by level, the longest first. Each step that is left out is counted once, at the nearest one above it that is sent. The line `path` is then worked out from all that were read:
    the stretch of a step that isn't sent goes to the next one above it, `-1` is nobody, between several beginnings, and `unsure` is how much of the stretch lies under steps of which nobody can tell whether they were waited for. With `cut` there is no `path`: nobody is named by a part.
-8. **Writing.** Lines end at 256 KB of texts or attributes. Each is flushed, zipped with gzip if the caller takes that. If the 120 s are over by then, the last line is `error`. A panic is logged without its value and ends the connection.
+8. **Writing.** Lines end at 256 KB of texts or attributes. A longer one (names and keys, the tree, the path) is written in parts, so it is never held whole. Each line is flushed, zipped with gzip if the caller takes that. If the 120 s are over by then, the last line is `error`.
+   That may be within a line: the piece being written is still finished, for which the caller has its full 10 s, and `error` begins on a line of its own. **The line before it is then no JSON.** A panic is logged without its value and ends the connection.
 
-**What it costs** (`bench:trace-server-1e5`, one machine, from a file as the source): 100,000 steps with 147 MB of JSON take 0.6 s and hold 68 MB; 250,000 steps of 317 MB take 1.1 s and hold 77 MB; two of those at once 1.3 s and 155 MB. The most that a trace of the worst form (a chain, each step held by the next) was seen to hold is 87 MB; it counts 92.
+**What it costs** (`bench:trace-server-1e5`, one machine, from a file as the source): 100,000 steps with 147 MB of JSON take 0.6 s and hold 68 MB; 250,000 steps of 317 MB take 1.1 s and hold 77 MB; two of those at once 1.3 s and 155 MB.
 
 ### Places for large reads
 
@@ -110,11 +116,14 @@ Nobody knows how large a trace is before it is read, so `BigReads` (`internal/ga
 | Guard | Number | Who waits, how long | Then |
 |---|---|---|---|
 | Traces being read | 16 a server; a tenant half of `pulsusdb.tenant_concurrency`, 1 to 8; all access tokens of a tenant together half of that, at least 1 | before the source is asked, 5 s | 429, `hint.reason: read_places`, `Retry-After: 5` |
-| Large places: needed to keep more than 8 MB | 2 a server | at most 4, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; a fifth at once |
+| Large places: needed to keep more than 8 MB | 2 a server, 1 a tenant, its access tokens included | at most 4, of a tenant 2, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; at once if no seat to wait on is free |
 | The source | 30 s to its first byte, 90 s in all | – | 504, and the call is cancelled |
-| A caller that takes no megabyte | 10 s | – | the connection is closed; the log says `trace_reader_stopped` with the tenant, without the trace |
+| A caller that doesn't take a piece (1 MB at most) | 10 s | – | the connection is closed; the log says `trace_reader_stopped` with the tenant, without the trace |
 
-A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. At most 16 × 8 + 2 × 96 = 320 MB are kept; the process may use more until the next garbage collection.
+A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and two seats, and another tenant's large trace still finds a place.
+
+**Memory.** At most 16 × 8 + 2 × 96 = 320 MB are kept of traces. Beside that each read has room to work, up to 8 MB: the step that is being read, a very deep trace while its path is worked out, the parts of a line, and the zip writer (0.8 MB). So all together take at most 450 MB; the process may use more until the next garbage collection.
+`TestTraceGuardHostile` measures what is live for traces made to break this: the most is 97 MB, for one that is as deep and as full as it may be.
 A tenant's traces never take more than half of its calls, so its boards go on.
 
 `dash_big_reads_taken`, `dash_big_reads_waiting` and `dash_big_reads_refused_total`, each with `kind` `read` or `large`, are on the [admin listener](alerting-status.md#the-admin-listener).
