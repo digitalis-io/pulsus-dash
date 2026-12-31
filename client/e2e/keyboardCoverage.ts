@@ -47,6 +47,13 @@ const SILENCE_TIME = /^(?:((?:Start|End|Last) day): .*|Silence (?:until|from|eve
 const TIME_RANGE_NAME =
   /^(?:Last \d+ (?:minutes?|hours?|days?)|\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{2}:\d{2}:\d{2} – |now[-/\w]* to )/;
 
+/** The names on the page that a name of `parseSnapshot` stands for, where it isn't the name itself. */
+export function namesOfKey(name: string): string | RegExp {
+  if (name === '<silence>') return /^Silence (?:until|from|every) /;
+  if (/^(?:Start|End|Last) day$/.test(name)) return new RegExp(`^${name}: `);
+  return name;
+}
+
 export interface SnapshotEntry {
   role: string;
   name: string;
@@ -420,7 +427,10 @@ export function keyboardHarness(
     const keys = parseSnapshot(yaml).filter((k) => k === first || k.startsWith(`${first} #`));
     if (keys.length <= 1) return first;
     const same = root
-      .getByRole(role as Parameters<Page['getByRole']>[0], { name: m[2] ?? '', exact: true })
+      .getByRole(role as Parameters<Page['getByRole']>[0], {
+        name: role === 'button' ? namesOfKey(m[2] ?? '') : (m[2] ?? ''),
+        exact: true,
+      })
       .and(page.locator(OUTSIDE_TREE));
     const n = await same.count();
     for (let i = 0; i < n; i++) {
