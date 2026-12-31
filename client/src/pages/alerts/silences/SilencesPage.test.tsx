@@ -386,6 +386,32 @@ describe('the form', () => {
     expect(screen.queryByText(/^It begins at once/)).toBeNull();
   });
 
+  it('one that was ended for today is not said to begin at once, nor drawn before its next time', async () => {
+    const noon = {
+      repeat: { ...nightly.repeat, zone: 'Europe/London', start: '12:00', end: '14:30' },
+    };
+    const app = await openSilences('silences', {
+      silences: [{ uid: 'noon', scope: { rules: ['disk-full'] }, schedule: noon, reason: 'Noon' }],
+    });
+    await screen.findByRole('region', { name: 'Muted now' });
+    await app.stub.end('noon', 'window');
+    await act(() => app.queryClient.invalidateQueries());
+    await act(() => app.router.navigate('/t/demo/alerts/silences/noon'));
+    const block = await screen.findByRole('slider');
+    expect(block).toHaveAttribute('aria-valuetext', 'Tomorrow 12:00 to 14:30');
+    expect(screen.queryByText(/^It begins at once/)).toBeNull();
+    // Nor when it is changed: the server starts it no earlier than the end that it would have had.
+    act(() => {
+      block.focus();
+    });
+    await app.user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(screen.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Today 14:30 to 14:45',
+    );
+    expect(screen.queryByText(/^It begins at once/)).toBeNull();
+  });
+
   it('says when the other silences aren’t known, or are old', async () => {
     const app = await openSilences('silences/new', {
       silences: SEEDS,
