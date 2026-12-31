@@ -371,6 +371,22 @@ counter of dropped values per key.
 
 **Dash fallback:** a TraceQL search for the slowest calls of the bucket and window.
 
+### R24 (P1) — Traces that a page can ask about
+
+**Why:** the pages of traces ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §4.3) were tried with single reads on 2026-12-31. Most answers come within half a second. These don't, or not at all:
+
+**Ask:**
+1. A trace by its id within 1 s however old it is, with an optional time range that is used. Today an old one took 6 s, and once 30 s passed without an answer.
+2. `histogram_over_time` with finer steps than doublings, or steps that the request names.
+3. The duration of the whole request in `histogram_over_time`, not only as a filter.
+4. Counts of requests that match conditions on two steps (`{ … } && { … }`), as a search has them.
+5. More than 100 steps of a trace in a search, or its first *n* by duration.
+6. A search ordered by duration, and a next page.
+7. The values of an attribute under a query as fast as without one (4.2 s against 0.06 s).
+8. An empty series, not a 500, for `topk` with `by` when nothing matches.
+
+**Dash fallback:** time limits with "Still reading", taller cells, steps in place of requests, samples that say so, and that one text of a 500 read as "no series".
+
 ## 2. Summary table
 
 | # | Pri | Requirement | Dash fallback |
@@ -395,6 +411,7 @@ counter of dropped values per key.
 | R21 | P1 | Events by trace, span and event name | LogQL JSON filters |
 | R13 | P2 | Batch query | HTTP/2 multiplexing |
 | R22 | P2 | Ingest-side attribute guard | Collector processor; conformance finding |
+| R24 | P1 | Traces that a page can ask about | Limits, samples and words that say so |
 | R23 | P2 | Exemplars on GenAI metrics | TraceQL search for slowest calls |
 | R14 | P2 | Cost estimate dry-run | Heuristics |
 | R15 | P2 | Alerting-rule evaluation | Dash evaluator |

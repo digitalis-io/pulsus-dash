@@ -43,7 +43,7 @@ EST-055): the Landscape, City, Infra and large-graph Topology views open as 3D s
 
 | Mode | Used by | Behaviour |
 |---|---|---|
-| **Orbit** (default 3D) | Atlas estate views (Map, City, Infra, 3D Topology, floors), 3D signal views, trace skyline | Rotate around a focus point over the ground plane; zoom moves toward the point under the cursor; double-click dives |
+| **Orbit** (default 3D) | Atlas estate views (Map, City, Infra, 3D Topology, floors), 3D signal views | Rotate around a focus point over the ground plane; zoom moves toward the point under the cursor; double-click dives |
 | **Fly** (toggle with `` ` ``, or hold right mouse + `W`/`A`/`S`/`D`) | Large Atlas, NOC exploration | Free first-person flight, game-editor style |
 | **Map** (2.5D, tilt-locked) | Any 3D estate view, on request | Top-down, tilt-locked, like a strategy game: pan with drag, zoom with wheel, `Q`/`E` rotate. Selected from the orbit gizmo's top face or the palette ("camera: map"); never the default |
 

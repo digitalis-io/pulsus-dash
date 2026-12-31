@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.16-rc · 2026-12-22 |
+| **Version** | 1.17-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (metric matrix, framing, cancel, R1 harness (A1 decode)) → M-UI1 (heatmap, IndexedDB, priorities, events) → M-UI2 (all signals) → M-UI3 (pyramids, compare, change feed) |
 | **Related ADRs** | [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T04-wire-format-and-data-plane.md (not tracked) |
@@ -339,6 +339,15 @@ The same response carries three more parts:
 
 The critical path is computed client-side by the waterfall layout ([T02 §4.8](T02-vis-engine.md#48-every-vis-in-05-mapped-to-primitives)).
 
+*Amended (2026-12-31, [ADR-0099](../adr/0099-one-trace-as-columns-in-lines.md)):* pages and programs read a trace as JSON lines, not as these parts.
+
+#### T04-020 — A trace is lines of columns
+**MUST** — A trace MUST be sent as `application/x-ndjson`, one `TraceLine` (`api/openapi.yaml`) a line: `head`, then `texts` and `resource` before their first use, `tree`, `path` if steps were left out, `detail`, and `end`. A parent MUST come
+before its children, and times MUST be exact ns from `head.start_ns`. A reader MUST take a body without `end`, or with the line `error`, as failed, and MUST NOT rely on a chunk ending with a line. An attribute has its place in `keys`, its type and the place of its value in the texts,
+so nothing is sent twice.
+
+Tests: `unit:trace-lines` (the fixtures `wire/fixtures/trace-lines` are lines of the schema, from `head` to `end`), `unit:traces-api`.
+
 **`profile_flame/1`** and **`profile_flame_diff/1`**. These come from the Connect `FlameGraph`, whose
 nodes are `[x offset (delta), total, self, name index]` per level (API §5). The BFF prefix-sums the
 offsets, so each row is a ready M3 rect.
@@ -608,7 +617,7 @@ BFF parses it.
 | `log_volume` | v1 (#65): `sum by (level, detected_level) (count_over_time(<text>` newline `\| drop __error__ [<step>s]))` on `/api/logs/v1/query_range`, normalised to one series per level (a point at `t` counts `(t − step, t]`); `/api/logs/v1/volume` (bytes, top-N vector) is for later top-N use | `metric_matrix.grid` (over time) or `compare/1` single side (top-N) | — |
 | `log_patterns` | `/api/logs/v1/patterns` × 2 | `log_patterns` | R9 |
 | `log_fields` | `/api/logs/v1/detected_fields` | `compare/1` (single side) | R6 |
-| `trace_fetch` | `/api/traces/v1/trace/{id}` (protobuf) | `trace_tree` + parts | — |
+| `trace_fetch` | `/api/traces/v1/trace/{id}` | JSON lines (T04-020) | — |
 | `traceql_search` | `/api/traces/v1/search` | `span_points` (root spans) | — |
 | `traceql_metrics` | `/api/traces/v1/metrics/query_range` (native trace-metrics body) | `metric_matrix.grid` / `heatmap` | R1 |
 | `span_points` | — (R2 not available) | `span_points` | R2 → `heatmap` + brushed `trace_fetch` |
@@ -1006,7 +1015,7 @@ the nightly storyboard run on any non-self-telemetry write (`e2e:no-pulsusdb-wri
 |---|---|
 | M-UI0 | DSF v1, `labels`, `metric_matrix.grid/sparse`, `coverage`, `error`; `/query` + cancel; R1 harness (A1 decode). DSF v1 and `/query` + cancel land with #41 and #42 |
 | M-UI1 | `log_lines` (LogQL stream panels, #49); `heatmap`; IDB `chunks` and `scenes` (show cached first); ranks and priorities; generations; time-split conversion; `events` from Postgres (annotations, alert transitions); Postgres virtual series in `metric_matrix.grid`; WS `live_metric` for LIVE charts |
-| M-UI2 | `log_patterns`, `trace_tree` + parts, `span_points` (fallback), `profile_flame(_diff)` (interim JSON until #68 Part B); WS `tail` |
+| M-UI2 | `log_patterns`, traces as lines (T04-020), `span_points` (fallback), `profile_flame(_diff)` (interim JSON until #68 Part B); WS `tail` |
 | M-UI3 | `entities`, `entity_edges`, `health_pyramid` (R4 or Postgres fallback), `compare`, PulsusDB change feed in `events`; WS `changes`; IDB `pyramids` |
 | M-UI4 | WS `alerts`, `collab` |
 
@@ -1073,3 +1082,4 @@ support in the BFF for one release.
 | 1.15-rc | 2026-12-03 | #611: §5.2 note: an engine that dies mid-decode keeps the answer (a restart decodes the kept reads again; after a fatal device loss the worker stays as the page's decoder); the JSON retry for a lost engine stays only for a trap that ends it |
 | 1.16-rc | 2026-12-22 | #811 ([ADR-0087](../adr/0087-range-requests-of-one-length-per-step.md)): §6.1 the memory tier: requests of one length per step with a pad, fresh buckets kept, settled after the longer of 5 min and the pad, the coarse pass skipped when it saves no request |
 | 1.14-rc | 2026-12-03 | #609 (with #556): §5.2 note: a DSF answer waits for a decode slot instead of a JSON retry, and at the waiting answers' 32 MiB bound pauses reading instead of being refetched; the JSON retry stays for `limit`, `ids`, `gone` and an engine full with none of the client's decodes; each retry marked `rum:dsf_declined` |
+| 1.17-rc | 2026-12-31 | New T04-020: a trace is lines of columns; §4.3 `trace_tree/1` amended (ADR-0099) |

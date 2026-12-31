@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.24-rc · 2026-12-31 |
+| **Version** | 1.25-rc · 2026-12-31 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -266,7 +266,7 @@ board panel gap.
 
 | Element | Behaviour | Requirement |
 |---|---|---|
-| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL; Traces and Profiles when they exist), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
+| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL; TraceQL and Service map, and Profiles, when they can be used), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
 | Page header, left | Breadcrumb of ancestors, page title (truncates first), star toggle on boards; in the Space, the depth-gauge breadcrumb | IA-016, IA-017 |
 | Page header, right | ⌘K entry, alert count, AI dock toggle, time range picker, refresh control, user menu | IA-016 |
 | Breadcrumb | Depth gauge; each crumb is a dropdown of siblings | IA-017 |
@@ -443,7 +443,8 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | Pattern | Opens |
 |---|---|
 | `/t/{tenant}/space/{scene}?e={entityRef,...}&from=…&to=…&cmp=-7d&f={filters}&cam={compact camera}&persp={perspective}` | A Space scene (Atlas, Lens, Edge Lens) with Context and camera |
-| `/t/{tenant}/query/{language}?q={queries}&from=…&to=…&f={filters}` | A Query workbench, `language` = `promql` \| `logql` (later those of traces and profiles), with its queries and Context |
+| `/t/{tenant}/query/{language}?q={queries}&from=…&to=…&f={filters}` | A Query workbench, `language` = `promql` \| `logql` (later that of profiles), with its queries and Context |
+| `/t/{tenant}/query/traceql`, `…/traceql/trace/{id}`, `…/traceql/compare`, `…/traceql/map` | The four pages of traces: find, one trace, two, the map of calls. One route; an address below it that is none of them is not found. Their keys: [T09](../technical/T09-query-editors.md) T09-023 |
 | `/t/{tenant}/boards` | The Boards list |
 | `/t/{tenant}/board/{boardUid}?e={entityRef,...}&var-x=…&f={filters}&collapse={sectionId}&expand={sectionId}&from=…&to=…&vp={focusedViewport}&map={mapView}&geo={mapArea}&panel={panelId}&alert={ruleUid}.{instance}.{at}` | A Board with the entity set, variables, filters, View-mode section state, time, focused viewport, map views and map area; with `panel` and `alert`, that alert marked on that panel (ALR-105) |
 | `/t/{tenant}/inv/{investigationId}#evidence-{n}` | An Investigation, scrolled to evidence item n |
@@ -657,3 +658,4 @@ tenant table, with the acceptance unchanged.
 | 1.22-rc | 2026-12-28 | The sidebar's section Explore is Query, with PromQL and LogQL in place of Metrics and Logs (owner): IA-021, §3.1, and §4 their addresses, the first ones kept as redirects. Code, message ids, API and gate names keep `explore`, and "Explore" in the technical designs is this section |
 | 1.23-rc | 2026-12-29 | #883: IA-021 on a phone the sidebar is a sheet |
 | 1.24-rc | 2026-12-31 | IA-029 note: saved queries follow the areas |
+| 1.25-rc | 2026-12-31 | §4 the addresses of the four pages of traces; §3.1 their items in the menu, once they can be used |

@@ -3,15 +3,15 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.1-rc · 2026-11-25 |
+| **Version** | 1.2-rc · 2026-12-31 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
 
 This version covers the **flame graph** (rules T23-001 to T23-039, [VIZ-105](../product/05-visualisation-catalogue.md#viz-105--3d-flame),
 [VIZ-106](../product/05-visualisation-catalogue.md#viz-106--flame-top-suspects) and mockup
-[40-flame-3d](../mockups/40-flame-3d.svg)). The node graph, trace and hierarchy panels are added by #156
-(T23-040 onward).
+[40-flame-3d](../mockups/40-flame-3d.svg)) and **traces** (T23-040 to T23-048). The node graph and hierarchy panels are added by #156
+(T23-049 onward).
 
 ## 1. Context & problem
 
@@ -32,7 +32,7 @@ Goals: the 2D icicle with zoom, search, top table, suspects rail, minimap, crumb
 labels, VIZ-078 features, linked dock and morph (M-UI3); diff, ghost and sandwich in 3D (M-UI3).
 
 Non-goals:
-- the node graph, trace and hierarchy panels (#156; T23-040 onward);
+- the node graph and hierarchy panels (#156; T23-049 onward);
 - the profile routes, schemas, errors and types of the data plane (#162);
 - the flame landscape over time (#163, VIZ-107–114);
 - span to profile ([SRF-048](../product/04-surfaces.md#srf-048--span-to-profile)).
@@ -55,6 +55,13 @@ Non-goals:
 | [SRF-046](../product/04-surfaces.md#srf-046--flame-graph-diff-and-top-table) | §4 (T23-006, T23-013, T23-023), §5 (type switcher) | `e2e:flame-types`; `e2e:flame-baseline-range`; `unit:flame-diff`; `unit:flame-diff-cost` |
 | [INT-016](../product/03-interaction-model.md#int-016--esc-and-enter-ladder) | §4 (T23-011) | `e2e:flame-escape` |
 | [VL-004](../product/08-visual-language.md#vl-004--a-problems-glow-outshines-the-rest) | §4 (T23-006, T23-015) | `golden:flame3d` |
+| [VIZ-033](../product/05-visualisation-catalogue.md#viz-033--lanes-of-a-trace), [SRF-042](../product/04-surfaces.md#srf-042--who-held-the-request) | §4.3 (T23-040 to T23-045) | `prop:path-covers`, `unit:findings`, `golden:trace-lanes`, `e2e:trace-page` (owed) |
+| [SRF-085](../product/04-surfaces.md#srf-085--no-name-is-built-in) | §4.3 (T23-041) | `ci:no-built-in-names`; `unit:splits-parity` (owed) |
+| [SRF-086](../product/04-surfaces.md#srf-086--a-large-trace-is-honest) | §4.3 (T23-043) | `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` (owed) |
+| [SRF-040](../product/04-surfaces.md#srf-040--requests-by-duration-come-first) | §4.3, T07-039 | `e2e:traces-find` (owed) |
+| [SRF-045](../product/04-surfaces.md#srf-045--trace-diff) | §4.3 (T23-046) | `unit:steps-match`, `e2e:trace-compare` (owed) |
+| [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.3 (T23-047) | `unit:map-layout`, `e2e:service-map` (owed) |
+| [SRF-088](../product/04-surfaces.md#srf-088--traces-on-boards) | §4.3 (T23-048) | `e2e:trace-panels` (owed) |
 
 ## 4. Design
 
@@ -326,6 +333,60 @@ Inspector read "cost ±p % · share ±b pts · self ±q %", always finite. The m
 self grew, m self shrank". Labels add "+", "−", "+ new" or "− removed" when placed. Frames too small
 for a cue merge per T23-004 with counts disclosed.
 
+### 4.3 Traces
+
+What a trace is told apart by is called its **split**. A step **holds** the request while the first step waits for it and for nothing below it; the stretches it held, one after the other, are the **path**. Server and worker work these out by the same rules over the same fixtures.
+
+#### T23-040 — The path covers the request
+**MUST** — The path begins with the first step at its end and goes back. In a step, children are taken by end, the latest first, then by start, the latest first. One that starts at or after the moment reached is skipped. If a child ends before that moment, the step held from there to it; then the child holds from its
+start to the earlier of its end and the moment, by the same rule. What is left down to the start of the step is held by the step. The stretches MUST cover the first step from its start to its end, without a gap or an overlap. **Own time** is the duration less what children cover; **held** is the time on the path.
+
+| Case | Rule |
+|---|---|
+| A child ends after its parent | Cut to the parent on the path, drawn as it is; after a producer, "went on after the answer" |
+| A child starts before its parent | Cut to the parent and marked "clock differs"; nothing is moved |
+| The parent wasn't received | It hangs under the first step, hatched, and is never on the path unless there is no first step |
+| No first step, or several | One is made up from the earliest start to the latest end: "Several beginnings" |
+| A ring; an id twice | Cut at the step with the earliest start; the first one is kept, the other has no children |
+| Still running | It ends at the latest time known, and its right end is open |
+| Reading stopped early | No path, nothing held, no findings |
+
+#### T23-041 — One rule chooses the split
+**MUST** — Candidates are attributes with 2 to 24 values that at least 90 % of the steps have. The score is the share of remote calls (a client or producer step and its child on the other side) where the value changes, less the share of inner calls where it changes; a share of no calls is 0. The highest is
+taken; of equal ones that with fewer values, then shorter values, then by name. If none is above 0, the split is the step's name: with over 24 names the 23 that held longest and one lane for the rest. The split MUST be named where it is used, be changeable there, and a remembered choice MUST win if it has two values here.
+
+#### T23-042 — Lanes say who held it
+**MUST** — A lane for each value of the split, in the order in which they first work, each step at the lowest free level. Hue is the lane, `series-1` to `series-8` in order and again, always with its name. Strength is held or not: the path at full strength, all else at the pale end of the same hue. A step that waits is a
+thin track. A failure is a `failing` bar at the right end with its word, never a fill. Nothing is said by colour alone, `←` and `→` step along the path and speak each step, and `Shift+T` shows the table.
+
+#### T23-043 — Drawing is bounded and counts what it joins
+**MUST** — At most 24 lanes and 4,000 shapes, and 8 ms of script a frame; reading and working out in the worker at most 1.5 s and 150 MB for 100,000 steps. Only steps in view are visited; a lane with 150 of them or more is a silhouette of how many were at work; steps under a pixel join. What is joined, hidden or left out MUST be counted on the page.
+
+#### T23-044 — Moving is along the time
+**MUST** — Dragging moves, and runs out when let go; the wheel zooms at the pointer; `Shift` and a sideways wheel move; a double-click fits the step. The lanes never move up or down by it. A press selects, a drag never does. Under reduced motion every move is a cut.
+
+#### T23-045 — Sentences are rules with numbers
+**MUST** — A sentence above a picture of traces is made by fixed rules from its numbers, never by a guess. Of one trace: who held longest, and one more finding of the same lane; under 25 % of the request nobody is named, but the first three. At most three findings are shown, the rest behind "n more":
+
+| Finding | Rule |
+|---|---|
+| Attempts | Siblings of one name, two or more failed, at most one didn't |
+| In a row | Eight or more siblings of one name, none overlapping, together 5 % or more |
+| Waited together | Over five steps of one name, each over 10 % of the request, that end within 0.4 % of it |
+| Errors began in | A failure without a failed child; it stopped at the first step above that didn't fail, or reached the caller |
+| Nothing recorded | Own time over 20 % of the request in a step that has children |
+| Went live | An event of ours in the hour before whose text names a value of the lane that held it |
+
+#### T23-046 — Two traces are matched by their paths
+**MUST** — Steps of the paths joined by lane and name, attempts of one call as one, are matched in order by the longest common row; the rest is new or gone, and hatched. A change under 5 ms or 5 % is "about the same". From 12 steps on, the six largest changes have a band. The step that explains at least a quarter of the difference is named; else the difference is "spread over n steps".
+
+#### T23-047 — The map of calls
+**MUST** — Columns by the longest way from an entry, rings broken at the weakest call, six columns at most; the same data gives the same map. At most 60 boxes: those that need a look stay single. One **needs a look** if over 5 % fail and that is twice the usual, or if its 95th percentile is over 1.5 times the usual, from 100 steps on; the usual is
+the same length of time a day before, and without it only failures count. It starts in 2D at every size; standing up, each column is a floor (ADR-0100).
+
+#### T23-048 — Panels of traces
+**MUST** — Four kinds on boards: one trace (a fixed one, one of a variable, or the slowest), slow traces with a strip of who held each, who held the requests over time (an area, or a number for one value), and what is different. They MUST read only while in sight, through the same guards as the pages (T06-031), and say when a trace is no longer kept. Panels draw at full strength.
+
 ## 5. Interfaces
 
 ### 5.1 Types and board options
@@ -545,3 +606,4 @@ None. Owner decisions of 2026-11-24:
 |---|---|---|
 | 1.0-rc | 2026-11-24 | #152: created for the flame graph: rules T23-001 to T23-025, interfaces and the interim JSON mapping to T04 §4.3, budget and gates, tests, the implementation issues I1–I4; VIZ-105, VIZ-106; mockup 40-flame-3d |
 | 1.1-rc | 2026-11-25 | #164 ([T25](T25-inspector-and-pivots.md)): T23-024 sends `{type:'flame', target}`, with actions per T25-015 and pivots per T25-009 and T25-010; T23-011 registers its pre steps (exit Fly, clear brush, clear search) and post steps (re-root, overview) with T25-007 |
+| 1.2-rc | 2026-12-31 | Traces: new §4.3 with T23-040 to T23-048 (path, split, lanes, bounds, moving, sentences, two traces, map, panels); Satisfies rows. The node graph and hierarchy panels move to T23-049 onward |

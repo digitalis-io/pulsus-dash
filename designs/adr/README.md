@@ -91,6 +91,9 @@
 | [0096](0096-mapped-texts-in-the-format-looks-on-the-marks.md) | Value mappings: their texts travel in a field's format on the seam, their states and colours on the marks; a stat's mapped colour is apart from its settled one; amends 0071 | Accepted |
 | [0097](0097-a-stat-grid-steps-down-to-a-wall.md) | A stat grid steps down as its panel gets smaller, from name over value to a wall of cells that has every series, up to 400; its notes make way; amends 0051 | Accepted |
 | [0098](0098-silences-are-decided-at-the-deadline.md) | Silences are decided when a message is decided, never by the evaluator: a muted alert is carried and told again; one concept for now, planned and repeating, quiet hours on a route; windows are rows; new alerts first; amends 0077, 0086 | Proposed |
+| [0099](0099-one-trace-as-columns-in-lines.md) | One trace goes to the browser as columns in JSON lines, is read in an application worker, and is drawn without the engine; amends T04 §4.3 `trace_tree` | Proposed |
+| [0100](0100-boxes-that-stand-up.md) | The chart seam gets boxes that stand up: a 3D form only, whose flat pose is the caller's own 2D picture | Proposed |
+| [0101](0101-the-map-of-calls-is-counted-from-a-sample.md) | The map of calls is plain JSON, counted from a sample of traces, with at most 60 boxes; 0040 stays for the estate | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.
