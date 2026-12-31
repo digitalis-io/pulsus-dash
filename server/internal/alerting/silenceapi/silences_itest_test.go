@@ -424,7 +424,7 @@ func TestSilenceBroad(t *testing.T) {
 		broad := func(what, scope string, want int64) {
 			t.Helper()
 			p := e.preview(scope)
-			if got := p.has("confirmRules"); got != (want > 0) || p.num("confirmRules") != want || strings.Contains(p.strs("warnings"), "broad") != (want > 0) {
+			if strings.Contains(p.strs("warnings"), "broad") != (want > 0) || p.num("confirmRules") != p.obj("covers").num("rules") || (want > 0 && p.num("confirmRules") != want) {
 				t.Errorf("%s: %v, want %d rules to confirm", what, p, want)
 			}
 			if want == 0 {
@@ -878,7 +878,7 @@ func (scoped) BoardAllowed(context.Context, *core.RequestCtx, core.Permission, s
 	return false, nil
 }
 
-// TestSilenceScopedReader: a rule that the caller can't read is unknown, its alerts aren't shown and only counted.
+// TestSilenceScopedReader: a rule that the caller can't read is unknown, its alerts are neither shown nor counted.
 func TestSilenceScopedReader(t *testing.T) {
 	clusters(t, func(t *testing.T, e *env) {
 		shop(e)
@@ -891,7 +891,7 @@ func TestSilenceScopedReader(t *testing.T) {
 		e.refused("POST", route+"/preview", silence(`{"alerts":[{"rule":"payroll","instance":"`+id+`"}]}`, forHour), 422, "silence.unknown /scope/alerts/0/rule")
 		p := e.preview(`{"conditions":[{"label":"server","op":"is","values":["db-1"]}]}`)
 		raw, _ := json.Marshal(p)
-		if covers(p) != "2 alerts of 2 rules: 2 firing, 0 pending, 0 nodata, 0 error" || len(p.list("items")) != 1 || p.num("hidden") != 1 || strings.Contains(string(raw), "kim") {
+		if covers(p) != "1 alerts of 1 rules: 1 firing, 0 pending, 0 nodata, 0 error" || len(p.list("items")) != 1 || strings.Contains(string(raw), "kim") {
 			t.Errorf("the preview: %s", raw)
 		}
 		if raw, _ := json.Marshal(e.do("GET", route+"/labels", "", 200)); strings.Contains(string(raw), "person") {
