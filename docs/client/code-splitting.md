@@ -115,8 +115,8 @@ panels with logs need. `logDecoder` (`api/http/logDecoder.ts`, a `chunkLoader`) 
   its place in the board's scheduler.
 
 `unit:logs-decoder-late` (`api/http/logsLate.test.ts`, and `logsGone.test.tsx` for the text on a board
-and on the LogQL page) covers these. It took 2 336 bytes out of the
-initial JS (238 431 to 236 095) and added 773 to the total.
+and on the LogQL page) covers these, and `e2e:lazy-views` in a browser. The move took 2 336 bytes out of
+the initial JS (238 431 to 236 095) and added 773 to the total; the error of its own took about 250 back.
 
 To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.
 To add an on-demand dialog, give it a module of its own that the route imports only with
