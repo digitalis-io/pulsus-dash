@@ -136,7 +136,7 @@ function PromView(): JSX.Element {
   const time = useTimeContext();
   const { window: win, dispatch, anchorMs, refreshEpoch, search, timeZone } = time;
   const { params, set } = useExploreParams();
-  const { asks, set: setAsks } = usePromAsks();
+  const { asks, saved, set: setAsks } = usePromAsks();
   const { queries } = asks;
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
@@ -158,12 +158,12 @@ function PromView(): JSX.Element {
     trays.current = c;
   }, []);
   const setWhole = useCallback<SetQuery>(
-    ({ q: whole }, o) => {
-      setAsks(asksOf(whole), o);
+    ({ q: whole, saved: of }, o) => {
+      setAsks(asksOf(whole), of, o);
     },
     [setAsks],
   );
-  const query = useTextQuery(whole, setWhole, editorRef, tenant, inHand, readWhole);
+  const query = useTextQuery(whole, saved, setWhole, editorRef, tenant, inHand, readWhole);
   const { draft, act, amend, settle, change } = query;
   const pressed = useMemo<PressedQuery>(
     () => ({
@@ -588,7 +588,7 @@ function PromView(): JSX.Element {
     setAll('');
     setRunRefusal(null);
     setCleared((n) => n + 1);
-    act(() => wholeOf(NOTHING));
+    query.clear(wholeOf(NOTHING));
   };
   // A press that waits is what was done last: Undo takes that back, and Redo has nothing after it.
   const onUndo = useCallback((): boolean => stop() || undo(), [stop, undo]);

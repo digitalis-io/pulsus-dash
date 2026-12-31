@@ -122,7 +122,7 @@ function LogsView(): JSX.Element {
   const { window: win, dispatch, refreshEpoch, manualEpoch, search, timeZone } = time;
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const { params, set } = useLogsParams();
+  const { params, saved, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
   const { q, dir } = params;
@@ -151,7 +151,7 @@ function LogsView(): JSX.Element {
     () => (labels.values === null ? undefined : [...labels.values, 'detected_level']),
     [labels.values],
   );
-  const query = useLogQuery(q, set, editorRef, labelNames, tenant);
+  const query = useLogQuery(q, saved, set, editorRef, labelNames, tenant);
   const { draft, apply, run, undo, redo } = query;
 
   // --- the run ---
@@ -729,7 +729,8 @@ function LogsView(): JSX.Element {
                 <Message title={tl('unread.title')} detail={tl('unread.detail')}>
                   <Button
                     onPress={() => {
-                      runText('');
+                      setNotices(NO_NOTICES);
+                      query.clear('');
                     }}
                   >
                     {tl('unread.again')}

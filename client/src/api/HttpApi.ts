@@ -17,6 +17,7 @@ import type { PromBrowseApi } from './promBrowse';
 import type { TracesApi } from './traces';
 import type { UsersApi } from './users';
 import type { SilencesApi } from './silences';
+import type { SavedQueriesApi } from './savedQueries';
 import type { components, paths } from './gen/schema';
 import {
   DecodeError,
@@ -922,6 +923,10 @@ export class HttpApi implements Api {
 
   silences(): Promise<SilencesApi> {
     return import('./http/silences').then((m) => new m.HttpSilences(this.client));
+  }
+
+  savedQueries(): Promise<SavedQueriesApi> {
+    return import('./http/savedQueries').then((m) => new m.HttpSavedQueries(this.client));
   }
 
   tokens(): Promise<TokensApi> {

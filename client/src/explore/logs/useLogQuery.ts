@@ -5,13 +5,14 @@
 import { useCallback, useMemo, useState, type RefObject } from 'react';
 import { editQuery, type Edit, type FieldParser, type Refusal } from '../../editor/lang/logql/edit';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
+import type { SavedParam } from '../../state/savedParam';
 import type { useLogsParams } from '../../state/useLogsParams';
 import { remember } from '../query/remember';
 import { useTextQuery, type TextQuery } from '../query/useTextQuery';
 
 export interface LogQueryControl extends Omit<
   TextQuery,
-  'change' | 'now' | 'value' | 'act' | 'turn' | 'settle' | 'amend'
+  'change' | 'now' | 'value' | 'act' | 'turn' | 'amend'
 > {
   /**
    * Makes the edits in the text as it stands, typed or run, and runs it. Null when that is done; `same` when the query says so
@@ -22,6 +23,7 @@ export interface LogQueryControl extends Omit<
 
 export function useLogQuery(
   q: string,
+  saved: SavedParam | null,
   set: ReturnType<typeof useLogsParams>['set'],
   editor: RefObject<QueryEditorHandle | null>,
   /** Names of labels and metadata, for `editQuery`; undefined while they aren't known. */
@@ -29,7 +31,13 @@ export function useLogQuery(
   /** Whose queries Undo goes through. */
   tenant: string,
 ): LogQueryControl {
-  const { draft, now, change, run, undo, redo, canUndo } = useTextQuery(q, set, editor, tenant);
+  const { draft, now, change, run, undo, redo, canUndo, settle, clear, names } = useTextQuery(
+    q,
+    saved,
+    set,
+    editor,
+    tenant,
+  );
   // The parsers that clicks added to a text in this visit.
   const [parsers] = useState(() => new Map<string, readonly FieldParser[]>());
   const apply = useCallback(
@@ -47,7 +55,7 @@ export function useLogQuery(
     [draft, now, change, parsers, labels],
   );
   return useMemo(
-    () => ({ draft, apply, run, undo, redo, canUndo }),
-    [draft, apply, run, undo, redo, canUndo],
+    () => ({ draft, apply, run, undo, redo, canUndo, settle, clear, names }),
+    [draft, apply, run, undo, redo, canUndo, settle, clear, names],
   );
 }

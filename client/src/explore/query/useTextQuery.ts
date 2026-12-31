@@ -20,6 +20,7 @@ import {
 } from 'react-router';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import type { FieldTurn, TextChange } from '../../editor/view';
+import { readSaved, SAVED_PARAM, savedText, type SavedParam } from '../../state/savedParam';
 import { Draft } from './draft';
 import { Steps } from './steps';
 
@@ -51,10 +52,30 @@ export interface TextQuery {
   readonly settle: () => void;
   /** Changes it without a step. */
   readonly amend: (change: (whole: string) => string) => void;
+  /** Asks for `whole`, of no saved query: a step, before which what was typed has one of its own. */
+  readonly clear: (whole: string) => void;
+  readonly names: StepNames;
 }
 
-/** Puts what is asked for in the address. */
-export type SetQuery = (p: { readonly q: string }, o: { readonly replace: boolean }) => void;
+/** Which saved query the page is of (T09-022). None of these is a step. */
+export interface StepNames {
+  /** All that is asked for, with what is typed and not run. */
+  readonly typed: () => string;
+  /** The one now, with the state that a change of it must be sent with (`Steps.name`). */
+  readonly now: () => SavedParam | null;
+  /** What stands there was saved as `name`; it runs, if it hasn't yet. */
+  readonly give: (name: SavedParam) => void;
+  /** A change of `uid` made here, sent with the state `sent`, has made `got` of it. */
+  readonly became: (uid: string, sent: string, got: string) => void;
+  /** The page is of `uid` no more, nor is any step. */
+  readonly forget: (uid: string) => void;
+}
+
+/** Puts what is asked for in the address, and which saved query that is of. */
+export type SetQuery = (
+  p: { readonly q: string; readonly saved: SavedParam | null },
+  o: { readonly replace: boolean },
+) => void;
 
 /**
  * A page that asks for more than the text in its field, all of it in one string: that is what Undo and Back go through. The
@@ -87,6 +108,8 @@ const readQ = (search: URLSearchParams): string => search.get('q') ?? '';
 export function useTextQuery(
   /** What the address asks for: the text, or all of it (`whole`). */
   q: string,
+  /** Which saved query it says that is of. */
+  saved: SavedParam | null,
   set: SetQuery,
   editor: RefObject<QueryEditorHandle | null>,
   /** Whose queries Undo goes through. */
@@ -98,8 +121,8 @@ export function useTextQuery(
   const { key } = useLocation();
   const [draft] = useState(() => new Draft(whole.textOf(q)));
   // Another tenant begins a list of its own, with the query it comes with.
-  const [own, setOwn] = useState(() => ({ tenant, steps: new Steps(q) }));
-  if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q) });
+  const [own, setOwn] = useState(() => ({ tenant, steps: new Steps(q, saved) }));
+  if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q, saved) });
   const { steps } = own;
   const canUndo = useSyncExternalStore(steps.subscribe, () => steps.canUndo);
   /** Which text the field has. */
@@ -119,6 +142,7 @@ export function useTextQuery(
   // In the commit of an entry of the history. The text of a run of this page changes nothing here: the draft had it already,
   // and may have gone on since.
   const seen = useRef({ steps, q });
+  const savedKey = savedText(saved);
   useLayoutEffect(() => {
     const before = seen.current;
     seen.current = { steps, q };
@@ -127,11 +151,11 @@ export function useTextQuery(
       whole.begin(q);
       // Also where it is the same: what was typed and not run was about the other one.
       put(q);
-    } else if (steps.arrived(q)) {
+    } else if (steps.arrived(q, readSaved([[SAVED_PARAM, savedKey]]))) {
       whole.moved(was, q);
       put(q, true);
     }
-  }, [steps, q, key, whole, put]);
+  }, [steps, q, savedKey, key, whole, put]);
 
   // Back and Forward, as the router says it: the page may draw the entry later, or never when it is the one drawn already, and
   // the text and Undo must be where the address is by the next press.
@@ -153,10 +177,11 @@ export function useTextQuery(
       if (isUnderWay || !hasArrived) return;
       at = location.key;
       if (historyAction !== NavigationType.Pop || location.pathname !== page.current) return;
-      const to = read(new URLSearchParams(location.search));
+      const search = new URLSearchParams(location.search);
+      const to = read(search);
       const { steps: mine } = seen.current;
       const was = mine.now;
-      if (!mine.went(to)) return;
+      if (!mine.went(to, readSaved([...search]))) return;
       whole.moved(was, to);
       put(to);
     });
@@ -164,11 +189,11 @@ export function useTextQuery(
 
   /** Asks for `to` when the field has `text`; false when that is so already. */
   const send = useCallback(
-    (to: string, text: string): boolean => {
+    (to: string, text: string, name?: SavedParam | null): boolean => {
       whole.moved(steps.now, to);
       put(to, whole.textOf(to) === text);
-      if (!steps.run(to)) return false;
-      set({ q: to }, { replace: false });
+      if (!steps.run(to, name)) return false;
+      set({ q: to, saved: steps.name }, { replace: false });
       return true;
     },
     [steps, set, whole, put],
@@ -212,20 +237,53 @@ export function useTextQuery(
     (make: (whole: string) => string) => {
       const to = make(steps.now);
       steps.amend(to);
-      set({ q: to }, { replace: true });
+      set({ q: to, saved: steps.name }, { replace: true });
     },
     [set, steps],
   );
+  const clear = useCallback(
+    (to: string) => {
+      settle();
+      send(to, draft.get(), null);
+    },
+    [draft, send, settle],
+  );
+  const names = useMemo<StepNames>(() => {
+    const rewrite = (): void => {
+      set({ q: steps.now, saved: steps.name }, { replace: true });
+    };
+    const typed = () => whole.withText(steps.now, draft.get());
+    return {
+      typed,
+      now: () => steps.name,
+      give: (name) => {
+        const text = draft.get();
+        if (text !== whole.textOf(steps.now) && send(typed(), text, name)) return;
+        steps.give(name);
+        rewrite();
+      },
+      became: (uid, sent, got) => {
+        const was = steps.name;
+        steps.became(uid, sent, got);
+        if (was?.uid !== uid || was.etag === steps.name?.etag) return;
+        steps.give({ uid, etag: got });
+        rewrite();
+      },
+      forget: (uid) => {
+        if (steps.forget(uid)) rewrite();
+      },
+    };
+  }, [set, steps, whole, draft, send]);
 
   const go = useCallback(
     (was: string, to: string | null): boolean => {
       if (to === null) return false;
       whole.moved(was, to);
       put(to);
-      set({ q: to }, { replace: false });
+      set({ q: to, saved: steps.name }, { replace: false });
       return true;
     },
-    [set, whole, put],
+    [set, whole, put, steps],
   );
   const undo = useCallback(
     (by = 1) => {
@@ -258,7 +316,22 @@ export function useTextQuery(
   const value = useSyncExternalStore(subscribe, now);
 
   return useMemo(
-    () => ({ draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend }),
-    [draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend],
+    () => ({
+      draft,
+      now,
+      value,
+      change,
+      run,
+      undo,
+      redo,
+      canUndo,
+      act,
+      turn,
+      settle,
+      amend,
+      clear,
+      names,
+    }),
+    [draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend, clear, names],
   );
 }

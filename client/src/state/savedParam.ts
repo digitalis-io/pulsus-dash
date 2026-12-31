@@ -25,14 +25,17 @@ export function readSaved(rest: readonly SearchParamPair[]): SavedParam | null {
   return { uid, etag: known ? etag : null };
 }
 
+/** As the address has it; empty: none. */
+export const savedText = (saved: SavedParam | null): string =>
+  saved === null ? '' : saved.etag === null ? saved.uid : `${saved.uid}.${saved.etag}`;
+
 /** `rest` with `saved` in place of the one it had, sorted by key; null takes it out. */
 export function withSaved(
   rest: readonly SearchParamPair[],
   saved: SavedParam | null,
 ): SearchParamPair[] {
   const out: SearchParamPair[] = rest.filter(([k]) => k !== SAVED_PARAM);
-  if (saved !== null)
-    out.push([SAVED_PARAM, saved.etag === null ? saved.uid : `${saved.uid}.${saved.etag}`]);
+  if (saved !== null) out.push([SAVED_PARAM, savedText(saved)]);
   // Array.prototype.sort is stable; `<` compares UTF-16 code units, as `readContextSearch`.
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
