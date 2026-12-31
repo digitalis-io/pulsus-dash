@@ -15,13 +15,16 @@ export interface Asked {
 /** Two lines for every query, whose values are its length; `answer` instead for some. */
 function answers(
   api: StubApi,
-  answer: (q: string, fromMs: number) => RangeResult | Error | Promise<RangeResult> | null = () =>
-    null,
+  answer: (
+    q: string,
+    fromMs: number,
+    rate: boolean,
+  ) => RangeResult | Error | Promise<RangeResult> | null = () => null,
 ): Asked[] {
   const asked: Asked[] = [];
   vi.spyOn(api, 'queryRange').mockImplementation((_t, req, signal) => {
     asked.push({ q: req.query, fromMs: req.fromMs, signal });
-    const own = answer(req.query, req.fromMs);
+    const own = answer(req.query, req.fromMs, req.rate !== false);
     if (own instanceof Error) return Promise.reject(own);
     const at = req.fromMs - W0;
     const lines = ['x', 'y'].map((job, i) => {

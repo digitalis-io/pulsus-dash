@@ -245,6 +245,34 @@ describe('unit:prom-several numbers in two units', () => {
     expect((await alertOf(p)).prefill).not.toHaveProperty('threshold');
   });
 
+  it.each([
+    ['the one that failed', 'A', undefined],
+    ['the one that is drawn', 'B', 1.3e9],
+  ])('the first query failed: %s', async (_, letter, threshold) => {
+    const p = await page(SECONDS, `${more(BYTES)}&line=1300000000`, (q) =>
+      q === SECONDS ? FAILS : null,
+    );
+    await settled(2);
+    if (letter === 'B') fireEvent.click(await other('B'));
+    const { said, prefill } = await alertOf(p);
+    expect(prefill['threshold']).toBe(threshold);
+    expect(said.includes('The limit isn’t taken along')).toBe(threshold === undefined);
+  });
+
+  it('bars have one axis: a limit begins at the highest of all, and any query may take it', async () => {
+    const p = await two(SECONDS, BYTES, '&vis=bars');
+    await settled(4);
+    search('function', 'limit');
+    await press('function', /^limit, /);
+    await waitFor(() => {
+      expect(p.params().get('line')).toBe('1300000000');
+    });
+    fireEvent.click(await other('B'));
+    const { said, prefill } = await alertOf(p);
+    expect(prefill['threshold']).toBe(1.3e9);
+    expect(said).not.toContain('The limit');
+  });
+
   it('waits with a panel until each query has answered or failed', async () => {
     let release: (e: Error) => void = () => undefined;
     await page(BYTES, more(SECONDS), (q) =>
@@ -320,6 +348,24 @@ describe('unit:compare-run what stays', () => {
     expect(document.querySelector('[data-earlier-note]')).toBeNull();
   });
 
+  it('nothing is said of a query whose earlier time nobody asked for', async () => {
+    let fails = false;
+    const p = await page('aa', more('bbbb'), (q) => (fails && q === 'bbbb' ? FAILS : null));
+    await settled(4);
+    fails = true;
+    fireEvent.click(button('Refresh now'));
+    await later(100);
+    // Its last lines stay.
+    await settled(4);
+    search('function', 'yesterday');
+    await press('function', /^earlier, /);
+    await waitFor(() => {
+      expect(dashed(p)).toHaveLength(2);
+    });
+    await later(30);
+    expect(document.querySelector('[data-earlier-note]')).toBeNull();
+  });
+
   it('one query that fails leaves what is said of the others', async () => {
     await page('aa', `${more('bbbb')}&cmp=1d`, (q, from) => {
       if (q === 'bbbb') return FAILS;
@@ -351,6 +397,25 @@ describe('unit:prom-several typed text and keys', () => {
     undo();
     await waitFor(() => {
       expect(p.all()).toEqual(['aa']);
+    });
+  });
+
+  it('and before a press on a list', async () => {
+    const p = await page(A);
+    await settled(2);
+    setDraft(`${A} + 1`);
+    await press('function', /^max, highest/);
+    await waitFor(() => {
+      expect(p.all()).toEqual([`max(${A} + 1)`]);
+    });
+    undo();
+    await waitFor(() => {
+      expect(p.all()).toEqual([`${A} + 1`]);
+    });
+    expect(textbox()).toHaveValue(`${A} + 1`);
+    undo();
+    await waitFor(() => {
+      expect(p.all()).toEqual([A]);
     });
   });
 
