@@ -1,0 +1,395 @@
+/* Saved queries: the line over the query, and the two dialogs (SRF-083). Calm: the accent is on the main button alone. */
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The line, at the top of the card of the query. */
+.line {
+  display: flex;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  min-height: calc(var(--space-8) + var(--border-hairline));
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.line p {
+  margin: 0;
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  min-width: calc(var(--space-16) * 2);
+  white-space: pre;
+}
+
+.open b {
+  overflow: hidden;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.open > span {
+  flex: none;
+}
+
+.told {
+  color: var(--text);
+}
+
+.small {
+  flex: none;
+  min-height: var(--size-target-min);
+  height: var(--size-target-min);
+  font-size: var(--font-size-sm);
+}
+
+.off {
+  flex: none;
+}
+
+/* The dialogs. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.label {
+  flex: 0 0 100%;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.option {
+  min-width: 0;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.option:has([data-focus-visible]) {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.radio {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+.dot {
+  flex: none;
+  width: var(--space-3);
+  height: var(--space-3);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: 50%;
+  background: var(--field);
+}
+
+.option[data-selected] .dot {
+  border-color: var(--accent);
+  background: var(--accent-fill);
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 3) var(--field);
+}
+
+.optionText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+.note,
+.wrong {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.wrong {
+  color: var(--text);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.notPrivate {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.notPrivate > :first-child {
+  flex: none;
+}
+
+.close {
+  position: absolute;
+  top: calc(var(--space-5) + var(--space-0-5));
+  right: var(--space-5);
+}
+
+.search {
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.search::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.search:focus-visible,
+.rename:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.list {
+  max-height: 60vh;
+  margin: 0 calc(-1 * var(--space-2));
+  overflow-y: auto;
+}
+
+/* As high whatever the search leaves, so that the dialog stays where it is. */
+.list[data-long] {
+  height: 60vh;
+}
+
+.area {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.area > span + span {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.list .notPrivate {
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  border-radius: var(--radius);
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(var(--space-12) + var(--space-0-5));
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--row-hover);
+}
+
+.rowTop {
+  display: flex;
+  align-items: center;
+}
+
+.main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  padding: calc(var(--space-1) + var(--space-0-5)) var(--space-2);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.name,
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.when,
+.text {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.text {
+  grid-column: 1 / -1;
+}
+
+.text code {
+  font-family: var(--font-mono);
+  /* Queries are shown as they are written. */
+  font-variant-ligatures: none;
+}
+
+.more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control);
+  height: var(--size-control);
+  margin-inline-end: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.more:hover,
+.more[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.main:focus-visible,
+.more:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--size-focus-ring));
+}
+
+.rename {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--size-control);
+  margin: calc(var(--space-2) + var(--space-0-5)) var(--space-1);
+  padding: 0 var(--space-1);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius-xs);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 0 var(--space-2) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.ask > p {
+  flex: 1;
+  min-width: calc(var(--space-16) * 2);
+  margin: 0;
+}
+
+.row > .wrong {
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  padding: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-md);
+}
+
+.empty > p {
+  margin: 0;
+}
+
+/* A phone: rows for a finger, and fields of 16 px, below which it zooms in. */
+@media (width < 700px) {
+  .line {
+    flex-wrap: wrap;
+    padding-block: var(--space-0-5);
+  }
+
+  /* The name and × have the first row, so that the name can be read; what is said and the button come under them. */
+  .open {
+    flex-basis: calc(100% - var(--space-16));
+  }
+
+  .told {
+    flex: 1 1 calc(var(--space-16) * 3);
+    order: 1;
+    padding-bottom: var(--space-1);
+  }
+
+  .small {
+    order: 1;
+    margin-bottom: var(--space-1);
+    height: calc(var(--space-8) + var(--space-0-5));
+  }
+
+  .radio,
+  .search {
+    min-height: calc(var(--space-10) - var(--space-0-5));
+  }
+
+  .search,
+  .rename {
+    font-size: var(--font-size-lg);
+  }
+
+  .more {
+    width: calc(var(--space-10) - var(--space-0-5));
+    height: calc(var(--space-10) - var(--space-0-5));
+  }
+}
+
+@media (forced-colors: active) {
+  .option[data-selected] .dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

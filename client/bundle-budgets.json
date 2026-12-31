@@ -35,6 +35,8 @@
       "src/pages/board/WidgetEditor.tsx",
       "src/pages/board/PanelAlertDialogs.tsx",
       "src/pages/boards/AddToBoardDialog.tsx",
+      "src/pages/explore/saved/SaveQueryDialog.tsx",
+      "src/pages/explore/saved/SavedQueriesDialog.tsx",
       "src/pages/board/EventPicker.tsx",
       "src/pages/alerts/history/EventPage.tsx",
       "src/pages/alerts/history/HistoryPage.tsx",

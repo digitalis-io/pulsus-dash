@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.244-rc · 2026-12-31 |
+| **Version** | 1.245-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -752,6 +752,11 @@ the merge train), nightly (release blocker).
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
 | `unit:saved-name` | The name that is offered for a query: that of a panel, else how the text begins; over 1,000 made-up texts never empty, over 200 characters, of two lines or with a control character |
+| `unit:query-steps` | T09-022: whose saved query each step of Undo is, with equal texts under two names too; what the page's own changes have made of a state, and nobody else's |
+| `unit:saved-line` | T09-022, on both query pages: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of the other language has no line, and the query runs |
+| `unit:saved-once` | A create or a change whose answer was lost is there once, as it was asked for last, and what somebody else made of it in between stays (SRF-083) |
+| `unit:saved-query-http` | What `SavedQueriesApi` asks of each route, `If-Match`, and its refusals (T06-030) |
+| `unit:saved-dialogs` | SRF-083, IA-029, on both query pages: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
 | `unit:logql-highlight` | The LogQL stream language tags label names (in selectors and grouping), functions, stages and keywords, strings and numbers; a `#` is `invalid`, never a comment; a backtick string over two lines stays a string (T09-003) |
@@ -1147,6 +1152,7 @@ the merge train), nightly (release blocker).
 | `unit:personal-alerts` | #879: A personal board's missing overlays are no failure; an alert without a link, and after moving the board to Shared | PR | yes |
 | `e2e:area-rows` | #879: While the tree scrolls both areas are in sight; a focused or revealed row is never under one that stays; an area closed while its row stays | PR | yes |
 | `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal, by a drop too, after the question and back by Undo; an alert on a personal board | PR | yes |
+| `e2e:saved-queries` | On the real server: saved, there after a reload, found and opened with the same address; by keys alone; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
@@ -2197,6 +2203,7 @@ Meta-testing:
 | 1.241-rc | 2026-12-31 | §7.1 adds `unit:saved-query-spec` and `itest:saved-queries-private` to `itest:saved-queries-audit`; `unit:board-query-audience` covers saved queries |
 | 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.244-rc | 2026-12-31 | §7.1 adds `unit:silence-when`, `-choice`, `-words`, `-quick`, `-list` and `-form`, `e2e:silence` and `golden:silences` |
+| 1.245-rc | 2026-12-31 | §7.1 adds `unit:query-steps`, `unit:saved-line`, `unit:saved-once`, `unit:saved-query-http`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | 1.243-rc | 2026-12-31 | §7.1 adds `unit:saved-query-routes` and `itest:saved-queries-api` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |

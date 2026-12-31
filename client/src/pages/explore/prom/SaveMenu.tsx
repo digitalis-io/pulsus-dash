@@ -3,6 +3,7 @@ import type { JSX, Ref } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { tb } from '../../../i18n/messages.addToBoard';
 import { tq } from '../../../i18n/messages.promPage';
+import { tsq } from '../../../i18n/messages.savedQueries';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
@@ -12,8 +13,12 @@ import styles from './PromPage.module.css';
 
 export interface SaveMenuProps {
   readonly buttonRef: Ref<HTMLButtonElement>;
-  /** There is a query. */
+  /** There is a query, if only typed. */
   readonly isEnabled: boolean;
+  /** One that ran, or is of several. */
+  readonly hasRun: boolean;
+  /** Saves it under a name; null: this person may not. */
+  readonly onQuery: (() => void) | null;
   /** Null: this person may not. */
   readonly onAlert: (() => void) | null;
   /** Null: this person may not. */
@@ -32,6 +37,8 @@ export interface SaveMenuProps {
 export function SaveMenu({
   buttonRef,
   isEnabled,
+  hasRun,
+  onQuery,
   onAlert,
   onBoard,
   runs,
@@ -56,17 +63,23 @@ export function SaveMenu({
           <Menu
             aria-label={tq('save')}
             onAction={(id) => {
-              if (id === 'alert') onAlert?.();
+              if (id === 'query') onQuery?.();
+              else if (id === 'alert') onAlert?.();
               else if (id === 'board') onBoard?.();
               else onLink();
             }}
           >
+            {onQuery !== null && (
+              <MenuItem id="query" icon={<Icon name="pin" />}>
+                {tsq('save')}
+              </MenuItem>
+            )}
             {onAlert !== null && (
               <MenuItem
                 id="alert"
                 icon={<Icon name="bell" />}
-                isDisabled={noAlert !== null}
-                {...(noAlert === null ? {} : { description: noAlert })}
+                isDisabled={!hasRun || noAlert !== null}
+                {...(hasRun && noAlert === null ? {} : { description: noAlert ?? tb('first') })}
               >
                 {tq('save.alert')}
               </MenuItem>
@@ -81,7 +94,12 @@ export function SaveMenu({
                 {tb('title')}
               </MenuItem>
             )}
-            <MenuItem id="link" icon={<Icon name="link" />}>
+            <MenuItem
+              id="link"
+              icon={<Icon name="link" />}
+              isDisabled={!hasRun}
+              {...(hasRun ? {} : { description: tb('first') })}
+            >
               {tq('save.link')}
             </MenuItem>
           </Menu>

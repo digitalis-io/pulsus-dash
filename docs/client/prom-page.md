@@ -67,6 +67,8 @@ its selector then, and the form says so.
 
 **What a step of Undo keeps:** all that the page asks for: every query, each with whether it is drawn without its rate, the earlier time and the limit (`Whole` in `explore/query/useTextQuery.ts`; the log page has its text alone). `act` changes it as a step, `amend` without one, `turn` puts another query in the field. What was typed and not run is a step of its own before each of them, and before a press on a list (`settle`).
 
+**And which saved query it is of** (T09-022): see [Saved queries](#saved-queries).
+
 **The field** follows `TextQuery.value`, the query that runs or is about to, not the address, which comes a moment later: it could still have another query's text. When another query comes in hand (`Whole.fieldOf`), `turnDocument` changes the text and the undo history of the editor together: each letter has its own, so Ctrl+Z in the field never leads into the text of another query.
 
 ### Several queries
@@ -181,6 +183,41 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **Without a chart** the place is empty and the hint says why: over 3,000 series, no data, not read. A tile then shows the description of the metric. Metrics that don't fit have no chart, and none is read.
 - **The line** goes from its lowest value to its highest, so it says how a metric went and not how much it was. One that moves by less than a thousandth is flat, in the middle; nothing but zero is at the bottom. A gap stays a gap. The points that the
   server gives for times to come are cut off, so that all lines end at the edge.
+
+### Saved queries
+
+Both query pages have them (SRF-083); the log page uses the same parts. What is stored, and the rules of the server: [Saved queries](../server/saved-queries.md).
+
+| File | |
+|---|---|
+| `pages/explore/saved/useSavedQueries.tsx` | The buttons' actions, the line, when the dialogs load, *Save changes*. `useMaySave` is the one place that says who may save |
+| `SavedLine.tsx`, `SaveQueryDialog.tsx`, `SavedQueriesDialog.tsx` | The line over the query; the two dialogs, each a chunk of its own, asked for when the pointer or the focus is on its button |
+| `explore/saved/spec.ts`, `name.ts`, `promName.ts` | The address as a spec and back, whether the page still shows it, the name that is offered |
+| `explore/saved/saving.ts`, `newQuery.ts` | Changing one, and saving a new one once |
+| `state/savedParam.ts` | `saved=<uid>.<etag>` in the address |
+
+**A step of Undo has a name**: which saved query it is of, and the ETag of the state that its text came from (`Steps`). `set` writes the text and the name in one navigation, so neither is ever there without the other.
+
+| What happens | The name |
+|---|---|
+| An edit, a run, `amend` | That of the step before |
+| One is opened from the list (`names.open`) | A step of its own, also when its text is the same. Undo and the field have it at once, before the page is drawn |
+| A link inside the app | The same, when it arrives |
+| Back, Forward | The step it leads to takes that of the address |
+| Undo, Redo | That of the step |
+| Saved as a new one (`names.give`) | The present step gets the new one |
+| *Clear* (`clear`) | A step without one |
+| ×, or it was deleted (`names.forget`) | Gone from every step |
+
+**Which ETag is sent:** `names.now()`. It is that of the step, followed through this page's own changes (`Steps.became`: 5 became 6). The ETag of a later read never goes into it: neither that of the line, which reads the query to show its name, nor that of a row in the
+list. So a change of somebody else always ends in a 409, also after a reload, by a link, after a rename in the list, or after opening the newer one and Undo. A `saved` without an ETag is treated like a 409, and nothing is sent.
+
+**An answer that is lost.** The page makes the uid. If a create is refused with `uid_taken`, `NewQuery` reads what is there. It is done if that is what is asked for now. If it is something this dialog sent before, it is changed to what is asked for now. If somebody has changed it since, it stays, and
+a new uid is taken. A change that is refused as `stale`, though all that it asks for is there, is done.
+
+Undo doesn't bring back the kind of chart, `rank`, the filters, or the order and view of log lines. Where two saved queries differ in these, the line says *changed since* after Undo.
+
+Nothing is read while `saved` isn't in the address and no dialog is open.
 
 ### Things to know
 
@@ -323,6 +360,9 @@ press: all or none.
 | `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |
 | `bench:prom-browse` | `browse.perf.test.ts`: a key in the search over 10,000 metrics in 16 ms |
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
+| `unit:query-steps`, `unit:saved-line`, `unit:saved-dialogs` | `explore/query/steps.test.ts`, `pages/explore/saved/*.test.tsx`, on both pages: whose name each step has, which state is sent, that nothing is written over another query or a newer one; saving, finding, renaming, deleting, by role |
+| `unit:saved-once`, `unit:saved-query-http` | `explore/saved/saving.test.ts`: lost answers; `api/http/savedQueries.test.ts` |
+| `e2e:saved-queries` | `e2e/saved-queries.spec.ts`, on the real server: both pages, a reload, by keys, on a phone, in both themes, and between people |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |
 | `bench:prom-edit` | `reader.perf.test.ts`: 2 kB read and changed in 4 ms |

@@ -1,5 +1,5 @@
 /** What a refusal of the server says, and where it belongs. */
-import { SavedQueryStaleError } from '../../../api/savedQueries';
+import { currentOf } from '../../../api/savedQueries';
 import { isApiError } from '../../../api/types';
 import { refusedWords, tsq } from '../../../i18n/messages.savedQueries';
 
@@ -11,7 +11,7 @@ export interface Refusal {
 
 export function refusalOf(e: unknown): Refusal {
   const over = (text: string): Refusal => ({ atName: false, text });
-  if (e instanceof SavedQueryStaleError) return over(tsq('stale'));
+  if (currentOf(e) !== null) return over(tsq('stale'));
   if (!isApiError(e)) return over(tsq('no.failed'));
   const [f] = e.fields;
   if (f !== undefined)

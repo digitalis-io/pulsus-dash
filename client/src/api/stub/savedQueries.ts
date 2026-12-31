@@ -1,15 +1,14 @@
 /** The stub's saved queries, in memory, with the server's rules (`docs/server/saved-queries.md`). */
-import {
-  SavedQueryStaleError,
-  type SavedQueriesApi,
-  type SavedQuery,
-  type SavedQueryArea,
-  type SavedQueryChange,
-  type SavedQueryLang,
-  type SavedQueryList,
-  type SavedQueryNew,
-  type SavedQuerySpec,
-  type SavedQuerySummary,
+import type {
+  SavedQueriesApi,
+  SavedQuery,
+  SavedQueryArea,
+  SavedQueryChange,
+  SavedQueryLang,
+  SavedQueryList,
+  SavedQueryNew,
+  SavedQuerySpec,
+  SavedQuerySummary,
 } from '../savedQueries';
 import { ApiError } from '../types';
 
@@ -29,6 +28,11 @@ function refuse(pointer: string, key: string): never {
   const messageKey = `savedQueries.${key}`;
   throw new ApiError('invalid', 'request is not valid', { fields: [{ pointer, messageKey }] });
 }
+/** Refused, with how it is now (`currentOf`). */
+const stale = (current: SavedQuery): ApiError =>
+  Object.assign(new ApiError('conflict', 'the saved query was changed since it was read'), {
+    current,
+  });
 const gone = (): ApiError => new ApiError('notFound', 'saved query not found');
 
 function titleOf(raw: string): string {
@@ -128,7 +132,7 @@ export class StubSavedQueries implements SavedQueriesApi {
 
   private at(uid: string, etag: string): Row {
     const r = this.row(uid);
-    if (r.etag !== etag) throw new SavedQueryStaleError(this.view(r));
+    if (r.etag !== etag) throw stale(this.view(r));
     return r;
   }
 

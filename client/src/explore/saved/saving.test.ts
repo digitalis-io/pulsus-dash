@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SavedQuerySpec } from '../../api/savedQueries';
 import { StubSavedQueries, type StubPerson } from '../../api/stub/savedQueries';
 import { ApiError } from '../../api/types';
-import { changeQuery, NewQuery } from './saving';
+import { currentOf } from '../../api/savedQueries';
+import { NewQuery } from './newQuery';
+import { changeQuery } from './saving';
 
 const ME: StubPerson = { id: 'me', author: { kind: 'user', name: 'Me' } };
 const LEE: StubPerson = { id: 'lee', author: { kind: 'user', name: 'Lee' } };
@@ -70,7 +72,7 @@ describe('unit:saved-once', () => {
       await q.save(s, asked('a'));
       expect((await all()).sort()).toEqual([
         expect.stringMatching(/^shared a /),
-        ...(what === 'changes' ? [expect.stringMatching(/^shared theirs /)] : []),
+        ...(what === 'changes' ? [expect.stringMatching(/^shared theirs /) as string] : []),
       ]);
       s.person = LEE;
       if (what === 'takes') expect((await s.get(uid)).area).toBe('personal');
@@ -82,13 +84,13 @@ describe('unit:saved-once', () => {
     const { uid, etag } = await s.create({ uid: 'x', ...asked('a') });
     const done = await s.update(uid, etag, { spec: spec('b') });
     expect(await changeQuery(s, uid, etag, { spec: spec('b') })).toEqual(done);
-    await expect(changeQuery(s, uid, etag, { spec: spec('c') })).rejects.toMatchObject({
-      name: 'SavedQueryStaleError',
-    });
+    await expect(changeQuery(s, uid, etag, { spec: spec('c') })).rejects.toSatisfy(
+      (e) => currentOf(e) !== null,
+    );
     // The title that was asked for isn't there: it isn't done.
-    await expect(
-      changeQuery(s, uid, etag, { title: 'Other', spec: spec('b') }),
-    ).rejects.toMatchObject({ name: 'SavedQueryStaleError' });
+    await expect(changeQuery(s, uid, etag, { title: 'Other', spec: spec('b') })).rejects.toSatisfy(
+      (e) => currentOf(e) !== null,
+    );
     expect(await s.get(uid)).toEqual(done);
   });
 });

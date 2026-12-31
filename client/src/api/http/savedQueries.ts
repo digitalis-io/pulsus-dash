@@ -1,15 +1,15 @@
 /** The routes of saved queries for `HttpApi`, loaded when a query page first needs them. */
 import type { Client } from 'openapi-fetch';
 import type { paths } from '../gen/schema';
-import {
-  SavedQueryStaleError,
-  type SavedQueriesApi,
-  type SavedQuery,
-  type SavedQueryChange,
-  type SavedQueryLang,
-  type SavedQueryList,
-  type SavedQueryNew,
+import type {
+  SavedQueriesApi,
+  SavedQuery,
+  SavedQueryChange,
+  SavedQueryLang,
+  SavedQueryList,
+  SavedQueryNew,
 } from '../savedQueries';
+import { ApiError } from '../types';
 import { call, sig } from './contacts';
 
 const ALL = '/api/dash/v1/saved-queries';
@@ -17,7 +17,11 @@ const ONE = `${ALL}/{uid}` as const;
 const at = (uid: string, etag: string) => ({
   params: { path: { uid }, header: { 'If-Match': `"${etag}"` } },
 });
-const stale = (current: SavedQuery): SavedQueryStaleError => new SavedQueryStaleError(current);
+/** Refused, with how it is now (`currentOf`). */
+const stale = (current: SavedQuery): ApiError =>
+  Object.assign(new ApiError('conflict', 'the saved query was changed since it was read'), {
+    current,
+  });
 
 export class HttpSavedQueries implements SavedQueriesApi {
   constructor(private readonly client: Client<paths>) {}

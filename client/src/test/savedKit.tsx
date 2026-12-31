@@ -107,6 +107,11 @@ export const typeIn = (lang: Lang, text: string): void => {
 };
 /** Types and runs. */
 export async function edit(lang: Lang, p: Page, text: string): Promise<void> {
+  // The chart is there since the query is, and nothing runs before it has a width.
+  if (lang === 'promql')
+    act(() => {
+      resizeAll(1000, 240);
+    });
   typeIn(lang, text);
   fireEvent.keyDown(box(lang), { key: 'Enter', shiftKey: true });
   await shows(p, text);
@@ -136,11 +141,15 @@ export async function inLine(name: string | RegExp): Promise<HTMLElement> {
 }
 
 type User = Page['user'];
+/** The dialog of `el`: until it has loaded another one stands in its place. */
+function around(el: HTMLElement): HTMLElement {
+  const d = el.closest<HTMLElement>('[role="dialog"]');
+  if (d === null) throw new Error('not in a dialog');
+  return d;
+}
 export async function openList(user: User): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Saved queries' }));
-  const d = await screen.findByRole('dialog', { name: 'Saved queries' });
-  await within(d).findByRole('searchbox');
-  return d;
+  return around(await screen.findByRole('searchbox', { name: 'Find by name or query' }));
 }
 /** The rows as they are read: their names. */
 export const rowsIn = (d: HTMLElement): string[] =>
@@ -162,9 +171,7 @@ export async function openSave(user: User, lang: Lang): Promise<HTMLElement> {
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Save query…' }));
   } else await user.click(await screen.findByRole('button', { name: 'Save query…' }));
-  const d = await screen.findByRole('dialog', { name: 'Save query' });
-  await within(d).findByRole('textbox', { name: 'Name' });
-  return d;
+  return around(await screen.findByRole('textbox', { name: 'Name' }));
 }
 export const nameIn = (d: HTMLElement) =>
   within(d).getByRole<HTMLInputElement>('textbox', { name: 'Name' });

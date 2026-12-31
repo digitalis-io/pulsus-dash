@@ -282,6 +282,44 @@ filtered by. It goes into the first free place, and nothing else on the board ch
 The page looks only for the panel it sent itself, never for one of somebody else that looks the same. If you gave the panel another title on the board meanwhile, it keeps that. The page forgets what it has sent when you reload it, or when something is
 added to that board: the same query once more is then another panel.
 
+## Saved queries
+
+**Save › Save query…** keeps what the page asks for under a name.
+
+| | |
+|---|---|
+| Name | One is offered; type over it, or press **Enter** |
+| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator |
+
+What stands in the query is saved, run or not. So are all the queries with their letters, hidden ones too, the label filters, the kind of chart, how a top chooses its lines, the earlier time and the limit. **Not saved** are the time range, the refresh: a saved query opens with those you have.
+
+**Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
+
+**Find one.** **Saved queries** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
+to what was there before.
+
+**⋯** beside a query has:
+
+- **Rename…**: type the name and press **Enter**; **Escape** leaves it as it was.
+- **Delete…**: asks first. A deleted query can't be brought back, and a shared one is gone for everybody.
+
+**Which one is open** stands in a line over the query, with *changed since* once the page shows something else:
+
+- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save query…**.
+- **Save as a new one…** stands there if your role can't change shared queries.
+- **×** goes on without the name. The query stays.
+
+The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
+
+| Message | What to do |
+|---|---|
+| Somebody changed it. Save yours as a new one, or open it again | Nothing was written. This also comes after an old link, since it has the query as it was then |
+| It was deleted | Save yours as a new one |
+| No answer came, so it may be done or not | Press again. Nothing is done twice, and nobody's change is written over |
+| There are as many as can be kept there | 500 are shared, and 500 are yours. Delete one that nobody needs |
+
+Programs can use them too: [Saved queries](../api/saved-queries.md) in the API guide.
+
 ## Inspect and select
 
 Click a point, a bar segment or a heatmap cell in the chart (or, on a stat, **Inspect Query

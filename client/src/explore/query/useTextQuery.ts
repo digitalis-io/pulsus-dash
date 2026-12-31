@@ -63,6 +63,11 @@ export interface StepNames {
   readonly typed: () => string;
   /** The one now, with the state that a change of it must be sent with (`Steps.name`). */
   readonly now: () => SavedParam | null;
+  /**
+   * The page is about to go to `search`, where a saved one is opened: a step, before which what was typed has one of its own.
+   * Undo and the field are there at once, so that nothing pressed in between is about the query before.
+   */
+  readonly open: (search: URLSearchParams) => void;
   /** What stands there was saved as `name`; it runs, if it hasn't yet. */
   readonly give: (name: SavedParam) => void;
   /** A change of `uid` made here, sent with the state `sent`, has made `got` of it. */
@@ -256,6 +261,15 @@ export function useTextQuery(
     return {
       typed,
       now: () => steps.name,
+      open: (search) => {
+        settle();
+        const to = read(search);
+        const name = readSaved([...search]);
+        whole.moved(steps.now, to);
+        put(to);
+        // The same query again: only its state may be another.
+        if (!steps.run(to, name) && name !== null) steps.give(name);
+      },
       give: (name) => {
         const text = draft.get();
         if (text !== whole.textOf(steps.now) && send(typed(), text, name)) return;
@@ -273,7 +287,7 @@ export function useTextQuery(
         if (steps.forget(uid)) rewrite();
       },
     };
-  }, [set, steps, whole, draft, send]);
+  }, [set, steps, whole, draft, send, settle, read, put]);
 
   const go = useCallback(
     (was: string, to: string | null): boolean => {

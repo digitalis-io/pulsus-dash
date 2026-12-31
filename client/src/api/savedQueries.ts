@@ -3,7 +3,7 @@
  * the client's half when it is first needed (`Api.savedQueries`).
  */
 import type { components } from './gen/schema';
-import { ApiError, isApiError } from './types';
+import { isApiError } from './types';
 
 type S = components['schemas'];
 
@@ -19,27 +19,21 @@ export type SavedQueryList = Readonly<S['SavedQueryList']>;
 export type SavedQueryNew = Readonly<S['SavedQueryCreate']> & { readonly uid: string };
 export type SavedQueryChange = Readonly<S['SavedQueryUpdate']>;
 
-/** Errors: `invalid` with `fields`, `conflict` (`SavedQueryStaleError`, `isUidTaken`), `forbidden`, `notFound`, `network`. */
+/** Errors: `invalid` with `fields`, `conflict` (`currentOf`, `isUidTaken`), `forbidden`, `notFound`, `network`. */
 export interface SavedQueriesApi {
   /** Those in Shared and one's own, the last changed first. */
   list(lang: SavedQueryLang, signal?: AbortSignal): Promise<SavedQueryList>;
   get(uid: string, signal?: AbortSignal): Promise<SavedQuery>;
   create(q: SavedQueryNew): Promise<SavedQuery>;
-  /** `SavedQueryStaleError` when `etag` isn't its state any more. */
+  /** A `conflict` with `currentOf` when `etag` isn't its state any more. */
   update(uid: string, etag: string, change: SavedQueryChange): Promise<SavedQuery>;
   /** For good; as `update`. */
   remove(uid: string, etag: string): Promise<void>;
 }
 
-/** Somebody changed the query since it was read; `current` is how it is now. Nothing was written. */
-export class SavedQueryStaleError extends ApiError {
-  readonly current: SavedQuery;
-
-  constructor(current: SavedQuery) {
-    super('conflict', 'the saved query was changed since it was read');
-    this.name = 'SavedQueryStaleError';
-    this.current = current;
-  }
+/** How the query is now, when `e` says that somebody changed it since it was read; else null. Nothing was written. */
+export function currentOf(e: unknown): SavedQuery | null {
+  return isApiError(e, 'conflict') && 'current' in e ? (e.current as SavedQuery) : null;
 }
 
 /** A create whose uid is in use: with a uid of one's own, by the create before whose answer was lost. */

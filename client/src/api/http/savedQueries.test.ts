@@ -2,7 +2,7 @@
 import createClient from 'openapi-fetch';
 import { describe, expect, it } from 'vitest';
 import type { paths } from '../gen/schema';
-import { isUidTaken, SavedQueryStaleError, type SavedQuery } from '../savedQueries';
+import { currentOf, isUidTaken, type SavedQuery } from '../savedQueries';
 import { HttpSavedQueries } from './savedQueries';
 
 const Q: SavedQuery = {
@@ -56,8 +56,7 @@ describe('unit:saved-query-http', () => {
     const { api } = answering(409, refusal('stale', { current: Q }));
     for (const p of [api.update('q-1', '7', { title: 'x' }), api.remove('q-1', '7')]) {
       const e: unknown = await p.catch((x: unknown) => x);
-      expect(e).toBeInstanceOf(SavedQueryStaleError);
-      expect((e as SavedQueryStaleError).current).toEqual(Q);
+      expect(currentOf(e)).toEqual(Q);
       expect(isUidTaken(e)).toBe(false);
     }
   });
@@ -67,5 +66,6 @@ describe('unit:saved-query-http', () => {
     const { uid, title, area, spec } = Q;
     const e: unknown = await api.create({ uid, title, area, spec }).catch((x: unknown) => x);
     expect(isUidTaken(e)).toBe(true);
+    expect(currentOf(e)).toBeNull();
   });
 });

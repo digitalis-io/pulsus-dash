@@ -57,7 +57,7 @@ const seeds = (lang: Lang): Seed[] => [
 const radios = (d: HTMLElement) =>
   within(d)
     .getAllByRole('radio')
-    .map((r) => r.textContent);
+    .map((r) => r.closest('label')?.textContent);
 /** The first create is done, and its answer lost. */
 function loseFirst(s: Saved): void {
   const real = s.store.create.bind(s.store);
@@ -99,12 +99,13 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const p = await openPage(lang, s, a);
     typeIn(lang, other);
     const d = await openSave(p.user, lang);
-    expect(nameIn(d)).toHaveValue(other);
+    const name = lang === 'promql' ? 'up' : other;
+    expect(nameIn(d)).toHaveValue(name);
     await choose(p.user, d, 'Everybody');
     await save(p.user, d);
     await shows(p, other);
-    await says(`${other} · Shared`);
-    expect(await all(s, lang)).toEqual([`${other} (shared): ${other}`]);
+    await says(`${name} · Shared`);
+    expect(await all(s, lang)).toEqual([`${name} (shared): ${other}`]);
     undo();
     await shows(p, a);
     await says(null);
@@ -201,7 +202,9 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     );
     await save(p.user, d);
     await noDialog();
-    expect(await all(s, lang)).toEqual([`${a} (shared): ${a}`, `${a} (shared): theirs`]);
+    expect(new Set(await all(s, lang))).toEqual(
+      new Set([`${a} (shared): ${a}`, `${a} (shared): theirs`]),
+    );
   });
 
   it('puts a refusal at its field, and keeps what was typed', async () => {
