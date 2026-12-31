@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.245-rc · 2026-12-31 |
+| **Version** | 1.246-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2211,7 +2211,7 @@ Meta-testing:
 | 1.242-rc | 2026-12-31 | Adds `prop:saved-address`, `unit:saved-is-as-saved`, `unit:saved-param` and `unit:saved-name` |
 | 1.244-rc | 2026-12-31 | §7.1 adds `unit:silence-when`, `-choice`, `-words`, `-quick`, `-list` and `-form`, `e2e:silence` and `golden:silences` |
 | 1.243-rc | 2026-12-31 | §7.1 adds `unit:saved-query-routes` and `itest:saved-queries-api` |
-| 1.245-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |
+| 1.246-rc | 2026-12-31 | ADR-0100: §4.3 `bench:boxes-1e4`; §7.1 `golden:boxes`, `e2e:boxes` |
 | 1.230-rc | 2026-12-29 | #423 part B1: §7.1 adds `unit:board-spec-mappings`, `unit:pie-room`, `e2e:field-mappings` and `e2e:pie-rest`; `unit:value-mappings`, `unit:field-format-parity`, `unit:board-newer-values`, `golden:field-mappings` and `bench:field-resolve` as built; `itest:board-spec-old-binary` v43 |
 | 1.231-rc | 2026-12-29 | #423 part B2: §7.1 `unit:import-fields` has the value mappings of a file |
 | 1.224-rc | 2026-12-28 | #888 part D4: §7.1 adds `unit:board-spec-colour`, `unit:series-colour`, `unit:legend-swatch`, `unit:series-colour-engine`, `unit:import-colours`, `e2e:series-colour` and the golden `series-colour`; `itest:board-spec-old-binary` v42 |
