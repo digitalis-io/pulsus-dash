@@ -61,6 +61,7 @@ import { FilterCombo } from './FilterCombo';
 import { ImportDialog } from './ImportDialog';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
+import { SilenceButton } from './silences/SilenceButton';
 
 type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
 
@@ -213,6 +214,7 @@ export function RulesPage(): JSX.Element {
   const { q, link, board, team, folder, kind, severity, state } = params;
   const [text, setText] = useState(q);
   const mayWrite = useCan('alert.rule.write');
+  const maySilence = useCan('alert.silence');
   const searchRef = useRef<HTMLInputElement>(null);
 
   // `/` focuses the search (§4.5), outside text fields.
@@ -393,12 +395,23 @@ export function RulesPage(): JSX.Element {
             </th>
             <th scope="col">{ta('alerts.rules.columns.state')}</th>
             <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
-            <th scope="col">{ta('alerts.rules.columns.kind')}</th>
-            <th scope="col">{ta('alerts.rules.columns.severity')}</th>
+            <th scope="col" className={cx(styles['colKind'])}>
+              {ta('alerts.rules.columns.kind')}
+            </th>
+            <th scope="col" className={cx(styles['colSeverity'])}>
+              {ta('alerts.rules.columns.severity')}
+            </th>
             <th scope="col">{ta('alerts.rules.columns.team')}</th>
             <th scope="col">{ta('alerts.rules.columns.links')}</th>
-            <th scope="col">{ta('alerts.rules.columns.version')}</th>
+            <th scope="col" className={cx(styles['colVersion'])}>
+              {ta('alerts.rules.columns.version')}
+            </th>
             <th scope="col">{ta('alerts.rules.columns.updated')}</th>
+            {maySilence && (
+              <th scope="col" className={cx(styles['colSilence'])}>
+                <span className={cx(styles['srOnly'])}>{ta('alerts.rules.columns.silence')}</span>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -468,6 +481,14 @@ export function RulesPage(): JSX.Element {
                 <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
                   {relativeTime(ms, r.readAt, timeZone)}
                 </td>
+                {maySilence && (
+                  <td className={cx(styles['colSilence'])}>
+                    <SilenceButton
+                      as="icon"
+                      target={{ rule: { uid: r.uid, title: r.title }, labels: {} }}
+                    />
+                  </td>
+                )}
               </tr>
             );
           })}

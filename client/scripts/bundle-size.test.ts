@@ -59,6 +59,10 @@ const LAZY = [
   ['src/pages/alerts/contacts/ContactPointsPage.tsx', 'assets/ContactPointsPage-x.js'],
   ['src/pages/alerts/contacts/ContactPointEditorPage.tsx', 'assets/ContactPointEditorPage-x.js'],
   ['src/pages/alerts/routing/RoutingPage.tsx', 'assets/RoutingPage-x.js'],
+  ['src/pages/alerts/silences/SilenceMark.tsx', 'assets/SilenceMark-x.js'],
+  ['src/pages/alerts/silences/QuickSilence.tsx', 'assets/QuickSilence-x.js'],
+  ['src/pages/alerts/silences/SilencesPage.tsx', 'assets/SilencesPage-x.js'],
+  ['src/pages/alerts/silences/SilenceFormPage.tsx', 'assets/SilenceFormPage-x.js'],
   ['src/pages/alerts/history/EventPage.tsx', 'assets/EventPage-x.js'],
   ['src/pages/alerts/history/HistoryPage.tsx', 'assets/HistoryPage-x.js'],
 ] as const;

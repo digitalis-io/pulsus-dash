@@ -1,7 +1,7 @@
 /**
  * Ancestors of the page title (IA-016): `Boards` on a board page, `Explore` on Explore pages,
- * `Alerts` on History, Rules, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
- * editors (#528, #763), and `Admin` on Users (#60).
+ * `Alerts` on History, Rules, Silences, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
+ * editors (#528, #763) and forms, and `Admin` on Users (#60).
  */
 import { Link } from 'react-router';
 import { t, type MessageId } from '../i18n/t';
@@ -15,6 +15,8 @@ const ALERT_EDITORS: Readonly<Record<string, readonly [string, MessageId]>> = {
   alertEvent: ['history', 'nav.alertHistory'],
   alertRuleNew: ['rules', 'nav.rules'],
   alertRule: ['rules', 'nav.rules'],
+  silenceNew: ['silences', 'nav.silences'],
+  silenceEdit: ['silences', 'nav.silences'],
   contactPointNew: ['contact-points', 'nav.contactPoints'],
   contactPoint: ['contact-points', 'nav.contactPoints'],
 };
@@ -36,7 +38,9 @@ export function Breadcrumb({ routeId, tenant }: { routeId: string | undefined; t
     );
   } else if (routeId === 'metrics' || routeId === 'logs') {
     crumb = <span className={cx(styles['crumbText'])}>{t('nav.explore')}</span>;
-  } else if (['alertRules', 'alertHistory', 'routing', 'contactPoints'].includes(routeId ?? '')) {
+  } else if (
+    ['alertRules', 'alertHistory', 'silences', 'routing', 'contactPoints'].includes(routeId ?? '')
+  ) {
     crumb = <span className={cx(styles['crumbText'])}>{t('nav.alerts')}</span>;
   } else if (editor !== undefined) {
     const [list, name] = editor;

@@ -1,0 +1,261 @@
+/* Silences: cards and tokens (owner, 30 December 2026: calm). Neutral cards, the accent for what is chosen, a state's colour only as
+   a small mark. Tokens only. */
+
+.tray {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.trayHead {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: calc(var(--space-8) + var(--space-1) + var(--space-0-5));
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+}
+
+.trayTitle {
+  color: var(--text);
+  font-size: calc(var(--font-size-md) + var(--border-hairline));
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.trayRight {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.pic {
+  display: inline-block;
+  flex: none;
+  width: calc(var(--space-3) + var(--space-0-5) + var(--border-hairline));
+  height: calc(var(--space-3) + var(--space-0-5) + var(--border-hairline));
+  background: currentcolor;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}
+
+@media (forced-colors: active) {
+  .pic {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .tray {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
+
+.pic-bell {
+  mask-image: url('../../../icons/bell.svg');
+}
+
+.pic-bell-off {
+  mask-image: url('../../../icons/bell-off.svg');
+}
+
+.pic-board {
+  mask-image: url('../../../icons/layout-dashboard.svg');
+}
+
+.pic-calendar {
+  mask-image: url('../../../icons/calendar.svg');
+}
+
+.pic-check {
+  mask-image: url('../../../icons/check.svg');
+}
+
+.pic-clock {
+  mask-image: url('../../../icons/clock.svg');
+}
+
+.pic-copy {
+  mask-image: url('../../../icons/copy.svg');
+}
+
+.pic-folder {
+  mask-image: url('../../../icons/folder.svg');
+}
+
+.pic-history {
+  mask-image: url('../../../icons/history.svg');
+}
+
+.pic-info {
+  mask-image: url('../../../icons/info.svg');
+}
+
+.pic-layers {
+  mask-image: url('../../../icons/layers.svg');
+}
+
+.pic-left {
+  mask-image: url('../../../icons/chevron-left.svg');
+}
+
+.pic-message {
+  mask-image: url('../../../icons/message-square.svg');
+}
+
+.pic-pencil {
+  mask-image: url('../../../icons/pencil.svg');
+}
+
+.pic-plus {
+  mask-image: url('../../../icons/plus.svg');
+}
+
+.pic-repeat {
+  mask-image: url('../../../icons/repeat.svg');
+}
+
+.pic-right {
+  mask-image: url('../../../icons/chevron-right.svg');
+}
+
+.pic-search {
+  mask-image: url('../../../icons/search.svg');
+}
+
+.pic-tag {
+  mask-image: url('../../../icons/tag.svg');
+}
+
+.pic-x {
+  mask-image: url('../../../icons/x.svg');
+}
+
+/* ---- What a silence covers ---- */
+
+.tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tokens > li {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.and {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.token {
+  display: inline-flex;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--size-target-min);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+}
+
+/* The rule, then the labels of the alert under it where they have no room beside it. */
+.token[data-token='alert'] .tokenText {
+  flex-wrap: wrap;
+}
+
+.token[data-token='alert'] .tokenName {
+  max-width: 100%;
+}
+
+.tokenText {
+  display: flex;
+  gap: 0 calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  min-width: 0;
+}
+
+.tokenName {
+  flex: 0 0 auto;
+  max-width: 60%;
+  overflow-wrap: anywhere;
+}
+
+.token[data-token='alert'] .tokenName,
+.tokenValues {
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.op {
+  flex: none;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+.turn,
+.remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.turn {
+  margin: 0 calc(-1 * var(--space-1));
+  text-decoration: underline dotted;
+  text-underline-offset: var(--space-0-5);
+}
+
+.remove {
+  margin-inline-end: calc(-1 * var(--space-2));
+}
+
+.turn[data-hovered],
+.remove[data-hovered] {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.turn[data-focus-visible],
+.remove[data-focus-visible] {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--border-hairline));
+}
