@@ -31,7 +31,7 @@ import (
 //   - an alert that was muted at a deadline and still fires is told within 6 s of the end of the mute, or within 5 minutes when a pause
 //     or an inhibition held it back too, and at the end of a run every alert that fires was told;
 //   - a message is marked to go after those of new alerts (after_mute) only when each alert that it tells for the first time was silenced since it
-//     began, and each end in it is of an alert that it tells too; and none waits marked before an unmarked one of its lane;
+//     began, and each end in it is of an alert that it tells too;
 //   - the end of an alert that a silence held back isn't told in the group that it left while the message that tells it where it is waits its turn;
 //   - what a webhook hears last of an alert is true, in whatever order the messages after a silence are sent, singly or in digests;
 //   - nobody ever gets news that is older than what was already sent to it about the group (ADR-0086 §10), of every kind that keeps an order;
@@ -201,16 +201,22 @@ func newSilenceModel(t *testing.T, c storetest.Cluster, kind modelKind) *silence
 	for lh := byte(1); lh <= modelPods; lh++ {
 		m.podOf[x.fpOf(lh)] = lh
 	}
-	if kind.hook != "" {
-		storetest.Exec(t, x.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, '\"webhook\"', to_json($1::text)::text)::jsonb", kind.hook)
-	}
-	if kind.limited {
-		for _, cp := range []string{"oncall", "second"} {
-			x.limit(t, uuid.MustParse(x.q("SELECT id::text FROM contact_points WHERE uid = $1", cp)), 1, 40)
-		}
-		x.activate(t)
-	}
+	m.setPoints(t)
 	return m
+}
+
+// setPoints gives the contact points the kind's other integration and limit.
+func (m *silenceModel) setPoints(t *testing.T) {
+	t.Helper()
+	if m.kind.hook != "" {
+		storetest.Exec(t, m.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, '\"webhook\"', to_json($1::text)::text)::jsonb", m.kind.hook)
+	}
+	if m.kind.limited {
+		for _, cp := range []string{"oncall", "second"} {
+			m.limit(t, uuid.MustParse(m.q("SELECT id::text FROM contact_points WHERE uid = $1", cp)), 1, 40)
+		}
+		m.activate(t)
+	}
 }
 
 func (m *silenceModel) logf(format string, a ...any) {
@@ -291,10 +297,6 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	m.henv.pass(t, m.d, m.w)
 	rows := m.decided(t)
 	waiting := m.worker.waiting(t, m)
-	if m.n(t, `SELECT count(*) FROM delivery_jobs a JOIN delivery_jobs b USING (org_id, order_key) WHERE a.org_id = $1 AND a.integration_kind <> 'pagerduty'
-		AND a.done_at IS NULL AND b.done_at IS NULL AND a.after_mute AND NOT b.after_mute AND a.order_seq < b.order_seq`, uuid.UUID(m.org)) != 0 {
-		fail("a message waits behind one that is put behind others")
-	}
 	m.worker.step(t, m)
 	for lh := byte(1); lh <= modelPods; lh++ {
 		if state := m.pods[lh]; state != m.was[lh] || m.steady[lh].IsZero() {
@@ -632,7 +634,11 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 				m.nodeIs(t, 100+n, fmt.Sprintf("n%d", n), map[bool]string{true: "firing", false: "resolved"}[m.nodes[n]], int(m.clock.Now().Sub(m.t0).Seconds()))
 			case v < 86:
 				m.logf("the contact point is edited")
+				if m.kind.hook != "" { // the settings are a webhook's
+					storetest.Exec(t, m.tdb.SuperURL, "UPDATE contact_points SET integrations = replace(integrations::text, to_json($1::text)::text, '\"webhook\"')::jsonb", m.kind.hook)
+				}
 				m.editDefault(t)
+				m.setPoints(t)
 			case v < 90:
 				if m.paused {
 					resume()

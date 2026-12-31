@@ -238,9 +238,8 @@ func mailText(t *testing.T, raw []byte) string {
 	return string(b)
 }
 
-// TestDigestShortRetry (review r2 #1): the short form of three groups gets a 503, and then one group has news. The other two still
-// arrive: the body is made anew, under the same key. Without news the stored body is sent again; when all three
-// have news, nothing is.
+// TestDigestShortRetry (review r2 #1): the short form of three groups gets a 503, and then the alert of one is over. The other two still
+// arrive, as a message with a key of its own. Without news the stored body is sent again; when all three are over, nothing is.
 func TestDigestShortRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -248,7 +247,7 @@ func TestDigestShortRetry(t *testing.T) {
 		last  string
 		state string
 	}{
-		{"one", []string{"g1"}, "firing m2, firing m3", "delivered"},
+		{"one", []string{"g1"}, "firing m2, firing m3", "expired"},
 		{"none", nil, "firing m1, firing m2, firing m3", "delivered"},
 		{"all", []string{"g1", "g2", "g3"}, "", "expired"},
 	} {
@@ -281,6 +280,7 @@ func TestDigestShortRetry(t *testing.T) {
 			if s := e.job(t, short); s.status != tc.state {
 				t.Errorf("the short form ended %s (%s), want %s", s.status, s.lastErr, tc.state)
 			}
+			waitFor(t, 15*time.Second, "what is left of it", func() bool { return e.jobCount(t) == int64(len(ids))+2 || rc.count() == 3 })
 			rs := rc.all()
 			if tc.last == "" {
 				// Replaced, not failed (code review r1 #3): the history can say why, and no failure is logged.
@@ -301,8 +301,8 @@ func TestDigestShortRetry(t *testing.T) {
 			if got := saidOf(t, rs[2].body).names(); got != tc.last {
 				t.Errorf("the retry said %q, want %q", got, tc.last)
 			}
-			if a, b := rs[1].header.Get("Idempotency-Key"), rs[2].header.Get("Idempotency-Key"); a != b {
-				t.Errorf("keys %s and %s, want one", a, b)
+			if a, b := rs[1].header.Get("Idempotency-Key"), rs[2].header.Get("Idempotency-Key"); (a == b) != (tc.news == nil) {
+				t.Errorf("keys %s and %s, want one for one body", a, b)
 			}
 			if same := string(rs[1].body) == string(rs[2].body); same != (tc.news == nil) {
 				t.Errorf("the same body again: %v", same)
@@ -311,7 +311,7 @@ func TestDigestShortRetry(t *testing.T) {
 	}
 }
 
-// TestDigestShortStatus (review r2 #2): the news makes every alert that fires old, and an end that nobody told is left: the
+// TestDigestShortStatus (review r2 #2): every alert that fires is over by the news, and an end that nobody told is left: the
 // short form is a resolved one.
 func TestDigestShortStatus(t *testing.T) {
 	eachCluster(t, "ended", func(t *testing.T, e *env) {
@@ -322,10 +322,14 @@ func TestDigestShortStatus(t *testing.T) {
 		gone := digestMember(9).Alerts[0]
 		gone.Status, gone.EndsAt = "resolved", &end
 		ms[0].Alerts = append(ms[0].Alerts, gone)
-		e.digestJobOf(t, cp, "webhook", ms)
-		for _, id := range []uuid.UUID{e.news(t, cp, "g1", ms[0].Alerts[0]), e.news(t, cp, "g2")} {
+		job, _ := e.digestJobOf(t, cp, "webhook", ms)
+		w := e.start(t, wopts{at: func(p notify.HookPoint, i *notify.HookInfo) bool { return i == nil || i.Job == job }}) // the short form waits
+		waitFor(t, 15*time.Second, "the refusal", e.done(t, job))
+		w.stop()
+		for _, id := range []uuid.UUID{e.news(t, cp, "g1"), e.news(t, cp, "g2")} {
 			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() + interval '1 hour' WHERE id = $1", id)
 		}
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET claim_expires_at = NULL WHERE id = $1", shortOf(job))
 		e.start(t, wopts{})
 		waitFor(t, 15*time.Second, "both requests", func() bool { return rc.count() == 2 })
 		if s := saidOf(t, rc.all()[1].body); s.Status != "resolved" || s.names() != "resolved m9" || s.Title != "Digest: 1 notification (short)" {
@@ -383,32 +387,6 @@ func TestDigestShortCrash(t *testing.T) {
 		}
 		if n := e.jobCount(t); n != 2 {
 			t.Errorf("%d jobs, want 2", n)
-		}
-	})
-}
-
-// TestDigestShortGuardFails: while the newer messages can't be read the short form is put off, never sent unchecked.
-func TestDigestShortGuardFails(t *testing.T) {
-	eachCluster(t, "unreadable", func(t *testing.T, e *env) {
-		rc := newReceiver(t, codes(http.StatusRequestEntityTooLarge, http.StatusOK))
-		cp := e.digestPoint(t, rc.URL, 0)
-		job, _ := e.digestJobOf(t, cp, "webhook", shortMembers(2))
-		id := e.news(t, cp, "g1")
-		storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() + interval '1 hour', payload = '{\"digest\": {\"members\": 1}}' WHERE id = $1", id)
-		e.start(t, wopts{})
-		waitFor(t, 15*time.Second, "the put-off", func() bool { return strings.Contains(string(e.logs.Bytes()), "alerting_digest_short_failed") })
-		if n := rc.count(); n != 1 {
-			t.Fatalf("%d requests, want the digest's only", n)
-		}
-		waitFor(t, 5*time.Second, "the end of the run", func() bool { return !e.job(t, shortOf(job)).claimed })
-		if wait := e.job(t, shortOf(job)).due - float64(time.Now().Unix()); wait < 20 {
-			t.Errorf("looked at again in %.0f s, want about 30", wait) // code review r1 #4
-		}
-		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM delivery_jobs WHERE id = $1", id)
-		storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() WHERE id = $1", shortOf(job))
-		waitFor(t, 15*time.Second, "the short form", e.done(t, shortOf(job)))
-		if n := rc.count(); n != 2 {
-			t.Errorf("%d requests, want 2", n)
 		}
 	})
 }

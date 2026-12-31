@@ -727,8 +727,7 @@ func (f *flusher) sendRouted(open *store.Lineage, rt route, dec Decision, firing
 
 // enqueue writes one notification job per enabled integration of rt for the row key, or, while the
 // rate limits are active, coalesces the notification n into the integration's digest when its
-// admission says so (#633 §4.2). A notification afterMute goes behind those of new alerts at the worker (ADR-0098), where nothing else of the group waits
-// (places).
+// admission says so (#633 §4.2). A notification afterMute goes behind those of new alerts at the worker (ADR-0098).
 func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n *notify.Notification, payload []byte, afterMute bool) (*store.Lineage, error) {
 	active, err := f.tx.LimitsActive(f.ctx())
 	if err != nil {
@@ -739,10 +738,6 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		id := l.ID
 		f.lin = &id
 	}
-	places, err := f.places(rt, n.GroupKey, active, afterMute)
-	if err != nil {
-		return nil, err
-	}
 	batch := make([]store.NewDeliveryJob, 0, jobs)
 	first := NflogKey(f.org, l.ID, 1)
 	thread := hex.EncodeToString(first[:])
@@ -751,7 +746,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		// carries one incident's state. Every kind's job has an order lane (#772).
 		ordered := notify.IsOrdered(rt.kinds[idx])
 		if active && !ordered {
-			job, err := f.admit(rt, idx, key, n, payload, places[idx].afterMute, places[idx].inLane)
+			job, err := f.admit(rt, idx, key, n, payload, afterMute)
 			if err != nil {
 				return nil, err
 			}
@@ -767,7 +762,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 		batch = append(batch, store.NewDeliveryJob{ID: id, IdemKey: notify.JobKey(key[:], idx), ContactPointID: rt.snap.Receiver,
 			IntegrationUID: rt.uids[idx], IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Kind: "notification", MaxAttempts: rt.maxAttempts,
 			TimeoutMs: rt.timeoutMs, Lifetime: f.d.o.JobLifetime, Fencing: f.fence.Token, Payload: payload, LineageID: f.lin,
-			OrderKey: notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread), AfterMute: places[idx].afterMute})
+			OrderKey: notify.JobOrderKey(rt.kinds[idx], rt.snap.Receiver, rt.uids[idx], n.GroupKey, thread), AfterMute: afterMute})
 	}
 	inserted, err := f.tx.EnqueueDeliveryJobs(f.ctx(), batch)
 	if err != nil {
@@ -775,43 +770,6 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	}
 	f.out.jobs += int(inserted)
 	return l, nil
-}
-
-// place is a message's place at one integration: afterMute, it is put behind those of new alerts; inLane, one of its group that is afterMute waits in the lane, and it has to follow that one.
-type place struct{ afterMute, inLane bool }
-
-// places are the places, by integration, of a message of the group (ADR-0098). One that is afterMute is put behind others only where nothing of its group waits that isn't, else it
-// could arrive before that. An ordinary one takes the mark from those of its lane, which then go first (LiftAfterMute); admit sees to the digests. An ordered kind needs none of
-// it: there the later message goes first and replaces the earlier.
-func (f *flusher) places(rt route, groupKey string, limits, afterMute bool) (map[int]place, error) {
-	cp := rt.snap.Receiver
-	out := make(map[int]place, len(rt.integ))
-	var lanes [][]byte
-	for _, idx := range rt.integ {
-		t := place{afterMute: afterMute}
-		if !notify.IsOrdered(rt.kinds[idx]) {
-			lane := notify.OrderKey(cp, rt.uids[idx], groupKey)
-			if limits || afterMute {
-				ordinary, inLane, err := f.tx.GroupWaits(f.ctx(), cp, rt.uids[idx], lane, groupKey)
-				if err != nil {
-					return nil, err
-				}
-				t = place{afterMute: afterMute && !ordinary, inLane: inLane}
-			}
-			if !t.afterMute {
-				lanes = append(lanes, lane)
-			}
-		}
-		out[idx] = t
-	}
-	if len(lanes) == 0 {
-		return out, nil
-	}
-	// First the contact point's row, as the insert of a job takes it: a save has it before it goes on to the waiting jobs.
-	if err := f.tx.ShareContactPoint(f.ctx(), cp); err != nil {
-		return nil, err
-	}
-	return out, f.tx.LiftAfterMute(f.ctx(), lanes, notify.MsgSendToken)
 }
 
 // maxRunCopies are the most ended copies that are kept for one alert, so that the start of its run is known.

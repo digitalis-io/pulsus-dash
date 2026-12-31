@@ -316,8 +316,8 @@ func TestBurstRateLimited(t *testing.T) {
 	})
 }
 
-// TestBurstKeepsOrder: the message after the mute still waits when its alert ends: a webhook hears it first and then the end, also when it waited
-// for a send token; PagerDuty only the end.
+// TestBurstKeepsOrder: the message after the mute still waits when its alert ends, for a slot or for a send token: the end doesn't wait for it, and nobody hears after the end that the
+// alert fires.
 func TestBurstKeepsOrder(t *testing.T) {
 	for _, token := range []bool{false, true} {
 		t.Run(map[bool]string{false: "waits for a slot", true: "waits for a token"}[token], func(t *testing.T) {
@@ -336,25 +336,23 @@ func TestBurstKeepsOrder(t *testing.T) {
 				}
 				x.podIs(t, 1, "n1", "resolved", 100)
 				x.pass(t, 121)
-				if n := x.n(t, "SELECT count(*) FROM delivery_jobs WHERE org_id = $1 AND done_at IS NULL AND after_mute AND integration_kind = 'webhook'", uuid.UUID(x.org)); n != 0 {
-					t.Error("the message is still marked, with an unmarked one behind it")
-				}
 				at := time.Now()
 				x.startWorker(t, nil)
-				waitCond(t, "both messages", func() bool { return x.rc.Count() == 3 })
+				waitCond(t, "the end", func() bool { return x.rc.Count() == 2 })
 				if took := time.Since(at); took > 5*time.Second {
-					t.Errorf("both arrive after %v", took)
+					t.Errorf("the end arrives after %v", took)
 				}
 				x.dueNow()
-				x.heard(t, "after the end", "trigger,resolve", first1, again1, over1)
+				x.settle(t)
+				x.heard(t, "after the end", "trigger,resolve", first1, over1)
 			})
 		})
 	}
 }
 
-// TestBurstDigestOrder: the message after the mute waits in a digest, or in a digest's message, when its alert ends: the webhook hears that it
-// fires and then that it ended, or the end alone, never the other way round. From an open digest it goes into one of new alerts, with the end behind it, and the others stay.
-func TestBurstDigestOrder(t *testing.T) {
+// TestBurstDigest: the message after the mute waits in a digest, or in a digest's message, when its alert ends. The end doesn't wait for the digest, which stays what it is; and the webhook never
+// hears after it that the alert fires.
+func TestBurstDigest(t *testing.T) {
 	for _, sending := range []bool{false, true} {
 		t.Run(map[bool]string{false: "digest open", true: "digest on its way"}[sending], func(t *testing.T) {
 			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
@@ -377,7 +375,7 @@ func TestBurstDigestOrder(t *testing.T) {
 				x.pass(t, 121)
 				got := x.q(`SELECT coalesce(string_agg((payload#>>'{digest,cause}') || ':' || jsonb_array_length(payload#>'{digest,members}') || ':' || after_mute, ' ' ORDER BY payload#>>'{digest,cause}'), '')
 					FROM delivery_jobs WHERE done_at IS NULL AND payload->'digest' IS NOT NULL`)
-				if want := map[bool]string{false: "after_mute:3:true rate_limit:2:false", true: "after_mute:4:true"}[sending]; got != want {
+				if want := "after_mute:4:true"; got != want {
 					t.Errorf("digests on their way %q, want %q", got, want)
 				}
 				x.startWorker(t, nil)
@@ -386,8 +384,8 @@ func TestBurstDigestOrder(t *testing.T) {
 					time.Sleep(300 * time.Millisecond)
 				}
 				x.settle(t)
-				if got := x.hears(t, "app", app); got != "firing resolved" && (!sending || got != "resolved") {
-					t.Errorf("the webhook hears %q, want that it fires and then its end", got)
+				if got := x.hears(t, "app", app); got != "firing resolved" && got != "resolved" {
+					t.Errorf("the webhook hears %q, want its end last", got)
 				}
 			})
 		})

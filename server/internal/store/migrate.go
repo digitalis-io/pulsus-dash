@@ -553,6 +553,12 @@ func ensureSilences(ctx context.Context, conn *sql.Conn) error {
 			return err
 		}
 	}
+	// What a digest told, for the one rule of the order (ADR-0086 §10): the jobs without a lane of an integration, by their end.
+	if err := ensurePlainIndex(ctx, conn, "delivery_jobs_digests",
+		"CREATE INDEX CONCURRENTLY IF NOT EXISTS delivery_jobs_digests ON public.delivery_jobs (org_id, contact_point_id, integration_uid, done_at) WHERE order_key IS NULL",
+		"CREATE INDEX delivery_jobs_digests ON public.delivery_jobs USING btree (org_id, contact_point_id, integration_uid, done_at) WHERE (order_key IS NULL)"); err != nil {
+		return err
+	}
 	for _, c := range []struct{ table, name string }{{"nflog", "nflog_reason_check"}, {"notify_digests", "notify_digests_cause_check"}} {
 		if err := validateConstraint(ctx, conn, c.table, c.name); err != nil {
 			return err

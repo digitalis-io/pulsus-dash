@@ -88,8 +88,8 @@ func TestMovedWaits(t *testing.T) {
 		{"waits for a slot", false, func(*testing.T, *silEnv) {}},
 		{"held, no longer marked", false, job("after_mute = false, " + held)},
 		{"retried, no longer marked", false, job("after_mute = false, " + frozen + ", " + failed + ", due_at = now() + interval '1 hour'")},
-		{"own part", false, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, refused uuid.UUID, seq int64) error {
-			_, err := tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: was, Seq: seq, CreatedAt: time.Now(), Refused: refused}})
+		{"own part", false, refuse(func(ctx context.Context, tx *store.OrgTx, was store.NewDeliveryJob, _ uuid.UUID, seq int64) error {
+			_, err := tx.EnqueueInLane(ctx, []store.LaneJob{{NewDeliveryJob: was, Seq: seq, CreatedAt: time.Now()}})
 			return err
 		})},
 		{"digest on its way", true, func(*testing.T, *silEnv) {}},
@@ -330,28 +330,8 @@ func TestBurstFrozenDigest(t *testing.T) {
 		}
 		// The history says what was sent.
 		if n := x.n(t, `SELECT count(*) FROM alert_notifications n JOIN delivery_jobs j ON j.org_id = n.org_id AND j.id = n.job_id WHERE n.org_id = $1 AND n.rule_id = $2 AND n.sent_as = 'firing'
-			AND j.payload->'digest' IS NOT NULL`, uuid.UUID(x.org), rule); n != 0 {
+			AND j.payload->'digest' IS NOT NULL AND j.status = 'delivered'`, uuid.UUID(x.org), rule); n != 0 {
 			t.Error("the history says that the digest told the alert as firing")
-		}
-	})
-}
-
-// TestAfterMuteOnce: at an integration a message is marked only as long as nothing else of its group waits there without a mark, single or in a digest.
-func TestAfterMuteOnce(t *testing.T) {
-	bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
-		x := newSilEnv(t, c, noWorkerEnv(interim, silTiming, ""))
-		cp := x.only(t, "webhook")
-		x.podIs(t, 1, "n1", "firing", 0)
-		x.pass(t, 0, 1)
-		x.delivered(t)
-		x.limit(t, cp, 4, 600)
-		x.activate(t)
-		x.spent(t, "a:i", cp, 4, x.at(60))
-		x.silence(t, "s", podScope(1), 10, 90)
-		x.podIs(t, 2, "n2", "firing", 20)
-		x.pass(t, 61, 92)
-		if got := x.q("SELECT coalesce(string_agg(cause || ':' || members, ' ' ORDER BY cause), '') FROM notify_digests WHERE org_id = $1 AND state = 'open'", uuid.UUID(x.org)); got != "rate_limit:2" {
-			t.Errorf("digests %q, want both messages of the group in one of new alerts", got)
 		}
 	})
 }

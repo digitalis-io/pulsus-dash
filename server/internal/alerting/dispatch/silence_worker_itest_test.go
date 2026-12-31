@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -145,10 +146,11 @@ func (w *modelWorker) all(t *testing.T, m *silenceModel) {
 
 // modelJob is a job that waits.
 type modelJob struct {
-	id, cp, cpID, kind, lane, key string
-	seq                           int64
-	n                             notify.Notification
-	marked, off                   bool // after a mute; put off
+	id, cp, cpID, uid, kind, lane, key string
+	seq                                int64
+	at                                 time.Time
+	n                                  notify.Notification
+	marked, off                        bool // after a mute; put off
 }
 
 const modelPutOff = "last_error = 'send failed: receiver answered HTTP 503'"
@@ -157,7 +159,7 @@ const modelPutOff = "last_error = 'send failed: receiver answered HTTP 503'"
 func (w *modelWorker) send(t *testing.T, m *silenceModel, marked, everything bool) {
 	t.Helper()
 	rows, err := m.super.Rows(`SELECT j.id::text, j.contact_point_id::text, j.integration_kind, j.payload::text, j.after_mute::text, coalesce(encode(j.order_key, 'hex'), ''),
-			coalesce(j.order_seq, 0)::text, encode(j.idem_key, 'hex'), (j.last_error IS NOT NULL)::text
+			coalesce(j.order_seq, 0)::text, encode(j.idem_key, 'hex'), (j.last_error IS NOT NULL)::text, (extract(epoch FROM j.created_at) * 1000000)::bigint::text, j.integration_uid
 		FROM delivery_jobs j WHERE j.org_id = $1 AND j.done_at IS NULL ORDER BY j.after_mute, j.created_at, j.order_seq NULLS LAST, j.id`, uuid.UUID(m.org))
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +169,11 @@ func (w *modelWorker) send(t *testing.T, m *silenceModel, marked, everything boo
 	}
 	var jobs []*modelJob
 	for _, r := range rows {
-		j := &modelJob{id: r[0], cpID: r[1], cp: m.cps[r[1]], kind: r[2], marked: r[4] == "true", lane: r[5], key: r[7], off: r[8] == "true" && !everything}
+		j := &modelJob{id: r[0], cpID: r[1], cp: m.cps[r[1]], kind: r[2], uid: r[10], marked: r[4] == "true", lane: r[5], key: r[7], off: r[8] == "true" && !everything}
+		var us int64
 		_, _ = fmt.Sscan(r[6], &j.seq)
+		_, _ = fmt.Sscan(r[9], &us)
+		j.at = time.UnixMicro(us)
 		if err := json.Unmarshal([]byte(r[3]), &j.n); err != nil {
 			t.Fatal(err)
 		}
@@ -246,10 +251,10 @@ func modelRank(j *modelJob) int {
 }
 
 // blocks is whether j waits for o, an earlier one of its lane that isn't put off.
-func (w *modelWorker) blocks(_, _ *modelJob) bool { return true }
+func (w *modelWorker) blocks(o, j *modelJob) bool { return !o.marked || j.marked }
 
 // givesWay is whether j waits for o, a later one of its lane that isn't put off.
-func (w *modelWorker) givesWay(_, _ *modelJob) bool { return false }
+func (w *modelWorker) givesWay(j, o *modelJob) bool { return j.marked && !o.marked }
 
 // deliver is that the receiver gets j, which passes the earlier ones of its lane.
 func (w *modelWorker) deliver(t *testing.T, m *silenceModel, j *modelJob, earlier []*modelJob) {
@@ -262,17 +267,17 @@ func (w *modelWorker) deliver(t *testing.T, m *silenceModel, j *modelJob, earlie
 		}
 		return
 	}
-	old := w.old(t, m, j)
 	if j.n.Digest != nil {
+		old := w.old(t, m, j, j.n)
 		for i, x := range j.n.Digest.Members {
-			w.hear(t, m, j.cp, w.nth[j.n.Digest.Keys[i]], x, old[i], true)
+			w.hear(t, m, j, w.nth[j.n.Digest.Keys[i]], x, old[i], nil)
 		}
 		return
 	}
 	n := j.n
 	// The worker takes over the ends that only the messages it passes tell (ADR-0086 §3).
 	slices.SortFunc(earlier, func(a, b *modelJob) int { return int(b.seq - a.seq) })
-	seen := map[string]bool{}
+	seen, from := map[string]bool{}, map[int]int{} // from: of the alerts taken over, by index, the number of the message that told them
 	id := func(a notify.Alert) string { return a.Key + a.Labels["pulsus_state"] }
 	for _, a := range n.Alerts {
 		seen[id(a)] = true
@@ -280,46 +285,58 @@ func (w *modelWorker) deliver(t *testing.T, m *silenceModel, j *modelJob, earlie
 	for _, o := range earlier {
 		for _, a := range o.n.Alerts {
 			if a.Status != "firing" && !seen[id(a)] {
+				from[len(n.Alerts)] = w.nth[o.key]
 				n.Alerts = append(slices.Clone(n.Alerts), a)
+				n.Took = append(n.Took, notify.TookRef{AlertRef: notify.AlertRef{Key: a.Key, State: a.Labels["pulsus_state"], StartsAt: a.StartsAt}, Seq: o.seq, At: o.at})
 			}
 			seen[id(a)] = true
 		}
 	}
-	w.hear(t, m, j.cp, w.nth[j.key], n, old[0], false)
+	w.hear(t, m, j, w.nth[j.key], n, w.old(t, m, j, n)[0], from)
 }
 
-// old are the alerts, by member and index, that the worker leaves out.
-func (w *modelWorker) old(t *testing.T, m *silenceModel, j *modelJob) map[int]map[int]bool {
+// old are the alerts, by member and index, that the worker leaves out, by its own check.
+func (w *modelWorker) old(t *testing.T, m *silenceModel, j *modelJob, n notify.Notification) [][]bool {
 	t.Helper()
-	out := map[int]map[int]bool{}
-	if j.marked && j.n.Digest != nil {
-		if err := m.db.Tx(itestCtx(t), m.org, func(ctx context.Context, tx *store.OrgTx) error {
-			old, err := tx.ToldNewer(ctx, uuid.MustParse(j.id))
-			for at := range old {
-				if out[at[0]] == nil {
-					out[at[0]] = map[int]bool{}
-				}
-				out[at[0]][at[1]] = true
-			}
-			return err
-		}); err != nil {
-			t.Fatal(err)
+	of := notify.NewsOf{ContactPoint: uuid.MustParse(j.cpID), Integration: j.uid, CreatedAt: j.at}
+	if j.lane != "" {
+		of.Lane, of.Seq = []byte(j.lane), j.seq
+	}
+	var out [][]bool
+	if err := m.db.Tx(itestCtx(t), m.org, func(ctx context.Context, tx *store.OrgTx) error {
+		old, found, err := notify.OldNews(ctx, tx, of, &n)
+		if found {
+			out = old
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		out = make([][]bool, 1)
+		if n.Digest != nil {
+			out = make([][]bool, len(n.Digest.Members))
 		}
 	}
 	return out
 }
 
-// hear is that the webhook of cp gets the message n, the nth, without the alerts old. An alert that changed its state is in it twice: as over, and as firing. It fails when anything in it is
+// hear is that the webhook of cp gets the message n of the job j, the nth, without the alerts old; from has the numbers of alerts that came from others. An alert that changed its state is in it twice: as over, and as firing. It fails when anything in it is
 // older than what the contact point got of the group before.
-func (w *modelWorker) hear(t *testing.T, m *silenceModel, cp string, nth int, n notify.Notification, old map[int]bool, digest bool) {
+func (w *modelWorker) hear(t *testing.T, m *silenceModel, j *modelJob, nth int, n notify.Notification, old []bool, from map[int]int) {
 	t.Helper()
+	cp, to, digest := j.cp, j.cpID+j.uid+n.GroupKey, j.n.Digest != nil
 	if w.hears[cp] == nil {
 		w.hears[cp] = map[byte]heardLast{}
 	}
-	was := w.told[cp+n.GroupKey]
+	was := w.told[to]
 	news := modelNews{nth: nth, fires: map[byte]string{}, carries: map[byte]bool{}}
 	for _, c := range n.Carried {
-		news.carries[m.podOf[c.Key[32:]]] = true
+		lh, err := strconv.ParseUint(c.Key[46:], 16, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		news.carries[byte(lh)] = true
 	}
 	said := ""
 	for _, status := range []string{"resolved", "firing"} {
@@ -332,12 +349,16 @@ func (w *modelWorker) hear(t *testing.T, m *silenceModel, cp string, nth int, n 
 			if status == "firing" {
 				state, news.fires[lh] = a.Labels["pulsus_state"], is
 			}
-			if old[i] {
+			if old != nil && old[i] {
 				continue
 			}
 			w.hears[cp][lh] = heardLast{state, digest}
 			said += fmt.Sprintf(" %d:%s:%s", lh, a.Labels["pulsus_state"], status)
 			var latest modelNews
+			nth := nth
+			if at, ok := from[i]; ok {
+				nth = at
+			}
 			for _, o := range was {
 				if o.nth > nth && status != "firing" && (o.fires[lh] != "" || o.carries[lh]) {
 					m.fail(t, 0, "%s gets the end of pod %d in message %d, and got in %d that it fires", cp, lh, nth, o.nth)
@@ -351,7 +372,7 @@ func (w *modelWorker) hear(t *testing.T, m *silenceModel, cp string, nth int, n 
 			}
 		}
 	}
-	w.told[cp+n.GroupKey] = append(was, news)
+	w.told[to] = append(was, news)
 	m.logf("%s gets %d%s (digest: %v)", cp, nth, said, digest)
 }
 

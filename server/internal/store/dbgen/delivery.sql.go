@@ -71,7 +71,11 @@ WITH a AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, coalesce(d.sen
     AND (d.order_key IS NULL OR d.integration_kind = ANY($4::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
           AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+          AND (NOT p.after_mute OR $3::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT $3::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
   ORDER BY coalesce(d.send_at, d.due_at) LIMIT $6::int FOR UPDATE SKIP LOCKED),
 b AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.digest_due_at AS eff FROM delivery_jobs d
   WHERE d.org_id = $2 AND d.after_mute = $3::boolean AND d.done_at IS NULL AND d.digest_due_at <= now()
@@ -83,7 +87,11 @@ g AS (SELECT d.id, (d.claim_expires_at IS NOT NULL) AS lost, d.gate_due_at AS ef
     AND (d.order_key IS NULL OR d.integration_kind = ANY($4::text[])
       OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq < d.order_seq
           AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0)
-        ORDER BY p.order_seq DESC LIMIT 1) IS NULL)
+          AND (NOT p.after_mute OR $3::boolean OR p.claim_expires_at > now())
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL
+      AND (NOT $3::boolean OR (SELECT true FROM delivery_jobs p WHERE p.org_id = d.org_id AND p.order_key = d.order_key AND p.order_seq > d.order_seq
+          AND p.done_at IS NULL AND least(p.due_at, p.gate_due_at) <= now() + make_interval(secs => $5::bigint / 1000.0) AND NOT p.after_mute
+        ORDER BY p.order_seq DESC LIMIT 1) IS NULL))
   ORDER BY d.gate_due_at LIMIT $6::int FOR UPDATE SKIP LOCKED),
 c AS (SELECT u.id, u.lost FROM (SELECT id, lost, eff FROM a UNION ALL SELECT id, lost, eff FROM b UNION ALL SELECT id, lost, eff FROM g) u ORDER BY u.eff LIMIT $6::int)
 UPDATE delivery_jobs j SET claimed_by = $1::uuid, claim_token = j.claim_token + 1,
@@ -156,7 +164,8 @@ type ClaimDeliveryJobsRow struct {
 // its kind is one of latest_kinds or those are not due within pass_ms. A claimed job keeps its due
 // time, so it blocks too; a gated one is due by gate_due_at. The lane is read newest first: it keeps its
 // finished jobs for up to 48 h, and they are its oldest.
-// It claims either the jobs that only tell alerts after a mute (after_mute, ADR-0098) or the others: these first, and of those a bounded number.
+// It claims either the jobs that only tell alerts after a mute (after_mute, ADR-0098) or the others: these first, and of those a bounded number. The two don't wait for each other as in a lane: another
+// job passes one after a mute that isn't claimed, which in turn waits for a later other one of its lane.
 func (q *Queries) ClaimDeliveryJobs(ctx context.Context, arg ClaimDeliveryJobsParams) ([]ClaimDeliveryJobsRow, error) {
 	rows, err := q.db.Query(ctx, claimDeliveryJobs,
 		arg.Worker,
@@ -351,6 +360,16 @@ func (q *Queries) CountNotSent(ctx context.Context, arg CountNotSentParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const defaultStatementTimeout = `-- name: DefaultStatementTimeout :exec
+SET LOCAL statement_timeout TO DEFAULT
+`
+
+// DefaultStatementTimeout ends SetStatementTimeout.
+func (q *Queries) DefaultStatementTimeout(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, defaultStatementTimeout)
+	return err
 }
 
 const deliveryJobForPreview = `-- name: DeliveryJobForPreview :one
@@ -593,7 +612,7 @@ VALUES ($1, $2, $3, $4, $5, $6,
   COALESCE($11::timestamptz, now() + make_interval(secs => $12::bigint / 1000.0)), $13,
   $14::text::jsonb, $15, $16::bytea, $17::bigint,
   $18::timestamptz,
-  coalesce((SELECT r.after_mute FROM delivery_jobs r WHERE r.org_id = $1 AND r.id = $19), false))
+  $19)
 ON CONFLICT (org_id, idem_key) DO NOTHING
 `
 
@@ -616,13 +635,13 @@ type EnqueueInLaneParams struct {
 	OrderKey        []byte
 	OrderSeq        int64
 	CreatedAt       pgtype.Timestamptz
-	Refused         pgtype.UUID
+	AfterMute       bool
 }
 
 // EnqueueInLane enqueues a job due now at a given place of its order lane (#790): a refused message's own part
 // takes the refused job's place, so the later jobs of the lane go on waiting. created_at is given, because the
 // history sorts by it: the own part comes after the refused job and before the later ones. It is marked (after_mute) as the refused
-// job is now, whose row the caller has locked. Otherwise as EnqueueDeliveryJobs.
+// job is. Otherwise as EnqueueDeliveryJobs.
 func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enqueueInLane,
 		arg.OrgID,
@@ -643,7 +662,7 @@ func (q *Queries) EnqueueInLane(ctx context.Context, arg EnqueueInLaneParams) (i
 		arg.OrderKey,
 		arg.OrderSeq,
 		arg.CreatedAt,
-		arg.Refused,
+		arg.AfterMute,
 	)
 	if err != nil {
 		return 0, err
@@ -763,21 +782,61 @@ func (q *Queries) FinishTicket(ctx context.Context, arg FinishTicketParams) erro
 	return err
 }
 
+const groupsInFlight = `-- name: GroupsInFlight :one
+
+SELECT greatest(
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = ANY($2::bytea[]) AND j.done_at IS NULL
+    AND j.claim_expires_at > now() AND j.id <> $3),
+  (SELECT max(j.claim_expires_at) FROM delivery_jobs j WHERE j.org_id = $1 AND j.contact_point_id = $4 AND j.integration_uid = $5
+    AND j.order_key IS NULL AND j.done_at IS NULL AND j.claim_expires_at > now() AND j.id <> $3
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(j.payload#>'{digest,members}') v WHERE v->>'groupKey' = ANY($6::text[]))))::timestamptz AS until,
+  now()::timestamptz AS db_now
+`
+
+type GroupsInFlightParams struct {
+	OrgID          pgtype.UUID
+	Lanes          [][]byte
+	ID             pgtype.UUID
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Groups         []string
+}
+
+type GroupsInFlightRow struct {
+	Until pgtype.Timestamptz
+	DbNow pgtype.Timestamptz
+}
+
+// The one rule of the order (ADR-0086 §10), for a message of the groups with the lanes, under the locks of those lanes. A digest's member has its place in the group's order as seq.
+// GroupsInFlight is until when another message of the groups is being sent to the integration (NULL: none is): in a lane, if lanes are given, or in a digest.
+func (q *Queries) GroupsInFlight(ctx context.Context, arg GroupsInFlightParams) (GroupsInFlightRow, error) {
+	row := q.db.QueryRow(ctx, groupsInFlight,
+		arg.OrgID,
+		arg.Lanes,
+		arg.ID,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Groups,
+	)
+	var i GroupsInFlightRow
+	err := row.Scan(&i.Until, &i.DbNow)
+	return i, err
+}
+
 const holdDeliveryJob = `-- name: HoldDeliveryJob :execrows
 UPDATE delivery_jobs SET
   due_at = CASE WHEN digest_due_at IS NULL AND gate_due_at IS NULL
-    THEN least(now() + make_interval(secs => (CASE WHEN $1::boolean AND NOT after_mute THEN 0 ELSE $2::bigint END) / 1000.0), expires_at) ELSE due_at END,
+    THEN least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) ELSE due_at END,
   gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL
-    ELSE least(now() + make_interval(secs => (CASE WHEN $1::boolean AND NOT after_mute THEN 0 ELSE $2::bigint END) / 1000.0), expires_at) END,
+    ELSE least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) END,
   digest_due_at = CASE WHEN digest_due_at IS NULL THEN NULL
-    ELSE least(now() + make_interval(secs => (CASE WHEN $1::boolean AND NOT after_mute THEN 0 ELSE $2::bigint END) / 1000.0), expires_at) END,
-  last_error = $3, claim_expires_at = NULL, unknown_pending = false
-WHERE org_id = $4 AND id = $5 AND claim_token = $6 AND done_at IS NULL
+    ELSE least(now() + make_interval(secs => $1::bigint / 1000.0), expires_at) END,
+  last_error = $2, claim_expires_at = NULL, unknown_pending = false
+WHERE org_id = $3 AND id = $4 AND claim_token = $5 AND done_at IS NULL
   AND expires_at > now()
 `
 
 type HoldDeliveryJobParams struct {
-	Marked    bool
 	WaitMs    int64
 	LastError pgtype.Text
 	OrgID     pgtype.UUID
@@ -790,10 +849,8 @@ type HoldDeliveryJobParams struct {
 // the database clock: a job at or past expires_at is not held (0 rows), and the worker expires it.
 // A digest job is held on digest_due_at (#633 §4.7), a gated row (#703) on gate_due_at; a held
 // send waits for its token the same way.
-// marked: the job was claimed as one that only tells alerts after a mute (ADR-0098). When a new message took that mark away meanwhile, it is due now.
 func (q *Queries) HoldDeliveryJob(ctx context.Context, arg HoldDeliveryJobParams) (int64, error) {
 	result, err := q.db.Exec(ctx, holdDeliveryJob,
-		arg.Marked,
 		arg.WaitMs,
 		arg.LastError,
 		arg.OrgID,
@@ -926,25 +983,6 @@ func (q *Queries) InsertDelivery(ctx context.Context, arg InsertDeliveryParams) 
 	return err
 }
 
-const liftAfterMute = `-- name: LiftAfterMute :exec
-UPDATE delivery_jobs SET after_mute = false,
-  due_at = CASE WHEN gate_due_at IS NULL AND claim_expires_at IS NULL AND last_error = $1::text THEN now() ELSE due_at END,
-  gate_due_at = CASE WHEN gate_due_at IS NOT NULL AND claim_expires_at IS NULL AND last_error = $1::text THEN now() ELSE gate_due_at END
-WHERE org_id = $2 AND order_key = ANY($3::bytea[]) AND after_mute AND done_at IS NULL
-`
-
-type LiftAfterMuteParams struct {
-	Token     string
-	OrgID     pgtype.UUID
-	OrderKeys [][]byte
-}
-
-// LiftAfterMute takes the mark away. One that waits for a send token is due now: it waited for one of the marked ones' own.
-func (q *Queries) LiftAfterMute(ctx context.Context, arg LiftAfterMuteParams) error {
-	_, err := q.db.Exec(ctx, liftAfterMute, arg.Token, arg.OrgID, arg.OrderKeys)
-	return err
-}
-
 const lockClaimedJob = `-- name: LockClaimedJob :execrows
 SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND id = $2 AND claim_token = $3 AND done_at IS NULL FOR UPDATE
 `
@@ -984,24 +1022,6 @@ func (q *Queries) LockDeliveryJob(ctx context.Context, arg LockDeliveryJobParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-const lockMarkedInLanes = `-- name: LockMarkedInLanes :exec
-SELECT 1 FROM delivery_jobs WHERE org_id = $1 AND order_key = ANY($2::bytea[]) AND after_mute AND done_at IS NULL
-ORDER BY order_key, order_seq DESC FOR UPDATE
-`
-
-type LockMarkedInLanesParams struct {
-	OrgID     pgtype.UUID
-	OrderKeys [][]byte
-}
-
-// A job without the mark is about to be queued in the lanes (ADR-0098): the marked ones before it become ordinary, so that it never waits behind one that
-// waits its turn as marked. LockMarkedInLanes locks these first, the newest first, as a finalise takes its own job and then the earlier ones
-// (WakeEarlierInLane). A finalise that was under way may have added its job's own part meanwhile, which LiftAfterMute, a statement later, sees.
-func (q *Queries) LockMarkedInLanes(ctx context.Context, arg LockMarkedInLanesParams) error {
-	_, err := q.db.Exec(ctx, lockMarkedInLanes, arg.OrgID, arg.OrderKeys)
-	return err
 }
 
 const lockOrderLane = `-- name: LockOrderLane :exec
@@ -1164,6 +1184,7 @@ func (q *Queries) OrderLaneState(ctx context.Context, arg OrderLaneStateParams) 
 const previousInLane = `-- name: PreviousInLane :one
 SELECT q.order_seq, q.carries, (q.body IS NOT NULL AND q.payload->'alone' IS DISTINCT FROM 'true'::jsonb)::boolean AS frozen,
   CASE WHEN q.carries THEN coalesce(q.payload->'alerts', '[]')::text ELSE '[]' END AS alerts,
+  coalesce(q.payload->'took', '[]')::text AS took, q.created_at,
   CASE WHEN q.carries THEN coalesce((SELECT jsonb_agg(DISTINCT jsonb_build_array(a->'key', a->'labels'->'pulsus_state'))
     FROM delivery_jobs s, jsonb_array_elements(CASE jsonb_typeof(s.payload->'alerts') WHEN 'array' THEN s.payload->'alerts' ELSE '[]' END) a
     WHERE s.org_id = q.org_id AND s.order_key = q.order_key AND s.order_seq > q.order_seq AND s.order_seq < $1
@@ -1192,11 +1213,13 @@ type PreviousInLaneParams struct {
 }
 
 type PreviousInLaneRow struct {
-	OrderSeq pgtype.Int8
-	Carries  bool
-	Frozen   bool
-	Alerts   string
-	Passed   string
+	OrderSeq  pgtype.Int8
+	Carries   bool
+	Frozen    bool
+	Alerts    string
+	Took      string
+	CreatedAt pgtype.Timestamptz
+	Passed    string
 }
 
 // PreviousInLane is the newest job before order_seq in the lane, as a newer one's freeze reads it
@@ -1223,6 +1246,8 @@ func (q *Queries) PreviousInLane(ctx context.Context, arg PreviousInLaneParams) 
 		&i.Carries,
 		&i.Frozen,
 		&i.Alerts,
+		&i.Took,
+		&i.CreatedAt,
 		&i.Passed,
 	)
 	return i, err
@@ -1356,6 +1381,81 @@ func (q *Queries) RetryDeliveryJob(ctx context.Context, arg RetryDeliveryJobPara
 	return result.RowsAffected(), nil
 }
 
+const sentAfter = `-- name: SentAfter :many
+WITH u AS (SELECT grp, after, lane FROM ROWS FROM (unnest($1::text[]), unnest($2::bigint[]), unnest($3::bytea[])) AS u(grp, after, lane)),
+x AS (SELECT u.grp, j.order_seq AS seq, j.payload AS v, j.done_at IS NULL AS waits FROM u JOIN delivery_jobs j ON j.org_id = $4 AND j.order_key = u.lane AND j.order_seq > u.after
+    AND (j.status = 'delivered' OR $5::boolean AND j.done_at IS NULL)
+  UNION ALL
+  SELECT u.grp, (e.v->>'seq')::bigint, e.v, false FROM delivery_jobs j CROSS JOIN LATERAL (SELECT nullif((j.payload#>>'{digest,sent}')::bigint, 0) AS sent OFFSET 0) b
+    CROSS JOIN LATERAL jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i)
+    JOIN u ON u.grp = e.v->>'groupKey' AND (e.v->>'seq')::bigint > u.after
+  WHERE j.org_id = $4 AND j.contact_point_id = $6 AND j.integration_uid = $7 AND j.order_key IS NULL
+    AND j.done_at > $8 AND j.status = 'delivered' AND e.i <= coalesce(b.sent, e.i))
+SELECT x.grp::text AS grp, x.seq::bigint AS seq, x.waits::boolean AS waits,
+  coalesce((SELECT jsonb_agg(jsonb_build_object('key', a->'key', 'state', a#>'{labels,pulsus_state}', 'startsAt', a->'startsAt'))
+    FROM jsonb_array_elements(CASE jsonb_typeof(x.v->'alerts') WHEN 'array' THEN x.v->'alerts' ELSE '[]' END) a WHERE a->>'status' = 'firing'), '[]')::text AS fires,
+  coalesce(x.v->'carried', '[]')::text AS carried
+FROM x
+`
+
+type SentAfterParams struct {
+	Groups         []string
+	Afters         []int64
+	Lanes          [][]byte
+	OrgID          pgtype.UUID
+	Waiting        bool
+	ContactPointID pgtype.UUID
+	IntegrationUid string
+	Since          pgtype.Timestamptz
+}
+
+type SentAfterRow struct {
+	Grp     string
+	Seq     int64
+	Waits   bool
+	Fires   string
+	Carried string
+}
+
+// SentAfter is what was delivered to the integration of each of the groups, by messages after the place after: in its lane, if lanes are given, and in digests that
+// were delivered since since; and with waiting also what still waits to be in the lanes (the digests that wait can be large, and many). A digest's body has the first members only (sent),
+// read once for each digest. fires are the alerts that fire by it, carried
+// those that go on though it doesn't tell them.
+func (q *Queries) SentAfter(ctx context.Context, arg SentAfterParams) ([]SentAfterRow, error) {
+	rows, err := q.db.Query(ctx, sentAfter,
+		arg.Groups,
+		arg.Afters,
+		arg.Lanes,
+		arg.OrgID,
+		arg.Waiting,
+		arg.ContactPointID,
+		arg.IntegrationUid,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SentAfterRow
+	for rows.Next() {
+		var i SentAfterRow
+		if err := rows.Scan(
+			&i.Grp,
+			&i.Seq,
+			&i.Waits,
+			&i.Fires,
+			&i.Carried,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setContactPointHeartbeat = `-- name: SetContactPointHeartbeat :exec
 UPDATE contact_points SET is_heartbeat = true WHERE org_id = $1 AND id = $2
 `
@@ -1375,7 +1475,7 @@ func (q *Queries) SetContactPointHeartbeat(ctx context.Context, arg SetContactPo
 const setDeliveryJobBody = `-- name: SetDeliveryJobBody :execrows
 UPDATE delivery_jobs SET body = $1, body_hash = $2, template_fallback = $3,
   payload = coalesce($4::text::jsonb, payload)
-WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND (body IS NULL OR payload#>>'{digest,short}' IS NOT NULL OR payload#>>'{digest,cause}' = 'after_mute')
+WHERE org_id = $5 AND id = $6 AND claim_token = $7 AND done_at IS NULL AND body IS NULL
 `
 
 type SetDeliveryJobBodyParams struct {
@@ -1390,7 +1490,6 @@ type SetDeliveryJobBodyParams struct {
 
 // SetDeliveryJobBody stores the body; a payload, when given, replaces the stored one (a digest's
 // freeze persists its filtered members for the retries, #703).
-// A digest's short form (#806) and one after a mute (ADR-0098) may be stored again: the body is made anew from what is still news.
 func (q *Queries) SetDeliveryJobBody(ctx context.Context, arg SetDeliveryJobBodyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setDeliveryJobBody,
 		arg.Body,
@@ -1468,7 +1567,7 @@ type SupersedeByNewerParams struct {
 
 // SupersedeByNewer ends a claimed job a newer notification of its order lane supersedes (#754):
 // expired, never sent, with its own last_error, which the outcome trigger does not count for
-// health; fenced by the claim token.
+// health; fenced by the claim token. So ends one, too, that has old news (ADR-0086 §10); what is left of it goes on as a new job.
 func (q *Queries) SupersedeByNewer(ctx context.Context, arg SupersedeByNewerParams) (int64, error) {
 	result, err := q.db.Exec(ctx, supersedeByNewer, arg.OrgID, arg.ID, arg.Token)
 	if err != nil {
@@ -1615,12 +1714,13 @@ func (q *Queries) TokenRetry(ctx context.Context, arg TokenRetryParams) (int64, 
 
 const wakeEarlierInLane = `-- name: WakeEarlierInLane :execrows
 UPDATE delivery_jobs SET due_at = CASE WHEN gate_due_at IS NULL THEN now() ELSE due_at END,
-  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END
-WHERE org_id = $1 AND order_key = $2::bytea AND order_seq < $3::bigint AND done_at IS NULL
-  AND claim_expires_at IS NULL AND least(due_at, gate_due_at) > now() AND NOT (coalesce(last_error, '') = ANY($4::text[]))
+  gate_due_at = CASE WHEN gate_due_at IS NULL THEN NULL ELSE now() END, after_mute = after_mute AND NOT $1::boolean
+WHERE org_id = $2 AND order_key = $3::bytea AND order_seq < $4::bigint AND done_at IS NULL
+  AND claim_expires_at IS NULL AND (least(due_at, gate_due_at) > now() OR after_mute AND $1::boolean) AND NOT (coalesce(last_error, '') = ANY($5::text[]))
 `
 
 type WakeEarlierInLaneParams struct {
+	Ordinary bool
 	OrgID    pgtype.UUID
 	OrderKey []byte
 	OrderSeq int64
@@ -1629,9 +1729,10 @@ type WakeEarlierInLaneParams struct {
 
 // WakeEarlierInLane makes the unfinished, unclaimed jobs before order_seq in the lane due now (#790), but
 // those whose last_error is in but: they wait for something other than the receiver. A gated job is due by
-// gate_due_at.
+// gate_due_at. ordinary: the refused message is one, and so are the ones that only tell alerts after a mute from here on: its own part passed them, and waits for them now.
 func (q *Queries) WakeEarlierInLane(ctx context.Context, arg WakeEarlierInLaneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, wakeEarlierInLane,
+		arg.Ordinary,
 		arg.OrgID,
 		arg.OrderKey,
 		arg.OrderSeq,

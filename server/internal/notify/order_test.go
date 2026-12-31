@@ -130,7 +130,7 @@ func TestOwnPart(t *testing.T) {
 		{"another state and another start", []Alert{endB, endC, bNoData, restarted}, []AlertRef{ref(bNoData), ref(restarted)}, "resolved", []Alert{endB, endC}, shared},
 	} {
 		n := Notification{V: 1, GroupKey: "g", Status: "firing", Reason: "new_alerts", CommonLabels: maps.Clone(common), CommonAnnotations: maps.Clone(commonAnn),
-			Alerts: tc.alerts, Carried: []AlertRef{{Key: "X"}}, Took: tc.took}
+			Alerts: tc.alerts, Carried: []AlertRef{{Key: "X"}}, Took: tookOf(tc.took)}
 		before, _ := json.Marshal(n)
 		want := n
 		want.Status, want.Alerts, want.CommonLabels, want.Took, want.Alone = tc.status, tc.own, tc.labels, nil, true
@@ -143,4 +143,11 @@ func TestOwnPart(t *testing.T) {
 			t.Errorf("%s: the message itself changed", tc.name)
 		}
 	}
+}
+
+func tookOf(refs []AlertRef) (out []TookRef) {
+	for _, r := range refs {
+		out = append(out, TookRef{AlertRef: r})
+	}
+	return out
 }

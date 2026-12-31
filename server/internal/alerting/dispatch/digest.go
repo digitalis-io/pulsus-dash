@@ -51,11 +51,9 @@ func (d *Dispatcher) hostKeys() []string {
 // email digest mode taking every alert's severity (schedule); an unknown host with host limits set
 // (rate_limit, due now); no limit (a job); a pending digest of the integration or its host (rate
 // limit, due no earlier than it, no token taken); a token of every log (a job); else coalesced,
-// due when the tokens return. A notification afterMute has half of each limit and a digest of its own, for which no other waits.
-//
-// The group's order comes first (ADR-0098): one that isn't afterMute takes the group's members out of the digest of those that are, and goes with them into one of rate_limit,
-// behind them. inLane: one of the group that is afterMute waits in the lane, so this one becomes a job too, behind it; the worker keeps the limit.
-func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, afterMute, inLane bool) (bool, error) {
+// due when the tokens return. A notification afterMute has half of each limit and a digest of its own, for which no other waits (ADR-0098); the worker keeps
+// the order of a group whatever goes first (ADR-0086 §10).
+func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, afterMute bool) (bool, error) {
 	ctx, tx := f.ctx(), f.tx
 	cause := causeRateLimit
 	if afterMute {
@@ -63,26 +61,18 @@ func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification,
 	}
 	cp, uid := rt.snap.Receiver, rt.uids[idx]
 	if dg := rt.digests[idx]; dg != nil && scheduleMatch(n, dg.Severities) {
-		return false, f.coalesce(rt, idx, key, n, payload, causeSchedule, causeSchedule, "", f.now.Add(time.Duration(dg.IntervalSeconds)*time.Second), nil)
+		return false, f.coalesce(rt, idx, key, n, payload, causeSchedule, causeSchedule, "", f.now.Add(time.Duration(dg.IntervalSeconds)*time.Second))
 	}
-	var before []store.DigestMember
-	if !afterMute {
-		var err error
-		if before, err = tx.TakeAfterMute(ctx, cp, uid, n.GroupKey); err != nil {
-			return false, err
-		}
-	}
-	inLane = inLane && len(before) == 0
 	host := ""
 	if len(f.d.o.HostLimits) > 0 {
 		h, ok, err := tx.IntegrationHost(ctx, cp, uid)
 		if err != nil {
 			return false, err
 		}
-		if !ok && !inLane {
+		if !ok {
 			f.out.hostUnknown++
 			f.d.log.Warn("alerting_host_unknown", "org", f.org.String(), "contact_point", cp.String(), "integration", uid)
-			return false, f.coalesce(rt, idx, key, n, payload, cause, reasonUnknown, "", f.now, before)
+			return false, f.coalesce(rt, idx, key, n, payload, cause, reasonUnknown, "", f.now)
 		}
 		host = h
 	}
@@ -90,58 +80,85 @@ func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification,
 	if afterMute {
 		lim = notify.AfterMuteLimits(lim)
 	}
-	if len(lim) == 0 && len(before) == 0 {
+	if len(lim) == 0 {
 		return true, nil
-	}
-	if inLane {
-		_, _, err := notify.TakeAll(ctx, tx, lim, f.now, f.fence.Token, false)
-		return err == nil, err
 	}
 	_, maxDue, err := tx.PendingDigests(ctx, cp, uid, host, afterMute)
 	if err != nil {
 		return false, err
 	}
-	if maxDue != nil || len(before) > 0 {
+	if maxDue != nil {
 		_, due, err := notify.TakeAll(ctx, tx, lim, f.now, f.fence.Token, true)
 		if err != nil {
 			return false, err
 		}
-		if maxDue != nil {
-			due = maxTime(*maxDue, due)
-		}
-		return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, due, before)
+		return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, maxTime(*maxDue, due))
 	}
 	ok, due, err := notify.TakeAll(ctx, tx, lim, f.now, f.fence.Token, false)
 	if err != nil || ok {
 		return ok, err
 	}
-	return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, due, nil)
+	return false, f.coalesce(rt, idx, key, n, payload, cause, causeRateLimit, host, due)
 }
 
-// coalesce adds the notification to the integration's open digest of cause (join), after the members before, which come from another digest.
-func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, cause, reason, host string, due time.Time, before []store.DigestMember) error {
-	for _, m := range before {
-		if _, err := f.join(rt, idx, m, cause, reason, host, due); err != nil {
+// coalesce adds the notification to the integration's open digest of cause, opening one due at
+// due (no earlier than its sealed digests) when there is none, and records a coalesced row naming
+// the digest's job. A key already a member adds nothing.
+func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, cause, reason, host string, due time.Time) error {
+	ctx, tx := f.ctx(), f.tx
+	cp, uid := rt.snap.Receiver, rt.uids[idx]
+	ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
+	dg, ok, err := tx.OpenDigest(ctx, cp, uid, cause)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		sealed, err := tx.SealedDigestsDue(ctx, cp, uid, cause)
+		if err != nil {
+			return err
+		}
+		if sealed != nil {
+			due = maxTime(due, *sealed)
+		}
+		id, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("dispatch: digest id: %w", err)
+		}
+		job, err := core.NewID()
+		if err != nil {
+			return fmt.Errorf("dispatch: digest job id: %w", err)
+		}
+		dg = store.Digest{ID: id, JobID: job, ContactPointID: cp, IntegrationUID: uid, IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Cause: cause,
+			Host: host, State: "open", OpenedAt: f.now, DueAt: due}
+		if err := tx.CreateDigest(ctx, dg, f.fence.Token); err != nil {
 			return err
 		}
 	}
-	// The database's time, as the created_at of a later job is, under the group's lock (#789). The payload has more
-	// than n: the thread.
+	// The database's time, as the created_at of a later job is, under the group's lock (#789), and the place among the group's messages, as its
+	// order_seq is (ADR-0086 §10). The payload has more than n: the thread.
 	var placed notify.Notification
 	if err := json.Unmarshal(payload, &placed); err != nil {
 		return fmt.Errorf("dispatch: digest member: %w", err)
 	}
-	at, err := f.tx.ClockNow(f.ctx())
+	at, err := tx.ClockNow(ctx)
 	if err != nil {
 		return err
 	}
 	placed.CollectedAt = &at
+	if placed.Seq, err = tx.NextOrderSeq(ctx); err != nil {
+		return err
+	}
 	if payload, err = json.Marshal(placed); err != nil {
 		return fmt.Errorf("dispatch: digest member: %w", err)
 	}
 	jk := notify.JobKey(key[:], idx)
-	added, err := f.join(rt, idx, store.DigestMember{IdemKey: jk[:], Payload: payload, CoalescedAt: f.now, Lineage: f.lin}, cause, reason, host, due)
-	if err != nil || !added {
+	seq, err := tx.AddDigestMemberOf(ctx, dg.ID, jk[:], payload, f.now, f.lin)
+	if err != nil || seq == 0 {
+		return err
+	}
+	gk := sha256.Sum256([]byte(n.GroupKey))
+	if err := tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: dg.JobID, Status: "coalesced", Reason: reason, ContactPointID: cp,
+		IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], GroupKey: gk[:], RouteID: n.RouteID, RoutePath: n.RoutePath, Fencing: f.fence.Token}); err != nil {
 		return err
 	}
 	if f.out.coalesced == nil {
@@ -149,52 +166,6 @@ func (f *flusher) coalesce(rt route, idx int, key [32]byte, n *notify.Notificati
 	}
 	f.out.coalesced[cause]++
 	return nil
-}
-
-// join adds the member to the integration's open digest of cause, opening one due at
-// due (no earlier than its sealed digests) when there is none, and records a coalesced row naming
-// the digest's job. A key already a member adds nothing.
-func (f *flusher) join(rt route, idx int, m store.DigestMember, cause, reason, host string, due time.Time) (bool, error) {
-	ctx, tx := f.ctx(), f.tx
-	cp, uid := rt.snap.Receiver, rt.uids[idx]
-	ix := int16(min(idx, 1<<15-1)) // #nosec G115 -- bounded above
-	var n notify.Notification
-	if err := json.Unmarshal(m.Payload, &n); err != nil {
-		return false, fmt.Errorf("dispatch: digest member: %w", err)
-	}
-	dg, ok, err := tx.OpenDigest(ctx, cp, uid, cause)
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		sealed, err := tx.SealedDigestsDue(ctx, cp, uid, cause)
-		if err != nil {
-			return false, err
-		}
-		if sealed != nil {
-			due = maxTime(due, *sealed)
-		}
-		id, err := core.NewID()
-		if err != nil {
-			return false, fmt.Errorf("dispatch: digest id: %w", err)
-		}
-		job, err := core.NewID()
-		if err != nil {
-			return false, fmt.Errorf("dispatch: digest job id: %w", err)
-		}
-		dg = store.Digest{ID: id, JobID: job, ContactPointID: cp, IntegrationUID: uid, IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], Cause: cause,
-			Host: host, State: "open", OpenedAt: f.now, DueAt: due}
-		if err := tx.CreateDigest(ctx, dg, f.fence.Token); err != nil {
-			return false, err
-		}
-	}
-	seq, err := tx.AddDigestMemberOf(ctx, dg.ID, m.IdemKey, m.Payload, m.CoalescedAt, m.Lineage)
-	if err != nil || seq == 0 {
-		return false, err
-	}
-	gk := sha256.Sum256([]byte(n.GroupKey))
-	return true, tx.InsertDeliveryDecision(ctx, store.DeliveryAttempt{JobID: dg.JobID, Status: "coalesced", Reason: reason, ContactPointID: cp,
-		IntegrationIdx: ix, IntegrationKind: rt.kinds[idx], GroupKey: gk[:], RouteID: n.RouteID, RoutePath: n.RoutePath, Fencing: f.fence.Token})
 }
 
 // scheduleMatch reports whether an email digest of severities sev takes n: it has an alert and
@@ -235,14 +206,10 @@ func buildDigest(dg store.Digest, ms []store.DigestMember) (notify.Notification,
 			return notify.Notification{}, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
 		}
 		n.Digest = nil // never nested
-		// The first and the last time: members that came from another digest are not in their order.
-		if at := m.CoalescedAt.UTC(); i == 0 {
-			d.From, d.To = at, at
-		} else if at.Before(d.From) {
-			d.From = at
-		} else {
-			d.To = maxTime(d.To, at)
+		if i == 0 {
+			d.From = m.CoalescedAt.UTC()
 		}
+		d.To = m.CoalescedAt.UTC()
 		if n.Status == "firing" {
 			status = "firing"
 		}
@@ -523,7 +490,7 @@ func dropTold(ms []store.DigestMember, told toldAlerts, version int64) ([]store.
 			if err := json.Unmarshal(m.Payload, &n); err != nil {
 				return nil, fmt.Errorf("dispatch: digest member %d: %w", m.Seq, err)
 			}
-			rest, left := withoutTold(n, gone)
+			rest, left := notify.Without(n, gone)
 			if !left {
 				continue
 			}
@@ -535,35 +502,6 @@ func dropTold(ms []store.DigestMember, told toldAlerts, version int64) ([]store.
 		out = append(out, m)
 	}
 	return out, nil
-}
-
-// withoutTold is n without the alerts that were told, by index: its status, its common labels and annotations, and the rules
-// whose pause holds it are those of the rest. It reports false when every alert was told.
-func withoutTold(n notify.Notification, told []bool) (notify.Notification, bool) {
-	if !slices.Contains(told, true) {
-		return n, true
-	}
-	rest := make([]notify.Alert, 0, len(n.Alerts))
-	stay, gone := map[uuid.UUID]bool{}, map[uuid.UUID]bool{} // rules
-	n.Status = "resolved"
-	for i, a := range n.Alerts {
-		if told[i] {
-			gone[a.RuleID] = true
-			continue
-		}
-		rest, stay[a.RuleID] = append(rest, a), true
-		if a.Status == "firing" {
-			n.Status = "firing"
-		}
-	}
-	n.Alerts = rest
-	n.CommonLabels = common(rest, func(a notify.Alert) map[string]string { return a.Labels })
-	n.CommonAnnotations = common(rest, func(a notify.Alert) map[string]string { return a.Annotations })
-	if n.PauseCheckRules != nil {
-		rules := slices.DeleteFunc(slices.Clone(*n.PauseCheckRules), func(r uuid.UUID) bool { return gone[r] && !stay[r] })
-		n.PauseCheckRules = &rules
-	}
-	return n, len(rest) > 0
 }
 
 // namedAlerts is how many alerts a message of kind can have for each to be named in it. A webhook's body has them all; the

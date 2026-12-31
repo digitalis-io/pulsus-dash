@@ -185,14 +185,15 @@ func TestNothingOlderBesideSend(t *testing.T) {
 				e.start(t, wopts{at: func(p notify.HookPoint, i *notify.HookInfo) bool {
 					if p == notify.HookBeforeMark && i.Job == job && !did {
 						did = true
-						waitFor(t, 10*time.Second, "the end", e.done(t, l.add(t, l.of("B", "-A"))))
+						l.add(t, l.of("B", "-A"))
+						time.Sleep(1500 * time.Millisecond) // it could be sent by then
 					}
 					return true
 				}})
 				waitFor(t, 20*time.Second, "both", func() bool { return rc.count() >= 2 })
 				e.nonePending(t)
-				if got := rc.said(t); !strings.HasPrefix(got, "B -A | ") || slices.Contains(words(rc.saidFrom(t, 1)), "A") {
-					t.Errorf("the receiver got %q, want the end of A last", got)
+				if got := rc.said(t); got != "B Z | B -A" {
+					t.Errorf("the receiver got %q, want the digest, which doesn't say any more that A fires, and then the end", got)
 				}
 			})
 		})
@@ -293,5 +294,48 @@ func TestOldNewsHoldsNothing(t *testing.T) {
 				t.Errorf("the receiver got %q, want the page of A in the short form", rc.said(t))
 			}
 		})
+	})
+}
+
+// TestSentUnread: while what was sent since can't be read, a message is put off, never sent unchecked.
+func TestSentUnread(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := newReceiver(t, status(http.StatusOK))
+		cp := e.digestPoint(t, rc.URL, 0)
+		l := e.laneQ(cp, "g")
+		single, digest := l.add(t, l.of("A")), addDigest("rate_limit")(t, e, l, "A")
+		bad := e.news(t, cp, "g")
+		e.set(t, bad, `status = 'delivered', done_at = now() + interval '1 minute', payload = '{"digest": {"members": 1}}', order_key = NULL`)
+		e.start(t, wopts{})
+		for _, id := range []uuid.UUID{single, digest} {
+			waitFor(t, 15*time.Second, "the put-off", func() bool { return e.job(t, id).lastErr == "newer messages could not be read" })
+			if n := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE id = $1 AND coalesce(digest_due_at, due_at) > now() + interval '20 seconds'", id); n != 1 {
+				t.Error("it is looked at again too soon")
+			}
+		}
+		if n := rc.count(); n != 0 || !strings.Contains(string(e.logs.Bytes()), "alerting_delivery_order_failed") {
+			t.Fatalf("%d requests, want none, and a line in the log", n)
+		}
+		storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM delivery_jobs WHERE id = $1", bad)
+		e.allDue(t)
+		e.nonePending(t)
+		if n := rc.count(); n != 2 {
+			t.Errorf("%d requests, want 2", n)
+		}
+	})
+}
+
+// TestTakenOverIsAsOld: a message takes over the end of A from one that waits. A digest that was decided between the two told that A goes on, as NoData: the end is as old as the message that had it, and goes.
+func TestTakenOverIsAsOld(t *testing.T) {
+	orderClusters(t, func(t *testing.T, e *env) {
+		rc := newReceiver(t, status(http.StatusOK))
+		cp := e.digestPoint(t, rc.URL, 0)
+		l := e.laneQ(cp, "g")
+		e.waits(t, l.add(t, l.of("-A", "-C")))
+		e.start(t, wopts{})
+		waitFor(t, 20*time.Second, "the digest", e.done(t, addDigest("rate_limit")(t, e, l, "A/nodata")))
+		l.add(t, l.of("B", "~A/nodata"))
+		waitFor(t, 20*time.Second, "the next message", func() bool { return rc.count() == 2 })
+		rc.wantSaid(t, "A/nodata Z | B -C")
 	})
 }

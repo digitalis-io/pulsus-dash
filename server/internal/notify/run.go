@@ -57,6 +57,10 @@ const (
 	msgNewer     = "superseded: newer notification"
 	msgLaneHeld  = "waiting for an earlier notification of the group"
 	msgLaneNewer = "waiting for a newer notification of the group in flight"
+	// msgGroupBusy holds a message while another of one of its groups is being sent, one of the two in a digest; msgSentUnread puts one off when what
+	// was sent since can't be read (ADR-0086 §10).
+	msgGroupBusy  = "waiting for another notification of the group in flight"
+	msgSentUnread = "newer messages could not be read"
 	// msgStuck parks a job whose load or mark keeps failing, so that its lane goes on (#772). A newer job
 	// takes over nothing from one: its alerts may be what cannot be prepared.
 	msgStuck = "notification could not be prepared"
@@ -125,8 +129,6 @@ type job struct {
 	diag        func(model.SlotError)
 	digestFixed int
 	oversize    []byte
-	// remaking: a digest's stored body is made anew (freshDigest).
-	remaking bool
 	// The send gate's freeze of a digest (#703): the payload's digest and pause rules as claimed
 	// (each render's freeze filters them afresh) and the owner members' lineages by hex key.
 	origDigest    *model.Digest
@@ -306,6 +308,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 	}
 	var laneHeld string // why the job waits for another of its lane, "" when it does not
 	var heldRows int64
+	var left uuid.UUID // the job of what is left of a message that had old news
 	// A strict job's mark runs under its expiry (#600 review r2, #645): the pool acquire, the lock
 	// wait and the statement all end by then (its context and lock_timeout), and the statement
 	// re-checks expires_at against the clock.
@@ -370,6 +373,22 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 				return err
 			}
 		}
+		// Nothing older than what was already sent (ADR-0086 §10).
+		if r.ordered() {
+			wait, old, err := r.sentSince(ctx, tx)
+			switch {
+			case err != nil:
+				return err
+			case wait > 0:
+				laneHeld = msgGroupBusy
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, laneHeld)
+				return err
+			case old != nil:
+				superseded, newer = true, true
+				heldRows, left, err = r.leaveOut(ctx, tx, old)
+				return err
+			}
+		}
 		// The originating rule's pause is checked in the transaction that would mark the attempt
 		// (#616): a paused rule's notification is deferred, never sent, whether it is a first
 		// attempt queued before the pause or a retry falling due during it.
@@ -409,7 +428,7 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 			}
 			if wait > 0 {
 				waiting = true
-				heldRows, err = tx.HoldForToken(ctx, j.ID, j.ClaimToken, wait, msgSendToken, j.AfterMute)
+				heldRows, err = tx.HoldDeliveryJob(ctx, j.ID, j.ClaimToken, wait, msgSendToken)
 				return err
 			}
 		}
@@ -453,9 +472,18 @@ func (w *Worker) run(ctx context.Context, org core.OrgID, j store.ClaimedJob, t0
 		r.releasePlains()
 		if newer {
 			r.supersededByNewer(heldRows)
+			if left != (uuid.UUID{}) {
+				w.logger.Info("alerting_delivery_sent_again", "org", org.String(), "job", j.ID.String(), "new_job", left.String())
+			}
 			return
 		}
 		r.supersededJob(heldRows)
+		return
+	}
+	if errors.Is(err, errSentUnread) && ctx.Err() == nil {
+		r.releasePlains()
+		w.logger.Warn("alerting_delivery_order_failed", "org", org.String(), "job", j.ID.String(), "error", err.Error())
+		r.retry(ctx, stuckPark, msgSentUnread)
 		return
 	}
 	if err == nil && laneHeld != "" {
@@ -742,9 +770,9 @@ func (r *job) send(ctx context.Context, attempt int64) (Receipt, Outcome, bool, 
 		}
 		// A laned job's send starts only when it ends inside the claim (#754, #772): a worker that
 		// stalled after its mark leaves the job to its claim's expiry (an unknown outcome, resent
-		// or superseded), so a reclaim never overlaps a request of this claim. Jobs without a lane
+		// or superseded), so a reclaim never overlaps a request of this claim; so does a digest's (ADR-0086 §10). Other jobs without a lane
 		// keep ADR-0074's stale send (one row per HTTP attempt), but for those of a ticket (#757).
-		if (r.j.OrderKey != nil || r.ticket.key != nil) && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
+		if (r.j.OrderKey != nil || r.n.Digest != nil || r.ticket.key != nil) && !r.strict() && time.Now().Add(r.T).After(r.claimDeadline()) {
 			notStarted, r.late = true, true
 			return nil
 		}
@@ -875,9 +903,6 @@ func (r *job) finalise(ctx context.Context, attempt int64, rc Receipt, o Outcome
 					again, err = r.sendAgain(ctx, tx, o)
 				}
 			}
-			if err == nil && rows > 0 && final && r.remade() {
-				err = r.recordRemade(ctx, tx)
-			}
 			return err
 		})
 	})
@@ -950,11 +975,6 @@ func (r *job) expire(ctx context.Context, reason string) {
 		}
 		if rows, err = tx.FinishDeliveryJob(ctx, r.j.ID, r.j.ClaimToken, "expired", reason); err != nil || rows == 0 {
 			return err
-		}
-		if r.remade() {
-			if err := r.recordRemade(ctx, tx); err != nil {
-				return err
-			}
 		}
 		return tx.InsertDeliveryDecision(ctx, r.decision(decision))
 	})

@@ -551,18 +551,8 @@ func (t *OrgTx) RetryDeliveryJob(ctx context.Context, id uuid.UUID, token int64,
 // expires_at; 0 rows when the token no longer matches or the job is at or past expires_at on the
 // database clock.
 func (t *OrgTx) HoldDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string) (int64, error) {
-	return t.holdDeliveryJob(ctx, id, token, wait, lastErr, false)
-}
-
-// HoldForToken is HoldDeliveryJob for a job without a send token. marked: it was claimed as AfterMute. If LiftAfterMute made it an ordinary one
-// since, it is due now, and asks for a token as those do.
-func (t *OrgTx) HoldForToken(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, marked bool) (int64, error) {
-	return t.holdDeliveryJob(ctx, id, token, wait, lastErr, marked)
-}
-
-func (t *OrgTx) holdDeliveryJob(ctx context.Context, id uuid.UUID, token int64, wait time.Duration, lastErr string, marked bool) (int64, error) {
 	n, err := t.q.HoldDeliveryJob(ctx, dbgen.HoldDeliveryJobParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Token: token,
-		WaitMs: wait.Milliseconds(), LastError: optText(lastErr), Marked: marked})
+		WaitMs: wait.Milliseconds(), LastError: optText(lastErr)})
 	if err != nil {
 		return 0, fmt.Errorf("store: hold delivery job: %w", err)
 	}
@@ -787,12 +777,13 @@ func (t *OrgTx) OrderLaneState(ctx context.Context, key []byte, seq int64) (Orde
 
 // LanePrevious is a job of an order lane as a newer one's freeze reads it (#772): its place, whether its
 // alerts may be taken over (Carries), whether its body is stored, so that it took over what was before it (Frozen;
-// never a refused message's own part, #790), its payload's alerts, and the
-// alerts that fire in the failed jobs read past, a JSON array of [key, state] (both empty unless it Carries).
+// never a refused message's own part, #790), when it was decided, its payload's alerts and those of them that it took over itself, and the
+// alerts that fire in the failed jobs read past, a JSON array of [key, state] (Alerts and Passed are empty unless it Carries).
 type LanePrevious struct {
-	Seq             int64
-	Carries, Frozen bool
-	Alerts, Passed  []byte
+	Seq                  int64
+	Carries, Frozen      bool
+	CreatedAt            time.Time
+	Alerts, Took, Passed []byte
 }
 
 // PreviousInLane reads the job before the place seq in the lane key, past those that failed without
@@ -806,7 +797,8 @@ func (t *OrgTx) PreviousInLane(ctx context.Context, key []byte, seq int64, stuck
 	if err != nil {
 		return LanePrevious{}, false, fmt.Errorf("store: previous in lane: %w", err)
 	}
-	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, Alerts: []byte(r.Alerts), Passed: []byte(r.Passed)}, true, nil
+	return LanePrevious{Seq: r.OrderSeq.Int64, Carries: r.Carries, Frozen: r.Frozen, CreatedAt: pgTime(r.CreatedAt), Alerts: []byte(r.Alerts), Took: []byte(r.Took),
+		Passed: []byte(r.Passed)}, true, nil
 }
 
 // SupersedeByNewer ends a claimed job a newer notification of its lane supersedes (#754): expired,
@@ -825,8 +817,6 @@ type LaneJob struct {
 	Seq            int64 // its order_seq
 	// CreatedAt is its created_at, by which the history sorts.
 	CreatedAt time.Time
-	// Refused is the job whose own part it is: it is AfterMute if that one still is.
-	Refused uuid.UUID
 }
 
 // EnqueueInLane inserts jobs, due now, each at its place Seq of its lane, ON CONFLICT (org_id, idem_key) DO
@@ -841,7 +831,7 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 			ContactPointID: pgUUID(j.ContactPointID), IntegrationUid: j.IntegrationUID, IntegrationIdx: j.IntegrationIdx, IntegrationKind: j.IntegrationKind,
 			Kind: j.Kind, MaxAttempts: j.MaxAttempts, TimeoutMs: j.TimeoutMs, ExpiresAt: pgtype.Timestamptz{Time: j.ExpiresAt, Valid: !j.ExpiresAt.IsZero()},
 			LifetimeMs: j.Lifetime.Milliseconds(), Fencing: j.Fencing, Payload: string(j.Payload), LineageID: optUUID(j.LineageID), OrderKey: j.OrderKey,
-			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), Refused: pgUUID(j.Refused)})
+			OrderSeq: j.Seq, CreatedAt: ts(j.CreatedAt), AfterMute: j.AfterMute})
 		if err != nil {
 			return 0, fmt.Errorf("store: enqueue in lane: %w", err)
 		}
@@ -856,30 +846,62 @@ func (t *OrgTx) EnqueueInLane(ctx context.Context, jobs []LaneJob) (int64, error
 }
 
 // WakeEarlierInLane makes due now the jobs before the place seq in the lane key that wait for a later time (#790),
-// except those whose last_error is one of except; it returns their number.
-func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, except []string) (int64, error) {
+// except those whose last_error is one of except; it returns their number. ordinary: those of them that are AfterMute aren't any more.
+func (t *OrgTx) WakeEarlierInLane(ctx context.Context, key []byte, seq int64, ordinary bool, except []string) (int64, error) {
 	if except == nil {
 		except = []string{} // NULL would match no job
 	}
-	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, But: except})
+	n, err := t.q.WakeEarlierInLane(ctx, dbgen.WakeEarlierInLaneParams{OrgID: pgUUID(t.org), OrderKey: key, OrderSeq: seq, Ordinary: ordinary, But: except})
 	if err != nil {
 		return 0, fmt.Errorf("store: wake earlier in lane: %w", err)
 	}
 	return n, nil
 }
 
-// LiftAfterMute makes the unfinished AfterMute jobs of the lanes keys ordinary ones, because one that isn't follows in the same transaction, and those
-// whose last_error is token due now. The caller has the contact point's row (ShareContactPoint): a save of the contact point takes that row and then the
-// waiting jobs.
-func (t *OrgTx) LiftAfterMute(ctx context.Context, keys [][]byte, token string) error {
-	if len(keys) == 0 {
-		return nil
+// GroupsInFlight reports until when another message of groups than job is being sent to the integration (nil: none is), in their lanes, if any are given, or in
+// a digest, and the database's time (ADR-0086 §10). The caller has the lock of each lane.
+func (t *OrgTx) GroupsInFlight(ctx context.Context, job, cp uuid.UUID, uid string, groups []string, lanes [][]byte) (until *time.Time, now time.Time, err error) {
+	if lanes == nil {
+		lanes = [][]byte{}
 	}
-	if err := t.q.LockMarkedInLanes(ctx, dbgen.LockMarkedInLanesParams{OrgID: pgUUID(t.org), OrderKeys: keys}); err != nil {
-		return fmt.Errorf("store: lock the marked jobs of a lane: %w", err)
+	r, err := t.q.GroupsInFlight(ctx, dbgen.GroupsInFlightParams{OrgID: pgUUID(t.org), Lanes: lanes, ID: pgUUID(job), ContactPointID: pgUUID(cp), IntegrationUid: uid, Groups: groups})
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("store: a group's message in flight: %w", err)
 	}
-	if err := t.q.LiftAfterMute(ctx, dbgen.LiftAfterMuteParams{OrgID: pgUUID(t.org), OrderKeys: keys, Token: token}); err != nil {
-		return fmt.Errorf("store: lift after mute: %w", err)
+	return optTime(r.Until), r.DbNow.Time, nil
+}
+
+// SentNews is what a message said of a group: its place in the group's order, the alerts that fire by it, and those that go on though it doesn't tell them
+// (JSON arrays of key, state and startsAt).
+type SentNews struct {
+	Group          string
+	Seq            int64
+	Waits          bool // it isn't delivered yet
+	Fires, Carried []byte
+}
+
+// SentAfter is what was delivered to the integration of each of groups by messages after the place afters[i], in the lane lanes[i], if they are given, or in a digest that was
+// delivered after since; and with waiting what messages in the lanes, after those places, still wait to say (ADR-0086 §10).
+func (t *OrgTx) SentAfter(ctx context.Context, cp uuid.UUID, uid string, groups []string, afters []int64, lanes [][]byte, since time.Time, waiting bool) ([]SentNews, error) {
+	if lanes == nil {
+		lanes = [][]byte{}
+	}
+	rows, err := t.q.SentAfter(ctx, dbgen.SentAfterParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Groups: groups, Afters: afters, Lanes: lanes,
+		Since: ts(since), Waiting: waiting})
+	if err != nil {
+		return nil, fmt.Errorf("store: what a group was sent since: %w", err)
+	}
+	out := make([]SentNews, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, SentNews{Group: r.Grp, Seq: r.Seq, Waits: r.Waits, Fires: []byte(r.Fires), Carried: []byte(r.Carried)})
+	}
+	return out, nil
+}
+
+// DefaultStatementTimeout ends SetStatementTimeout.
+func (t *OrgTx) DefaultStatementTimeout(ctx context.Context) error {
+	if err := t.q.DefaultStatementTimeout(ctx); err != nil {
+		return fmt.Errorf("store: statement timeout: %w", err)
 	}
 	return nil
 }

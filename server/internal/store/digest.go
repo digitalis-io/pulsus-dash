@@ -218,43 +218,6 @@ func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host stri
 	return own, maxDue, nil
 }
 
-// GroupWaits reports what waits of the messages of groupKey at the integration (cp, uid), whose lane is lane: ordinary, whether one does that isn't after a mute, in the lane or a
-// digest; inLane, whether the lane has an unfinished one that is after a mute.
-func (t *OrgTx) GroupWaits(ctx context.Context, cp uuid.UUID, uid string, lane []byte, groupKey string) (ordinary, inLane bool, err error) {
-	r, err := t.q.GroupWaits(ctx, dbgen.GroupWaitsParams{OrgID: pgUUID(t.org), OrderKey: lane, ContactPointID: pgUUID(cp), IntegrationUid: uid, GroupKey: groupKey})
-	if err != nil {
-		return false, false, fmt.Errorf("store: a group's messages that wait: %w", err)
-	}
-	return r.Ordinary, r.InLane, nil
-}
-
-// TakeAfterMute takes the group's members out of the integration's open after_mute digests and returns them in their order. A digest that has none left is deleted.
-func (t *OrgTx) TakeAfterMute(ctx context.Context, cp uuid.UUID, uid, groupKey string) ([]DigestMember, error) {
-	org := pgUUID(t.org)
-	ids, err := t.q.LockAfterMuteDigests(ctx, dbgen.LockAfterMuteDigestsParams{OrgID: org, ContactPointID: pgUUID(cp), IntegrationUid: uid})
-	if err != nil {
-		return nil, fmt.Errorf("store: lock the digests after a mute: %w", err)
-	}
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	rows, err := t.q.TakeAfterMute(ctx, dbgen.TakeAfterMuteParams{OrgID: org, Digests: ids, GroupKey: groupKey})
-	if err != nil {
-		return nil, fmt.Errorf("store: take a group out of the digests after a mute: %w", err)
-	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	out := make([]DigestMember, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, DigestMember{Seq: r.Seq, IdemKey: r.IdemKey, Payload: []byte(r.Payload), CoalescedAt: r.CoalescedAt.Time, Lineage: uuidPtr(r.LineageID)})
-	}
-	if err := t.q.DropEmptyDigests(ctx, dbgen.DropEmptyDigestsParams{OrgID: org, Digests: ids}); err != nil {
-		return nil, fmt.Errorf("store: drop the empty digests: %w", err)
-	}
-	return out, nil
-}
-
 // OpenDigest locks the integration's unsealed digest of cause; ok is false when there is none.
 func (t *OrgTx) OpenDigest(ctx context.Context, cp uuid.UUID, uid, cause string) (Digest, bool, error) {
 	r, err := t.q.OpenDigest(ctx, dbgen.OpenDigestParams{OrgID: pgUUID(t.org), ContactPointID: pgUUID(cp), IntegrationUid: uid, Cause: cause})
@@ -427,15 +390,11 @@ func (t *OrgTx) LimitsState(ctx context.Context) (string, error) {
 	return APILimitsState(s), nil
 }
 
-// ToldNewer are the alerts of a digest job, by index of the member and of its alert, that newer messages, delivered or waiting, make old (#806).
-func (t *OrgTx) ToldNewer(ctx context.Context, job uuid.UUID) (map[[2]int]bool, error) {
-	rows, err := t.q.ToldNewer(ctx, dbgen.ToldNewerParams{OrgID: pgUUID(t.org), ID: pgUUID(job)})
+// NextOrderSeq is the place of a digest's member among its group's messages, taken under the group's lock (ADR-0086 §10).
+func (t *OrgTx) NextOrderSeq(ctx context.Context) (int64, error) {
+	seq, err := t.q.NextOrderSeq(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("store: told newer: %w", err)
+		return 0, fmt.Errorf("store: order seq: %w", err)
 	}
-	out := make(map[[2]int]bool, len(rows))
-	for _, r := range rows {
-		out[[2]int{int(r.Member), int(r.Alert)}] = true
-	}
-	return out, nil
+	return seq, nil
 }

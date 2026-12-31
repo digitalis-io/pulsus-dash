@@ -3,7 +3,7 @@
 package notify_test
 
 import (
-	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,21 +15,10 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/notifytest"
-	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
 // New alerts first (ADR-0098): messages that only tell alerts after a mute, at the worker.
-
-// lift does what a new message of the lane does when it is enqueued.
-func (l laneQ) lift(t *testing.T) {
-	t.Helper()
-	if err := l.e.db.Tx(itestCtx(t), l.e.org, func(ctx context.Context, tx *store.OrgTx) error {
-		return tx.LiftAfterMute(ctx, [][]byte{l.key()}, "waiting for a send token")
-	}); err != nil {
-		t.Errorf("lift: %v", err)
-	}
-}
 
 // TestAfterMuteSlots: marked messages have at most half of the worker's slots, but one at the least; others take what is free.
 func TestAfterMuteSlots(t *testing.T) {
@@ -94,9 +83,9 @@ func TestAfterMuteTokens(t *testing.T) {
 	})
 }
 
-// TestAfterMuteLifted: a new message of the group comes just as the worker finds no token for the marked one before it: that one isn't put
-// off, takes a token of the others, and the new one follows.
-func TestAfterMuteLifted(t *testing.T) {
+// TestAfterMutePassed: a new message of the group doesn't wait for the marked one before it, which waits for a token of its own: it goes at once with all that the marked one tells, and that one
+// isn't sent any more.
+func TestAfterMutePassed(t *testing.T) {
 	orderClusters(t, func(t *testing.T, e *env) {
 		rc := newReceiver(t, status(http.StatusOK))
 		cp := e.limitedCP(t, rc, 4)
@@ -104,29 +93,27 @@ func TestAfterMuteLifted(t *testing.T) {
 		for range 2 { // they take the tokens of the marked ones
 			notifytest.Enqueue(t, e.db, e.org, cp, notifytest.Job{Notification: notifytest.Fixture(1), AfterMute: true})
 		}
-		held, l := uuid.New(), e.laneQ(cp, "g")
-		var lifted atomic.Bool
-		e.start(t, wopts{at: func(p notify.HookPoint, i *notify.HookInfo) bool {
-			if p == notify.HookBuckets && i.Job == held && !lifted.Swap(true) {
-				l.lift(t)
-			}
-			return true
-		}})
+		l := e.laneQ(cp, "g")
+		e.start(t, wopts{})
 		waitFor(t, 30*time.Second, "the first two", func() bool { return rc.count() == 2 })
-		l.add(t, l.msg("B"), func(j *notifytest.Job) { j.AfterMute, j.ID = true, held })
+		marked := l.add(t, l.msg("B", "-A"), func(j *notifytest.Job) { j.AfterMute = true })
+		waitFor(t, 10*time.Second, "the marked one waits", func() bool { return e.job(t, marked).lastErr == notify.MsgSendToken })
 		next := l.add(t, l.msg("B", "C"))
-		waitFor(t, 10*time.Second, "the new message", e.done(t, next))
-		if got := rc.said(t); !strings.HasSuffix(got, "| B | B C") || !lifted.Load() {
-			t.Errorf("the receiver got %q, want the marked message and then the new one", got)
+		waitFor(t, 5*time.Second, "the new message", e.done(t, next))
+		if got := rc.said(t); !strings.HasSuffix(got, "| B C -A") {
+			t.Errorf("the receiver got %q, want the new message with the end of A last", got)
 		}
+		e.set(t, marked, setDue)
+		waitFor(t, 10*time.Second, "the end of the marked one", e.done(t, marked))
+		e.wantSkipped(t, marked)
 	})
 }
 
-// TestAfterMuteOwnPart: a marked message is refused with what it took over: its own part is marked too, unless a new message of the group came
-// while it was sent.
+// TestAfterMuteOwnPart: a marked message is refused with what it took over: its own part is marked too. When it is an ordinary one that passed a marked one, that goes first, before its own part, and
+// isn't marked any more.
 func TestAfterMuteOwnPart(t *testing.T) {
-	for _, lifted := range []bool{false, true} {
-		t.Run(map[bool]string{false: "alone", true: "a new message comes"}[lifted], func(t *testing.T) {
+	for _, marked := range []bool{true, false} {
+		t.Run(fmt.Sprintf("the refused one is marked %v", marked), func(t *testing.T) {
 			orderClusters(t, func(t *testing.T, e *env) {
 				rc := answering(t, func(i int, says string) int {
 					switch {
@@ -139,20 +126,18 @@ func TestAfterMuteOwnPart(t *testing.T) {
 				})
 				cp := e.hookPoint(t, rc.URL)
 				l := e.laneQ(cp, "g")
-				var m2 atomic.Value
-				e.start(t, wopts{at: func(p notify.HookPoint, i *notify.HookInfo) bool {
-					if p == notify.HookAfterSend && lifted && i.Job == m2.Load() {
-						l.lift(t)
-					}
-					return true
-				}})
-				e.parked(t, l.add(t, l.msg("-A"), func(j *notifytest.Job) { j.AfterMute = true }))
-				l.add(t, l.msg("B"), func(j *notifytest.Job) { j.AfterMute, j.ID = true, uuid.New(); m2.Store(j.ID) })
+				e.start(t, wopts{})
+				first := l.add(t, l.msg("-A"), func(j *notifytest.Job) { j.AfterMute = true })
+				e.parked(t, first)
+				l.add(t, l.msg("B"), func(j *notifytest.Job) { j.AfterMute = marked })
 				own := l.ownPart(t, 30*time.Second)
-				if got := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT after_mute::int FROM delivery_jobs WHERE id = $1", own) == 1; got == lifted {
-					t.Errorf("the own part is marked: %v, want %v", got, !lifted)
+				for id, what := range map[uuid.UUID]string{own: "the own part", first: "the first"} {
+					if got := storetest.QueryInt(t, e.tdb.SuperURL, "SELECT after_mute::int FROM delivery_jobs WHERE id = $1", id) == 1; got != marked {
+						t.Errorf("%s is marked: %v, want %v", what, got, marked)
+					}
+					e.wantStatus(t, what, id, "delivered")
 				}
-				e.wantStatus(t, "the own part", own, "delivered")
+				rc.wantSaid(t, "-A | B -A | -A | B")
 			})
 		})
 	}
@@ -178,55 +163,69 @@ func TestAfterMuteOtherLog(t *testing.T) {
 	})
 }
 
-// TestAfterMuteDigestRemade: a digest after a mute, of which two of five members fitted, is tried in vain. Then newer messages come: the alert of the first member ended, that of the second
-// still fires. The next attempt tells the second alone, the rest stays where it is, and the history has what was sent. When nothing is left, nothing is sent.
-func TestAfterMuteDigestRemade(t *testing.T) {
-	for _, left := range []bool{true, false} {
-		eachCluster(t, map[bool]string{true: "one is left", false: "none is left"}[left], func(t *testing.T, e *env) {
-			rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
-				if i == 0 {
-					w.Header().Set("Retry-After", "600")
-					w.WriteHeader(http.StatusServiceUnavailable)
+// TestOldNewsLeftOut: a digest, of which two of five members fitted, is tried in vain. Then newer messages are delivered: the alert of the first member ended, that of the second still fires, or is over too.
+// What is left goes on as a job of its own with a key of its own; the rest of the digest stays where it is, and the history has for each job what it said. When nothing is left, nothing is sent.
+func TestOldNewsLeftOut(t *testing.T) {
+	for _, cause := range []string{"rate_limit", "after_mute"} {
+		for _, left := range []bool{true, false} {
+			eachCluster(t, cause+"/"+map[bool]string{true: "one is left", false: "none is left"}[left], func(t *testing.T, e *env) {
+				rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+					if i == 0 {
+						soon(w)
+					}
+				})
+				cp := e.digestPoint(t, rc.URL, 2)
+				ms := shortMembers(5)
+				job, _ := e.digestJobOf(t, cp, "webhook", ms)
+				e.set(t, job, "after_mute = $2, payload = jsonb_set(payload, '{digest,cause}', to_jsonb($3::text))", cause == "after_mute", cause)
+				e.start(t, wopts{})
+				waitFor(t, 15*time.Second, "the 503", func() bool { return e.job(t, job).attempt == 1 && !e.job(t, job).claimed })
+				ended, fires := ms[0].Alerts[0], ms[1].Alerts[0]
+				at := time.Now().UTC()
+				ended.Status, ended.EndsAt = "resolved", &at
+				second := []notify.Alert{fires}
+				if !left {
+					second = nil // told as over before, so the newest message doesn't list it
+				}
+				for _, id := range []uuid.UUID{e.news(t, cp, "g1", ended), e.news(t, cp, "g2", second...)} {
+					waitFor(t, 15*time.Second, "a newer message", e.done(t, id))
+				}
+				e.set(t, job, "digest_due_at = now()")
+				waitFor(t, 15*time.Second, "its end", e.done(t, job))
+				e.nonePending(t)
+				if got := e.job(t, job); got.status != "expired" || got.lastErr != orderSuperseded {
+					t.Errorf("the digest ends %s, %q, want replaced", got.status, got.lastErr)
+				}
+				want := 3
+				if left {
+					want = 4
+				}
+				rs := rc.all()
+				if len(rs) != want {
+					t.Fatalf("%d requests, want %d", len(rs), want)
+				}
+				if left {
+					if got := saidOf(t, rs[3].body).names(); got != "firing m2" {
+						t.Errorf("what is left says %q, want the second alone", got)
+					}
+					if rs[0].header.Get("Idempotency-Key") == rs[3].header.Get("Idempotency-Key") {
+						t.Error("another body has the key of the first")
+					}
+				}
+				history := func(status string) string {
+					return storetest.QueryString(t, e.tdb.SuperURL, `SELECT coalesce(string_agg(n.sent_as || ' ' || encode(n.labels_hash, 'hex'), ',' ORDER BY n.labels_hash), '') FROM alert_notifications n
+						JOIN delivery_jobs j ON j.id = n.job_id WHERE j.payload->'digest' IS NOT NULL AND j.status = $1`, status)
+				}
+				if got := history("expired"); got != "firing "+ms[0].Alerts[0].Key[32:]+",firing "+fires.Key[32:] {
+					t.Errorf("the history says of the digest %q, want both", got)
+				}
+				if got := history("delivered"); left && got != "firing "+fires.Key[32:] || !left && got != "" {
+					t.Errorf("the history says that %q was delivered in a digest", got)
+				}
+				if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(payload->>'groupKey' || ' ' || cause, ',' ORDER BY seq) FROM notify_digest_members m JOIN notify_digests d ON d.id = m.digest_id"); got != strings.ReplaceAll("g3 X,g4 X,g5 X", "X", cause) {
+					t.Errorf("the rest waits as %q", got)
 				}
 			})
-			cp := e.digestPoint(t, rc.URL, 2)
-			ms := shortMembers(5)
-			job, _ := e.digestJobOf(t, cp, "webhook", ms)
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET after_mute = true, payload = jsonb_set(payload, '{digest,cause}', '\"after_mute\"') WHERE id = $1", job)
-			w := e.start(t, wopts{})
-			waitFor(t, 15*time.Second, "the 503", func() bool { return e.job(t, job).attempt == 1 && !e.job(t, job).claimed })
-			w.stop()
-			ended, fires := ms[0].Alerts[0], ms[1].Alerts[0]
-			at := time.Now().UTC()
-			ended.Status, ended.EndsAt = "resolved", &at
-			second := []notify.Alert{fires}
-			if !left {
-				second = nil // told as over before, so the newest message doesn't list it
-			}
-			for _, id := range []uuid.UUID{e.news(t, cp, "g1", ended), e.news(t, cp, "g2", second...)} {
-				storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET due_at = now() + interval '1 hour' WHERE id = $1", id)
-			}
-			storetest.Exec(t, e.tdb.SuperURL, "UPDATE delivery_jobs SET digest_due_at = now() WHERE id = $1", job)
-			e.start(t, wopts{})
-			waitFor(t, 15*time.Second, "its end", e.done(t, job))
-			want, status, posts := "firing m2", "delivered", 2
-			if !left {
-				want, status, posts = "", "expired", 1
-			}
-			if got := e.job(t, job).status; got != status || rc.count() != posts {
-				t.Fatalf("the digest ends %s after %d requests, want %s after %d", got, rc.count(), status, posts)
-			}
-			if left {
-				if s := saidOf(t, rc.all()[1].body); s.names() != want {
-					t.Errorf("the second attempt says %q, want %q", s.names(), want)
-				}
-				if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(sent_as || ' ' || encode(labels_hash, 'hex'), ',') FROM alert_notifications WHERE job_id = $1", job); got != "firing "+fires.Key[32:] {
-					t.Errorf("the history says %q, want the second alone", got)
-				}
-			}
-			if got := storetest.QueryString(t, e.tdb.SuperURL, "SELECT string_agg(payload->>'groupKey' || ' ' || cause, ',' ORDER BY seq) FROM notify_digest_members m JOIN notify_digests d ON d.id = m.digest_id"); got != "g3 after_mute,g4 after_mute,g5 after_mute" {
-				t.Errorf("the rest waits as %q", got)
-			}
-		})
+		}
 	}
 }

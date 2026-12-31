@@ -2,7 +2,6 @@ package notify
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,12 +27,6 @@ const shortAlerts, shortWhere = 140, 40
 // short reports whether the job is a short form.
 func (r *job) short() bool { return r.n.Digest != nil && r.n.Digest.Short != "" }
 
-// remade reports whether the job is a digest whose body is made anew before a send when newer messages make some of it old (freshDigest): a short form, or one of messages
-// after a mute, which waits behind those of new alerts and may say by then what is no longer true (ADR-0098).
-func (r *job) remade() bool {
-	return r.short() || r.n.Digest != nil && r.n.Digest.Cause == causeAfterMute
-}
-
 // sendShort queues the short form of the refused digest's body, in the transaction that ends the job
 // (finalise): of one with two or more notifications in its body, as its freeze recorded (Sent). Owner-of-origin work (gated) is
 // left out: the members' lineages are gone with the digest.
@@ -44,68 +37,9 @@ func (r *job) sendShort(ctx context.Context, tx *store.OrgTx, o Outcome) (uuid.U
 	if err != nil {
 		return uuid.UUID{}, fmt.Errorf("notify: a digest's short form: %w", err)
 	}
-	id := uuidOf("ds1", r.j.ID)
-	_, err = tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{{ID: id, IdemKey: sha256.Sum256(append([]byte("short1"), r.j.IdemKey[:]...)),
-		ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID, IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind,
-		Kind: r.j.Kind, MaxAttempts: r.j.MaxAttempts, TimeoutMs: r.j.TimeoutMs, ExpiresAt: r.j.ExpiresAt, Fencing: r.j.Fencing, Payload: payload, AfterMute: r.j.AfterMute}})
-	return id, err
-}
-
-// freshDigest is the guard of such a digest (remade) before each send, so that an old "A fires" is never the last word. What newer messages
-// of its groups make old goes, whether they were delivered or still wait (ToldNewer): an alert that fires if there is any such message, since
-// that one lists what fires (after a mute only if the newest doesn't have it), and an ended one if one names it. If something goes, the body is made anew from what is left, also on
-// a retry: the exception to ADR-0074 §4. Only the rules of what is left can hold it. With nothing left the job is superseded. When the
-// messages can't be read, the send is put off for stuckPark.
-func (r *job) freshDigest(ctx context.Context) bool {
-	lctx, cancel := context.WithTimeout(ctx, newLookupLimit)
-	defer cancel()
-	var gone map[[2]int]bool
-	if err := r.w.o.DB.TxWith(lctx, r.org, store.TxOptions{RollbackLimit: newLookupCleanup}, func(ctx context.Context, tx *store.OrgTx) (err error) {
-		if err = tx.SetStatementTimeout(ctx, newLookupStatement); err == nil {
-			gone, err = tx.ToldNewer(ctx, r.j.ID)
-		}
-		return err
-	}); err != nil {
-		r.w.logger.Warn("alerting_digest_short_failed", "org", r.org.String(), "job", r.j.ID.String(), "error", err.Error())
-		r.retry(ctx, stuckPark, "newer messages could not be read")
-		return false
-	}
-	was, d := *r.n.Digest, r.n.Digest
-	if r.j.Body != nil && !r.short() {
-		was.Members, was.Keys = was.Members[:was.Sent], was.Keys[:was.Sent] // the rest went into a digest of its own (splitDigest)
-	}
-	d.Members, d.Keys = nil, nil
-	for i, m := range was.Members {
-		for k := len(m.Alerts) - 1; k >= 0; k-- {
-			if gone[[2]int{i, k}] {
-				r.remaking = r.remaking || r.j.Body != nil
-				m.Alerts, r.j.Body = slices.Delete(m.Alerts, k, k+1), nil
-			}
-		}
-		if len(m.Alerts) == 0 {
-			continue
-		}
-		if m.Status == "firing" && !slices.ContainsFunc(m.Alerts, func(a Alert) bool { return a.Status == "firing" }) {
-			m.Status = "resolved"
-		}
-		d.Members, d.Keys = append(d.Members, m), append(d.Keys, was.Keys[i])
-	}
-	r.n.PauseCheckRules = memberRules(d.Members)
-	if len(d.Members) > 0 {
-		return true
-	}
-	var rows int64
-	_ = r.tx(ctx, func(ctx context.Context, tx *store.OrgTx) (err error) {
-		if rows, err = tx.SupersedeByNewer(ctx, r.j.ID, r.j.ClaimToken); err != nil || rows == 0 {
-			return err
-		}
-		if err := tx.DeleteDigestByJob(ctx, r.j.ID); err != nil {
-			return err
-		}
-		return tx.InsertDeliveryDecision(ctx, r.newerDecision())
-	})
-	r.supersededByNewer(rows)
-	return false
+	short := r.next("short1", "ds1", payload)
+	_, err = tx.EnqueueDeliveryJobs(ctx, []store.NewDeliveryJob{short})
+	return short.ID, err
 }
 
 // plainText is the value of key as a short form shows it: redacted, then whatever is no letter, digit or one of a few signs, which
@@ -133,18 +67,8 @@ func (r *job) plainShort(p redact.Policy, a Alert, bad *error) Alert {
 	return a
 }
 
-// recordRemade writes to the history what the last stored body of such a digest (remade) said, in the transaction that ends the job: a body that
-// was made anew before it was sent must not leave its alerts there.
-func (r *job) recordRemade(ctx context.Context, tx *store.OrgTx) error {
-	var fj store.FrozenJob
-	if json.Unmarshal(r.n.Digest.Says, &fj) != nil {
-		return nil // an alert without a key (an older dispatcher's): the history records none
-	}
-	return tx.FreezeMembership(ctx, r.j.ID, fj)
-}
-
 // renderShort renders a short form: a fixed text with a line for each notification, never an own template; a webhook also gets the
-// alerts, the ended ones first. It returns the alerts that the body identifies, and notes them in Says.
+// alerts, the ended ones first. It returns the alerts that the body identifies.
 func (r *job) renderShort(ctx context.Context, p redact.Policy, groupID string) (RenderResult, []Alert, renderOutcome) {
 	link, bad := p.Apply("", r.w.o.PublicURL)
 	if link != "" {
@@ -176,9 +100,7 @@ func (r *job) renderShort(ctx context.Context, p redact.Policy, groupID string) 
 		listed = all[:min(len(kept), shortAlerts)]
 		named = listed
 	}
-	if fj, ok := frozenJob(&n, named, r.integ.Kind); ok {
-		r.n.Digest.Says, _ = json.Marshal(fj)
-	}
+	r.digestAll = all
 	n.Alerts = slices.Clone(listed)
 	for i, a := range n.Alerts {
 		n.Alerts[i] = r.plainShort(p, a, &bad)

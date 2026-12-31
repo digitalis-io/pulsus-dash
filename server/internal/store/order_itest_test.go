@@ -6,9 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -399,40 +397,49 @@ func TestAfterMuteBehindNew(t *testing.T) {
 	}
 }
 
-// TestLiftAfterMute (ADR-0098): a new message behind marked ones of its lane makes them ordinary, and those that only wait for a send token due now. One that
-// waits for something else keeps its time, one that is being sent its claim, and other lanes are left alone.
-func TestLiftAfterMute(t *testing.T) {
-	const token = "waiting for a send token"
-	key, other := sha256.Sum256([]byte("lane")), sha256.Sum256([]byte("other"))
+// TestClaimPassesMarked (ADR-0098): in a lane an ordinary message passes a marked one that waits, however long that has been due, but not one that is being sent; and a marked one lets a later
+// ordinary one go first, unless that is put off.
+func TestClaimPassesMarked(t *testing.T) {
+	key := sha256.Sum256([]byte("lane"))
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			db := migrated(t, c)
 			d := openApp(t, db)
-			org := newOrg(t, db, "org-l")
+			org := newOrg(t, db, "org-p")
 			l := laneEnv{t: t, db: db, d: d, org: org, cp: seedContactPoint(t, d, org, "cp")}
-			later := "after_mute = true, due_at = now() + interval '1 hour'"
-			want := map[uuid.UUID]string{}
-			for _, x := range []struct{ name, lane, set, want string }{
-				{"waits for a token", "lane", later + ", last_error = '" + token + "'", "false true"},
-				{"an owner's, waits for a token", "lane", "after_mute = true, due_at = 'infinity', gate_due_at = now() + interval '1 hour', last_error = '" + token + "'", "false true"},
-				{"parked", "lane", later + ", last_error = 'send failed'", "false false"},
-				{"being sent", "lane", later + ", last_error = '" + token + "', claim_expires_at = now() + interval '1 minute'", "false false"},
-				{"over", "lane", later + ", done_at = now(), status = 'delivered'", "true false"},
-				{"in another lane", "other", later + ", last_error = '" + token + "'", "true false"},
-			} {
-				k := map[string][]byte{"lane": key[:], "other": other[:]}[x.lane]
-				id := l.add(x.name, "webhook", k)
-				l.set(id, x.set)
-				want[id] = x.want
-			}
-			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error { return tx.LiftAfterMute(ctx, [][]byte{key[:]}, token) }); err != nil {
-				t.Fatal(err)
-			}
-			for id, w := range want {
-				if got := storetest.QueryString(t, db.SuperURL, "SELECT after_mute || ' ' || (least(due_at, gate_due_at) <= now()) FROM delivery_jobs WHERE id = $1", id); got != w {
-					t.Errorf("%s: marked and due %q, want %q", storetest.QueryString(t, db.SuperURL, "SELECT encode(idem_key, 'hex') FROM delivery_jobs WHERE id = $1", id), got, w)
+			first, page, last := l.add("marked", "webhook", key[:]), l.add("page", "webhook", key[:]), l.add("marked too", "webhook", key[:])
+			l.set(first, "after_mute = true")
+			l.set(last, "after_mute = true")
+			claim := func(step string, want ...uuid.UUID) {
+				t.Helper()
+				o := testOrder
+				o.AfterMute = 16
+				var got []uuid.UUID
+				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
+					js, err := tx.ClaimDeliveryJobs(ctx, uuid.New(), 32, o)
+					for _, j := range js {
+						got = append(got, j.ID)
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: claimed %v, want %v", step, got, want)
 				}
 			}
+			const free = "claim_expires_at = NULL"
+			claim("all wait", page)
+			claim("the page is being sent")
+			l.set(page, free+", due_at = now() + interval '1 hour'")
+			claim("the page is put off", first)
+			l.set(page, "due_at = now()")
+			claim("the first is being sent")
+			l.set(first, free)
+			l.set(page, "status = 'delivered', done_at = now()")
+			claim("the page was sent", first)
+			l.set(first, "status = 'delivered', done_at = now()")
+			claim("the first was sent", last)
 		})
 	}
 }
@@ -511,7 +518,7 @@ func TestEnqueueInLane(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, []string{paused})
+				n, err := tx.WakeEarlierInLane(ctx, key[:], seq, false, []string{paused})
 				if n != 2 {
 					t.Errorf("%d jobs woken, want the parked and the gated one", n)
 				}
@@ -546,88 +553,6 @@ func TestEnqueueInLane(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatal(err)
-			}
-		})
-	}
-}
-
-// TestTakeAfterMute (ADR-0098): an ordinary message takes those of its group out of the open digests after a mute, with their keys, payloads and lineages, and leaves the others and every
-// digest that is on its way; one that has none left is gone. It locks no job, so a worker that stores the body of a digest meanwhile doesn't have to be waited for.
-func TestTakeAfterMute(t *testing.T) {
-	for _, c := range storetest.Clusters(t) {
-		t.Run(c.Name, func(t *testing.T) {
-			db := migrated(t, c)
-			d := openApp(t, db)
-			org := newOrg(t, db, "org-t")
-			cp := seedContactPoint(t, d, org, "cp")
-			lineage := uuid.New()
-			var ids []uuid.UUID
-			add := func(cause, uid string, sealed, sending bool, groups ...string) uuid.UUID {
-				j := newJob(cp, fmt.Sprint(cause, uid, len(ids)))
-				j.DigestDue, j.AfterMute = true, cause == "after_mute"
-				dg := Digest{ID: uuid.New(), JobID: j.ID, ContactPointID: cp, IntegrationUID: uid, IntegrationKind: "webhook", Cause: cause, Sealed: sealed, OpenedAt: time.Now(), DueAt: time.Now()}
-				if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-					if err := tx.CreateDigest(ctx, dg, 1); err != nil {
-						return err
-					}
-					for i, g := range groups {
-						k := sha256.Sum256([]byte(fmt.Sprint(len(ids), i)))
-						if _, err := tx.AddDigestMemberOf(ctx, dg.ID, k[:], []byte(`{"groupKey":"`+g+`"}`), time.Now(), &lineage); err != nil {
-							return err
-						}
-					}
-					if !sending {
-						return nil
-					}
-					if _, err := tx.EnqueueDeliveryJobs(ctx, []NewDeliveryJob{j}); err != nil {
-						return err
-					}
-					return tx.MarkDigestSending(ctx, dg.ID, 1)
-				}); err != nil {
-					t.Fatal(err)
-				}
-				ids = append(ids, dg.ID)
-				return j.ID
-			}
-			add("after_mute", "hook", true, false, "G", "H", "G") // 0
-			add("after_mute", "hook", false, false, "G")          // 1
-			sending := add("after_mute", "hook", true, true, "G") // 2
-			add("rate_limit", "hook", false, false, "G")          // 3
-			add("after_mute", "other", false, false, "G")         // 4
-			var got []DigestMember
-			err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error {
-				if err := tx.LockDeliveryJob(ctx, sending); err != nil { // as the worker's freeze does, which then deletes the digest
-					return err
-				}
-				if err := d.Tx(ctx, org, func(ctx context.Context, tx *OrgTx) (err error) {
-					if err = tx.SetLockTimeout(ctx, time.Second); err == nil {
-						got, err = tx.TakeAfterMute(ctx, cp, "hook", "G")
-					}
-					return err
-				}); err != nil {
-					return err
-				}
-				return tx.DeleteDigestByJob(ctx, sending)
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got) != 3 || got[0].Seq != 1 || got[1].Seq != 3 || got[2].Seq != 1 {
-				t.Fatalf("%d members were taken: %+v, want the first and third of the first digest and that of the second", len(got), got)
-			}
-			for _, m := range got {
-				if m.Lineage == nil || *m.Lineage != lineage || len(m.IdemKey) != 32 || !strings.Contains(string(m.Payload), `"G"`) {
-					t.Errorf("a member was taken as %+v", m)
-				}
-			}
-			for i, want := range []int{1, -1, -1, 1, 1} {
-				n := -1
-				if storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM notify_digests WHERE id = $1", ids[i]) == 1 {
-					n = int(storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM notify_digest_members WHERE digest_id = $1", ids[i]))
-				}
-				if n != want {
-					t.Errorf("digest %d has %d members, want %d (-1: gone)", i, n, want)
-				}
 			}
 		})
 	}

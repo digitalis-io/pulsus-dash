@@ -136,37 +136,6 @@ RETURNING seq;
 UPDATE notify_digests SET members = sqlc.arg(members), sealed = sealed OR sqlc.arg(members)::bigint >= 100
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
--- GroupWaits is what waits of a group's messages at an integration (ADR-0098): ordinary, whether one does that isn't after a mute, in the lane, in a digest that is open
--- or in a digest's message; in_lane, whether one of the lane is after a mute, so that the next one follows it there. A schedule digest
--- isn't meant: it has a time of its own.
--- name: GroupWaits :one
-SELECT (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = sqlc.arg(order_key)::bytea AND j.done_at IS NULL AND NOT j.after_mute)
-    OR EXISTS (SELECT 1 FROM notify_digests d JOIN notify_digest_members m ON m.org_id = d.org_id AND m.digest_id = d.id
-      WHERE d.org_id = sqlc.arg(org_id) AND d.contact_point_id = sqlc.arg(contact_point_id) AND d.integration_uid = sqlc.arg(integration_uid) AND d.cause = 'rate_limit'
-        AND d.state = 'open' AND m.payload->>'groupKey' = sqlc.arg(group_key)::text)
-    OR EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.contact_point_id = sqlc.arg(contact_point_id) AND j.integration_uid = sqlc.arg(integration_uid)
-        AND j.done_at IS NULL AND NOT j.after_mute AND (j.digest_due_at IS NOT NULL OR j.gate_due_at IS NOT NULL) AND j.digest_lifetime IS NOT NULL
-        AND j.payload#>>'{digest,cause}' = 'rate_limit'
-        AND j.payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', sqlc.arg(group_key)::text))))::boolean AS ordinary,
-  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = sqlc.arg(order_key)::bytea AND j.done_at IS NULL AND j.after_mute)::boolean AS in_lane;
-
--- TakeAfterMute takes the group's members out of the integration's open after_mute digests, in their order: an ordinary notification of the group follows, and joins a digest
--- of rate_limit behind them (ADR-0098). The digests are locked first, as a flush does.
--- name: LockAfterMuteDigests :many
-SELECT id FROM notify_digests WHERE org_id = sqlc.arg(org_id) AND contact_point_id = sqlc.arg(contact_point_id) AND integration_uid = sqlc.arg(integration_uid)
-  AND cause = 'after_mute' AND state = 'open' ORDER BY opened_at, id FOR UPDATE;
-
--- name: TakeAfterMute :many
-WITH m AS (DELETE FROM notify_digest_members x WHERE x.org_id = sqlc.arg(org_id) AND x.digest_id = ANY(sqlc.arg(digests)::uuid[])
-    AND x.payload->>'groupKey' = sqlc.arg(group_key)::text RETURNING x.digest_id, x.seq, x.idem_key, x.payload, x.coalesced_at, x.lineage_id)
-SELECT m.seq, m.idem_key, m.payload::text AS payload, m.coalesced_at, m.lineage_id
-FROM m JOIN notify_digests d ON d.org_id = sqlc.arg(org_id) AND d.id = m.digest_id ORDER BY d.opened_at, d.id, m.seq;
-
--- DropEmptyDigests deletes those of the digests that have no member left.
--- name: DropEmptyDigests :exec
-DELETE FROM notify_digests d WHERE d.org_id = sqlc.arg(org_id) AND d.id = ANY(sqlc.arg(digests)::uuid[])
-  AND NOT EXISTS (SELECT 1 FROM notify_digest_members m WHERE m.org_id = d.org_id AND m.digest_id = d.id);
-
 -- DueDigests are the open digests to flush: due by now, or every open one while the limits are
 -- not active, or one whose limits are gone (a deleted contact point; a rate_limit or after_mute digest with no
 -- rateLimit and no host limit of its host; a schedule digest whose integration has no digest
@@ -231,23 +200,6 @@ SELECT state FROM delivery_activation;
 -- name: ActivationNow :one
 SELECT state FROM delivery_activation;
 
--- ToldNewer are the alerts of a digest job's members, by index of both, that a newer message of the member's group makes old,
--- delivered or waiting (#806, ADR-0098): one that fires, as each message lists what fires, and an ended one that it names. In a digest after a mute one that fires is old only if the newest of
--- them doesn't have it, neither as firing in the same state nor as muted (carried): else nobody might hear of it. Newer is by the
--- database's clock: queued, or as a digest's member collected, after the member was collected.
--- name: ToldNewer :many
-WITH m AS MATERIALIZED (SELECT i, v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce((v->>'collectedAt')::timestamptz, '-infinity') AS at,
-    coalesce(j.payload#>>'{digest,cause}' = 'after_mute', false) AS muted
-  FROM delivery_jobs j, jsonb_array_elements(j.payload#>'{digest,members}') WITH ORDINALITY AS e(v, i) WHERE j.org_id = sqlc.arg(org_id) AND j.id = sqlc.arg(id)),
-x AS MATERIALIZED (SELECT v->>'groupKey' AS grp, v->'alerts' AS alerts, coalesce(v->'carried', '[]') AS carried, coalesce((v->>'collectedAt')::timestamptz, j.created_at) AS at
-  FROM delivery_jobs d JOIN delivery_jobs j ON j.org_id = d.org_id AND j.contact_point_id = d.contact_point_id AND j.integration_uid = d.integration_uid
-    AND j.id <> d.id AND j.kind = 'notification' AND j.status IN ('pending', 'delivered') AND j.created_at > (SELECT min(at) FROM m)
-  CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.payload#>'{digest,members}', jsonb_build_array(j.payload))) v
-  WHERE d.org_id = sqlc.arg(org_id) AND d.id = sqlc.arg(id)),
-n AS (SELECT x.*, rank() OVER (PARTITION BY x.grp ORDER BY x.at DESC) = 1 AS newest FROM x)
-SELECT DISTINCT (m.i - 1)::bigint AS member, (a.k - 1)::bigint AS alert
-FROM m JOIN n ON n.grp = m.grp AND n.at > m.at CROSS JOIN LATERAL jsonb_array_elements(m.alerts) WITH ORDINALITY AS a(v, k)
-WHERE CASE WHEN a.v->>'status' = 'firing' THEN NOT m.muted OR n.newest
-    AND NOT n.alerts @> jsonb_build_array(jsonb_build_object('status', 'firing', 'key', a.v->'key', 'labels', jsonb_build_object('pulsus_state', a.v#>'{labels,pulsus_state}')))
-    AND NOT n.carried @> jsonb_build_array(jsonb_build_object('key', a.v->'key', 'state', a.v#>'{labels,pulsus_state}'))
-  ELSE n.alerts @> jsonb_build_array(jsonb_build_object('key', a.v->'key')) END;
+-- NextOrderSeq is the place of a digest's member among its group's messages, taken under the group's lock as a job's order_seq is (ADR-0086 §10).
+-- name: NextOrderSeq :one
+SELECT nextval('delivery_order_seq')::bigint AS seq;

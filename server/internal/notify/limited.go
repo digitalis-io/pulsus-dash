@@ -39,9 +39,6 @@ func (r *job) rateLimit() *core.ContactPointRateLimit {
 	return d.RateLimit
 }
 
-// causeAfterMute is the cause of a digest of messages that only tell alerts after a mute (model.Digest.Cause, ADR-0098).
-const causeAfterMute = "after_mute"
-
 // newFirstWait is how long a message after a mute lets a new one have the only token before it asks again.
 const newFirstWait = time.Second
 
@@ -306,8 +303,7 @@ func uuidOf(prefix string, id uuid.UUID) uuid.UUID {
 // splitDigest is a digest's freeze (§4.5), in the transaction that stores its body: its sending
 // row (and members) goes; when the body carries fewer than all members, the rest become a sealed,
 // open remainder due now, with their original keys and one digest_split row each. The remainder's
-// ids derive from the job's, so a replayed freeze writes nothing new. A body that is made anew (remade) has fewer alerts, so all of its members fit but for an own text
-// that was changed meanwhile: the rest then gets ids of its own.
+// ids derive from the job's, so a replayed freeze writes nothing new.
 func (r *job) splitDigest(ctx context.Context, tx *store.OrgTx) error {
 	if err := tx.DeleteDigestByJob(ctx, r.j.ID); err != nil {
 		return err
@@ -316,11 +312,8 @@ func (r *job) splitDigest(ctx context.Context, tx *store.OrgTx) error {
 	if r.digestP >= len(d.Members) {
 		return nil
 	}
-	now, again := time.Now().UTC(), ""
-	if r.remaking {
-		again = d.Keys[r.digestP]
-	}
-	rem := store.Digest{ID: uuidOf("dr1"+again, r.j.ID), JobID: uuidOf("dj1"+again, r.j.ID), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
+	now := time.Now().UTC()
+	rem := store.Digest{ID: uuidOf("dr1", r.j.ID), JobID: uuidOf("dj1", r.j.ID), ContactPointID: r.j.ContactPointID, IntegrationUID: r.j.IntegrationUID,
 		IntegrationIdx: r.j.IntegrationIdx, IntegrationKind: r.j.IntegrationKind, Cause: d.Cause, Host: d.Host, State: "open", Sealed: true,
 		OpenedAt: now, DueAt: now}
 	if err := tx.CreateDigest(ctx, rem, r.j.ClaimToken); err != nil {
