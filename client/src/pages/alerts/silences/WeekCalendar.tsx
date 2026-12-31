@@ -86,7 +86,7 @@ function othersIn(
 
 /** How the name stands in a block, by its width in px and its part of the day: across, down it (in lines where they fit), or in its tooltip alone. */
 function nameIn(width: number, high: number): 'lines' | 'line' | 'down' | 'downs' | 'none' {
-  if (width > 58) return high > 0.08 ? 'lines' : high > 0.03 ? 'line' : 'none';
+  if (width > 72) return high > 0.08 ? 'lines' : high > 0.03 ? 'line' : 'none';
   if (high >= 0.08) return width > 34 ? 'downs' : width > 14 ? 'down' : 'none';
   return width > 44 && high > 0.03 ? 'line' : 'none';
 }
