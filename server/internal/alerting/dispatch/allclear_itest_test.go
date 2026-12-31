@@ -229,7 +229,7 @@ func TestInhibitedStateChangeKeepsIncident(t *testing.T) {
 			x.heard(t, "edited", "trigger", first)
 			x.podIs(t, 1, "n1", "resolved", 190)
 			x.passS(t, 241, 301)
-			x.heard(t, "the pod is back", "trigger,resolve", first)
+			x.heard(t, "the pod is back", "trigger,resolve", first, over, over) // the integration that the edit added hears the end too
 		}},
 		{"the contact point is edited, then the node comes back", "nodata", "", func(t *testing.T, x *podEnv) {
 			x.edit(t)

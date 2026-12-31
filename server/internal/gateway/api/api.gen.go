@@ -6231,7 +6231,7 @@ type AlertNotification struct {
 	MayHaveArrived *bool                    `json:"mayHaveArrived,omitempty"`
 	Outcome        AlertNotificationOutcome `json:"outcome"`
 
-	// Reason The notification reason (first, new_alerts, some_resolved, all_resolved, repeat, reset)
+	// Reason The notification reason (first, new_alerts, unmuted, some_resolved, all_resolved, repeat, reset)
 	Reason  string                  `json:"reason"`
 	RouteId string                  `json:"routeId"`
 	SentAs  AlertNotificationSentAs `json:"sentAs"`

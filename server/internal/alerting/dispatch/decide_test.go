@@ -69,8 +69,8 @@ func TestFoldTable(t *testing.T) {
 	}
 }
 
-// TestParseEvent: an event is active in s when it moves to firing, nodata or error without the
-// silenced or maintenance flag; heartbeat and meta events carry no fingerprint.
+// TestParseEvent: an event is active in s when it moves to firing, nodata or error, whatever its
+// flags; heartbeat and meta events carry no fingerprint.
 func TestParseEvent(t *testing.T) {
 	body := func(to, flags string) []byte {
 		return []byte(`{"v":1,"rule":"r","ruleId":"` + ruleR.String() + `","version":1,"placeholder":false,"labels":{"job":"a"},` +
@@ -81,7 +81,7 @@ func TestParseEvent(t *testing.T) {
 		to, flags, want string
 	}{
 		{"firing", `[]`, "firing"}, {"nodata", `[]`, "nodata"}, {"error", `["flapping"]`, "error"},
-		{"firing", `["silenced"]`, ""}, {"firing", `["maintenance"]`, ""}, {"resolved", `[]`, ""}, {"normal", `[]`, ""},
+		{"firing", `["silenced"]`, "firing"}, {"firing", `["maintenance"]`, "firing"}, {"resolved", `[]`, ""}, {"normal", `[]`, ""},
 		{"pending", `[]`, ""},
 	} {
 		ev.Body = body(c.to, c.flags)
@@ -355,4 +355,69 @@ func TestWindowRoutedInhibited(t *testing.T) {
 		}
 		_ = eaEnd
 	}
+}
+
+// WindowAt and Decide are the interim route's window and decision as they were before silences (ADR-0098), the measure of
+// TestInterimDecidesAsBefore.
+
+// WindowAt is the group's window at w.
+func WindowAt(eps []Episode, last Last, w time.Time) Window {
+	var win Window
+	active := map[[33]byte]bool{}
+	byID := make(map[[33]byte]*Episode, len(eps))
+	for i := range eps {
+		e := &eps[i]
+		byID[e.Bytes()] = e
+		if e.activeAt(w) {
+			win.Active = append(win.Active, *e)
+			active[e.Bytes()] = true
+		}
+	}
+	for _, m := range last.Firing {
+		id := m.Bytes()
+		if active[id] {
+			continue
+		}
+		if e, ok := byID[id]; ok {
+			win.Resolved = append(win.Resolved, *e)
+			continue
+		}
+		// The sent episode is gone (it never is while its identity is retained): resolve it at w.
+		end := w
+		win.Resolved = append(win.Resolved, Episode{Member: m, Labels: map[string]string{}, End: &end})
+	}
+	return win
+}
+
+// Decide is the decision table of #601 §4.4, first matching row.
+func Decide(last Last, win Window, w time.Time, t Timing, sendResolved bool) Decision {
+	firing := Decision{Send: true, Status: "firing"}
+	switch {
+	case !last.Found && len(win.Active) == 0:
+		return Decision{}
+	case !last.Found:
+		firing.Reason = "first"
+		return firing
+	}
+	sent := make(map[[33]byte]bool, len(last.Firing))
+	for _, m := range last.Firing {
+		sent[m.Bytes()] = true
+	}
+	for _, e := range win.Active {
+		if !sent[e.Bytes()] {
+			firing.Reason = "new_alerts"
+			return firing
+		}
+	}
+	switch {
+	case len(win.Active) == 0 && len(last.Firing) > 0:
+		return Decision{Send: true, Reason: "all_resolved", Status: "resolved"}
+	case len(win.Resolved) > 0 && sendResolved:
+		firing.Reason = "some_resolved"
+		return firing
+	case len(win.Active) > 0 && w.Sub(last.SentAt) >= t.RepeatInterval:
+		firing.Reason = "repeat"
+		return firing
+	}
+	return Decision{}
 }

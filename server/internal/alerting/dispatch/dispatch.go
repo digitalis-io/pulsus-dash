@@ -114,7 +114,8 @@ type Options struct {
 	// owner-of-origin group pages its route's receiver.
 	Owners Owners
 	// TestDBNow, tests only (nil in production), replaces Postgres now() as the incident grouper's
-	// failure time in the retention run (#678 §4.4): the SQL takes it as an explicit parameter.
+	// failure time in the retention run (#678 §4.4), and as the time by which silences hold and looks are due (ADR-0098): the
+	// SQL takes it as an explicit parameter.
 	TestDBNow func() time.Time
 }
 
@@ -169,6 +170,13 @@ type Dispatcher struct {
 	owners    *ownerCaller
 	views     map[core.OrgID]passView
 	ownerOrgs map[core.OrgID]bool
+	// silences are the silences as they were read last, by organisation (ADR-0098). lookTries marks the groups whose last look
+	// failed, with the number of tries, for this term; lookCursor is the one tried again last; lookLate is how late the oldest look of
+	// an organisation is after its looks of this pass.
+	silences   map[core.OrgID]*orgSilences
+	lookTries  map[groupRef]int
+	lookCursor map[core.OrgID][32]byte
+	lookLate   map[core.OrgID]time.Duration
 
 	hooks hooks
 }
@@ -231,6 +239,10 @@ const (
 	hookChunkBeforeCommit                    // inside a chunk transaction of a chunked switch, after its writes; reason: the chunk number (#635)
 	hookChunkCommitted                       // after a chunk of a chunked switch committed; reason: the chunk number (#635)
 	hookPlanStep                             // a chunked cut's steps (#635 A1-3): before its recording ("begin") and after it committed ("recorded"); after the partial-plan cleanup ("cleaned"), the plan's snapshot read ("snapshot") and each plan batch ("batch")
+	hookSilencesLock                         // inside a flush or look transaction, before the lock of the silences is taken (ADR-0098)
+	hookSilencesRead                         // the same, after the active silences were read
+	hookLookFree                             // inside a look's transaction that found a mute gone, before the group is decided; reason: the group key
+	hookWakeBeforeCommit                     // inside the transaction that wakes the groups of changed silences, after its writes
 )
 
 // hooks are itest hooks; nil in production. An error from at inside a transaction rolls it back.
@@ -279,7 +291,8 @@ func New(o Options) (*Dispatcher, error) {
 		stallCursor: map[core.OrgID][32]byte{}, stallTries: map[groupRef]int{},
 		pruneBatch: pruneBatch, cutChunk: cutChunkKeys, cuts: map[core.OrgID]*cut{}, pendingSince: map[core.OrgID]time.Time{}, cache: policy.NewCache(),
 		termStamped: map[core.OrgID]bool{}, stampedAt: map[core.OrgID]time.Time{}, hb: core.NewHeartbeatBudget(o.DeliveryPoll),
-		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{}}
+		holdFrom: map[core.OrgID]time.Time{}, views: map[core.OrgID]passView{}, ownerOrgs: map[core.OrgID]bool{},
+		silences: map[core.OrgID]*orgSilences{}, lookTries: map[groupRef]int{}, lookCursor: map[core.OrgID][32]byte{}, lookLate: map[core.OrgID]time.Duration{}}
 	if o.Owners != nil {
 		d.owners = newOwnerCaller(o.Owners, m, OwnerTimeout)
 	}
@@ -362,7 +375,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 	// short may take the trailing retry: when no healthy group is left and budget remains, one
 	// stalled group is retried with the normal deadline. A stalled group keeps its deadline.
 	flushEnd := time.Now().Add(max(time.Until(start.Add(d.o.Budget)), d.o.Budget*2/3))
-	if err := d.flushRounds(ctx, w, order, flushEnd, d.before); err != nil {
+	if err := d.flushRounds(ctx, w, order, flushEnd, d.before, true); err != nil {
 		return d.stop(err)
 	}
 	// The switch, or, when pre-B work is left (a pre-B group failed or is still due), the cut is
@@ -410,7 +423,7 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 			}
 		}
 		end := time.Now().Add(max(time.Until(flushEnd), d.o.Budget/3))
-		if err := d.flushRounds(ctx, w, dropped, end, func(core.OrgID) time.Time { return farFuture }); err != nil {
+		if err := d.flushRounds(ctx, w, dropped, end, func(core.OrgID) time.Time { return farFuture }, false); err != nil {
 			return d.stop(err)
 		}
 	}
@@ -428,9 +441,11 @@ func (d *Dispatcher) work(ctx context.Context, w writer) error {
 }
 
 // flushRounds is the flush phase over order until flushEnd (see work); before(org) bounds the
-// deadlines taken (B while a cut is pending). A fenced or ended term, or a cancelled pass, is
-// returned.
-func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.OrgID, flushEnd time.Time, before func(core.OrgID) time.Time) error {
+// deadlines taken (B while a cut is pending). With looks, those of muted groups come after the first round (ADR-0098): so
+// new alerts are always first, and looks go on however many deadlines are due. A fenced or ended term, or a cancelled
+// pass, is returned.
+func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.OrgID, flushEnd time.Time, before func(core.OrgID) time.Time,
+	looks bool) error {
 	inBudget := func() bool { return time.Now().Before(flushEnd) }
 	skip := make(map[core.OrgID][][32]byte, len(order))
 	started := map[core.OrgID]bool{}    // the organisation's leading stalled turn was taken
@@ -553,6 +568,12 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 				}
 			}
 		}
+		if looks {
+			looks = false
+			if err := d.looks(ctx, w, order, failedOrg); err != nil {
+				return err
+			}
+		}
 	}
 	if err := d.stampProgress(ctx, w, order, drained, failedOrg); err != nil {
 		return err
@@ -561,12 +582,12 @@ func (d *Dispatcher) flushRounds(ctx context.Context, w writer, order []core.Org
 }
 
 // stampProgress stamps the organisations whose flush pass completed (no healthy due group left,
-// nothing failed), each at most every 10 s, in one fenced write each (#577: dispatch_stalled). A
+// nothing failed, no look much too late), each at most every 10 s, in one fenced write each (#577: dispatch_stalled). A
 // fenced or ended term is returned; any other failure is counted and left for the next pass.
 func (d *Dispatcher) stampProgress(ctx context.Context, w writer, order []core.OrgID, drained, failedOrg map[core.OrgID]bool) error {
 	token := w.Fence().Token
 	for _, org := range order {
-		if !drained[org] || failedOrg[org] {
+		if !drained[org] || failedOrg[org] || d.lookLate[org] > lookOverdue {
 			continue
 		}
 		if at, ok := d.stampedAt[org]; ok && time.Since(at) < progressEvery {
@@ -627,6 +648,12 @@ func (d *Dispatcher) endTermLocked() {
 	clear(d.termStamped)
 	clear(d.stampedAt)
 	clear(d.holdFrom)
+	clear(d.silences)
+	clear(d.lookTries)
+	clear(d.lookCursor)
+	clear(d.lookLate)
+	d.m.unreadable.Set(0)
+	d.m.lookOverdue.Set(0)
 	d.m.groups.Set(0)
 	d.m.pending.Set(0)
 }
@@ -743,7 +770,13 @@ func (d *Dispatcher) refreshGauges(ctx context.Context, orgs []core.OrgID) {
 				return err
 			}
 			groups += p.Groups
-			return nil
+			// For the gauge of the silences that can't be read, which no deadline may ask for.
+			now := d.now()
+			if t := d.testNow(); t != nil {
+				now = *t
+			}
+			_, err = d.activeSilences(ctx, tx, org, now)
+			return err
 		})
 		if err != nil {
 			if ctx.Err() == nil {

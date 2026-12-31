@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-30); built in parts, the first being the tables, what a silence matches and its schedules |
+| **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3) |
 | **Amends** | [ADR-0077](0077-policy-groups-by-receiver-and-label-set.md) §8 (its sentence on silenced alerts as sources), [ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) (new alerts are claimed first) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0076](0076-notification-episodes-and-lineages.md) (episodes and lineages), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | Epic #12; owner decisions of 30 December 2026 |
@@ -24,7 +24,9 @@ thing: nobody is told about these alerts from then until then.
    stays open, and its end still goes out. When the mute is over and it still fires, it is told again (`unmuted`), whatever the repeat
    interval. One that began while muted is told then for the first time, with its true start.
 3. **No false all-clear.** A told alert isn't reported as over, withdrawn or moved while it still runs, in any state or group, and all its
-   running copies are muted or inhibited.
+   running copies are muted or inhibited. When it has moved to another group meanwhile, its old group tells its end only once the new one has told it.
+   One exception: when the group's contact point became a different one and another alert of the group must be told there, the old incident closes at once, as moved; the
+   new contact point hears of the muted alert at the end of the mute.
 4. **New alerts first.** Messages that only tell alerts coming out of a mute are marked, decided at a bounded pace and claimed after all others,
    so the end of a broad silence doesn't delay a new page.
 5. **Two concepts.** A **silence** belongs to alerts and always ends. It is from now, planned, or repeating; planned work is a silence

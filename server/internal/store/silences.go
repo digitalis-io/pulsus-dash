@@ -208,3 +208,171 @@ func (t *OrgTx) putWindows(ctx context.Context, id uuid.UUID, ws []SilenceWindow
 	}
 	return nil
 }
+
+// MutedCopy is what mutes a copy ("" nothing) and, for one that takes over from the alert's last copy, when that was told after a mute.
+type MutedCopy struct {
+	Key       [24]byte
+	Start     time.Time
+	By        string
+	UnmutedAt *time.Time
+}
+
+// SetMutedBy records what mutes the copies of the group.
+func (t *OrgTx) SetMutedBy(ctx context.Context, group [32]byte, rows []MutedCopy) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	p := dbgen.SetMutedByParams{OrgID: pgUUID(t.org), GroupHash: group[:]}
+	for i := range rows {
+		p.AlertKeys, p.Starts, p.Vals = append(p.AlertKeys, rows[i].Key[:]), append(p.Starts, stamp(rows[i].Start)), append(p.Vals, rows[i].By)
+		p.Unmuted = append(p.Unmuted, nullStamp(rows[i].UnmutedAt))
+	}
+	if err := t.q.SetMutedBy(ctx, p); err != nil {
+		return fmt.Errorf("store: set muted by: %w", err)
+	}
+	return nil
+}
+
+// ToldAfterMute clears the marks of the copies, which a message of this transaction tells.
+func (t *OrgTx) ToldAfterMute(ctx context.Context, group [32]byte, rows []MutedCopy) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	p := dbgen.ToldAfterMuteParams{OrgID: pgUUID(t.org), GroupHash: group[:]}
+	for i := range rows {
+		p.AlertKeys, p.Starts = append(p.AlertKeys, rows[i].Key[:]), append(p.Starts, stamp(rows[i].Start))
+	}
+	if err := t.q.ToldAfterMute(ctx, p); err != nil {
+		return fmt.Errorf("store: told after a mute: %w", err)
+	}
+	return nil
+}
+
+// CopyRef names a copy: its group and its episode.
+type CopyRef struct {
+	Group [32]byte
+	Key   [24]byte
+	Start time.Time
+}
+
+// OtherCopy is a copy in another group: Told whether a message of that group told it, CanTell whether the group has anybody to tell, Marked
+// whether the copy has a mark, Due when the group is decided or looked at next.
+type OtherCopy struct {
+	CopyRef
+	Due                   time.Time
+	Marked, Told, CanTell bool
+}
+
+// RunningMember is an episode and its identity as nflog names it, a JSON array of one member.
+type RunningMember struct {
+	Key    [24]byte
+	Start  time.Time
+	Member []byte
+}
+
+// CopiesElsewhere are the copies of ms outside group that run at w.
+func (t *OrgTx) CopiesElsewhere(ctx context.Context, group [32]byte, ms []RunningMember, w time.Time) ([]OtherCopy, error) {
+	if len(ms) == 0 {
+		return nil, nil
+	}
+	p := dbgen.CopiesElsewhereParams{OrgID: pgUUID(t.org), GroupHash: group[:], W: stamp(w)}
+	for i := range ms {
+		p.AlertKeys, p.Starts, p.Members = append(p.AlertKeys, ms[i].Key[:]), append(p.Starts, stamp(ms[i].Start)), append(p.Members, string(ms[i].Member))
+	}
+	rows, err := t.q.CopiesElsewhere(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: copies elsewhere: %w", err)
+	}
+	out := make([]OtherCopy, len(rows))
+	for i, r := range rows {
+		copy(out[i].Group[:], r.GroupHash)
+		copy(out[i].Key[:], r.AlertKey)
+		out[i].Start, out[i].Due, out[i].Marked, out[i].Told, out[i].CanTell = r.StartsAt.Time.UTC(), r.Due.Time.UTC(), r.Marked, r.Told, r.CanTell
+	}
+	return out, nil
+}
+
+// MarkCopies marks the copies that have no mark yet.
+func (t *OrgTx) MarkCopies(ctx context.Context, mark string, cs []CopyRef) error {
+	if len(cs) == 0 {
+		return nil
+	}
+	p := dbgen.MarkCopiesParams{OrgID: pgUUID(t.org), Mark: mark}
+	for i := range cs {
+		p.GroupHashes, p.AlertKeys, p.Starts = append(p.GroupHashes, cs[i].Group[:]), append(p.AlertKeys, cs[i].Key[:]), append(p.Starts, stamp(cs[i].Start))
+	}
+	if err := t.q.MarkCopies(ctx, p); err != nil {
+		return fmt.Errorf("store: mark copies: %w", err)
+	}
+	return nil
+}
+
+// LookSoon makes the groups due for a look, but those that were never decided.
+func (t *OrgTx) LookSoon(ctx context.Context, groups [][32]byte, testNow *time.Time) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	p := dbgen.LookSoonParams{OrgID: pgUUID(t.org), TestNow: nullStamp(testNow)}
+	for i := range groups {
+		p.GroupHashes = append(p.GroupHashes, groups[i][:])
+	}
+	if err := t.q.LookSoon(ctx, p); err != nil {
+		return fmt.Errorf("store: look soon: %w", err)
+	}
+	return nil
+}
+
+// WakeSilenced makes the groups that changed silences mute due for a look, and returns their number. testNow, in tests only, stands
+// for the database's clock here and below; else it is nil.
+func (t *OrgTx) WakeSilenced(ctx context.Context, testNow *time.Time) (int64, error) {
+	n, err := t.q.WakeSilenced(ctx, dbgen.WakeSilencedParams{OrgID: pgUUID(t.org), TestNow: nullStamp(testNow)})
+	if err != nil {
+		return 0, fmt.Errorf("store: wake silenced: %w", err)
+	}
+	return n, nil
+}
+
+// LookState is whether a changed silence waits for WakeSilenced, and by how much the oldest due look is late (negative: none is due). due is
+// the dispatcher's now: a group whose regular deadline is due by it needs no look.
+func (t *OrgTx) LookState(ctx context.Context, due time.Time, testNow *time.Time) (wake bool, late time.Duration, err error) {
+	r, err := t.q.LookState(ctx, dbgen.LookStateParams{OrgID: pgUUID(t.org), Due: stamp(due), TestNow: nullStamp(testNow)})
+	if err != nil {
+		return false, 0, fmt.Errorf("store: look state: %w", err)
+	}
+	return r.Wake, time.Duration(r.Late * float64(time.Second)), nil
+}
+
+// DueLooks are at most n groups to look at, the oldest first, except those in skip.
+func (t *OrgTx) DueLooks(ctx context.Context, due time.Time, testNow *time.Time, n int, skip [][32]byte) ([][32]byte, error) {
+	sk := make([][]byte, 0, len(skip))
+	for i := range skip {
+		sk = append(sk, skip[i][:])
+	}
+	rows, err := t.q.DueLooks(ctx, dbgen.DueLooksParams{OrgID: pgUUID(t.org), Due: stamp(due), TestNow: nullStamp(testNow), Skip: sk,
+		N: int32(min(max(n, 0), 1<<20))}) // #nosec G115 -- bounded
+	if err != nil {
+		return nil, fmt.Errorf("store: due looks: %w", err)
+	}
+	out := make([][32]byte, len(rows))
+	for i, r := range rows {
+		copy(out[i][:], r)
+	}
+	return out, nil
+}
+
+// SetLook writes when the group is looked at next (nil: no more) and the silences that mute there.
+func (t *OrgTx) SetLook(ctx context.Context, group [32]byte, at *time.Time, by []uuid.UUID) error {
+	err := t.q.SetLook(ctx, dbgen.SetLookParams{OrgID: pgUUID(t.org), GroupHash: group[:], LookAt: nullStamp(at), MutedBy: uuidsOrNull(by)})
+	if err != nil {
+		return fmt.Errorf("store: set look: %w", err)
+	}
+	return nil
+}
+
+// uuidsOrNull is ids, NULL for none.
+func uuidsOrNull(ids []uuid.UUID) []pgtype.UUID {
+	if len(ids) == 0 {
+		return nil
+	}
+	return pgUUIDs(ids)
+}

@@ -38,6 +38,9 @@ type metrics struct {
 	// ownership views not available, by reason.
 	ownerReceiver    *prometheus.CounterVec
 	ownerUnavailable *prometheus.CounterVec
+	// The silences' (ADR-0098): the active ones that this release can't read, and how late the oldest look is.
+	unreadable  prometheus.Gauge
+	lookOverdue prometheus.Gauge
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -90,6 +93,10 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		ownerUnavailable: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_owner_view_unavailable_total",
 			Help: "Ownership views not available to an owner-of-origin pass, by reason: error, timeout, busy (the previous call has not returned)."},
 			[]string{"reason"}),
+		unreadable: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_silences_unreadable",
+			Help: "Active silences that this release cannot read: they mute nothing, their alerts are sent."}),
+		lookOverdue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_look_overdue_seconds",
+			Help: "How late the oldest look at a group with a muted alert is (0 when none is due)."}),
 	}
 	for _, o := range []string{hbEnqueued, hbAhead, hbStale, hbRestarted, hbNoDestination} {
 		m.hbEnqueued.WithLabelValues(o)
@@ -102,7 +109,7 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	}
 	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.chunks, m.frozen, m.hbEnqueued,
 		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold,
-		m.ownerReceiver, m.ownerUnavailable} {
+		m.ownerReceiver, m.ownerUnavailable, m.unreadable, m.lookOverdue} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

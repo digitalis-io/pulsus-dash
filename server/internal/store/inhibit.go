@@ -44,7 +44,7 @@ type SourceWrites struct {
 	Open   []SourceVersion
 }
 
-// ErrSourceOverlap is a new version overlapping another of its alert key: the transaction rolls
+// ErrSourceOverlap is a new version overlapping the open one of its alert key: the transaction rolls
 // back.
 var ErrSourceOverlap = errors.New("store: an inhibition source version overlaps another")
 
@@ -75,7 +75,8 @@ func (t *OrgTx) OpenSourceVersions(ctx context.Context, keys [][24]byte) ([]Sour
 }
 
 // WriteInhibitSources applies w: the closes (a zero-length version deleted), the in-place updates,
-// then the new versions; a new version overlapping another of its key is ErrSourceOverlap.
+// then the new versions. An ended version that a new one overlaps is cut back to its start (CutSources); one that overlaps an
+// open one is ErrSourceOverlap.
 func (t *OrgTx) WriteInhibitSources(ctx context.Context, w SourceWrites) error {
 	if len(w.Close) > 0 {
 		var keys [][]byte
@@ -114,6 +115,9 @@ func (t *OrgTx) WriteInhibitSources(ctx context.Context, w SourceWrites) error {
 				append(p.Tos, to)
 			p.RuleIds, p.States, p.Labels = append(p.RuleIds, pgUUID(o.Rule)), append(p.States, o.State), append(p.Labels, string(o.Labels))
 		}
+		if err := t.q.CutSources(ctx, dbgen.CutSourcesParams{OrgID: pgUUID(t.org), AlertKeys: p.AlertKeys, Froms: p.Froms}); err != nil {
+			return fmt.Errorf("store: cut sources: %w", err)
+		}
 		n, err := t.q.UpsertSources(ctx, p)
 		if err != nil {
 			return fmt.Errorf("store: upsert sources: %w", err)
@@ -130,6 +134,26 @@ func (t *OrgTx) SourcesAt(ctx context.Context, w time.Time) ([]SourceVersion, er
 	rows, err := t.q.SourcesAt(ctx, dbgen.SourcesAtParams{OrgID: pgUUID(t.org), W: stamp(w)})
 	if err != nil {
 		return nil, fmt.Errorf("store: sources at: %w", err)
+	}
+	out := make([]SourceVersion, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, sourceOf(r.AlertKey, r.StartsAt, r.EffectiveFrom, r.RuleID, r.State, r.Labels))
+	}
+	return out, nil
+}
+
+// SourcesOf are the versions of the alert keys in effect at w.
+func (t *OrgTx) SourcesOf(ctx context.Context, keys [][24]byte, w time.Time) ([]SourceVersion, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	ks := make([][]byte, 0, len(keys))
+	for i := range keys {
+		ks = append(ks, keys[i][:])
+	}
+	rows, err := t.q.SourcesOf(ctx, dbgen.SourcesOfParams{OrgID: pgUUID(t.org), AlertKeys: ks, W: stamp(w)})
+	if err != nil {
+		return nil, fmt.Errorf("store: sources of: %w", err)
 	}
 	out := make([]SourceVersion, 0, len(rows))
 	for _, r := range rows {
@@ -478,7 +502,7 @@ func (t *OrgTx) OrgOpenEpisodesBetween(ctx context.Context, lo, hi []byte) ([]Ep
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs, e.Ref = routeIDs(r.RouteIds), r.Ref
+		e.RouteIDs, e.Ref, e.MutedBy = routeIDs(r.RouteIds), r.Ref, r.MutedBy
 		out = append(out, e)
 	}
 	return out, nil

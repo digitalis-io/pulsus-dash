@@ -107,14 +107,21 @@ type flushed struct {
 // flush decides the group's due deadline W in one fenced transaction (#601 §4.3) and reports
 // whether the group is due again (its next deadline is also past).
 func (d *Dispatcher) flush(ctx context.Context, w writer, org core.OrgID, gh [32]byte) (bool, error) {
+	fence, c := w.Fence(), d.cuts[org]
+	return d.decide(ctx, w, org, func(ctx context.Context, tx *store.OrgTx, now time.Time, out *flushed) error {
+		return d.flushTx(ctx, tx, org, gh, now, fence, c, out)
+	})
+}
+
+// decide runs one group's decision in a fenced transaction and counts its outcome.
+func (d *Dispatcher) decide(ctx context.Context, w writer, org core.OrgID,
+	fn func(ctx context.Context, tx *store.OrgTx, now time.Time, out *flushed) error) (bool, error) {
 	now := d.now()
-	fence := w.Fence()
 	var out flushed
-	c := d.cuts[org]
 	write := func() error {
 		return w.Write(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
 			out = flushed{}
-			return d.flushTx(ctx, tx, org, gh, now, fence, c, &out)
+			return fn(ctx, tx, now, &out)
 		})
 	}
 	// An organisation routing to owners reads its ownership view before the fenced transaction
@@ -215,7 +222,8 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 		return err
 	}
 	holdDeadline := func() error {
-		g.NextFlushAt, g.Cutoff = wd.Add(d.o.Timing.GroupInterval), nil
+		g.NextFlushAt, g.Cutoff = nextRegular(&g, wd, d.o.Timing.GroupInterval), nil
+		d.holdLook(&g)
 		out.again = dueAgain(g.NextFlushAt, now, c)
 		return tx.UpdateNotifyGroup(ctx, g)
 	}
@@ -285,56 +293,99 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err != nil {
 		return err
 	}
-	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out, cut: c, gi: d.o.Timing.GroupInterval,
+	f := &flusher{c: ctx, d: d, tx: tx, org: org, g: &g, w: wd, now: now, fence: fence, out: out, cut: c, gi: d.o.Timing.GroupInterval, routeID: routeID,
 		wait: func([]Episode) time.Duration { return d.o.Timing.GroupWait }}
 
-	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
-	// receiver changed, or the rule does not notify (T16-029): a reset row, then closed at W.
+	// Who may not be told now (ADR-0098): the silences, read under their lock on the database's clock. Besides them the routed
+	// functions decide as Decide does: one rule at its current revision, no inhibition, no other group.
 	notifyOn := rule.Notify || !rule.Found
+	heads := map[uuid.UUID]store.SnapshotRule{}
+	if rule.Found {
+		heads[g.Rule] = store.SnapshotRule{ID: g.Rule, UID: rule.UID, Title: rule.Title, Severity: rule.Severity, DeletedAt: rule.DeletedAt}
+	}
+	if f.q, err = d.quietAt(ctx, tx, org, nil, heads, wd, false); err != nil {
+		return err
+	}
+	f.marksOf(eps)
+	states := map[uuid.UUID]RuleState{g.Rule: {Revision: rule.NotifyRevision, Notify: notifyOn}}
+	legacyRev := rule.NotifyRevision
+	if g.Receiver != nil && g.NotifyRevision != nil {
+		legacyRev = *g.NotifyRevision
+	}
+	window := func(last Last) RoutedWindow {
+		return interimWindow(eps, last, wd, states[g.Rule], legacyRev, f.q)
+	}
+
+	// Retire the recorded receiver's lineage when the route, the rule's notify revision or the
+	// receiver changed, or the rule does not notify (T16-029): a reset row, then closed at W. It waits, or goes on, while
+	// a told alert runs muted (retire).
+	last := Last{}
+	keep := false
 	if g.Receiver != nil {
 		old, ok, err := tx.OpenLineage(ctx, *g.Receiver, gh)
 		if err != nil {
 			return err
 		}
-		retire := ok && (!snap.Found || snap.Receiver != *g.Receiver || g.RouteRevision == nil || *g.RouteRevision != snap.Revision ||
-			g.NotifyRevision == nil || *g.NotifyRevision != rule.NotifyRevision || !notifyOn)
-		if retire {
-			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
+		same := snap.Found && snap.Receiver == *g.Receiver
+		if ok && (!same || g.RouteRevision == nil || *g.RouteRevision != snap.Revision ||
+			g.NotifyRevision == nil || *g.NotifyRevision != rule.NotifyRevision || !notifyOn) {
+			prior, err := f.last(old)
+			if err != nil {
 				return err
+			}
+			win := window(prior)
+			switch retire(win, same) {
+			case goOn:
+				keep = true
+			case retireWait:
+				if err := f.mark(eps, win, states, *g.Receiver, []string{routeID}); err != nil {
+					return err
+				}
+				if err := f.lookNext(eps, win, states, false); err != nil {
+					return err
+				}
+				return f.cleanup(eps, &old, latestMembers(prior), true, enabled)
+			default:
+				if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
+					return err
+				}
+				if same {
+					last = takenOver(win, prior)
+				}
 			}
 		}
 	}
-	g.Receiver, g.RouteRevision, g.NotifyRevision = nil, &snap.Revision, &rule.NotifyRevision
-	if snap.Found {
-		g.Receiver = &snap.Receiver
+	if !keep {
+		g.Receiver, g.RouteRevision, g.NotifyRevision = nil, &snap.Revision, &rule.NotifyRevision
+		if snap.Found {
+			g.Receiver = &snap.Receiver
+		}
 	}
 
 	var open *store.Lineage
 	var latest []Member
+	var win RoutedWindow
+	sent := false
+	cp := uuid.Nil
 	switch {
 	case notifyOn && snap.Found:
+		cp = snap.Receiver
 		l, ok, err := tx.OpenLineage(ctx, snap.Receiver, gh)
 		if err != nil {
 			return err
 		}
-		last := Last{}
 		if ok {
 			open = &l
-			row, found, err := tx.LastNflog(ctx, l.ID)
-			if err != nil {
+			if last, err = f.last(l); err != nil {
 				return err
 			}
-			if found {
-				fs, err := parseSent(row.Firing)
-				if err != nil {
-					return err
-				}
-				last = Last{Found: true, Seq: row.Seq, Firing: fs, SentAt: row.SentAt}
-			}
 		}
-		latest = last.Firing
-		win := WindowAt(eps, last, wd)
-		dec := Decide(last, win, wd, d.o.Timing, rt.sendResolved)
+		latest = latestMembers(last)
+		win = window(last)
+		if err := f.mark(eps, win, states, cp, []string{routeID}); err != nil {
+			return err
+		}
+		dec := DecideRouted(last, win, wd, d.o.Timing.RepeatInterval, rt.sendResolved)
 		if dec.Send {
 			switch {
 			case len(rt.integ) > 0 || dec.Reason == "all_resolved":
@@ -344,23 +395,72 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 						return fmt.Errorf("dispatch: rule annotations: %w", err)
 					}
 				}
-				l, err := f.send(open, rt, dec, win, eps, info)
+				n := buildNotification(info, dec, Window{Active: win.Active, Resolved: win.Resolved}, eps, rt.sendResolved, d.o.PublicURL)
+				n.Carried = carriedRefs(win.Carried)
+				l, err := f.sendRouted(open, rt, dec, win.Active, win.Resolved, win.Carried, n)
 				if err != nil {
 					return err
 				}
-				open, latest = l, membersOf(win.Active)
+				sent = true
+				open, latest = l, append(membersOf(win.Active), membersOf(win.Carried)...)
 			default:
 				out.skipped = "no_integration"
 			}
 		}
-	case !snap.Found && notifyOn:
+	default:
 		// A deadline that would have sent (something active, no lineage to compare with) but has
 		// no default contact point: counted per deadline while the group has something active.
-		if Decide(Last{}, WindowAt(eps, Last{}, wd), wd, d.o.Timing, true).Send {
+		win = window(Last{})
+		if err := f.mark(eps, win, states, cp, []string{routeID}); err != nil {
+			return err
+		}
+		if notifyOn && len(win.Active) > 0 {
 			out.skipped = "no_receiver"
 		}
 	}
-	return f.cleanup(eps, open, latest, false, enabled)
+	if err := f.lookNext(eps, win, states, sent); err != nil {
+		return err
+	}
+	return f.cleanup(eps, open, latest, len(win.Carried) > 0, enabled)
+}
+
+// interimWindow is the window of the interim route's group at w: WindowRouted with the group's one rule, whose revision its rows name
+// apart (rev). A told episode that is gone (it never is while its identity is retained) ends at w. Unless its alert was
+// muted, an ended one keeps its own end, whatever the alert did after it.
+func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev int64, q *quietness) RoutedWindow {
+	all := slices.Clone(eps)
+	copies := make(map[[33]byte]*Episode, len(eps))
+	for i := range eps {
+		copies[eps[i].Bytes()] = &eps[i]
+	}
+	rules := map[uuid.UUID]RuleState{}
+	for _, e := range eps {
+		rules[ruleOf(e.Key)] = rule
+	}
+	for _, m := range latestMembers(last) {
+		rules[ruleOf(m.Key)] = rule
+		if copies[m.Bytes()] == nil {
+			end := w
+			all = append(all, Episode{Member: m, Labels: map[string]string{}, End: &end})
+		}
+	}
+	win := WindowRouted(all, last, w, rules, rev, q.suppressed, q.runs)
+	for i := range win.Resolved {
+		if e := copies[win.Resolved[i].Bytes()]; e != nil && e.MutedBy == "" {
+			win.Resolved[i].End = e.End
+		}
+	}
+	return win
+}
+
+// carriedRefs name the alerts told before and still firing, but muted: the worker lists them if the message that told
+// them was passed before its delivery (#772).
+func carriedRefs(carried []Episode) []notify.AlertRef {
+	var out []notify.AlertRef
+	for _, e := range carried {
+		out = append(out, notify.AlertRef{Key: hexKey(e.Key), State: e.State, StartsAt: e.Start.UTC()})
+	}
+	return out
 }
 
 // closeDeleted ends the open episodes of a deleted rule at max(start, deleted_at).
@@ -413,6 +513,23 @@ type flusher struct {
 	// their lineage (lin, set by enqueue).
 	owner bool
 	lin   *uuid.UUID
+	// q is who may not be told at the deadline (ADR-0098); marks are the copies' marks as they are stored.
+	// here are the group's episodes that run at W, by alert.
+	q     *quietness
+	marks map[[33]byte]Episode
+	here  map[[24]byte]Episode
+	// looked: something was muted here when the group was decided last.
+	looked bool
+}
+
+// marksOf keeps the stored marks of the copies and lets those that took over from an earlier one inherit its marks.
+func (f *flusher) marksOf(eps []Episode) {
+	f.here = runningAt(eps, f.w)
+	f.marks = make(map[[33]byte]Episode, len(eps))
+	for _, e := range eps {
+		f.marks[e.Bytes()] = e
+	}
+	inherit(eps)
 }
 
 // row writes the lineage's next nflog row, opening a lineage with a random id when l is nil; it
@@ -563,28 +680,6 @@ func (f *flusher) owedResolves(l store.Lineage, receiver uuid.UUID) (route, []in
 	return rt, owed, nil
 }
 
-// send writes the decision's row and enqueues one job per enabled integration when it notifies
-// (firing, or resolved with sendResolved).
-func (f *flusher) send(open *store.Lineage, rt route, dec Decision, win Window, eps []Episode, info ruleInfo) (*store.Lineage, error) {
-	jobs := 0
-	if len(rt.integ) > 0 && (dec.Status == "firing" || rt.sendResolved) {
-		jobs = len(rt.integ)
-	}
-	l, key, err := f.row(open, rt.snap.Receiver, dec.Reason, win.Active, win.Resolved, nil, jobs)
-	if err != nil {
-		return nil, err
-	}
-	if jobs == 0 {
-		return l, nil
-	}
-	n := buildNotification(info, dec, win, eps, rt.sendResolved, f.d.o.PublicURL)
-	payload, err := f.payload(l, n)
-	if err != nil {
-		return nil, err
-	}
-	return f.enqueue(l, key, rt, jobs, &n, payload)
-}
-
 // payload is a notification's job payload on the lineage l: every send path sets the lineage's
 // thread (its first row's key) and Message-ID domain (#574, ADR-0076) here, so a threaded
 // integration's update replies to the lineage's first message at its original domain.
@@ -670,11 +765,43 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	return l, nil
 }
 
+// maxRunCopies are the most ended copies that are kept for one alert, so that the start of its run is known.
+const maxRunCopies = 50
+
+// runCopies are the ended copies that lead back to the start of the runs of the alerts that are held back now: the message at the end tells that start
+// (runStart), however often they have changed their state meanwhile.
+func (f *flusher) runCopies(eps []Episode) map[[33]byte]bool {
+	type end struct {
+		key [24]byte
+		at  int64
+	}
+	ended := map[end]*Episode{}
+	for i := range eps {
+		if e := &eps[i]; e.End != nil && e.End.After(e.Start) {
+			ended[end{e.Key, e.End.UnixNano()}] = e
+		}
+	}
+	out := map[[33]byte]bool{}
+	for i := range eps {
+		e := &eps[i]
+		if len(ended) == 0 || e.MutedBy == "" || !e.activeAt(f.w) {
+			continue
+		}
+		for range maxRunCopies {
+			if e = ended[end{e.Key, e.Start.UnixNano()}]; e == nil {
+				break
+			}
+			out[e.Bytes()] = true
+		}
+	}
+	return out
+}
+
 // cleanup deletes the episodes that ended by W, except the identities the open lineage's latest
-// row still holds as firing. A group with nothing active at W, nothing retained and no carried member (carried:
+// row still holds as firing and the runCopies. A group with nothing active at W, nothing retained and no carried member (carried:
 // its alert may run in another group) closes its open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
 // a new group is created for them, its first deadline from their earliest origin. Otherwise the
-// next deadline is W + GroupInterval, never clamped to now.
+// next deadline is W + GroupInterval, never clamped to now, or the regular one that a look left behind.
 func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, carried bool, enabled time.Time) error {
 	retained := map[[33]byte]bool{}
 	if open != nil {
@@ -685,8 +812,10 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 	var drop []store.EpisodeRow
 	var future []Episode
 	active, kept := false, carried
+	runs := f.runCopies(eps)
 	for _, e := range eps {
 		switch {
+		case runs[e.Bytes()]: // its alert is active too
 		case e.End != nil && !e.End.After(f.w) && !retained[e.Bytes()]:
 			drop = append(drop, store.EpisodeRow{Key: e.Key, Start: e.Start})
 		case e.Start.After(f.w):
@@ -701,7 +830,7 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 		return err
 	}
 	if active || kept {
-		f.g.NextFlushAt, f.g.Cutoff, f.g.CutoffHolds = f.w.Add(f.gi), nil, nil
+		f.g.NextFlushAt, f.g.Cutoff, f.g.CutoffHolds = nextRegular(f.g, f.w, f.gi), nil, nil
 		f.out.again = dueAgain(f.g.NextFlushAt, f.now, f.cut)
 		return f.tx.UpdateNotifyGroup(f.ctx(), *f.g)
 	}
@@ -727,6 +856,7 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 	ng := *f.g
 	ng.NextFlushAt, ng.Cutoff, ng.CutoffHolds, ng.CreatedAt, ng.Decided = maxTime(first, enabled), nil, nil, f.now, false
 	ng.Receiver, ng.RouteRevision, ng.ReceiverRevision, ng.EffectiveRef, ng.RoutingEntityKey = nil, nil, nil, nil, nil
+	ng.LookAt, ng.MutedBy, ng.RegularAt = nil, nil, nil
 	if ng.ReceiverRef == nil { // a legacy group keeps its recorded receiver and revisions
 		ng.Receiver, ng.RouteRevision = f.g.Receiver, f.g.RouteRevision
 	}

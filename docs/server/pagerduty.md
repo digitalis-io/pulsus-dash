@@ -134,11 +134,11 @@ When a job is about to be sent, under the lane's lock:
   resolve never overtakes its trigger on the wire.
 - **Otherwise** it is sent.
 
-**Inhibited members keep the incident open.** When some alerts of a group resolve while the
-others are inhibited (still firing, but muted by an inhibition rule), PagerDuty gets nothing: the
-incident stays open until no alert of the group fires or is inhibited, and then one resolve closes
-it. An alert that is silenced or in a maintenance window counts as ended, as for every
-integration.
+**Muted members keep the incident open.** When some alerts of a group resolve while the
+others are muted (still firing, but covered by a [silence](silences.md) or an inhibition rule), PagerDuty gets nothing: the
+incident stays open until no alert of the group fires or is muted, and then one resolve closes
+it. A silence never ends an alert. When it is over and the alert still fires, a trigger with the same dedup key
+updates the incident, or opens a new one if a person closed it.
 
 A send starts only if it can end inside its claim. A worker that stalls after marking a send leaves
 it to the claim's expiry, and the job is resent as an unknown outcome; another worker never sends
@@ -156,7 +156,8 @@ integration added, removed or disabled; on the default route without a policy, a
 stops notifying), or when the group empties (its alerts moved to another group). If the lineage still held an open incident, each enabled
 PagerDuty integration of that contact point gets a resolve of it. It has the old lineage's key
 and its lane, and reason `retired` or `emptied` in delivery history. A still-firing alert then
-opens a new incident wherever it goes now.
+opens a new incident wherever it goes now. As long as a told alert is muted and no other fires, the incident
+stays open ([the retirement of a lineage](alert-dispatcher.md#the-retirement-of-a-lineage)).
 
 In an organisation with a notification policy, a rule that stops notifying retires no lineage:
 nothing more is sent, and its open incident stays open until the alert itself ends, which resolves
