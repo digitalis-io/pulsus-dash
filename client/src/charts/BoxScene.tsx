@@ -7,7 +7,8 @@
  *
  * | Input, standing | Does |
  * |---|---|
- * | drag; Shift, right or middle drag; Shift + arrows | turns; moves |
+ * | drag, arrows | turns |
+ * | Shift, right or middle drag; Shift + arrows | moves |
  * | wheel, pinch, `+`, `-` | nearer, further, about the pointer |
  * | double-click, `Home` | back to where it stood up |
  * | press | `onSelect` with the box, null beside them all |
@@ -96,6 +97,7 @@ export function BoxScene({
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const names = useRef<HTMLDivElement>(null);
+  const own = useRef<HTMLDivElement>(null);
   const run = useRef<BoxRun | null>(null);
   const seen = useInSight(host);
   const [state, setState] = useState<BoxState>('flat');
@@ -204,12 +206,22 @@ export function BoxScene({
     if ((e.key === 't' || e.key === 'T') && !e.shiftKey) {
       if (!available) return;
       onPose(pose === 'plan' ? 'stand' : 'plan');
-    } else if (run.current?.key(e.key, e.shiftKey) !== true) return;
+    } else if (run.current?.key(e.key, e.shiftKey, e.target === e.currentTarget) !== true) return;
     e.preventDefault();
     e.stopPropagation();
   };
-  const why = refused === null ? t('chart.view3dUnavailable') : tb('refused', { why: refused });
+  const why =
+    refused === null
+      ? t('chart.view3dUnavailable')
+      : refused.why === 'empty'
+        ? tb('empty')
+        : tb(refused.why, { what: refused.what });
   const up = state === 'shown';
+  // What had the focus in the 2D picture is hidden now, and the keys would go with it.
+  useLayoutEffect(() => {
+    if (up && own.current?.contains(document.activeElement) === true)
+      host.current?.focus({ preventScroll: true });
+  }, [up]);
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keys of the scene
     <div
@@ -224,7 +236,7 @@ export function BoxScene({
       data-box-scene={state}
       {...(off === null ? {} : { 'data-engine-reason': off })}
     >
-      <div className={cx(styles['flat'])} {...(up ? { 'data-behind': '' } : {})}>
+      <div ref={own} className={cx(styles['flat'])} {...(up ? { 'data-behind': '' } : {})}>
         {flat}
       </div>
       <div ref={stage} className={cx(styles['stage'])} {...(up ? { 'data-shown': '' } : {})}>
@@ -243,8 +255,8 @@ export function BoxScene({
               {l.sub !== undefined && <small>{l.sub}</small>}
             </span>
           ))}
-          {spec.floors?.map((f) => (
-            <span key={`floor ${f.name}`} className={cx(styles['name'], styles['beside'])}>
+          {spec.floors?.map((f, i) => (
+            <span key={`floor ${String(i)}`} className={cx(styles['name'], styles['beside'])}>
               {f.name}
             </span>
           ))}

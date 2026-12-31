@@ -634,27 +634,40 @@ beside the switch.
 
 | At most | |
 |---|---|
-| 10,000 boxes, 2,000 ribbons, 500 names, 16 floors | more, or arrays of different lengths, is refused by `boxesRefused`: 3D is off and says why. The engine refuses the same again |
+| 10,000 boxes, 2,000 ribbons, 500 names, 16 floors | more is refused by `boxesRefused`: 3D is off and says why |
+
+Refused in the same way: arrays of different lengths, a place that is no number, a size below 0 and a span
+of no width or height (an empty map: "There is nothing to show in 3D"). A scene that stands goes back to its
+2D picture at once, and stands up again with the next content that is right. The engine checks the same once
+more, but only logs it, so what it refuses must be refused at the seam too.
+
+What the caller sees to:
+- A scene is some tens of units wide. A floor is 0.05 units thick and lies just under its height, and a
+  ribbon lies 0.02 units over what it ends on, whatever the scene's size.
+- Standing, no two boxes overlap with their tops at one height. They would flicker into each other, and a
+  press might take the one that isn't seen. In the plan they may: the later one is on top.
 
 **The two poses.** In the `plan` the camera looks straight down, all heights are 0 and each axis fills the
 canvas by itself, so every edge is where the 2D picture has it, within a pixel; corners are as round as
 `spec.corner`, a later box lies on an earlier one, and `ribbonsUnder` says whether ribbons lie under the
 boxes. `stand` is a perspective scene (34°), fitted to the canvas for the scene's `home`. The turn takes
 480 ms on `motion.easing-smooth`; under reduced motion it is a cut. The 2D picture goes only when the
-engine's first picture is on the canvas, and comes back before that one goes. The canvas and the engine
-stay for the next turn.
+engine's first picture is on the canvas, and comes back before that one goes. From then on the canvas is
+hidden whatever the engine still draws. It stays 15 s for the next turn, then its memory is given back; the
+engine stays. Dashes come in with the turn: the plan has whole lines, as the 2D picture has.
 
 | Input, standing | Does |
 |---|---|
-| drag | turns |
+| drag; arrows, when the scene itself has the focus | turns |
 | Shift, right or middle drag; Shift + arrows | moves |
 | wheel, two fingers, `+` and `-` | nearer or further, the point under the pointer stays |
 | double-click, `Home` | back to where it stood up |
-| pointer, press | `onHover`, `onSelect` with the box's id (null: none); a drag is no press |
+| pointer, press | `onHover`, `onSelect` with the box's id (null: none); a hand that goes 4 px from where it came down drags and is no press |
 | `T`, the switch | `onPose`: the page keeps the pose |
 
-Other keys, plain arrows among them, are left to the page, as is the table that says the same in words
-(`describedBy`).
+Other keys are left to the page, as is the table that says the same in words (`describedBy`). A turn lets go
+of the hand. If something in the 2D picture had the focus when it is covered, the scene gets it, so `T` turns
+back.
 
 **Light and depth.** The top has the box's colour with a bright rim, the sides are darker by where the
 light comes from, and boxes fade into `surface-1` with distance. The one under the pointer, else
@@ -671,7 +684,8 @@ are always shown, on a chip over their box, one above the other where two would 
 another box is in front.
 
 **Picking** is a ray through all boxes on the CPU (`BoxCamera::hit`): what it finds is what is drawn at
-that point. A press is on the picture on screen.
+that point, a box from below too; one that the eye is in isn't drawn and isn't found. A press is on the
+picture on screen.
 
 **Messages.** `boxes` carries the places as JSON (`boxWire`: no words) and the arrays, or null when only
 the spec changed. Pose, pointer, press and size are the ring's View, Overlay, Select and Resize records.
@@ -685,10 +699,12 @@ is uploaded once per content; a focus uploads four bytes a box and ribbon.
 
 **Without the engine** `ChartEngine.boxes()` gives the reason instead of an engine: the switch is off with
 "3D needs the GPU engine", `data-engine-reason` has the category, and the 2D picture stays. If the engine
-begins again, the scene goes on a new canvas as it stood; if it fails for good, the 2D picture comes back.
+begins again, or WebGL2 takes over from WebGPU, the 2D picture is there until the scene stands on a new canvas
+as it stood; if it fails for good, the 2D picture comes back. The engine is asked for anew with each canvas.
+Whenever a canvas goes, `onHover` is told null.
 
 `/dev/gallery?set=boxes` shows the made-up scenes of `dev/boxScenes.ts`: a map of calls and a landscape;
-`&scene=map`, `landscape` or `most` (10,000 boxes and 2,000 ribbons) shows one, `&pose=stand` starts it
+`&scene=map` or `landscape` shows one (`most`, 10,000 boxes and 2,000 ribbons, is there for the bench only), `&pose=stand` starts it
 standing, `&still=1` holds the dashes.
 
 Tests: `golden:boxes` (`golden_boxes.rs`: both scenes in the plan, half way, standing and orbited, dark and

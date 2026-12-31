@@ -892,11 +892,7 @@ pub fn engine_probe_instances(id: u32, p: f64) -> String {
 #[wasm_bindgen]
 pub fn engine_probe_counters(id: u32) -> String {
     with(|e| {
-        let g = e.gpus.get(&id)?;
-        if let Some(b) = g.boxes.as_ref() {
-            return Some(serde_json::json!({"boxBytes": b.uploaded()}).to_string());
-        }
-        g.renderer.as_ref().map(|r| {
+        e.gpus.get(&id).and_then(|g| g.renderer.as_ref()).map(|r| {
             let c = r.debug_counters();
             serde_json::json!({
                 "valueEncodes": c.value_encodes,

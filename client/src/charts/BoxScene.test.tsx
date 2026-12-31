@@ -89,6 +89,8 @@ const press3d = () =>
     await Promise.resolve();
   });
 
+const loaded = () => act(() => Promise.resolve());
+
 /** Stood up and at rest. */
 async function standing(engine = fakeBoxEngine(), p: Partial<BoxSceneProps> = {}) {
   const page = show(engine, p);
@@ -195,18 +197,14 @@ describe('turning', () => {
   it('T twice while the engine loads leaves the 2D picture', async () => {
     const engine = fakeBoxEngine();
     show(engine);
-    await act(async () => {
-      fireEvent.keyDown(scene(), { key: 't' });
-      fireEvent.keyDown(scene(), { key: 't' });
-      await Promise.resolve();
-    });
+    fireEvent.keyDown(scene(), { key: 't' });
+    fireEvent.keyDown(scene(), { key: 't' });
+    await loaded();
     expect(engine.frames).toHaveLength(0);
     expect(state()).toBe('flat');
     // Three times: one scene, not two.
-    await act(async () => {
-      for (let i = 0; i < 3; i++) fireEvent.keyDown(scene(), { key: 't' });
-      await Promise.resolve();
-    });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(scene(), { key: 't' });
+    await loaded();
     expect(engine.frames).toHaveLength(1);
     expect(state()).toBe('waiting');
   });

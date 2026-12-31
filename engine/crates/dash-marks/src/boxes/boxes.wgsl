@@ -57,20 +57,22 @@ fn vs_box(
   @location(5) flags: u32,
   @location(6) back: u32,
 ) -> BoxOut {
-  // Top, towards the viewer, away, right, left; the underside is never seen. Corner bits: x, y, z.
-  var faces = array<u32, 20>(
+  // Top, towards the viewer, away, right, left, underside. Corner bits: x, y, z.
+  var faces = array<u32, 24>(
     2u, 6u, 7u, 3u,
     4u, 5u, 7u, 6u,
     1u, 0u, 2u, 3u,
     5u, 1u, 3u, 7u,
     0u, 4u, 6u, 2u,
+    0u, 1u, 5u, 4u,
   );
-  var normals = array<vec3<f32>, 5>(
+  var normals = array<vec3<f32>, 6>(
     vec3<f32>(0.0, 1.0, 0.0),
     vec3<f32>(0.0, 0.0, 1.0),
     vec3<f32>(0.0, 0.0, -1.0),
     vec3<f32>(1.0, 0.0, 0.0),
     vec3<f32>(-1.0, 0.0, 0.0),
+    vec3<f32>(0.0, -1.0, 0.0),
   );
   var tri = array<u32, 6>(0u, 1u, 2u, 0u, 2u, 3u);
   let t = u.a.x;
@@ -247,7 +249,8 @@ fn fs_ribbon(i: RibbonOut) -> @location(0) vec4<f32> {
   if (i.half_speed.y != 0.0) {
     let f = fract(i.along - u.a.w * i.half_speed.y);
     let dash = smoothstep(0.0, 0.06, f) * (1.0 - smoothstep(0.34, 0.4, f));
-    a = a * (0.32 + 0.68 * dash);
+    // The plan is the caller's picture, whose lines are whole: the dashes come with the turn.
+    a = a * mix(1.0, 0.32 + 0.68 * dash, u.a.x);
   }
   return vec4<f32>(i.colour.rgb, a);
 }

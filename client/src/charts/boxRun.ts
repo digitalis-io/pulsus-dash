@@ -7,7 +7,7 @@
  * | Trouble | Then |
  * |---|---|
  * | No engine, or it fails | `off` with the reason; the flat picture stays |
- * | The engine begins again | a new canvas, the same scene in the same pose |
+ * | The engine begins again, or WebGL2 takes over from WebGPU | the flat picture until a new canvas has the same scene in the same pose |
  */
 import {
   type BoxEngine,
@@ -27,7 +27,7 @@ import { onFrame } from './useBoxCanvas';
 export const TURN_MS = 480;
 /** Back to the pose it stood up in, ms. */
 const HOME_MS = 300;
-/** A press that goes no further is one on a box, px. */
+/** A press whose hand goes no further from where it came down is one on a box, px. */
 const PRESS_PX = 4;
 /** How much of the distance is left for 100 units of the wheel, and for a key. */
 const WHEEL = 0.88;
@@ -36,6 +36,8 @@ const KEY = 0.8;
 const LINE_PX = 16;
 /** A step of the arrows, of the canvas's height. */
 const STEP = 0.05;
+/** How long the engine's picture is kept behind the flat one, for another turn, ms. */
+const KEEP_MS = 15_000;
 
 /** `flat`: the caller's picture; `shown`: the engine's, turning or standing. */
 export type BoxState = 'flat' | 'waiting' | 'shown' | 'off';
@@ -67,8 +69,13 @@ interface Point {
   readonly y: number;
 }
 
+/** A pointer that is down: where it came down, and where it is. */
+interface Hand {
+  readonly from: Point;
+  readonly at: Point;
+}
+
 export class BoxRun {
-  private engine: BoxEngine | null = null;
   private frame: BoxEngineFrame | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private state: BoxState = 'flat';
@@ -81,9 +88,13 @@ export class BoxRun {
   private size: readonly [w: number, h: number, dots: number] = [0, 0, 1];
   private stopMotion: (() => void) | null = null;
   private places: BoxPlaces = [];
-  private readonly hands = new Map<number, Point>();
-  private dragged = 0;
+  private readonly hands = new Map<number, Hand>();
+  /** A hand went further than a press. */
+  private dragging = false;
   private at: Point = { x: 0, y: 0 };
+  /** The page was told of a box under the pointer. */
+  private told = false;
+  private rest: ReturnType<typeof setTimeout> | undefined;
   private over: Point | null = null;
   private ended = false;
   private readonly offs: (() => void)[] = [];
@@ -118,8 +129,9 @@ export class BoxRun {
     if (this.state !== 'off') this.setState('flat');
   }
 
-  /** A key of the standing scene; whether it was one. */
-  key(key: string, shift: boolean): boolean {
+  /** A key of the standing scene; whether it was one. Bare arrows count only when `own`: the scene
+   * itself has the focus, not something in it with arrows of its own. */
+  key(key: string, shift: boolean, own: boolean): boolean {
     if (!this.stands() || this.pose === null) return false;
     const [w, h] = this.size;
     const step = STEP * h;
@@ -129,8 +141,9 @@ export class BoxRun {
       ArrowUp: [0, step],
       ArrowDown: [0, -step],
     };
-    const by = shift ? arrows[key] : undefined;
-    if (by !== undefined) this.look(moved(this.pose, by[0], by[1], h));
+    const by = arrows[key];
+    if (by !== undefined && shift) this.look(moved(this.pose, by[0], by[1], h));
+    else if (by !== undefined && own) this.look(turned(this.pose, by[0], by[1]));
     else if (key === '+' || key === '=') this.look(nearer(this.pose, KEY, 0, 0, h));
     else if (key === '-') this.look(nearer(this.pose, 1 / KEY, 0, 0, h));
     else if (key === 'Home' && w > 0) this.goHome();
@@ -140,6 +153,7 @@ export class BoxRun {
 
   dispose(): void {
     this.ended = true;
+    clearTimeout(this.rest);
     this.stopMotion?.();
     for (const off of this.offs.splice(0)) off();
     this.unmake();
@@ -153,8 +167,14 @@ export class BoxRun {
     if (s === this.state) return;
     this.state = s;
     if (this.canvas !== null) this.canvas.style.visibility = s === 'shown' ? '' : 'hidden';
-    // Nothing runs behind the flat picture.
+    // Nothing runs behind the flat picture, and after a while the engine's memory is given back.
     this.send();
+    clearTimeout(this.rest);
+    if (s === 'flat' && this.frame !== null) {
+      this.rest = setTimeout(() => {
+        this.unmake();
+      }, KEEP_MS);
+    }
     this.host.onState(s, reason);
   }
 
@@ -168,23 +188,26 @@ export class BoxRun {
     else if (this.state === 'shown') this.turn(up ? 1 : 0);
   }
 
+  /** The frame for a scene that waits. The engine is asked for each time: it may have died since. */
   private async get(): Promise<void> {
-    if (this.engine === null) {
-      let got: BoxEngine | string;
-      try {
-        got = await this.host.engine();
-      } catch {
-        got = 'error';
-      }
-      if (this.ended) return;
-      if (typeof got === 'string') {
-        this.setState('off', got);
-        return;
-      }
-      this.engine = got;
+    if (this.frame !== null) {
+      this.sendView();
+      return;
     }
-    if (this.frame === null) this.make(this.engine);
-    else this.sendView();
+    let got: BoxEngine | string;
+    try {
+      got = await this.host.engine();
+    } catch {
+      got = 'error';
+    }
+    if (!this.wantsFrame()) return;
+    if (typeof got === 'string') this.setState('off', got);
+    else this.make(got);
+  }
+
+  /** Not when the page turned back meanwhile, or turned twice and has its frame. */
+  private wantsFrame(): boolean {
+    return !this.ended && this.state === 'waiting' && this.frame === null;
   }
 
   private make(engine: BoxEngine): void {
@@ -216,7 +239,7 @@ export class BoxRun {
     });
     frame.onBox('box', ({ id, click }) => {
       if (click) this.host.onPress(id);
-      else this.host.onHover(id, this.at);
+      else this.hover(id);
     });
     this.send();
     this.sendView();
@@ -229,20 +252,40 @@ export class BoxRun {
     this.canvas = null;
     frame?.dispose();
     canvas?.remove();
+    this.letGo();
+    this.over = null;
+    if (this.told) this.hover(null);
+  }
+
+  private hover(id: number | null): void {
+    this.told = id !== null;
+    this.host.onHover(id, this.at);
+  }
+
+  private letGo(): void {
+    this.hands.clear();
+    this.dragging = false;
+    delete this.host.stage.dataset['dragging'];
   }
 
   private failed(reason: string): void {
     this.unmake();
-    if (reason === 'restart' && this.engine !== null) {
-      if (this.state !== 'flat') this.make(this.engine);
-      return;
-    }
     this.stopMotion?.();
-    this.setState('off', reason);
+    if (reason !== 'restart' && reason !== 'tier') {
+      this.setState('off', reason);
+    } else if (this.state !== 'flat') {
+      if (this.content?.spec.pose === 'stand') {
+        this.setState('waiting');
+        void this.get();
+      } else {
+        this.t = 0;
+        this.pose = null;
+        this.setState('flat');
+      }
+    }
   }
 
   private drawn(): void {
-    if (this.canvas !== null) this.canvas.style.visibility = '';
     if (this.state === 'waiting') {
       this.setState('shown');
       this.host.onPlaces(this.places, this.t);
@@ -306,6 +349,7 @@ export class BoxRun {
       return;
     }
     this.point(null);
+    this.letGo();
     // Half a turn takes half the time.
     this.move(TURN_MS * Math.abs(to - from), (k) => {
       this.t = k === 1 ? to : from + (to - from) * k;
@@ -357,8 +401,9 @@ export class BoxRun {
     };
     on('pointerdown', (e) => {
       if (!this.stands()) return;
-      if (this.hands.size === 0) this.dragged = 0;
-      this.hands.set(e.pointerId, place(e));
+      if (this.hands.size === 0) this.dragging = false;
+      const p = place(e);
+      this.hands.set(e.pointerId, { from: p, at: p });
       el.setPointerCapture(e.pointerId);
       if (e.button === 1) e.preventDefault();
     });
@@ -370,12 +415,14 @@ export class BoxRun {
         if (this.stands() && e.pointerType !== 'touch') this.point(p);
         return;
       }
-      this.drag(e, was, p);
+      if (!this.dragging && Math.hypot(p.x - was.from.x, p.y - was.from.y) < PRESS_PX) return;
+      this.dragging = true;
+      this.drag(e, was.at, p);
     });
     const up = (e: PointerEvent): void => {
       if (!this.hands.delete(e.pointerId) || this.hands.size > 0) return;
       delete el.dataset['dragging'];
-      if (this.dragged >= PRESS_PX || e.type !== 'pointerup' || e.button !== 0) return;
+      if (this.dragging || e.type !== 'pointerup' || e.button !== 0) return;
       const p = place(e);
       this.frame?.press(p.x, p.y);
     };
@@ -412,12 +459,10 @@ export class BoxRun {
   private drag(e: PointerEvent, was: Point, p: Point): void {
     if (this.pose === null) return;
     const [dx, dy] = [p.x - was.x, p.y - was.y];
-    this.dragged += Math.abs(dx) + Math.abs(dy);
-    if (this.dragged < PRESS_PX) return;
     this.host.stage.dataset['dragging'] = '';
     this.point(null);
-    const other = [...this.hands].find(([id]) => id !== e.pointerId)?.[1];
-    this.hands.set(e.pointerId, p);
+    const other = [...this.hands].find(([id]) => id !== e.pointerId)?.[1].at;
+    this.hands.set(e.pointerId, { from: was, at: p });
     const h = this.size[1];
     if (other !== undefined) {
       const [a, b] = [

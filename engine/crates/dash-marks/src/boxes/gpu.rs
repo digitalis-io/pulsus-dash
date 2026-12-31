@@ -9,8 +9,8 @@ use super::{BoxAt, BoxData, BoxDraw, NO_ID, RIBBON_SEGMENTS};
 pub const BOXES_WGSL: &str = include_str!("boxes.wgsl");
 
 const SAMPLES: u32 = 4;
-/// Five faces of two triangles.
-const BOX_VERTS: u32 = 30;
+/// Six faces of two triangles.
+const BOX_VERTS: u32 = 36;
 const BRIGHT: u32 = 1;
 const FLOOR: u32 = 2;
 

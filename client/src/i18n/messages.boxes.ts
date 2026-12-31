@@ -4,7 +4,9 @@ import { fill } from './t';
 export const boxMessages = {
   flat: '2D',
   stand: '3D',
-  refused: 'This is more than 3D can show: {why}',
+  many: 'This is more than 3D can show: more than {what}',
+  wrong: '3D can’t show this: {what}',
+  empty: 'There is nothing to show in 3D',
 } as const;
 
 export function tb(

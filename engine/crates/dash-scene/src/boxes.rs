@@ -521,8 +521,9 @@ impl BoxCamera {
             let hi = lo + DVec3::new(m[2], m[5] * self.t, m[3]);
             let (p, q) = ((lo - self.eye) * inv, (hi - self.eye) * inv);
             let (near, far) = (p.min(q).max_element(), p.max(q).min_element());
-            // In the plan the later one lies on top, as it was drawn.
-            if near <= far && far > 0.0 && best.is_none_or(|(_, d)| near <= d) {
+            // From inside a box none of its faces is drawn. In the plan the later one lies on top,
+            // as it was drawn.
+            if near <= far && near > 0.0 && best.is_none_or(|(_, d)| near <= d) {
                 best = Some((i, near));
             }
         }

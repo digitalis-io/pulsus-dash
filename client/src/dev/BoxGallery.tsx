@@ -1,8 +1,8 @@
 /**
  * The gallery's scenes of boxes (`?set=boxes`, ADR-0100): each made-up scene of `boxScenes.ts` as a
- * Canvas 2D picture that stands up. `&scene=map|landscape|most` shows one; `&pose=stand` starts it
- * standing; `&still=1` holds the dashes. A press keeps the box, and in the map all that calls it or
- * is called by it.
+ * Canvas 2D picture that stands up. `&scene=map|landscape` shows one (`most`: for the bench only);
+ * `&pose=stand` starts it standing; `&still=1` holds the dashes. A press keeps the box, and in the
+ * map all that calls it or is called by it.
  */
 import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router';

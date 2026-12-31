@@ -12,16 +12,16 @@ describe('the seam of boxes', () => {
     for (const s of [mapScene('light'), landscapeScene('dark'), most])
       expect(boxesRefused(s.spec, s.frame)).toBeNull();
     const more: BoxFrame = { ...frame, id: new Uint32Array(10_001) };
-    expect(boxesRefused(spec, more)).toEqual({ why: 'many', what: 'more than 10000 boxes' });
+    expect(boxesRefused(spec, more)).toEqual({ why: 'many', what: '10000 boxes' });
     expect(boxesRefused(spec, { ...frame, ribbonPx: new Float32Array(2_001) })).toEqual({
       why: 'many',
-      what: 'more than 2000 ribbons',
+      what: '2000 ribbons',
     });
     const label = spec.labels[0];
     if (label === undefined) throw new Error('no label');
     expect(
       boxesRefused({ ...spec, labels: Array.from({ length: 501 }, () => label) }, frame),
-    ).toEqual({ why: 'many', what: 'more than 500 labels' });
+    ).toEqual({ why: 'many', what: '500 labels' });
   });
 
   it.each(Object.keys(frame) as (keyof BoxFrame)[])('refuses %s of another length', (k) => {

@@ -5,6 +5,11 @@
  *
  * The world: x to the right, z down the page, y up. Plan and standing have the same unit; every
  * place may differ between the two, and the engine mixes them, so a turn sends no geometry.
+ *
+ * Two things the caller sees to. A scene is some tens of units wide: a floor is 0.05 thick and lies
+ * just under its height, and a ribbon lies 0.02 over what it ends on. And standing, no two boxes
+ * overlap with their tops at one height: they would flicker into each other, and a press might take
+ * the other one.
  */
 
 export type Point3 = readonly [x: number, y: number, z: number];
@@ -135,14 +140,51 @@ export interface BoxEngine {
   ): BoxEngineFrame;
 }
 
-/** Why a scene is refused; null: it isn't. */
-export function boxesRefused(s: BoxesSpec, f: BoxFrame): string | null {
+/** Why a scene is refused: more than the engine takes (`what`: of what), content that it can't
+ * draw (`what`: in words), or a plan without an extent. */
+export type BoxRefusal =
+  { readonly why: 'many' | 'wrong'; readonly what: string } | { readonly why: 'empty' };
+
+const WRONG: BoxRefusal = { why: 'wrong', what: 'a number is missing or wrong' };
+
+const finite = (a: ArrayLike<number> | undefined): boolean =>
+  a === undefined || Array.prototype.every.call(a, Number.isFinite);
+
+/** Places are numbers, sizes not below 0. */
+function boxesOk(a: Float32Array | undefined): boolean {
+  if (a === undefined) return true;
+  // x, z, w, d, y, h.
+  return a.every((v, i) => Number.isFinite(v) && (v >= 0 || i % 6 < 2 || i % 6 === 4));
+}
+
+const idOk = (id: number): boolean => Number.isInteger(id) && id >= 0 && id <= NO_BOX;
+
+function specOk(s: BoxesSpec): boolean {
+  const { span, home, corner = 0, selected, floors = [] } = s;
+  return (
+    finite([span.x0, span.z0, span.x1, span.z1, corner]) &&
+    corner >= 0 &&
+    (home === undefined || finite([home.yaw, home.pitch])) &&
+    floors.every((f) => Number.isFinite(f.y)) &&
+    s.labels.every((l) => idOk(l.id) && finite(l.at) && finite(l.stand)) &&
+    (s.focus === null || s.focus.every(idOk)) &&
+    (selected === undefined || selected === null || idOk(selected))
+  );
+}
+
+/** Why a scene is refused; null: it isn't. The engine refuses the same (`dash-scene` `boxes.rs`) but
+ * can't say so to the page: what it checks is checked here. */
+export function boxesRefused(s: BoxesSpec, f: BoxFrame): BoxRefusal | null {
   const n = f.id.length;
   const m = f.ribbonPx.length;
-  if (n > MAX_BOXES) return `more than ${String(MAX_BOXES)} boxes`;
-  if (m > MAX_RIBBONS) return `more than ${String(MAX_RIBBONS)} ribbons`;
-  if (s.labels.length > MAX_BOX_LABELS) return `more than ${String(MAX_BOX_LABELS)} labels`;
-  if ((s.floors?.length ?? 0) > MAX_FLOORS) return `more than ${String(MAX_FLOORS)} floors`;
+  const many = (most: number, what: string): BoxRefusal => ({
+    why: 'many',
+    what: `${String(most)} ${what}`,
+  });
+  if (n > MAX_BOXES) return many(MAX_BOXES, 'boxes');
+  if (m > MAX_RIBBONS) return many(MAX_RIBBONS, 'ribbons');
+  if (s.labels.length > MAX_BOX_LABELS) return many(MAX_BOX_LABELS, 'labels');
+  if ((s.floors?.length ?? 0) > MAX_FLOORS) return many(MAX_FLOORS, 'floors');
   const same =
     f.box.length === 6 * n &&
     (f.stand === undefined || f.stand.length === 6 * n) &&
@@ -153,7 +195,13 @@ export function boxesRefused(s: BoxesSpec, f: BoxFrame): string | null {
     f.ribbonOf.length === 2 * m &&
     f.ribbonColour.length === m &&
     f.ribbonSpeed.length === m;
-  return same ? null : 'arrays of different lengths';
+  if (!same) return { why: 'wrong', what: 'its parts don’t fit together' };
+  const numbers =
+    boxesOk(f.box) &&
+    boxesOk(f.stand) &&
+    [f.ribbon, f.ribbonStand, f.ribbonPx, f.ribbonSpeed].every(finite);
+  if (!numbers || !specOk(s)) return WRONG;
+  return s.span.x1 > s.span.x0 && s.span.z1 > s.span.z0 ? null : { why: 'empty' };
 }
 
 /** What of the spec the engine reads (`dash-scene` `BoxSpec`): places, not words. */

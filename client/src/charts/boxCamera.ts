@@ -6,7 +6,7 @@ import { BOX_FOV, BOX_HOME, type BoxesSpec, type BoxPose, type Point3 } from '..
 
 /** Radians a px. */
 const TURN = 0.005;
-/** From nearly level to nearly straight down: the underside of a box is never drawn. */
+/** From nearly level to nearly straight down. */
 const PITCH_MIN = 0.12;
 const PITCH_MAX = 1.5;
 const NEAR = 0.12;
