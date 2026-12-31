@@ -73,7 +73,7 @@ func TestBudgetTraceServer(t *testing.T) {
 		size, _ := f.Seek(0, io.SeekEnd)
 		_ = f.Close()
 		h, _ := guarded(t, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) }, pulsusdb.Options{}, traceTimes{}, nil)
-		ask := func() (first, all time.Duration, bytes int) {
+		ask := func(tenant string) (first, all time.Duration, bytes int) {
 			w := &dropped{ResponseRecorder: httptest.NewRecorder()}
 			start := time.Now()
 			w.each = func(n int) {
@@ -81,11 +81,11 @@ func TestBudgetTraceServer(t *testing.T) {
 					first = time.Since(start)
 				}
 			}
-			h.ServeHTTP(w, httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant=a", nil))
+			h.ServeHTTP(w, httptest.NewRequest("GET", "/api/dash/v1/traces/trace/"+tracegen.ID("wide")+"?tenant="+tenant, nil))
 			return first, time.Since(start), bytes
 		}
 		// Its time, and then what is held, since looking at that costs time.
-		first, all, bytes := ask()
+		first, all, bytes := ask("a")
 		var wg sync.WaitGroup
 		most, stop := make(chan uint64), make(chan struct{})
 		go func() {
@@ -103,8 +103,8 @@ func TestBudgetTraceServer(t *testing.T) {
 			}
 		}()
 		start := time.Now()
-		for range c.atOnce {
-			wg.Go(func() { ask() })
+		for i := range c.atOnce { // a tenant has one large trace read at a time
+			wg.Go(func() { ask([]string{"a", "b"}[i]) })
 		}
 		wg.Wait()
 		together := time.Since(start)

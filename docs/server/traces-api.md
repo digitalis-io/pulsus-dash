@@ -123,7 +123,7 @@ Nobody knows how large a trace is before it is read, so `BigReads` (`internal/ga
 A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and two seats, and another tenant's large trace still finds a place.
 
 **Memory.** At most 16 × 8 + 2 × 96 = 320 MB are kept of traces. Beside that each read has room to work, up to 8 MB: the step that is being read, a very deep trace while its path is worked out, the parts of a line, and the zip writer (0.8 MB). So all together take at most 450 MB; the process may use more until the next garbage collection.
-`TestTraceGuardHostile` measures what is live for traces made to break this: the most is 97 MB, for one that is as deep and as full as it may be.
+`TestTraceGuardHostile` measures what is live for traces made to break this: the most is 99 MB, for one that is as deep and as full as it may be.
 A tenant's traces never take more than half of its calls, so its boards go on.
 
 `dash_big_reads_taken`, `dash_big_reads_waiting` and `dash_big_reads_refused_total`, each with `kind` `read` or `large`, are on the [admin listener](alerting-status.md#the-admin-listener).
