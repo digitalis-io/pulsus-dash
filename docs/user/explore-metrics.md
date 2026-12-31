@@ -243,7 +243,13 @@ filtered by. It goes into the first free place, and nothing else on the board ch
 | Others are changing this board just now | Try again in a moment |
 | This board was saved by a newer version | Reload the page, then add the panel |
 | This board was deleted | Choose another one |
-| The board couldn't be saved | Try again. If the panel had arrived after all, it isn't added twice |
+| The board couldn't be saved | The page has looked, and the panel isn't there. Try again |
+| No answer came, so it may be there or not | Press **Add** again, also after closing the window. The page looks for the panel first, and doesn't add it twice |
+| No answer came, so the board may still be made | Look at the list of boards before you press **Add** again. The page looks too, but a board that the server is slow to make can come later, and then there are two |
+| A board was made after all | It is there under the name you gave first, with the panel. Press **Add** again only if you want another one |
+| This query is too long to write the label filters into it | Take the label filters away, or write them into the query |
+
+The page knows what it has sent until you reload it.
 
 ## Inspect and select
 

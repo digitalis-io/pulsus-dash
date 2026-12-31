@@ -2,11 +2,17 @@
  * "Add to a board" (SRF-082): a board found by its name, or a new one in a folder of one's choice, gets the panel that a query
  * page made of what it shows. Loaded on demand. It closes when the panel is there; until then it stays, with what is wrong.
  */
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useApi } from '../../app/providers';
 import { PERSONAL_FOLDER, ROOT_FOLDER, type FieldError } from '../../api/types';
-import { BoardAdder, type NewPanel, type NotAdded } from '../../boards/addPanel';
+import {
+  BoardAdder,
+  sentMemory,
+  type NewPanel,
+  type NotAdded,
+  type SentMemory,
+} from '../../boards/addPanel';
 import { fieldMessage } from '../../boards/fieldMessages';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { tb } from '../../i18n/messages.addToBoard';
@@ -45,6 +51,14 @@ export interface AddToBoardDialogProps {
   readonly onAdded: (to: AddedTo) => void;
 }
 
+/** What was sent and never answered, for as long as the app runs. */
+const memories = new WeakMap<QueryClient, SentMemory>();
+function memoryOf(client: QueryClient): SentMemory {
+  let m = memories.get(client);
+  if (m === undefined) memories.set(client, (m = sentMemory()));
+  return m;
+}
+
 const NONE: readonly FieldError[] = [];
 const at = (fields: readonly FieldError[], pointer: string): string | null => {
   const f = fields.find((x) => x.pointer === pointer);
@@ -54,6 +68,7 @@ const at = (fields: readonly FieldError[], pointer: string): string | null => {
 /** What is wrong, but for what stands at its own field. */
 function whatIsWrong(r: NotAdded): string {
   if (r.reason === 'full') return r.text ?? '';
+  if (r.reason === 'made') return tb('no.made', { title: r.text ?? '' });
   if (r.reason !== 'invalid') return tb(`no.${r.reason}`);
   const other = [
     ...r.fields.filter((f) => f.pointer !== '/title'),
@@ -75,7 +90,7 @@ export function AddToBoardDialog({
     () => (tree.data === undefined ? EMPTY_MODEL : buildModel(tree.data)),
     [tree.data],
   );
-  const [adder] = useState(() => new BoardAdder(api, tenant));
+  const [adder] = useState(() => new BoardAdder(api, tenant, memoryOf(queryClient)));
   const [where, setWhere] = useState<'old' | 'new'>('old');
   const [uid, setUid] = useState<string | null>(null);
   const [title, setTitle] = useState(panel.title);
@@ -113,7 +128,9 @@ export function AddToBoardDialog({
     if (!r.ok) {
       setWrong(r);
       // The list isn't what it was.
-      if (r.reason === 'gone' || r.own.some((f) => f.pointer === '/folder'))
+      const isFolderGone = r.own.some((f) => f.pointer === '/folder');
+      if (isFolderGone && folder !== undefined) setFolder(areaOf(folder).uid);
+      if (isFolderGone || ['gone', 'unknown', 'maybe', 'made'].includes(r.reason))
         void invalidateBoardFolders(queryClient);
       return;
     }
@@ -132,6 +149,11 @@ export function AddToBoardDialog({
   const changed = (): void => {
     setWrong(null);
   };
+  /** Somebody has pressed a key or the pointer in the dialog: the search takes no focus any more. */
+  const isUsed = useRef(false);
+  const use = (): void => {
+    isUsed.current = true;
+  };
   const failureRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (failure !== '') failureRef.current?.scrollIntoView({ block: 'nearest' });
@@ -147,6 +169,7 @@ export function AddToBoardDialog({
           search={tb('find')}
           model={model}
           whole={!tree.data.truncated}
+          takesFocus={() => !isUsed.current}
           value={board?.key ?? null}
           onChange={(b) => {
             setUid(b?.uid ?? null);
@@ -185,6 +208,8 @@ export function AddToBoardDialog({
       <form
         className={cx(styles['form'])}
         aria-busy={busy}
+        onKeyDownCapture={use}
+        onPointerDownCapture={use}
         onSubmit={(e) => {
           e.preventDefault();
           void send();

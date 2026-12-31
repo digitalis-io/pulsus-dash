@@ -2,7 +2,7 @@
  * The values (T09 §4.9): of the label in hand, those ticked on top, each with its series; without one the first of each
  * label. Typing finds any value, however many there are.
  */
-import { useMemo, useState, type JSX } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import type { FacetValues, LabelHead } from '../../../api/promBrowse';
 import type { Refusal } from '../../../editor/lang/promql/edit';
 import type { Matcher } from '../../../editor/lang/promql/read';
@@ -115,6 +115,10 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   );
   const { fetchNextPage, isFetching, isError: isFoundFailed } = found;
 
+  // As the labels: what stood there stays while it is read anew, so that no row goes from under a press.
+  const about = b.named.join(' ');
+  const [stood] = useState(() => new Map<string, { about: string; got: readonly Value[] }>());
+
   const {
     pinned,
     items,
@@ -134,6 +138,12 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         ...(state === undefined ? {} : { state }),
         ...(more.bar === undefined ? {} : { bar: more.bar }),
       };
+    };
+    /** The values that stood there; their numbers only when they were of the same metrics. */
+    const stay = (l: string): readonly Value[] => {
+      const was = stood.get(l);
+      if (was === undefined) return [];
+      return was.about === about ? was.got : was.got.map((v) => ({ ...v, n: null }));
     };
     const note = (text: string): Item => ({
       key: ' note',
@@ -174,6 +184,11 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         list.push({ key: ` ${l.name}`, height: h, still: true, what: 'heading', label: l.name });
         if (got === null) {
           if (failedGroups) continue;
+          const was = stay(l.name);
+          if (was.length > 0) {
+            list.push(...was.slice(0, GROUP_VALUES).map((v) => item(v)));
+            continue;
+          }
           list.push({ key: ` waits ${l.name}`, height: 2 * h, still: true, what: 'waits' });
           continue;
         }
@@ -193,9 +208,14 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     // One label.
     const asked = filters.get(label);
     const head = heads.get(label);
-    const got: readonly Value[] = isMetric
-      ? (values?.items ?? []).map((v) => ({ label, value: v.value, n: v.series }))
-      : (head?.items ?? []).map((v) => ({ label, value: v.value, n: v.metrics }));
+    const isLoading = isMetric ? values === null : head === undefined;
+    const got: readonly Value[] = isLoading
+      ? p.failed
+        ? []
+        : stay(label)
+      : isMetric
+        ? (values?.items ?? []).map((v) => ({ label, value: v.value, n: v.series }))
+        : (head?.items ?? []).map((v) => ({ label, value: v.value, n: v.metrics }));
     const all = isMetric ? (values?.distinct ?? null) : (head?.distinct ?? null);
     const nOf = (value: string) => got.find((v) => v.value === value)?.n ?? null;
     const top = [...(asked?.is ?? []), ...(asked?.not ?? [])];
@@ -204,12 +224,13 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     const listed = got.filter((v) => !top.includes(v.value) && has(v.value));
     const bar = isMetric ? barsOf(listed.map((v) => v.n)) : () => undefined;
     const list = listed.map((v) => item(v, { bar: bar(v.n) }));
-    const isLoading = isMetric ? values === null : head === undefined;
-    if (isLoading) list.push({ key: ' waits', height: 5 * h, still: true, what: 'waits' });
+    if (isLoading && got.length === 0)
+      list.push({ key: ' waits', height: 5 * h, still: true, what: 'waits' });
     const shown = isMetric ? (values?.found ?? 0) : (all ?? 0);
     // Whatever has these words in it, also what comes later.
     if (words !== '' && list.length > 1) list.unshift({ key: ' like', height: h, what: 'like' });
-    if (shown > got.length) list.push(note(tq('values.type', { n: count(shown - got.length) })));
+    if (!isLoading && shown > got.length)
+      list.push(note(tq('values.type', { n: count(shown - got.length) })));
     return {
       pinned: [
         ...conditions.map((m): Item => ({
@@ -224,6 +245,9 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       count: all,
     };
   }, [
+    stood,
+    about,
+    p.failed,
     filters,
     found.data,
     isFetching,
@@ -239,6 +263,15 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     rested,
     h,
   ]);
+
+  useEffect(() => {
+    if (words !== '') return;
+    const now = new Map<string, Value[]>();
+    for (const x of [...pinned, ...items])
+      if (x.what === 'value') now.set(x.v.label, [...(now.get(x.v.label) ?? []), x.v]);
+    for (const [l, got] of now) stood.set(l, { about, got });
+    for (const l of stood.keys()) if (!now.has(l)) stood.delete(l);
+  }, [stood, about, words, pinned, items]);
 
   const tick = (v: Value, not: boolean) => {
     const asked = filters.get(v.label);

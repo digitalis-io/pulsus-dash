@@ -49,9 +49,12 @@ function placeIn(text: string, s: Selector): readonly [at: number, before: strin
   return inside.length === 0 ? [s.braces.from + 1, '', ''] : [Math.max(...inside), ',', ''];
 }
 
-/** `text` with each filter as a condition of every selector, as the server applies them; null when it doesn't parse. */
+/** `text` with each filter as a condition of every selector, as the server applies them; null when it doesn't parse, or can't be
+ * taken apart to put them in. */
 export function withFilters(text: string, filters: readonly LabelFilter[]): string | null {
   const r = reading(text);
+  // Too long to be read here; the server reads it.
+  if (r.deep) return filters.length > 0 ? null : text;
   if (r.root === null) return null;
   let out = text;
   for (const s of [...r.selectors].sort((a, b) => b.core.from - a.core.from)) {
@@ -112,7 +115,7 @@ function titleOf(r: PromReading): string {
 
 const HAS_LEGEND: ReadonlySet<string> = new Set(['auto', 'line', 'bars']);
 
-/** The panel; null when the text doesn't parse. */
+/** The panel; null when the text doesn't parse, or its filters can't be written into it. */
 export function panelOf(s: Seen): NewPanel | null {
   const filtered = withFilters(s.text, s.filters);
   if (filtered === null) return null;

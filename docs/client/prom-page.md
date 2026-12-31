@@ -73,15 +73,21 @@ address is by the next press, also when the entry was a run of the page that was
 | Module | What it does |
 |---|---|
 | `explore/prom/toPanel.ts` | Pure: what the page shows as a panel (below) |
-| `boards/addPanel.ts` | `BoardAdder`: reads the board, puts the panel in the first free place at the top level with `boardReducer`, checks and saves it, or makes a new board with it. A conflict brings the head, on which it tries once more. It remembers what it has sent, so that trying again after a lost answer adds nothing twice |
+| `boards/addPanel.ts` | `BoardAdder`: reads the board, puts the panel in the first free place at the top level with `boardReducer`, checks and saves it, or makes a new board with it. A conflict brings the head, on which it tries once more. See *An answer that is lost* below |
 | `pages/boards/AddToBoardDialog.tsx` | The dialog, a chunk of its own. It knows nothing of PromQL: any page that has a `NewPanel` can open it. It can't be closed while a save is out |
 | `shell/tree/BoardPicker.tsx` | The boards in their folders with a search, which also finds the boards of a folder by its name; 100 of each area are drawn. `TreePicker` is shared with *Move to…* |
+
+**An answer that is lost.** `BoardAdder` then looks whether the panel is there, and says *failed* only when it has looked. What stays open is kept in `SentMemory`, by the app's query client and not by the dialog, and is looked for before anything more is sent.
+
+- **An existing board gets nothing twice:** a save that lands late has the older etag, or makes the next one a conflict, and is found there. A panel that had arrived gets the title asked for since.
+- **A new board can still be made twice:** nothing ties a second request to the first. The adder looks for a board of that name that wasn't there before and has just this panel. One that the server makes after that look is missed, and the words say so.
+- A reload forgets it all.
 
 The server plans a panel as it plans the page. `panelOf` writes down what differs:
 
 | On the page | In the panel |
 |---|---|
-| Label filters of the address (`f=`) | conditions of every selector. A `$` in a value is written `\x24`, or a board would read a variable |
+| Label filters of the address (`f=`) | conditions of every selector. A text too deep to be taken apart (`PromReading.deep`) is refused with a reason, since its filters would be lost. A `$` in a value is written `\x24`, or a board would read a variable |
 | `rate=off` on a bare counter | the selector in brackets: only a bare one is rated |
 | The kind that is drawn, also by Auto | `vis.kind`; before there is an answer the choice, or Auto |
 | The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself |
@@ -150,6 +156,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - **An empty selector shows as "…"** only where nobody writes (`blanks.ts`): the editor closes a bracket by itself, and the caret then stands in one. `e2e:prom-typing` types
   the everyday queries key by key.
 - **A type** `gauge` without help and unit says nothing: sources call everything so that they know nothing about. For the lists the server then goes by the name (T07-036).
+- **Rows stay while they are read anew**, labels and values alike, also for another metric (without the numbers then). A row that goes between the button's down and its up takes the press with it, and the browser says nothing.
 - **The label in hand** is the one pressed last, else the first that the text asks about.
 - **A list keeps the focus on a thing** that moves to its top, and the keys work also when its row has been scrolled out of what is drawn.
 - **Hints** are one element for all rows (`Tip`), by `data-tip` and `data-tip-title`. With `data-tip-cut` it shows only when the words are cut.

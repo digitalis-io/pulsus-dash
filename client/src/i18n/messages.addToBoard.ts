@@ -26,9 +26,14 @@ const addToBoardMessages = {
   'no.broken': 'Something else on this board isn’t accepted. Open the board and mend it first.',
   'no.failed': 'The board couldn’t be saved. Try again.',
 
-  'no.unknown': '',
-  'no.maybe': '',
-  'no.made': '',
+  'no.unknown':
+    'No answer came, so it may be there or not. Press Add again: it is looked for first, and not added twice.',
+  'no.maybe':
+    'No answer came, so the board may still be made. Look at the list of boards before you press Add again, or there may be two.',
+  'no.made':
+    '“{title}” was made after all, with this panel on it. Press Add again if you want another board.',
+  'no.filters':
+    'This query is too long to write the label filters into it. Take the label filters away, or put them into the query.',
 
   done: 'Added to {board}.',
   open: 'Open {board}',

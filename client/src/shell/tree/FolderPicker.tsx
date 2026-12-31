@@ -49,7 +49,7 @@ export function TreePicker<R extends RowNode>({
   start,
   blocked,
   onChange,
-  opens = false,
+  takesFocus,
   steady = false,
   note = null,
 }: {
@@ -66,8 +66,8 @@ export function TreePicker<R extends RowNode>({
   /** Why something can't be chosen; '' for what is only there to show where others are; null: it can. */
   blocked: (to: RowNode) => string | null;
   onChange: (to: R | null) => void;
-  /** The filter takes the focus as it opens. */
-  opens?: boolean;
+  /** Asked as it opens: whether the filter takes the focus; absent: no. */
+  takesFocus?: () => boolean;
   /** It keeps its height, whatever is found. */
   steady?: boolean;
   /** Below the rows. */
@@ -123,7 +123,7 @@ export function TreePicker<R extends RowNode>({
       {filter !== null && (
         <FilterField
           label={filter}
-          autoFocus={opens}
+          {...(takesFocus && { takesFocus })}
           text={text}
           count={query === '' ? null : n}
           onText={(next) => {

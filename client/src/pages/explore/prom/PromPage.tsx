@@ -510,23 +510,25 @@ function PromView(): JSX.Element {
   const [adding, setAdding] = useState<NewPanel | null>(null);
   const [added, setAdded] = useState<(AddedTo & { readonly q: string }) | null>(null);
   const addedLink = useRef<HTMLAnchorElement>(null);
+  /** For which query the filters don't fit in. */
+  const [cannotAdd, setCannotAdd] = useState<string | null>(null);
   const onBoard = () => {
     // Also while a refresh is out; not of the time before the rate was switched.
     const isAnswer =
       shown !== null &&
       shown.text === q &&
       !(shown.planned.rateCandidate && shown.planned.rateApplied !== rate);
-    setAdding(
-      panelOf({
-        text: q,
-        filters,
-        rate,
-        vis: params.vis,
-        rank: params.rank,
-        sort,
-        drawn: isAnswer ? { ...shown, vis, units } : null,
-      }),
-    );
+    const panel = panelOf({
+      text: q,
+      filters,
+      rate,
+      vis: params.vis,
+      rank: params.rank,
+      sort,
+      drawn: isAnswer ? { ...shown, vis, units } : null,
+    });
+    setAdding(panel);
+    setCannotAdd(panel === null ? q : null);
   };
   const saveRef = useRef<HTMLButtonElement>(null);
   /** Out of the dialog: its menu is gone, so the focus goes to the link of the board, or back to Save. */
@@ -652,6 +654,7 @@ function PromView(): JSX.Element {
           {tq('waits')}
         </p>
       )}
+      {cannotAdd === q && filters.length > 0 && <p role="alert">{tb('no.filters')}</p>}
       {added !== null && added.q === q && (
         <p data-added="">
           {tb('done', { board: added.path })}{' '}
@@ -739,7 +742,7 @@ function PromView(): JSX.Element {
                   : null
               }
               onBoard={mayBoard ? onBoard : null}
-              runs={runs && reading(q).root !== null}
+              runs={runs && (reading(q).root !== null || (reading(q).deep && shown?.text === q))}
               onLink={onLink}
             />
           </div>

@@ -253,6 +253,15 @@ export function PromLists(p: PromListsProps): JSX.Element {
         .map((name) => ({ name, distinct: null })),
     ];
   }, [isMetric, ofMetric, underNames, everyLabel]);
+  // While those of a metric are read the last ones stay, without their numbers: a row that goes from under the pointer
+  // between its down and its up takes the press with it. What the metric hasn't is refused when that is known.
+  const [stood, setStood] = useState<readonly LabelNumbers[] | null>(null);
+  if (labels !== null && labels !== stood) setStood(labels);
+  const isFailed = isMetric && facets[0]?.isError === true;
+  const inSight = useMemo(
+    () => labels ?? (isFailed ? null : (stood?.map((l) => ({ ...l, distinct: null })) ?? null)),
+    [labels, isFailed, stood],
+  );
   const others = useMemo(() => {
     if (!isMetric || ofMetric === null) return NO_LABELS;
     const has = new Set(ofMetric.map((l) => l.name));
@@ -472,7 +481,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const [tab, setTab] = useState('metric');
   // Said beside the metrics; trying again wouldn't help.
   const isBroad = isApiError(under.error, 'tooBroad');
-  const failedFacets = isMetric && facets[0]?.isError === true;
   const retryFacets = () => {
     for (const f of [...facets, ...groups]) if (f.isError) void f.refetch();
   };
@@ -531,7 +539,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               hand={hand}
               onHand={onHand}
               onSide={setSide}
-              labels={labels}
+              labels={inSight}
               others={others}
               lent={lent}
               onPattern={(label) => {
@@ -543,7 +551,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onSight={onLabels}
               failed={
                 isMetric
-                  ? failedFacets
+                  ? isFailed
                   : allLabels.isError || (under.isError && !isBroad) || some.failed
               }
               onRetry={() => {
@@ -565,14 +573,14 @@ export function PromLists(p: PromListsProps): JSX.Element {
               onHand={onHand}
               isPatternOpen={isPatternOpen}
               onPatternOpen={setPatternOpen}
-              labels={labels}
+              labels={inSight}
               has={hasHand}
               values={values}
               ofMetric={kept.of}
               heads={heads}
               onSight={onGroups}
               partly={isMetric && facets.some((f) => f.data?.complete === false)}
-              failed={isMetric ? failedFacets : inHand.isError}
+              failed={isMetric ? isFailed : inHand.isError}
               failedGroups={failedGroups}
               onRetry={() => {
                 if (isMetric) retryFacets();

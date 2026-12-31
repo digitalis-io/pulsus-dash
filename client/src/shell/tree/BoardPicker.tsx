@@ -46,6 +46,7 @@ export function BoardPicker({
   search,
   model,
   whole,
+  takesFocus,
   value,
   onChange,
 }: {
@@ -55,6 +56,8 @@ export function BoardPicker({
   model: TreeModel;
   /** The server has listed every board. */
   whole: boolean;
+  /** Asked as it opens: whether the search takes the focus. */
+  takesFocus: () => boolean;
   /** The key of the board chosen. */
   value: string | null;
   onChange: (board: BoardNode | null) => void;
@@ -71,7 +74,7 @@ export function BoardPicker({
       start={first}
       blocked={BOARD_ONLY}
       onChange={onChange}
-      opens
+      takesFocus={takesFocus}
       steady
       note={whole ? null : <p className={cx(styles['more'])}>{tt('cut')}</p>}
     />

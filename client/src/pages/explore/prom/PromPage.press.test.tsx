@@ -172,7 +172,7 @@ describe('unit:prom-page-press what ends a press that waits', () => {
 describe('unit:prom-page-press a row under the pointer', () => {
   it.each([
     ['the first metric', undefined, /^http_requests_in_flight, /],
-    ['another metric', 'http_requests_in_flight', /^up, /],
+    ['another metric', 'http_requests_in_flight', /^http_requests_total, /],
   ])('labels stay while those of %s are read, and a press on one counts', async (_, q, metric) => {
     let answer = (): void => undefined;
     const held = new Promise<void>((r) => {
@@ -190,14 +190,14 @@ describe('unit:prom-page-press a row under the pointer', () => {
     isHeld = true;
     await press('metric', metric);
     await waitFor(() => {
-      expect(p.text()).toMatch(/http_requests_in_flight|up/);
+      expect(p.text()).toContain(q === undefined ? 'in_flight' : 'total');
     });
     await later(50);
     // The same element: between the button's down and its up nothing took it away.
     expect(label.isConnected).toBe(true);
     fireEvent.click(label);
     answer();
-    if (q === undefined) await waitText(p, 'sum by (namespace) (http_requests_in_flight)');
+    if (q === undefined) await waitText(p, 'avg by (namespace) (http_requests_in_flight)');
     else
       await waitFor(() => {
         expect(p.text().includes('namespace') || said() !== '').toBe(true);
