@@ -432,6 +432,8 @@ export type ApiErrorKind =
   | 'busy'
   | 'badResponse'
   | 'queryTooLong'
+  /** The answer came, but the part of the page that reads it could not be loaded: only a reload may help. */
+  | 'partNotLoaded'
   /** Plan #68 D2: a malformed or invalid DSF body (T04-010), never retried. */
   | 'internal'
   /** A 403 `scope_denied` (T12-018): the range store drops the tenant (#304 §4.5). */

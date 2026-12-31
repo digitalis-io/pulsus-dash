@@ -5,3 +5,6 @@
 import { chunkLoader } from '../../app/chunkLoader';
 
 export const logDecoder = chunkLoader(() => import('./logs'));
+
+/** How long an answer waits for its decoder. Mutable for the tests. */
+export const decoderWait = { ms: 30_000 };
