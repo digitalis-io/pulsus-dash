@@ -405,10 +405,7 @@ describe('the form', () => {
       block.focus();
     });
     await app.user.keyboard('{Shift>}{ArrowDown}{/Shift}');
-    expect(screen.getByRole('slider')).toHaveAttribute(
-      'aria-valuetext',
-      'Today 14:30 to 14:45',
-    );
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Today 14:30 to 14:45');
     expect(screen.queryByText(/^It begins at once/)).toBeNull();
   });
 

@@ -155,6 +155,8 @@ export function WeekCalendar(p: {
   readonly when: When;
   readonly now: number;
   readonly begun: boolean;
+  /** It mutes nothing before that: now, or the end that a time would have had that somebody ended. */
+  readonly notBefore: number;
   readonly reason: string;
   readonly others: readonly Silence[];
   readonly shown: Shown;
@@ -218,9 +220,9 @@ export function WeekCalendar(p: {
   });
 
   // A time of it that is over is none that it will mute.
-  const own = windowsIn(w, now, Math.max(from, now), to).flatMap((x) =>
-    piecesOf(x, first, cols, zone).map((piece) => ({ x, piece })),
-  );
+  const own = windowsIn(w, now, Math.max(from, now, p.notBefore), to)
+    .map((x) => (p.notBefore > now && x.start < p.notBefore ? { ...x, start: p.notBefore } : x))
+    .flatMap((x) => piecesOf(x, first, cols, zone).map((piece) => ({ x, piece })));
   const others = othersIn(p.others, first, cols, zone, now);
   const nowAt = localOf(now, zone);
   return (
