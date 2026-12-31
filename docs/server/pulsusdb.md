@@ -47,12 +47,13 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `GET /api/dash/v1/logs/labels` | `tenant`, `from`, `to`, `query` (optional, at most 65 536 bytes), `limit` | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/label/{name}/values` | `name` (1 to 256 bytes), as above | `PromValuesResponse` | 10 s |
 | `GET /api/dash/v1/logs/series` | `tenant`, `from`, `to`, `match` (repeatable, at least one), `limit` | `PromSeriesResponse` | 10 s |
+| `POST /api/dash/v1/query/traceql/range`, `GET /api/dash/v1/traces/tags`, `…/traces/tag/{tag}/values` | [The routes of traces](traces-api.md) | | |
 | `GET /api/dash/v1/datasource/check` | `tenant` | `DatasourceStatus` | 5 s |
 
 The schemas are in `api/openapi.yaml`. Every operation declares `x-permission: query.read`, the
 T06-023 declaration that M-UI6 will check, and the required `tenant` parameter
 (`^[a-z0-9-]{1,40}$`). The POST routes, the two cardinality routes and `prom/start` are hand-written so that they can stream or write
-their own body; the eight GET routes are generated strict handlers. A parameter the generated code cannot bind (missing, or not
+their own body; the other GET routes are generated strict handlers. A parameter the generated code cannot bind (missing, or not
 an integer) is answered with its field error (`field.required` or `field.type`, `tenant.invalid`
 for the tenant) by the gateway's request error handler.
 
@@ -90,8 +91,8 @@ tenants carry the same `scope_epoch` and `scope_seq`.
 
 The PromQL routes and the LogQL range and volume routes take the text the user wrote and plan it
 on the server: the browser never builds the query that is sent (T06-029). Each language has its
-module (ADR-0018): `prom.Plan` in `server/internal/pulsusdb/prom` and `logs.Plan` in
-`server/internal/pulsusdb/logs` ([LogQL planning](#logql-planning)). Each is a pure function in
+module (ADR-0018): `prom.Plan` in `server/internal/pulsusdb/prom`, `logs.Plan` in
+`server/internal/pulsusdb/logs` ([LogQL planning](#logql-planning)) and `traces.Plan` in `server/internal/pulsusdb/traces` ([traces](traces-api.md#planning)). Each is a pure function in
 two halves: `Prepare` checks the inputs, substitutes the variables and classifies the result;
 after the route resolves the step, `Prepared.Plan` applies the step macros, the language's
 rewrites (PromQL's rate rewrites, LogQL's volume template) and the size limit. The routes call
@@ -1908,6 +1909,7 @@ properties the pager relies on ([testing against PulsusDB](../development/testin
 | `internal/pulsusdb/logs/plan.go`, `substitute.go`, `selector.go`, `errors.go` | `logs.Prepare`, `Plan`, the limits, the volume template, `RewriteAtByte`; the LogQL substitution, `encodeDQ` and the segment map; the selector reader (`Classify`); `PlanError` |
 | `internal/gateway/query.go`, `plan.go`, `frames.go`, `prom.go`, `datasource.go`, `tenant.go` | the routes, planning on the routes (`planFor`, the `planned` member, error positions), the frame encoder, tenant resolution and the error mapping |
 | `internal/gateway/logql.go`, `logplan.go`, `logframes.go`, `cursor.go`, `logs.go` | the LogQL range and volume routes, their planning (`logPlanFor`, the LogQL `planned` member, error positions), the log page encoder, the cursor, the log completion routes |
+| `internal/pulsusdb/traceql.go`, `tracedecode.go`, `internal/pulsusdb/traces/`, `internal/gateway/traceql.go`, `traceplan.go`, `traces.go` | the search over traces ([its page](traces-api.md)) |
 | `internal/pulsusfake`, `cmd/pulsus-fake` | the PulsusDB stand-in ([testing against PulsusDB](../development/testing-pulsusdb.md)) |
 
 ## Designs
