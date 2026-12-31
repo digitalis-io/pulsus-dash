@@ -219,9 +219,9 @@ func (t *OrgTx) PendingDigests(ctx context.Context, cp uuid.UUID, uid, host stri
 }
 
 // GroupWaits reports what waits of the messages of groupKey at the integration (cp, uid), whose lane is lane: ordinary, whether one does that isn't after a mute, in the lane or a
-// digest; inLane, whether the lane has an unfinished one that is after a mute or has the last_error token.
-func (t *OrgTx) GroupWaits(ctx context.Context, cp uuid.UUID, uid string, lane []byte, groupKey, token string) (ordinary, inLane bool, err error) {
-	r, err := t.q.GroupWaits(ctx, dbgen.GroupWaitsParams{OrgID: pgUUID(t.org), OrderKey: lane, ContactPointID: pgUUID(cp), IntegrationUid: uid, GroupKey: groupKey, Token: token})
+// digest; inLane, whether the lane has an unfinished one that is after a mute.
+func (t *OrgTx) GroupWaits(ctx context.Context, cp uuid.UUID, uid string, lane []byte, groupKey string) (ordinary, inLane bool, err error) {
+	r, err := t.q.GroupWaits(ctx, dbgen.GroupWaitsParams{OrgID: pgUUID(t.org), OrderKey: lane, ContactPointID: pgUUID(cp), IntegrationUid: uid, GroupKey: groupKey})
 	if err != nil {
 		return false, false, fmt.Errorf("store: a group's messages that wait: %w", err)
 	}

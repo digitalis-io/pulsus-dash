@@ -386,7 +386,7 @@ func TestBurstDigestOrder(t *testing.T) {
 					time.Sleep(300 * time.Millisecond)
 				}
 				x.settle(t)
-				if got := x.hears(t, "app", app); got != "firing resolved" && !(sending && got == "resolved") {
+				if got := x.hears(t, "app", app); got != "firing resolved" && (!sending || got != "resolved") {
 					t.Errorf("the webhook hears %q, want that it fires and then its end", got)
 				}
 			})

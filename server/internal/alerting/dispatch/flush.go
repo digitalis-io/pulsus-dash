@@ -777,7 +777,7 @@ func (f *flusher) enqueue(l *store.Lineage, key [32]byte, rt route, jobs int, n 
 	return l, nil
 }
 
-// place is a message's place at one integration: afterMute, it is put behind those of new alerts; inLane, one of its group waits in the lane, and it has to follow that one.
+// place is a message's place at one integration: afterMute, it is put behind those of new alerts; inLane, one of its group that is afterMute waits in the lane, and it has to follow that one.
 type place struct{ afterMute, inLane bool }
 
 // places are the places, by integration, of a message of the group (ADR-0098). One that is afterMute is put behind others only where nothing of its group waits that isn't, else it
@@ -792,7 +792,7 @@ func (f *flusher) places(rt route, groupKey string, limits, afterMute bool) (map
 		if !notify.IsOrdered(rt.kinds[idx]) {
 			lane := notify.OrderKey(cp, rt.uids[idx], groupKey)
 			if limits || afterMute {
-				ordinary, inLane, err := f.tx.GroupWaits(f.ctx(), cp, rt.uids[idx], lane, groupKey, notify.MsgSendToken)
+				ordinary, inLane, err := f.tx.GroupWaits(f.ctx(), cp, rt.uids[idx], lane, groupKey)
 				if err != nil {
 					return nil, err
 				}

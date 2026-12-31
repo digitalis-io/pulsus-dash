@@ -54,7 +54,7 @@ func (d *Dispatcher) hostKeys() []string {
 // due when the tokens return. A notification afterMute has half of each limit and a digest of its own, for which no other waits.
 //
 // The group's order comes first (ADR-0098): one that isn't afterMute takes the group's members out of the digest of those that are, and goes with them into one of rate_limit,
-// behind them. inLane: a message of the group waits in the lane for its turn or a token, so this one becomes a job too, behind it; the worker keeps the limit.
+// behind them. inLane: one of the group that is afterMute waits in the lane, so this one becomes a job too, behind it; the worker keeps the limit.
 func (f *flusher) admit(rt route, idx int, key [32]byte, n *notify.Notification, payload []byte, afterMute, inLane bool) (bool, error) {
 	ctx, tx := f.ctx(), f.tx
 	cause := causeRateLimit

@@ -137,7 +137,7 @@ UPDATE notify_digests SET members = sqlc.arg(members), sealed = sealed OR sqlc.a
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- GroupWaits is what waits of a group's messages at an integration (ADR-0098): ordinary, whether one does that isn't after a mute, in the lane, in a digest that is open
--- or in a digest's message; in_lane, whether one of the lane is after a mute or waits for a send token (last_error token), so that the next one follows it there. A schedule digest
+-- or in a digest's message; in_lane, whether one of the lane is after a mute, so that the next one follows it there. A schedule digest
 -- isn't meant: it has a time of its own.
 -- name: GroupWaits :one
 SELECT (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = sqlc.arg(order_key)::bytea AND j.done_at IS NULL AND NOT j.after_mute)
@@ -148,8 +148,7 @@ SELECT (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) 
         AND j.done_at IS NULL AND NOT j.after_mute AND (j.digest_due_at IS NOT NULL OR j.gate_due_at IS NOT NULL) AND j.digest_lifetime IS NOT NULL
         AND j.payload#>>'{digest,cause}' = 'rate_limit'
         AND j.payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', sqlc.arg(group_key)::text))))::boolean AS ordinary,
-  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = sqlc.arg(order_key)::bytea AND j.done_at IS NULL
-    AND (j.after_mute OR j.last_error = sqlc.arg(token)::text))::boolean AS in_lane;
+  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = sqlc.arg(org_id) AND j.order_key = sqlc.arg(order_key)::bytea AND j.done_at IS NULL AND j.after_mute)::boolean AS in_lane;
 
 -- TakeAfterMute takes the group's members out of the integration's open after_mute digests, in their order: an ordinary notification of the group follows, and joins a digest
 -- of rate_limit behind them (ADR-0098). The digests are locked first, as a flush does.

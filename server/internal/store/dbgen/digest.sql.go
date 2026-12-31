@@ -453,8 +453,7 @@ SELECT (EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_ke
         AND j.done_at IS NULL AND NOT j.after_mute AND (j.digest_due_at IS NOT NULL OR j.gate_due_at IS NOT NULL) AND j.digest_lifetime IS NOT NULL
         AND j.payload#>>'{digest,cause}' = 'rate_limit'
         AND j.payload#>'{digest,members}' @> jsonb_build_array(jsonb_build_object('groupKey', $5::text))))::boolean AS ordinary,
-  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = $2::bytea AND j.done_at IS NULL
-    AND (j.after_mute OR j.last_error = $6::text))::boolean AS in_lane
+  EXISTS (SELECT 1 FROM delivery_jobs j WHERE j.org_id = $1 AND j.order_key = $2::bytea AND j.done_at IS NULL AND j.after_mute)::boolean AS in_lane
 `
 
 type GroupWaitsParams struct {
@@ -463,7 +462,6 @@ type GroupWaitsParams struct {
 	ContactPointID pgtype.UUID
 	IntegrationUid string
 	GroupKey       string
-	Token          string
 }
 
 type GroupWaitsRow struct {
@@ -472,7 +470,7 @@ type GroupWaitsRow struct {
 }
 
 // GroupWaits is what waits of a group's messages at an integration (ADR-0098): ordinary, whether one does that isn't after a mute, in the lane, in a digest that is open
-// or in a digest's message; in_lane, whether one of the lane is after a mute or waits for a send token (last_error token), so that the next one follows it there. A schedule digest
+// or in a digest's message; in_lane, whether one of the lane is after a mute, so that the next one follows it there. A schedule digest
 // isn't meant: it has a time of its own.
 func (q *Queries) GroupWaits(ctx context.Context, arg GroupWaitsParams) (GroupWaitsRow, error) {
 	row := q.db.QueryRow(ctx, groupWaits,
@@ -481,7 +479,6 @@ func (q *Queries) GroupWaits(ctx context.Context, arg GroupWaitsParams) (GroupWa
 		arg.ContactPointID,
 		arg.IntegrationUid,
 		arg.GroupKey,
-		arg.Token,
 	)
 	var i GroupWaitsRow
 	err := row.Scan(&i.Ordinary, &i.InLane)

@@ -483,7 +483,7 @@ When a broad silence ends, thousands of alerts are told again. A new alert must 
 - **Behind an ordinary message** of the group that still waits at the integration, in the lane or in a digest, a message isn't marked either (`places` in `flush.go`, `GroupWaits`; for PagerDuty, incident.io and Jira the insert of the job looks at the lane).
   A marked one could overtake that. And an on-call tool or a ticket hears only the latest of a lane: that one replaces the page and must not be put off.
 - **An ordinary message takes the marked ones of its group with it**, so that the messages of a group stay in their order. Those that wait in the lane lose the mark in its transaction (`LiftAfterMute`), and one that waits for a send token
-  is due now. PagerDuty, incident.io and Jira need none of this: there the later one goes at once and the earlier is skipped. While one waits in the lane, marked or for a send token, the next one becomes a job behind it and never joins a digest, which has no place in the lane; the send log
+  is due now. PagerDuty, incident.io and Jira need none of this: there the later one goes at once and the earlier is skipped. While a marked one waits in the lane, the next one becomes a job behind it and doesn't join a digest, which has no place in the lane; the send log
   keeps the limit.
 - **From an open digest** of marked messages it takes only its own group's (`TakeAfterMute`). They go first into the digest of new alerts, and it follows there. The digest that they leave stays what it is, behind others, and is deleted when it is empty. So a digest never
   changes its kind or its place, and none can overtake another.
@@ -763,7 +763,7 @@ integration of a notification goes through the first row that matches:
 
 A notification that only tells alerts [after a mute](#new-alerts-first) goes the same way with half of each limit: it also needs a token of a log of its own (`a:m:…`, half the count, at least one), so
 half stays for new alerts. Without one it goes into a digest of its own, cause `after_mute` (row reason `rate_limit`). It waits for a pending digest of either cause; a new alert's only for
-one of `rate_limit`. `DueDigests` lists the `after_mute` ones last. Two rows come from the [order of the group](#new-alerts-first), after row 1: a message whose group has one in the lane that waits becomes a job, with a token or without; and one that takes others out of
+one of `rate_limit`. `DueDigests` lists the `after_mute` ones last. Two rows come from the [order of the group](#new-alerts-first), after row 1: a message whose group has a marked one in the lane becomes a job, with a token or without; and one that takes others out of
 an `after_mute` digest is coalesced with them, due as in row 4.
 
 Coalescing adds the payload to the integration's unsealed digest of the cause (`notify_digests`,

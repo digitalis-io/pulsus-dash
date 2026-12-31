@@ -2012,7 +2012,7 @@ coalesced notification gets a `coalesced` decision row.
   the count (at least one), at the admission and at the send, and is coalesced into a digest of its own (`after_mute`), for which no other notification waits. A
   limit of one can't be halved: there a new alert's message that waits for that token goes first.
   The group's order comes before that: where an ordinary notification of its group waits at the integration, in the lane or a digest, one MUST NOT be put behind others; an ordinary one MUST take those of its group along before it (in the lane they
-  become ordinary, from an open `after_mute` digest they move to the `rate_limit` one); and while one waits in the lane, the next follows it as a job. Before each send of an `after_mute` digest the worker MUST leave out what newer messages of its groups made old
+  become ordinary, from an open `after_mute` digest they move to the `rate_limit` one); and while one of those waits in the lane, the next follows it as a job. Before each send of an `after_mute` digest the worker MUST leave out what newer messages of its groups made old
   (`ToldNewer`), as for a short form.
 - **No overtaking.** A digest stays pending, and later notifications of its integration (or of its
   host) join it rather than overtake it, until its job's body is frozen. A digest has no order lane
