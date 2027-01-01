@@ -15,6 +15,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
+import { QueryActions, type Act } from '../browse/QueryActions';
 import { QueryFallback } from '../QueryFallback';
 import styles from './LogBox.module.css';
 import { LogChips } from './LogChips';
@@ -30,12 +31,16 @@ export interface LogQueryBarProps {
   readonly onNear: (n: Notice, name: string) => void;
   /** Over the box; null: nothing. */
   readonly over: ReactNode;
-  /** More beside Undo. */
-  readonly tools: ReactNode;
+  /** Opens the fields where they have no column of their own. */
+  readonly fields: ReactNode;
+  readonly saved: ReactNode;
+  readonly save: ReactNode;
   /** Little room: actions are icons. */
   readonly narrow: boolean;
   /** Null: nothing to undo. */
-  readonly onUndo: (() => void) | null;
+  readonly onUndo: Act;
+  /** Null: there is nothing to clear. */
+  readonly onClear: Act;
   /** Create alert (#528 §3.5): opens a new rule with this query; null hides it. */
   readonly onCreateAlert: (() => void) | null;
   readonly onCopyLink: () => void;
@@ -93,12 +98,13 @@ export function LogQueryBar({
           />
         </div>
         <div className={cx(styles['actions'])}>
-          {p.onUndo !== null && (
-            <Button variant="ghost" onPress={p.onUndo}>
-              {tl('text.undo')}
-            </Button>
-          )}
-          {p.tools}
+          <QueryActions
+            onUndo={p.onUndo}
+            columns={p.fields}
+            onClear={p.onClear}
+            saved={p.saved}
+            save={p.save}
+          />
           {/* With little room it has no row of its own before there is a query. */}
           {p.onCreateAlert !== null && p.narrow && p.q.trim() !== '' && (
             <IconButton

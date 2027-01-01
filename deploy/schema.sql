@@ -2674,6 +2674,7 @@ CREATE TABLE public.board_events (
     author_kind text NOT NULL,
     author_id uuid,
     private boolean NOT NULL,
+    live boolean NOT NULL,
     from_area text,
     to_area text,
     shared_version bigint,

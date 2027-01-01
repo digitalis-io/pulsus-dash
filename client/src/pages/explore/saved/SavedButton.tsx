@@ -1,6 +1,5 @@
-/** The two buttons of saved queries on a query page. On a phone their words are short. */
+/** The two buttons of saved queries on a query page. Their words are short, as on every query page. */
 import type { JSX, Ref } from 'react';
-import { usePhone } from '../../../explore/query/useNarrow';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { Button } from '../../../kit/Button';
 
@@ -12,7 +11,6 @@ interface Props {
 }
 
 export function SavedButton({ buttonRef, onPress, onNear }: Props): JSX.Element {
-  const phone = usePhone();
   return (
     <Button
       ref={buttonRef}
@@ -21,7 +19,7 @@ export function SavedButton({ buttonRef, onPress, onNear }: Props): JSX.Element 
       onFocus={onNear}
       onPress={onPress}
     >
-      {tsq(phone ? 'list.short' : 'list')}
+      {tsq('list.short')}
     </Button>
   );
 }
@@ -32,7 +30,6 @@ export function SaveQueryButton({
   onNear,
   isDisabled,
 }: Props & { readonly isDisabled: boolean }): JSX.Element {
-  const phone = usePhone();
   return (
     <Button
       ref={buttonRef}
@@ -42,7 +39,7 @@ export function SaveQueryButton({
       onFocus={onNear}
       onPress={onPress}
     >
-      {tsq(phone ? 'save.short' : 'save')}
+      {tsq('save.short')}
     </Button>
   );
 }

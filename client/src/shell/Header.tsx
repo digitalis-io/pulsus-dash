@@ -1,6 +1,6 @@
 /**
  * The page header (D9, IA-016, VL-017): breadcrumb, title and star toggle on the left (the title
- * truncates first); time range picker, refresh control and user menu on the right. On a phone the
+ * truncates first) or what the page puts in its place; time range picker, refresh control and user menu on the right. On a phone the
  * menu's button comes first.
  */
 import { useQuery } from '@tanstack/react-query';
@@ -48,7 +48,7 @@ function Silenced() {
 }
 
 export function Header() {
-  const title = usePageTitleValue();
+  const { title, setPlace } = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
   const place = useSyncExternalStore(boardPlaceLoader.subscribe, boardPlaceLoader.loaded);
   const inHistory = routeId === 'boardHistory';
@@ -77,6 +77,7 @@ export function Header() {
           <h1 className={cx(styles['title'])} title={title}>
             {title}
           </h1>
+          <div ref={setPlace} className={cx(styles['place'])} />
           {board !== undefined && !inHistory && <BoardStar tenant={tenant} uid={board} />}
           {place && board !== undefined && !inHistory && (
             <place.FolderButton key={board} tenant={tenant} uid={board} />

@@ -239,8 +239,8 @@ func TestBoardHistoryPages(t *testing.T) {
 			t.Errorf("before version 1: %+v", p)
 		}
 		// At most 200 events, the newest.
-		storetest.Exec(t, e.db.SuperURL, `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, at)
-			SELECT org_id, id, gen_random_uuid(), 'move', 1, uid, 'local', false, now() + i * interval '1 s' FROM boards, generate_series(1, 250) i WHERE uid = $1`, b)
+		storetest.Exec(t, e.db.SuperURL, `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live, at)
+			SELECT org_id, id, gen_random_uuid(), 'move', 1, uid, 'local', false, true, now() + i * interval '1 s' FROM boards, generate_series(1, 250) i WHERE uid = $1`, b)
 		if p := e.historyAs(t, ada, b, 2, 50); len(p.Events) != core.BoardEventsMax || !p.Events[0].At.After(p.Events[199].At) {
 			t.Errorf("%d events", len(p.Events))
 		}
@@ -414,6 +414,34 @@ func TestBoardHistoryCases(t *testing.T) {
 		sees("in his Personal", map[*core.RequestCtx]string{ben: "5 4 3 2b"})
 		move(ben, old, core.RootFolder)
 		sees("afterwards", map[*core.RequestCtx]string{ada: "5b 4 3 2 1", ben: "5 4 3 2b", cy: "5b 4 3 2b", account: "5b 4 3 2b"})
+
+		// (h) Deleted in private, and hidden in Shared since its owner left. She comes back, takes the folder, gets the board back and shares it: what she
+		// had deleted never was live in Shared, though the board's row said so while it was there.
+		cleo := e.someone()
+		h := e.boardAs(t, cleo, "v1", core.PersonalFolder)
+		e.saveAs(t, cleo, h, titled(t, "secret"), "")
+		ok(e.svc.DeleteBoard(ctx, cleo, h, 2))
+		storetest.Exec(t, e.db.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, 'cleo@example.org', 'Cleo', 'editor', false)", uuid.UUID(e.org), cleo.Actor.ID)
+		var left string
+		ok(e.svc.db.Tx(store.WithViewer(ctx, ada.Actor.ID), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+			a, err := e.svc.ShareLeaver(ctx, tx, ada.Actor, core.User{ID: cleo.Actor.ID, Name: "Cleo"})
+			left = a.Folder
+			return err
+		}))
+		if _, err := e.svc.ListBoardVersions(ctx, cy, h, 0, 50); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("(h) what Cleo deleted, to Cy: %v", err)
+		}
+		folder(cleo, left, core.PersonalFolder)
+		storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET deleted_at = NULL, delete_event = NULL WHERE uid = $1", h) // as it comes back
+		e.saveAs(t, cleo, h, titled(t, "v3"), "")
+		e.saveAs(t, cleo, h, titled(t, "v4"), "")
+		move(cleo, h, core.RootFolder)
+		if got := numbers(e.historyAs(t, cy, h, 0, 50)); got != "4b" {
+			t.Errorf("(h) Cy sees %s, want 4b", got)
+		}
+		if _, err := e.svc.GetBoardVersion(ctx, cy, h, 2); !errors.Is(err, core.ErrNotFound) {
+			t.Errorf("(h) Cy reads what Cleo had deleted: %v", err)
+		}
 
 		// (c) Deleted in Shared, and nothing else of it since: the old event of a board that came back says nothing of its next deletion.
 		b := e.boardAs(t, ada, "c", core.RootFolder)
