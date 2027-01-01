@@ -3935,7 +3935,7 @@ components:
         items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListName' } }
         listed: { $ref: '#/components/schemas/ListListed' }
         reason: { $ref: '#/components/schemas/ListReason' }
-        total: { $ref: '#/components/schemas/ListCount' }                      # of all pages
+        total: { $ref: '#/components/schemas/ListCount', description: 'Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0' }
         next: { type: string, description: 'Send it as `after` for the next page. Left out on the last one' }
         min_find: { type: integer, enum: [1, 3], description: 'The fewest characters of `find`' }
         retry_at: { type: integer, format: int64, description: 'When asking again may bring more; ms since the epoch' }

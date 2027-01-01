@@ -30,6 +30,7 @@ type listedMetric struct {
 	checked          bool
 	parts            []string
 	pieces           bool // there may be more parts
+	said             bool // the source has told its type
 }
 
 func (x *listedMetric) place() listPlace {
@@ -50,6 +51,9 @@ type metricList struct {
 	at     time.Time
 	exact  bool // the window reaches until now, as do the numbers of series, which are all there
 	large  bool // it is what a search found in a list that isn't whole
+	typed  bool // all types and descriptions are known that there are
+	unsaid bool // some weren't read, and may be at another time
+	loose  bool // it is by types or descriptions, and not all of these are known, so others may fit
 	miss   []api.ListMissing
 	name   string // made from its entries
 	parts         // what the source said of its reads
@@ -123,7 +127,7 @@ func (q *listAsk) ofTypes(l *metricList) *metricList {
 	}
 	out := *l
 	out.items = slices.DeleteFunc(slices.Clone(l.items), func(x *listedMetric) bool { return !slices.Contains(q.types, string(x.kind)) })
-	out.name = nameOf(out.items)
+	out.name, out.loose = nameOf(out.items), l.loose || !l.typed
 	return &out
 }
 
@@ -131,8 +135,10 @@ func (q *listAsk) ofTypes(l *metricList) *metricList {
 func (l *metricList) having(re *regexp.Regexp) *metricList {
 	out := *l
 	out.items = nil
+	described := l.whole && !l.large
+	out.loose = described && !l.typed
 	for _, x := range l.items {
-		if x.has(re.MatchString) || l.whole && !l.large && re.MatchString(x.help) {
+		if x.has(re.MatchString) || described && re.MatchString(x.help) {
 			out.items = append(out.items, x)
 		}
 	}
@@ -150,7 +156,7 @@ func nameOf(items []*listedMetric) string {
 
 // pagesKey is that of a list whose pages somebody goes through.
 func (q *listAsk) pagesKey(name string) string {
-	return q.key("pages", q.find, q.m.Key(), strconv.FormatBool(q.uses), name)
+	return q.key("pages", q.find, q.m.Key(), strconv.FormatBool(q.uses), strings.Join(q.types, ","), name)
 }
 
 // store keeps l under k. Its entries are kept once for all lists that have them, which differ in their time and state.
@@ -236,7 +242,7 @@ const aboutKey, countsKey = "prom metadata", "prom series" // of what is known a
 
 // hand is what is known about all metrics, without a read.
 func (q *listAsk) hand(ctx context.Context) *metricParts {
-	in := &metricParts{}
+	in := &metricParts{unsaid: true}
 	if v, at, ok := q.p.kept.get(key(q.rc, countsKey), promStartOldest); ok {
 		x := v.(*seriesOfMetrics)
 		in.counts, in.some = x.of, x.apart.is
@@ -244,7 +250,7 @@ func (q *listAsk) hand(ctx context.Context) *metricParts {
 	}
 	if v, at, ok := q.p.kept.get(key(q.rc, aboutKey), promStartOldest); ok {
 		x := v.(*aboutMetrics)
-		in.about = x.of
+		in.about, in.typed, in.unsaid = x.of, !x.cut, x.apart.is
 		in.add(at, x.apart)
 	}
 	if q.uses {
@@ -298,6 +304,8 @@ type metricParts struct {
 	only   bool           // the names of q.only
 	found  *regexp.Regexp // the names are those that fit it
 	some   bool           // of the series only some were counted
+	typed  bool           // about is all there is
+	unsaid bool           // it wasn't read, or is a part
 	parts
 }
 
@@ -399,7 +407,7 @@ func (q *listAsk) inTime(ctx context.Context, first func(context.Context) error,
 func (q *listAsk) made(in *metricParts) *metricList {
 	now := q.untilNow()
 	l := &metricList{window: q.window, at: cmp.Or(in.at.at, q.p.a.q.now()), miss: in.miss, exact: now && !in.some, whole: in.names != nil && !in.names.cut,
-		large: in.found != nil, parts: in.parts}
+		large: in.found != nil, typed: in.typed, unsaid: in.unsaid, parts: in.parts}
 	checked := map[string]bool{} // all names there are to list, and whether they are in the window for sure
 	if in.names != nil {
 		for _, n := range in.names.texts {
@@ -445,7 +453,7 @@ func (q *listAsk) made(in *metricParts) *metricList {
 				x.checked = x.checked || checked[p]
 			}
 		}
-		x.kind = api.ListMetricType(types.of(of))
+		x.kind, x.said = api.ListMetricType(types.of(of)), promplan.FamilyOf(of, types.all) != ""
 		if m, ok := in.about[promplan.FamilyOf(of, types.said)]; ok {
 			x.help, x.unit = m.Help, m.Unit
 		}
@@ -621,6 +629,14 @@ func sortedKeys(m map[string]bool) []string {
 
 // answer is the page of l that q asks for.
 func (q *listAsk) answer(l *metricList) api.ListNamesResponse {
+	namesWhole := l.whole
+	if l.loose {
+		why, again := l.why, l.again
+		if l.whole && l.unsaid {
+			why, again, _ = q.whyNot(cmp.Or(q.pause(key(q.rc, aboutKey)), errNotRead))
+		}
+		l = l.but(why, again)
+	}
 	out := api.ListNamesResponse{Items: []api.ListName{}, Listed: api.ListListedAll, MinFind: 1, Basis: api.ListBasis{Of: api.ListBasisOfSource}, AsOf: l.at.UnixMilli(),
 		Window: &api.ListWindow{From: l.window.from, To: l.window.to}, Missing: q.missing(l.miss),
 		Completeness: partly(!l.whole || l.partial, l.said.said...)}
@@ -631,7 +647,7 @@ func (q *listAsk) answer(l *metricList) api.ListNamesResponse {
 			out.Reason = &l.why
 		}
 	}
-	if q.only == nil && (!l.whole || l.large) {
+	if q.only == nil && (!namesWhole || l.large) {
 		out.MinFind = findFewest
 	}
 	if !l.again.IsZero() {
@@ -640,11 +656,16 @@ func (q *listAsk) answer(l *metricList) api.ListNamesResponse {
 	}
 	sure := int64(0)
 	for _, x := range l.items {
-		if x.checked {
+		if x.checked && (!l.loose || q.types == nil || x.said) { // a type that is guessed may be wrong
 			sure++
 		}
 	}
-	out.Total = countOf(sure, is)
+	if out.Total = countOf(sure, is); l.loose && sure == 0 {
+		out.Total = nil
+	}
+	if l.unsaid && !slices.Contains(out.Missing, api.ListMissingTypes) {
+		out.Missing = append(out.Missing, api.ListMissingTypes)
+	}
 	out.Changed = q.changed(l.name)
 	out.Items, out.Next = pageOf(q, l.name, l.items, (*listedMetric).place, func(x *listedMetric) api.ListName { return x.wire(l.exact) })
 	return out

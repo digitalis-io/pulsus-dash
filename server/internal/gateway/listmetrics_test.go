@@ -441,6 +441,7 @@ func TestListsByTypeWithAPartOfTheTypes(t *testing.T) {
 	src := (&promSource{meta: `"a":[{"type":"gauge","help":"one"}]`}).add("a", "x", "1").add("b", "x", "1")
 	src.warnOn.Store("/api/v1/metadata")
 	v := visitProm(t, src, pulsusdb.Options{})
+	v.a.q.d.BoardQueries = boardQueries()
 	ask := func(more string) api.ListNamesResponse {
 		rec := httptest.NewRecorder()
 		v.a.prom.serveNames(rec, v.request(listNamesPath, sel("", `,"lang":"promql","what":"metrics"`+more)))

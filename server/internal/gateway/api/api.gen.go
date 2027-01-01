@@ -9862,7 +9862,7 @@ type ListNamesResponse struct {
 	// RetryAt When asking again may bring more; ms since the epoch
 	RetryAt *int64 `json:"retry_at,omitempty"`
 
-	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Total Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0
 	Total *ListCount `json:"total,omitempty"`
 
 	// Window The time that the list is of; null: all that the source keeps

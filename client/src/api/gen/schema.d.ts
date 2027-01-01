@@ -4311,6 +4311,7 @@ export interface components {
             items: components["schemas"]["ListName"][];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
+            /** @description Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0 */
             total?: components["schemas"]["ListCount"];
             /** @description Send it as `after` for the next page. Left out on the last one */
             next?: string;
