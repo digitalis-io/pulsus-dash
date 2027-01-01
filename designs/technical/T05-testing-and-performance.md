@@ -807,6 +807,7 @@ the merge train), nightly (release blocker).
 | `unit:query-frame` | SRF-093, T09 §4.12: the metrics page on the stub: lists fold by their arrow and by `\`; a search opens what it finds in; no sign acts in a text field, AltGr; Undo and Redo; a board's filters stay in sight; the words of 13 queries |
 | `unit:query-sheet` | SRF-093: the lists as a sheet close by Esc, also right after a press that takes the pressed button away |
 | `unit:query-of-all` | SRF-093: a list says of how many only for the same source, time and attribute, and when all that it has were among them |
+| `unit:start-imports` | PRF-033: the start of the app and the list of boards import neither the rules of boards nor the matcher of patterns |
 | `unit:kit-surface` | T08 §4.7: boxes and heads of sections outside of the kit are reported, but for the listed files; a listed one without need of it too; a card in pieces; a class taken from a listed sheet; the length of the lists |
 | `unit:query-switch` | SRF-093: the switch on the three pages and on no other, the title still the heading, the time in each link; the actions from *Undo* to *Run* in one order on each, pale where there is nothing to do; *Clear* and *Undo* on the log page |
 | `unit:traces-find` | SRF-040, SRF-084, T09-025, T23-047: the picture as numbers in whole slices of time, selections that snap to cells, the slowest, also of more than a search gives; which rows of the list need a look, by the rule of the map, at both sides of each limit; what is asked for a query, two steps and by hand included, and what a press makes of it; what the box takes |
@@ -2473,4 +2474,4 @@ Meta-testing:
 | 1.290-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
 | 1.291-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
 | 1.292-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
-| 1.293-rc | 2027-01-01 | §7.1 `unit:matcher`, `prop:matcher` in place of `unit:pattern-shape`; `unit:line-parts`; `unit:table-filter-state` |
+| 1.293-rc | 2027-01-01 | §7.1 `unit:matcher`, `prop:matcher` in place of `unit:pattern-shape`; `unit:line-parts`; `unit:table-filter-state`; `unit:start-imports` |

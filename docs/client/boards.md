@@ -823,7 +823,7 @@ Board spec v5 ([the boards API](../server/boards-api.md#widgets-text-and-clock-v
 optional and adds the widget kinds `text` and `clock`. `PanelSpec` is the union
 `DataPanelSpec | WidgetPanelSpec` (`api/types.ts`): a data panel has a `query`, a widget has none
 (`query?: never`). Every reader of `query` takes a `DataPanelSpec` and gets one through
-`isDataPanel` (`widgets/spec.ts`), with no `!` and no cast, so `npm run typecheck` finds any new
+`isDataPanel` (`widgets/kinds.ts`), with no `!` and no cast, so `npm run typecheck` finds any new
 reader that forgets the widgets:
 
 | Reader | Takes |

@@ -10,7 +10,7 @@ import type {
   SaveResult,
   SectionSpec,
 } from '../../api/types';
-import { isDataPanel } from '../../widgets/spec';
+import { isDataPanel } from '../../widgets/kinds';
 import { sectionHue } from './BoardSection';
 import { SECTION_HUES } from '../../kit/Section';
 import { deferred, EngineWrapper, panelTitles, stubBoard } from '../../test/boardTestKit';

@@ -57,7 +57,7 @@ import type {
   VisOptions,
   WidgetPanelSpec,
 } from '../api/types';
-import { isWidgetKind } from '../widgets/spec';
+import { isWidgetKind } from '../widgets/kinds';
 import {
   mappingIssue,
   MAX_MAPPINGS,

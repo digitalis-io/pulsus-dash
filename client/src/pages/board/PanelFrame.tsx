@@ -183,7 +183,7 @@ import { LegendSwatch, rowColourKeys, type OnSeriesColour } from './LegendSwatch
 import { TablePanelBody, type PanelTableBody } from './TablePanelBody';
 import type { GeomapOptions } from '../../vis/geo/frame';
 import { panelUnits } from '../../vis/units';
-import { isWidgetPanel } from '../../widgets/spec';
+import { isWidgetPanel } from '../../widgets/kinds';
 
 /** The shimmer's delay (VL-015). */
 const SHIMMER_MS = 300;
