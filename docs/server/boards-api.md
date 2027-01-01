@@ -1808,7 +1808,7 @@ callers with `board.write`; to others it is unknown.
 - What is hidden is a number that was never used: 404 `board not found`, the same bytes. `more` counts only what shows.
 - The conditions are in the `WHERE` of `HistoryBoard`, `BoardVersions` and `BoardEvents`; `itest:board-history-who` holds them by random sequences against a model.
 - Of a version without the mark, from before migration 55 or by an older server, those show that were readable when the board left Shared, or above `shared_version`. The one that had come to Shared
-  stays everybody's through later moves: the event of a move to Personal keeps its number. Of a deletion without an event the head
+  stays everybody's through later moves: the event of a move to Personal keeps its number, which counts only if the board was `live` then. Of a deletion without an event the head
   decides. So less may show than there was, never more.
 
 **Specs are read apart** (T11-030). The rows are read in one snapshot, without a spec. Then `versionSpecs.Read` gets those that are asked for, outside any transaction; today from the database (`dbSpecs`). When the
@@ -1839,7 +1839,7 @@ rule pinned to a new panel write them; the first version has none.
 | `layout` | `n`, how many panels were moved or resized within their section |
 | `other` | Nothing: something changed that none of these says |
 
-`did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by id and title, then by title where both
+`did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by title and panels, by id and title, by title where both
 boards have one such section, then by id, since an import numbers them by their place. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
 most 80 code points. `look` is the legend, the unit, the names of series, the axes and the options of drawing; `options` the other options. Facts under another `v` are worked out again by whoever reads them.
 

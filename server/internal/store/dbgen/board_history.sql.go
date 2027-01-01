@@ -135,7 +135,7 @@ WITH s AS NOT MATERIALIZED (
       SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'personal' AND m.to_area = 'shared'
         AND m.version = v.version LIMIT 1), (
       SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
-        AND m.version >= v.version AND m.shared_version = v.version LIMIT 1), false)) AS was_live
+        AND m.live AND m.version >= v.version AND m.shared_version = v.version LIMIT 1), false)) AS was_live
   FROM board_versions v JOIN boards b ON b.org_id = v.org_id AND b.id = v.board_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
   WHERE v.org_id = $1 AND v.board_id = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)),
 page AS MATERIALIZED (
@@ -177,7 +177,8 @@ type BoardVersionsRow struct {
 
 // audience: viewer
 // The versions of a board that show to the viewer, newest first, without their specs: those older than before, or those of numbers. was_live is one that was
-// live when the board came to Shared, by the number that the board keeps of the last time, by the event of that move or by the number in that of a later move to Personal, or that is live now: it
+// live when the board came to Shared, by the number that the board keeps of the last time, by the event of that move or by the number in that of a later move of the live board to Personal (a deleted
+// one may never have been live with the number that the board has), or that is live now: it
 // shows to whoever may see the board. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row: by "LIMIT 1" and not EXISTS, which
 // PostgreSQL may turn into a read of all versions and of all events; and by a column of a page that is made first, since under row security an index isn't asked for "version - 1".
 func (q *Queries) BoardVersions(ctx context.Context, arg BoardVersionsParams) ([]BoardVersionsRow, error) {
@@ -449,10 +450,10 @@ func (q *Queries) HistoryBoard(ctx context.Context, arg HistoryBoardParams) (His
 
 const insertBoardEvents = `-- name: InsertBoardEvents :exec
 
-INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
+INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, live, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
 SELECT b.org_id, b.id, e.id, $1, b.head_version, b.uid, $2, $3,
   (f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001'
-    AND coalesce($4::text, '') <> 'shared' AND coalesce($5::text, '') <> 'shared'),
+    AND coalesce($4::text, '') <> 'shared' AND coalesce($5::text, '') <> 'shared'), b.deleted_at IS NULL,
   $4::text, $5::text,
   CASE WHEN $4::text = 'shared' AND $5::text = 'personal' THEN b.shared_version END,
   CASE WHEN $4::text = 'shared' THEN e.from_folder END,

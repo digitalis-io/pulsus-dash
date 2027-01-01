@@ -18,7 +18,7 @@ would wait for Git once the specs may be kept there.
    does it: a save, an import over a board, a restore, an alert rule pinned to a new panel.
 2. **Facts, not words.** A fact says what (title, panel, section, variable, layout, time, refresh, zone, tags, other), what happened to it (added, removed, changed), its id and name, from and to, and for a panel which parts
    (title, query, kind, look, thresholds, fields, options, description, step, section). The client makes the sentence, in its own language.
-3. **By panel.** Panels are paired by id over all grids and sections, then by title and kind where both boards have one such panel. Sections are paired by id and title, then by
+3. **By panel.** Panels are paired by id over all grids and sections, then by title and kind where both boards have one such panel. Sections are paired by title and panels, which tells several of one title apart, by id and title, by
    title where both boards have one such section, then by id: an import keeps the ids of panels, but numbers the sections by their place, so that without its first section every other one has the id of its neighbour. Variables are paired by name. Panels
    that only moved or changed their size are one fact with their number.
 4. **Cut and ordered.** At most 50 facts, the most telling first, and how many more; names and texts of at most 80 code points. A comparison of two versions is worked out when it is asked for, and isn't cut.

@@ -58,7 +58,7 @@ func TestMigration55(t *testing.T) {
 			if got := str("SELECT (deleted_at IS NOT NULL) || ' ' || coalesce(delete_event::text, 'null') || ' ' || (SELECT coalesce(private::text, 'null') FROM board_versions v WHERE v.board_id = b.id AND v.version = 3) FROM boards b WHERE uid = 'b-1'"); got != "true null null" {
 				t.Errorf("what schema 54 wrote: %s", got)
 			}
-			insert := `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private) SELECT org_id, id, gen_random_uuid(), 'delete', head_version, uid, 'local', false FROM boards WHERE uid = 'b-2'`
+			insert := `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live) SELECT org_id, id, gen_random_uuid(), 'delete', head_version, uid, 'local', false, true FROM boards WHERE uid = 'b-2'`
 			storetest.OrgExec(t, db.AppURL, org, insert)
 			for _, sql := range []string{"UPDATE board_events SET private = false", "DELETE FROM board_events", "TRUNCATE board_events", "UPDATE board_versions SET private = false"} {
 				if got := storetest.ExecCode(t, db.AppURL, sql); got != "42501" {

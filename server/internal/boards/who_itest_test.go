@@ -274,10 +274,12 @@ func (m *model) make(p *somebody) {
 }
 
 func (m *model) save(p *somebody, older bool) {
-	b := m.boardFor(p)
-	if b == nil {
-		return
+	if b := m.boardFor(p); b != nil {
+		m.saveBoard(p, b, older)
 	}
+}
+
+func (m *model) saveBoard(p *somebody, b *modelBoard, older bool) {
 	m.say("%s saves %s (older server: %v)", p.name, b.uid, older)
 	raw, title := m.raw()
 	_, err := m.e.svc.SaveBoard(m.ctx(p), p.rc, b.uid, m.etag(b), raw, "note of "+p.name)
@@ -417,10 +419,12 @@ func (m *model) folders(p *somebody) {
 }
 
 func (m *model) remove(p *somebody, older bool) {
-	b := m.boardFor(p)
-	if b == nil {
-		return
+	if b := m.boardFor(p); b != nil {
+		m.removeBoard(p, b, older)
 	}
+}
+
+func (m *model) removeBoard(p *somebody, b *modelBoard, older bool) {
 	m.say("%s deletes %s (older server: %v)", p.name, b.uid, older)
 	m.must(m.e.svc.DeleteBoard(m.ctx(p), p.rc, b.uid, m.etag(b)))
 	b.deleted = true
@@ -445,13 +449,17 @@ func (m *model) bring(p *somebody) {
 	if len(dead) == 0 {
 		return
 	}
-	b := dead[m.r.IntN(len(dead))]
+	m.bringBoard(p, dead[m.r.IntN(len(dead))], true)
+}
+
+// bringBoard asks for one of them, into the folder it is in unless it may be another.
+func (m *model) bringBoard(p *somebody, b *modelBoard, another bool) {
 	at := b.at
 	if b.loose {
 		at = m.where(b)
 	}
 	to, asked := b.at, ""
-	if other := m.placeFor(p); !b.loose && m.r.IntN(2) == 0 {
+	if other := m.placeFor(p); another && !b.loose && m.r.IntN(2) == 0 {
 		to, asked = other, m.uidOf(other)
 	}
 	m.say("%s brings %s back into %q", p.name, b.uid, asked)
@@ -528,6 +536,36 @@ func (m *model) restore(p *somebody) {
 	if r.Changed {
 		b.versions = append(b.versions, modelVersion{by: p, title: v.title, public: !b.at.private()})
 	}
+}
+
+// away is what single steps seldom make together: a board that was deleted in private goes to Shared with its folder, by an older server, and back; then
+// it is brought back, saved and shared. What was deleted never was live in Shared.
+func (m *model) away(p *somebody) {
+	if p.home == nil || !sees(p, m.shop) {
+		return
+	}
+	if m.shop.area() == nil {
+		m.moveFolder(p, false)
+	}
+	var b *modelBoard
+	for _, x := range m.boards {
+		if !x.deleted && x.at.in(m.shop) {
+			b = x
+		}
+	}
+	if b == nil {
+		return
+	}
+	m.saveBoard(p, b, false)
+	m.removeBoard(p, b, false)
+	m.moveFolder(p, true)
+	m.moveFolder(p, false)
+	if m.bringBoard(p, b, false); b.deleted {
+		m.fatal("%s can't bring back what they deleted in private", p.name)
+	}
+	m.saveBoard(p, b, false)
+	m.saveBoard(p, b, false)
+	m.moveFolder(p, false)
 }
 
 // turnOn is the day people sign in: the area of all becomes a folder that everybody sees.
@@ -797,11 +835,13 @@ func TestBoardHistoryWho(t *testing.T) {
 					older := i%3 == 0
 					for range whoSteps {
 						p, old := m.actor(), older && m.r.IntN(3) == 0
-						switch k := m.r.IntN(25); {
+						switch k := m.r.IntN(26); {
 						case k >= 20 && k < 23:
 							m.bring(p)
-						case k >= 23:
+						case k == 23 || k == 24:
 							m.restore(p)
+						case k == 25:
+							m.away(p)
 						case k < 3 || len(m.boards) == 0:
 							if len(m.boards) < 5 {
 								m.make(p)

@@ -230,6 +230,18 @@ func TestChangesSectionsByPlace(t *testing.T) {
 	renamed.Sections[1].Panels[0].ID, renamed.Sections[1].Panels[0].Title = "p-B", "In B"
 	twice := board("s1 A", "s2 A", "s3 B")
 	twice.Sections[1].Panels = nil
+	// Two of a title, each with a panel of its own, and what is left when the section before them or the first of them is gone.
+	same := func(from int, sections ...string) Board {
+		b := board(sections...)
+		for i := range b.Sections {
+			if b.Sections[i].Title == "A" {
+				p := &b.Sections[i].Panels[0]
+				p.ID, p.Title = fmt.Sprint("p-a", from), fmt.Sprint("In A", from)
+				from++
+			}
+		}
+		return b
+	}
 	for _, c := range []struct {
 		name     string
 		from, to Board
@@ -239,6 +251,8 @@ func TestChangesSectionsByPlace(t *testing.T) {
 		{"one added on top", board("s1 A", "s2 B"), board("s1 New", "s2 A", "s3 B"), "section added s1 New, panel added p-New In New"},
 		{"one renamed in its place", board("s1 A", "s2 B"), renamed, "section changed s2 X title"},
 		{"two of a title, one removed", twice, board("s1 A", "s2 B"), "section removed s2 A"},
+		{"one before two of a title removed", same(1, "s1 X", "s2 A", "s3 A"), same(1, "s1 A", "s2 A"), "section removed s1 X, panel removed p-X In X"},
+		{"the first of two of a title removed", same(1, "s1 A", "s2 A", "s3 B"), same(2, "s1 A", "s2 B"), "section removed s1 A, panel removed p-a1 In A1"},
 		{"in another order", board("s1 A", "s2 B"), board("s1 B", "s2 A"), "section changed   order"},
 	} {
 		var got []string

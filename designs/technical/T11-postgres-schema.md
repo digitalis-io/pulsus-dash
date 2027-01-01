@@ -412,7 +412,7 @@ CREATE TABLE board_events (org_id uuid, board_id uuid, id uuid,
   kind text NOT NULL CHECK (kind IN ('move','delete','undelete')),
   version bigint NOT NULL, uid text NOT NULL,      -- the board's at that moment
   at timestamptz NOT NULL DEFAULT clock_timestamp(), author_kind text NOT NULL, author_id uuid,
-  private boolean NOT NULL,             -- T11-031
+  private boolean NOT NULL, live boolean NOT NULL,  -- T11-031; live: not deleted, but by this event
   from_area text, to_area text,         -- 'shared' or 'personal'
   shared_version bigint,                -- of a move to Personal: the board's
   from_folder uuid, from_titles text[], to_titles text[],  -- of folders in Shared only: the way from the top
@@ -583,7 +583,7 @@ the database. What it can't work out within that is absent, and is never written
 In a board that somebody may open, they MUST see of its history exactly this, and a hidden version MUST answer as a number that was never used:
 
 - *A version* that isn't private, that is their own or the local principal's. Where `private` is null, also one of a board that never was in Personal (`shared_version` is null) or above `shared_version`, and one that could be read when the board left Shared, by the event of that move.
-- *A version that was live* when the board came to Shared, by `shared_version`, by the event of that move, or by the `shared_version` in the event of a later move to Personal, for everybody; and the live version for whoever may open the board. If nothing else shows it, without its note, its source, the file it was imported from and its facts.
+- *A version that was live* when the board came to Shared, by `shared_version`, by the event of that move, or by the `shared_version` in the event of a later move to Personal if the board was `live` then, for everybody: what was deleted in private has a `shared_version` too once its folder was shared, and never was live; and the live version for whoever may open the board. If nothing else shows it, without its note, its source, the file it was imported from and its facts.
 - The facts of a version only if the version shows by more than having been live, and the one before shows too: they name what was in that one.
 - *An event* that isn't private, or is their own or the local principal's.
 - *A deleted board* in Shared, if the event in `delete_event` shows; without one, if its head shows by more than having been live. In one's own area the same.

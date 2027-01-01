@@ -36,12 +36,13 @@ ALTER TABLE alert_rule_links ADD COLUMN board_gone_id uuid;
 -- What happens to a board without a new version. version and uid are the board's at that moment, from_area and to_area 'shared' or
 -- 'personal'. from_folder, from_titles and to_titles are of folders in Shared only: the titles on the way to the folder, from the top, none for the
 -- top itself. shared_version is the board's when it left Shared. at is the clock, not the start of the transaction: who waited for the board comes after.
+-- live: the board wasn't deleted then, or is by this event. Without it nobody could tell whether shared_version was ever there for everybody to see.
 CREATE TABLE board_events (org_id uuid NOT NULL, board_id uuid NOT NULL, id uuid NOT NULL,
   kind text NOT NULL CHECK (kind IN ('move', 'delete', 'undelete')),
   version bigint NOT NULL CHECK (version >= 1), uid text NOT NULL,
   at timestamptz NOT NULL DEFAULT clock_timestamp(),
   author_kind text NOT NULL CHECK (author_kind IN ('local', 'user', 'service_account')), author_id uuid,
-  private boolean NOT NULL,
+  private boolean NOT NULL, live boolean NOT NULL,
   from_area text CHECK (from_area IN ('shared', 'personal')), to_area text CHECK (to_area IN ('shared', 'personal')),
   shared_version bigint,
   from_folder uuid, from_titles text[], to_titles text[],
