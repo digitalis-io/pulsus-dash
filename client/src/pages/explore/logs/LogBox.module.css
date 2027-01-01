@@ -399,6 +399,20 @@ button.chipWords:hover {
     display: none;
   }
 
+  /* All of them in one row. */
+  .actions {
+    gap: var(--space-1);
+  }
+
+  /* Those with words. */
+  .actions button ~ button {
+    padding-inline: calc(var(--space-2) + var(--space-0-5));
+  }
+
+  .actions [data-fields-button] > span {
+    display: none;
+  }
+
   /* Two lines of it. */
   .editor {
     --query-editor-max-height: calc(
