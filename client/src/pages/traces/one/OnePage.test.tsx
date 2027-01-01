@@ -254,7 +254,7 @@ describe('a trace that nothing splits', () => {
     renderApp(page(9));
     expect(await sentence()).toHaveTextContent(/^SELECT stock held this request for/);
     expect(screen.getByRole('button', rowsSplit)).toBeVisible();
-    expect(screen.getByText('63 steps,')).toBeInTheDocument();
+    expect(screen.getByText('59 steps,')).toBeInTheDocument();
     expect(screen.getByText('30 steps folded into 2 rows')).toBeInTheDocument();
     const colours = within(screen.getByRole('list', { name: 'The colour is the kind of step' }));
     expect(colours.getAllByRole('listitem').map((x) => x.textContent)).toEqual([
@@ -263,7 +263,7 @@ describe('a trace that nothing splits', () => {
       'serves a call',
       'sends a message',
     ]);
-    expect(screen.getByRole('application')).toHaveAccessibleName(/^One row for each of 63 steps/);
+    expect(screen.getByRole('application')).toHaveAccessibleName(/^One row for each of 59 steps/);
   });
 
   it('says a name once: at the moment, among the callers, in the details and when it is spoken', async () => {

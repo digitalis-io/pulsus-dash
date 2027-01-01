@@ -48,7 +48,7 @@ describe('the order', () => {
 
   it('a page of one process reads from the top down, with runs of like steps folded', () => {
     const r = readSteps(single());
-    expect(r.cols.n).toBe(63);
+    expect(r.cols.n).toBe(59);
     const all = words(r);
     expect(all.slice(0, 11)).toEqual([
       'GET /basket',

@@ -118,16 +118,19 @@ export function readOne(rest: Pairs): OneAsks {
   const [from = 0, to = 0] = wholes(first(rest, 'view'), '-', 2) ?? [];
   const [at = null] = wholes(first(rest, 'at'), ',', 1) ?? [];
   return {
-    split: attribute(rest, 'split'),
+    split: first(rest, 'split') === ROWS ? ROWS : attribute(rest, 'split'),
     step: id(first(rest, 'step'), STEP),
     view: from < to ? { from, to } : null,
     at,
   };
 }
 
+/** No attribute is written so. */
+const ROWS = 'rows';
+
 export const writeOne = (rest: Pairs, { split, step, view, at }: OneAsks): SearchParamPair[] =>
   written(rest, {
-    split: name(split),
+    split: split === ROWS ? ROWS : name(split),
     step,
     view: view === null ? null : around(view.from, view.to).join('-'),
     at: at === null ? null : String(Math.round(at)),
