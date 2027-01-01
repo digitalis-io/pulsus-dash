@@ -218,6 +218,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `asks.ts` | the queries that a box or line leads to, as edits of the page's own query |
 | `Map.tsx`, `Stage.tsx`, `Side.tsx`, `MapTable.tsx`, `Head.tsx` | the page: the boxes are buttons over the canvas of lines, with one Tab stop |
 
+- **Standing** (`scene.ts`, by [`BoxScene`](engine-3d.md#scenes-of-boxes)): lying, each box is where the 2D picture has it, also where that is scrolled; standing, a column is a floor and its boxes stand in rows. `view=3d` is in the address; `view.ts` keeps it for this screen (`pulsus-dash.mapView`), so a map without the key stands if the last one did. The engine is loaded by the first turn.
 - **What is chosen** is in the address by its value. Two boxes may have the same value (one that records and one that doesn't), and a joined box has none: which one was pressed is kept in the page.
 - **Names** stand in the boxes without what three of four of them begin with (`sharedStart`); the key below the map says what was left out, and all else has the whole name.
 - **The canvas is drawn again only when something changes.** The dashes run only for what is looked at, and not under reduced motion.
@@ -239,6 +240,8 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
 | `unit:map-layout`, `unit:sentences` | what needs a look, joining, columns, places, lines and the sentence of the map: `pages/traces/map/map.test.ts` |
 | `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
+| `unit:map-scene` | the map standing: `pages/traces/map/scene.test.ts` |
+| `e2e:landscape` | the same on the engine, in its suite: `e2e/service-map-3d.spec.ts` |
 | `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` | the same in a browser, and through the server: `e2e/service-map.spec.ts`, `service-map-http.spec.ts`, `golden-service-map.spec.ts` |
 | `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |
 | `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-lanes-1e5` | the same in a browser: `e2e/trace-page.spec.ts`, `golden-trace-lanes.spec.ts`, `perf-trace-lanes.spec.ts` |

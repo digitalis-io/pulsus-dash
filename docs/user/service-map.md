@@ -46,6 +46,19 @@ What a box calls, and all who wait for it, stay bright while it is chosen; the r
 - **Only its neighbours** leaves on the map what hangs together with it.
 - **Only requests through it** counts the map anew from just these. The condition then stands above the map; press × to take it out.
 
+## In 3D
+
+**2D / 3D** at the top, or `T`, stands the map up: each column becomes a floor, with the entry on top, and the calls go down. What fails has its name and number above it from every side. A press on a box does the same as in 2D.
+
+| To | With the mouse | With the keys, when the map has the focus |
+|---|---|---|
+| turn | drag | arrows |
+| move | Shift and drag, right button | `Shift` and arrows |
+| nearer, further | wheel | `+`, `-` |
+| as it stood up | double-click | `Home` |
+
+It opens the next time as you left it. 3D needs the graphics engine; where that can't run, the switch is off and says so, and nothing is missing in 2D or in the table. On a touch screen one finger turns, two move and zoom.
+
 ## Another way to tell apart
 
 Press the name beside the number of boxes, such as **service.name**, and choose: a region, a version, a pod. The best ones for your data come first. The choice is remembered, and also used for the lanes of a trace.

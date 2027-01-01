@@ -4,7 +4,6 @@
  */
 import type { ThemeName } from '../../../engine/api';
 import type { BoxesSpec, BoxFrame, BoxLabel, Point3 } from '../../../engine/boxes';
-import { tm } from '../../../i18n/messages.tracesMap';
 import { colour } from '../../../styles/tokens';
 import { StateColours } from '../../../theme/stateColours';
 import { isBad, isHinted, type MapBox, type MapLine } from './boxes';
@@ -29,7 +28,7 @@ const FLOOR_UP = 2.9;
 const TALL = 0.42;
 /** A box on its floor, and the room it takes there. */
 const BOX = { w: 3, d: 1.25 };
-const CELL = { w: 4.3, d: 3.1 };
+const CELL = { w: 4.3, d: 3.6 };
 /** More to a side than to the back, as the window is. */
 const ASPECT = 2.1;
 const LEAST_ROW = 4;
@@ -246,7 +245,8 @@ export function specOf(
     kind: 'boxes',
     title: o.title,
     pose: o.pose,
-    heightOf: tm('stand.height'),
+    // The key below the map says it, where no box can be under it.
+    heightOf: '',
     labels,
     floors: s.floors,
     moving: true,

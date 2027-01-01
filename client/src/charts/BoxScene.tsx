@@ -290,7 +290,9 @@ export function BoxScene({
         </div>
       </div>
       <div className={cx(styles['tools'])}>
-        {up && pose === 'stand' && <span className={cx(styles['height'])}>{spec.heightOf}</span>}
+        {up && pose === 'stand' && spec.heightOf !== '' && (
+          <span className={cx(styles['height'])}>{spec.heightOf}</span>
+        )}
         {switchIn === undefined
           ? control
           : switchIn === null

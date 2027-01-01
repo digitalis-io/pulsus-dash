@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.259-rc · 2027-01-01 |
+| **Version** | 1.260-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -782,6 +782,7 @@ the merge train), nightly (release blocker).
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
 | `unit:map-layout`, `unit:sentences` | T23-047: the map of calls: both sides of each limit of what needs a look, at most 60 boxes and none lost, columns by the cases that the server has, the same data the same map, a refresh moves nothing; who is named and who waits |
 | `unit:map-page` | SRF-085, SRF-087: the page of the map in words: a box, a line, where they lead, keys, another attribute, the table, what is missing, late or failed |
+| `unit:map-scene` | ADR-0100, T23-047: the map standing: lying it is the 2D picture to the px, a floor for each column, no two boxes in one place, where calls leave and come in |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
@@ -1336,6 +1337,7 @@ the merge train), nightly (release blocker).
 | `e2e:service-map` | SRF-087, T23-047: on the stub, from the menu: a box and a line by pointer, all of it by keys alone, no box moves when one is chosen, 264 boxes joined, what runs and when it doesn't, axe in both themes, a phone | PR | yes |
 | `e2e:service-map-http` | SRF-085, SRF-087, T07-039: the map through the server over the made-up source: counted, as a sample, and with another attribute for what records nothing | PR | yes |
 | `golden:service-map` | T23-047: the map whole and with a box chosen in both themes, with joined boxes, and on a phone | PR | yes |
+| `e2e:landscape` | ADR-0100, T23-047: the map of calls standing, on the engine: it stands up, is pressed and turned, lies down with what was chosen, and stands at once the next time | PR (engine suite) | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -2355,3 +2357,4 @@ Meta-testing:
 | 1.257-rc | 2027-01-01 | §7.1 `unit:trace-rows`; `e2e:trace-page`, `golden:trace-lanes` and `bench:trace-lanes-1e5` have rows, too |
 | 1.258-rc | 2027-01-01 | §7.1: `unit:held-range`, `unit:calls`; `itest:traceql` asks for the calls, too |
 | 1.259-rc | 2027-01-01 | §7.1 the gates of the map of calls: `unit:map-layout`, `unit:sentences`, `unit:map-page`, `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` |
+| 1.260-rc | 2027-01-01 | §7.1 `unit:map-scene`, `e2e:landscape` |

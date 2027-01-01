@@ -41,7 +41,7 @@ export interface BoxesSpec {
   readonly title: string;
   /** Where the scene goes: BoxScene turns it there. */
   readonly pose: 'plan' | 'stand';
-  /** What height means; it stands beside the picture. */
+  /** What height means; it stands beside the picture. Blank: the page says it. */
   readonly heightOf: string;
   readonly labels: readonly BoxLabel[];
   readonly floors?: readonly { readonly y: number; readonly name: string }[];

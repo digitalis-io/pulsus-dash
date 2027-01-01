@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2027-01-01 |
+| **Version** | 1.9-rc · 2027-01-01 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
@@ -60,7 +60,7 @@ Non-goals:
 | [SRF-086](../product/04-surfaces.md#srf-086--a-large-trace-is-honest) | §4.3 (T23-043) | `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
 | [SRF-040](../product/04-surfaces.md#srf-040--requests-by-duration-come-first) | §4.3, T07-039 | `e2e:traces-find` (owed) |
 | [SRF-045](../product/04-surfaces.md#srf-045--trace-diff) | §4.3 (T23-046) | `unit:steps-match`, `e2e:trace-compare` (owed) |
-| [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.3 (T23-047) | `unit:map-layout`, `unit:sentences`, `unit:map-page`, `e2e:service-map`, `golden:service-map` |
+| [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.3 (T23-047) | `unit:map-layout`, `unit:map-scene`, `e2e:landscape`, `unit:sentences`, `unit:map-page`, `e2e:service-map`, `golden:service-map` |
 | [SRF-088](../product/04-surfaces.md#srf-088--traces-on-boards) | §4.3 (T23-048) | `e2e:trace-panels` (owed) |
 
 ## 4. Design
@@ -391,7 +391,7 @@ folded step is drawn in the row it is folded into. The rows scroll in their own 
 
 #### T23-047 — The map of calls
 **MUST** — Columns by the longest way from an entry, rings broken at the weakest call, six columns at most; the same data gives the same map. At most 60 boxes: those that need a look stay single. One **needs a look** if over 5 % fail and that is twice the usual, or if its 95th percentile is over 1.5 times the usual, from 100 steps on; the usual is
-the same length of time a day before, and without it only failures count. Where the numbers are those of a sample, the 100 steps are the sample's. A usual time of fewer than 20 steps isn't compared with. A box needs a look, too, if it would with all calls that may have been to it (`untold`, T07-039), failures among them; such a box is striped, says how many *may* fail, and nothing adds these calls up. What fails as often in fewer steps, and what only its callers see fail, doesn't need a look by this rule, but says so in words and has an edge in the colour of failures. A box that no request of the sample went through is in no column of the calls, and it is said that nobody is known to call it. A sentence says that somebody waits only where the calls were waited for (T07-039). When no box needs a look, it names the calls that fail most, if there are any. On a refresh what was there keeps its column and its order; what is gone stays as such while the question is the same. It starts in 2D at every size; standing up, each column is a floor (ADR-0100).
+the same length of time a day before, and without it only failures count. Where the numbers are those of a sample, the 100 steps are the sample's. A usual time of fewer than 20 steps isn't compared with. A box needs a look, too, if it would with all calls that may have been to it (`untold`, T07-039), failures among them; such a box is striped, says how many *may* fail, and nothing adds these calls up. What fails as often in fewer steps, and what only its callers see fail, doesn't need a look by this rule, but says so in words and has an edge in the colour of failures. A box that no request of the sample went through is in no column of the calls, and it is said that nobody is known to call it. A sentence says that somebody waits only where the calls were waited for (T07-039). When no box needs a look, it names the calls that fail most, if there are any. On a refresh what was there keeps its column and its order; what is gone stays as such while the question is the same. It starts in 2D at every size, and then as it was left on this screen; standing up, each column is a floor (ADR-0100).
 
 #### T23-048 — Panels of traces
 **MUST** — Four kinds on boards: one trace (a fixed one, one of a variable, or the slowest), slow traces with a strip of who held each, who held the requests over time (an area, or a number for one value), and what is different. They MUST read only while in sight, through the same guards as the pages (T06-031), and say when a trace is no longer kept. Panels draw at full strength.
@@ -622,3 +622,4 @@ None. Owner decisions of 2026-11-24:
 | 1.6-rc | 2027-01-01 | T23-041 to T23-044: a trace that nothing splits is shown as rows, in the order of the calls; what their colour tells, like steps folded, scrolling |
 | 1.7-rc | 2027-01-01 | T23-047: a sample's numbers, a box that nobody is known to call, and who waits |
 | 1.8-rc | 2027-01-01 | T23-047 as the page has it: few calls, failures that only callers see, calls that may have been to a box, what a refresh leaves in its place |
+| 1.9-rc | 2027-01-01 | T23-047: the map stands up, and opens as it was left |

@@ -359,7 +359,7 @@ export function Stage(p: StageProps): JSX.Element {
           }}
         />
       </div>
-      <Key boxes={boxes} hasBad={bad.length > 0} start={start} />
+      <Key boxes={boxes} hasBad={bad.length > 0} start={start} stands={p.stands} />
       {tip !== null && <Tip of={tip} boxes={known} lines={lines} by={by} />}
     </div>
   );
@@ -473,14 +473,17 @@ function Key({
   boxes,
   hasBad,
   start,
+  stands,
 }: {
   readonly boxes: readonly MapBox[];
   readonly hasBad: boolean;
   readonly start: string;
+  readonly stands: boolean;
 }): JSX.Element {
   const has = (f: (b: MapBox) => boolean): boolean => boxes.some(f);
   return (
     <ul className={cx(styles['key'])}>
+      {stands && <li>{tm('stand.height')}</li>}
       <li>
         <i data-key="calls" />
         {tm('key.calls')}
