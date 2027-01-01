@@ -333,16 +333,18 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 'Copy link');
+    await s.on('button "Share"');
+    await s.on('button "Copy link"');
+    await press('Escape');
 
     await s.goto(EXPLORE_RESULT);
-    await savedLoop(s, 'textbox "PromQL query"', () => s.menuItem('button "Save"', 'Save query…'));
+    await savedLoop(s, 'textbox "PromQL query"', () => s.on('button "Save query…"'));
 
     // Add to a board (SRF-082): a board there is, or a new one, and the way back.
     await s.goto(EXPLORE_RESULT);
     const FIND = 'searchbox "Find a board"';
     const addTo = async () => {
-      await s.menuItem('button "Save"', 'Add to a board');
+      await s.on('button "Add to a board"');
       await expect.poll(() => h.focusName()).toBe(FIND);
     };
     await addTo();
