@@ -39,6 +39,7 @@ test.describe('e2e:audit', () => {
     await row.getByRole('button', { name: 'Only this' }).focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/resource=alert_rule%3Ar-1/);
+    await expect(page.getByRole('group', { name: 'What was found' })).toBeFocused();
     await expect(rows(page).filter({ hasNotText: 'Checkout error ratio' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show everything again' }).focus();
     await page.keyboard.press('Enter');

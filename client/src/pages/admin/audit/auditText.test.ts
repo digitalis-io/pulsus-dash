@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuditAction, AuditEntry } from '../../../api/audit';
 import { auditActions, auditKinds, auditThings } from '../../../i18n/messages.audit';
 import { AUDIT_KINDS } from '../../../state/useAuditParams';
-import { beside, exactly, pageOf, reasonOf, sentence } from './auditText';
+import { beside, pageOf, reasonOf, sentence } from './auditText';
 import { thing } from './words';
 import { ApiError } from '../../../api/types';
 
@@ -36,6 +36,22 @@ describe('unit:audit-words', () => {
       expect([auditThings[k].length, auditKinds[k] !== '']).toEqual([2, true]);
   });
 
+  it.each([
+    ['alert_history', 'the alert history', 'from 3 to 9 months'],
+    ['eval_health', 'the health of alert evaluations', 'from 3 to 9 days'],
+    ['planets', 'the data “planets”', 'from 3 to 9'],
+  ])('tells the kinds of kept data apart: %s', (id, what, how) => {
+    const resource = { kind: 'retention_policy', id, exists: true };
+    const e = entry('retention_policy.update', 'retention_policy', {
+      resource,
+      values: { from: 3, to: 9 },
+    });
+    expect([sentence(e), beside(e, WHEN)]).toEqual([`Changed how long ${what} is kept`, how]);
+    expect(sentence({ ...e, action: 'retention_policy.converge' })).toBe(
+      `Finished tidying up ${what}`,
+    );
+  });
+
   it('names what a newer server knows as it is, and nothing of an object’s own', () => {
     expect(sentence(entry('planet.land', 'planet'))).toBe('planet.land: planet');
     expect(thing({ kind: 'constructor' })).toBe('constructor');
@@ -51,58 +67,17 @@ describe('unit:audit-words', () => {
     ['silence.create', 'silence', { until: Date.UTC(2026, 10, 19, 15, 0) }, 'until 15:00'],
     ['silence.end', 'silence', { until: 1 }, ''],
     ['session.close', 'user', { everywhere: true }, 'on every device'],
-    ['retention_policy.update', 'retention_policy', { from: 13, to: 25 }, 'from 13 to 25 months'],
+    ['retention_policy.update', 'retention_policy', { from: 1, to: 2 }, 'from 1 to 2'],
+    [
+      'service_account.update',
+      'service_account',
+      { role: ['viewer', 'admin'], active: false },
+      'from Viewer to Admin, disabled',
+    ],
     ['audit.export', 'organisation', { format: 'jsonl', filter: {} }, 'as lines of JSON'],
     ['board.update', 'board', {}, ''],
   ])('says beside %s of %s what matters most', (action, kind, values, want) => {
     expect(beside(entry(action, kind, { values }), WHEN)).toBe(want);
-  });
-
-  it('says of a patch what is now, and what was only where a test has it', () => {
-    expect(
-      exactly(
-        [
-          { op: 'test', path: '/severity', value: 'SEV3' },
-          { op: 'replace', path: '/severity', value: 'SEV2' },
-          { op: 'replace', path: '/groupWait', value: '30s' },
-          { op: 'remove', path: '/labels/a~1b' },
-          { op: 'add', path: '/integrations/1', value: { kind: 'slack', on: true, to: [] } },
-          { op: 'replace', path: '/for', value: null },
-        ],
-        WHEN,
-      ),
-    ).toEqual([
-      'Severity: from SEV3 to SEV2',
-      'Group wait is now 30s',
-      'Labels › a/b was removed',
-      'Integrations › 2 › kind was added: slack',
-      'Integrations › 2 › on was added: yes',
-    ]);
-  });
-
-  it('says of an object each part, and of two values from which to which', () => {
-    expect(
-      exactly(
-        {
-          role: ['viewer', 'editor'],
-          expires_at: '2026-11-19T15:00:00Z',
-          scope: { rules: ['a', 'b', 'c'] },
-          reason: '',
-        },
-        WHEN,
-      ),
-    ).toEqual(['Role: from viewer to editor', 'Valid until: 15:00', 'Scope › rules: a, b, c']);
-    expect(exactly(undefined, WHEN)).toEqual([]);
-    expect(exactly('x', WHEN)).toEqual([]);
-  });
-
-  it('cuts what is long, and says how much more there is', () => {
-    const many = exactly(
-      Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`k${i}`, i])),
-      WHEN,
-    );
-    expect([many.length, many.at(-1)]).toEqual([21, 'and 5 more']);
-    expect(exactly({ text: 'x'.repeat(500) }, WHEN)[0]).toHaveLength(207);
   });
 
   it('leads to what is there and has a page', () => {

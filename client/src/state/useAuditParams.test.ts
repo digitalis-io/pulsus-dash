@@ -38,6 +38,8 @@ describe('unit:audit-params', () => {
     ['kind', 'toString'],
     ['resource', 'planet:mars'],
     ['resource', 'board'],
+    ['resource', 'board:'],
+    ['resource', `board:${'é'.repeat(101)}`],
     ['entry', '12x'],
     ['entry', '1'.repeat(18)],
   ])('leaves out a %s that can’t be one: %s', (k, v) => {

@@ -139,6 +139,35 @@ describe('unit:audit-page: the list', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     expect(await screen.findByText(/What you see may be old/)).toBeInTheDocument();
     expect(rows()).toHaveLength(50);
+    // Older ones would only seem to mend it.
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    list.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Show older' })).toBeInTheDocument();
+    expect(screen.queryByText(/What you see may be old/)).toBeNull();
+  });
+
+  it('follows the header’s own refresh, but not while an entry is open or older ones are read', async () => {
+    const { user, list, clock } = await open();
+    const tick = () =>
+      act(async () => {
+        now += 60_000;
+        clock.tick();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    const r = row('Renamed the folder Payments');
+    await unfold(user, r);
+    await tick();
+    expect(list).toHaveBeenCalledTimes(2);
+    await user.click(within(r).getByRole('button', { name: /^Hide what changed/ }));
+    await user.click(screen.getByRole('button', { name: 'Show older' }));
+    await waitFor(() => {
+      expect(rows().length).toBeGreaterThan(50);
+    });
+    await tick();
+    expect(list).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -188,14 +217,55 @@ describe('unit:audit-page: the filters', () => {
   });
 
   it('says for which time nothing was found, and shows everything on request', async () => {
-    const { open: go } = await start('&kind=secret&change=delete');
+    const { open: go, list, store } = await start('&kind=secret&change=delete');
     const { user, router } = go();
     expect(await screen.findByText(/^Nobody did this between 20 Oct.* and /)).toBeInTheDocument();
+    // Nobody knows yet whether there is something: it doesn't say that there is nothing.
+    let answer: (l: AuditList) => void = () => undefined;
+    const all = await store.list(NO_AUDIT_FILTER, { fromMs: 0, toMs: null });
+    list.mockImplementationOnce(() => new Promise<AuditList>((r) => (answer = r)));
+    await user.click(screen.getByRole('button', { name: 'Show everything' }));
+    expect(await screen.findByText('Loading the audit log…')).toBeInTheDocument();
+    expect(screen.queryByText(/^(Nobody|Nothing)/)).toBeNull();
+    act(() => {
+      answer(all);
+    });
+    await waitFor(() => {
+      expect(rows()).toHaveLength(50);
+    });
+    expect(screen.getByRole('group', { name: 'What was found' })).toHaveFocus();
+    expect(locationOf(router)).toBe('/t/demo/admin/audit?from=now-30d&to=now&refresh=off');
+  });
+
+  it('says that the address is wrong, and offers everything', async () => {
+    const { open: go, list } = await start('&actor=abc');
+    list.mockRejectedValueOnce(new ApiError('invalid', 'x'));
+    const { user } = go();
+    expect(await screen.findByText(/isn’t a filter of the audit log/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Show everything' }));
     await waitFor(() => {
       expect(rows()).toHaveLength(50);
     });
-    expect(locationOf(router)).toBe('/t/demo/admin/audit?from=now-30d&to=now&refresh=off');
+  });
+
+  it('keeps the focus on the list when a button goes that had it', async () => {
+    const { user, router } = await open();
+    const found = screen.getByRole('group', { name: 'What was found' });
+    await unfold(user, row('Changed the alert rule Checkout error ratio'));
+    screen.getByRole('button', { name: 'Only this' }).focus();
+    await user.keyboard('{Enter}');
+    expect(found).toHaveFocus();
+    (await screen.findByRole('button', { name: 'Show everything again' })).focus();
+    await user.keyboard('{Enter}');
+    expect(found).toHaveFocus();
+    expect(locationOf(router)).not.toContain('resource');
+    (await screen.findByRole('button', { name: 'Show older' })).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    });
+    expect(found).toHaveFocus();
   });
 
   it('drops an answer that comes after the next filter was chosen', async () => {
@@ -244,6 +314,48 @@ describe('unit:audit-page: a row', () => {
     await unfold(user, r);
     expect(within(r).getAllByText('Added Queue depth')).not.toHaveLength(0);
     expect(entry).not.toHaveBeenCalled();
+  });
+
+  it('shows the entry of a link that isn’t among the newest, and closes it', async () => {
+    const s = await start();
+    const old = await s.store.list(NO_AUDIT_FILTER, { fromMs: 0, toMs: T - 20 * 86_400_000 });
+    const id = old.items[0]?.id ?? '';
+    const app = renderApp(`/t/demo/admin/audit${MONTH}&entry=${id}`, {
+      api: s.api,
+      now: () => now,
+    });
+    close = app.view.unmount;
+    const linked = await screen.findByRole('region', { name: 'The entry of this address' });
+    expect(await within(linked).findByRole('button', { name: 'Only this' })).toBeInTheDocument();
+    expect(linked).toHaveTextContent(/29 Oct|30 Oct/);
+    expect(s.entry).toHaveBeenCalledWith(id, expect.anything());
+    await app.user.click(within(linked).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'The entry of this address' })).toBeNull();
+    });
+    expect(locationOf(app.router)).not.toContain('entry');
+  });
+
+  it.each([
+    [new ApiError('notFound', 'x'), /^It isn’t there/],
+    [failure(), /^This entry can’t be read now/],
+  ])('says when the entry of a link can’t be shown', async (e, says) => {
+    const s = await start('&entry=77');
+    s.entry.mockRejectedValue(e);
+    s.open();
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(rows()).toHaveLength(50);
+  });
+
+  it('opens a board at the time that it was saved with', async () => {
+    const { user, router } = await open();
+    const r = row('Changed the board Service overview');
+    await unfold(user, r);
+    await user.click(within(r).getByRole('link', { name: 'Open' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/t/demo/board/svc-overview');
+    });
+    expect(router.state.location.state).toMatchObject({ applySavedTime: true });
   });
 
   it('says why a change isn’t shown: Personal, or a masking that doesn’t work', async () => {
@@ -321,10 +433,13 @@ describe('unit:audit-page: who may', () => {
   it('says while sign-in is off that everybody is the local user, and asks for no people', async () => {
     const { user, api } = await open('', { off: true });
     const people = vi.spyOn(api, 'users');
-    expect(screen.getByText('Sign-in is off: every entry says Local user.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sign-in is off: what is done now is by Local user.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Who / })).toBeNull();
     await unfold(user, row('Deleted the board Old capacity'));
-    expect(screen.queryByRole('button', { name: /^Only Ben/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Only Ben Falk' }));
+    expect(await screen.findByRole('button', { name: /^Who Ben Falk/ })).toBeInTheDocument();
     expect(people).not.toHaveBeenCalled();
   });
 });
