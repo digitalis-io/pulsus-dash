@@ -69,7 +69,6 @@ function Grid({ m, options }: { m: TableModel; options: VisOptions }) {
       state={state}
       onState={setState}
       title="Hosts"
-      panelId="p-1"
       timeZone="UTC"
       selection={null}
     />

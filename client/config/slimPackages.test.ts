@@ -54,6 +54,19 @@ describe('unit:slim-packages', () => {
     expect(resolve('./lint')).toBeNull();
   });
 
+  it('the stub API is left out of the http build alone', () => {
+    for (const [mode, want] of [
+      ['http', `${root}src/slim/stubApi.ts`],
+      ['stub', null],
+    ] as const) {
+      const plugin = slimPackages(root);
+      (plugin.configResolved as (c: unknown) => void)({ env: { VITE_API_MODE: mode } });
+      const resolve = plugin.resolveId as (s: string, i?: string) => string | null;
+      expect(resolve('./StubApi', `${root}src/api/index.ts`)).toBe(want);
+      expect(resolve('../api/StubApi', `${root}src/app/providers.tsx`)).toBe(want);
+    }
+  });
+
   it("the app's locale has the calendar the stand-in makes", () => {
     const id = new DateFormatter('en-GB').resolvedOptions().calendar;
     expect(id).toBe('gregory');

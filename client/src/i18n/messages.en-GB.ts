@@ -1180,6 +1180,10 @@ export const messages = {
   'table.exportCsv': 'Export CSV',
   'table.sortBy': 'Sort by {header}',
   'table.filtered': 'Filtered',
+  'table.filtering': 'Filtering {n} rows…',
+  'table.unused': 'Not filtered: {reason}',
+  'table.unused.one': '{rows}, 1 filter isn’t used',
+  'table.unused.many': '{rows}, {n} filters aren’t used',
   'table.columnMenu': 'Column menu: {header}',
   'table.sortAsc': 'Sort ascending',
   'table.sortDesc': 'Sort descending',
@@ -1209,7 +1213,11 @@ export const messages = {
   'table.field.time': 'Time',
   'table.field.query': 'Query',
   'table.field.series': 'Series',
-  'table.filter.regexInvalid': 'Not a valid regular expression: {reason}',
+  'table.filter.regexInvalid':
+    'This regular expression can’t be used here: it is incomplete, too large, or has something like (?=…) or \\1',
+  'table.filter.regexWork':
+    'This regular expression is too much work for all texts of this column: try one with fewer repeats',
+  'table.filter.failed': 'The table worker failed',
   'table.filter.regexLong': 'A regular expression is at most 256 characters',
   'table.filter.unknownField': 'No column {field}',
   'table.filter.expr': 'Expression: {reason}',

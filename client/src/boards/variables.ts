@@ -6,7 +6,8 @@
  * other widgets reference none.
  */
 import type { BoardSpec } from '../api/types';
-import { isDataPanel, isWidgetPanel, textOptions } from '../widgets/spec';
+import { isDataPanel, isWidgetPanel } from '../widgets/kinds';
+import { textOptions } from '../widgets/spec';
 import { panelTexts } from './panelQueries';
 import { referencedVariables } from './variableRefs';
 
