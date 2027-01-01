@@ -184,8 +184,12 @@ export class BoxRun {
     if (up && this.state === 'flat') {
       this.setState('waiting');
       void this.get();
-    } else if (!up && this.state === 'waiting') this.setState('flat');
-    else if (this.state === 'shown') this.turn(up ? 1 : 0);
+    } else if (!up && this.state === 'waiting') {
+      // It may have stood before its engine began again: the next turn starts from the 2D picture.
+      this.t = 0;
+      this.pose = null;
+      this.setState('flat');
+    } else if (this.state === 'shown') this.turn(up ? 1 : 0);
   }
 
   /** The frame for a scene that waits. The engine is asked for each time: it may have died since. */
@@ -350,6 +354,8 @@ export class BoxRun {
     }
     this.point(null);
     this.letGo();
+    // It stands up where the page has it now, not where it did last time.
+    if (from === 0) this.pose = null;
     // Half a turn takes half the time.
     this.move(TURN_MS * Math.abs(to - from), (k) => {
       this.t = k === 1 ? to : from + (to - from) * k;

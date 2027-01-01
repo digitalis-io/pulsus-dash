@@ -1,0 +1,153 @@
+/**
+ * `e2e:log-line-texts` (SRF-081, T09-029): text in the lines on the log page, by pointer, by keys and on a phone, without a word of
+ * LogQL typed; saved and opened again, and taken into an alert. Chromium only (`chromiumOnly`).
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { animationsDone, axeSerious, LOGS_RESULT, open, searchOf } from './helpers.ts';
+
+const PLACE = '{service_name="stub"}';
+const q = (page: Page) => searchOf(page)['q'];
+const row = (page: Page, k: number) =>
+  page.getByRole('group', { name: 'Text in the lines' }).getByRole('group').nth(k);
+const add = (page: Page) => page.getByRole('button', { name: 'Text', exact: true });
+async function choose(page: Page, k: number, name: string): Promise<void> {
+  await row(page, k)
+    .getByRole('button', { name: /What to look for/ })
+    .click();
+  await page.getByRole('option', { name, exact: true }).click();
+}
+const wider = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe('e2e:log-line-texts', () => {
+  test('three rows by pointer: several texts, a network, a pattern that is wrong; Undo', async ({
+    page,
+  }) => {
+    await open(page, LOGS_RESULT);
+    await add(page).click();
+    await page.keyboard.type('timeout');
+    await row(page, 0).getByRole('button', { name: 'Or another one' }).click();
+    await page.keyboard.type('refused');
+    await page.keyboard.press('Enter');
+    const texts = `${PLACE} |= "timeout" or "refused"`;
+    await expect.poll(() => q(page)).toBe(texts);
+    await add(page).click();
+    await page.keyboard.type('10.0.0.0/8');
+    await choose(page, 1, 'has no IP address');
+    await expect.poll(() => q(page)).toBe(`${texts} != ip("10.0.0.0/8")`);
+    await add(page).click();
+    await choose(page, 2, 'matches the pattern');
+    await row(page, 2).getByRole('textbox').fill('took (\\d+ms');
+    await expect(row(page, 2)).toContainText('A bracket isn’t closed. Not run.');
+    await page.keyboard.press('Enter');
+    await add(page).focus();
+    expect(q(page)).toBe(`${texts} != ip("10.0.0.0/8")`);
+    await row(page, 2).getByRole('textbox').fill('took (\\d+)ms');
+    await row(page, 2).getByRole('button', { name: 'Aa, capitals count' }).click();
+    await expect.poll(() => q(page)).toBe(`${texts} != ip("10.0.0.0/8") |~ \`(?i)took (\\d+)ms\``);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect.poll(() => q(page)).toBe(texts);
+    await expect(row(page, 0).getByRole('textbox')).toHaveCount(2);
+  });
+
+  test('by keys alone: written, turned into its opposite, taken away; hints come at once', async ({
+    page,
+  }) => {
+    await open(page, LOGS_RESULT);
+    await add(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('a');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a"`);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(`${PLACE} != "a"`);
+    // The field, or, Aa.
+    for (let k = 0; k < 3; k++) await page.keyboard.press('Tab');
+    await expect(row(page, 0).getByRole('button', { name: 'Aa, capitals count' })).toBeFocused();
+    await expect(page.getByRole('tooltip')).toContainText('Capitals count');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(PLACE);
+    await expect(add(page)).toBeFocused();
+  });
+
+  for (const theme of ['dark', 'light'] as const)
+    test(`${theme}: axe with every kind of row, also on a phone, where nothing is wider than it`, async ({
+      page,
+    }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+        localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+      }, theme);
+      const texts = `|= "${'x'.repeat(120)}" or "b" !~ "(" != ip("10.0.0.1") |~ "(?i)a" or "b" |> "c"`;
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, `${LOGS_RESULT}${encodeURIComponent(` ${texts}`)}`);
+        await expect(row(page, 4)).toBeVisible();
+        await animationsDone(page);
+        // The editor scrolls a long query by the caret, which is in it.
+        const faults = await axeSerious(page);
+        expect(
+          faults.filter((f) => !/^scrollable-region-focusable: [^,]*,\.cm-scroller$/.test(f)),
+        ).toEqual([]);
+        expect(await wider(page)).toBeLessThanOrEqual(0);
+        const card = await page.locator('[data-log-query]').boundingBox();
+        for (const field of await page.locator('[data-line] input').all()) {
+          const at = await field.boundingBox();
+          if (card === null || at === null) throw new Error('not drawn');
+          expect(at.x + at.width).toBeLessThanOrEqual(card.x + card.width);
+        }
+      }
+    });
+});
+
+test.describe('e2e:log-line-texts on the server', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  test('saved and opened again it has its rows, and an alert takes them', async ({
+    page,
+    request,
+  }) => {
+    const title = `Rows ${crypto.randomUUID().slice(0, 8)}`;
+    const place = '/t/demo/query/logql?from=2026-01-01T00:00:00.000Z&to=2026-01-01T01:00:00.000Z';
+    await page.goto(`${place}&refresh=off&q=${encodeURIComponent('{app="checkout"}')}`);
+    await add(page).click();
+    await page.keyboard.type('a');
+    await page.keyboard.press('Enter');
+    await choose(page, 0, 'doesn’t contain');
+    const text = '{app="checkout"} != "a"';
+    await expect.poll(() => q(page)).toBe(text);
+    await page.getByRole('button', { name: 'Save query…' }).click();
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill(title);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('group', { name: 'Saved query' })).toContainText(title);
+    const saved = searchOf(page)['saved'] ?? '';
+    try {
+      await page.goto(place);
+      await page.getByRole('button', { name: 'Saved queries' }).click();
+      await page
+        .getByRole('dialog')
+        .locator('li')
+        .filter({ hasText: title })
+        .locator('[data-main]')
+        .click();
+      await expect.poll(() => q(page)).toBe(text);
+      await expect(row(page, 0).getByRole('textbox')).toHaveValue('a');
+      await expect(row(page, 0)).toContainText('doesn’t contain');
+      await page.getByRole('button', { name: 'Create alert' }).click();
+      await expect(page).toHaveURL(/alerts\/rules\/new/);
+      await expect(page.locator('.cm-content').first()).toContainText('!= "a"');
+    } finally {
+      const [uid = '', etag = ''] = saved.split('.');
+      await request.delete(`${HTTP_BFF}/api/dash/v1/saved-queries/${uid}`, {
+        headers: { 'If-Match': `"${etag}"` },
+      });
+    }
+  });
+});
