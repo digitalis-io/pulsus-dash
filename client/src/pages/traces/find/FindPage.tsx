@@ -4,7 +4,7 @@
  * control is a reading of it and each press an edit of it (T09-024). Each part reads by itself (`useFind.ts`), so a slow or
  * failed one keeps nothing else waiting.
  */
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
@@ -34,6 +34,7 @@ import { whyWords } from '../../../traces/query/chips';
 import type { Edit } from '../../../traces/query/edit';
 import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
 import { likedSplit, likeSplit } from '../one/liked';
+import { tagsQuery } from '../reads';
 import {
   asked,
   chosenOf,
@@ -57,14 +58,7 @@ import { errorWords, leftWords } from './said';
 import { useSlowest } from './slowest';
 import { TraceList } from './TraceList';
 import { typedAs } from './typed';
-import {
-  MOST_LISTED,
-  useFind,
-  useSplits,
-  useTags,
-  type FindScope,
-  type ReadState,
-} from './useFind';
+import { MOST_LISTED, useFind, useSplits, type FindScope, type ReadState } from './useFind';
 import { useQueryModules } from './useQueryModules';
 import styles from './FindPage.module.css';
 
@@ -180,7 +174,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     }),
     [api, gate, queryClient, tenant, range, win, refreshEpoch, runs],
   );
-  const tags = useTags(scope);
+  const tags = useQuery(tagsQuery(scope));
 
   // What the list is by: as the address says, else the last choice if it tells these steps apart, else what the data says.
   const [liked, setLiked] = useState(() => {
