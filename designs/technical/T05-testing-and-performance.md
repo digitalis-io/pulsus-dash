@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.291-rc · 2027-01-01 |
+| **Version** | 1.297-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1383,6 +1383,7 @@ the merge train), nightly (release blocker).
 | `itest:audit-administrators` | #992: The two routes of the audit log for each role, with a session and with a token | PR | yes |
 | `itest:audit-personal` | #992: Boards, folders and saved queries in Personal now, of a past in either area, and what was deleted in the area of somebody who left: no title or text of any time; the same bytes for the owner, for who deleted it and for a program | PR | yes |
 | `itest:audit-reused-uid`, `itest:audit-answers` | #992: No entry has the name of the thing that has its uid now, with subjects and without; facts as in the board's history, values, names of tokens, old addresses masked, no password or token | PR | yes |
+| `itest:audit-address` | #992: The address of an entry directly, through one and two proxies, with a made-up header, with rubbish, IPv6 and ports; none without the setting or for a command; in every entry of a session and of a token | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
@@ -2473,3 +2474,4 @@ Meta-testing:
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
 | 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
 | 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
+| 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |

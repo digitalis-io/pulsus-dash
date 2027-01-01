@@ -157,7 +157,9 @@ func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened calle
 			return
 		}
 		rc := ruleRC(ctx)
+		from := rc.Actor.Address
 		rc.Principal, rc.Actor = now.who()
+		rc.Actor.Address = from
 		if p, err := operationAccess["GET "+feedRoute].missing(ctx, authz.Or(a.d.Authz), rc); err == nil && p != "" {
 			sess.End(feed.CloseReason{Code: feed.ClosePolicy, Text: "not allowed"})
 			return

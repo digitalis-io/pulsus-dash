@@ -474,7 +474,7 @@ func (s *Service) signIn(ctx context.Context, a *attempt, in SignIn) (SignedIn, 
 	if !ok {
 		return SignedIn{}, ErrSignIn
 	}
-	actor := core.Actor{Kind: core.ActorUser, ID: a.pw.User}
+	actor := core.Actor{Kind: core.ActorUser, ID: a.pw.User, Address: in.Address}
 	own := "" // the hash of a new own password
 	if a.pw.TemporaryUntil != nil {
 		if own, err = s.ownPassword(ctx, a, in.New, in.Password); err != nil {
@@ -694,7 +694,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 		if out, err = s.open(ctx, tx, a, version, in.Address); err != nil {
 			return err
 		}
-		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: a.pw.User}, "user.password_change", a.pw.User, in.RequestID, nil)
+		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: a.pw.User, Address: in.Address}, "user.password_change", a.pw.User, in.RequestID, nil)
 	})
 	if err != nil {
 		s.takeBack(ctx, a, false)
@@ -704,7 +704,8 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 	return out, nil
 }
 
-// SignOut ends the session, or with everywhere every session of its user. There may be none: then nothing is done.
+// SignOut ends the session, or with everywhere every session of its user. There may be none: then nothing is done. from is the address for the
+// audit log, the zero Addr while it isn't known.
 func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, from netip.Addr, requestID string) error {
 	if !t.ok {
 		return nil
@@ -715,7 +716,7 @@ func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, from ne
 		if row, err = s.o.DB.LookupSession(ctx, t.hash); err != nil {
 			return err
 		}
-		return s.closeSession(ctx, t, row, everywhere, requestID)
+		return s.closeSession(ctx, t, row, everywhere, from, requestID)
 	})
 	if err != nil {
 		return err
@@ -727,7 +728,7 @@ func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, from ne
 	return nil
 }
 
-func (s *Service) closeSession(ctx context.Context, t Token, row *store.SessionRow, everywhere bool, requestID string) error {
+func (s *Service) closeSession(ctx context.Context, t Token, row *store.SessionRow, everywhere bool, from netip.Addr, requestID string) error {
 	return s.o.DB.Tx(ctx, s.o.Org, func(ctx context.Context, tx *store.OrgTx) error {
 		closed, err := tx.CloseSession(ctx, t.hash)
 		if err != nil || row == nil || row.Org != s.o.Org || !closed {
@@ -738,7 +739,7 @@ func (s *Service) closeSession(ctx context.Context, t Token, row *store.SessionR
 				return err
 			}
 		}
-		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: row.User}, "session.close", row.User, requestID, map[string]any{"everywhere": everywhere})
+		return audit(ctx, tx, core.Actor{Kind: core.ActorUser, ID: row.User, Address: from}, "session.close", row.User, requestID, map[string]any{"everywhere": everywhere})
 	})
 }
 

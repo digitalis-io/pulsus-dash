@@ -41,7 +41,7 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 |---|---|
 | `id` | The entry's time in microseconds. No other entry has it |
 | `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off) or the `system`. With an access token there is a `token` too |
-| `address` | The network address it came from. Absent where the server doesn't know it, as today |
+| `address` | The network address it came from. Absent for commands and for what the server does by itself, in entries from before it was kept, and where the server isn't told of [its proxies](../operations/sign-in.md#servertrusted_proxies) |
 | `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
 | `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`, which isn't said of an `annotation`, `secret`, `data_key` and `alert_instance`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists |
 | `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |

@@ -20,7 +20,7 @@ An entry needs a diff that is valid JSON, as the column does. Nothing else about
 | Column | Content |
 |---|---|
 | `actor_kind`, `actor_id`, `token_id` | Who, and the access token it was done with |
-| `ip` | The address the request came from (`core.Actor.Address`). Nothing sets it yet |
+| `ip` | The client's address ([below](#the-address)) |
 | `action` | One of `core.AuditActions` |
 | `resource_kind`, `resource_id` | What it is about, by uid, or by id for a kind without one |
 | `subject_id` | The thing's own id, for **boards, folders, contact points and saved queries**. Their uid can go to another thing after they are deleted; the id can't. `*.uid.free` has the id of the one that gave the uid up. Null for every other kind, and in entries from before [migration 57](database.md#schema-migration-57) |
@@ -29,6 +29,13 @@ An entry needs a diff that is valid JSON, as the column does. Nothing else about
 | `request_id` | The request |
 | `prev_hash`, `hash` | The chain |
 | `reason`, `on_behalf_of` | Nothing writes them |
+
+## The address
+
+`core.Actor.Address` is the address that the sign-in counts too: the peer's, or behind a proxy of [`server.trusted_proxies`](../operations/sign-in.md#servertrusted_proxies) the last one of `X-Forwarded-For` that isn't such a proxy
+(`auth.Proxies.Known`). What a client writes into that header itself is never taken. The gateway sets it once, where it makes the `RequestCtx`, and the sign-in service for the actors that it makes itself, so a service passes on `rc.Actor` and does nothing else for it.
+
+There is none while the setting isn't there, since the peer may then be a proxy that all clients share; for commands; for the server's own work; and in entries from before.
 
 ## The chain
 
@@ -123,7 +130,7 @@ Everything goes through `views`, the one place that decides what may be said. An
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`.
 
 ## Designs
 

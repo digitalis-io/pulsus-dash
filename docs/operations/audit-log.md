@@ -40,3 +40,10 @@ Each later month gets its indexes when it is made.
 
 From this release on, addresses are masked before an entry is written. Entries from before keep the addresses of contact points that they were written with, in the database and in
 its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month after 13 months.
+
+## Network addresses
+
+An entry has the address that the change was asked for from, once [`server.trusted_proxies`](sign-in.md#servertrusted_proxies) is set; without it, none. Set it on every node, and exactly: behind a proxy that isn't listed every entry
+has the proxy's address, and a listed one that passes on what the client wrote lets each client choose its own.
+
+An address may be personal data. It can't be taken out of an entry, and goes with the entry's month.
