@@ -47,8 +47,8 @@ async function choose(user: Awaited<ReturnType<typeof open>>['user'], who: strin
 
 beforeEach(() => {
   installResizeObserver();
-  // The dates on the page leave out the present year.
-  vi.useFakeTimers({ toFake: ['Date'], now: T });
+  // Dates leave out the present year, and the present day: it is the day after.
+  vi.useFakeTimers({ toFake: ['Date'], now: T + 86_400_000 });
 });
 afterEach(() => {
   close();
