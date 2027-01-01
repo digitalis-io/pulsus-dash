@@ -160,6 +160,22 @@ func (v *listVisit) all(more string, between func(page int)) (names []string) {
 	}
 }
 
+// ofType goes through the pages of some types.
+func (v *listVisit) ofType(types ...string) (out []string) {
+	v.t.Helper()
+	next := ""
+	for {
+		l := v.metrics(fmt.Sprintf(`,"limit":200,"types":["%s"]%s`, strings.Join(types, `","`), next))
+		for _, x := range l.Items {
+			out = append(out, x.Name+" "+string(*x.Type))
+		}
+		if l.Next == nil || len(out) > 20_000 {
+			return out
+		}
+		next = fmt.Sprintf(`,"after":%q`, *l.Next)
+	}
+}
+
 // entries are the names as a list has them: the three of a histogram are one.
 func entries(w *listgen.World) (out []string) {
 	for i := range w.Metrics() {
@@ -247,6 +263,22 @@ func TestListsOfASmallSource(t *testing.T) {
 		t.Error(itemNames(got))
 	}
 	v.want("nothing found", v.metrics(`,"find":"nothing of that"`), "all - exact 0")
+	// By a word of what is said about it, too, which a page shows.
+	if l := v.metrics(`,"find":"made UP","limit":1`); l.Listed != "all" || l.Total.N == 0 {
+		t.Errorf("by its description: %s", state(l))
+	}
+	// Those that a function fits, with their number.
+	fit := 0
+	for _, n := range v.ofType("histogram") {
+		if !strings.HasSuffix(n, " histogram") {
+			t.Errorf("%s isn't asked for", n)
+		}
+		fit++
+	}
+	v.want("of a type", v.metrics(`,"types":["histogram"]`), fmt.Sprintf("all - exact %d", fit))
+	if both := len(v.ofType("histogram", "counter")); fit == 0 || both <= fit || both >= len(entries(w)) {
+		t.Errorf("%d histograms, %d with counters", fit, both)
+	}
 	v.wantReads("later", "", 0)
 }
 
@@ -706,6 +738,9 @@ func TestListsChecks(t *testing.T) {
 		v.body(`,"only":["` + strings.Repeat(`a","`, 20) + `a"]`):              "/only field.range",
 		v.body(`,"after":"nothing of ours"`):                                   "/after field.range",
 		v.body(`,"page":"` + long + `"`):                                       "/page field.range",
+		v.body(`,"types":[]`):                                                  "/types field.range",
+		v.body(`,"types":["gauge","odd"]`):                                     "/types/1 field.range",
+		`{"lang":"promql","what":"labels","from":1,"to":2,"types":["gauge"]}`:  "/types field.unexpected",
 		v.body(`,"metric":""`):                                                 "/metric field.range",
 		v.body(`,"matchers":[{"label":"a","op":"~","value":"b"}]`):             "/matchers/0/op field.range",
 		v.body(`,"matchers":[{"label":"__name__","op":"=","value":"ALERTS"}]`): "/matchers query.reserved",

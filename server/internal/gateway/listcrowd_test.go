@@ -513,6 +513,30 @@ func TestListsSecondSample(t *testing.T) {
 	}
 }
 
+// The page asks for metrics and labels at once, and the names take half a minute: as soon as they are there the sample is renewed, and
+// nobody has to ask for that or to wait for it.
+func TestListsSampleOnceTheNamesAreThere(t *testing.T) {
+	v := visitLists(t, listgen.Large(), listgen.Options{On: func(r *listgen.Read) {
+		if r.Kind == "labels" {
+			r.Status = 503
+		}
+	}})
+	var wg sync.WaitGroup
+	wg.Go(func() { v.metrics("") })
+	few := v.labels(`,"limit":200`)
+	wg.Wait()
+	if few.Basis.Of != "sample" || *few.Basis.LookedAt > 10 {
+		t.Fatalf("without the names: %+v", few.Basis)
+	}
+	eventually(t, "the names are there", func() bool { return v.metrics(`,"wait":false`).Reason == nil })
+	eventually(t, "a sample of more metrics", func() bool {
+		l := v.labels(`,"limit":200,"wait":false`)
+		return l.Basis.Of == "sample" && *l.Basis.LookedAt >= 150 && len(l.Items) > 10*len(few.Items)
+	})
+	v.idle()
+	v.wantReads("the sample, and two of the new one", "series", 3)
+}
+
 // With a single place the sample is read before the names. When both are late there is still an answer.
 func TestListsAllLateInOnePlace(t *testing.T) {
 	v := visitListsWith(t, halves(), listgen.Options{On: func(r *listgen.Read) { r.Cost = time.Minute }}, pulsusdb.Options{TenantConcurrency: 4, Timeouts: pulsusdb.Timeouts{Metadata: time.Minute}})
