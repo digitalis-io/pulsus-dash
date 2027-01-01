@@ -23,7 +23,14 @@ export interface QueryActionsProps {
   readonly saved?: ReactNode;
   readonly save?: ReactNode;
   /** Absent: this page or person makes none. */
-  readonly alert?: { readonly on: Act; readonly hint?: string | undefined } | undefined;
+  readonly alert?:
+    | {
+        readonly on: Act;
+        readonly hint?: string | undefined;
+        /** Pressed while there is nothing to do: why is said on the page. */
+        readonly onWhy?: () => void;
+      }
+    | undefined;
   readonly run: {
     readonly on: () => void;
     /** What is written isn't what shows, and it can run. */
@@ -72,7 +79,9 @@ export function QueryBar({
       {...(alert.on === null && alert.hint !== undefined
         ? { 'aria-disabled': true }
         : { isDisabled: alert.on === null })}
-      onPress={() => alert.on?.()}
+      onPress={() => {
+        (alert.on ?? alert.onWhy)?.();
+      }}
     >
       <Icon name="bell" />
       {t('explore.createAlert')}

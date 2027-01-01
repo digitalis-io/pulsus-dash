@@ -1614,6 +1614,15 @@ rewritten, and nothing is filled in.
 - A schema-56 server beside it writes entries without the two columns, in the same chain (`TestAuditHashNewFields`).
 - There is no Down section; the reverse drops the indexes and the columns.
 
+## Schema (migration 58)
+
+[Saved queries](saved-queries.md) for traces: the check `saved_queries_lang_check` takes `traceql` beside `promql` and `logql`.
+
+- It is added `NOT VALID`, and `migrate` validates it afterwards, which holds nobody up (T11-013). No row changes.
+- A server of the release before writes the other two languages as it did, and reads, lists and deletes one of traces. It doesn't know `traces`: its answers leave that out, and a change of the
+  name or area made through it takes `traces.by` away. The query's text stays; the page then chooses what the rows are by.
+- There is no Down section; the reverse deletes the saved queries for traces and restores the check.
+
 ## Schema (migration 59)
 
 How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-017). Additive: the release before it goes on beside it, by the same functions.

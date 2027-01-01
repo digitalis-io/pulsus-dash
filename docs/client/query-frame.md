@@ -15,7 +15,7 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 | `SearchField` | The search of a variable's values | The box for words |
 | `row.module.css` | | A row lit by its state (`StateEncoding`): failed, slow |
 
-- **A page draws no box and no head.** `--material-card`, `--elevation-card` and the numbered `--section-hue-1` to `-6` belong to the kit. `ci:token-lint` (`kit-surface`) reports them in any other style sheet. Those that drew their own before are listed in
+- **A page draws no box and no head.** `--material-card`, `--elevation-card` and the numbered `--section-hue-1` to `-6` belong to the kit. `ci:token-lint` (`kit-surface`) reports them in any other style sheet, as it does a rule with `--surface-1` and `--elevation-1`, and a class that `composes` takes from a listed sheet. It doesn't see a box put together in another way. Those that drew their own before are listed in
   `scripts/lib/kitSurfaces.ts`. One that takes the part of the kit has to leave the list: the check fails until it does. None is added.
 - **What is in a section** takes its colour from `--section-hue`, which the section sets.
 - **Something is missing in a part:** give the part an option, and use it on a board too. Don't style it from outside.
@@ -41,6 +41,21 @@ A section with a list, and one with a chart:
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
 | `over` | A field over the title, as the search |
+
+## Other pages of these parts
+
+*Rules* and *Silences* under Alerts are built of them too, and the other alert pages follow.
+
+| Part | There |
+|---|---|
+| `Bar`, `ChipRow` | One row over the list. At the left the search, the choices and the filters; at the right the quiet buttons with their icons, then the blue one |
+| `Select` with `isChip` | A filter that looks like a board's variable: the name stands in the field, "Kind All", and that is what a screen reader says |
+| `ButtonLink` | A button that leads to another page, such as **New rule** |
+| `Section` | Every box. The hues are in `alerts/hues.ts`, one for each kind of thing; what is over has none (`hue="none"`), as amber is for what ends soon. With `isWrapped` the actions go under the title on a narrow page |
+| `table.ts` (`listTable`) | A list in a table, in a `Section` with `isPadded`. The Boards page has the same table (`composes`) as a card of its own |
+| `row.module.css` (`lit`, `litCard`) | What fires, waits or has no data. In a table it goes on the first cell, as a row can't have it; `litCard` goes with a `panelCard` |
+| `panelCard` | A silence that holds now |
+| `EmptyState` | Nothing there yet, or nothing found: under the row, in place of all sections |
 
 ## The skeleton, in `client/src/pages/explore/browse/`
 

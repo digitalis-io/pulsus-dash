@@ -171,7 +171,7 @@ test.describe('e2e:query-switch', () => {
             const box = await b?.boundingBox();
             if (box != null) places.push(Math.round(box.y) * 10_000 + box.x);
           }
-          expect(places.length, at).toBe(p.path === 'traceql' ? 4 : 7);
+          expect(places.length, at).toBe(p.path === 'traceql' ? 6 : 7);
           expect(places, at).toEqual(places.toSorted((a, b) => a - b));
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),

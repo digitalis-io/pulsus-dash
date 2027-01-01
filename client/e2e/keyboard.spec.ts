@@ -260,6 +260,7 @@ async function shellLoops(s: Script): Promise<void> {
       'button "AA, user menu: Ada Admin"',
       'searchbox "Search boards"',
       'radio "Shared"',
+      'button "Deleted boards"',
       'button "New folder"',
       'button "Import dashboards…"',
       'button "New board"',

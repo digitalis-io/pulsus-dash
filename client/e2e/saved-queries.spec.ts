@@ -1,5 +1,5 @@
 /**
- * `e2e:saved-queries` (SRF-083, T09-022): on both query pages of the real server a query is saved, is there after a reload, is found
+ * `e2e:saved-queries` (SRF-083, T09-022): on each query page of the real server a query is saved, is there after a reload, is found
  * and opened with the same address, by pointer, by keys and on a phone; and between people, nobody loses what somebody else saved.
  * Chromium only (`chromiumOnly`).
  */
@@ -24,6 +24,12 @@ const PAGES = [
     asks: 'dedupe=numbers&dir=forward&q=%7Bapp%3D%22checkout%22%7D',
     other: 'dedupe=numbers&dir=forward&q=%7Bapp%3D%22checkout%22%7D+%7C%3D+%60x%60',
     text: '{app="checkout"}',
+  },
+  {
+    lang: 'traceql',
+    asks: 'by=name&q=%7B+status+%3D+error+%7D',
+    other: 'by=name&q=%7B+status+%3D+error+%26%26+duration+%3E+1s+%7D',
+    text: '{ status = error }',
   },
 ] as const;
 type Lang = (typeof PAGES)[number]['lang'];

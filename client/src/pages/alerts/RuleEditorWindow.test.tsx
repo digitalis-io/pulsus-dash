@@ -133,3 +133,25 @@ describe('a rule without data at present (T16-003)', () => {
     );
   });
 });
+
+describe('when a rule was evaluated and changed', () => {
+  const times = () => document.querySelector('[data-rule-times]');
+
+  it('is on its own page, as the list leaves it out in a narrow window', async () => {
+    const api = new StubApi();
+    const { uid } = await api.createAlertRule(spec('up'), 'a-key-of-its-own-000002');
+    api.setStubRuleState(uid, { state: 'normal', lastEvalAt: Date.now() - 150_000 });
+    renderApp(`/t/demo/alerts/rules/${uid}`, { api, wrapper: engineWrapper(fakeEngine()) });
+    await screen.findByRole('button', { name: /Save rule/ });
+    expect(times()?.textContent).toMatch(/^Updated now.*Evaluated 2 min ago$/);
+    const [updated, evaluated] = [...(times()?.children ?? [])].map((e) => e.getAttribute('title'));
+    expect(updated).toMatch(/\d{4}, \d\d:\d\d/);
+    expect(evaluated).toMatch(/\d{4}, \d\d:\d\d/);
+  });
+
+  it('says so of one that never was', async () => {
+    await open(new StubApi(), 'up');
+    await screen.findByRole('button', { name: /Save rule/ });
+    expect(times()?.textContent).toMatch(/Never evaluated$/);
+  });
+});

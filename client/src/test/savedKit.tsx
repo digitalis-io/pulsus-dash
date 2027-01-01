@@ -1,4 +1,4 @@
-/** Shared steps of the tests of saved queries: either query page over the stub, somebody else who changes things, and the parts. */
+/** Shared steps of the tests of saved queries: each query page over the stub, somebody else who changes things, and the parts. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import type { StubPerson } from '../api/stub/savedQueries';
@@ -8,15 +8,22 @@ import { ApiError } from '../api/types';
 import { personalApi } from './boardTree';
 import { openExplore, url } from './exploreTestKit';
 import { resizeAll } from './fakeResizeObserver';
+import { open as openFind, page as findUrl, q as asks } from './findPageKit';
 import { flush, logsUrl, openLogs, resizeColumn } from './logsPageKit';
 
-export const LANGS = ['promql', 'logql'] as const;
+export const LANGS = ['promql', 'logql', 'traceql'] as const;
 export type Lang = (typeof LANGS)[number];
 
 /** Of each language: two queries that are saved, and what is typed over them. */
 export const TEXTS = {
   promql: { a: 'up', b: 'max(up)', other: 'min(up)' },
   logql: { a: '{app="a"}', b: '{app="b"}', other: '{app="c"}' },
+  // Of a form that has no words, so that the name that is offered is the text here too.
+  traceql: {
+    a: '{ name = "a" || kind = server }',
+    b: '{ name = "b" || kind = server }',
+    other: '{ name = "c" || kind = server }',
+  },
 } as const satisfies Record<Lang, object>;
 
 export const LEE: StubPerson = { id: 'u-lee', author: { kind: 'user', name: 'Lee' } };
@@ -24,7 +31,7 @@ export const LEE: StubPerson = { id: 'u-lee', author: { kind: 'user', name: 'Lee
 export const VIEWER: readonly string[] = ['query.read', 'board.read'];
 
 export const specOf = (
-  lang: Lang,
+  lang: SavedQuerySpec['lang'],
   text: string,
   more: Partial<SavedQuerySpec> = {},
 ): SavedQuerySpec => ({ lang, queries: [{ ref: 'A', text }], ...more });
@@ -91,7 +98,9 @@ export async function openPage(lang: Lang, s: { readonly api: StubApi }, q?: str
   const r =
     lang === 'promql'
       ? openExplore(url(q, extra), { api: s.api })
-      : openLogs(logsUrl(q, extra), { api: s.api });
+      : lang === 'logql'
+        ? openLogs(logsUrl(q, extra), { api: s.api })
+        : await openFind('', s.api, findUrl((q === undefined ? '' : asks(q)) + extra));
   await ready(lang);
   const params = () => new URLSearchParams(r.router.state.location.search);
   return {
@@ -103,7 +112,12 @@ export async function openPage(lang: Lang, s: { readonly api: StubApi }, q?: str
 }
 export type Page = Awaited<ReturnType<typeof openPage>>;
 
-const field = (lang: Lang): string => (lang === 'promql' ? 'PromQL query' : 'LogQL query');
+const FIELDS = {
+  promql: 'PromQL query',
+  logql: 'LogQL query',
+  traceql: 'The query in TraceQL',
+} as const;
+const field = (lang: Lang): string => FIELDS[lang];
 export const box = (lang: Lang) =>
   screen.getByRole<HTMLTextAreaElement>('textbox', { name: field(lang) });
 

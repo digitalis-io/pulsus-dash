@@ -391,6 +391,8 @@ test.describe('e2e:alert-chart-link (fake)', () => {
       await page.waitForTimeout(300);
       expect(asked).toHaveLength(0);
       expect(pathOf(page)).toBe(`/t/demo/board/${board}`);
+      // The Inspector, which that tap may open, covers a phone's page.
+      await page.goto(boardUrl(board, K_FROM, K_TO));
       const p = await pointOf(page, MIDDLE, LANE + 16);
       await page.touchscreen.tap(p.x, p.y);
       await expect.poll(() => pathOf(page)).toContain(`/alerts/history/r-1/${id(1)}/`);

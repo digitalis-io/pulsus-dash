@@ -781,6 +781,14 @@
   font-weight: var(--font-weight-semibold);
 }
 
+@media (forced-colors: active) {
+  .line [data-lit] {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+  }
+}
+
 /* There each row has its level's colour at its edge, and what went wrong its light over the row, as rules and events have. */
 .gutter {
   padding-left: var(--space-1);

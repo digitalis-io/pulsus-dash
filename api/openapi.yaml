@@ -727,7 +727,7 @@ paths:
       tags: [saved-queries]
       description: 'Those in Shared and those in the caller''s own Personal area, the last changed first. There are no pages: at most 500 of each.'
       parameters:
-        - { name: lang, in: query, required: false, description: 'Only those of this language; absent, of both', schema: { type: string, enum: [promql, logql] } }
+        - { name: lang, in: query, required: false, description: 'Only those of this language; absent, of all', schema: { type: string, enum: [promql, logql, traceql] } }
       responses:
         '200': { description: The saved queries that the caller may see, content: { application/json: { schema: { $ref: '#/components/schemas/SavedQueryList' } } } }
         '400': { description: Another lang (savedQueries.schema.invalid), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -5515,7 +5515,7 @@ components:
     SavedQueryUpdate: { type: object, additionalProperties: false, minProperties: 1, properties: { title: { type: string, description: 'Trimmed; 1–200 characters, no Cc' }, area: { $ref: '#/components/schemas/SavedQueryArea' }, spec: { allOf: [ { $ref: '#/components/schemas/SavedQuerySpec' } ], x-go-type: json.RawMessage, description: 'The whole of it, in the same language' } } }
     SavedQuerySaveResult: { type: object, additionalProperties: false, required: [saved_query, changed], properties: { saved_query: { $ref: '#/components/schemas/SavedQuery' }, changed: { type: boolean } } }
     SavedQueryConflict: { type: object, additionalProperties: false, required: [error], description: 'A saved query that is not changed or deleted; current is there with hint.reason stale', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/SavedQuery' } } }
-    SavedQueryLang: { type: string, enum: [promql, logql] }
+    SavedQueryLang: { type: string, enum: [promql, logql, traceql] }
     # Its rules beyond this shape are the server's (server/internal/spec/savedquery.go); examples that both sides test are in
     # api/fixtures/saved-queries.
     SavedQuerySpec:
@@ -5525,8 +5525,8 @@ components:
       required: [lang, queries]
       properties:
         lang: { $ref: '#/components/schemas/SavedQueryLang' }
-        queries: { type: array, minItems: 1, maxItems: 6, items: { $ref: '#/components/schemas/SavedQueryText' }, description: 'Their refs ascend. LogQL has one, A' }
-        filters: { $ref: '#/components/schemas/LabelFilters' }   # each name once
+        queries: { type: array, minItems: 1, maxItems: 6, items: { $ref: '#/components/schemas/SavedQueryText' }, description: 'Their refs ascend. LogQL and TraceQL have one, A' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }   # each name once; not for TraceQL
         chart:
           description: PromQL only
           type: object
@@ -5545,6 +5545,12 @@ components:
             dedupe: { type: string, enum: [exact, numbers, signature], description: 'Repeated lines are shown once; absent: each is shown' }
             view: { type: string, enum: [patterns], description: 'Patterns in place of lines; absent: lines' }
             baseline: { type: string, enum: [prev, 1d], description: 'What patterns are compared with: the range before, or a day ago; absent: a week ago' }
+        traces:
+          description: TraceQL only
+          type: object
+          additionalProperties: false
+          properties:
+            by: { type: string, minLength: 1, description: 'What the rows of the list are told apart by, as TraceQL writes it: `name`, `kind`, `status`, or an attribute with its scope such as `resource.service.name`; absent: the page chooses' }
     SavedQueryText:
       type: object
       additionalProperties: false

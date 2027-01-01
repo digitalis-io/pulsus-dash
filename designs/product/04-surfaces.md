@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.41-rc · 2027-01-01 |
+| **Version** | 1.42-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -654,7 +654,7 @@ page shows on a board, one that is there or a new one, as a panel that draws the
 #### SRF-083 — Saved queries
 **MUST** · M-UI1 · Engineer, SRE, Support
 
-What the PromQL or the LogQL page shows MUST be savable under a name, and be found, opened, renamed, changed and deleted there, all by visible
+What the PromQL, the LogQL or the TraceQL page shows MUST be savable under a name, and be found, opened, renamed, changed and deleted there, all by visible
 controls. A saved query is **Personal**, for its owner alone, or **Shared**, for everyone ([02](02-information-architecture.md) IA-029). Everyone who may read
 queries MUST be able to save their own; sharing one, and changing or deleting a shared one, needs the right to write boards, whoever made it.
 Opening one MUST show what was saved; the time range stays the page's. A change MUST NOT be written over one that somebody else made meanwhile.
@@ -1439,3 +1439,4 @@ release and in the team channel.
 | 1.39-rc | 2027-01-01 | SRF-081: the page opens with the lines of everything |
 | 1.40-rc | 2027-01-01 | SRF-093: one skeleton, built of the parts of a board; lists at the left, *Create alert*, *Share* and *Run* among the actions |
 | 1.41-rc | 2027-01-01 | SRF-082: three lists at the left, the functions a press away; a narrowed list says so |
+| 1.42-rc | 2027-01-01 | SRF-083: trace queries too |

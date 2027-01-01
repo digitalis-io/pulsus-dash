@@ -4867,8 +4867,9 @@ func (e SavedQueryArea) Valid() bool {
 
 // Defines values for SavedQueryLang.
 const (
-	SavedQueryLangLogql  SavedQueryLang = "logql"
-	SavedQueryLangPromql SavedQueryLang = "promql"
+	SavedQueryLangLogql   SavedQueryLang = "logql"
+	SavedQueryLangPromql  SavedQueryLang = "promql"
+	SavedQueryLangTraceql SavedQueryLang = "traceql"
 )
 
 // Valid indicates whether the value is a known member of the SavedQueryLang enum.
@@ -4877,6 +4878,8 @@ func (e SavedQueryLang) Valid() bool {
 	case SavedQueryLangLogql:
 		return true
 	case SavedQueryLangPromql:
+		return true
+	case SavedQueryLangTraceql:
 		return true
 	default:
 		return false
@@ -7090,8 +7093,9 @@ func (e WebhookIntegrationWriteKind) Valid() bool {
 
 // Defines values for ListSavedQueriesParamsLang.
 const (
-	ListSavedQueriesParamsLangLogql  ListSavedQueriesParamsLang = "logql"
-	ListSavedQueriesParamsLangPromql ListSavedQueriesParamsLang = "promql"
+	ListSavedQueriesParamsLangLogql   ListSavedQueriesParamsLang = "logql"
+	ListSavedQueriesParamsLangPromql  ListSavedQueriesParamsLang = "promql"
+	ListSavedQueriesParamsLangTraceql ListSavedQueriesParamsLang = "traceql"
 )
 
 // Valid indicates whether the value is a known member of the ListSavedQueriesParamsLang enum.
@@ -7100,6 +7104,8 @@ func (e ListSavedQueriesParamsLang) Valid() bool {
 	case ListSavedQueriesParamsLangLogql:
 		return true
 	case ListSavedQueriesParamsLangPromql:
+		return true
+	case ListSavedQueriesParamsLangTraceql:
 		return true
 	default:
 		return false
@@ -13234,8 +13240,14 @@ type SavedQuerySpec struct {
 		View *SavedQuerySpecLinesView `json:"view,omitempty"`
 	} `json:"lines,omitempty"`
 
-	// Queries Their refs ascend. LogQL has one, A
+	// Queries Their refs ascend. LogQL and TraceQL have one, A
 	Queries []SavedQueryText `json:"queries"`
+
+	// Traces TraceQL only
+	Traces *struct {
+		// By What the rows of the list are told apart by, as TraceQL writes it: `name`, `kind`, `status`, or an attribute with its scope such as `resource.service.name`; absent: the page chooses
+		By *string `json:"by,omitempty"`
+	} `json:"traces,omitempty"`
 }
 
 // SavedQuerySpecChartRankBy By what a top chooses its series; absent: mean
@@ -15556,7 +15568,7 @@ type GetPromSeriesParams struct {
 
 // ListSavedQueriesParams defines parameters for ListSavedQueries.
 type ListSavedQueriesParams struct {
-	// Lang Only those of this language; absent, of both
+	// Lang Only those of this language; absent, of all
 	Lang *ListSavedQueriesParamsLang `form:"lang,omitempty" json:"lang,omitempty"`
 }
 

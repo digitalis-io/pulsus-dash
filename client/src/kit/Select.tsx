@@ -1,10 +1,10 @@
 /**
  * A select (T08-007, T08-008): React Aria's `Select` with a button trigger, a popover and a list
- * box. React Aria names the trigger by its value, then its label (e.g. `Stat Visualisation`); a chip is named as it reads,
- * the label first (WCAG 2.5.3).
+ * box. React Aria names the trigger by its value, then its label (e.g. `Stat Visualisation`).
  * Options with a `group` are shown in sections under that header (consecutive options of one group
  * are one section, `role="group"` named by it); the keyboard skips the headers.
  */
+import { useId } from 'react';
 import {
   Button as AriaButton,
   FieldError,
@@ -17,7 +17,6 @@ import {
   SelectValue,
   type Key,
 } from 'react-aria-components';
-import { useId } from 'react';
 import { chip, chipLabel } from './FieldChip';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
@@ -102,20 +101,20 @@ export function Select<K extends string>({
       <Label className={cx(styles[hideLabel || isChip ? 'srOnly' : 'label'])}>{label}</Label>
       <AriaButton
         className={cx(isChip ? chip : styles['trigger'], isChip && styles['chip'])}
-        {...(isChip ? { 'aria-labelledby': `${id}n ${id}v` } : {})}
+        // Named as it reads: the name, then the value.
+        {...(isChip ? { 'aria-labelledby': `${id}-name ${id}-value` } : {})}
       >
-        {isChip ? (
+        {isChip && (
+          // The space is for who hears it, as in `FieldChip`.
           <>
-            <span id={`${id}n`} className={chipLabel}>
+            <span id={`${id}-name`} className={chipLabel}>
               {label}
             </span>{' '}
-            <span id={`${id}v`} className={cx(styles['value'])}>
-              <SelectValue className={cx(styles['value'])} />
-            </span>
           </>
-        ) : (
-          <SelectValue className={cx(styles['value'])} />
         )}
+        <span id={`${id}-value`} className={cx(styles['value'])}>
+          <SelectValue className={cx(styles['value'])} />
+        </span>
         <Icon name="chevron-down" />
       </AriaButton>
       <FieldError className={cx(styles['error'])}>{error}</FieldError>
