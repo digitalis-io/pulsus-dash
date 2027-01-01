@@ -324,6 +324,31 @@ describe('a trace that nothing splits', () => {
     await user.click(await screen.findByRole('menuitemradio', { name: /^name of the step/ }));
     expect(await screen.findByRole('button', { name: /^\d+ name of the step:/ })).toBeVisible();
   });
+
+  it('with more values than colours the line names no colour as what it isn’t', async () => {
+    const at = (k: number) => ({ resource: { hall: `hall ${String(k)}` } });
+    const root = step(null, 'root', 0, 1000, { kind: 3, ...at(0) });
+    const calls = Array.from({ length: 9 }, (_, k) =>
+      step(root, 'work', k * 50, k * 50 + 10 + k, { kind: 2, ...at(k + 1) }),
+    );
+    renderApp(`${page(1)}?split=rows`, { api: made([root, ...calls]) });
+    await sentence();
+    const line = screen.getByRole('list', { name: 'The colour is the hall' });
+    const words = within(line)
+      .getAllByRole('listitem')
+      .map((x) => x.textContent);
+    // Who held longest have one each; of ten values the three that held least share the last.
+    expect(words).toEqual([
+      'hall 0',
+      'hall 4',
+      'hall 5',
+      'hall 6',
+      'hall 7',
+      'hall 8',
+      'hall 9',
+      'the others',
+    ]);
+  });
 });
 
 const made = (steps: Parameters<typeof linesOfSteps>[0]) => apiOf(textOf(linesOfSteps(steps)));

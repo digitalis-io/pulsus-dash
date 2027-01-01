@@ -1,6 +1,6 @@
 /** `unit:trace-rows` (T23-042, T23-043): what is under the pointer among the rows, and that only rows in sight are drawn. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { broken, deep, job, single, wide } from '../../api/stub/traces/large';
+import { broken, deep, job, parallel, single, wide } from '../../api/stub/traces/large';
 import { recordingContext } from '../../test/recordingContext';
 import { readSteps, step, type ReadTrace } from '../../test/traceKit';
 import { MOST_SHAPES } from './paint';
@@ -43,6 +43,19 @@ function draw(s: Scene, shown: ShownRows, more: Partial<RowMarks> = {}, part = 1
     ...more,
   });
   return { shapes, texts, ops: recorded.ops };
+}
+
+/** The same scene, whose path can be walked so many times in one drawing: a loop that doesn't end is a failure here. */
+function walked(s: Scene, most = 50): Scene {
+  let n = 0;
+  const { path } = s.facts;
+  const facts = Object.defineProperty({ ...s.facts }, 'path', {
+    get: () => {
+      if (++n > most) throw new Error('the drawing doesn’t end');
+      return path;
+    },
+  });
+  return { ...s, facts };
 }
 
 let large: ReadTrace;
@@ -120,6 +133,21 @@ describe('unit:trace-rows', () => {
                 if (typeof a === 'number') expect(a, op).toSatisfy(Number.isFinite);
           }
         }
+  });
+
+  it.each([
+    [4, 1_000, 40],
+    [6, 1_000, 1],
+    [6, 1_000, 1e9],
+    [25, 800, 2],
+  ])('ends with %i full runs of %i in sight, each %i. failed, within 4,000 shapes', (...args) => {
+    const r = readSteps(parallel(...args));
+    const { s, shown, h } = of(r);
+    for (const part of [1, 0.3, 0.01])
+      for (const top of [0, 2 * h]) {
+        const { shapes } = draw(walked(s), shown, { at: { top, h } }, part);
+        expect(shapes).toBeLessThanOrEqual(MOST_SHAPES);
+      }
   });
 
   it('names each row, a run with its number, its failures counted, a deep one with its depth', () => {

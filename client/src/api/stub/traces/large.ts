@@ -1,6 +1,6 @@
 /**
  * The stub's traces that are too large or too broken for a file: `wide`, `deep`, `broken` and `over`, as `tracegen` of the
- * server's tests makes them, and two of its own of one process only: `single` and `job`. Loaded when one is opened.
+ * server's tests makes them, and three of its own of one process only: `single`, `job` and `parallel`. Loaded when one is opened.
  */
 import { linesFor, textOf, type MadeStep, type MadeTrace } from './build';
 import { MS } from './made';
@@ -241,6 +241,30 @@ export function job(orders = 420): MadeStep[] {
   return steps;
 }
 
+/** So many workers side by side in one process, each with a long row of queries; every 40th fails. */
+export function parallel(workers = 6, queries = 1_000, fails = 40): MadeStep[] {
+  const resource = place('reindex');
+  const steps: MadeStep[] = [
+    { id: id(0), parent: '', name: 'reindex', kind: 1, start: 0, end: queries * MS + MS, resource },
+  ];
+  const step = (parent: string, name: string, kind: number, from: number, took: number): number =>
+    steps.push({
+      id: id(steps.length),
+      parent,
+      name,
+      kind,
+      start: Math.round(from * MS),
+      end: Math.round((from + took) * MS),
+      resource,
+      ...(kind === 3 && steps.length % fails === 0 ? { status: 2, message: 'no such row' } : {}),
+    }) - 1;
+  for (let w = 0; w < workers; w++) {
+    const worker = step(id(0), `worker ${String(w + 1)}`, 1, w * 0.05, queries);
+    for (let k = 0; k < queries; k++) step(id(worker), 'SELECT row', 3, k + w * 0.05 + 0.1, 0.8);
+  }
+  return steps;
+}
+
 const NAMED: Readonly<Record<string, () => Omit<MadeTrace, 'id' | 'startNs'>>> = {
   2: () => ({ steps: wide() }),
   3: () => ({ steps: deep() }),
@@ -248,6 +272,7 @@ const NAMED: Readonly<Record<string, () => Omit<MadeTrace, 'id' | 'startNs'>>> =
   7: () => ({ steps: wide(), cut: { why: 'spans', total: OVER } }),
   9: () => ({ steps: single() }),
   10: () => ({ steps: job() }),
+  11: () => ({ steps: parallel() }),
 };
 
 /** The lines of one of them, or null. */
