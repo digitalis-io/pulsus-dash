@@ -201,16 +201,17 @@ type listWay struct {
 	label   string // it is a search among the values of a label, and this is the key of the label's pauses
 	text    string // that it looks for
 	soon    bool   // what it finds is kept for the time asked for and no longer, whatever it cost
+	rest    string // the key of its pauses, where that isn't the key of the read: a restKey
 	keptAs  string // the key of what it finds, where that isn't the key of the read and its pauses
 }
 
 // listRead is onceIn for the lists.
 func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age time.Duration, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
-	as := cmp.Or(way.keptAs, key)
+	as, rest := cmp.Or(way.keptAs, key), cmp.Or(way.rest, key)
 	if v, at, ok := k.get(as, age); ok {
 		return v, at, nil
 	}
-	if err := q.pause(key); err != nil {
+	if err := q.pause(rest); err != nil {
 		return nil, time.Time{}, err
 	}
 	a, rules := q.p.a, &q.p.lists
@@ -229,7 +230,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		var x found
 		var lasts time.Duration
 		read := func(ctx context.Context) (err error) {
-			if err := q.begins(key); err != nil { // it began while this one waited for its place
+			if err := q.begins(rest); err != nil { // it began while this one waited for its place
 				return err
 			}
 			out.at = k.now()
@@ -250,7 +251,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		default:
 			err = q.t.read(ctx, func() error { return read(ctx) })
 		}
-		if err = q.learn(ctx, key, way.spare, err); err != nil {
+		if err = q.learn(ctx, rest, way.spare, err); err != nil {
 			return nil, err
 		}
 		if x.brief { // the last good one stays

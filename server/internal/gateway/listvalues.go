@@ -199,8 +199,8 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 	}
 	rules, m := &q.p.lists, q.m.Without(q.label)
 	k := q.valuesKey(m, q.label, q.find)
-	way := listWay{label: q.lateKey(q.label), text: q.find}
-	if err := cmp.Or(q.pause(k), q.labelPause(way.label)); err != nil {
+	way := listWay{label: q.lateKey(q.label), text: q.find, rest: q.restKey(q.exact, q.kind("search"), q.label, m.Key(), q.find)}
+	if err := cmp.Or(q.pause(way.rest), q.labelPause(way.label)); err != nil {
 		return nil, time.Time{}, err
 	}
 	if !q.wait {

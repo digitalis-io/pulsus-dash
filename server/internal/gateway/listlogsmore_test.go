@@ -279,23 +279,15 @@ func TestListsLogOnePlace(t *testing.T) {
 		}
 	}
 	eventually(t, "the run is over", func() bool {
-		return v.a.flights.waitingFor() == 0 && v.a.flights.over(v.sampleKey(`{env=~".+"}`)) == nil
+		v.a.flights.mu.Lock()
+		defer v.a.flights.mu.Unlock()
+		return len(v.a.flights.m) == 0
 	})
 	v.b.forget()
 	v.names("fields", `{env=~".+"}`, "")
 	v.now = v.now.Add(50 * time.Second) // another minute of the grid
 	v.names("fields", `{env=~".+"}`, "")
 	v.read("it rests")
-}
-
-// sampleKey is that of the run of a sample of the last hour.
-func (v *bookVisit) sampleKey(query string) string {
-	for k := range v.a.flights.m {
-		if strings.HasPrefix(k, "fields") && strings.Contains(k, query) {
-			return k
-		}
-	}
-	return ""
 }
 
 // A list that is asked for first takes nothing from the page that shows the same sample: it only stops waiting for it.
