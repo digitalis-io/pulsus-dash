@@ -468,7 +468,7 @@ Large reads MUST be bounded together, for a server and for a tenant:
 | Those that keep over 8 MB | 2 a server, one a tenant, at most 96 MB each; 2 of a tenant may wait, 10 s; one more is refused at once. A tenant's access tokens are within its share |
 | One trace | 256 MB of the source's answer or 250,000 steps, then what is whole is the answer; 100,000 steps are sent |
 | Time | first byte 30 s, reading 90 s, all 120 s, then only the piece that is being written is finished; a reader that doesn't take a piece, 1 MB at most, in 10 s is cut off |
-| Reads for lists | the lane of T07 §4.16: 4 a tenant, 2 for one request, 20 s in all; at most 8 MB kept of one. A trace that would keep more is not read on, and never takes a large place. One view of the map is at most 20 reads, a panel of 48 slices 61, and 3 once they are kept; a source that is away isn't asked on, nor one that refuses three rounds |
+| Reads for lists | the lane of T07 §4.16: 4 a tenant, 2 for one request, 20 s in all; at most 8 MB kept of one. A trace that would keep more is not read on, and never takes a large place. One view of the map is at most 20 reads, a panel of 48 slices 62, and 4 once they are kept; a source that is away isn't asked on, nor one that refuses six reads |
 
 One tenant, its programs included, MUST NOT be able to keep another from a large trace: its own share comes first, then the server's, and who waits for its tenant's own place MUST NOT take a place or a seat from another tenant.
 
