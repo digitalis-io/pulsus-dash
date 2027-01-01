@@ -76,6 +76,7 @@ import { LabelsTray } from './LabelsTray';
 import { MetricsTray, useMetricsList } from './MetricsTray';
 import { PageLines, type Beside } from './PageLines';
 import styles from './PromPage.module.css';
+import { TILES } from './smallChart';
 import { MOST_VALUES, ValuesTray } from './ValuesTray';
 
 /** Groups of values of a metric's labels that are read ahead of the rows in sight. */
@@ -558,7 +559,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const fits = shown.fit?.n ?? 0;
   useEffect(() => {
     onFit({
-      metrics: [...list.family, ...list.good].slice(0, 8),
+      metrics: [...list.family, ...list.good].slice(0, TILES),
       n: fits,
       total,
       isKnown: shown.isKnown,

@@ -11,18 +11,19 @@ import { metricsList, pickMetrics, type MetricsList } from '../../../explore/pro
 import { matchersOf } from '../../../explore/prom/asked';
 import { canon } from '../../../explore/prom/facts';
 import { chartName, type Metric } from '../../../explore/prom/metrics';
-import { alikeOf, longestOf, marked } from '../../../explore/prom/names';
+import { alikeOf, cutsOf, longestOf, marked } from '../../../explore/prom/names';
 import { useAnyMetric, useFamily, useFits } from '../../../explore/prom/reads';
 import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
+import { CutName } from '../browse/CutName';
 import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
+import { SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
 import { useEnter } from '../browse/useEnter';
 import { atOf, hasMetric, type Browsing, type Queries } from './browsing';
 import { chartWords, seriesWords } from './smallChart';
@@ -176,6 +177,9 @@ function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): re
   return out;
 }
 
+/** About as many letters of a name show in a row, beside its small chart. */
+const ROOM = 22;
+
 const NO_ITEMS: readonly Item[] = Object.freeze([]);
 
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
@@ -201,6 +205,14 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
         { key: `about ${m.name}`, height: 20, still: true, what: 'about', m },
       ]),
     [list.chosen, h],
+  );
+  const cuts = useMemo(
+    () =>
+      cutsOf(
+        [list.chosen, list.family, list.good, list.rest].flatMap((l) => l.map((m) => m.name)),
+        ROOM,
+      ),
+    [list],
   );
   const { previews } = b.scope;
   const { rested, metrics } = b;
@@ -316,6 +328,7 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
             previews={previews}
             isOther={as === 'chosen' && others.has(m.name)}
             words={words}
+            cut={cuts.get(m.name)}
             why={as === 'dim' ? why(m) : null}
             queries={queries}
             canTick={b.named.length > 0}
@@ -435,6 +448,8 @@ function MetricRow(p: {
   readonly isOther: boolean;
   /** Of the search, marked in the name. */
   readonly words: string;
+  /** Where its name has the part that stays in sight. */
+  readonly cut: number | undefined;
   /** Why it doesn't fit. */
   readonly why: string | null;
   readonly queries: Queries;
@@ -516,11 +531,11 @@ function MetricRow(p: {
       )}
       <TypeIcon type={m.type} />
       <span
-        className={cx(styles['name'])}
+        className={cx(styles['name'], styles['twoParts'])}
         data-tip={why === null ? m.name : `${m.name}: ${why}`}
         data-tip-cut={why === null ? '' : undefined}
       >
-        <Marked pieces={marked(m.name, p.words)} />
+        <CutName pieces={marked(m.name, p.words)} at={p.cut} />
       </span>
       {/* Its room is there before it is. */}
       {as !== 'dim' && (

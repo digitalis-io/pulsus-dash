@@ -3,6 +3,9 @@ import type { Metric } from '../../../explore/prom/metrics';
 import type { SmallChart } from '../../../explore/prom/usePreviews';
 import { count, tq } from '../../../i18n/messages.promPage';
 
+/** As many metrics stand beside the lists with a chart while nothing is chosen: two reads at the most. */
+export const TILES = 24;
+
 export const seriesWords = (n: number) =>
   n === 1 ? tq('metrics.series.one') : tq('metrics.series', { n: count(n) });
 

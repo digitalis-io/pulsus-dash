@@ -419,11 +419,19 @@
 .tiles > ul {
   display: grid;
   flex: 1;
-  grid-template: 1fr 1fr / repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, calc(var(--space-16) * 3 + var(--space-8))), 1fr)
+  );
+  grid-auto-rows: var(--size-chart-compact);
+  align-content: start;
   gap: var(--size-board-gap);
   min-height: 0;
   margin: 0;
-  padding: 0;
+
+  /* The edge of a panel is a shadow around it. */
+  padding: var(--border-hairline);
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -557,10 +565,6 @@
     flex-basis: 100%;
     max-width: none;
     padding: 0 0 var(--space-1) var(--space-8);
-  }
-
-  .tiles > ul {
-    grid-template: none / 1fr 1fr;
   }
 
   .tileHelp {

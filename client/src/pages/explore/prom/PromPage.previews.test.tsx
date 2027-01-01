@@ -39,13 +39,47 @@ describe('unit:prom-page-previews', () => {
     await waitFor(() => {
       expect(drawn(place('http_requests_total'))).not.toBeNull();
     });
-    expect(tiles()).toHaveLength(8);
-    for (const t of tiles()) expect(drawn(t)).not.toBeNull();
+    expect(tiles()).toHaveLength(24);
+    await waitFor(() => {
+      const without = tiles().filter((t) => drawn(t) === null);
+      // The stub has no line for it.
+      expect(without.map((t) => t.getAttribute('aria-label'))).toEqual([
+        'queue_depth, type not known',
+      ]);
+    });
     const asked = lists.previews.mock.calls.map((c) => c[1].names);
-    // jsdom has no sizes: a list is taken for 480 px high.
-    expect(asked.map((n) => n.length)).toEqual([12, 6]);
-    expect(new Set(asked.flat()).size).toBe(18);
+    // jsdom has no sizes: a list is taken for 480 px high, and all tiles are in sight.
+    expect(asked.map((n) => n.length)).toEqual([12, 12]);
+    expect(new Set(asked.flat()).size).toBe(24);
     expect(lists.previews.mock.calls[0]?.[1].matchers).toEqual([]);
+  });
+
+  it('of the tiles only those in sight are read, and those that are scrolled to', async () => {
+    let scrolled = 0;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const isTile = this.tagName === 'LI' && this.querySelector('[data-type]') !== null;
+      const i = isTile ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+      return new DOMRect(0, isTile ? Math.floor(i / 3) * 172 - scrolled : 0, 300, 500);
+    });
+    try {
+      await openProm();
+      await rested();
+      await waitFor(() => {
+        expect(drawn(tiles()[8])).not.toBeNull();
+      });
+      // The list beside them is taken for 480 px high: 18 rows.
+      expect(drawn(tiles()[23])).toBeNull();
+      scrolled = 1000;
+      fireEvent.scroll(tiles()[0]?.closest('ul') as Element);
+      await rested();
+      await waitFor(() => {
+        expect(drawn(tiles()[23])).not.toBeNull();
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('the number of series is said on pointing, with what is drawn, and to a screen reader', async () => {
