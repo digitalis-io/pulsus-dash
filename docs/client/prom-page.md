@@ -56,9 +56,11 @@ The titles never change, so that a list isn't taken for a filter. **A label is i
 **Long names** (`cutsOf` in `names.ts`). Where a name has no room it gives way in its middle, and the part that stays begins at a word, early enough that no two names of the list read the same (`…receive_bytes_total`, `…transmit_bytes_total`).
 The cut goes by about so many letters as a row has room for; CSS does the rest, so a name with room is whole. The hint has the whole name.
 
-**With a metric chosen** its list is that metric alone, and *Same family and other metrics* brings the others back. A search in the head, or over all lists, looks in all metrics: those that don't fit the filters stand below the others, dim.
+**Where what was pressed goes** (`afterGone` in `browse/traysContext.ts`) the focus goes on into the list, or to the search over everything.
 
-**The functions** open with *+ Function*. The list closes after a press, and after the form of a function that must be told something first; its search is empty the next time.
+**With a metric chosen** its list is that metric alone, and *Same family and other metrics* brings the others back. The list that stands aside isn't read on: its first hundred is all that the page has of it. A search in the head, or over all lists, looks in all metrics: those that don't fit the filters stand below the others, dim.
+
+**The functions** open with *+ Function*. The list opens with its search ready to type in, and closes after a press, and after the form of a function that must be told something first; its search is empty the next time.
 
 **A press** (`usePress`) is an edit of the text as it stands, typed or run. The lists have usually read what the edit must know. What it misses, `factsFor` writes down;
 the page reads that and tries again. A metric chosen first waits for nothing, since nothing depends on its labels yet; a press that depends on a type waits for the types.
@@ -131,7 +133,7 @@ at each step all the same, the choice would change nothing: there are only words
 **Back within one drawing.** The router draws in a transition, so a press and the browser's Back can both be over before anything is drawn. `useTextQuery` therefore follows Back and Forward by the router itself (`Steps.went`), at once: the text and Undo are where the
 address is by the next press, also when the entry was a run of the page that was never drawn. What is drawn later is no news then. The log page has the same.
 
-**Adding to a board** (a tool of the chart, only with `board.write`). A button that can't be pressed for a reason has `aria-disabled` and stays in the reach of the keys, so that its hint can say why:
+**Adding to a board** (a tool of the chart, only with `board.write`). A button that can't be pressed for a reason has `aria-disabled` and stays in the reach of the keys, so that its hint can say why. What the hints say stands under the query as well, at once where nothing can be pointed at, else after a press that can't do more (`data-save-notes`):
 
 | Module | What it does |
 |---|---|

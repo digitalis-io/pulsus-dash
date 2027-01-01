@@ -312,6 +312,17 @@
   text-decoration: underline;
 }
 
+/* What an alert or a panel can't have: in the hints of their buttons, and here where nothing can be pointed at, or once asked for. */
+.saveNotes:not([data-told]) {
+  display: none;
+}
+
+@media (hover: none) {
+  .saveNotes:not([data-told]) {
+    display: block;
+  }
+}
+
 /* What is said only if it takes a while. */
 .later {
   animation: appear var(--motion-quick) linear calc(var(--motion-quick) * 4) both;

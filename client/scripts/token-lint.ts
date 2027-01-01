@@ -97,7 +97,7 @@ function composedFrom(file: string, d: Declaration): string | null {
 function isRaisedCard(d: Declaration, names: readonly string[]): boolean {
   if (d.prop !== 'box-shadow' || !names.some((n) => RAISED.test(n))) return false;
   return (
-    d.parent?.nodes?.some(
+    d.parent?.nodes.some(
       (x) =>
         x.type === 'decl' &&
         (x.prop === 'background' || x.prop === 'background-color') &&

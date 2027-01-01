@@ -191,7 +191,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Take rate out"');
     await expect.poll(() => s.search()['rate']).toBe('off');
     await s.on('button "Function"');
-    await s.on('button "Find a function"');
+    await expect.poll(() => h.focusName()).toBe('searchbox "Find a function"');
     await press('ArrowDown');
     await expect.poll(() => h.focusName()).toBe('grid "Functions"');
     await press('Space');

@@ -74,9 +74,14 @@ for (const theme of ['dark', 'light'] as const)
     await page.locator('[data-functions-open]').click();
     await expect(page.getByRole('dialog', { name: 'Functions' })).toBeVisible();
     await animationsDone(page);
-    await expect(page.locator('main')).toHaveScreenshot(`functions-${theme}.png`, {
-      mask: [page.getByRole('status').filter({ hasText: /series · step/ })],
-    });
+    await expect(page.getByRole('dialog', { name: 'Functions' })).toHaveScreenshot(
+      `functions-${theme}.png`,
+    );
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Functions' })).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    await expect(page.locator('[data-functions]')).toHaveScreenshot(`steps-${theme}.png`);
   });
 
 test('phone', async ({ page }) => {

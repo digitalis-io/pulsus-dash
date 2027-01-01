@@ -148,6 +148,33 @@ describe('unit:query-frame what stands where', () => {
     expect(find).toHaveFocus();
   });
 
+  it('the list of functions opens with its search ready to type in', async () => {
+    await openProm('up');
+    fireEvent.click(within(steps()).getByRole('button', { name: 'Function' }));
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox', { name: 'Find a function' })).toHaveFocus();
+    });
+  });
+
+  it('the focus goes on where what was pressed is gone', async () => {
+    const { user } = await openProm(Q);
+    await user.click(screen.getByRole('button', { name: 'Same family and other metrics' }));
+    const inList = (kind: Card) => () => {
+      expect(card(kind).contains(document.activeElement)).toBe(true);
+    };
+    await waitFor(inList('metric'));
+    await user.click(
+      await within(card('value')).findByRole('button', { name: 'Values of every label' }),
+    );
+    await waitFor(inList('value'));
+    // A function that the search over everything has found goes with its list.
+    await user.type(all(), 'highest few');
+    await user.click(await row('function', /^topk, /));
+    await waitFor(() => {
+      expect(all()).toHaveFocus();
+    });
+  });
+
   it('a board’s filters stand over the query, also folded', async () => {
     await openProm(Q, { extra: '&f=env%3Dprod' });
     const filters = screen.getByRole('list', { name: 'Label filters' });
@@ -176,6 +203,11 @@ describe('unit:query-frame with little room', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Lists' })).toBeNull();
+    });
+    // One more query by the keys: its metric is looked for over the page, as the lists are out of sight.
+    fireEvent.keyDown(document.body, { code: 'KeyN', key: 'KeyN', altKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(all()).toHaveFocus();
     });
     fireEvent.change(all(), { target: { value: 'flight' } });
     key('Enter', all());
