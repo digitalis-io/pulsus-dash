@@ -156,7 +156,7 @@ widget never reaches anything on this page.
 
 ## The history of a board (#990, SRF-023)
 
-`board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. Its own files are below `pages/board/history/`. The rows are parts in `pages/shared/history/`, which the audit log's page (`pages/admin/audit/`) has too.
+`board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. Its own files are below `pages/board/history/`. The rows are parts in `pages/shared/history/`, which [the audit log's page](audit-log.md) has too. `useToAudit` is the way there, for a board that is known to be in Shared.
 
 | File | What |
 |---|---|

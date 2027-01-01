@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.298-rc · 2027-01-01 |
+| **Version** | 1.299-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1398,6 +1398,12 @@ the merge train), nightly (release blocker).
 | `itest:audit-refusals-no-lock` | #992: 2,000 refusals are answered while the audit log's lock is held, and then all are counted | PR | yes |
 | `itest:audit-refused-nobody` | #992: No e-mail, password or token that was sent is in an entry, an answer or the log; whoever is known has their id; administrators alone read it, by the filters | PR | yes |
 | `itest:audit-refusals-stop` | #992: A server that stops writes what it counted, without an address while `server.trusted_proxies` isn't set | PR | yes |
+| `unit:audit-api`, `unit:audit-params` | #992: What the page asks the server, with each filter and without an end while the time is up to now; an export that is given only when its last line is there; the filters in the address and back | PR | yes |
+| `unit:audit-words`, `unit:audit-refused` | #992: A whole sentence for every action, named and not; what is now, and what was only where that is known; refused attempts, one and many, known, unknown and of others, their reasons and addresses | PR | yes |
+| `unit:audit-page`, `unit:audit-links` | #992: The list by day, older ones, each filter asked for once, a late answer, failed reads, both reasons of what is withheld, no permission, sign-in off, the export and its end; the ways in from a board, a rule, a user, an account and a token | PR | yes |
+| `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024 and 1280 px | PR | yes |
+| `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export | PR | yes |
+| `golden:audit` | #992: The list with an entry open, what is withheld and nothing found, in both themes, wide and on a phone | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
 | `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
@@ -2500,3 +2506,4 @@ Meta-testing:
 | 1.296-rc | 2027-01-01 | #992: §7.1 `itest:audit-export`, `itest:audit-export-access`, `itest:audit-export-thing`, `unit:audit-export-broken`, `unit:audit-export-stopping` |
 | 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
 | 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
+| 1.299-rc | 2027-01-01 | #992: §7.1 `unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-links`, `e2e:audit`, `e2e:audit-http`, `golden:audit` |
