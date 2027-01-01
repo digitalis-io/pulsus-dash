@@ -757,7 +757,7 @@
 
 /* What the query looks for. */
 .line [data-lit] {
-  border-radius: var(--space-0-5);
+  border-radius: var(--radius-tag);
   background: var(--query-value);
   color: var(--query-on);
   font-weight: var(--font-weight-semibold);
