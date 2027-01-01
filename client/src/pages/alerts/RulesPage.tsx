@@ -32,6 +32,7 @@ import { formatDate, formatRange, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
 import { HUES } from '../../alerts/hues';
+import type { Target } from '../../alerts/silences/scope';
 import { Bar, ChipRow } from '../../kit/Bar';
 import { Button } from '../../kit/Button';
 import { ButtonLink } from '../../kit/ButtonLink';
@@ -69,7 +70,7 @@ import { ImportDialog } from './ImportDialog';
 import { useWidth } from './shared/useWidth';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
-import { SilenceButton } from './silences/SilenceButton';
+import { SilenceButton, SilenceDialog } from './silences/SilenceButton';
 
 const NOTHING = (): void => undefined;
 
@@ -134,12 +135,14 @@ export function LinkCell({
   }
   if ((links.unlinked ?? 0) > 0) {
     const reason = links.reason === undefined ? '' : ta(REASON_KEY[links.reason]);
+    const text = ta('alerts.link.unlinked', { reason }).replace(/ · $/, '');
     return (
       <span
         className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
         data-link="unlinked"
+        title={text}
       >
-        {ta('alerts.link.unlinked', { reason }).replace(/ · $/, '')}
+        {text}
       </span>
     );
   }
@@ -250,6 +253,11 @@ const ROOM = {
 } as const;
 /** Below this the columns that stay are narrower, so that the title has a part of it. */
 const NARROW = 446;
+/** So much more is needed where a rule is managed from its source, as its badge stands beside the title. */
+const BADGE = 96;
+const LIMITS = [NARROW, ...Object.values(ROOM).flatMap((w) => [w, w + BADGE])];
+/** The last limit that a width has reached: between two of them nothing changes. */
+const atLimit = (width: number): number => Math.max(0, ...LIMITS.filter((l) => l <= width));
 
 function kindLabel(kind: string): string {
   return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
@@ -267,10 +275,9 @@ export function RulesPage(): JSX.Element {
   const maySilence = useCan('alert.silence');
   const searchRef = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const width = useWidth(page, Infinity);
-  const has = (c: keyof typeof ROOM): boolean =>
-    width >= ROOM[c] && (c !== 'silence' || maySilence);
-  const columns = 3 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
+  const width = useWidth(page, Infinity, atLimit);
+  /** What is being silenced: the dialog is the page's, as its row or its column may go meanwhile. */
+  const [silencing, setSilencing] = useState<Target | null>(null);
 
   // `/` focuses the search (§4.5), outside text fields.
   useEffect(() => {
@@ -411,6 +418,10 @@ export function RulesPage(): JSX.Element {
   const [imported, setImported] = useState<number | null>(null);
   const items: (AlertRuleListItem & { readonly readAt: number })[] =
     rules.data?.pages.flatMap((p) => p.items.map((r) => ({ ...r, readAt: p.readAt }))) ?? [];
+  const badge = items.some((r) => managedLabel(r.managedBy) !== null) ? BADGE : 0;
+  const has = (c: keyof typeof ROOM): boolean =>
+    c === 'silence' ? maySilence && width >= ROOM[c] : width >= ROOM[c] + badge;
+  const columns = 3 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
@@ -454,179 +465,188 @@ export function RulesPage(): JSX.Element {
           </>
         }
       >
-        <table
-          className={cx(listTable, styles['ruleTable'])}
-          aria-label={ta('alerts.rules.title')}
-          data-narrow={width < NARROW ? '' : undefined}
-        >
-          <thead>
-            <tr>
-              <th scope="col" className={cx(styles['colTitle'])}>
-                {ta('alerts.rules.columns.title')}
-              </th>
-              <th scope="col" className={cx(styles['colState'])}>
-                {ta('alerts.rules.columns.state')}
-              </th>
-              {has('evaluated') && (
-                <th scope="col" className={cx(styles['colEvaluated'])}>
-                  {ta('alerts.rules.columns.evaluated')}
+        <div className={cx(styles['ruleRoom'])}>
+          <table
+            className={cx(listTable, styles['ruleTable'])}
+            aria-label={ta('alerts.rules.title')}
+            data-narrow={width < NARROW ? '' : undefined}
+          >
+            <thead>
+              <tr>
+                <th scope="col" className={cx(styles['colTitle'])}>
+                  {ta('alerts.rules.columns.title')}
                 </th>
-              )}
-              {has('kind') && (
-                <th scope="col" className={cx(styles['colKind'])}>
-                  {ta('alerts.rules.columns.kind')}
+                <th scope="col" className={cx(styles['colState'])}>
+                  {ta('alerts.rules.columns.state')}
                 </th>
-              )}
-              <th scope="col" className={cx(styles['colSeverity'])}>
-                {ta('alerts.rules.columns.severity')}
-              </th>
-              {has('team') && (
-                <th scope="col" className={cx(styles['colTeam'])}>
-                  {ta('alerts.rules.columns.team')}
+                {has('evaluated') && (
+                  <th scope="col" className={cx(styles['colEvaluated'])}>
+                    {ta('alerts.rules.columns.evaluated')}
+                  </th>
+                )}
+                {has('kind') && (
+                  <th scope="col" className={cx(styles['colKind'])}>
+                    {ta('alerts.rules.columns.kind')}
+                  </th>
+                )}
+                <th scope="col" className={cx(styles['colSeverity'])}>
+                  {ta('alerts.rules.columns.severity')}
                 </th>
-              )}
-              {has('links') && (
-                <th scope="col" className={cx(styles['colLinks'])}>
-                  {ta('alerts.rules.columns.links')}
-                </th>
-              )}
-              {has('version') && (
-                <th scope="col" className={cx(styles['colVersion'])}>
-                  {ta('alerts.rules.columns.version')}
-                </th>
-              )}
-              {has('updated') && (
-                <th scope="col" className={cx(styles['colUpdated'])}>
-                  {ta('alerts.rules.columns.updated')}
-                </th>
-              )}
-              {has('silence') && (
-                <th scope="col" className={cx(styles['colSilence'])}>
-                  <span className={cx(styles['srOnly'])}>{ta('alerts.rules.columns.silence')}</span>
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((r) => {
-              const ms = Date.parse(r.updatedAt);
-              const note = dataNote(r, r.readAt, timeZone);
-              const managed = managedLabel(r.managedBy);
-              const title = (
-                <Link
-                  to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
-                  className={cx(pages['rowLink'])}
-                  title={r.title}
-                  onPointerEnter={() => {
-                    preloadRoute('alertRule');
-                  }}
-                  onFocus={() => {
-                    preloadRoute('alertRule');
-                  }}
-                >
-                  {r.title}
-                </Link>
-              );
-              const row = (
-                <tr
-                  data-rule-row={r.uid}
-                  data-health={healthOf(r)}
-                  className={cx(StateEncoding[healthOf(r)].className)}
-                >
-                  <td className={cx(styles['colTitle'], litRow['lit'])}>
-                    {managed === null ? (
-                      title
-                    ) : (
-                      // The badge's tooltip shows below the row (#672): the title ellipsizes inside
-                      // this line instead of the cell clipping it.
-                      <span className={cx(styles['titleManaged'])}>
-                        {title}
-                        <span className={cx(styles['rowManaged'])} data-managed="">
-                          <ManagedBadge label={managed} />
+                {has('team') && (
+                  <th scope="col" className={cx(styles['colTeam'])}>
+                    {ta('alerts.rules.columns.team')}
+                  </th>
+                )}
+                {has('links') && (
+                  <th scope="col" className={cx(styles['colLinks'])}>
+                    {ta('alerts.rules.columns.links')}
+                  </th>
+                )}
+                {has('version') && (
+                  <th scope="col" className={cx(styles['colVersion'])}>
+                    {ta('alerts.rules.columns.version')}
+                  </th>
+                )}
+                {has('updated') && (
+                  <th scope="col" className={cx(styles['colUpdated'])}>
+                    {ta('alerts.rules.columns.updated')}
+                  </th>
+                )}
+                {has('silence') && (
+                  <th scope="col" className={cx(styles['colSilence'])}>
+                    <span className={cx(styles['srOnly'])}>
+                      {ta('alerts.rules.columns.silence')}
+                    </span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => {
+                const ms = Date.parse(r.updatedAt);
+                const note = dataNote(r, r.readAt, timeZone);
+                const managed = managedLabel(r.managedBy);
+                const title = (
+                  <Link
+                    to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
+                    className={cx(pages['rowLink'])}
+                    title={r.title}
+                    onPointerEnter={() => {
+                      preloadRoute('alertRule');
+                    }}
+                    onFocus={() => {
+                      preloadRoute('alertRule');
+                    }}
+                  >
+                    {r.title}
+                  </Link>
+                );
+                const row = (
+                  <tr
+                    data-rule-row={r.uid}
+                    data-health={healthOf(r)}
+                    className={cx(StateEncoding[healthOf(r)].className)}
+                  >
+                    <td className={cx(styles['colTitle'], litRow['lit'])}>
+                      {managed === null ? (
+                        title
+                      ) : (
+                        // The badge's tooltip shows below the row (#672): the title ellipsizes inside
+                        // this line instead of the cell clipping it.
+                        <span className={cx(styles['titleManaged'])}>
+                          {title}
+                          <span className={cx(styles['rowManaged'])} data-managed="">
+                            <ManagedBadge label={managed} />
+                          </span>
                         </span>
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <RuleStateTag rule={r} />
-                  </td>
-                  {has('evaluated') &&
-                    (r.lastEvalAt === undefined || r.state === undefined ? (
-                      <td className={cx(styles['meta'])} data-last-eval="">
-                        {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                      )}
+                    </td>
+                    <td>
+                      <RuleStateTag rule={r} />
+                    </td>
+                    {has('evaluated') &&
+                      (r.lastEvalAt === undefined || r.state === undefined ? (
+                        <td className={cx(styles['meta'])} data-last-eval="">
+                          {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                        </td>
+                      ) : (
+                        <td
+                          className={cx(styles['meta'])}
+                          data-last-eval=""
+                          title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
+                        >
+                          {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                        </td>
+                      ))}
+                    {has('kind') && (
+                      <td>
+                        <span className={cx(styles['kindTag'])} data-kind={r.kind}>
+                          {kindLabel(r.kind)}
+                        </span>
                       </td>
-                    ) : (
+                    )}
+                    <td>
+                      <SeverityTag severity={r.severity} />
+                    </td>
+                    {has('team') && (
+                      <td
+                        className={cx(styles['meta'], styles['mono'])}
+                        data-owner-team=""
+                        title={r.ownerTeam}
+                      >
+                        {r.ownerTeam ?? '—'}
+                      </td>
+                    )}
+                    {has('links') && (
+                      <td>
+                        <LinkCell links={r.links} />
+                      </td>
+                    )}
+                    {has('version') && (
+                      <td className={cx(styles['meta'], styles['mono'])}>
+                        {ta('alerts.rules.version', { n: r.version })}
+                      </td>
+                    )}
+                    {has('updated') && (
                       <td
                         className={cx(styles['meta'])}
-                        data-last-eval=""
-                        title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
+                        data-relative-time=""
+                        title={`${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)} · ${r.updatedBy.name}`}
                       >
-                        {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                        {relativeTime(ms, r.readAt, timeZone)}
                       </td>
-                    ))}
-                  {has('kind') && (
-                    <td>
-                      <span className={cx(styles['kindTag'])} data-kind={r.kind}>
-                        {kindLabel(r.kind)}
-                      </span>
-                    </td>
-                  )}
-                  <td>
-                    <SeverityTag severity={r.severity} />
-                  </td>
-                  {has('team') && (
-                    <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
-                      {r.ownerTeam ?? '—'}
-                    </td>
-                  )}
-                  {has('links') && (
-                    <td>
-                      <LinkCell links={r.links} />
-                    </td>
-                  )}
-                  {has('version') && (
-                    <td className={cx(styles['meta'], styles['mono'])}>
-                      {ta('alerts.rules.version', { n: r.version })}
-                    </td>
-                  )}
-                  {has('updated') && (
-                    <td
-                      className={cx(styles['meta'])}
-                      data-relative-time=""
-                      title={r.updatedBy.name}
-                    >
-                      {relativeTime(ms, r.readAt, timeZone)}
-                    </td>
-                  )}
-                  {has('silence') && (
-                    <td className={cx(styles['colSilence'])}>
-                      <SilenceButton
-                        as="icon"
-                        target={{ rule: { uid: r.uid, title: r.title }, labels: {} }}
-                      />
-                    </td>
-                  )}
-                </tr>
-              );
-              return (
-                <Fragment key={r.uid}>
-                  {row}
-                  {note !== null && (
-                    <tr
-                      className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
-                      data-rule-note={r.uid}
-                      data-health={healthOf(r)}
-                    >
-                      <td colSpan={columns} className={cx(litRow['lit'])}>
-                        {note}
+                    )}
+                    {has('silence') && (
+                      <td className={cx(styles['colSilence'])}>
+                        <SilenceButton
+                          as="icon"
+                          onOpen={setSilencing}
+                          target={{ rule: { uid: r.uid, title: r.title }, labels: {} }}
+                        />
                       </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+                    )}
+                  </tr>
+                );
+                return (
+                  <Fragment key={r.uid}>
+                    {row}
+                    {note !== null && (
+                      <tr
+                        className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
+                        data-rule-note={r.uid}
+                        data-health={healthOf(r)}
+                      >
+                        <td colSpan={columns} className={cx(litRow['lit'])}>
+                          {note}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         {rules.hasNextPage && (
           <div className={cx(styles['more'])}>
             <Button
@@ -824,6 +844,14 @@ export function RulesPage(): JSX.Element {
           </>
         }
       />
+      {silencing !== null && (
+        <SilenceDialog
+          target={silencing}
+          onClose={() => {
+            setSilencing(null);
+          }}
+        />
+      )}
       <ImportDialog
         key={importRun}
         isOpen={importing}

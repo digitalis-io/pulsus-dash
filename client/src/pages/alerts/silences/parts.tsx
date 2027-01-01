@@ -6,7 +6,7 @@ import { tokensOf, type Names, type Token } from '../../../alerts/silences/scope
 import { ts, type SilenceMessageId } from '../../../alerts/silences/t';
 import { DAY_MIN, MIN } from '../../../alerts/silences/zoned';
 import { cx } from '../../../kit/cx';
-import { Section } from '../../../kit/Section';
+import { Section, type SectionHue } from '../../../kit/Section';
 import styles from './parts.module.css';
 
 export type Glyph =
@@ -43,7 +43,7 @@ export function Tray({
   ...section
 }: {
   readonly name: string;
-  readonly hue: number;
+  readonly hue: SectionHue;
   readonly title: string;
   readonly count?: ReactNode;
   /** At the right end of the head. */
@@ -51,6 +51,7 @@ export function Tray({
   readonly level?: 2 | 3;
   readonly isFilled?: boolean;
   readonly isPadded?: boolean;
+  readonly isWrapped?: boolean;
   readonly children: ReactNode;
 }): JSX.Element {
   return (
