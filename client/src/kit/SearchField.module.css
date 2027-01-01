@@ -1,0 +1,47 @@
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+}
+
+.search:is([data-focus-within], :focus-within) {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.input {
+  flex: 1 1 auto;
+  /* All of the field can be pressed. */
+  align-self: stretch;
+  min-width: 0;
+  min-height: var(--size-target-min);
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.narrow {
+  flex: 0 1 auto;
+  width: calc(var(--space-16) * 2);
+  min-width: var(--space-12);
+}
+
+.wide {
+  flex: 1;
+  min-width: min(calc(var(--space-16) * 3), 100%);
+}
+
+/* A smaller letter makes the phone zoom in. */
+@media (width < 700px) {
+  :is(.narrow, .wide) > .input {
+    font-size: var(--font-size-lg);
+  }
+}

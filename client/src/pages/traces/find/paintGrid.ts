@@ -22,7 +22,7 @@ const TOP = { events: 32, none: 10 } as const;
 /** Between two cells. */
 const GAP = 1;
 /** How much of its colour a cell keeps beside a selection. */
-const BESIDE = 0.55;
+const BESIDE = 0.4;
 const GRID_ALPHA = 0.12;
 const GROUND_ALPHA = 0.03;
 
@@ -126,11 +126,11 @@ function shadesOf(theme: ThemeName, beside: boolean): Shades {
   const key = `${theme} ${String(beside)}`;
   const known = made.get(key);
   if (known !== undefined) return known;
-  // The lightest and the darkest of the ramp are left out: they are the ground or the ink of the other theme.
+  // One alone is told from the ground.
   const ramp = sequentialRamp[theme];
-  const first = theme === 'dark' ? 0.6 : 0.2;
+  const first = theme === 'dark' ? 0.3 : 0.8;
   const all = Array.from({ length: SHADES }, (_, i) => {
-    const k = first + (i / (SHADES - 1)) * 6.4;
+    const k = first + (i / (SHADES - 1)) * (ramp.length - 1 - first);
     const at = Math.floor(k);
     const [a = '', b = a] = ramp.slice(at, at + 2);
     const own = mix(a, b, k - at);
@@ -173,6 +173,11 @@ export function paintGrid(
   g.globalAlpha = 1;
 
   const { sel } = m;
+  const lit = sel === null ? null : at.box(sel);
+  if (lit !== null) {
+    g.fillStyle = c.selection;
+    g.fillRect(lit.x, lit.y, lit.w, lit.h);
+  }
   for (let r = 0; r < grid.rows; r++) {
     const [min, max] = rowBounds(grid, r);
     const [top, foot] = [at.y(max), at.y(Math.max(1, min))];

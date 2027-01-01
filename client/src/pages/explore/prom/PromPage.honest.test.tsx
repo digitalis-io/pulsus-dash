@@ -9,6 +9,7 @@ import { REST_MS } from '../../../explore/lists/rest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   card,
+  field,
   later,
   listApi,
   openProm,
@@ -36,7 +37,7 @@ const page = (items: readonly ListedName[], more: Partial<ListPage<ListedName>> 
 const down = () => Promise.reject(new ApiError('unavailable', 'x'));
 const never = () => new Promise<never>(() => undefined);
 const enter = (kind: 'metric' | 'label' | 'value') => {
-  fireEvent.keyDown(card(kind).querySelector('[data-tray-search]') as Element, { key: 'Enter' });
+  fireEvent.keyDown(field(kind), { key: 'Enter' });
 };
 /** The stub, but `own` for some requests. */
 const withNames = (own: (a: NamesRequest) => Promise<ListPage<ListedName>> | null) =>
@@ -189,7 +190,7 @@ describe('unit:prom-lists-honest labels', () => {
     search('label', 'servi');
     enter('label');
     await waitFor(() => {
-      expect(within(card('value')).getByRole('heading')).toHaveTextContent('service');
+      expect(card('value')).toHaveAccessibleName('Values of service');
     });
   });
 });

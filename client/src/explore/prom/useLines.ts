@@ -17,6 +17,8 @@ export interface LinesInput {
   readonly hand: number;
   readonly inHand: Hand;
   readonly editor: RefObject<QueryEditorHandle | null>;
+  /** Goes into the search of the metrics. */
+  readonly toMetrics: () => void;
   /** Before any of it: presses that wait end. */
   readonly onStart: () => void;
   readonly announce: (words: string) => void;
@@ -27,7 +29,7 @@ const writes = (e: KeyboardEvent): boolean =>
   !e.code.startsWith('Arrow') && `Key${e.key.toUpperCase()}` !== e.code;
 
 export function useLines(p: LinesInput) {
-  const { queries, hand, inHand, editor, onStart, announce } = p;
+  const { queries, hand, inHand, editor, toMetrics, onStart, announce } = p;
   const { act, turn, draft } = p.query;
   /** After a key on what is gone now. */
   const toEditor = useCallback(() => {
@@ -83,18 +85,9 @@ export function useLines(p: LinesInput) {
       if (!byKey) return;
       if (of !== null) toEditor();
       // It begins with a metric.
-      else
-        requestAnimationFrame(() => {
-          const field = document.querySelector<HTMLElement>(
-            '[data-tray="metric"] [data-tray-search]',
-          );
-          field?.focus();
-          // Folded, the head of the metrics leads there.
-          if (document.activeElement !== field)
-            document.querySelector<HTMLElement>('[data-strip] [data-kind="metric"]')?.focus();
-        });
+      else requestAnimationFrame(toMetrics);
     },
-    [onStart, act, said, toEditor],
+    [onStart, act, said, toEditor, toMetrics],
   );
   const isFull = queries.length >= MOST_QUERIES;
   /** The key that did something last, while it is held. */

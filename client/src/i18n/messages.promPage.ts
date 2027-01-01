@@ -109,7 +109,10 @@ export const promPageMessages = {
   'metrics.series.one': '1 series',
   'metrics.series.about': 'about {n} series',
   'metrics.family': 'Same family',
+  lists: 'Lists',
   'metrics.others': 'Other metrics',
+  'metrics.all': 'Same family and other metrics',
+  'functions.open': 'Function',
   'metrics.rest': '{n} without these',
   'metrics.rest.hide': 'Hide those without these',
   'metrics.dim.filter': 'has none of these filters',
@@ -146,7 +149,6 @@ export const promPageMessages = {
   'chart.many': '{series}, too many for a small chart.',
   'chart.many.some': 'Too many series for a small chart.',
   'chart.none': 'No data for this time and these filters.',
-  'chart.other': 'No small chart: the query has other filters for it than for the first metric.',
   'chart.failed': 'The small chart couldn’t be read.',
 
   // What is chosen in a column, in short.
@@ -186,6 +188,11 @@ export const promPageMessages = {
   // Values.
   values: 'Values',
   'values.any': 'of any label',
+  'values.of': 'of {label}',
+  'values.of.name': 'Values of {label}',
+  'values.in': 'in {metric}',
+  'values.in.one': 'in 1 metric',
+  'values.in.n': 'in {n} metrics',
   'values.find': 'Find a value',
   'values.short': 'Value',
   'values.all': 'Values of every label',
@@ -230,7 +237,6 @@ export const promPageMessages = {
   // The query.
   placeholder: 'PromQL, written by what you choose. You can also type here.',
   'placeholder.short': 'Or type PromQL',
-  notRun: 'Not run yet',
   'run.metrics': 'Run on {n} metrics',
   'run.metrics.one': 'Run on 1 metric',
   close: 'Close the bracket',
@@ -238,7 +244,6 @@ export const promPageMessages = {
   blank: 'A query without a metric or a filter would read everything. Choose one first.',
 
   // Several queries: each has a letter, and the lists are about the one in hand.
-  'query.nth': 'Query {letter}',
   'query.other': 'Query {letter}: {text}',
   'query.switch': 'Work on query {letter}. Alt+Shift+↑ and ↓ go through them.',
   'query.new': 'Add query',

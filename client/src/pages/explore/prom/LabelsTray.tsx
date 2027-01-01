@@ -286,7 +286,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
           <Marked pieces={marked(name, words)} />
         </span>
         {about === '' ? (
-          <span className={cx(styles['number'], styles['ofKind'])}>{n}</span>
+          <span className={cx(styles['number'])}>{n}</span>
         ) : (
           <span className={cx(styles['asked'])} data-tip={about} data-tip-cut="">
             {about}

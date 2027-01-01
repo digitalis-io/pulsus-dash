@@ -71,9 +71,15 @@ export const head = (field: string, n: string) =>
   new RegExp(`^${field} ?, values: *${n.replace('+', '\\+')}$`);
 export const chips = () =>
   [...document.querySelectorAll('[data-log-chips] li')].map((c) => c.textContent);
-/** The rows of texts in the lines, in words. */
+/** The empty row that is always there. */
+export const newText = () => {
+  const field = document.querySelector<HTMLInputElement>('input[data-line-new]');
+  if (field === null) throw new Error('no empty row');
+  return field;
+};
+/** The rows of texts in the lines, in words, without the empty one. */
 export const lines = () =>
-  [...document.querySelectorAll('[data-line]')].map((r) =>
+  [...document.querySelectorAll('[data-line]:not([data-blank])')].map((r) =>
     (r.getAttribute('aria-label') ?? '').replace(/^\d+ of \d+, /, ''),
   );
 export const undoKey = async (o: KeyboardEventInit = {}) => {

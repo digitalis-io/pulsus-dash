@@ -4,12 +4,12 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { open, searchOf } from './helpers.ts';
+import { card, field, openFunctions } from './promLists.ts';
 
 const PAGE = (tenant: string, q: string) =>
   `/t/${tenant}/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
 const W = '[$__rate_interval]';
 const query = (page: Page) => expect.poll(() => searchOf(page)['q'] ?? '');
-const card = (page: Page, kind: string) => page.locator(`[data-tray="${kind}"]`);
 const step = (page: Page, fn: string) => page.locator(`[data-step="${fn}"]`);
 const ready = (page: Page) => page.locator('[data-chart-frame][data-frame-ready="true"]');
 
@@ -44,14 +44,18 @@ test.describe('e2e:prom-page-steps', () => {
     await open(page, PAGE('demo', `topk(10, sum by (service) (${rate}))`));
     await expect(ready(page)).toBeVisible();
     await expectTidy(page);
-    await step(page, 'rate').getByRole('button', { name: 'Time of rate' }).click();
+    await step(page, 'rate')
+      .getByRole('button', { name: /^Time of rate: / })
+      .click();
     await page.getByRole('option', { name: '5m', exact: true }).click();
     await query(page).toBe('topk(10, sum by (service) (rate(http_requests_total[5m])))');
     const top = step(page, 'topk').getByRole('textbox', { name: 'Number of topk' });
     await top.fill('3');
     await top.press('Enter');
     await query(page).toBe('topk(3, sum by (service) (rate(http_requests_total[5m])))');
-    await step(page, 'sum').getByRole('button', { name: 'Labels of sum' }).click();
+    await step(page, 'sum')
+      .getByRole('button', { name: /^Labels of sum: / })
+      .click();
     await page.getByRole('option', { name: 'method' }).click();
     await query(page).toBe('topk(3, sum by (service, method) (rate(http_requests_total[5m])))');
     await page.keyboard.press('Escape');
@@ -62,9 +66,8 @@ test.describe('e2e:prom-page-steps', () => {
 
   test('two metrics by the keys alone', async ({ page }) => {
     await open(page, PAGE('demo', `rate(cache_hits_total${W})`));
-    await card(page, 'function')
-      .getByRole('textbox', { name: 'Find a function' })
-      .fill('ratio share');
+    await openFunctions(page);
+    await (await field(page, 'function')).fill('ratio share');
     await page.keyboard.press('Enter');
     const find = page.getByRole('searchbox', { name: 'Find the other metric' });
     await expect(find).toBeFocused();
@@ -95,7 +98,7 @@ test.describe('e2e:prom-page-steps', () => {
     test(`${s.tenant}: a label of another metric in one press`, async ({ page }) => {
       await open(page, PAGE(s.tenant, `rate(${s.metric}${W})`));
       const labels = card(page, 'label');
-      await labels.getByRole('textbox').fill(s.label);
+      await (await field(page, 'label')).fill(s.label);
       const row = labels.locator(`[data-key=" lent ${s.label}"]`);
       await row.hover();
       await row.getByRole('button', { name: `Group by ${s.label}` }).click();
@@ -118,7 +121,7 @@ test.describe('e2e:prom-page-steps', () => {
     await query(page).toBe('go_goroutines{pod=~".*-1.*"}');
   });
 
-  test('many functions: each row keeps its height, and they scroll', async ({ page }) => {
+  test('many functions: each keeps its height, on as many lines as they need', async ({ page }) => {
     const one = `rate(http_requests_total${W})`;
     await open(
       page,
@@ -149,10 +152,9 @@ test.describe('e2e:prom-page-steps', () => {
         page,
         PAGE('demo', `container_memory_cache / on (namespace) group_left () ${long} * 100`),
       );
-      if (width < 700) await page.getByRole('radio', { name: 'Functions' }).click();
       const row = step(page, 'share_of');
-      const pairs = row.getByRole('button', { name: 'How they pair' });
-      await expect(pairs).toHaveText(/^0 of [\d,]+$/);
+      const pairs = row.getByRole('button', { name: /^How they pair: / });
+      await expect(pairs).toHaveText(/0 of [\d,]+$/);
       await expect(row).toContainText(long);
       const cut = await row
         .locator('span')
@@ -184,7 +186,6 @@ test.describe('e2e:prom-page-steps', () => {
       page,
       PAGE('demo', `topk(10, sum by (service) (rate(http_requests_total${W}) * 60))`),
     );
-    await page.getByRole('radio', { name: 'Functions' }).click();
     await expect(step(page, 'rate')).toBeVisible();
     await expectTidy(page);
     const wide = await page.evaluate(

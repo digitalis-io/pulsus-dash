@@ -55,6 +55,10 @@ const SILENCE_TIME = /^(?:((?:Start|End|Last) day): .*|Silence (?:until|from|eve
 const TIME_RANGE_NAME =
   /^(?:Last \d+ (?:minutes?|hours?|days?)|\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{2}:\d{2}:\d{2} – |now[-/\w]* to )/;
 
+/** What a function of a PromQL query works with, whose value follows: one control, whatever is chosen in it. */
+const OF_FUNCTION =
+  /^((?:Time|Unit|Labels|Values) of \S+|How often \S+ looks|How far \S+ (?:goes back|looks ahead)|What \S+ gives|How much earlier|How they pair|How it fits|Moment|Limit)(: .*)?$/;
+
 /** The names on the page that a name of `parseSnapshot` stands for, where it isn't the name itself. */
 export function namesOfKey(name: string): string | RegExp {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -63,6 +67,7 @@ export function namesOfKey(name: string): string | RegExp {
   if (name === '<time range>') return TIME_RANGE_NAME;
   if (name === '<silence>') return /^Silence (?:until|from|every) /;
   if (/^(?:Start|End|Last) day$/.test(name)) return new RegExp(`^${name}: `);
+  if (OF_FUNCTION.test(name)) return new RegExp(`^${escaped}: `);
   return name;
 }
 
@@ -131,6 +136,7 @@ export function parseSnapshot(yaml: string): string[] {
     // The days and the Save of a silence are named by the time that is chosen: each is one control.
     if (role === 'button')
       name = name.replace(SILENCE_TIME, (_, day?: string) => day ?? '<silence>');
+    if (role === 'button') name = name.replace(OF_FUNCTION, '$1');
     if (role === 'button' || role === 'link') name = name.replace(OF_SILENCE, '$1: <reason>');
     if (role === 'checkbox') name = name.replace(LEFT_OUT, '$1');
     const base = `${role} "${name}"`;

@@ -1,0 +1,98 @@
+/* A panel: the card, its header with the title, what is beside it and the tools, and its body. A board's panel has these too
+   (`Board.module.css` composes them), and whatever only a board knows. */
+/* A panel is an elevated card (#282 Part 2a, VL-004 as amended) with one edge, the elevation's ring:
+   no border of its own (a border sat between the ring and the inner highlight, a second edge). The
+   surface takes the card sheen; forced colours draw a border instead. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .panel {
+    background: var(--surface-1);
+  }
+}
+
+@media (forced-colors: active) {
+  .panel {
+    border: var(--border-hairline) solid CanvasText;
+    background: var(--surface-1);
+    box-shadow: none;
+  }
+}
+
+.panelHeader {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: var(--size-board-panel-header);
+  padding: 0 var(--space-1) 0 var(--space-3);
+  /* Short notes in a narrow header (`BarsNote`). */
+  container: bars-note / inline-size;
+}
+
+.titles {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.untitled {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+.unit {
+  flex: none;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* Tools stay in the tab order and the accessibility tree; they show on hover and focus. They lie
+   over the header's end instead of taking its width, so the title gets the space first (a narrow
+   panel's title is not cut for tools nobody sees); shown, they cover the end of the row. */
+.tools {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-2);
+  background: var(--surface-1);
+  opacity: 0;
+  transition: opacity var(--motion-quick) var(--motion-easing-out);
+}
+
+.panel:hover .tools,
+.panel:focus-within .tools {
+  opacity: 1;
+}
+
+.body {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 var(--space-3) var(--space-3);
+}
