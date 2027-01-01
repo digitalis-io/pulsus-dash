@@ -54,6 +54,7 @@ for (const theme of ['dark', 'light'] as const)
         await expect(page.getByText(/^(Unbroken|Broken)/)).toBeVisible();
         if (how === '')
           await page.getByRole('button', { name: 'Compare with a noted hash' }).click();
+        await expect(page.getByRole('button', { name: 'Close' })).toBeEnabled();
         await shot(`check-${how === '' ? 'sound' : how}`);
       }
     });
