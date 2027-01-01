@@ -244,16 +244,20 @@ WITH page AS MATERIALIZED (
     AND (d.everybodys OR d.mine)
     AND ($3::text = '' OR strpos(lower(b.title COLLATE "C"), lower($3::text COLLATE "C")) > 0)
     AND ($4::timestamptz IS NULL OR b.deleted_at < $4::timestamptz OR b.deleted_at = $4::timestamptz AND b.id > $5::uuid)
-  ORDER BY b.deleted_at DESC, b.id LIMIT $6::int)
+  ORDER BY b.deleted_at DESC, b.id LIMIT $6::int),
+named AS (SELECT p.id, p.uid, p.title, p.deleted_at, p.delete_event, p.path, p.personal, p.homeless, p.private, p.folder, coalesce(
+    (SELECT h.uid FROM board_events h WHERE h.org_id = $1 AND h.board_id = p.id AND h.live ORDER BY h.version DESC, h.at DESC, h.id DESC LIMIT 1),
+    (SELECT a.resource_id FROM audit_events a WHERE a.org_id = $1 AND a.resource_kind = 'board' AND a.action = 'board.uid.free'
+      AND a.diff @> jsonb_build_array(jsonb_build_object('op', 'replace', 'path', '/uid', 'value', p.uid)) ORDER BY a.at DESC LIMIT 1), p.uid) AS had FROM page p)
 SELECT g.id, g.uid, g.title, g.deleted_at, g.personal::boolean AS personal, g.folder::text AS folder, g.private::boolean AS private,
   (CASE WHEN g.homeless THEN '{}' ELSE coalesce((SELECT array_agg(a.title ORDER BY char_length(a.path)) FROM folders a WHERE a.org_id = $1 AND starts_with(g.path, a.path)
     AND a.deleted_at IS NULL AND a.uid <> 'root' AND NOT (a.parent_id IS NULL AND a.owner_id IS NOT NULL) AND (a.owner_id IS NULL OR a.owner_id = $2::uuid)), '{}') END)::text[] AS place,
   (CASE WHEN EXISTS (SELECT 1 FROM folders x WHERE x.org_id = $1 AND x.id = e.from_folder AND x.deleted_at IS NOT NULL
     AND (x.owner_id IS NULL OR x.owner_id = $2::uuid)) THEN e.from_titles END)::text[] AS folder_gone,
-  coalesce(e.uid <> g.uid, false)::boolean AS link_taken, coalesce(o.uid, '')::text AS opens_uid, coalesce(o.title, '')::text AS opens_title, e.author_kind, e.author_id
-FROM page g LEFT JOIN board_events e ON e.org_id = $1 AND e.board_id = g.id AND e.id = g.delete_event
+  (g.had <> g.uid)::boolean AS link_taken, coalesce(o.uid, '')::text AS opens_uid, coalesce(o.title, '')::text AS opens_title, e.author_kind, e.author_id
+FROM named g LEFT JOIN board_events e ON e.org_id = $1 AND e.board_id = g.id AND e.id = g.delete_event
 LEFT JOIN LATERAL (SELECT n.uid, n.title FROM boards n JOIN folders h ON h.org_id = n.org_id AND h.id = n.folder_id
-  WHERE n.org_id = $1 AND n.uid = e.uid AND n.id <> g.id AND n.deleted_at IS NULL AND (h.owner_id IS NULL OR h.owner_id = $2::uuid)) o ON true
+  WHERE n.org_id = $1 AND n.uid = g.had AND n.id <> g.id AND n.deleted_at IS NULL AND (h.owner_id IS NULL OR h.owner_id = $2::uuid)) o ON true
 ORDER BY g.deleted_at DESC, g.id
 `
 
@@ -286,7 +290,7 @@ type DeletedBoardsRow struct {
 // audience: viewer
 // The deleted boards that show to the viewer, who may edit boards, the last deleted first, after a cursor; q is a part of the title, as in ListBoards. place is the way to
 // the folder that a board would come back into, folder_gone the one to the folder it was deleted in, when that is deleted too, and opens the live board that has the
-// uid it had, if the viewer may see that one. private is as in HistoryBoard. Whatever a row needs beside itself is looked up for a page that is made first.
+// uid it had, if the viewer may see that one. private and the uid it had are as in HistoryBoard. Whatever a row needs beside itself is looked up for a page that is made first.
 func (q *Queries) DeletedBoards(ctx context.Context, arg DeletedBoardsParams) ([]DeletedBoardsRow, error) {
 	rows, err := q.db.Query(ctx, deletedBoards,
 		arg.OrgID,
@@ -393,7 +397,10 @@ const historyBoard = `-- name: HistoryBoard :one
 SELECT b.id, b.uid, b.title, b.head_version, b.etag, b.folder_id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal,
   (CASE WHEN f.owner_id IS NOT NULL AND (f.parent_id IS NULL OR f.deleted_at IS NOT NULL) THEN 'personal' WHEN f.deleted_at IS NOT NULL THEN 'root' ELSE f.uid END)::text AS folder,
   (b.deleted_at IS NOT NULL AND f.owner_id IS NULL AND NOT d.everybodys)::boolean AS private,
-  coalesce((SELECT e.uid <> b.uid FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event), false)::boolean AS link_taken
+  (b.deleted_at IS NOT NULL AND b.uid <> coalesce(
+    (SELECT e.uid FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.live ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT 1),
+    (SELECT a.resource_id FROM audit_events a WHERE a.org_id = $1 AND a.resource_kind = 'board' AND a.action = 'board.uid.free'
+      AND a.diff @> jsonb_build_array(jsonb_build_object('op', 'replace', 'path', '/uid', 'value', b.uid)) ORDER BY a.at DESC LIMIT 1), b.uid))::boolean AS link_taken
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 CROSS JOIN LATERAL (SELECT
   CASE WHEN b.delete_event IS NOT NULL THEN
@@ -404,15 +411,15 @@ CROSS JOIN LATERAL (SELECT
           SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
             AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END AS everybodys,
   CASE WHEN b.delete_event IS NOT NULL THEN
-      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND e.author_id = $1::uuid)
-    ELSE EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version AND v.author_id = $1::uuid) END AS mine) d
-WHERE b.org_id = $2 AND b.uid = $3 AND (f.owner_id IS NULL OR f.owner_id = $1::uuid)
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND e.author_id = $2::uuid)
+    ELSE EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version AND v.author_id = $2::uuid) END AS mine) d
+WHERE b.org_id = $1 AND b.uid = $3 AND (f.owner_id IS NULL OR f.owner_id = $2::uuid)
   AND (b.deleted_at IS NULL OR $4::boolean AND (d.everybodys OR d.mine))
 `
 
 type HistoryBoardParams struct {
-	Viewer pgtype.UUID
 	OrgID  pgtype.UUID
+	Viewer pgtype.UUID
 	Uid    string
 	Edits  bool
 }
@@ -439,11 +446,12 @@ type HistoryBoardRow struct {
 // The board whose history is asked for: a live one that the viewer may see, or a deleted one for those who may edit boards, when its deletion shows. Of a deletion without an
 // event the head decides: it must be everybody's or the viewer's own, by more than having been live.
 // folder is where it is, or comes back to: the top of its area when its folder is deleted. private: it is deleted and in Shared, but its deletion isn't everybody's: d tells
-// that from the viewer's own. link_taken: it got another uid since it was deleted.
+// that from the viewer's own. link_taken: it got another uid since it was deleted. The uid
+// it had is that of the last event of the live board, which is its deletion if that has one; without any event the audit entry of the uid that it gave up tells, if it was in Shared.
 func (q *Queries) HistoryBoard(ctx context.Context, arg HistoryBoardParams) (HistoryBoardRow, error) {
 	row := q.db.QueryRow(ctx, historyBoard,
-		arg.Viewer,
 		arg.OrgID,
+		arg.Viewer,
 		arg.Uid,
 		arg.Edits,
 	)
@@ -566,8 +574,10 @@ func (q *Queries) KeepPrivateDeleted(ctx context.Context, arg KeepPrivateDeleted
 const lastReturn = `-- name: LastReturn :one
 SELECT coalesce((SELECT e.kind = 'undelete' AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = $1::uuid) FROM board_events e
     WHERE e.org_id = $2 AND e.board_id = $3 ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT 1), false)::boolean AS returned,
-  coalesce((SELECT e.uid <> $4::text FROM board_events e
-    WHERE e.org_id = $2 AND e.board_id = $3 AND e.kind = 'delete' ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT 1), false)::boolean AS link_taken
+  ($4::text <> coalesce(
+    (SELECT e.uid FROM board_events e WHERE e.org_id = $2 AND e.board_id = $3 AND e.live ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT 1 OFFSET 1),
+    (SELECT a.resource_id FROM audit_events a WHERE a.org_id = $2 AND a.resource_kind = 'board' AND a.action = 'board.uid.free'
+      AND a.diff @> jsonb_build_array(jsonb_build_object('op', 'replace', 'path', '/uid', 'value', $4::text)) ORDER BY a.at DESC LIMIT 1), $4::text))::boolean AS link_taken
 `
 
 type LastReturnParams struct {
@@ -583,7 +593,7 @@ type LastReturnRow struct {
 }
 
 // After HistoryBoard, of a live board: whether coming back was the last that happened to it, as far as the viewer may know, and whether it has another uid than
-// at its last deletion.
+// at its last deletion: the last event of the live board before its return tells, as in HistoryBoard.
 func (q *Queries) LastReturn(ctx context.Context, arg LastReturnParams) (LastReturnRow, error) {
 	row := q.db.QueryRow(ctx, lastReturn,
 		arg.Viewer,

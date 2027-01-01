@@ -1879,7 +1879,7 @@ rules that the caller may not read only `hidden` is told.
 | `folder`, `place`, `area` | where the board would come back to: the folder's uid and the titles on the way to it |
 | `folderGone` | the way to the folder it was deleted in, if that is deleted too. The board is in the folder around that one by now |
 | `private` | it was deleted in somebody's Personal area and came to Shared with its folder: a leaver's area, or a folder that an older server shared. Only that person finds it, and everybody sees it once it is back |
-| `linkTaken`, `linkOpens` | another board [got its uid](#ids-of-the-callers-choice), so it has another one; and which board its old link opens, if the caller may see that |
+| `linkTaken`, `linkOpens` | another board [got its uid](#ids-of-the-callers-choice), so it has another one; and which board its old link opens, if the caller may see that. For a board that has no event in its history the [audit log](database.md) tells, for 13 months and not of a board in Personal: there `linkTaken` may be false though the uid went away |
 | `deletedBy` | absent for a board deleted before migration 55, by an older server, or with the area of a leaver |
 
 `uid` is the one that the board has now. `nextCursor` goes into `cursor` for the next page.

@@ -56,6 +56,9 @@ When a deleted board is [brought back](boards-api.md#deleted-boards), the marked
 changed meanwhile, also when their rule was saved in between. Links of another board that had the uid before stay marked. Of a link marked without a board, by an older server, nobody knows whose it was; it counts as the returning
 board's only if the audit log has no `board.uid.free` of the uid, so if there never was another board.
 
+**Known limit:** the audit log ends after 13 months. If the uid went to another board longer ago, a link marked without a board can be taken for one of the board that comes back, though it was made for the other. Only the link that is shown is
+wrong then: no rule changes and each goes on with its own queries. Links marked since migration 55 name their board and aren't concerned.
+
 If the uid was given away, the board comes back under another one and its rules stay `unlinked` · `boardDeleted`: their links name the old uid, which is another board's.
 
 `TestBoardUndeleteLinks`, `TestOwnUIDLinks`, `TestOwnUIDLinksOfRestoredRule`, `TestOwnUIDLinkBesideDelete`, `TestOwnUIDLinksDeletedBefore`.
