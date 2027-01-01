@@ -292,9 +292,10 @@ function LogsView(): JSX.Element {
   /** The box waits for the query for everything, or for the fields, and goes on by itself. */
   const [waits, setWaits] = useState<'place' | 'fields' | null>(null);
   /** A press that waits for the query for everything. */
-  const later = useRef<{ readonly text: string; readonly edits: Edit | readonly Edit[] } | null>(
-    null,
-  );
+  const [later, setLater] = useState<{
+    readonly text: string;
+    readonly edits: Edit | readonly Edit[];
+  } | null>(null);
 
   const onBox = useCallback(
     (text: string) => {
@@ -320,8 +321,7 @@ function LogsView(): JSX.Element {
       setNotices(no === null ? NO_NOTICES : refusal(no));
       // A row of a text waits by itself, as it can still be changed.
       const isRow = 'do' in edits && edits.do === 'line';
-      later.current =
-        no === 'needs-label' && everything === null && !isRow ? { text, edits } : null;
+      setLater(no === 'needs-label' && everything === null && !isRow ? { text, edits } : null);
       return no === null || no === 'same';
     },
     [apply, draft, everything, refusal],
@@ -357,12 +357,10 @@ function LogsView(): JSX.Element {
     latest.current = { submit, edit, waits };
   });
   useEffect(() => {
-    const press = later.current;
-    if (everything === null || press === null) return;
-    later.current = null;
+    if (everything === null || later === null) return;
     // Its place may be another by now.
-    if (press.text.trim() === '' || draft.get() === press.text) latest.current.edit(press.edits);
-  }, [everything, draft]);
+    if (later.text.trim() === '' || draft.get() === later.text) latest.current.edit(later.edits);
+  }, [everything, later, draft]);
   useEffect(() => {
     const l = latest.current;
     const goesOn =
@@ -447,6 +445,8 @@ function LogsView(): JSX.Element {
   const onDraft = useCallback(
     (d: string) => {
       draft.set(d);
+      // A press was about the text before.
+      setLater(null);
       setRunRefusal(null);
     },
     [draft],
@@ -762,6 +762,7 @@ function LogsView(): JSX.Element {
                 ? () => {
                     setNotices(NO_NOTICES);
                     setWaits(null);
+                    setLater(null);
                     box.set('');
                     query.clear(everything ?? '');
                   }

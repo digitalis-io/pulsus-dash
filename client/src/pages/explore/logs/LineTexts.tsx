@@ -4,7 +4,6 @@
  */
 import {
   memo,
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -26,7 +25,7 @@ import {
   type LineAsk,
   type LineKind,
 } from '../../../editor/lang/logql/lineTexts';
-import { readQuery } from '../../../editor/lang/logql/read';
+import { changesLine, readQuery } from '../../../editor/lang/logql/read';
 import { follow, NO_ITEMS, ready, type LineItem } from '../../../explore/logs/lineItems';
 import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
@@ -104,10 +103,12 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const [patterns, setPatterns] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(() => lineRows(q, patterns), [q, patterns]);
   const slot = q.stages.slice(0, slotOf(q.stages)).filter((s) => s.kind === 'line').length;
+  /** A new row goes behind the stages that change the line, and looks at the changed one. */
+  const isNewChanged = q.stages.some(changesLine);
   const [state, setState] = useState(NO_ITEMS);
   let now = state;
   if (state.rows !== rows) {
-    now = follow(state, rows, slot);
+    now = follow(state, rows, slot, isNewChanged);
     setState(now);
   }
   const { items } = now;
@@ -131,17 +132,17 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     field.focus();
   });
 
-  const setDraft = useCallback((id: number, a: LineAsk | null) => {
+  const setDraft = (id: number, a: LineAsk | null) => {
     setState((s) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, draft: a } : i)),
     }));
-  }, []);
+  };
 
   /** Runs a row as it stands, unless something in it is wrong. */
   const commit = (i: LineItem, a: LineAsk) => {
     const ran = i.row?.ask ?? null;
-    const asks = ready(a, ran, i.row?.changed);
+    const asks = ready(a, ran, i.row?.changed ?? isNewChanged);
     if (asks === null || going.current === i.id) return;
     const meaning = meaningOfAsk(asks);
     if (patterns.has(meaning) !== (asks.kind === 'pattern')) {
@@ -253,6 +254,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
               key={i.id}
               {...rest}
               ask={ask}
+              isChanged={i.row?.changed ?? isNewChanged}
               hint={isOnlyAddress && k === 0 ? tl('line.hint.address') : null}
               onDraft={(a) => {
                 setDraft(i.id, a);
@@ -352,6 +354,8 @@ function HandRow(p: RowProps & { readonly onTurn: () => void }): JSX.Element {
 
 interface AskRowProps extends RowProps {
   readonly ask: LineAsk;
+  /** It looks at a line that a stage before it has changed. */
+  readonly isChanged: boolean;
   readonly hint: string | null;
   readonly onDraft: (a: LineAsk | null) => void;
   readonly onCommit: (a: LineAsk) => void;
@@ -378,7 +382,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
         : faultOf(
             ask.kind,
             ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text,
-            row?.changed,
+            p.isChanged,
           ),
   );
   const isBare = ask.texts.every(isEmpty);

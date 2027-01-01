@@ -199,6 +199,11 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     await act(() => s.router.navigate('/t/demo/boards'));
     await act(() => s.router.navigate('/t/demo/query/logql'));
+    // The address has no time, so it is another range with a question of its own.
+    await waitFor(() => {
+      expect(s.begins).toHaveLength(2);
+    });
+    await s.begins[1]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     await screen.findByRole('button', { name: 'shop' });
     await press('shop');
     type('one');
