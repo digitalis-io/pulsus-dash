@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -99,12 +98,15 @@ func (q *listAsk) sameList() *rowList {
 	return v.(*rowList)
 }
 
-// fits is the text that is looked for, in any case; nil: everything fits.
-func (q *listAsk) fits() *regexp.Regexp {
-	if q.find == "" {
-		return nil
+// fits is which names were asked for: certain ones, or those with a text, in any case.
+func (q *listAsk) fits() func(string) bool {
+	switch {
+	case q.only != nil:
+		return func(s string) bool { return slices.Contains(q.only, s) }
+	case q.find != "":
+		return containing(q.find).MatchString
 	}
-	return containing(q.find)
+	return func(string) bool { return true }
 }
 
 // whole reports whether everything is listed that there is.
@@ -171,9 +173,9 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 			return nil, err
 		}
 	}
-	re, seen := q.fits(), map[string]bool{}
+	fits, seen := q.fits(), map[string]bool{}
 	add := func(name string, checked bool) {
-		if seen[name] || re != nil && !re.MatchString(name) {
+		if seen[name] || !fits(name) {
 			return
 		}
 		seen[name] = true
@@ -547,7 +549,7 @@ func (q *listAsk) oneByOne(ctx context.Context, known func(name string) (x *list
 // numbers is how many values the labels of q.only have.
 func (q *listAsk) numbers(ctx context.Context) (*rowList, error) {
 	hand := *q
-	hand.only, hand.wait = nil, false
+	hand.wait = false
 	all, err := hand.allLabels(ctx)
 	if err != nil {
 		return nil, err

@@ -92,9 +92,9 @@ func tooShort() *reqError {
 func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 	uses, err := q.boardUses(ctx)
 	l.missed(api.ListMissingUses, err)
-	re, seen := q.fits(), map[string]bool{}
+	fits, seen := q.fits(), map[string]bool{}
 	add := func(value string, checked bool) {
-		if seen[value] || re != nil && !re.MatchString(value) {
+		if seen[value] || !fits(value) {
 			return
 		}
 		seen[value] = true
@@ -326,7 +326,7 @@ func (q *listAsk) ofMetric(ctx context.Context) (*rowList, error) {
 		}
 		if q.label == "" {
 			hand := *q
-			hand.metric, hand.only, hand.wait = "", nil, false
+			hand.metric, hand.wait = "", false
 			of, err := hand.allLabels(ctx)
 			if err != nil {
 				return nil, err
@@ -357,9 +357,9 @@ func (q *listAsk) ofMetric(ctx context.Context) (*rowList, error) {
 	if err != nil {
 		return nil, err
 	}
-	re := q.fits()
+	fits := q.fits()
 	add := func(x listRow) {
-		if len(x.name) <= promplan.MaxLabelBytes && (re == nil || re.MatchString(x.name)) && (q.only == nil || slices.Contains(q.only, x.name)) {
+		if len(x.name) <= promplan.MaxLabelBytes && fits(x.name) {
 			l.rows = append(l.rows, x)
 		}
 	}
