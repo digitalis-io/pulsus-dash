@@ -477,7 +477,7 @@ func TestListsBackOff(t *testing.T) {
 		v := visit()
 		q := v.a.prom.listAsking(&core.RequestCtx{Tenant: core.TenantCtx{Binding: v.binding}}, nil, stretch{0, 1})
 		for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
-			_ = q.learn(t.Context(), "k", pulsusdb.NewError(pulsusdb.KindTimeout))
+			_ = q.learn(t.Context(), "k", false, pulsusdb.NewError(pulsusdb.KindTimeout))
 			v.later(want*time.Minute - time.Second)
 			if q.pause("k") == nil {
 				t.Errorf("pause %d is too short", i)
@@ -487,8 +487,8 @@ func TestListsBackOff(t *testing.T) {
 				t.Errorf("pause %d is too long", i)
 			}
 		}
-		_ = q.learn(t.Context(), "k", nil) // a good one ends it
-		_ = q.learn(t.Context(), "k", pulsusdb.NewError(pulsusdb.KindTooBroad))
+		_ = q.learn(t.Context(), "k", false, nil) // a good one ends it
+		_ = q.learn(t.Context(), "k", false, pulsusdb.NewError(pulsusdb.KindTooBroad))
 		if v.later(time.Minute); q.pause("k") != nil {
 			t.Error("a good read doesn't count")
 		}

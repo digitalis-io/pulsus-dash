@@ -156,6 +156,7 @@ func TestListsNumbersBesideASlowLabel(t *testing.T) {
 		})
 	}
 	all := `,"only":["aslow","env","job","pod","zone"]`
+	v.labels("")
 	v.labels(all)
 	if l := v.labels(`,"only":["zone"]`); counted(l) != "zone" || l.Listed != "all" {
 		t.Errorf("zone alone: %s, %s", counted(l), state(l))
@@ -172,6 +173,7 @@ func TestListsNumbersBesideASlowLabel(t *testing.T) {
 	}
 	// A second one that is slow gives the source a rest, and then it begins with those that weren't.
 	v = unhurried(t, halves(), late("aslow", "env"))
+	v.labels("")
 	for range 3 {
 		v.labels(all)
 	}

@@ -251,12 +251,12 @@ func TestListsNumbers(t *testing.T) {
 	}
 
 	v = visitLists(t, listgen.Large(), listgen.Options{})
-	for range 2 {
+	for range 3 {
 		if l = v.labels(`,"only":["env","user","pod"]`); l.Listed != "some" || *l.Reason != "slow" {
 			t.Errorf("%s", state(l))
 		}
 	}
-	v.wantReads("a slow source", "values", 1)
+	v.wantReads("a slow source, after two", "values", 2)
 	// That it was too slow for a number doesn't keep anybody from pressing it.
 	v.wantValues("env", v.values("env", ""), "all - exact 3")
 }
@@ -729,21 +729,21 @@ func TestSampleOf(t *testing.T) {
 	for name, c := range map[string]struct {
 		names  []string
 		counts map[string]int64
-		all    bool
+		rest   int64
 		want   int
 		first  string
 	}{
-		"small ones":                     {nil, counts(1500, 20), true, 150, "m00000"},
-		"few small ones":                 {nil, counts(100, 20), true, 100, "m00000"},
-		"of up to 500, 20,000 together":  {nil, counts(1500, 500), true, 35, "m00000"},
-		"larger ones":                    {nil, counts(1500, 9000), true, 2, "m00000"},
-		"the smallest of large ones":     {nil, with(counts(5, 50_000), "small", 30_000), true, 1, "small"},
-		"none that is small enough":      {nil, counts(1500, 50_001), true, 0, ""},
-		"uncounted, as all are counted":  {[]string{"x"}, counts(1, 20), true, 1, "m00000"},
-		"uncounted, no larger than 9000": {[]string{"a", "b"}, counts(1, 9000), false, 2, "a"},
-		"nothing known":                  {[]string{"a"}, nil, false, 0, ""},
+		"small ones":                     {nil, counts(1500, 20), 0, 150, "m00000"},
+		"few small ones":                 {nil, counts(100, 20), 0, 100, "m00000"},
+		"of up to 500, 20,000 together":  {nil, counts(1500, 500), 0, 35, "m00000"},
+		"larger ones":                    {nil, counts(1500, 9000), 0, 2, "m00000"},
+		"the smallest of large ones":     {nil, with(counts(5, 50_000), "small", 30_000), 0, 1, "small"},
+		"none that is small enough":      {nil, counts(1500, 50_001), 0, 0, ""},
+		"uncounted, without series":      {[]string{"x"}, counts(1, 20), 0, 1, "m00000"},
+		"uncounted, no larger than 9000": {[]string{"a", "b"}, counts(1, 9000), 9000, 2, "a"},
+		"nothing known":                  {[]string{"a"}, nil, 0, 0, ""},
 	} {
-		got := sampleOf(c.names, c.counts, c.all)
+		got := sampleOf(c.names, c.counts, c.rest)
 		if len(got) != c.want || c.want > 0 && got[0] != c.first {
 			t.Errorf("%s: %d, %v", name, len(got), got[:min(3, len(got))])
 		}
@@ -759,7 +759,7 @@ func TestKnownMany(t *testing.T) {
 		rc := &core.RequestCtx{Tenant: core.TenantCtx{Binding: v.binding}}
 		return &listAsk{promAsk: v.a.prom.listAsking(rc, none, stretch{from * h, to * h}), window: stretch{from * h, to * h}}
 	}
-	in(100, 102).learnMany("x")
+	in(100, 102).learnMany("x", &textList{cut: true})
 	for _, c := range []struct {
 		from, to     int64
 		many, surely bool

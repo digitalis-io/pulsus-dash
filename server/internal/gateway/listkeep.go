@@ -113,7 +113,8 @@ func (q *promAsk) begins(key string) error {
 
 // learn remembers how a read ended, and gives the pause that it makes in place of its error. Only what the source itself was too
 // slow for, or called too broad, makes one: never a lost connection, a source that is busy, or a read that nobody waited for.
-func (q *promAsk) learn(ctx context.Context, key string, err error) error {
+// What a list can do without (spare) rests for a moment after any other failure, too, and everybody does without it.
+func (q *promAsk) learn(ctx context.Context, key string, spare bool, err error) error {
 	var before *paused
 	if errors.As(err, &before) { // it wasn't sent
 		return err
@@ -138,6 +139,8 @@ func (q *promAsk) learn(ctx context.Context, key string, err error) error {
 		p.why = api.ListReasonSlow
 	case kindOf(err) == pulsusdb.KindTooBroad:
 		p.why = api.ListReasonRefused
+	case spare:
+		p.why, p.times, p.until = api.ListReasonReading, p.times-1, now.Add(promPartialAge)
 	default:
 		return err
 	}
@@ -151,6 +154,7 @@ func (q *promAsk) learn(ctx context.Context, key string, err error) error {
 // listWay is how a read of the lists goes.
 type listWay struct {
 	outside bool   // it isn't the database's work, and needs no place
+	spare   bool   // a list can do without it
 	long    bool   // it may go on by itself
 	names   bool   // of those that may: it goes before others
 	label   string // it is a search among the values of a label, and this is the key of the label's pauses
@@ -204,7 +208,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		default:
 			err = q.t.read(ctx, func() error { return read(ctx) })
 		}
-		if err = q.learn(ctx, key, err); err != nil {
+		if err = q.learn(ctx, key, way.spare, err); err != nil {
 			return nil, err
 		}
 		if x.brief { // the last good one stays
@@ -223,8 +227,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 }
 
 // current is listRead for a list that is shown as it was, for up to an hour, while it is read anew.
-func (q *listAsk) current(ctx context.Context, key string, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
-	k := &q.p.kept
+func (q *listAsk) current(ctx context.Context, k *keptReads, key string, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
 	if v, at, ok := k.get(key, promStartOldest); ok {
 		if q.wait && !k.has(key, promListAge) && q.p.mayRenew(key, k.now()) {
 			go func() { _, _, _ = q.listRead(context.WithoutCancel(ctx), k, key, promListAge, way, f) }()
@@ -235,19 +238,6 @@ func (q *listAsk) current(ctx context.Context, key string, way listWay, f func(c
 		return nil, time.Time{}, cmp.Or(q.pause(key), errNotRead)
 	}
 	return q.listRead(ctx, k, key, promListAge, way, f)
-}
-
-// sparing runs a read of what is known about all entries, which a list can do without: not again for 15 seconds after it failed, whatever the reason.
-func (q *promAsk) sparing(what string, read func() error) error {
-	k, failed := key(q.rc, "failed", what), &q.p.lists.pauses
-	if failed.has(k, promPartialAge) {
-		return errNotRead
-	}
-	err := read()
-	if err != nil {
-		failed.put(q.rc.Tenant.Binding.ID, k, found{})
-	}
-	return err
 }
 
 // whyNot tells a list that isn't there, or is a part, from a failure: the source was late or refused, and when it may be asked again.

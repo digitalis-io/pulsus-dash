@@ -357,12 +357,8 @@ func (q *listAsk) gatherMetrics(ctx context.Context, names func(context.Context)
 	ctx, cancel := context.WithTimeout(ctx, q.p.a.within*9/10) // who waits has an answer before their own time is over
 	defer cancel()
 	miss = q.beside(ctx, func(ctx context.Context) { late = names(ctx) }, []listPart{
-		{api.ListMissingTypes, func(ctx context.Context) error {
-			return q.sparing(aboutKey, func() error { _, _, err := q.metadata(ctx); return err })
-		}},
-		{api.ListMissingSeries, func(ctx context.Context) error {
-			return q.sparing(countsKey, func() error { _, _, err := q.seriesCounts(ctx); return err })
-		}},
+		{api.ListMissingTypes, func(ctx context.Context) error { _, _, err := q.metadata(ctx); return err }},
+		{api.ListMissingSeries, func(ctx context.Context) error { _, _, err := q.seriesCounts(ctx); return err }},
 	})
 	miss = slices.DeleteFunc(miss, func(x api.ListMissing) bool {
 		return q.p.kept.has(key(q.rc, map[api.ListMissing]string{api.ListMissingTypes: aboutKey, api.ListMissingSeries: countsKey}[x]), promStartOldest)

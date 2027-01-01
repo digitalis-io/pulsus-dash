@@ -152,7 +152,10 @@ func (q *promAsk) searching(ctx context.Context, key string, way listWay, read f
 			return err
 		}
 		err := errors.New("panic")
-		defer func() { q.learnLabel(ctx, way, err) }()
+		defer func() {
+			q.learnLabel(ctx, way.label, way.text, err)
+			q.p.lists.pages.ends(way.label)
+		}()
 		err = read(ctx)
 		return err
 	})
@@ -193,22 +196,19 @@ func (q *promAsk) tryLabel(key string) error {
 }
 
 // learnLabel remembers how a search ended: the first text that was late, and a pause from the second one on. A good one ends that; a lost
-// connection or a busy source says nothing.
-func (q *promAsk) learnLabel(ctx context.Context, way listWay, err error) {
+// connection or a busy source says nothing. Reads of numbers go by it too, with the label in place of the text.
+func (q *promAsk) learnLabel(ctx context.Context, key, text string, err error) {
 	r := &q.p.lists
 	now := r.pauses.now()
 	r.pages.mu.Lock()
 	defer r.pages.mu.Unlock()
-	if r.pages.running[way.label]--; r.pages.running[way.label] == 0 {
-		delete(r.pages.running, way.label)
-	}
 	var unsent *paused
 	late := ctx.Err() == nil && !errors.As(err, &unsent) && kindOf(err) == pulsusdb.KindTimeout
 	if err != nil && !late {
 		return
 	}
 	p := paused{}
-	v, _, ok := r.pauses.get(way.label, 3*pauseLast)
+	v, _, ok := r.pauses.get(key, 3*pauseLast)
 	if ok && late {
 		p = *v.(*paused)
 	}
@@ -216,13 +216,22 @@ func (q *promAsk) learnLabel(ctx context.Context, way listWay, err error) {
 	case !late && !ok: // as it mostly is
 		return
 	case late && p.text == "":
-		p.text = way.text
-	case late && (p.times > 0 || p.text != way.text):
+		p.text = text
+	case late && (p.times > 0 || p.text != text):
 		p.why, p.err, p.tried = api.ListReasonSlow, err, now
 		p.until = now.Add(min(pauseFirst<<min(p.times, 10), pauseLast))
 		p.times++
 	}
-	r.pauses.put(q.rc.Tenant.Binding.ID, way.label, found{v: &p})
+	r.pauses.put(q.rc.Tenant.Binding.ID, key, found{v: &p})
+}
+
+// ends is for a search that tryLabel has let begin.
+func (p *pageTurns) ends(label string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.running[label]--; p.running[label] == 0 {
+		delete(p.running, label)
+	}
 }
 
 // pageTurns let each page have one search among values at a time (by who asks and the page's own text). While it runs only the

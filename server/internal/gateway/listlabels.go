@@ -6,9 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -46,7 +46,7 @@ type rowList struct {
 	why     api.ListReason
 	again   time.Time
 	window  stretch
-	at      time.Time
+	at      oldest
 	least   int64 // not whole: there are so many at least
 	minFind api.ListNamesResponseMinFind
 	sampled int // metrics, where the entries are of the sample
@@ -139,6 +139,7 @@ func (q *listAsk) labels(ctx context.Context) (*rowList, error) {
 func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 	l := &rowList{window: q.window, minFind: 1}
 	var names *textList
+	var at time.Time
 	var late error
 	var sample *listSample
 	var uses *boardUses
@@ -149,7 +150,7 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 	}
 	l.miss = q.beside(ctx, func(ctx context.Context) {
 		var v any
-		if v, l.at, late = q.current(ctx, key, listWay{long: !q.narrow}, func(ctx context.Context) (found, error) { return q.readLabelNames(ctx, within) }); late == nil {
+		if v, at, late = q.current(ctx, &q.p.kept, key, listWay{long: !q.narrow}, func(ctx context.Context) (found, error) { return q.readLabelNames(ctx, within) }); late == nil {
 			names = v.(*textList)
 		}
 	}, []listPart{
@@ -161,8 +162,8 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 			return nil, err
 		}
 		old := q.before()
-		if v, at, ok := q.p.kept.get(old.key("labels", q.m.Key()), promStartOldest); ok { // the hour before stands in
-			names, l.at, l.window = v.(*textList), at, old.window
+		if v, of, ok := q.p.kept.get(old.key("labels", q.m.Key()), promStartOldest); ok { // the hour before stands in
+			names, at, l.window = v.(*textList), of, old.window
 		}
 	}
 	l.whole = late == nil && names.whole()
@@ -187,19 +188,23 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 	}
 	if names != nil {
 		l.add(names.apart())
+		l.at.add(at)
 		for _, n := range names.texts {
 			add(n, true)
 		}
 	} else if sample != nil {
-		l.sampled, l.at = sample.metrics, sample.at
+		l.sampled = sample.metrics
 	}
 	if !l.whole {
+		if sample != nil {
+			l.at.add(sample.at)
+		}
 		for n := range having {
 			add(n, true)
 		}
 		if uses != nil {
 			for n := range uses.labels {
-				if pulsusdb.CheckReserved("", n) == nil && !q.p.kept.has(q.absentValue(n, ""), promListAge) {
+				if pulsusdb.CheckReserved("", n) == nil && !q.gone(n) {
 					add(n, false)
 				}
 			}
@@ -234,81 +239,85 @@ type listSample struct {
 	at      time.Time
 }
 
-// sample reads the sample, one for every matcher, of the last day of the window. Nil: there is none, or it isn't read for who doesn't wait.
+// sample is the one for every matcher, of the last day of the window. Nil: there is none, or it isn't read for who doesn't wait.
 func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 	none, _ := promplan.ReadMatchers(nil, nil)
 	all := q.lastDay()
 	all.m = none
 	k := all.key("sample")
-	if v, _, ok := q.p.tables.get(k, promListAge); ok || !q.wait {
-		s, _ := v.(*listSample)
-		return s, nil
-	}
-	var counts map[string]int64
-	var of apart
-	err := q.sparing(countsKey, func() (err error) { counts, of, err = q.seriesCounts(ctx); return err })
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
-		names = v.(*textList).texts
-	}
-	some := sampleOf(names, counts, len(counts) < pulsusdb.MaxMetricCounts && !of.is)
-	if len(some) == 0 {
-		return nil, nil
-	}
-	var v any
-	err = q.sparing(k, func() (err error) {
-		v, _, err = all.onceIn(ctx, &q.p.tables, k, promListAge, true, func(ctx context.Context) (found, error) {
-			match := make([]string, len(some))
-			for i, n := range some {
-				match[i] = ofMetric(n)
-			}
-			x, err := all.readTables(ctx, match, "")
-			if err != nil {
-				return x, err
-			}
-			s := &listSample{metrics: len(some), tables: x.v.(*seriesTables).of, many: map[string]bool{}, at: q.p.kept.now()}
-			s.guess()
-			x.v = s
-			return x, nil
-		})
-		return err
+	v, _, err := all.current(ctx, &q.p.tables, k, listWay{outside: true, spare: true}, func(ctx context.Context) (found, error) {
+		q.p.a.flights.stay(k) // it serves everybody
+		var names []string
+		if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
+			names = v.(*textList).texts
+		}
+		return all.readSample(ctx, names)
 	})
 	if err != nil {
+		if !q.wait {
+			err = nil
+		}
 		return nil, err
 	}
 	return v.(*listSample), nil
 }
 
-// sampleSoon is sample for who has waited for something else already: they get it if it comes in time. It is read to its end, since it
-// serves everybody.
-func (q *listAsk) sampleSoon(ctx context.Context) (*listSample, error) {
-	if until, ok := ctx.Deadline(); ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithDeadline(ctx, until.Add(-q.p.a.within/10))
-		defer cancel()
+// readSample chooses the metrics and reads their series. Where those that aren't counted turn out far smaller than reckoned there is
+// room for more of them, by a second read.
+func (q *listAsk) readSample(ctx context.Context, names []string) (found, error) {
+	var x seriesOfMetrics
+	if v, _, ok := q.p.kept.get(key(q.rc, countsKey), promStartOldest); ok {
+		x = *v.(*seriesOfMetrics)
+	} else {
+		var err error
+		if x.of, x.apart, err = q.seriesCounts(ctx); err != nil {
+			return found{}, err
+		}
 	}
-	type result struct {
-		s   *listSample
-		err error
+	rest := int64(0) // series that a metric has which isn't counted, at most
+	if len(x.of) >= pulsusdb.MaxMetricCounts || x.apart.is {
+		for _, c := range x.of {
+			if c > 0 {
+				rest = min(cmp.Or(rest, c), c)
+			}
+		}
 	}
-	done := make(chan result, 1)
-	go func() {
-		var r result
-		r.err = q.p.a.caught(ctx, func() (err error) {
-			r.s, err = q.sample(context.WithoutCancel(ctx))
-			return err
-		})
-		done <- r
-	}()
-	select {
-	case r := <-done:
-		return r.s, r.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	s := &listSample{tables: map[string]*pulsusdb.SeriesTable{}, many: map[string]bool{}, at: q.p.kept.now()}
+	out := found{v: s}
+	for range 2 {
+		some := sampleOf(names, x.of, rest)
+		if len(some) <= s.metrics {
+			break
+		}
+		match := make([]string, len(some))
+		for i, n := range some {
+			match[i] = ofMetric(n)
+		}
+		var t found
+		err := q.t.read(ctx, func() (err error) { t, err = q.readTables(ctx, match, ""); return err })
+		if err != nil && s.metrics == 0 {
+			return found{}, err
+		} else if err != nil {
+			break // the first one has to do
+		}
+		out.size, out.brief = out.size+t.size, out.brief || t.brief
+		series, of := int64(0), int64(0)
+		for n, t := range t.v.(*seriesTables).of {
+			s.tables[n] = t
+			if _, ok := x.of[n]; !ok {
+				series, of = series+int64(t.Series()), of+1
+			}
+		}
+		if s.metrics = max(len(some), len(s.tables)); of == 0 {
+			break
+		}
+		rest = min(rest, series/of+1)
 	}
+	if s.metrics == 0 {
+		return found{v: (*listSample)(nil), brief: true}, nil
+	}
+	s.guess()
+	return out, nil
 }
 
 // lastDay is q for at most the last day of its window.
@@ -317,18 +326,17 @@ func (q *listAsk) lastDay() *listAsk {
 }
 
 // sampleOf chooses the metrics of a sample, evenly over the names: small ones if there are enough, else larger ones, up to 20,000 series
-// together. Of a metric that isn't counted it is known that it has no more series than those that are, or none if all are.
-func sampleOf(names []string, counts map[string]int64, all bool) []string {
+// together. Of names that aren't counted rest is how many series they are taken to have; 0: none of them has any.
+func sampleOf(names []string, counts map[string]int64, rest int64) []string {
 	most := map[string]int64{}
-	least := int64(math.MaxInt64)
 	for n, c := range counts {
 		if c > 0 && pulsusdb.CheckReserved("", n) == nil {
-			most[n], least = c, min(least, c)
+			most[n] = c
 		}
 	}
 	for _, n := range names {
-		if _, ok := counts[n]; !ok && !all && len(counts) > 0 && pulsusdb.CheckReserved("", n) == nil {
-			most[n] = least
+		if _, ok := counts[n]; !ok && rest > 0 && pulsusdb.CheckReserved("", n) == nil {
+			most[n] = rest
 		}
 	}
 	for _, limit := range []int64{sampleSeries, 500, sampleLargest} {
@@ -435,8 +443,15 @@ func (q *listAsk) manyKey(label string) string {
 	return key(q.rc, "many", label, q.m.Without(label).Key())
 }
 
-func (q *listAsk) learnMany(label string) {
-	q.p.lists.many.put(q.rc.Tenant.Binding.ID, q.manyKey(label), found{v: q.window})
+// learnMany remembers what a read of all values of a label has shown.
+func (q *listAsk) learnMany(label string, l *textList) {
+	var of stretch // that contains nothing
+	if l.tooMany() {
+		of = q.window
+	} else if many, _ := q.knownMany(label); !many {
+		return
+	}
+	q.p.lists.many.put(q.rc.Tenant.Binding.ID, q.manyKey(label), found{v: of})
 }
 
 // knownMany reports whether a read has shown that a label has over 1,000 values. It is so, surely, in a time that contains the one that was read,
@@ -452,54 +467,62 @@ func (q *listAsk) knownMany(label string) (many, surely bool) {
 	return least <= most, surely
 }
 
-// known is what is known of how many values a label has, without a read.
-func (q *listAsk) known(label string) (count *api.ListCount, many bool) {
-	if v, _, ok := q.p.kept.get(q.valuesKey(q.m.Without(label), label, ""), promStartOldest); ok {
+// known is what is known of how many values a label has, without a read, and since when, if that matters.
+func (q *listAsk) known(label string, age time.Duration) (count *api.ListCount, many bool, at time.Time) {
+	if v, at, ok := q.p.kept.get(q.valuesKey(q.m.Without(label), label, ""), age); ok {
 		switch l := v.(*textList); {
 		case l.tooMany():
-			return countOf(beyondHead, api.ListCountIsAtLeast), true
+			return countOf(beyondHead, api.ListCountIsAtLeast), true, at
 		case l.cut:
-			return countOf(int64(l.distinct), api.ListCountIsAtLeast), false
+			return countOf(int64(l.distinct), api.ListCountIsAtLeast), false, at
 		default:
-			return countOf(int64(l.distinct), api.ListCountIsExact), false
+			return countOf(int64(l.distinct), api.ListCountIsExact), false, at
 		}
 	}
 	many, surely := q.knownMany(label)
 	if surely {
 		count = countOf(beyondHead, api.ListCountIsAtLeast)
 	}
-	return count, many
+	return count, many, at
 }
 
-// numbersKey is that of the pause after a read for a number that was slow.
-func (q *listAsk) numbersKey() string { return key(q.rc, "numbers", q.m.Key()) }
+// gone reports whether a read has just shown that a label has no values.
+func (q *listAsk) gone(label string) bool {
+	count, _, _ := q.known(label, promListAge)
+	return count != nil && *count == api.ListCount{Is: api.ListCountIsExact}
+}
+
+// numbersKey is that of the rest after two reads for numbers were slow: of values of labels, or of metrics of the values of one label.
+func (q *listAsk) numbersKey(label string) string { return key(q.rc, "numbers", label, q.m.Key()) }
+
+const quickly = "\x00quick" // behind a key: that of a quick read for the same
 
 // quick is a small read that has two seconds. It is another one than that of who presses a label, who waits longer, but what it finds
-// is kept for both. number: after one that took over a second no other is made for a while.
-func (q *listAsk) quick(ctx context.Context, key, as string, number bool, f func(ctx context.Context, within time.Duration) (found, error)) (any, time.Time, error) {
+// is kept for both (as). With rest it is for a number, and text is what it counts.
+func (q *listAsk) quick(ctx context.Context, key, as, rest, text string, f func(ctx context.Context, within time.Duration) (found, error)) (any, time.Time, error) {
 	rules := &q.p.lists
-	return q.listRead(ctx, &q.p.kept, key+"\x00quick", promListAge, listWay{keptAs: as}, func(ctx context.Context) (found, error) {
+	return q.listRead(ctx, &q.p.kept, key+quickly, promListAge, listWay{keptAs: as}, func(ctx context.Context) (found, error) {
 		began := time.Now()
 		x, err := f(ctx, rules.quick)
-		if number {
+		if rest != "" {
 			slow := err
 			if err == nil && time.Since(began) > rules.brisk {
 				slow = pulsusdb.NewError(pulsusdb.KindTimeout)
 			}
-			_ = q.learn(ctx, q.numbersKey(), slow)
+			q.learnLabel(ctx, rest, text, slow)
 		}
 		return x, err
 	})
 }
 
 // quickValues are the values of a label by a quick read.
-func (q *listAsk) quickValues(ctx context.Context, label string, number bool) (*textList, time.Time, error) {
+func (q *listAsk) quickValues(ctx context.Context, label, rest string) (*textList, time.Time, error) {
 	m := q.m.Without(label)
 	k := q.valuesKey(m, label, "")
-	v, at, err := q.quick(ctx, k, k, number, func(ctx context.Context, within time.Duration) (found, error) {
+	v, at, err := q.quick(ctx, k, k, rest, label, func(ctx context.Context, within time.Duration) (found, error) {
 		x, err := q.readValues(ctx, m, label, "", within)
-		if err == nil && x.v.(*textList).tooMany() {
-			q.learnMany(label)
+		if err == nil {
+			q.learnMany(label, x.v.(*textList))
 		}
 		return x, err
 	})
@@ -513,35 +536,68 @@ func (q *listAsk) absentValue(label, value string) string {
 	return q.key("absent value", label, value, q.m.Without(label).Key())
 }
 
-// oneByOne answers q.only: what is known, and up to twelve reads one after the other, as long as they are quick. known gives the row of a name,
-// nil when it isn't there, and whether that is all there is to say.
-func (q *listAsk) oneByOne(ctx context.Context, known func(name string) (x *listRow, sure bool), read func(ctx context.Context, name string) error) (*rowList, error) {
-	l := &rowList{window: q.window, whole: true, minFind: 1, at: q.p.a.q.now()}
-	reads := 0
-	var failed error
+// oneNumber is what is known of a name that was asked for.
+type oneNumber struct {
+	row  *listRow // nil: it isn't there, as far as is known
+	sure bool     // that is all there is to say
+	at   time.Time
+}
+
+// oneByOne answers q.only: what is known, and up to twelve reads one after the other, as long as they are quick. What is over five minutes old
+// is read anew meanwhile. keyOf is the key of what is read of a name.
+func (q *listAsk) oneByOne(ctx context.Context, rest string, keyOf func(name string) string, known func(name string) oneNumber, read func(ctx context.Context, name string) error) (*rowList, error) {
+	l := &rowList{window: q.window, whole: true, minFind: 1}
 	names := slices.Clone(q.only)
 	slices.Sort(names)
-	for _, n := range slices.Compact(names) {
-		x, sure := known(n)
-		if !sure && q.wait && failed == nil && reads < maxHeads && ctx.Err() == nil && q.pause(q.numbersKey()) == nil {
-			reads++
-			if err := read(ctx, n); err != nil && q.instead(l, err) != nil {
-				failed = err
-			}
-			x, sure = known(n)
-		}
-		l.whole = l.whole && sure
-		if x != nil {
-			l.rows = append(l.rows, *x)
+	names = slices.Compact(names)
+	slow := map[string]int{} // they come last, so that the others have their turn
+	for _, n := range names {
+		if v, _, ok := q.p.lists.pauses.get(keyOf(n)+quickly, 3*pauseLast); ok && v.(*paused).times > 0 {
+			slow[n] = 1
 		}
 	}
-	if failed != nil && ctx.Err() == nil {
-		return nil, failed
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(slow[a], slow[b]) })
+	brisk := func(ctx context.Context, n string) (bool, error) {
+		began := time.Now()
+		err := read(ctx, n)
+		return err == nil && time.Since(began) <= q.p.lists.brisk, err
+	}
+	goOn, reads := q.wait, 0
+	var old []string
+	for _, n := range names {
+		x := known(n)
+		if paused := cmp.Or(q.labelPause(rest), q.pause(keyOf(n)+quickly)); !x.sure && paused != nil {
+			_ = q.instead(l, paused)
+		} else if !x.sure && goOn && reads < maxHeads && ctx.Err() == nil {
+			reads++
+			var err error
+			if goOn, err = brisk(ctx, n); err != nil && q.instead(l, err) != nil && ctx.Err() == nil {
+				return nil, err
+			}
+			x = known(n)
+		} else if x.row != nil && !x.at.IsZero() && !q.p.kept.has(keyOf(n), promListAge) {
+			old = append(old, n)
+		}
+		l.whole = l.whole && x.sure
+		if x.row != nil {
+			l.rows = append(l.rows, *x.row)
+		}
+		l.at.add(x.at)
+	}
+	if goOn && len(old) > 0 && q.p.mayRenew(rest+strings.Join(old, "\x00"), q.p.kept.now()) {
+		go func() {
+			ctx := context.WithoutCancel(ctx)
+			for _, n := range old {
+				if ok, _ := brisk(ctx, n); !ok || q.labelPause(rest) != nil {
+					return
+				}
+			}
+		}()
 	}
 	if l.whole {
 		l.why, l.again = "", time.Time{}
 	} else if l.why == "" {
-		_ = q.instead(l, cmp.Or(q.pause(q.numbersKey()), errNotRead))
+		l.why = api.ListReasonReading
 	}
 	return l, nil
 }
@@ -554,31 +610,26 @@ func (q *listAsk) numbers(ctx context.Context) (*rowList, error) {
 	if err != nil {
 		return nil, err
 	}
-	at := map[string]*listRow{}
-	for i := range all.rows {
-		at[all.rows[i].name] = &all.rows[i]
-	}
-	l, err := q.oneByOne(ctx, func(n string) (*listRow, bool) {
-		count, many := q.known(n)
-		if count != nil && *count == (api.ListCount{Is: api.ListCountIsExact}) || q.p.kept.has(q.absentValue(n, ""), promListAge) {
-			return nil, true
-		}
+	rest := q.numbersKey("")
+	l, err := q.oneByOne(ctx, rest, func(n string) string { return q.valuesKey(q.m.Without(n), n, "") }, func(n string) oneNumber {
 		x := listRow{name: n, n: -1}
-		if of := at[n]; of != nil {
-			x = *of
-		} else if all.whole || count == nil {
-			return nil, all.whole
+		i := slices.IndexFunc(all.rows, func(x listRow) bool { return x.name == n })
+		if i >= 0 {
+			x = all.rows[i]
 		}
-		x.checked = x.checked || count != nil
-		x.count, x.many = count, many
-		return &x, count != nil || many
-	}, func(ctx context.Context, n string) error {
-		v, _, err := q.quickValues(ctx, n, true)
-		if err == nil && v.distinct == 0 && !v.cut {
-			q.p.kept.put(q.rc.Tenant.Binding.ID, q.absentValue(n, ""), found{})
+		count, many, at := q.known(n, promStartOldest)
+		switch {
+		case many || count != nil && count.N > 0:
+			x.checked, x.count, x.many = x.checked || count != nil, count, many
+			return oneNumber{&x, true, at}
+		case q.gone(n):
+			return oneNumber{nil, true, at}
+		case i < 0:
+			// That it isn't there is believed for as long as a list is as good as new.
+			return oneNumber{nil, all.whole && q.p.kept.has(q.key("labels", q.m.Key()), promListAge), all.at.at}
 		}
-		return err
-	})
+		return oneNumber{&x, false, all.at.at}
+	}, func(ctx context.Context, n string) error { _, _, err := q.quickValues(ctx, n, rest); return err })
 	if l != nil {
 		l.miss = all.miss
 	}
@@ -587,39 +638,34 @@ func (q *listAsk) numbers(ctx context.Context) (*rowList, error) {
 
 // labelsAnswer is the page of l that q asks for.
 func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
-	h := q.head(l)
+	h, at := q.head(l), l.at
 	out := api.ListNamesResponse{Listed: h.Listed, Reason: h.Reason, Total: h.Total, MinFind: l.minFind, RetryAt: h.RetryAt, Window: h.Window, Basis: h.Basis,
-		AsOf: h.AsOf, Missing: h.Missing, Completeness: h.Completeness, Changed: q.changed(l.name)}
+		Missing: h.Missing, Completeness: h.Completeness, Changed: q.changed(l.name)}
 	var guessed *listSample
 	if !q.narrow { // under a filter it may have few
-		guessed, _ = q.sampleKept()
+		hand := *q
+		hand.wait = false
+		guessed, _ = hand.sample(context.Background())
 	}
 	out.Items, out.Next = pageOf(q, l.name, l.rows, q.place, func(x listRow) api.ListName {
 		y := api.ListName{Name: x.name, Uses: x.uses, Checked: x.checked, Values: x.count, Many: x.many}
 		if q.metric == "" && x.count == nil {
-			if y.Values, y.Many = q.known(x.name); y.Values == nil {
+			var since time.Time
+			y.Values, y.Many, since = q.known(x.name, promListAge)
+			if at.add(since); y.Values == nil {
 				y.Many = y.Many || guessed != nil && guessed.many[x.name]
 			}
 		}
 		return y
 	})
+	out.AsOf = at.ms(q.p.a.q.now())
 	return out
-}
-
-// sampleKept is the sample without a read.
-func (q *listAsk) sampleKept() (*listSample, error) {
-	hand := *q
-	hand.wait = false
-	return hand.sample(context.Background())
 }
 
 // head is what an answer says of its list.
 func (q *listAsk) head(l *rowList) api.ListValuesResponse {
-	out := api.ListValuesResponse{Listed: api.ListListedAll, Basis: api.ListBasis{Of: api.ListBasisOfSource}, AsOf: l.at.UnixMilli(),
+	out := api.ListValuesResponse{Listed: api.ListListedAll, Basis: api.ListBasis{Of: api.ListBasisOfSource}, AsOf: l.at.ms(q.p.a.q.now()),
 		Window: &api.ListWindow{From: l.window.from, To: l.window.to}, Missing: q.missing(l.miss), Completeness: partly(!l.whole || l.partial, l.said.said...)}
-	if l.at.IsZero() {
-		out.AsOf = q.p.a.q.now().UnixMilli()
-	}
 	sure := int64(0)
 	for i := range l.rows {
 		if l.rows[i].checked {

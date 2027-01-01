@@ -283,11 +283,11 @@ func TestPauseIsTheSourcesError(t *testing.T) {
 	q := v.a.prom.listAsking(&core.RequestCtx{Tenant: core.TenantCtx{Binding: v.binding}}, nil, stretch{0, 1})
 	for kind, want := range map[pulsusdb.ErrorKind]int{pulsusdb.KindTimeout: 504, pulsusdb.KindTooBroad: 422} {
 		k := fmt.Sprint(kind)
-		if e := v.a.q.failure(t.Context(), q.learn(t.Context(), k, pulsusdb.NewError(kind))); e.status != want {
+		if e := v.a.q.failure(t.Context(), q.learn(t.Context(), k, false, pulsusdb.NewError(kind))); e.status != want {
 			t.Errorf("%d, not %d", e.status, want)
 		}
 		first := q.pause(k).(*paused).until
-		_ = q.learn(t.Context(), k, q.pause(k)) // a read that found the pause says nothing new
+		_ = q.learn(t.Context(), k, false, q.pause(k)) // a read that found the pause says nothing new
 		if got := q.pause(k).(*paused).until; !got.Equal(first) {
 			t.Errorf("the pause grew until %v", got)
 		}
