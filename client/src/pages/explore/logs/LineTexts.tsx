@@ -1,6 +1,7 @@
 /**
  * Text in the lines (T09-029): a row for each filter of the line, read from the query's text. A person chooses what to look
  * for and writes it; `Enter`, leaving the row, the choice and *Aa* run it. What is surely wrong is said there and not sent.
+ * There is always an empty row to type in, which asks for nothing.
  */
 import {
   memo,
@@ -26,7 +27,13 @@ import {
   type LineKind,
 } from '../../../editor/lang/logql/lineTexts';
 import { changesLine, readQuery } from '../../../editor/lang/logql/read';
-import { follow, NO_ITEMS, ready, type LineItem } from '../../../explore/logs/lineItems';
+import {
+  follow,
+  NO_ITEMS,
+  ready,
+  type LineItem,
+  type LineItems,
+} from '../../../explore/logs/lineItems';
 import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
@@ -81,6 +88,26 @@ function keepCase(anyCase: boolean): void {
   }
 }
 
+/** A row in which nothing is written yet, and that isn't in the query. */
+const isBlank = (i: LineItem): boolean =>
+  i.row === null && i.draft?.texts.every((x) => x.text === '') !== false;
+
+/** With an empty row to type in, unless there is a new one already. */
+function withBlank(s: LineItems, slot: number): LineItems {
+  if (s.items.some((i) => i.row === null)) return s;
+  const draft: LineAsk = {
+    kind: 'text',
+    not: false,
+    anyCase: startsAnyCase(),
+    texts: [{ text: '' }],
+  };
+  return {
+    ...s,
+    items: s.items.toSpliced(slot, 0, { id: s.next, row: null, draft }),
+    next: s.next + 1,
+  };
+}
+
 /** The row that the source's answer is about, with its words; null when that isn't sure. */
 function answerOf(items: readonly LineItem[], [d]: readonly Diagnostic[]) {
   if (d === undefined) return null;
@@ -111,11 +138,18 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   let now = state;
   if (state.rows !== rows) {
     now = follow(state, rows, slot, isNewChanged);
-    setState(now);
   }
-  const { items } = now;
+  /** Why no row can be added. */
+  const no =
+    q.kind === 'metric'
+      ? tl('no.metric')
+      : q.kind === 'hand' && !lacksPlace(q)
+        ? tl('no.by-hand')
+        : null;
+  if (no === null) now = withBlank(now, slot);
+  if (now !== state) setState(now);
+  const items = no === null ? now.items : now.items.filter((i) => !isBlank(i));
   const root = useRef<HTMLDivElement>(null);
-  const add = useRef<HTMLButtonElement>(null);
   /** A field that gets the focus as soon as it is there. */
   const want = useRef<{ readonly id: number; readonly k: number } | null>(null);
   /** What a row asked that couldn't be run. */
@@ -187,38 +221,14 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
       }
     }
     // Leaving it runs nothing any more.
-    (all[at + 1] ?? add.current)?.focus();
+    const next = i.row === null ? undefined : all[at + 1];
+    (next ?? root.current?.querySelector<HTMLElement>('[data-line-new]'))?.focus();
     going.current = null;
   };
 
-  const no =
-    q.kind === 'metric'
-      ? tl('no.metric')
-      : q.kind === 'hand' && !lacksPlace(q)
-        ? tl('no.by-hand')
-        : null;
-  const onAdd = () => {
-    if (no !== null) return;
-    const there = items.find((i) => i.row === null);
-    const id = there?.id ?? now.next;
-    want.current = { id, k: 0 };
-    setState((s) => {
-      if (there !== undefined) return { ...s };
-      const fresh: LineAsk = {
-        kind: 'text',
-        not: false,
-        anyCase: startsAnyCase(),
-        texts: [{ text: '' }],
-      };
-      return {
-        ...s,
-        items: s.items.toSpliced(slot, 0, { id, row: null, draft: fresh }),
-        next: id + 1,
-      };
-    });
-  };
   const answer = answerOf(items, p.diagnostics);
-  const isOnlyAddress = items.every((i) => (i.draft ?? i.row?.ask)?.kind === 'address');
+  const isAddress = (i: LineItem) => (i.draft ?? i.row?.ask)?.kind === 'address';
+  const isOnlyAddress = items.some(isAddress) && items.every((i) => isBlank(i) || isAddress(i));
 
   return (
     <div className={cx(styles['place'])}>
@@ -271,19 +281,11 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
             />
           );
         })}
-        <button
-          ref={add}
-          type="button"
-          className={cx(styles['add'])}
-          aria-disabled={no !== null}
-          data-tip={no ?? tl('line.add.tip')}
-          data-tip-focus=""
-          aria-label={no === null ? undefined : `${tl('line.add')}. ${no}`}
-          onClick={onAdd}
-        >
-          <Icon name="plus" />
-          {tl('line.add')}
-        </button>
+        {no !== null && (
+          <p className={cx(styles['no'])} data-line-no="">
+            {no}
+          </p>
+        )}
         <Tip tip={tip} />
       </div>
     </div>
@@ -486,6 +488,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
               autoCapitalize="off"
               autoComplete="off"
               enterKeyHint="search"
+              {...(row === null && k === 0 ? { 'data-line-new': '' } : {})}
               onChange={(e) => {
                 p.onDraft({ ...ask, texts: ask.texts.with(k, { ...x, text: e.target.value }) });
               }}
@@ -532,7 +535,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
           Aa
         </button>
       )}
-      <Remove {...p} />
+      {row === null && isBare && !several ? <span /> : <Remove {...p} />}
       <p
         id={noteId}
         className={cx(styles['note'])}

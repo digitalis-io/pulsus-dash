@@ -92,32 +92,34 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     [onParams],
   );
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
+  // In the row of the tools, where that is there and has room.
+  const about = (
+    <div className={cx(styles['about'])} {...on}>
+      {everything !== null && (
+        <span
+          className={cx(styles['status'])}
+          data-log-everything=""
+          data-tip={everything.others ? undefined : tl('every.hint')}
+        >
+          {tl('every.head', { label: everything.label })}
+          {everything.others && `. ${tl('every.others', { label: everything.label })}`}
+          {!everything.others && <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>}
+        </span>
+      )}
+      <Tip tip={tip} />
+      {p.status !== null && (
+        <span role="status" className={cx(styles['status'])}>
+          {p.status}
+        </span>
+      )}
+    </div>
+  );
   return (
-    <section className={cx(styles['card'])} aria-labelledby="log-lines-title">
-      <header className={cx(styles['head'])} {...on}>
-        <h2 id="log-lines-title" className={cx(styles['title'])}>
-          {t('explore.logs.stream.card')}
-        </h2>
-        {everything !== null && (
-          <span
-            className={cx(styles['status'])}
-            data-log-everything=""
-            data-tip={everything.others ? undefined : tl('every.hint')}
-          >
-            {tl('every.head', { label: everything.label })}
-            {everything.others && `. ${tl('every.others', { label: everything.label })}`}
-            {!everything.others && (
-              <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>
-            )}
-          </span>
-        )}
-        <Tip tip={tip} />
-        {p.status !== null && (
-          <span role="status" className={cx(styles['status'])}>
-            {p.status}
-          </span>
-        )}
-      </header>
+    <section className={cx(styles['card'], styles['lines'])} aria-labelledby="log-lines-title">
+      <h2 id="log-lines-title" className={cx(styles['srOnly'])}>
+        {t('explore.logs.stream.card')}
+      </h2>
+      {(phone || p.pager === null) && about}
       {everything?.without != null && (
         <p className={cx(styles['without'])} data-log-without="">
           {everything.without}
@@ -151,6 +153,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
               onParams({ dir });
             }}
             onRerun={p.onRerun}
+            {...(phone ? {} : { status: about })}
             empty={p.empty}
             {...(onInspect === undefined ? {} : { onInspect })}
           />

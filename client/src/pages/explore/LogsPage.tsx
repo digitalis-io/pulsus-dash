@@ -78,7 +78,6 @@ import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { buildShareUrl, parseViewUrl } from '../../state/viewUrl';
-import pageStyles from '../pages.module.css';
 import { useFlat } from './ExploreAlerts';
 import { PageSwitch } from './browse/PageSwitch';
 import { ExploreFilters } from './ExploreFilters';
@@ -645,7 +644,9 @@ function LogsView(): JSX.Element {
       if (e.defaultPrevented || e.altKey) return;
       const target = e.composedPath()[0] ?? e.target;
       const own =
-        target instanceof HTMLInputElement && 'logBox' in target.dataset && target.value === '';
+        target instanceof HTMLInputElement &&
+        ('logBox' in target.dataset || 'lineNew' in target.dataset) &&
+        target.value === '';
       if (inTextField(target) && !own) return;
       if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
       const mod = e.metaKey || e.ctrlKey;
@@ -739,9 +740,15 @@ function LogsView(): JSX.Element {
         onEditQuery={onEditQuery}
         {...(mayAlert ? { onCreateAlert } : {})}
       >
-        <div className={cx(pageStyles['page'])}>
+        <div
+          className={cx(styles['page'])}
+          data-tall={layout === 'streams' && !isStuck ? '' : undefined}
+        >
           <PageSwitch page="logs" />
-          <ContextSummary />
+          {/* The header says it too. */}
+          <div className={cx(styles['srOnly'])}>
+            <ContextSummary />
+          </div>
           <ExploreFilters state={exploreFilters} />
           <LogQueryBar
             box={{ typed: box, onText: onBox, onSubmit: submit, known, answer: fields.answer, ask }}

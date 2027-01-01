@@ -1,6 +1,6 @@
 /**
- * The query of the log page: the search box with the parts of the query as chips, a row for each text in the
- * lines, and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
+ * The query of the log page: a row for each text in the lines, always with an empty one to type in; the search box with the
+ * other parts of the query as chips; and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
  */
 import { useId, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Diagnostic, LogSource } from '../../../editor/lang/types';
@@ -89,6 +89,13 @@ export function LogQueryBar({
         {t('explore.query.title')}
       </h2>
       {p.over}
+      <LineTexts
+        draft={p.draft}
+        onEdit={p.onEdit}
+        diagnostics={p.diagnostics}
+        place={p.place}
+        visit={p.visit}
+      />
       <div className={cx(styles['top'])}>
         <Icon name="compass" className={cx(styles['lead'])} />
         <div className={cx(styles['line'])}>
@@ -133,13 +140,6 @@ export function LogQueryBar({
           )}
         </div>
       </div>
-      <LineTexts
-        draft={p.draft}
-        onEdit={p.onEdit}
-        diagnostics={p.diagnostics}
-        place={p.place}
-        visit={p.visit}
-      />
       <div className={cx(styles['text'])}>
         <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>
         {Editor !== null && p.source !== null ? (

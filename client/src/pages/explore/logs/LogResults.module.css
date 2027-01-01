@@ -1,9 +1,36 @@
-/* The log page's results: the fields beside the volume and the lines. */
+/* The log page fills the window, as the metrics page does: only the fields and the lines scroll. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  /* As dense as its lists: closer to the edges of the window than other pages. */
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+}
+
+.page[data-tall] {
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+  );
+  min-height: calc(var(--space-16) * 9);
+}
+
+/* The line about the chart engine takes its height from the lines. */
+:global(body:has([data-engine-mode-banner])) .page[data-tall] {
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+      var(--space-6)
+  );
+}
+
+/* The fields beside the volume and the lines. */
 .cols {
   display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: calc(var(--space-16) * 4 + var(--space-2)) minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: start;
+  gap: var(--space-2);
+  min-height: 0;
 }
 
 .cols[data-narrow],
@@ -11,11 +38,10 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* The fields stay in sight as the page scrolls, and scroll by themselves. */
 .side {
-  position: sticky;
-  top: calc(var(--size-header) + var(--space-3));
-  max-height: calc(100dvh - var(--size-header) - var(--space-6));
+  /* What is said for who can't see it scrolls along. */
+  position: relative;
+  min-height: 0;
   /* Room for the focus ring. */
   margin: calc(var(--space-1) * -1);
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
@@ -28,8 +54,9 @@
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
+  min-height: 0;
 }
 
 .whole {
@@ -147,20 +174,63 @@ button.level:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Lower than a chart on its own: the lines are what the page is about. */
-.chart {
-  --size-chart: var(--size-chart-compact);
+/* A strip: the lines are what the page is about. */
+.volume {
+  flex: none;
+  gap: 0;
+  padding: 0 var(--space-3) var(--space-1);
+}
 
-  min-height: var(--size-chart);
+.chart {
+  --size-chart: calc(var(--space-16) + var(--space-3));
+
+  height: var(--size-chart);
+  min-height: 0;
+}
+
+.lines {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.about {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.about > .status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lines > .about {
+  flex: none;
 }
 
 .stream {
   position: relative;
-  height: max(
-    var(--size-log-stream),
-    calc(100dvh - var(--size-header) - var(--size-chart-compact))
-  );
+  flex: 1;
   min-height: 0;
+  container-type: inline-size;
+}
+
+/* One row of tools where there is room: each keeps its size, and what is said of the lines gives way. */
+.stream [data-log-tools]:not([data-compact]) > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.stream [data-log-tools]:not([data-compact]) > .about {
+  flex-shrink: 1;
+}
+
+.stream [data-log-tools]:not([data-compact]) > [data-log-filter] {
+  flex: 0 1 calc(var(--space-16) * 2.5);
 }
 
 .volume :is(.chart > *, .legend),
@@ -183,11 +253,20 @@ button.level:focus-visible {
   white-space: nowrap;
 }
 
-@media (width < 700px) {
-  .stream {
-    height: max(var(--size-chart), calc(100dvh - var(--size-header) - var(--space-16)));
+/* A narrower window: the page scrolls. */
+@media (width < 1000px) {
+  .page[data-tall] {
+    height: auto;
+    min-height: 0;
   }
 
+  .stream {
+    flex: none;
+    height: max(var(--size-chart), calc(100dvh - var(--size-header) - var(--space-16)));
+  }
+}
+
+@media (width < 700px) {
   .legend {
     margin-inline-start: 0;
   }
