@@ -129,3 +129,6 @@ export function isAsSaved(spec: SavedQuerySpec, rest: Pairs): boolean {
 /** Whether both open the same. */
 export const isSameSpec = (a: SavedQuerySpec, b: SavedQuerySpec): boolean =>
   a.lang === b.lang && isAsSaved(a, pairsOf(b, []));
+
+export const traceSpecOf = (_: Pairs): SavedQuerySpec | null => null;
+export const specOf = { promql: promSpecOf, logql: logSpecOf, traceql: traceSpecOf } as const;
