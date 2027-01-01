@@ -1808,7 +1808,7 @@ callers with `board.write`; to others it is unknown.
 
 **Specs are read apart** (T11-030). The rows are read in one snapshot, without a spec. Then `versionSpecs.Read` gets those that are asked for, outside any transaction; today from the database (`dbSpecs`). When the
 source is away the answer is 503 with the reason `versions_away`. A list reads specs only for facts that are missing or have another `v`: newest first, until 4 MiB are read, from the database alone. What is left has
-no `changes`, and nothing is written back. A page of 50 reads about 200 blocks, whatever the versions weigh and however many there are (`itest:board-history-cost`).
+no `changes`, and nothing is written back. A page of 50 reads some 160 blocks of versions, whatever the versions weigh and however many there are (`itest:board-history-cost`).
 
 A spec that can't be read leaves its row in the list. `unreadable` says `newer` (a newer release wrote it), `invalid` (today's rules refuse it) or `gone` (its source no longer has it); what the next version changed is then
 `other` with the name `unreadable`. A diff with it is 409 with `hint` `{"reason": "version_unreadable", "why", "version"}`.

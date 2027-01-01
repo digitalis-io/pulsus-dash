@@ -521,7 +521,7 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 	for {
 		got, err := m.e.svc.ListBoardVersions(ctx, p.rc, b.uid, before, size)
 		if want := visible(p, b, at); errors.Is(err, core.ErrNotFound) {
-			if want && !(b.loose && b.deleted) {
+			if want && (!b.loose || !b.deleted) {
 				m.fatal("%s doesn't see %s", p.name, b.uid)
 			}
 			if _, err := m.e.svc.GetBoardVersion(ctx, p.rc, b.uid, 1); !errors.Is(err, core.ErrNotFound) {
@@ -566,7 +566,8 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 				have = "bare"
 			}
 		}
-		less := b.loose && v.by != p && (have == "" || have == "bare" && want == "full") && !(n == len(b.versions) && !b.deleted && have == "")
+		// One's own shows always; an account has nothing of its own, as it has no Personal area.
+		less := b.loose && (v.by != p || p.home == nil) && (have == "bare" && want == "full" || have == "" && (n < len(b.versions) || b.deleted))
 		if have != want && !less {
 			m.fatal("%s sees of %s version %d %q, want %q", p.name, b.uid, n, have, want)
 		}

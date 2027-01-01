@@ -33,18 +33,29 @@ func TestBoardHistoryCost(t *testing.T) {
 			page := func(uid string, before int64) int64 {
 				t.Helper()
 				var blocks int64
+				// The counters of a connection go on from one transaction to the next.
+				fetched := func(ctx context.Context, tx *OrgTx) (n int64, err error) {
+					err = tx.tx.QueryRow(ctx, `SELECT sum(pg_stat_get_xact_blocks_fetched(x.oid))::bigint FROM (
+						SELECT unnest(ARRAY[c.oid, c.reltoastrelid]) AS oid FROM pg_class c WHERE c.oid = 'public.board_versions'::regclass
+						UNION ALL SELECT i.indexrelid FROM pg_index i JOIN pg_class c ON i.indrelid IN (c.oid, c.reltoastrelid) WHERE c.oid = 'public.board_versions'::regclass) x`).Scan(&n)
+					return n, err
+				}
 				if err := d.Tx(WithViewer(itestCtx(t), viewer), org, func(ctx context.Context, tx *OrgTx) error {
+					was, err := fetched(ctx, tx)
+					if err != nil {
+						return err
+					}
 					b, err := tx.HistoryBoard(ctx, viewer, uid, true)
 					if err != nil {
 						return err
 					}
 					vs, more, err := tx.BoardVersions(ctx, viewer, b.ID, before, 50)
-					if err != nil || len(vs) != 50 || !more {
+					if err != nil || len(vs) != 50 || !more || !vs[49].AfterShown {
 						t.Errorf("%s before %d: %d versions, more %v, %v", uid, before, len(vs), more, err)
 					}
-					return tx.tx.QueryRow(ctx, `SELECT sum(pg_stat_get_xact_blocks_fetched(x.oid))::bigint FROM (
-						SELECT unnest(ARRAY[c.oid, c.reltoastrelid]) AS oid FROM pg_class c WHERE c.oid = 'public.board_versions'::regclass
-						UNION ALL SELECT i.indexrelid FROM pg_index i JOIN pg_class c ON i.indrelid IN (c.oid, c.reltoastrelid) WHERE c.oid = 'public.board_versions'::regclass) x`).Scan(&blocks)
+					now, err := fetched(ctx, tx)
+					blocks = now - was
+					return err
 				}); err != nil {
 					t.Fatal(err)
 				}
