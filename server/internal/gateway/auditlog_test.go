@@ -353,7 +353,10 @@ func exportHTTP10(t *testing.T, srv *httptest.Server, query string) (head, body 
 func TestAuditExportHTTP10(t *testing.T) {
 	srv := auditServer(t, auditTimes{}, func(core.AuditFilter, string) core.AuditPages {
 		n := 0
-		return func(context.Context) ([]core.AuditView, bool, error) { n++; return []core.AuditView{auditView(n)}, n < 3, nil }
+		return func(context.Context) ([]core.AuditView, bool, error) {
+			n++
+			return []core.AuditView{auditView(n)}, n < 3, nil
+		}
 	})
 	if head, body, err := exportHTTP10(t, srv, "format=csv"); err != nil || !strings.HasPrefix(head, "HTTP/1.0 200") || !strings.HasSuffix(body, "\nend,3,,,,,,,,,,,,,,,\n") {
 		t.Errorf("%q, %v\n%s", head, err, body)
