@@ -417,7 +417,7 @@ list is in [finding rules](#finding-rules).
 A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
 order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is also **no data**, instead of
 pending, resolved or normal, when the last evaluation found none, whether or not the rule [tells of that](#missing-data); a firing rule then
-says **no data now** beside it. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
+says **No data now** below it. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
 shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
 colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
 tooltip), or **Never**. During an upgrade a server of the previous version shows the state as

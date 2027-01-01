@@ -548,8 +548,8 @@
   font-size: var(--font-size-sm);
 }
 
-/* The same in the list: a line below its rule, in the rule's colour. */
-.ruleTable tbody .outsideRow td {
+/* What is said of a rule's missing data in the list: a line below it, in its colour. */
+.ruleTable tbody .noteRow td {
   height: auto;
   padding-block: 0 var(--space-2);
   border-top: 0;

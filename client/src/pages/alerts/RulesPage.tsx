@@ -178,15 +178,7 @@ const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
  * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
  * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
  */
-export function RuleStateTag({
-  rule,
-  nowMs,
-  timeZone,
-}: {
-  readonly rule: AlertRuleListItem;
-  readonly nowMs: number;
-  readonly timeZone: string;
-}): JSX.Element {
+export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JSX.Element {
   const state = RULE_STATES.find((s) => s === rule.state);
   if (state === undefined) {
     return (
@@ -202,28 +194,32 @@ export function RuleStateTag({
   const e = StateEncoding[RULE_STATE_HEALTH[state]];
   const name = ta(`alerts.state.${state}`);
   const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
-  const stopped = state === 'paused' ? undefined : rule.dataStopped;
-  const fires = (rule.counts?.firing ?? 0) + (rule.counts?.error ?? 0);
-  // Its alerts are as they were when the data stopped.
-  const blind =
-    rule.lastEvalStatus === 'noData' &&
-    rule.kind !== 'absence' &&
-    state !== 'nodata' &&
-    state !== 'paused';
   return (
     <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
-      {stopped !== undefined && (
-        <span className={cx(styles['meta'])} data-data-stopped="">
-          · {stoppedText(stopped, fires, nowMs, timeZone)}
-        </span>
-      )}
-      {blind && stopped === undefined && (
-        <span className={cx(styles['meta'])}>{ta('alerts.rules.noDataNow')}</span>
-      )}
     </span>
   );
+}
+
+/**
+ * What is said below a rule of its missing data (T16-003), which the narrow state column has no room for: that the data of
+ * alerts that fire has stopped, or that there is none now, and what is open outside of alerts that are over here. Null: nothing.
+ */
+export function dataNote(rule: AlertRuleListItem, nowMs: number, tz: string): string | null {
+  const { state, dataStopped: stopped, openOutside } = rule;
+  const says: string[] = [];
+  if (state !== undefined && state !== 'paused') {
+    if (stopped !== undefined) {
+      const fires = (rule.counts?.firing ?? 0) + (rule.counts?.error ?? 0);
+      const s = stoppedText(stopped, fires, nowMs, tz);
+      says.push(`${s.charAt(0).toUpperCase()}${s.slice(1)}.`);
+    } else if (rule.lastEvalStatus === 'noData' && rule.kind !== 'absence' && state !== 'nodata') {
+      says.push(ta('alerts.rules.noDataNow'));
+    }
+  }
+  if (openOutside !== undefined) says.push(outsideText(openOutside, nowMs, tz));
+  return says.length === 0 ? null : says.join(' ');
 }
 
 /** The colour of a rule's row: of its state, `unknown` where it has none. */
@@ -450,6 +446,7 @@ export function RulesPage(): JSX.Element {
         <tbody>
           {items.map((r) => {
             const ms = Date.parse(r.updatedAt);
+            const note = dataNote(r, r.readAt, timeZone);
             const managed = managedLabel(r.managedBy);
             const title = (
               <Link
@@ -487,7 +484,7 @@ export function RulesPage(): JSX.Element {
                   )}
                 </td>
                 <td>
-                  <RuleStateTag rule={r} nowMs={r.readAt} timeZone={timeZone} />
+                  <RuleStateTag rule={r} />
                 </td>
                 {r.lastEvalAt === undefined || r.state === undefined ? (
                   <td className={cx(styles['meta'])} data-last-eval="">
@@ -535,15 +532,13 @@ export function RulesPage(): JSX.Element {
             return (
               <Fragment key={r.uid}>
                 {row}
-                {r.openOutside !== undefined && (
+                {note !== null && (
                   <tr
-                    className={cx(styles['outsideRow'], StateEncoding[healthOf(r)].className)}
-                    data-open-outside={r.uid}
+                    className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
+                    data-rule-note={r.uid}
                     data-health={healthOf(r)}
                   >
-                    <td colSpan={maySilence ? 10 : 9}>
-                      {outsideText(r.openOutside, r.readAt, timeZone)}
-                    </td>
+                    <td colSpan={maySilence ? 10 : 9}>{note}</td>
                   </tr>
                 )}
               </Fragment>

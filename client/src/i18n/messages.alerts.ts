@@ -36,7 +36,7 @@ export const alertsMessages = {
   'alerts.rules.stateFilter': 'State',
   'alerts.rules.never': 'Never',
   'alerts.rules.stateUnavailable': 'State unavailable from this server version',
-  'alerts.rules.noDataNow': '· no data now',
+  'alerts.rules.noDataNow': 'No data now.',
   'alerts.dataStopped.all': 'data stopped since {since}',
   'alerts.dataStopped.some': 'data of {n} in {of} stopped since {since}',
   'alerts.outside.stopped': 'Its data stopped.',

@@ -162,7 +162,7 @@ func (m *goneModel) check(t *testing.T) {
 				m.emit(t, i, rec)
 			}
 		}
-		if r.Kind == alertcore.ResultValue && !(p.now == 'q' && p.unfine) {
+		if r.Kind == alertcore.ResultValue && (p.now != 'q' || !p.unfine) {
 			p.lost = false
 			if p.now == 'f' {
 				p.burns, p.told, p.unfine = false, false, false
