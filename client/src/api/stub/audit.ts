@@ -2,10 +2,12 @@
 import type {
   AuditAction,
   AuditApi,
+  AuditCheck,
   AuditChange,
   AuditEntry,
   AuditFilter,
   AuditFormat,
+  AuditKept,
   AuditList,
   AuditWindow,
 } from '../audit';
@@ -370,6 +372,83 @@ export class StubAudit implements AuditApi {
     return e === undefined
       ? Promise.reject(new ApiError('notFound', 'no such entry'))
       : Promise.resolve(e);
+  }
+
+  private policy: AuditKept = {
+    domain: 'audit',
+    unit: 'month',
+    class: 37,
+    default: 13,
+    classes: [13, 25, 37, 61, 84],
+    floor: '',
+    converging: false,
+  };
+
+  private floorOf(months: number): string {
+    const d = new Date(this.now());
+    return new Date(d.setUTCMonth(d.getUTCMonth() - months)).toISOString();
+  }
+
+  kept(): Promise<AuditKept> {
+    return Promise.resolve({ ...this.policy, floor: this.floorOf(this.policy.class) });
+  }
+
+  keep(months: number, confirm?: string): Promise<AuditKept> {
+    const was = this.policy.class;
+    const floor = this.floorOf(months);
+    if (months < was && confirm !== `${String(was)}@${String(months)}`) {
+      const hint = {
+        reason: 'retention.audit.confirm',
+        confirm: `${String(was)}@${String(months)}`,
+        floor,
+        entries: 12_345,
+        more: false,
+        back_days: 7,
+      };
+      return Promise.reject(new ApiError('conflict', 'entries would go', { detail: { hint } }));
+    }
+    const { backUntil, ...rest } = this.policy;
+    const until = new Date(this.now() + 7 * 86_400_000).toISOString();
+    this.policy = {
+      ...rest,
+      class: months, // All is back with the time from before.
+      ...(months < was
+        ? { backUntil: until }
+        : backUntil !== undefined && months < 37
+          ? { backUntil }
+          : {}),
+    };
+    return this.kept();
+  }
+
+  /** In parts of 30. `localStorage['pulsus-dash.stub.audit']`: `slow`, the second part never comes; `fault`, one is changed. */
+  check(after?: string, signal?: AbortSignal): Promise<AuditCheck> {
+    const how = globalThis.localStorage.getItem('pulsus-dash.stub.audit');
+    const oldest = [...this.entries].reverse();
+    const left = oldest.filter((e) => after === undefined || Number(e.id) > Number(after));
+    const fault = how === 'fault' ? left.findIndex((e) => e.action === 'folder.rename') : -1;
+    const part = left.slice(0, fault >= 0 ? Math.min(fault, 30) : 30);
+    const [bad] = fault >= 0 && fault < 30 ? left.slice(fault) : [];
+    if (after !== undefined && how === 'slow')
+      return new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    const [first] = part;
+    const last = part.at(-1);
+    return Promise.resolve({
+      checked: part.length,
+      ...(first === undefined ? {} : { from: first.at }),
+      ...(last === undefined ? {} : { to: last.at }),
+      ...(after === undefined ? { start: 'first' as const } : {}),
+      hash: '5f0c9a37'.repeat(8),
+      ...(bad === undefined
+        ? left.length > 30 && last !== undefined
+          ? { next: last.id }
+          : {}
+        : { broken: { why: 'changed' as const, id: bad.id, at: bad.at } }),
+    });
   }
 
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {
