@@ -114,9 +114,10 @@ func TestTraceCalls(t *testing.T) {
 	}{
 		{"all", firstSteps, "", func(string, string) bool { return true }, "true", 13, 12},
 		{"all steps", `{ } | rate()`, "", func(string, string) bool { return true }, "true", 13, 12},
-		{"a filter that holds for whole requests", firstSteps, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`, func(r, _ string) bool { return r == "eu-west" }, `resource.cloud.region = "eu-west"`, 13, 10},
-		{"one kind of request", `{ nestedSetParent < 0 && name = "POST /checkout" }`, "", func(_, n string) bool { return n == "POST /checkout" }, "", 15, 12},
-		{"requests with a step", `{ name = "charge card" }`, "", func(_, n string) bool { return n == "POST /checkout" }, "", 17, 12},
+		{"a filter", firstSteps, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`, func(r, _ string) bool { return r == "eu-west" }, "", 12, 11},
+		{"a condition on whole requests", `{ rootName = "POST /checkout" }`, "", func(_, n string) bool { return n == "POST /checkout" }, `rootName = "POST /checkout"`, 12, 11},
+		{"one kind of request", `{ nestedSetParent < 0 && name = "POST /checkout" }`, "", func(_, n string) bool { return n == "POST /checkout" }, "", 13, 12},
+		{"requests with a step", `{ name = "charge card" }`, "", func(_, n string) bool { return n == "POST /checkout" }, "", 13, 12},
 	} {
 		fake, h := madeUp(t)
 		body := callsBody(c.query, c.extra)
@@ -557,7 +558,7 @@ func TestTraceCallsConditions(t *testing.T) {
 		query, extra string
 		exact, same  bool // the source's numbers; all requests have such a step
 	}{
-		{`{ status != error }`, "", false, false}, // three requests have nothing but a step that failed
+		{`{ status != error }`, "", false, true},
 		{`{ duration < 2s }`, "", false, true},
 		{`{ resource.service.name = "made-up-edge" }`, "", false, true},
 		{`{ kind = server || nestedSetParent < 0 }`, "", false, true},
@@ -576,7 +577,7 @@ func TestTraceCallsConditions(t *testing.T) {
 			if b.Recorded && (b.Sampled == nil) != c.exact {
 				t.Errorf("%s: %s is the sample's: %t", c.query, name, b.Sampled != nil)
 			}
-			if w := want[name]; (c.same || name == "fraud" && strings.Contains(c.query, "status")) && b.Recorded &&
+			if w := want[name]; c.same && b.Recorded &&
 				(b.Count != w.Count || b.Failed != w.Failed || math.Abs(float64(*b.P95Ns)/float64(*w.P95Ns)-1) > 0.05 || !about(float64(*b.Rate), float64(*w.Rate))) {
 				t.Errorf("%s: %s: %d calls, %.2f failed, p95 %d, %v a second; of all requests %d, %.2f, %d, %v", c.query, name, b.Count, b.Failed, *b.P95Ns, *b.Rate, w.Count, w.Failed, *w.P95Ns, *w.Rate)
 			}

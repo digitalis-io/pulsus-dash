@@ -11,12 +11,11 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	traceplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
-	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
 )
 
 // Who calls whom among the requests of a query (SRF-087, ADR-0101): the calls are counted in a sample of traces, spread over the time. The
-// numbers of the boxes are the source's own where it can count them. It counts steps, each by itself; so that is where every step of the
-// requests meets the query's conditions. Else they are the sample's, beside a smaller sample of a day before.
+// numbers of the boxes are the source's own where it can count them. It counts steps, each by itself; so that is where no condition of the query
+// can leave out a step of its requests. Else they are the sample's, beside a smaller sample of a day before.
 
 const (
 	callTraces  = 1000 // at most
@@ -27,8 +26,6 @@ const (
 	// callOutside is how many attributes are looked at that may name what records nothing.
 	callOutside     = 8
 	callOutsideWait = 5 * time.Second
-	// A condition holds for all steps of the requests if it does in all but one in callOdd of those looked at: some steps come late.
-	callOdd = 50
 )
 
 type callsRequest struct {
@@ -91,42 +88,13 @@ func (a *analysisRoutes) serveCalls(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, out)
 }
 
-// callsKnown is what was learnt about a query and stays so for a while.
-type callsKnown struct {
-	wide    bool                  // all steps of its requests meet its conditions
-	outside []traceplan.Attribute // may name what records nothing
-}
-
-// askWith makes a text from stages.
-type askWith func(stages string) traceplan.Asked
-
 func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c callsAsked) (out api.TraceCallsResponse, err error) {
 	s := newLeftOut()
 	every, _ := q.steps.AllSteps()
-	tookCalls := func(stages string) traceplan.Asked { return every.With(traceplan.TookCall, stages) }
-
-	// What doesn't change so fast is asked once in ten minutes, as in splits.
-	again := key(q.rc, "calls_known", q.steps.Then("").Query, strconv.FormatInt(q.to-q.from, 10), strconv.FormatInt(q.to/splitsAge.Milliseconds(), 10))
-	var known callsKnown
-	v, isKnown := a.callers.get(again)
-	learnt := true
-	switch {
-	case isKnown:
-		known = v.(callsKnown)
-	case every.Any():
-		known.wide = true
-	default:
-		if known.wide, learnt, err = a.holdsForAll(ctx, t, q, tookCalls); err != nil {
-			return out, err
-		}
-	}
+	countable := every.Whole()
 
 	// 1. The sample.
-	from := askWith(q.steps.Then)
-	if known.wide && !every.Any() {
-		from = tookCalls
-	}
-	sample, missed, err := a.sampleTraces(ctx, t, q, from, q.from, q.to, c.traces, callTimes)
+	sample, missed, err := a.sampleTraces(ctx, t, q, q.from, q.to, c.traces, callTimes)
 	if err != nil {
 		return out, err
 	}
@@ -139,18 +107,25 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		return out, nil
 	}
 
-	// 2. What names those that record nothing, and the source's own numbers.
+	// 2. What names those that record nothing, which doesn't change so fast and is asked once in ten minutes, and the source's own numbers.
+	again := key(q.rc, "calls_outside", q.steps.Then("").Query, strconv.FormatInt(q.to-q.from, 10), strconv.FormatInt(q.to/splitsAge.Milliseconds(), 10))
+	var outside []traceplan.Attribute
+	v, isKnown := a.callers.get(again)
+	if isKnown {
+		outside = v.([]traceplan.Attribute)
+	}
+	tookCalls := func(stages string) traceplan.Asked { return every.With(traceplan.TookCall, stages) }
 	n := &callNumbers{by: []traceplan.Attribute{c.split}, seconds: float64(q.to-q.from) / 1000}
 	var ofNames, ofCount pulsusdb.Completeness
 	var reads []func(context.Context) error
 	if !isKnown {
 		reads = append(reads, func(ctx context.Context) (err error) {
-			known.outside, ofNames, err = a.outsideNames(ctx, q, sample.ids)
+			outside, ofNames, err = a.outsideNames(ctx, q, sample.ids)
 			return err
 		})
 	}
 	first := len(reads)
-	if known.wide {
+	if countable {
 		reads = append(reads, a.readGroups(q, tookCalls, n.by, q.from, q.to, &n.now)...)
 	} else {
 		reads = append(reads, func(ctx context.Context) (err error) {
@@ -168,23 +143,21 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		s.missing("the source couldn't count the calls, so the numbers are those of the sample, and how many there are a second isn't known")
 	case n.now.stopped() || ofCount.Stopped: // a part of it would look like few calls
 		s.missing("the count of the calls stopped early, so the numbers are those of the sample, and how many there are a second isn't known")
-	case known.wide:
+	case countable:
 		n.exact = true
 		s.merge(n.now.comps[:]...)
 	default:
 		n.counted = true
-		s.info("not all steps of these requests meet the query's conditions, so the source can't count them: the numbers are worked out from the sample")
+		s.info("the query has conditions that some steps of its requests may not meet, so the source can't count their calls: the numbers are worked out from the sample")
 	}
 	if first > 0 && failed[0] != nil {
 		s.info("what names those that record nothing couldn't be read in time")
-		learnt = false
-	}
-	if learnt && !isKnown && !ofNames.Stopped && !sample.comp.Stopped {
-		a.callers.put(again, known)
+	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped {
+		a.callers.put(again, outside)
 	}
 
 	// 3. The steps of the sample, and the day before as the source counts it.
-	names := slices.DeleteFunc(slices.Clone(known.outside), func(at traceplan.Attribute) bool {
+	names := slices.DeleteFunc(slices.Clone(outside), func(at traceplan.Attribute) bool {
 		return at.Key == c.split.Key || c.outside != nil && at.Key == c.outside.Key
 	})
 	if c.outside != nil {
@@ -252,11 +225,11 @@ type tracesSample struct {
 
 // sampleTraces finds n traces that began in [from, to) ms, the most recent of each of some stretches of it. missed is how many of these
 // couldn't be searched; when none could, that is an error.
-func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, asked askWith, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
+func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
 	times := slicesEven(from, to, min(n, stretches))
 	found := make([]*pulsusdb.TraceSearchResult, len(times))
 	failed, err := a.some(ctx, t, len(times), func(ctx context.Context, i int) (err error) {
-		found[i], err = a.search(ctx, q, asked(""), times[i].at, times[i].to, (n+len(times)-1)/len(times))
+		found[i], err = a.search(ctx, q, q.steps.Then(""), times[i].at, times[i].to, (n+len(times)-1)/len(times))
 		return err
 	})
 	if err != nil {
@@ -280,52 +253,6 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 		}
 	}
 	return out, missed, nil
-}
-
-// holdsForAll reports whether the conditions of a query are met by all steps that took a call, in all requests of which one is. Then the source
-// can count the calls of its requests step by step, as with the region of a request or a filter of a board. It looks at 100 traces of the
-// earliest quarter of the time that has some, since all their steps have come. sure is false when a read failed: then the numbers of a sample serve.
-func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAsked, tookCalls askWith) (wide, sure bool, err error) {
-	notNow := func(err error) (bool, bool, error) {
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return false, false, err
-		}
-		return false, false, nil // the reads that follow say what is wrong, in the words of the query
-	}
-	for _, some := range slicesEven(q.from, q.to, callTimes) {
-		sample, _, err := a.sampleTraces(ctx, t, q, tookCalls, some.at, some.to, callIDs, 1)
-		if err != nil {
-			return notNow(err)
-		}
-		if len(sample.ids) == 0 {
-			continue
-		}
-		looked, odd := 0, 0
-		ids := sample.ids[:min(len(sample.ids), traceplan.IDsPerRead(nil, callIDs))]
-		if err := t.read(ctx, func() error {
-			_, err := a.stepsOf(ctx, q.rc, listWindow{from: some.at, to: some.to}, ids, nil, func(x *pulsusdb.StepsOf) {
-				if len(x.Steps) == 0 || x.Matched > len(x.Steps) {
-					return
-				}
-				tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
-				took := 0
-				for i := range tree.Order {
-					i := int32(i) //nolint:gosec // at most 100 steps
-					if at := tree.Step(i).Start / 1e6; tree.Took(i) && at >= some.at && at < some.to {
-						took++
-					}
-				}
-				if looked++; sample.matched[x.ID] < took {
-					odd++
-				}
-			})
-			return err
-		}); err != nil {
-			return notNow(err)
-		}
-		return looked > 0 && odd*callOdd <= looked, true, nil
-	}
-	return false, true, nil
 }
 
 // callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.
@@ -355,7 +282,7 @@ func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesS
 // usualCalls counts the calls that each value took in a sample of a day before; nil when that can't be read, or not to its end.
 func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callCount, error) {
 	win := listWindow{from: q.from - dayMs, to: q.to - dayMs}
-	sample, missed, err := a.sampleTraces(ctx, t, q, q.steps.Then, win.from, win.to, usualTraces, usualTimes)
+	sample, missed, err := a.sampleTraces(ctx, t, q, win.from, win.to, usualTraces, usualTimes)
 	if err != nil || missed > 0 || sample.comp.Stopped {
 		return nil, canceled(ctx)
 	}

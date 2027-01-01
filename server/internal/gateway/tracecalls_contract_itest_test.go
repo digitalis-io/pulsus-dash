@@ -37,13 +37,19 @@ func TestTraceCallsContract(t *testing.T) {
 	q.to = time.Now().Add(-10 * time.Minute).UnixMilli()
 	q.from = q.to - 97_000
 	every, _ := q.steps.AllSteps()
-	sample, missed, err := a.sampleTraces(ctx, a.turns(rc), q, func(stages string) traceplan.Asked { return every.With(traceplan.TookCall, stages) }, q.from, q.to, 5, 1)
+	if p, pe = traceplan.Plan(traceplan.Inputs{Query: every.With(traceplan.TookCall, "").Query, StepMs: 1000, RangeMs: 97_000}); pe != nil {
+		t.Fatal(pe)
+	}
+	if q.steps, pe = traceplan.StepsOf(p); pe != nil {
+		t.Fatal(pe)
+	}
+	sample, missed, err := a.sampleTraces(ctx, a.turns(rc), q, q.from, q.to, 5, 1)
 	if err != nil || missed > 0 || len(sample.ids) == 0 {
 		t.Fatalf("%d traces, %v", len(sample.ids), err)
 	}
 	// The source finds the same steps that took a call as the rule that reads them.
 	n := 0
-	err = a.stepsOf(ctx, rc, q.listWindow, sample.ids, nil, func(x *pulsusdb.StepsOf) {
+	_, err = a.stepsOf(ctx, rc, q.listWindow, sample.ids, nil, func(x *pulsusdb.StepsOf) {
 		n++
 		tree, took := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step }), 0
 		for i := range tree.Order {
@@ -59,7 +65,7 @@ func TestTraceCallsContract(t *testing.T) {
 		t.Errorf("%d of %d traces, %v", n, len(sample.ids), err)
 	}
 	// A comparison of the steps of some traces by their kind is taken, and says how many steps there are.
-	names, err := a.outsideNames(ctx, q, sample.ids)
+	names, _, err := a.outsideNames(ctx, q, sample.ids)
 	if err != nil || len(names) == 0 {
 		t.Errorf("%d names of what is called, %v", len(names), err)
 	}

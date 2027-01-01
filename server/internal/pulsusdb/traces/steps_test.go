@@ -200,17 +200,19 @@ func TestIDsPerRead(t *testing.T) {
 	}
 }
 
-// Which queries are about all steps there are, once the condition for the first of each request is out.
-func TestStepsAny(t *testing.T) {
+// Which queries are about all steps of their requests, once the condition for the first of each is out.
+func TestStepsWhole(t *testing.T) {
 	for query, want := range map[string]bool{"{ }": true, "{}": true, "{ true }": true, "{ nestedSetParent < 0 }": true, "{ nestedSetParent<0 && true } | rate()": true,
-		"{ (nestedSetParent < 0) }": true, "{ nestedSetParent < 0 && kind = server }": false, "{ nestedSetParent < 0 || true }": false, "{ .a = 1 }": false, "{ } && { }": false} {
+		"{ (nestedSetParent < 0) }": true, "{ nestedSetParent < 0 && kind = server }": false, "{ nestedSetParent < 0 || true }": false, "{ .a = 1 }": false, "{ } && { }": false, "{ nestedSetParent < 0 && traceDuration > 1.5s }": true, "{ rootName = `kind = x` || trace:duration <= 20ms }": true,
+		`{ rootServiceName =~ "a|.b" && rootName != "x \" y" }`: true, `{ rootName = "x" && .a = "y" }`: false, `{ rootName = "x" || resource.rootName = "y" }`: false,
+		"{ duration > 1s }": false, "{ status != error }": false, `{ "a" = .b }`: false, `{ rootName = name }`: false, `{ resource.service.name = "rootName" }`: false} {
 		s, pe := StepsOf(planOf(t, query))
 		if pe != nil {
 			t.Fatalf("%s: %v", query, pe)
 		}
 		every, _ := s.AllSteps()
-		if every.Any() != want {
-			t.Errorf("%s: %t", query, every.Any())
+		if every.Whole() != want {
+			t.Errorf("%s: %t", query, every.Whole())
 		}
 	}
 	if got := SendersOf([]string{"ab", "cd"}, 10); got != `{ trace:id =~ "ab|cd" } | compare({ kind = client || kind = producer }, 10)` {

@@ -199,11 +199,28 @@ func (s Steps) AllSteps() (Steps, bool) {
 // tracefacts.Tree.Took tells of a step that was read.
 const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
 
-// Any reports whether the steps, of one `{ … }`, are all there are.
-func (s Steps) Any() bool {
+// ofTrace is what a query can ask of a whole trace: each of its steps has the same.
+var ofTrace = []string{"trace:id", "trace:duration", "traceDuration", "trace:rootName", "rootName", "trace:rootService", "rootServiceName", "true"}
+
+// Whole reports whether the steps, of one `{ … }`, are all steps of their traces, whatever these hold: it has no condition, or only such as are about
+// the trace. Of any other, such as one about a resource, no reading of some traces can prove it for the rest.
+func (s Steps) Whole() bool {
 	for _, c := range conjuncts(s.inner) {
-		if without(c) != "true" {
-			return false
+		for i := 0; i < len(c); {
+			switch {
+			case c[i] == '"' || c[i] == '`':
+				i = skipString(c, i)
+			case isNameByte(c[i]) || c[i] == '.': // a name, a number with its unit, or an attribute
+				from := i
+				for i < len(c) && (isNameByte(c[i]) || c[i] == '.' || c[i] == ':') {
+					i++
+				}
+				if word := c[from:i]; (word[0] < '0' || word[0] > '9') && !slices.Contains(ofTrace, word) {
+					return false
+				}
+			default:
+				i++
+			}
 		}
 	}
 	return s.sets == 1
