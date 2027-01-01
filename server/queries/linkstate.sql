@@ -23,10 +23,26 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text AND f.owner_id
 SELECT rule_id, panel_id, refs, source_query_hash, rule_query_hash, board_gone FROM alert_rule_links
 WHERE org_id = $1 AND board_uid = $2 ORDER BY rule_id, panel_id;
 
+-- name: BoardRuleLinks :many
+-- The links that live rules have to a board, each with its rule and the state that the rule list shows for it, by rule and panel.
+SELECT r.id, r.uid, r.title, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, l.panel_id, l.refs, l.source_query_hash, l.rule_query_hash, l.board_gone,
+  (CASE WHEN r.paused THEN 'paused' ELSE coalesce((SELECT i.state FROM alert_instances i WHERE i.org_id = r.org_id AND i.rule_id = r.id AND i.state <> 'normal' AND i.state <> 'paused'
+    ORDER BY array_position(ARRAY['firing', 'error', 'nodata', 'pending', 'resolved'], i.state) LIMIT 1), 'normal') END)::text AS state
+FROM alert_rule_links l JOIN alert_rules r ON r.org_id = l.org_id AND r.id = l.rule_id AND r.deleted_at IS NULL
+JOIN alert_rule_versions v ON v.org_id = r.org_id AND v.rule_id = r.id AND v.version = r.head_version
+WHERE l.org_id = sqlc.arg(org_id) AND l.board_uid = sqlc.arg(uid)::text ORDER BY lower(r.title), r.uid COLLATE "C", l.panel_id COLLATE "C";
+
 -- name: MarkGoneLinks :exec
 -- The board of the uid is deleted: the links there are were made for it, which is board unless nobody knows. The caller holds the uid's link
 -- lock, so a link that is made afterwards sees the deletion, and is meant for a board to come.
 UPDATE alert_rule_links SET board_gone = true, board_gone_id = sqlc.narg(board)::uuid WHERE org_id = sqlc.arg(org_id) AND board_uid = sqlc.arg(uid)::text AND NOT board_gone;
+
+-- name: UnmarkGoneLinks :exec
+-- The board of the uid came back: the links that were made for it are links to it again, those of another board that had the uid before stay as they are. Of one
+-- marked before migration 55, or by an older server, nobody knows whose it was, so it counts only if no board ever gave the uid up. The caller holds the uid's link lock.
+UPDATE alert_rule_links l SET board_gone = false, board_gone_id = NULL WHERE l.org_id = sqlc.arg(org_id) AND l.board_uid = sqlc.arg(uid)::text AND l.board_gone
+  AND (l.board_gone_id = sqlc.arg(board)::uuid OR l.board_gone_id IS NULL AND NOT EXISTS (SELECT 1 FROM audit_events a
+    WHERE a.org_id = sqlc.arg(org_id) AND a.resource_kind = 'board' AND a.resource_id = sqlc.arg(uid)::text AND a.action = 'board.uid.free'));
 
 -- name: GoneLinks :many
 -- The links of a rule that are marked, with the source each was made with, and the board it was made for, null when nobody knows.

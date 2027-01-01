@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2027-01-01 |
+| **Version** | 1.38-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -495,10 +495,10 @@ it ranks first and shows the "used during incidents" signal.
 #### SRF-092 — Deleted boards
 **MUST** · M-UI5 · Engineer, Admin
 
-The boards room MUST have a list of deleted boards, the last deleted first, with a search, where each was, who deleted it and when, if that is known. Each MUST open as the board it
-was. Whoever may edit boards MUST be able to bring one back, with its versions, its stars and its links to alert rules, to the folder it was in. If that folder is gone, the list MUST say so before, and the
-board comes back into the folder around it, or into one that the person chooses. If its link opens another board by now, the page MUST say so, and the board gets another one. A board that somebody deleted in
-their Personal area MUST be in nobody else's list ([02](02-information-architecture.md) IA-029).
+The boards room MUST have a list of deleted boards for whoever may edit boards, and for nobody else, the last deleted first, with a search, where each was, who deleted it and when, if that is known. Each MUST open as the board it
+was. They MUST be able to bring one back, with its versions, its stars and its links to alert rules, to the folder it was in. If that folder is gone, the list MUST say so before, and the
+board comes back into the folder around it, or into one that the person chooses. If its link opens another board by now, the list MUST say so before, and the board gets another one. A board that somebody deleted in
+their Personal area MUST be in nobody else's list, and if it would show to everybody once it is back, the list MUST say so and the page MUST ask before ([02](02-information-architecture.md) IA-029).
 
 *Acceptance:* Given a board of three versions with a star and a linked alert rule, when it is deleted and a second person brings it back, then it is in its folder at its old link with all three, the star and the link in sync;
 and when its folder was deleted meanwhile, the page says in which folder it is now.
@@ -1434,3 +1434,4 @@ release and in the team channel.
 | 1.35-rc | 2027-01-01 | New SRF-093: the query pages work alike ([ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)) |
 | 1.36-rc | 2027-01-01 | SRF-081: a row for each text in the lines |
 | 1.37-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, the changed panels in pairs, what a restore does to alert rules; new SRF-092, deleted boards |
+| 1.38-rc | 2027-01-01 | #990: SRF-092 only people who may edit see the list, which says before that a link is taken and that a board would show to everybody |

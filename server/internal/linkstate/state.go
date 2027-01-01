@@ -60,6 +60,12 @@ func View(lb store.LinkBoard) (Board, error) {
 	case err != nil:
 		return Board{}, fmt.Errorf("linkstate: board spec: %w", err)
 	}
+	return viewOf(lb.Version, sp), nil
+}
+
+// viewOf is a live board with a spec, stored or not.
+func viewOf(version int64, sp spec.Board) Board {
+	b := Board{Status: store.BoardLive, Version: version}
 	b.panels = make(map[string]spec.Panel, len(sp.Panels))
 	for _, p := range sp.Panels {
 		b.panels[p.ID] = p
@@ -80,7 +86,46 @@ func View(lb store.LinkBoard) (Board, error) {
 		}
 		b.vars = append(b.vars, x)
 	}
-	return b, nil
+	return b
+}
+
+// Effect is a link of a live rule whose state a board that isn't saved would change for the worse. PanelTitle is the title of the panel on the live board.
+type Effect struct {
+	store.RuleLink
+	PanelTitle string
+	After      Result
+}
+
+// Preview is what saving next as the board uid would do to the rules linked to it: the links that would become unlinked or drifted and aren't that now. It
+// writes nothing and takes no lock. A board that is in a Personal area, deleted or of a newer schema has none.
+func Preview(ctx context.Context, tx *store.OrgTx, uid string, next spec.Board) ([]Effect, error) {
+	lb, err := tx.LinkBoard(ctx, uid)
+	if err != nil || lb.Status != store.BoardLive {
+		return nil, err
+	}
+	links, err := tx.BoardRuleLinks(ctx, uid)
+	if err != nil || len(links) == 0 {
+		return nil, err
+	}
+	now, err := View(lb)
+	if err != nil || now.TooNew {
+		return nil, err
+	}
+	then := viewOf(lb.Version+1, next)
+	var out []Effect
+	for _, l := range links {
+		before := Evaluate(now.For(l.Gone), l.PanelID, l.Refs, l.SourceHash, l.RuleHash)
+		after := Evaluate(then.For(l.Gone), l.PanelID, l.Refs, l.SourceHash, l.RuleHash)
+		if after.State == before.State || after.State != core.LinkUnlinked && after.State != core.LinkDrifted {
+			continue
+		}
+		e := Effect{RuleLink: l, After: after}
+		if p, ok := now.Panel(l.PanelID); ok {
+			e.PanelTitle = p.Title
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 // For is the board as a link sees it that may be gone: the uid's board is live, but the link was made for a deleted one
