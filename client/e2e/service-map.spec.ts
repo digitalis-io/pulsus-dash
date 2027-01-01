@@ -189,4 +189,23 @@ test.describe('e2e:service-map', () => {
     });
     await expect(box(page, 'made-up-stock-db')).toBeInViewport({ ratio: 1 });
   });
+
+  test('on a phone a press on a box is answered in sight, and leads to all about it', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shown(page);
+    await box(page, 'made-up-edge').click();
+    const foot = page.getByRole('button', { name: /^made-up-edge .*Show all about it$/ });
+    await expect(foot).toBeInViewport({ ratio: 1 });
+    await foot.click();
+    await expect(side(page).getByRole('heading', { name: 'made-up-edge' })).toBeInViewport();
+  });
+
+  test('a filtered map leads to requests that the next page finds', async ({ page }) => {
+    const q = encodeURIComponent('{ resource.service.name = "made-up-checkout" }');
+    await shown(page, `&q=${q}&focus="made-up-fraud"`);
+    await side(page).getByRole('link', { name: 'Its traces' }).click();
+    await expect(page.locator('main a[data-row]').first()).toBeVisible();
+  });
 });
