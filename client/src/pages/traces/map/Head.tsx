@@ -110,8 +110,7 @@ export function Head(p: {
         <Button
           className={cx(styles['small'])}
           onPress={p.onTable}
-          aria-label={tm('table.tip')}
-          aria-pressed={p.isTable}
+          aria-label={tm(p.isTable ? 'map.tip' : 'table.tip')}
         >
           <Icon name={p.isTable ? 'network' : 'list'} className={cx(styles['smallIcon'])} />
           {tm(p.isTable ? 'map' : 'table')}

@@ -179,10 +179,14 @@ test.describe('e2e:service-map', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
-    // Chosen in the list below it, a box is brought into sight.
+    // Chosen in the list below it, a box is brought into the map's sight, and the page stays.
     await side(page)
       .getByRole('button', { name: /^made-up-stock-db/ })
       .click();
-    await expect(box(page, 'made-up-stock-db')).toBeInViewport();
+    await expect(side(page).getByRole('heading', { name: 'made-up-stock-db' })).toBeInViewport();
+    await map(page).evaluate((el) => {
+      el.parentElement?.scrollIntoView({ block: 'start' });
+    });
+    await expect(box(page, 'made-up-stock-db')).toBeInViewport({ ratio: 1 });
   });
 });
