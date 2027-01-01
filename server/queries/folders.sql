@@ -55,7 +55,7 @@ UPDATE folders SET parent_id = sqlc.arg(new_parent)::uuid WHERE org_id = sqlc.ar
 -- audience: system
 -- The boards of a folder just deleted, deleted ones too. Neither version nor ETag changes.
 UPDATE boards SET folder_id = sqlc.arg(new_folder)::uuid WHERE org_id = sqlc.arg(org_id) AND folder_id = sqlc.arg(old_folder)::uuid
-RETURNING uid, (deleted_at IS NULL)::boolean AS live;
+RETURNING id, uid, (deleted_at IS NULL)::boolean AS live;
 
 -- name: ShareFolder :one
 -- audience: viewer
@@ -107,7 +107,7 @@ SELECT id FROM folders WHERE org_id = sqlc.arg(org_id) AND uid <> 'root' AND sta
 -- name: BoardsForMove :many
 -- audience: system
 -- The boards of folders on their way to the other area, deleted ones too, locked in the order of their uids.
-SELECT id, uid, (deleted_at IS NULL)::boolean AS live FROM boards
+SELECT id, uid, folder_id, (deleted_at IS NULL)::boolean AS live FROM boards
 WHERE org_id = sqlc.arg(org_id) AND folder_id = ANY(sqlc.arg(folders)::uuid[]) ORDER BY uid COLLATE "C" FOR UPDATE;
 
 -- name: ShareBoards :exec

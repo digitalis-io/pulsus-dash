@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2027-01-01 |
+| **Version** | 1.37-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -441,10 +441,14 @@ to search, then every bound viewport shows search.
 #### SRF-023 — Board versions and diff
 **MUST** · M-UI5 · Engineer, Admin
 
-Every save MUST create a version. Two versions MUST be comparable as side-by-side scenes and as a JSON
-diff, and any version MUST be restorable.
+Every save MUST create a version. A board MUST have a page of its history, newest first: who, when, the note if there is one, and in words **what changed**,
+which panel and what of it, and never only a place in a file. What happened to the board without a save, a move, a deletion, a return, MUST stand between
+the versions. One person's saves in a row MUST be one row that opens, but for those with a note, an import, a restore and the live version. Each version MUST open as the board it was,
+with data of today and without editing. Two versions MUST be comparable by their changed panels in pairs, drawn side by side with what differs marked and
+what only moved counted, and as JSON, side by side with the changed lines marked. Any version MUST be restorable, as a new version. Before a restore the page MUST say what will change, and which alert rules lose their
+panel or will differ from it, without naming those that the person may not see; after it, it MUST offer Undo. A version that can't be read MUST keep its row and say why.
 
-*Acceptance:* Given three saves, when the user diffs v1 and v3, then both scenes render side by side
+*Acceptance:* Given three saves, when the user diffs v1 and v3, then each changed panel is shown as it was in both, with what differs marked,
 and the JSON diff highlights the changes; restoring v1 creates v4 equal to v1.
 
 #### SRF-024 — Board schema, Git sync and Terraform
@@ -487,6 +491,17 @@ board by typing, an arrow key and Enter alone, and to make a copy of a board in 
 it ranks first and shows the "used during incidents" signal.
 
 ---
+
+#### SRF-092 — Deleted boards
+**MUST** · M-UI5 · Engineer, Admin
+
+The boards room MUST have a list of deleted boards, the last deleted first, with a search, where each was, who deleted it and when, if that is known. Each MUST open as the board it
+was. Whoever may edit boards MUST be able to bring one back, with its versions, its stars and its links to alert rules, to the folder it was in. If that folder is gone, the list MUST say so before, and the
+board comes back into the folder around it, or into one that the person chooses. If its link opens another board by now, the page MUST say so, and the board gets another one. A board that somebody deleted in
+their Personal area MUST be in nobody else's list ([02](02-information-architecture.md) IA-029).
+
+*Acceptance:* Given a board of three versions with a star and a linked alert rule, when it is deleted and a second person brings it back, then it is in its folder at its old link with all three, the star and the link in sync;
+and when its folder was deleted meanwhile, the page says in which folder it is now.
 
 ### 4.4 Metrics workbench
 
@@ -720,6 +735,8 @@ The search box of the logs workbench MUST take words, `"a text in quotes"`, `fie
 beside the LogQL text, and clicks, chips and text MUST be one query: a click changes the text, an edit of the text changes
 the chips, and what the page can't read stays as written and shows as "written by hand".
 
+- Texts, patterns and addresses in the line MUST each be a row that can be added, changed, turned into its opposite and taken away without the language: contains, matches the pattern, has an IP address.
+
 - **In doubt it searches for the text.** An address, a time, or a word with a colon that names no field is searched for as it stands, and the
   page says so.
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
@@ -731,7 +748,7 @@ the chips, and what the page can't read stays as written and shows as "written b
   too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
-query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
+query is `{app="shop"} |= "timeout" | json | status="500"` with a row for the text and a chip for each other part; when they turn the chip of `status` into its
 opposite, then only `=` becomes `!=`; and `http://example.test` is searched for as text.
 
 #### SRF-036 — Log stream
@@ -1307,6 +1324,7 @@ release and in the team channel.
 | SRF-087 | A map of calls | MUST | M-UI2 |
 | SRF-088 | Traces on boards | MUST | M-UI2 |
 | SRF-091 | Lists of any size | MUST | M-UI1 |
+| SRF-092 | Deleted boards | MUST | M-UI5 |
 | SRF-093 | The query pages work alike | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
@@ -1414,3 +1432,5 @@ release and in the team channel.
 | 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
 | 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |
 | 1.35-rc | 2027-01-01 | New SRF-093: the query pages work alike ([ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)) |
+| 1.36-rc | 2027-01-01 | SRF-081: a row for each text in the lines |
+| 1.37-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, the changed panels in pairs, what a restore does to alert rules; new SRF-092, deleted boards |

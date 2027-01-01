@@ -40,13 +40,16 @@ type BoardHead struct {
 	Author                       core.Actor
 }
 
-// NewBoardVersion is one immutable board version. Source is 'ui' when empty.
+// NewBoardVersion is one immutable board version. Source is 'ui' when empty. Changes is spec.ChangeList.Encode's since the version before, nil for the
+// first, and RestoredFrom the version that was restored, 0 for none. Whether it is private the database says.
 type NewBoardVersion struct {
 	BoardID                uuid.UUID
 	Version, SchemaVersion int64
 	Spec, ContentHash      []byte
 	Author                 core.Actor
 	Message, Source        string
+	Changes                []byte
+	RestoredFrom           int64
 }
 
 // notFound maps pgx.ErrNoRows to core.ErrNotFound and wraps any other error.
@@ -155,6 +158,7 @@ func (t *OrgTx) InsertBoardVersion(ctx context.Context, v NewBoardVersion) error
 		OrgID: pgUUID(t.org), BoardID: pgUUID(v.BoardID), Version: v.Version, Spec: v.Spec,
 		SchemaVersion: v.SchemaVersion, ContentHash: v.ContentHash, AuthorKind: string(v.Author.Kind),
 		Source: v.Source, AuthorID: nullUUID(v.Author.ID), Message: nullText(v.Message),
+		Changes: v.Changes, RestoredFrom: pgtype.Int8{Int64: v.RestoredFrom, Valid: v.RestoredFrom != 0},
 	})
 	if err != nil {
 		return fmt.Errorf("store: insert board version: %w", err)
@@ -250,9 +254,9 @@ func (t *OrgTx) MoveBoardHead(ctx context.Context, id uuid.UUID, version int64, 
 }
 
 // SoftDeleteBoard marks the board deleted and increments its ETag; its versions are kept. The caller marks the links to it next
-// (MarkGoneLinks).
-func (t *OrgTx) SoftDeleteBoard(ctx context.Context, id uuid.UUID) error {
-	if err := t.q.SoftDeleteBoard(ctx, dbgen.SoftDeleteBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+// (MarkGoneLinks) and writes the event of the deletion.
+func (t *OrgTx) SoftDeleteBoard(ctx context.Context, id, event uuid.UUID) error {
+	if err := t.q.SoftDeleteBoard(ctx, dbgen.SoftDeleteBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Event: pgUUID(event)}); err != nil {
 		return fmt.Errorf("store: delete board: %w", err)
 	}
 	return nil

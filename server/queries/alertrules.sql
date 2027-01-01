@@ -110,10 +110,10 @@ DELETE FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2;
 -- A link row with the state the save computed (#579): checked_at now() unless unverified, and the
 -- checked head (NULL while unverified).
 INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash,
-  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted, board_gone)
+  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted, board_gone, board_gone_id)
 VALUES ($1, $2, $3, $4, sqlc.arg(refs)::text[], $5, $6, $7, $8, sqlc.arg(state)::text, nullif(sqlc.arg(drift)::text, ''),
   nullif(sqlc.arg(reason)::text, ''), sqlc.narg(panel_hash)::bytea,
-  CASE WHEN sqlc.arg(state)::text = 'unverified' THEN NULL ELSE now() END, sqlc.narg(cv)::bigint, sqlc.narg(cd)::boolean, sqlc.arg(gone)::boolean);
+  CASE WHEN sqlc.arg(state)::text = 'unverified' THEN NULL ELSE now() END, sqlc.narg(cv)::bigint, sqlc.narg(cd)::boolean, sqlc.arg(gone)::boolean, sqlc.narg(gone_id)::uuid);
 
 -- name: ListRuleLinks :many
 -- audience: shared

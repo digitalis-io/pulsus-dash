@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-31); the server answers it, the page follows |
+| **Status** | Proposed (2026-12-31); built |
 | **Applies** | [ADR-0015](0015-go-bff.md), [ADR-0021](0021-query-planning-is-server-side.md) |
 | **Leaves** | [ADR-0040](0040-service-map-api-snapshot-and-stream.md), the snapshot and stream of the estate's map, as it is |
 | **See** | [04](../product/04-surfaces.md) SRF-044, SRF-085, SRF-087; [T07](../technical/T07-scene-query-planner.md) T07-039; [T23](../technical/T23-graph-trace-profile-and-hierarchy-panels.md) T23-047 |
