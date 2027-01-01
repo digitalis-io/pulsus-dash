@@ -207,10 +207,12 @@ export function Trace(p: {
     if (rows === null) return;
     const n = count(stepsOf(rows, run).length);
     const [step, ns] = [stepName(scene, i), took(rows.runTook[run] ?? 0)];
-    const failed = failuresOf(rows, rows.line.indexOf(-1 - run)).length;
+    const own = rows.runFailed[run] ?? 0;
+    const below = failuresOf(rows, rows.line.indexOf(-1 - run)).length - own;
     const words = { run: to('rows.run', { n, step }), ns };
     const text = to(runs.has(run) ? 'say.run.open' : 'say.run', words);
-    announce(failed > 0 ? to('say.run.failed', { said: text, n: count(failed) }) : text);
+    const said = own > 0 ? to('say.run.failed', { said: text, n: count(own) }) : text;
+    announce(below > 0 ? to('say.run.below', { said, n: count(below) }) : said);
   };
   // Opened or folded, it says so, however often it was pressed before the page was rendered.
   const spoken = useRef(unfolded);

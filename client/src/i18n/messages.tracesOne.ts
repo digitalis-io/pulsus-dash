@@ -232,6 +232,7 @@ export const oneTraceMessages = {
   'say.held': '{at}: {step}, held it for {ns}',
   'say.run.open': '{run}, open, each in a row of its own. At work for {ns}',
   'say.run.failed': '{said}, {n} failed',
+  'say.run.below': '{said}, {n} failed below them',
   'say.run': '{run}, folded. Space opens them. At work for {ns}',
   'say.failed': '{said}, failed',
 } as const;

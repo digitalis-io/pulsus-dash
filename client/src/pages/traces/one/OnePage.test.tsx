@@ -281,6 +281,22 @@ describe('a trace that nothing splits', () => {
     expect(callers.map((x) => x.textContent)).toEqual(['GET /basket 640 ms', 'load basket 324 ms']);
   });
 
+  it('tells the failures of a run from those below its steps', async () => {
+    const root = step(null, 'import', 0, 1000);
+    const calls = Array.from({ length: 12 }, (_, k) =>
+      step(root, 'write order', k * 80, k * 80 + 70),
+    );
+    const inner = step(calls[5] ?? root, 'INSERT', 405, 450, { status: 2 });
+    const { user } = renderApp(page(1), { api: made([root, ...calls, inner]) });
+    await sentence();
+    screen.getByRole('application').focus();
+    // The run held longest: to the row above it, and back.
+    await user.keyboard('{ArrowUp}{ArrowDown}');
+    expect(
+      await screen.findByText(/^12 × write order, folded\..*, 1 failed below them$/),
+    ).toBeInTheDocument();
+  });
+
   it('by the keys from row to row, and a run opens with Space', async () => {
     const { user } = renderApp(page(9));
     await sentence();
