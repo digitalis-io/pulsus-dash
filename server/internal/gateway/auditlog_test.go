@@ -259,6 +259,7 @@ func TestAuditExportBrokenOff(t *testing.T) {
 	begin := func() (*http.Response, context.CancelFunc) {
 		ctx, cancel := context.WithCancel(t.Context())
 		r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+auditRoute+"/export?format=jsonl", nil)
+		r.Header.Set("Accept-Encoding", "identity") // zipped, much of it fits the buffers on the way
 		for range 200 {
 			res, err := srv.Client().Do(r)
 			if err != nil {

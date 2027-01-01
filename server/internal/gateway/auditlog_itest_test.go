@@ -266,7 +266,7 @@ func TestAuditReusedUid(t *testing.T) {
 			id     uuid.UUID
 		}{{"create", old}, {"delete", old}, {"uid.free", old}, {"create", now}} {
 			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, resource_kind, resource_id, subject_id, hash)
-				SELECT $1, 13, clock_timestamp() + ($2::int - 2) * interval '1 second', gen_random_uuid(), 'local', 'contact_point.' || $3, 'contact_point', 'x', $4, sha256('x')`, uuid.UUID(e.org), i, x.action, x.id)
+				SELECT $1, 13, clock_timestamp() + least($2::int - 2, 0) * interval '1 second', gen_random_uuid(), 'local', 'contact_point.' || $3, 'contact_point', 'x', $4, sha256('x')`, uuid.UUID(e.org), i, x.action, x.id)
 		}
 		check := func(when string, want map[string]string) {
 			t.Helper()

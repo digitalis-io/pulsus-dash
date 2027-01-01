@@ -40,8 +40,9 @@ const pageColumns = auditColumns + `, CASE WHEN action = ANY ($1::text[]) THEN d
 
 // auditSQL puts the statement of a page together: every value is an argument, and the text is ours.
 type auditSQL struct {
-	args  []any
-	where []string
+	args    []any
+	where   []string
+	columns string
 }
 
 // and adds a condition; each $ in it is the value.
@@ -56,13 +57,23 @@ func (q *auditSQL) with(cond string, value any) string {
 // newest is the newest limit entries that hold for the conditions and for more. Ordered by at alone, so that an index that ends in it is
 // read from its end and no further than the page is long.
 func (q *auditSQL) newest(limit string, more ...string) string {
-	return "SELECT " + pageColumns + " FROM audit_events WHERE " + strings.Join(append(q.where[:len(q.where):len(q.where)], more...), " AND ") +
+	return "SELECT " + q.columns + " FROM audit_events WHERE " + strings.Join(append(q.where[:len(q.where):len(q.where)], more...), " AND ") +
 		" ORDER BY at DESC LIMIT " + limit
 }
 
 // AuditEntries is a page of the audit log: the newest entries that f leaves, at most limit, the newest first, and whether there are more.
 // Everybody who may ask gets the same: it doesn't go by who the transaction is for.
 func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int) ([]AuditRow, bool, error) {
+	return t.auditEntries(ctx, f, limit, 0)
+}
+
+// AuditEntriesWhole is AuditEntries with the diff of every entry. The page ends sooner, but never empty, when its diffs take more than bytes as they are stored, which is compressed.
+func (t *OrgTx) AuditEntriesWhole(ctx context.Context, f core.AuditFilter, limit, bytes int) ([]AuditRow, bool, error) {
+	return t.auditEntries(ctx, f, limit, bytes)
+}
+
+// auditEntries is a page, with every diff if bytes isn't 0.
+func (t *OrgTx) auditEntries(ctx context.Context, f core.AuditFilter, limit, bytes int) ([]AuditRow, bool, error) {
 	actions, some := f.Actions()
 	if some && len(actions) == 0 {
 		return nil, false, nil // such as the sign-ins of boards
@@ -70,7 +81,10 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
 		return nil, false, err
 	}
-	q := &auditSQL{args: []any{slices.Collect(maps.Keys(core.AuditValues))}}
+	q := &auditSQL{args: []any{slices.Collect(maps.Keys(core.AuditValues))}, columns: pageColumns}
+	if bytes > 0 {
+		q.args, q.columns = nil, auditColumns+", diff"
+	}
 	q.and("org_id = $", pgUUID(t.org))
 	q.and("rclass = $", auditClass)
 	for _, c := range []struct {
@@ -115,13 +129,24 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	default:
 		sql = q.newest(lim)
 	}
+	var found int // before the bytes cut it
+	var past int64
+	if bytes > 0 {
+		// The size is known without reading the diff, and those of the entries behind the cut are never read.
+		sql = "SELECT * FROM (SELECT e.*, count(*) OVER () AS found, coalesce(sum(pg_column_size(e.diff)) OVER (ORDER BY e.at DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)::bigint AS past FROM (" +
+			sql + ") e) p WHERE past < " + q.with("$::bigint", bytes) + " ORDER BY at DESC"
+	}
 	rows, err := t.tx.Query(ctx, sql, q.args...)
 	if err != nil {
 		return nil, false, fmt.Errorf("store: audit entries: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditRow, error) {
 		var diff []byte
-		row, err := auditRow(r, &diff)
+		more := []any{&diff}
+		if bytes > 0 {
+			more = append(more, &found, &past)
+		}
+		row, err := auditRow(r, more...)
 		row.Diff = diff
 		return row, err
 	})
@@ -131,7 +156,7 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	if more := len(out) > int(limit32(limit)); more {
 		return out[:limit32(limit)], true, nil
 	}
-	return out, false, nil
+	return out, len(out) < found, nil
 }
 
 // ofThing is the entries of the thing that has the uid of r: those with its id, and of those that say no id, from before migration 57 or by

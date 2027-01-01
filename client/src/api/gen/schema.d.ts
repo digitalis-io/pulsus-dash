@@ -1286,6 +1286,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries of the audit log as a file
+         * @description All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can't be finished the connection is cut, without the last line. Hand-written handler; excluded from server generation.
+         */
+        get: operations["exportAuditEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/audit/{id}": {
         parameters: {
             query?: never;
@@ -5684,15 +5704,24 @@ export interface components {
             version?: number;
             /** @description What that version changed. Absent when it isn't known */
             facts?: components["schemas"]["BoardChanges"];
-            /** @description A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update */
+            /** @description A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export */
             values?: Record<string, never>;
             /** @description GET /audit/{id} has the diff */
             hasDiff: boolean;
             /** @description It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff */
             withheld: boolean;
             requestId?: string;
-            /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} */
+            /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export */
             diff?: unknown;
+        };
+        AuditExportEnd: {
+            /** @description Always true: the export is whole */
+            end: boolean;
+            /**
+             * Format: int64
+             * @description How many there are before this line
+             */
+            entries: number;
         };
         AuditList: {
             items: components["schemas"]["AuditEntry"][];
@@ -14707,6 +14736,80 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    exportAuditEntries: {
+        parameters: {
+            query: {
+                format: "csv" | "jsonl";
+                /** @description This parameter and those that follow are as for GET /audit */
+                actor?: string;
+                token?: string;
+                change?: components["schemas"]["AuditChange"][];
+                kind?: components["schemas"]["AuditKind"][];
+                resource?: string;
+                subject?: string;
+                from?: number;
+                to?: number;
+                /** @description Older than the entry with this id: to go on after an export that was cut */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    /** @description attachment, with a file name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": components["schemas"]["AuditEntry"] | components["schemas"]["AuditExportEnd"];
+                };
+            };
+            /** @description An invalid parameter (/<parameter> audit.<parameter>.invalid); limit is one */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The page of another site asked (hint.reason cross_origin) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Another export is running on this server (hint.reason audit.export.busy) */
+            429: {
+                headers: {
+                    /** @description Seconds */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow) */
             503: {
                 headers: {
                     [name: string]: unknown;

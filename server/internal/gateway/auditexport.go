@@ -1,6 +1,199 @@
 package gateway
 
-import "time"
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+)
+
+// The export of the audit log (#992, ENT-018): the entries that a filter leaves as a file, a table or lines of JSON, written page by page as they are read.
+
+const exportRetryAfter = 10 * time.Second
 
 // auditTimes are the bounds of an export: the whole of it, and taking a piece of it.
 type auditTimes struct{ whole, piece time.Duration }
+
+func (t auditTimes) orDefault() auditTimes {
+	if t.whole == 0 {
+		t.whole = time.Hour
+	}
+	if t.piece == 0 {
+		t.piece = 30 * time.Second
+	}
+	return t
+}
+
+// auditForm is a form of the file. head is its first line, entry one entry, and end the last line; each goes into the buffer.
+type auditForm struct {
+	contentType, file string
+	head              func(b *bytes.Buffer) error
+	entry             func(b *bytes.Buffer, e api.AuditEntry) error
+	end               func(b *bytes.Buffer, entries int) error
+}
+
+var auditForms = map[string]auditForm{
+	"csv": {"text/csv; charset=utf-8", "audit-log.csv",
+		func(b *bytes.Buffer) error { return csvRow(b, auditColumns) },
+		func(b *bytes.Buffer, e api.AuditEntry) error { return csvRow(b, auditCells(e)) },
+		func(*bytes.Buffer, int) error { return nil }},
+	"jsonl": {"application/x-ndjson", "audit-log.jsonl",
+		func(*bytes.Buffer) error { return nil },
+		func(b *bytes.Buffer, e api.AuditEntry) error { return json.NewEncoder(b).Encode(e) },
+		func(b *bytes.Buffer, entries int) error {
+			return json.NewEncoder(b).Encode(api.AuditExportEnd{End: true, Entries: int64(entries)})
+		}},
+}
+
+var auditColumns = []string{"time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "version", "request_id", "diff"}
+
+func auditCells(e api.AuditEntry) []string {
+	out := []string{e.At.Format(time.RFC3339Nano), string(e.Actor.Kind), idText(e.Actor.Id), e.Actor.Name, "", "", orEmpty(e.Address), e.Action, string(e.Change), e.Resource.Kind, e.Resource.Id, idText(e.Resource.Subject),
+		orEmpty(e.Resource.Name), "", orEmpty(e.RequestId), ""}
+	if e.Token != nil {
+		out[4], out[5] = e.Token.Id.String(), orEmpty(e.Token.Name)
+	}
+	if e.Version != nil {
+		out[13] = strconv.FormatInt(*e.Version, 10)
+	}
+	if e.Diff != nil {
+		out[15] = string(*e.Diff)
+	}
+	return out
+}
+
+func orEmpty[T any](p *T) (v T) {
+	if p != nil {
+		v = *p
+	}
+	return v
+}
+
+func idText(id *uuid.UUID) string {
+	if id == nil {
+		return ""
+	}
+	return id.String()
+}
+
+// csvRow writes a line of the table. A cell that a spreadsheet would take for a formula gets a ' in front: names and ids are what somebody typed.
+func csvRow(b *bytes.Buffer, cells []string) error {
+	safe := make([]string, len(cells))
+	for i, c := range cells {
+		if safe[i] = c; c != "" && strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+			safe[i] = "'" + c
+		}
+	}
+	w := csv.NewWriter(b)
+	if err := w.Write(safe); err != nil {
+		return err
+	}
+	w.Flush()
+	return w.Error()
+}
+
+// auditExportQuery is the filter and the form that an export asks for.
+func auditExportQuery(q url.Values) (core.AuditFilter, string, *reqError) {
+	format, _, ok := single(q, "format")
+	if _, known := auditForms[format]; !ok || !known {
+		return core.AuditFilter{}, "", fieldError("/format", "audit.format.invalid", msgInvalidRequest)
+	}
+	if q.Has("limit") { // or somebody takes a part for the whole, or the whole for a part
+		return core.AuditFilter{}, "", fieldError("/limit", "audit.limit.invalid", msgInvalidRequest)
+	}
+	f, _, e := auditQuery(q)
+	return f, format, e
+}
+
+func (a *auditRoutes) export(w http.ResponseWriter, r *http.Request) {
+	if !a.available(w) {
+		return
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" { // a GET, which the check for writes lets pass, but it leaves an entry and takes the only place
+		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site", Hint: hint("reason", "cross_origin")})
+		return
+	}
+	f, format, e := auditExportQuery(r.URL.Query())
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	if !a.exporting.CompareAndSwap(false, true) {
+		writeReqError(w, tokenRefusal(http.StatusTooManyRequests, api.Unavailable, "another export of the audit log is running", "audit.export.busy", exportRetryAfter))
+		return
+	}
+	defer a.exporting.Store(false)
+	times := a.d.audits.orDefault()
+	ctx, cancel := context.WithTimeout(r.Context(), times.whole)
+	defer cancel()
+	next, err := a.d.AuditLog.AuditExport(ctx, rcFrom(ctx), f, format)
+	if err != nil {
+		a.fail(ctx, w, "export", err)
+		return
+	}
+	// The first page is read before the answer begins: until then a status can say what is wrong.
+	page, more, err := next(ctx)
+	if err != nil {
+		a.fail(ctx, w, "export", err)
+		return
+	}
+	form := auditForms[format]
+	w.Header().Set("Content-Disposition", `attachment; filename="`+form.file+`"`)
+	out := newZipped(ctx, w, r, form.contentType, times.piece)
+	if err := form.write(ctx, out, page, more, next); err != nil {
+		if r.Context().Err() == nil { // not when whoever asked went away
+			a.d.Logger.WarnContext(ctx, "audit_export_cut", "stopped_reading", errors.Is(err, os.ErrDeadlineExceeded), "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
+		}
+		panic(http.ErrAbortHandler) // the connection is cut, so that nobody takes the file for a whole one
+	}
+}
+
+// write writes the file: each entry by itself, and each page at once.
+func (form auditForm) write(ctx context.Context, out *zipped, page []core.AuditView, more bool, next core.AuditPages) error {
+	var b bytes.Buffer
+	part := func(err error) error {
+		if err == nil {
+			err = out.part(b.Bytes())
+		}
+		b.Reset()
+		return err
+	}
+	if err := part(form.head(&b)); err != nil {
+		return err
+	}
+	entries := 0
+	for {
+		for i, v := range page {
+			if err := part(form.entry(&b, toAPIAudit(v))); err != nil {
+				return err
+			}
+			page[i] = core.AuditView{} // its diff may be large
+		}
+		if entries += len(page); !more {
+			break
+		}
+		if err := out.flush(); err != nil {
+			return err
+		}
+		var err error
+		if page, more, err = next(ctx); err != nil {
+			return err
+		}
+	}
+	if err := part(form.end(&b, entries)); err != nil {
+		return err
+	}
+	return out.close()
+}

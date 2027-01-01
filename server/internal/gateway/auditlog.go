@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -19,7 +20,7 @@ import (
 )
 
 // The audit log's routes (#992, ENT-018): hand-written for the message keys of their parameters; described in api/openapi.yaml and excluded from the generated server.
-// What an answer may say is decided in auditlog, for both alike.
+// What an answer may say is decided in auditlog, for all alike.
 
 const (
 	auditRoute = "/api/dash/v1/audit"
@@ -30,10 +31,14 @@ const (
 	maxAuditKinds = 32
 )
 
-type auditRoutes struct{ d Deps }
+type auditRoutes struct {
+	d         Deps
+	exporting atomic.Bool // one at a time for each server
+}
 
 func (a *auditRoutes) mount(r chi.Router) {
 	r.Get(auditRoute, a.list)
+	r.Get(auditRoute+"/export", a.export)
 	r.Get(auditRoute+"/{id}", a.get)
 }
 
