@@ -123,8 +123,8 @@ type BoardRestore struct {
 	ShowPrivate bool
 }
 
-// BoardRestorePreview is what a restore would do. Same: the board already is as the version. Private: the version was written in private, and
-// others can open the board. Changes is as in BoardVersionInfo. RulesHidden says that there are rules like Rules that the caller may not read.
+// BoardRestorePreview is what a restore would do. Same: the board already is as the version. Private: others can open the board, and would see what was
+// written in private and never was live in Shared. Changes is as in BoardVersionInfo. RulesHidden says that there are rules like Rules that the caller may not read.
 type BoardRestorePreview struct {
 	Version       int64
 	Same, Private bool

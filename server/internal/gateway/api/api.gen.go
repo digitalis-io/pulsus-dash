@@ -8718,7 +8718,7 @@ type BoardRestorePreview struct {
 	// Changes What a restore would change, at most 50 facts
 	Changes json.RawMessage `json:"changes"`
 
-	// Private It was written in a Personal area and others can open the board: a restore needs showPrivate
+	// Private Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate
 	Private bool `json:"private"`
 
 	// Rules The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries

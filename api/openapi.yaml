@@ -599,7 +599,7 @@ paths:
         '200': { description: 'Restored, or unchanged when the board already is as the version', headers: { ETag: { description: Strong entity tag of the board head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/BoardSaveResult' } } } }
         '400': { description: 'Invalid If-Match or body, or a save of that board would be refused', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: 'Board or version not found, or the board is deleted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and others can open the board, which needs showPrivate; or version_unreadable, with why and version', content: { application/json: { schema: { $ref: '#/components/schemas/BoardRestoreConflict' } } } }
+        '409': { description: 'Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and never was live in Shared, and others can open the board, which needs showPrivate; or version_unreadable, with why and version', content: { application/json: { schema: { $ref: '#/components/schemas/BoardRestoreConflict' } } } }
         '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
@@ -5303,7 +5303,7 @@ components:
       properties:
         version: { type: integer, format: int64 }
         same: { type: boolean, description: 'The board already is as this version: a restore would write nothing' }
-        private: { type: boolean, description: 'It was written in a Personal area and others can open the board: a restore needs showPrivate' }
+        private: { type: boolean, description: 'Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate' }
         changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What a restore would change, at most 50 facts' }
         rules: { type: object, additionalProperties: false, required: [items, hidden], description: 'The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries', properties: { items: { type: array, items: { $ref: '#/components/schemas/RestoredRule' } }, hidden: { type: boolean, description: 'There are others that the caller may not see' } } }
     DeletedBoard:

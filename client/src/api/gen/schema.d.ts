@@ -5638,7 +5638,7 @@ export interface components {
             version: number;
             /** @description The board already is as this version: a restore would write nothing */
             same: boolean;
-            /** @description It was written in a Personal area and others can open the board: a restore needs showPrivate */
+            /** @description Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate */
             private: boolean;
             /** @description What a restore would change, at most 50 facts */
             changes: components["schemas"]["BoardChanges"];
@@ -11734,7 +11734,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and others can open the board, which needs showPrivate; or version_unreadable, with why and version */
+            /** @description Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and never was live in Shared, and others can open the board, which needs showPrivate; or version_unreadable, with why and version */
             409: {
                 headers: {
                     [name: string]: unknown;

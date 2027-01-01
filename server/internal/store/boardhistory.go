@@ -102,10 +102,10 @@ func (t *OrgTx) HistoryBoard(ctx context.Context, viewer uuid.UUID, uid string, 
 }
 
 // ShownVersion is a version that shows to the viewer. Changes is as it is stored (spec.DecodeChanges). AfterShown says that the version before shows too, without which nobody is
-// told what changed.
+// told what changed. WasLive: it is or was the live version in Shared, so that everybody who can open the board has seen it.
 type ShownVersion struct {
 	core.BoardVersionInfo
-	AfterShown bool
+	AfterShown, WasLive bool
 }
 
 // BoardVersions is at most limit versions older than before, 0 for the newest, that the viewer may see of a board that HistoryBoard gave, newest first, and
@@ -138,7 +138,7 @@ func (t *OrgTx) boardVersions(ctx context.Context, p dbgen.BoardVersionsParams) 
 	out := make([]ShownVersion, 0, len(rows))
 	authors := make([]*core.Actor, len(rows))
 	for i, r := range rows {
-		v := ShownVersion{AfterShown: r.AfterShown, BoardVersionInfo: core.BoardVersionInfo{Version: r.Version, SchemaVersion: r.SchemaVersion, CreatedAt: r.CreatedAt.Time,
+		v := ShownVersion{AfterShown: r.AfterShown, WasLive: r.WasLive, BoardVersionInfo: core.BoardVersionInfo{Version: r.Version, SchemaVersion: r.SchemaVersion, CreatedAt: r.CreatedAt.Time,
 			Author: actorOf(r.AuthorKind, r.AuthorID), Private: r.Private, Bare: !r.Whole}}
 		if r.Whole {
 			v.Source, v.Message, v.ImportName, v.RestoredFrom, v.Changes = r.Source, text(r.Message), text(r.ImportName), r.RestoredFrom.Int64, r.Changes

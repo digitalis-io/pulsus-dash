@@ -1863,7 +1863,7 @@ board can be restored; a deleted one is 404 until it is brought back.
 | 404 | the board or the version isn't there or is hidden, always the same bytes |
 | 409 with `current` | somebody saved meanwhile, as for a save |
 | 409 `version_unreadable`, with `why` and `version` | that version can't be read, or the live board: then `version` is the live one. Nothing is written over a board by a newer release |
-| 409 `private` | the version has `private` true and the board is in Shared. With `showPrivate` true it is restored, and everyone who can open the board sees it |
+| 409 `private` | the version was written in private and never was live in Shared, and the board is in Shared now. Not for the version that came to Shared, which everybody has seen, and not when nothing would be written. With `showPrivate` true it is restored, and everyone who can open the board sees it |
 | 400 | what a save would refuse, such as a time zone that this server doesn't know and the live board doesn't have |
 
 **The preview** (`GET`) writes nothing. `same` says that a restore would change nothing, `private` that it needs `showPrivate`, `changes` has at most 50 facts from the live board to the version. `rules` has the alert rules

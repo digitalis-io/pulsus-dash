@@ -152,7 +152,7 @@ api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions/1/restore" -H "If-Match: $ETAG
 ```
 
 - **You may send it again** when you got no answer: once the board is as the version, you get `"changed": false` and no other version, whatever `If-Match` says.
-- 409 with `current` means that somebody saved meanwhile, as in [Change a board](#change-a-board). With a reason in `hint`: `version_unreadable`, or `private` for a version from your Personal area on a shared board. Everyone would see it, so it needs `"showPrivate": true`.
+- 409 with `current` means that somebody saved meanwhile, as in [Change a board](#change-a-board). With a reason in `hint`: `version_unreadable`, or `private` for a version from your Personal area that never was live in Shared, on a shared board. Everyone would see it, so it needs `"showPrivate": true`.
 
 ## Folders
 

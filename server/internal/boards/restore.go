@@ -49,8 +49,9 @@ func (s *Service) readable(st store.StoredSpec, ok bool, version int64) (spec.Bo
 	return b, err
 }
 
-// needsWord reports whether a version would be shown to others who didn't see it: it was written in private, and the board is where others can open it.
-func needsWord(v store.ShownVersion, personal bool) bool { return v.Private && !personal }
+// needsWord reports whether a restore of a version would show others what they haven't seen: it was written in private and never was live in Shared, and the
+// board is where others can open it.
+func needsWord(v store.ShownVersion, personal bool) bool { return v.Private && !v.WasLive && !personal }
 
 // headBoard is the live version decoded, and whether it is already the board whose canonical spec is canon.
 func (s *Service) headBoard(h store.BoardHead, canon []byte) (spec.Board, bool, error) {
@@ -62,8 +63,8 @@ func (s *Service) headBoard(h store.BoardHead, canon []byte) (spec.Board, bool, 
 	return b, bytes.Equal(have, canon), err
 }
 
-// restorable says whether a restore may be saved, the board's row being held: the caller still sees the version of that board, and has agreed to show one that was
-// private. done: the board already is as the version, and nothing is left to do, whatever ETag was sent.
+// restorable says whether a restore may be saved, the board's row being held: the caller still sees the version of that board, and has agreed to show one that
+// nobody else has seen. done: the board already is as the version, and nothing is left to do or to ask, whatever ETag was sent.
 func (s *Service) restorable(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, at store.LockedBoard, head store.BoardHead, r restoring, canon []byte) (done bool, err error) {
 	// Since the version was read the uid may have gone to another board.
 	if at.ID != r.board {
@@ -74,13 +75,12 @@ func (s *Service) restorable(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 		return false, err
 	}
 	v, ok := vs[r.version]
-	switch {
-	case !ok:
+	if !ok {
 		return false, core.ErrNotFound
-	case needsWord(v, at.Personal) && !r.showPrivate:
-		return false, core.ErrVersionPrivate
 	}
-	_, done, err = s.headBoard(head, canon)
+	if _, done, err = s.headBoard(head, canon); err == nil && !done && needsWord(v, at.Personal) && !r.showPrivate {
+		err = core.ErrVersionPrivate
+	}
 	return done, err
 }
 
@@ -107,7 +107,7 @@ func (s *Service) PreviewBoardRestore(ctx context.Context, rc *core.RequestCtx, 
 	if err != nil {
 		return core.BoardRestorePreview{}, err
 	}
-	out := core.BoardRestorePreview{Version: version, Private: needsWord(v, b.Personal)}
+	out := core.BoardRestorePreview{Version: version}
 	var effects []linkstate.Effect
 	err = s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		head, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
@@ -121,7 +121,7 @@ func (s *Service) PreviewBoardRestore(ctx context.Context, rc *core.RequestCtx, 
 		if err != nil {
 			return err
 		}
-		out.Same = same
+		out.Same, out.Private = same, !same && needsWord(v, b.Personal)
 		if out.Changes, err = spec.Canonical(spec.Changes(now, to)); err != nil {
 			return err
 		}

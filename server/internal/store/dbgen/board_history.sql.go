@@ -145,7 +145,7 @@ page AS MATERIALIZED (
     AND ($5::bigint[] IS NULL OR s.version = ANY($5::bigint[]))
   ORDER BY s.version DESC LIMIT $6::int)
 SELECT g.version, g.schema_version, g.created_at, g.author_kind, g.author_id, g.source, g.message, g.restored_from, g.changes, i.source_name AS import_name,
-  (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private,
+  (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private, g.was_live::boolean AS was_live,
   coalesce((SELECT true FROM s p WHERE p.version = g.before_it AND (p.mine OR p.everybodys OR p.was_live) LIMIT 1), false)::boolean AS after_shown
 FROM page g LEFT JOIN board_imports i ON i.org_id = $1 AND i.board_id = $2 AND i.version = g.version ORDER BY g.version DESC
 `
@@ -172,6 +172,7 @@ type BoardVersionsRow struct {
 	ImportName    pgtype.Text
 	Whole         bool
 	Private       bool
+	WasLive       bool
 	AfterShown    bool
 }
 
@@ -210,6 +211,7 @@ func (q *Queries) BoardVersions(ctx context.Context, arg BoardVersionsParams) ([
 			&i.ImportName,
 			&i.Whole,
 			&i.Private,
+			&i.WasLive,
 			&i.AfterShown,
 		); err != nil {
 			return nil, err
