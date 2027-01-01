@@ -23,6 +23,8 @@ describe('unit:line-faults', () => {
 
   it('a text has no faults but to be empty, and no pattern makes it throw', () => {
     expect([faultOf('text', '('), faultOf('text', '')]).toEqual([null, 'empty']);
+    // Once the lines are written anew the source takes it.
+    expect([faultOf('pattern', 'a{b}'), faultOf('pattern', 'a{b}', true)]).toEqual(['brace', null]);
     const r = mulberry32(31);
     for (let n = 0; n < 5000; n++) {
       const text = anyText(r);

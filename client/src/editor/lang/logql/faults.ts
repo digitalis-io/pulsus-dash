@@ -158,7 +158,10 @@ export function addressFault(s: string): Fault | null {
 }
 
 /** What is wrong with a text of a row; null when nothing is known to be. */
-export function faultOf(kind: LineKind, text: string): Fault | null {
+/** `isChanged`: the lines were written anew before it; then the source takes a brace that isn't a repeat. */
+export function faultOf(kind: LineKind, text: string, isChanged = false): Fault | null {
   if (text === '') return 'empty';
-  return kind === 'text' ? null : kind === 'pattern' ? patternFault(text) : addressFault(text);
+  if (kind === 'text') return null;
+  const fault = kind === 'pattern' ? patternFault(text) : addressFault(text);
+  return fault === 'brace' && isChanged ? null : fault;
 }

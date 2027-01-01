@@ -1,5 +1,5 @@
 // unit:log-line-texts (SRF-081, T09-029): the rows of texts in the lines on the log page, without a word of its language.
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
@@ -157,6 +157,38 @@ describe('unit:log-line-texts', () => {
     expect(lines()).toEqual(['doesn’t contain b']);
     expect(queryOf(s)).toBe(`${Q} != "b"`);
     expect(document.activeElement).toHaveAccessibleName('Text');
+  });
+
+  it('of two rows alike the one that is taken out goes, and the other lives on with what was typed', async () => {
+    for (const k of [0, 1]) {
+      const s = await open(`${Q} |= "a" |= "a"`);
+      write('kept', 1 - k);
+      fireEvent.click(within(row(k)).getByRole('button', { name: /^Remove/ }));
+      await flush();
+      expect(rows()).toHaveLength(1);
+      expect(field()).toHaveValue('kept');
+      await key('Enter');
+      expect(queryOf(s)).toBe(`${Q} |= "kept"`);
+      await choose('doesn’t contain');
+      expect(queryOf(s)).toBe(`${Q} != "kept"`);
+      await press('Aa, capitals count', row(0));
+      expect(queryOf(s)).toBe(`${Q} !~ "(?i)kept"`);
+      cleanup();
+    }
+  });
+
+  it('nothing to look for is said and never sent, also as an address or of several', async () => {
+    const s = await open(`${Q} |= ""`);
+    await choose('has an IP address');
+    expect(queryOf(s)).toBe(`${Q} |= ""`);
+    expect(note()).toBe('Write what to look for. Not run.');
+    cleanup();
+    const t = await open(`${Q} |= "a" or "b"`);
+    write('', 0, 0);
+    write('', 0, 1);
+    await key('Enter');
+    expect(queryOf(t)).toBe(`${Q} |= "a" or "b"`);
+    expect(note()).toBe('Write what to look for. Not run.');
   });
 
   it('text typed by hand shows as rows, and what no choice says stays as it is written', async () => {

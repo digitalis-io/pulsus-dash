@@ -17,13 +17,15 @@ export interface LineItems {
   readonly rows: readonly LineRow[];
   readonly items: readonly LineItem[];
   readonly next: number;
+  /** One that was taken out: of two alike it is this one that goes. */
+  readonly gone?: number;
 }
 
 export const NO_ITEMS: LineItems = { rows: [], items: [], next: 0 };
 
 /** The rows after the text has changed. Each stays the same one, with what is typed in it, where its filter stays. */
 export function follow(s: LineItems, rows: readonly LineRow[], slot: number): LineItems {
-  const old = s.items.filter((i) => i.row !== null);
+  const old = s.items.filter((i) => i.row !== null && i.id !== s.gone);
   const fresh = s.items.find((i) => i.row === null);
   const kept = (i: LineItem | undefined, row: LineRow | undefined) =>
     i !== undefined && row !== undefined && i.row?.source === row.source;
@@ -54,10 +56,14 @@ export function follow(s: LineItems, rows: readonly LineRow[], slot: number): Li
 }
 
 /** What a row asks for, as it can be run: without fields that were left empty. Null while something in it is wrong. */
-export function ready(a: LineAsk, ran: LineAsk | null = null): LineAsk | null {
+export function ready(a: LineAsk, ran: LineAsk | null = null, isChanged = false): LineAsk | null {
   const texts = a.texts
     .map((t) => (a.kind === 'address' ? { ...t, text: t.text.replace(/\s+/g, '') } : t))
-    .filter((t) => t.text !== '' || (t.was !== undefined && ran?.texts[t.was]?.text === ''));
-  const isWrong = texts.some((t) => t.text !== '' && faultOf(a.kind, t.text) !== null);
+    .filter(
+      (t) =>
+        t.text !== '' ||
+        (a.kind !== 'address' && t.was !== undefined && ran?.texts[t.was]?.text === ''),
+    );
+  const isWrong = texts.some((t) => t.text !== '' && faultOf(a.kind, t.text, isChanged) !== null);
   return texts.length === 0 || isWrong ? null : { ...a, texts };
 }

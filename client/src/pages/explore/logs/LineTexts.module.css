@@ -1,4 +1,9 @@
 /* Text in the lines (T09-029): rows whose columns are in line with each other. */
+.place {
+  /* Wide or narrow by its own place, wherever it stands. */
+  container-type: inline-size;
+}
+
 .texts {
   display: grid;
   grid-template-columns:

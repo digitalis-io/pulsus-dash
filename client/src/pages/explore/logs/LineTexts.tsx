@@ -135,7 +135,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   /** Runs a row as it stands, unless something in it is wrong. */
   const commit = (i: LineItem, a: LineAsk) => {
     const ran = i.row?.ask ?? null;
-    const asks = ready(a, ran);
+    const asks = ready(a, ran, i.row?.changed);
     if (asks === null || going.current === i.id) return;
     const meaning = meaningOfAsk(asks);
     if (patterns.has(meaning) !== (asks.kind === 'pattern')) {
@@ -155,11 +155,17 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     const at = items.indexOf(i);
     if (i.row === null) {
       setState((s) => ({ ...s, items: s.items.filter((x) => x.id !== i.id) }));
-    } else if (!onEdit({ do: 'remove', at: i.row })) {
-      going.current = null;
-      return;
+    } else {
+      setState((s) => ({ ...s, gone: i.id }));
+      if (!onEdit({ do: 'remove', at: i.row })) {
+        setState(({ rows: of, items: all, next }) => ({ rows: of, items: all, next }));
+        going.current = null;
+        return;
+      }
     }
+    // Leaving it runs nothing any more.
     (all[at + 1] ?? add.current)?.focus();
+    going.current = null;
   };
 
   const no =
@@ -194,68 +200,70 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const isOnlyAddress = items.every((i) => (i.draft ?? i.row?.ask)?.kind === 'address');
 
   return (
-    <div
-      ref={root}
-      role="group"
-      aria-label={tl('line.title')}
-      className={cx(styles['texts'])}
-      data-line-texts=""
-      {...on}
-    >
-      {items.map((i, k) => {
-        const ask = i.draft ?? i.row?.ask ?? null;
-        const said = answer?.id === i.id ? answer.message : null;
-        const words = ask === null ? (i.row?.source ?? '') : wordsOf(ask);
-        const label = tl('line.row', { k: k + 1, n: items.length, words });
-        const rest = {
-          item: i,
-          label,
-          words,
-          said,
-          onRemove: () => {
-            remove(i);
-          },
-        };
-        return ask === null ? (
-          <HandRow
-            key={i.id}
-            {...rest}
-            onTurn={() => {
-              if (i.row !== null) onEdit({ do: 'negate', at: i.row });
-            }}
-          />
-        ) : (
-          <AskRow
-            key={i.id}
-            {...rest}
-            ask={ask}
-            hint={isOnlyAddress && k === 0 ? tl('line.hint.address') : null}
-            onDraft={(a) => {
-              setDraft(i.id, a);
-            }}
-            onCommit={(a) => {
-              commit(i, a);
-            }}
-            onField={(at) => {
-              want.current = { id: i.id, k: at };
-            }}
-          />
-        );
-      })}
-      <button
-        ref={add}
-        type="button"
-        className={cx(styles['add'])}
-        aria-disabled={no !== null}
-        data-tip={no ?? tl('line.add.tip')}
-        data-tip-focus=""
-        aria-label={no === null ? undefined : `${tl('line.add')}. ${no}`}
-        onClick={onAdd}
+    <div className={cx(styles['place'])}>
+      <div
+        ref={root}
+        role="group"
+        aria-label={tl('line.title')}
+        className={cx(styles['texts'])}
+        data-line-texts=""
+        {...on}
       >
-        <Icon name="plus" />
-        {tl('line.add')}
-      </button>
-      <Tip tip={tip} />
+        {items.map((i, k) => {
+          const ask = i.draft ?? i.row?.ask ?? null;
+          const said = answer?.id === i.id ? answer.message : null;
+          const words = ask === null ? (i.row?.source ?? '') : wordsOf(ask);
+          const label = tl('line.row', { k: k + 1, n: items.length, words });
+          const rest = {
+            item: i,
+            label,
+            words,
+            said,
+            onRemove: () => {
+              remove(i);
+            },
+          };
+          return ask === null ? (
+            <HandRow
+              key={i.id}
+              {...rest}
+              onTurn={() => {
+                if (i.row !== null) onEdit({ do: 'negate', at: i.row });
+              }}
+            />
+          ) : (
+            <AskRow
+              key={i.id}
+              {...rest}
+              ask={ask}
+              hint={isOnlyAddress && k === 0 ? tl('line.hint.address') : null}
+              onDraft={(a) => {
+                setDraft(i.id, a);
+              }}
+              onCommit={(a) => {
+                commit(i, a);
+              }}
+              onField={(at) => {
+                want.current = { id: i.id, k: at };
+              }}
+            />
+          );
+        })}
+        <button
+          ref={add}
+          type="button"
+          className={cx(styles['add'])}
+          aria-disabled={no !== null}
+          data-tip={no ?? tl('line.add.tip')}
+          data-tip-focus=""
+          aria-label={no === null ? undefined : `${tl('line.add')}. ${no}`}
+          onClick={onAdd}
+        >
+          <Icon name="plus" />
+          {tl('line.add')}
+        </button>
+        <Tip tip={tip} />
+      </div>
     </div>
   );
 });
@@ -350,9 +358,14 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
         : faultOf(ask.kind, '')
       : x.text === ''
         ? null
-        : faultOf(ask.kind, ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text),
+        : faultOf(
+            ask.kind,
+            ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text,
+            row?.changed,
+          ),
   );
-  const fault = faults.find((f) => f !== null) ?? null;
+  const isBare = ask.texts.every(isEmpty);
+  const fault = faults.find((f) => f !== null) ?? (several && isBare ? 'empty' : null);
   const said = fault === null ? null : tl(`line.fault.${fault}`);
   const note =
     said !== null
