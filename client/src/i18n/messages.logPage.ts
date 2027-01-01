@@ -44,6 +44,9 @@ export const logPageMessages = {
 
   // Text in the lines. `.n`: with several texts.
   'line.title': 'Text in the lines',
+  'line.chips': 'Texts that the lines are searched for',
+  'line.change': 'Change “{words}”',
+  'line.anyCase': 'any case',
   'line.choice': 'What to look for',
   'line.group.text': 'Text',
   'line.group.pattern': 'Pattern',

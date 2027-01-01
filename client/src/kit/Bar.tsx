@@ -32,6 +32,16 @@ export function Bar({
 }
 
 /** One line of chips and fields in it; they go on below where there is no room. */
-export function ChipRow({ children }: { readonly children: ReactNode }): JSX.Element {
-  return <div className={cx(styles['filterBar'], styles['chips'])}>{children}</div>;
+export function ChipRow({
+  ref,
+  children,
+}: {
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <div ref={ref} className={cx(styles['filterBar'], styles['chips'])}>
+      {children}
+    </div>
+  );
 }

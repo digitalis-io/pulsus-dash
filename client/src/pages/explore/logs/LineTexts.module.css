@@ -2,6 +2,8 @@
 .place {
   /* Wide or narrow by its own place, wherever it stands. */
   container-type: inline-size;
+  /* As far from the chips as their lines are from each other. */
+  margin-block-end: var(--space-1);
 }
 
 .texts {
