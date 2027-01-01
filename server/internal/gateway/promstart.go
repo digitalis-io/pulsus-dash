@@ -290,6 +290,7 @@ func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 type aboutMetrics struct {
 	of    map[string]pulsusdb.MetricMetadata
 	apart apart
+	cut   bool // there is more, for whatever reason
 }
 
 // seriesOfMetrics is how many series each metric has now.
@@ -325,7 +326,7 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 			size += len(n) + len(m.Type) + len(m.Help) + len(m.Unit) + 4*keptPerText
 		}
 		of := apartOf(r.Completeness, len(r.Metrics), maxLimit)
-		return found{&aboutMetrics{out, of}, size, of.is}, nil
+		return found{&aboutMetrics{out, of, r.Completeness.Truncated || of.is}, size, of.is}, nil
 	})
 	if err != nil {
 		return nil, apart{}, err

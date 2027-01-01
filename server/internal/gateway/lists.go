@@ -32,6 +32,8 @@ const (
 	afterBytes  = 8 << 10
 )
 
+var listTypes = []string{"counter", "gauge", "histogram", "summary", "unknown"}
+
 // listRequest is what both requests have in common.
 type listRequest struct {
 	Lang     *string              `json:"lang"`
@@ -52,7 +54,8 @@ type listRequest struct {
 
 type listNamesRequest struct {
 	listRequest
-	What *string `json:"what"`
+	What  *string   `json:"what"`
+	Types *[]string `json:"types"`
 }
 
 type listValuesRequest struct {
@@ -72,6 +75,7 @@ type listAsk struct {
 	step   int64   // of the window, in ms
 	find   string
 	only   []string
+	types  []string // of metrics; nil: all
 	after  *listCursor
 	limit  int
 	wait   bool
@@ -234,13 +238,26 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 		}
 		if *req.Lang == "traceql" {
 			q.traces = &traceListAsk{}
+			if req.Types != nil {
+				return fieldError("/types", "field.unexpected", "only metrics have a type")
+			}
 			return req.ofTraces()
 		}
 		has := "metrics"
 		if *req.Lang == "logql" {
 			has, q.logs = "fields", &logAsk{fields: *req.What == "fields"}
 		}
-		return rangeIf(*req.What != has && *req.What != "labels", "/what", "what must be labels, metrics (promql) or fields (logql)")
+		if e := rangeIf(*req.What != has && *req.What != "labels", "/what", "what must be labels, metrics (promql) or fields (logql)"); e != nil || req.Types == nil {
+			return e
+		}
+		if *req.What != "metrics" {
+			return fieldError("/types", "field.unexpected", "only metrics have a type")
+		}
+		e := rangeIf(len(*req.Types) == 0 || len(*req.Types) > len(listTypes), "/types", "types takes 1 to 5 types")
+		for i, x := range *req.Types {
+			e = firstError(e, rangeIf(!slices.Contains(listTypes, x), "/types/"+strconv.Itoa(i), "a type is counter, gauge, histogram, summary or unknown"))
+		}
+		return e
 	})
 	if !ok {
 		return
@@ -248,6 +265,9 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 	if q.traces != nil {
 		p.a.serveTraceNames(w, r, q)
 		return
+	}
+	if req.Types != nil {
+		q.types = *req.Types
 	}
 	ctx, cancel := p.within(r)
 	defer cancel()

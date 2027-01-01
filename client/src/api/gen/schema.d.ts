@@ -4287,6 +4287,8 @@ export interface components {
              * @enum {string}
              */
             what: "metrics" | "labels" | "fields";
+            /** @description Of metrics: those of these types alone; `unknown` are those whose type nobody knows */
+            types?: components["schemas"]["ListMetricType"][];
             /** @enum {string} */
             lang: "promql" | "logql" | "traceql";
             /** Format: int64 */
@@ -4300,7 +4302,7 @@ export interface components {
             /** @description traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
-            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
+            /** @description A part of the text, plain and in any case; bytes. Of metrics a part of the name, or of `help` too where the list is whole. Shorter than `min_find` it is refused where there are known to be too many */
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
@@ -4445,6 +4447,7 @@ export interface components {
             level?: components["schemas"]["LogLevelField"];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
+            /** @description Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0 */
             total?: components["schemas"]["ListCount"];
             /** @description Send it as `after` for the next page. Left out on the last one */
             next?: string;
