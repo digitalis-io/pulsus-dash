@@ -1,6 +1,7 @@
 package pulsusdb
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,8 @@ type MatchQuery struct {
 	Match      []string // repeated match[]; sent in order, byte for byte
 	Start, End time.Time
 	Limit      int // 1..10000; sent as limit
+	// Within is the time of a call for labels or values; 0 is Timeouts.Metadata.
+	Within time.Duration
 }
 
 // MetadataQuery is a metadata query.
@@ -169,7 +172,7 @@ func (c *Client) matchCall(route, method, path string, q MatchQuery, unit int64)
 		in = append(in, guardInput{"match/" + strconv.Itoa(i), m})
 	}
 	return call{route: route, method: method, path: path, form: form, inputs: in, limit: c.o.Limits.MetaBody, retry: true,
-		cut: c.o.Limits.MaxValues}
+		cut: c.o.Limits.MaxValues, within: q.Within}
 }
 
 // Series lists the label sets matching q (len(q.Match) ≥ 1).
@@ -220,7 +223,7 @@ func (c *Client) LabelValues(ctx context.Context, rc *core.RequestCtx, name stri
 
 func (c *Client) values(ctx context.Context, rc *core.RequestCtx, cl call) (*ValuesResult, error) {
 	out := &ValuesResult{Values: []string{}}
-	comp, err := c.meta(ctx, rc, cl, c.o.Timeouts.Metadata, func(d *upstreamDecoder, b *compBuilder) error {
+	comp, err := c.meta(ctx, rc, cl, cmp.Or(cl.within, c.o.Timeouts.Metadata), func(d *upstreamDecoder, b *compBuilder) error {
 		return eachElement(d, func() error {
 			if len(out.Values) >= cl.cut {
 				b.c.Truncated = true

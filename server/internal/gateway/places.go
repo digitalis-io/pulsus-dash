@@ -380,7 +380,8 @@ func tooManyStreams(err error) bool {
 
 // tooLateOr is err, or a timeout when time ran out.
 func tooLateOr(ctx context.Context, err error) error {
-	if tooLate(ctx, err) {
+	var p *paused // it says when to ask again
+	if !errors.As(err, &p) && tooLate(ctx, err) {
 		return pulsusdb.NewError(pulsusdb.KindTimeout)
 	}
 	return err

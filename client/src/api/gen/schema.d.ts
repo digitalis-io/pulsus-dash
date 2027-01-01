@@ -2386,6 +2386,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/lists/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List metrics, of any number, page by page
+         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). Served so far: `lang: promql` with `what: metrics`; anything else is 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postListNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/lists/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the values of a label (being built)
+         * @description The form is settled, the answers come with the next version: until then a request that is in order is 400 `lists.not_yet`. Use prom/label-heads, prom/values, query/logql/field-values and traces/tag/{tag}/values meanwhile (T07-041). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postListValues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/prom/start": {
         parameters: {
             query?: never;
@@ -4037,6 +4077,222 @@ export interface components {
             calls: components["schemas"]["TraceCall"][];
             /** @description How many it was counted from */
             traces: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        ListNamesRequest: {
+            /**
+             * @description labels: for traceql its attributes
+             * @enum {string}
+             */
+            what: "metrics" | "labels";
+            /** @enum {string} */
+            lang: "promql" | "logql" | "traceql";
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description promql: of the series of this metric only */
+            metric?: string;
+            matchers?: components["schemas"]["PromMatchers"];
+            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            query?: string;
+            filters?: components["schemas"]["LabelFilters"];
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            find?: string;
+            /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
+            only?: string[];
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
+            after?: string;
+            /** @default 100 */
+            limit: number;
+            /**
+             * @description false: what is known already, at once; nothing is read for it
+             * @default true
+             */
+            wait: boolean;
+            /**
+             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @default false
+             */
+            retry: boolean;
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            page?: string;
+        };
+        ListValuesRequest: {
+            of?: components["schemas"]["ListValuesOf"];
+            /** @enum {string} */
+            lang: "promql" | "logql" | "traceql";
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description promql: of the series of this metric only */
+            metric?: string;
+            matchers?: components["schemas"]["PromMatchers"];
+            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            query?: string;
+            filters?: components["schemas"]["LabelFilters"];
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            find?: string;
+            /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
+            only?: string[];
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
+            after?: string;
+            /** @default 100 */
+            limit: number;
+            /**
+             * @description false: what is known already, at once; nothing is read for it
+             * @default true
+             */
+            wait: boolean;
+            /**
+             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @default false
+             */
+            retry: boolean;
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            page?: string;
+        };
+        /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
+        ListValuesOf: {
+            name: string;
+            scope?: components["schemas"]["TraceScope"];
+            /** @enum {string} */
+            source?: "label" | "metadata" | "line";
+        };
+        /** @description A number that is exact, about right, or a lower bound. Where nothing is known the number is left out. */
+        ListCount: {
+            /** Format: int64 */
+            n: number;
+            /** @enum {string} */
+            is: "exact" | "about" | "at_least";
+        };
+        ListWindow: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+        };
+        ListBasis: {
+            /**
+             * @description What the list is made from: all there is, a sample, or the newest alone
+             * @enum {string}
+             */
+            of: "source" | "sample" | "newest";
+            /**
+             * Format: int64
+             * @description How many were looked at, of a sample
+             */
+            looked_at?: number;
+        };
+        /**
+         * @description all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
+         * @enum {string}
+         */
+        ListListed: "all" | "some";
+        /**
+         * @description Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
+         * @enum {string}
+         */
+        ListReason: "many" | "reading" | "slow" | "refused";
+        /** @enum {string} */
+        ListMissing: "types" | "series" | "uses";
+        /** @enum {string} */
+        ListMetricType: "counter" | "gauge" | "histogram" | "summary" | "unknown";
+        ListName: {
+            name: string;
+            scope?: components["schemas"]["TraceScope"];
+            /**
+             * Format: int64
+             * @description Queries on shared boards that name it; 0 without the right to read boards
+             */
+            uses: number;
+            /** @description false: known from boards, or from what there is now, and not looked up in this time range */
+            checked: boolean;
+            values?: components["schemas"]["ListCount"];
+            /** @description Of a label: it has over 1,000 values, or probably so */
+            many: boolean;
+            type?: components["schemas"]["ListMetricType"];
+            /** @description At most 300 bytes; left out when not known */
+            help?: string;
+            unit?: string;
+            /** @description Of the whole metric, now: `matchers`, `filters` and the time range do not count */
+            series?: components["schemas"]["ListCount"];
+            /** @description A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known */
+            parts?: string[];
+        };
+        ListNamesResponse: {
+            items: components["schemas"]["ListName"][];
+            listed: components["schemas"]["ListListed"];
+            reason?: components["schemas"]["ListReason"];
+            total?: components["schemas"]["ListCount"];
+            /** @description Send it as `after` for the next page. Left out on the last one */
+            next?: string;
+            /**
+             * @description The fewest characters of `find`
+             * @enum {integer}
+             */
+            min_find: 1 | 3;
+            /**
+             * Format: int64
+             * @description When asking again may bring more; ms since the epoch
+             */
+            retry_at?: number;
+            /** @description The time that the list is of; null: all that the source keeps */
+            window: components["schemas"]["ListWindow"] | null;
+            basis: components["schemas"]["ListBasis"];
+            /**
+             * Format: int64
+             * @description When the oldest part of it was read; ms since the epoch
+             */
+            as_of: number;
+            /** @description What could not be read about the entries */
+            missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
+            completeness: components["schemas"]["Completeness"];
+        };
+        ListValue: {
+            value: string;
+            /** @description In a search through all labels */
+            label?: string;
+            type?: components["schemas"]["TraceValueType"];
+            /** Format: int64 */
+            uses: number;
+            checked: boolean;
+            count?: components["schemas"]["ListCount"];
+        };
+        ListValuesResponse: {
+            items: components["schemas"]["ListValue"][];
+            /** @enum {string} */
+            counted?: "series" | "metrics" | "lines";
+            listed: components["schemas"]["ListListed"];
+            reason?: components["schemas"]["ListReason"];
+            total?: components["schemas"]["ListCount"];
+            /** @description Send it as `after` for the next page. Left out on the last one */
+            next?: string;
+            /**
+             * @description The fewest characters of `find`
+             * @enum {integer}
+             */
+            min_find: 1 | 3;
+            /**
+             * Format: int64
+             * @description When asking again may bring more; ms since the epoch
+             */
+            retry_at?: number;
+            /** @description The time that the list is of; null: all that the source keeps */
+            window: components["schemas"]["ListWindow"] | null;
+            basis: components["schemas"]["ListBasis"];
+            /**
+             * Format: int64
+             * @description When the oldest part of it was read; ms since the epoch
+             */
+            as_of: number;
+            /** @description What could not be read about the entries */
+            missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         PromMatcher: {
@@ -17280,6 +17536,76 @@ export interface operations {
                 };
             };
             /** @description Error (400, 404, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postListNames: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListNamesRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNamesResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postListValues: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListValuesRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListValuesResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

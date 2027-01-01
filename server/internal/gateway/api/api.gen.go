@@ -2462,6 +2462,276 @@ func (e LineStyleOptionsTransform) Valid() bool {
 	}
 }
 
+// Defines values for ListBasisOf.
+const (
+	ListBasisOfNewest ListBasisOf = "newest"
+	ListBasisOfSample ListBasisOf = "sample"
+	ListBasisOfSource ListBasisOf = "source"
+)
+
+// Valid indicates whether the value is a known member of the ListBasisOf enum.
+func (e ListBasisOf) Valid() bool {
+	switch e {
+	case ListBasisOfNewest:
+		return true
+	case ListBasisOfSample:
+		return true
+	case ListBasisOfSource:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListCountIs.
+const (
+	ListCountIsAbout   ListCountIs = "about"
+	ListCountIsAtLeast ListCountIs = "at_least"
+	ListCountIsExact   ListCountIs = "exact"
+)
+
+// Valid indicates whether the value is a known member of the ListCountIs enum.
+func (e ListCountIs) Valid() bool {
+	switch e {
+	case ListCountIsAbout:
+		return true
+	case ListCountIsAtLeast:
+		return true
+	case ListCountIsExact:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListListed.
+const (
+	ListListedAll  ListListed = "all"
+	ListListedSome ListListed = "some"
+)
+
+// Valid indicates whether the value is a known member of the ListListed enum.
+func (e ListListed) Valid() bool {
+	switch e {
+	case ListListedAll:
+		return true
+	case ListListedSome:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListMetricType.
+const (
+	ListMetricTypeCounter   ListMetricType = "counter"
+	ListMetricTypeGauge     ListMetricType = "gauge"
+	ListMetricTypeHistogram ListMetricType = "histogram"
+	ListMetricTypeSummary   ListMetricType = "summary"
+	ListMetricTypeUnknown   ListMetricType = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ListMetricType enum.
+func (e ListMetricType) Valid() bool {
+	switch e {
+	case ListMetricTypeCounter:
+		return true
+	case ListMetricTypeGauge:
+		return true
+	case ListMetricTypeHistogram:
+		return true
+	case ListMetricTypeSummary:
+		return true
+	case ListMetricTypeUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListMissing.
+const (
+	ListMissingSeries ListMissing = "series"
+	ListMissingTypes  ListMissing = "types"
+	ListMissingUses   ListMissing = "uses"
+)
+
+// Valid indicates whether the value is a known member of the ListMissing enum.
+func (e ListMissing) Valid() bool {
+	switch e {
+	case ListMissingSeries:
+		return true
+	case ListMissingTypes:
+		return true
+	case ListMissingUses:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListNamesRequestLang.
+const (
+	ListNamesRequestLangLogql   ListNamesRequestLang = "logql"
+	ListNamesRequestLangPromql  ListNamesRequestLang = "promql"
+	ListNamesRequestLangTraceql ListNamesRequestLang = "traceql"
+)
+
+// Valid indicates whether the value is a known member of the ListNamesRequestLang enum.
+func (e ListNamesRequestLang) Valid() bool {
+	switch e {
+	case ListNamesRequestLangLogql:
+		return true
+	case ListNamesRequestLangPromql:
+		return true
+	case ListNamesRequestLangTraceql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListNamesRequestWhat.
+const (
+	ListNamesRequestWhatLabels  ListNamesRequestWhat = "labels"
+	ListNamesRequestWhatMetrics ListNamesRequestWhat = "metrics"
+)
+
+// Valid indicates whether the value is a known member of the ListNamesRequestWhat enum.
+func (e ListNamesRequestWhat) Valid() bool {
+	switch e {
+	case ListNamesRequestWhatLabels:
+		return true
+	case ListNamesRequestWhatMetrics:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListNamesResponseMinFind.
+const (
+	ListNamesResponseMinFindN1 ListNamesResponseMinFind = 1
+	ListNamesResponseMinFindN3 ListNamesResponseMinFind = 3
+)
+
+// Valid indicates whether the value is a known member of the ListNamesResponseMinFind enum.
+func (e ListNamesResponseMinFind) Valid() bool {
+	switch e {
+	case ListNamesResponseMinFindN1:
+		return true
+	case ListNamesResponseMinFindN3:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListReason.
+const (
+	ListReasonMany    ListReason = "many"
+	ListReasonReading ListReason = "reading"
+	ListReasonRefused ListReason = "refused"
+	ListReasonSlow    ListReason = "slow"
+)
+
+// Valid indicates whether the value is a known member of the ListReason enum.
+func (e ListReason) Valid() bool {
+	switch e {
+	case ListReasonMany:
+		return true
+	case ListReasonReading:
+		return true
+	case ListReasonRefused:
+		return true
+	case ListReasonSlow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListValuesOfSource.
+const (
+	ListValuesOfSourceLabel    ListValuesOfSource = "label"
+	ListValuesOfSourceLine     ListValuesOfSource = "line"
+	ListValuesOfSourceMetadata ListValuesOfSource = "metadata"
+)
+
+// Valid indicates whether the value is a known member of the ListValuesOfSource enum.
+func (e ListValuesOfSource) Valid() bool {
+	switch e {
+	case ListValuesOfSourceLabel:
+		return true
+	case ListValuesOfSourceLine:
+		return true
+	case ListValuesOfSourceMetadata:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListValuesRequestLang.
+const (
+	ListValuesRequestLangLogql   ListValuesRequestLang = "logql"
+	ListValuesRequestLangPromql  ListValuesRequestLang = "promql"
+	ListValuesRequestLangTraceql ListValuesRequestLang = "traceql"
+)
+
+// Valid indicates whether the value is a known member of the ListValuesRequestLang enum.
+func (e ListValuesRequestLang) Valid() bool {
+	switch e {
+	case ListValuesRequestLangLogql:
+		return true
+	case ListValuesRequestLangPromql:
+		return true
+	case ListValuesRequestLangTraceql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListValuesResponseCounted.
+const (
+	ListValuesResponseCountedLines   ListValuesResponseCounted = "lines"
+	ListValuesResponseCountedMetrics ListValuesResponseCounted = "metrics"
+	ListValuesResponseCountedSeries  ListValuesResponseCounted = "series"
+)
+
+// Valid indicates whether the value is a known member of the ListValuesResponseCounted enum.
+func (e ListValuesResponseCounted) Valid() bool {
+	switch e {
+	case ListValuesResponseCountedLines:
+		return true
+	case ListValuesResponseCountedMetrics:
+		return true
+	case ListValuesResponseCountedSeries:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListValuesResponseMinFind.
+const (
+	ListValuesResponseMinFindN1 ListValuesResponseMinFind = 1
+	ListValuesResponseMinFindN3 ListValuesResponseMinFind = 3
+)
+
+// Valid indicates whether the value is a known member of the ListValuesResponseMinFind enum.
+func (e ListValuesResponseMinFind) Valid() bool {
+	switch e {
+	case ListValuesResponseMinFindN1:
+		return true
+	case ListValuesResponseMinFindN3:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogDirection.
 const (
 	Backward LogDirection = "backward"
@@ -3232,16 +3502,16 @@ func (e PromJoinClashReason) Valid() bool {
 
 // Defines values for PromListsRequestWant.
 const (
-	Labels PromListsRequestWant = "labels"
-	Names  PromListsRequestWant = "names"
+	PromListsRequestWantLabels PromListsRequestWant = "labels"
+	PromListsRequestWantNames  PromListsRequestWant = "names"
 )
 
 // Valid indicates whether the value is a known member of the PromListsRequestWant enum.
 func (e PromListsRequestWant) Valid() bool {
 	switch e {
-	case Labels:
+	case PromListsRequestWantLabels:
 		return true
-	case Names:
+	case PromListsRequestWantNames:
 		return true
 	default:
 		return false
@@ -9455,6 +9725,268 @@ type LineStyleOptionsStack string
 
 // LineStyleOptionsTransform defines model for LineStyleOptions.Transform.
 type LineStyleOptionsTransform string
+
+// ListBasis defines model for ListBasis.
+type ListBasis struct {
+	// LookedAt How many were looked at, of a sample
+	LookedAt *int64 `json:"looked_at,omitempty"`
+
+	// Of What the list is made from: all there is, a sample, or the newest alone
+	Of ListBasisOf `json:"of"`
+}
+
+// ListBasisOf What the list is made from: all there is, a sample, or the newest alone
+type ListBasisOf string
+
+// ListCount A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+type ListCount struct {
+	Is ListCountIs `json:"is"`
+	N  int64       `json:"n"`
+}
+
+// ListCountIs defines model for ListCount.Is.
+type ListCountIs string
+
+// ListListed all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
+type ListListed string
+
+// ListMetricType defines model for ListMetricType.
+type ListMetricType string
+
+// ListMissing defines model for ListMissing.
+type ListMissing string
+
+// ListName defines model for ListName.
+type ListName struct {
+	// Checked false: known from boards, or from what there is now, and not looked up in this time range
+	Checked bool `json:"checked"`
+
+	// Help At most 300 bytes; left out when not known
+	Help *string `json:"help,omitempty"`
+
+	// Many Of a label: it has over 1,000 values, or probably so
+	Many bool   `json:"many"`
+	Name string `json:"name"`
+
+	// Parts A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known
+	Parts *[]string   `json:"parts,omitempty"`
+	Scope *TraceScope `json:"scope,omitempty"`
+
+	// Series Of the whole metric, now: `matchers`, `filters` and the time range do not count
+	Series *ListCount      `json:"series,omitempty"`
+	Type   *ListMetricType `json:"type,omitempty"`
+	Unit   *string         `json:"unit,omitempty"`
+
+	// Uses Queries on shared boards that name it; 0 without the right to read boards
+	Uses int64 `json:"uses"`
+
+	// Values A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	Values *ListCount `json:"values,omitempty"`
+}
+
+// ListNamesRequest defines model for ListNamesRequest.
+type ListNamesRequest struct {
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`
+	After *string `json:"after,omitempty"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+
+	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused
+	Find  *string              `json:"find,omitempty"`
+	From  int64                `json:"from"`
+	Lang  ListNamesRequestLang `json:"lang"`
+	Limit *int                 `json:"limit,omitempty"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+
+	// Metric promql: of the series of this metric only
+	Metric *string `json:"metric,omitempty"`
+
+	// Only These alone, whether the list is whole or not. Not with `find` or `after`
+	Only *[]string `json:"only,omitempty"`
+
+	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	Page *string `json:"page,omitempty"`
+
+	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	Query *string `json:"query,omitempty"`
+
+	// Retry true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+	Retry *bool `json:"retry,omitempty"`
+	To    int64 `json:"to"`
+
+	// Wait false: what is known already, at once; nothing is read for it
+	Wait *bool `json:"wait,omitempty"`
+
+	// What labels: for traceql its attributes
+	What ListNamesRequestWhat `json:"what"`
+}
+
+// ListNamesRequestLang defines model for ListNamesRequest.Lang.
+type ListNamesRequestLang string
+
+// ListNamesRequestWhat labels: for traceql its attributes
+type ListNamesRequestWhat string
+
+// ListNamesResponse defines model for ListNamesResponse.
+type ListNamesResponse struct {
+	// AsOf When the oldest part of it was read; ms since the epoch
+	AsOf  int64     `json:"as_of"`
+	Basis ListBasis `json:"basis"`
+
+	// Changed true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again
+	Changed      *bool        `json:"changed,omitempty"`
+	Completeness Completeness `json:"completeness"`
+	Items        []ListName   `json:"items"`
+
+	// Listed all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
+	Listed ListListed `json:"listed"`
+
+	// MinFind The fewest characters of `find`
+	MinFind ListNamesResponseMinFind `json:"min_find"`
+
+	// Missing What could not be read about the entries
+	Missing []ListMissing `json:"missing"`
+
+	// Next Send it as `after` for the next page. Left out on the last one
+	Next *string `json:"next,omitempty"`
+
+	// Reason Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
+	Reason *ListReason `json:"reason,omitempty"`
+
+	// RetryAt When asking again may bring more; ms since the epoch
+	RetryAt *int64 `json:"retry_at,omitempty"`
+
+	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	Total *ListCount `json:"total,omitempty"`
+
+	// Window The time that the list is of; null: all that the source keeps
+	Window *ListWindow `json:"window"`
+}
+
+// ListNamesResponseMinFind The fewest characters of `find`
+type ListNamesResponseMinFind int
+
+// ListReason Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
+type ListReason string
+
+// ListValue defines model for ListValue.
+type ListValue struct {
+	Checked bool `json:"checked"`
+
+	// Count A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	Count *ListCount `json:"count,omitempty"`
+
+	// Label In a search through all labels
+	Label *string         `json:"label,omitempty"`
+	Type  *TraceValueType `json:"type,omitempty"`
+	Uses  int64           `json:"uses"`
+	Value string          `json:"value"`
+}
+
+// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+type ListValuesOf struct {
+	Name   string              `json:"name"`
+	Scope  *TraceScope         `json:"scope,omitempty"`
+	Source *ListValuesOfSource `json:"source,omitempty"`
+}
+
+// ListValuesOfSource defines model for ListValuesOf.Source.
+type ListValuesOfSource string
+
+// ListValuesRequest defines model for ListValuesRequest.
+type ListValuesRequest struct {
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`
+	After *string `json:"after,omitempty"`
+
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters *LabelFilters `json:"filters,omitempty"`
+
+	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused
+	Find  *string               `json:"find,omitempty"`
+	From  int64                 `json:"from"`
+	Lang  ListValuesRequestLang `json:"lang"`
+	Limit *int                  `json:"limit,omitempty"`
+
+	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	Matchers *PromMatchers `json:"matchers,omitempty"`
+
+	// Metric promql: of the series of this metric only
+	Metric *string `json:"metric,omitempty"`
+
+	// Of The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+	Of *ListValuesOf `json:"of,omitempty"`
+
+	// Only These alone, whether the list is whole or not. Not with `find` or `after`
+	Only *[]string `json:"only,omitempty"`
+
+	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	Page *string `json:"page,omitempty"`
+
+	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	Query *string `json:"query,omitempty"`
+
+	// Retry true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+	Retry *bool `json:"retry,omitempty"`
+	To    int64 `json:"to"`
+
+	// Wait false: what is known already, at once; nothing is read for it
+	Wait *bool `json:"wait,omitempty"`
+}
+
+// ListValuesRequestLang defines model for ListValuesRequest.Lang.
+type ListValuesRequestLang string
+
+// ListValuesResponse defines model for ListValuesResponse.
+type ListValuesResponse struct {
+	// AsOf When the oldest part of it was read; ms since the epoch
+	AsOf  int64     `json:"as_of"`
+	Basis ListBasis `json:"basis"`
+
+	// Changed true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again
+	Changed      *bool                      `json:"changed,omitempty"`
+	Completeness Completeness               `json:"completeness"`
+	Counted      *ListValuesResponseCounted `json:"counted,omitempty"`
+	Items        []ListValue                `json:"items"`
+
+	// Listed all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
+	Listed ListListed `json:"listed"`
+
+	// MinFind The fewest characters of `find`
+	MinFind ListValuesResponseMinFind `json:"min_find"`
+
+	// Missing What could not be read about the entries
+	Missing []ListMissing `json:"missing"`
+
+	// Next Send it as `after` for the next page. Left out on the last one
+	Next *string `json:"next,omitempty"`
+
+	// Reason Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
+	Reason *ListReason `json:"reason,omitempty"`
+
+	// RetryAt When asking again may bring more; ms since the epoch
+	RetryAt *int64 `json:"retry_at,omitempty"`
+
+	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	Total *ListCount `json:"total,omitempty"`
+
+	// Window The time that the list is of; null: all that the source keeps
+	Window *ListWindow `json:"window"`
+}
+
+// ListValuesResponseCounted defines model for ListValuesResponse.Counted.
+type ListValuesResponseCounted string
+
+// ListValuesResponseMinFind The fewest characters of `find`
+type ListValuesResponseMinFind int
+
+// ListWindow defines model for ListWindow.
+type ListWindow struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
 
 // LogDifference defines model for LogDifference.
 type LogDifference struct {
