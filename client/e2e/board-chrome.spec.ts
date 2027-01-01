@@ -119,6 +119,55 @@ test.describe('e2e:board-chrome', () => {
     }
   });
 
+  /** The ground of a picture, and the system's colour that it must have. */
+  const iconColour = (button: Locator, system: string): Promise<[string, string]> =>
+    button.evaluate((b, name) => {
+      const icon = b.querySelector('span:not(:has(*))') ?? b;
+      const probe = document.createElement('i');
+      probe.style.cssText = `forced-color-adjust: none; color: ${name}`;
+      b.append(probe);
+      const colours: [string, string] = [
+        getComputedStyle(icon).backgroundColor,
+        getComputedStyle(probe).color,
+      ];
+      probe.remove();
+      return colours;
+    }, system);
+
+  for (const scheme of ['dark', 'light'] as const) {
+    test(`forced colours, ${scheme}: an icon on a ground of its own has the colour for that`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ forcedColors: 'active', colorScheme: scheme });
+      await open(page, '/t/demo/boards');
+      for (const name of ['Filter boards', 'New board or folder', 'List of boards']) {
+        const button = page.getByRole('complementary').getByRole('button', { name });
+        const [is, wanted] = await iconColour(button, 'HighlightText');
+        expect(is, name).toBe(wanted);
+      }
+      await open(page, '/t/demo/board/b-1');
+      await page.getByRole('button', { name: 'Edit board' }).click();
+      const [tags, text] = await iconColour(
+        page.getByRole('button', { name: /^Tags/ }),
+        'ButtonText',
+      );
+      expect(tags).toBe(text);
+      await page.getByRole('button', { name: /^Panel menu: Request rate/ }).click();
+      await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+      const editor = page.getByRole('dialog', { name: 'Edit panel' });
+      await editor.getByRole('button', { name: 'Add override' }).click();
+      const card = editor.getByRole('group', { name: /^Override 1/ });
+      await card.getByRole('combobox', { name: 'Name' }).fill('mail');
+      await page.keyboard.press('Escape');
+      await card.getByRole('button', { name: 'Add property' }).click();
+      await page.getByRole('menuitem', { name: 'Colour' }).click();
+      const token = card.locator('[data-token="series-6"]');
+      await token.click();
+      const [tick, canvas] = await iconColour(token, 'Canvas');
+      expect(tick).toBe(canvas);
+    });
+  }
+
   // #287: the line legend showed its header but clipped its rows (the 40 % cap resolved against
   // the legend's own auto track, so the legend scrolled its table under the header). Every drawn
   // series has a row that is on screen: the topmost element at its centre is inside it.

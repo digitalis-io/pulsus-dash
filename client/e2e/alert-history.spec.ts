@@ -209,20 +209,57 @@ test.describe('e2e:alert-history (stub)', () => {
     expect(top).toBe(bar);
   });
 
-  for (const width of [390, 1440]) {
+  for (const width of [320, 390, 1440]) {
     test(`a long filter is whole at ${String(width)} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      const long = 'service=payments-checkout-gateway-eu-west-1-production';
-      await open(page, `${LIVE}&label=${encodeURIComponent(long)}`);
-      const chip = page.getByRole('button', { name: `Remove filter ${long}` }).locator('..');
-      await expect(chip).toHaveAttribute('title', long);
-      const cut = await chip.evaluate(
-        (c) =>
-          [c, ...c.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1).length,
-      );
-      expect(cut).toBe(0);
+      for (const long of [
+        'service=payments-checkout-gateway-eu-west-1-production',
+        'label_app_kubernetes_io_managed_by_controller=argocd',
+        'label_app_kubernetes_io_managed_by_controller=argocd-production',
+      ]) {
+        await open(page, `${LIVE}&label=${encodeURIComponent(long)}`);
+        const chip = page.getByRole('button', { name: `Remove filter ${long}` }).locator('..');
+        await expect(chip).toHaveAttribute('title', long);
+        const cut = await chip.evaluate((c) => {
+          const end = c.querySelector('button')?.getBoundingClientRect().left ?? 0;
+          return [...c.querySelectorAll('span')]
+            .filter((e) => e.textContent !== '')
+            .filter((e) => {
+              const r = e.getBoundingClientRect();
+              return e.scrollWidth > e.clientWidth + 1 || r.width < 20 || r.right > end + 1;
+            })
+            .map((e) => e.textContent);
+        });
+        expect(cut, long).toEqual([]);
+        // Not a column of single letters.
+        expect((await chip.boundingBox())?.height).toBeLessThan(90);
+      }
     });
   }
+
+  test('with the focus on Show them, Show of new alerts is in the strip and takes the first press', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'expanded');
+    });
+    await page.setViewportSize({ width: 480, height: 600 });
+    await open(page, LIVE);
+    await page.getByRole('button', { name: 'Show them' }).focus();
+    await page.evaluate(() => {
+      localStorage.setItem('pulsus-dash.stub.newAlerts', '12');
+      window.scrollTo(0, 60);
+    });
+    const show = head(page).getByRole('button', { name: 'Show', exact: true });
+    await expect(show).toBeVisible({ timeout: 15_000 });
+    const strip = await head(page).boundingBox();
+    const box = await show.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(
+      (strip?.x ?? 0) + (strip?.width ?? 0),
+    );
+    await show.click();
+    await expect(rows(page)).toHaveCount(22);
+  });
 
   for (const theme of ['dark', 'light'] as const) {
     for (const width of [1440, 600]) {

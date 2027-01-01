@@ -2,8 +2,8 @@
  * `e2e:kit-layers` (T08 §4.7): what lies over what. The strip of a section that stays in sight is over all that scrolls under
  * it, and the suggestions of a query are over every section, strip and neighbour. By `elementFromPoint`. Stub.
  */
-import { expect, test, type Page } from '@playwright/test';
-import { open } from './helpers.ts';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { animationsDone, open } from './helpers.ts';
 
 test('no part of a panel is drawn over the strip of its section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
@@ -51,6 +51,84 @@ const coveredSuggestions = (page: Page): Promise<string[]> =>
     });
   });
 
+/** The suggestions are at the line that is typed in, below or above it, and within the window. */
+async function expectAtLine(page: Page, query: Locator): Promise<void> {
+  const box = await page.locator('.cm-tooltip-autocomplete').boundingBox();
+  // Of its words: what imitates iOS makes the line itself a row higher.
+  const line = await query
+    .locator('.cm-line')
+    .first()
+    .evaluate((l) => {
+      const words = document.createRange();
+      words.selectNodeContents(l);
+      const { top = 0, height = 0 } = words.getClientRects()[0] ?? {};
+      return { y: top, height };
+    });
+  if (box === null) throw new Error('no suggestions');
+  const gap = Math.max(box.y - (line.y + line.height), line.y - (box.y + box.height));
+  expect(gap).toBeLessThan(12);
+  expect(gap).toBeGreaterThan(-4);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+}
+
+/** What the editor knows an iPhone or an iPad by: there its tooltips have a place in the page, not in the window. */
+const asOnIos = (page: Page): Promise<unknown> =>
+  page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' });
+    Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });
+  });
+
+/** Where a query is typed, and how one gets there. */
+const EDITORS: Readonly<Record<string, (page: Page) => Promise<Locator>>> = {
+  'a rule': async (page) => {
+    await open(page, '/t/demo/alerts/rules/new');
+    return page.getByRole('textbox', { name: 'Query A' });
+  },
+  'the metrics page': async (page) => {
+    await open(page, '/t/demo/query/promql');
+    return page.locator('main .cm-content').first();
+  },
+  'the panel editor': async (page) => {
+    await open(page, '/t/demo/board/b-1');
+    await page.getByRole('button', { name: 'Edit board' }).click();
+    await page.getByRole('button', { name: /^Panel menu: Request rate/ }).click();
+    await page.getByRole('menuitem', { name: 'Edit panel' }).click();
+    const query = page.getByRole('dialog').getByRole('textbox', { name: 'Query' });
+    await query.waitFor();
+    await animationsDone(page);
+    return query;
+  },
+};
+for (const [name, go] of Object.entries(EDITORS)) {
+  for (const width of [390, 1024]) {
+    test(`on iOS the suggestions are at the line in ${name}, ${String(width)} px`, async ({
+      page,
+    }) => {
+      await asOnIos(page);
+      await page.setViewportSize({ width, height: 800 });
+      const query = await go(page);
+      await query.click();
+      await page.keyboard.press('ControlOrMeta+A');
+      await page.keyboard.type('sum(h', { delay: 40 });
+      const list = page.locator('.cm-tooltip-autocomplete');
+      await expect(list).toBeVisible();
+      expect(await list.evaluate((l) => l.style.position)).toBe('absolute');
+      await page.waitForTimeout(300);
+      await expectAtLine(page, query);
+      // It goes with the line, whatever scrolls: the page or the dialog.
+      await query.evaluate((q) => {
+        const host = (q.getRootNode() as ShadowRoot).host;
+        for (let up = host.parentElement; up !== null; up = up.parentElement) {
+          if (up.scrollHeight > up.clientHeight + 40) up.scrollTop += 40;
+        }
+      });
+      await page.waitForTimeout(300);
+      await expectAtLine(page, query);
+      expect(await coveredSuggestions(page)).toEqual([]);
+    });
+  }
+}
+
 for (const height of [900, 420]) {
   test(`the suggestions of a rule's query lie over all of it in ${String(height)} px`, async ({
     page,
@@ -63,14 +141,7 @@ for (const height of [900, 420]) {
     await expect(page.locator('.cm-completionInfo')).toBeVisible();
     await page.waitForTimeout(300);
     expect(await coveredSuggestions(page)).toEqual([]);
-    const box = await page.locator('.cm-tooltip-autocomplete').boundingBox();
-    const line = await query.boundingBox();
-    // At the line that is typed in, below or above it.
-    const gap = Math.min(
-      Math.abs((box?.y ?? 0) - ((line?.y ?? 0) + (line?.height ?? 0))),
-      Math.abs((line?.y ?? 0) - ((box?.y ?? 0) + (box?.height ?? 0))),
-    );
-    expect(gap).toBeLessThan(24);
+    await expectAtLine(page, query);
     await page.keyboard.press('Escape');
     await expect(page.locator('.cm-tooltip-autocomplete')).toHaveCount(0);
   });

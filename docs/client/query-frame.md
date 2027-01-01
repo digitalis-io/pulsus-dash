@@ -46,6 +46,8 @@ A section with a list, and one with a chart:
 
 **Layers.** The body of a section is below its strip, whatever `z-index` is in it. What has to come over the strip or out of the section goes to the browser's top layer: a popover of the kit, a chart's readout, or the suggestions of a query, which `editor/topLayer.ts` puts there.
 
+**Icons in forced colours** take the system's colour of the text around them. On a ground that keeps its own colour, set `--forced-icon` to a system colour (`ColourField.module.css`).
+
 ## Other pages of these parts
 
 All pages under Alerts are built of them too: the lists, the forms, and the pages of one rule, one contact point and one alert.

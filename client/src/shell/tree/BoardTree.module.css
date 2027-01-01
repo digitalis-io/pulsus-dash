@@ -748,8 +748,7 @@
 
 @media (forced-colors: active) {
   .glass {
-    forced-color-adjust: none;
-    background: ButtonText;
+    forced-color-adjust: preserve-parent-color;
   }
 
   .item[aria-current='page'] > .row,

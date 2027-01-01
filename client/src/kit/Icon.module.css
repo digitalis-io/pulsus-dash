@@ -9,10 +9,11 @@
   mask-size: contain;
 }
 
-/* The ground is the picture, so it keeps its colour: that of the text beside it, as the system has it. */
+/* The ground is the picture, so it keeps its colour: that of the text beside it, as the system has it. On a ground that keeps its
+   own colour the page says which (`--forced-icon`, a colour of the system). */
 @media (forced-colors: active) {
   .icon {
-    color: inherit !important; /* one of its own is the page's, not the system's */
+    color: var(--forced-icon, inherit) !important; /* one set otherwise is the theme's */
     forced-color-adjust: preserve-parent-color;
   }
 }
