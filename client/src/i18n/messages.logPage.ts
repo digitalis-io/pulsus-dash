@@ -6,10 +6,7 @@ export const logPageMessages = {
   'box.label': 'Search the logs',
   'box.placeholder': 'Words, field:value, or -field:value to leave out',
   'box.placeholder.short': 'Words or field:value',
-  'box.search': 'Search',
   'box.suggestions': 'Suggestions',
-  'box.fields': 'Fields',
-  'box.values': '{field}',
   'box.hint': 'Enter searches, ↑ and ↓ choose',
   'box.values.n': '{n} values',
   'box.values.one': '1 value',
@@ -47,8 +44,6 @@ export const logPageMessages = {
 
   // Text in the lines. `.n`: with several texts.
   'line.title': 'Text in the lines',
-  'line.add': 'Text',
-  'line.add.tip': 'Filter by text, a pattern or an address in the line',
   'line.choice': 'What to look for',
   'line.group.text': 'Text',
   'line.group.pattern': 'Pattern',
@@ -110,7 +105,6 @@ export const logPageMessages = {
 
   // The text.
   'text.placeholder.short': 'Or LogQL: {app="x"}',
-  'text.copyLink': 'Copy link',
   'text.close': 'Add the closing bracket',
 
   // Why a click can't be done.
@@ -147,7 +141,6 @@ export const logPageMessages = {
   'fields.share': 'A share of the {lines} lines looked at: how many there are is unknown.',
   'fields.missed': 'Some of the time range didn’t answer in time.',
   'fields.cut': 'There are more fields than these.',
-  'fields.close': 'Close fields',
   'field.values': 'values:',
   'field.twin': '{field} in the line',
   'field.only': 'Only',
@@ -245,7 +238,6 @@ export const logPageMessages = {
   'none.unknown': 'Which filter leaves no lines couldn’t be found out.',
   'none.remove': 'Remove {words}',
   'none.place': 'There are no lines here in this time range.',
-  'lines.old': 'Reading the new lines…',
 } as const;
 
 export type LogPageMessageId = keyof typeof logPageMessages;

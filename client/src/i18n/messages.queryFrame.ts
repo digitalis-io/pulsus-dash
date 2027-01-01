@@ -15,14 +15,7 @@ export const queryFrameMessages = {
   clear: 'Clear',
   share: 'Share this query',
   close: 'Close',
-  fold: 'Fold the columns',
-  unfold: 'Open the columns',
-  'fold.key': '{label} (\\)',
-
-  tabs: 'What to choose',
-  strip: 'The columns, folded',
-  width: 'Width of {left}, beside {right}',
-  height: 'Height of the lists',
+  of: '{n} of {all}',
 } as const satisfies Record<string, string>;
 
 export const tw = (

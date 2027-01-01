@@ -67,7 +67,7 @@ test.describe('e2e:traces-find', () => {
     await shown(page);
     await drag(page, [0.75, 0.03], [0.98, 0.18]);
     await expect(page.getByRole('heading', { name: 'Traces in the selection' })).toBeVisible();
-    const said = page.locator('[data-selected]');
+    const said = page.locator('[data-picture] h2');
     const n = Number(/^\d+/.exec((await said.textContent()) ?? '')?.[0]);
     expect(n).toBeGreaterThan(20);
     await expect(page.getByText(`all ${String(n)}, the slowest first`)).toBeVisible();
@@ -164,7 +164,7 @@ test.describe('e2e:traces-find', () => {
         await act(box(page, 'Done'));
         await expect(dialog(page)).toHaveCount(0);
         // The text says the same, and each condition can be taken out again.
-        await expect(page.locator('[data-find-query] .cm-content')).toHaveText(text);
+        await expect(page.locator('[data-query] .cm-content')).toHaveText(text);
         await act(page.getByRole('button', { name: /^Take out: / }).last());
         await expect.poll(() => q(page)).toBe(START);
       });
@@ -268,15 +268,15 @@ test.describe('e2e:traces-find', () => {
 
   test('a text that is typed runs with Enter, one that is wrong is said once', async ({ page }) => {
     await shown(page);
-    await page.locator('[data-find-query] .cm-content').click();
+    await page.locator('[data-query] .cm-content').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('{ status = error');
-    await expect(page.getByText('Not run yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
     await page.keyboard.type(' }');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe('{ status = error }');
     await expect(chips(page)).toHaveText(['failed']);
-    await expect(page.getByText('Not run yet')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
   });
 
   test('a link brings back the query, what the list is by and the selection', async ({ page }) => {
@@ -290,7 +290,7 @@ test.describe('e2e:traces-find', () => {
     await shown(page, `&q=${enc(query)}&by=resource.k8s.pod.name&sel=${sel}`);
     await expect(page.getByRole('button', { name: /^List by k8s\.pod\.name/ })).toBeVisible();
     await expect(chips(page)).toHaveText(['first step of a request', 'cloud.region is eu-west']);
-    await expect(page.locator('[data-selected]')).toContainText(
+    await expect(page.locator('[data-picture]')).toContainText(
       '2.15 s to 4.29 s, 18 Nov 14:22 to 14:30',
     );
   });
@@ -308,7 +308,10 @@ test.describe('e2e:traces-find', () => {
     expect(await place()).toEqual(before);
     await groups(page).first().click();
     await expect(page.locator('[data-selected]')).toHaveCount(0);
-    expect(await place()).toEqual(before);
+    // The chips that came may take another line; what is read for them moves nothing any more.
+    const then = await place();
+    await expect(page.locator('[data-old]')).toHaveCount(0);
+    expect(await place()).toEqual(then);
   });
 
   for (const theme of ['dark', 'light'] as const)

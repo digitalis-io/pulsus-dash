@@ -81,6 +81,7 @@ import frame from './browse/frame.module.css';
 import { HUES } from './browse/hues';
 import { ListSection } from './browse/ListSection';
 import { focusRun } from './browse/QueryActions';
+import { useOfAll } from './browse/useOfAll';
 import { ExploreFilters } from './ExploreFilters';
 import { FieldActions } from './logs/FieldActions';
 import { LogFieldsRail } from './logs/LogFieldsRail';
@@ -294,6 +295,19 @@ function LogsView(): JSX.Element {
       ? knownLabels(labels.values ?? [])
       : { ...knownOf(fields.answer), complete: false };
   }, [q, counts, labels.values, labels.failed, fields, state?.phase, stopped]);
+
+  const fieldKeys = useMemo(
+    () =>
+      fields.answer === null || fields.answer.moreFields
+        ? null
+        : fields.answer.fields.map((f) => `${f.source} ${f.name}`),
+    [fields.answer],
+  );
+  const nFields = useOfAll({
+    of: `${scope}|${range}`,
+    keys: fieldKeys,
+    isAll: !empty && isJustEverything && !fields.waiting,
+  });
 
   // --- the box, the chips and the clicks ---
 
@@ -875,6 +889,7 @@ function LogsView(): JSX.Element {
                     <ListSection
                       hue={HUES.label}
                       title={tl('fields')}
+                      count={refused !== null || unread ? null : nFields}
                       search={{
                         value: findField,
                         onChange: setFindField,

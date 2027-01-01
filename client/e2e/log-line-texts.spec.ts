@@ -90,7 +90,7 @@ test.describe('e2e:log-line-texts', () => {
           return at.top >= list.top - 1 && at.bottom <= Math.min(list.bottom, innerHeight) + 1;
         }).length;
       });
-    const high = async () => (await page.locator('[data-log-query]').boundingBox())?.height ?? 0;
+    const high = async () => (await page.locator('[data-query]').boundingBox())?.height ?? 0;
     await expect.poll(inSight).toBeGreaterThanOrEqual(20);
     const before = await high();
     for (const text of ['a', 'b']) {
@@ -140,7 +140,7 @@ test.describe('e2e:log-line-texts', () => {
           faults.filter((f) => !/^scrollable-region-focusable: [^,]*,\.cm-scroller$/.test(f)),
         ).toEqual([]);
         expect(await wider(page)).toBeLessThanOrEqual(0);
-        const card = await page.locator('[data-log-query]').boundingBox();
+        const card = await page.locator('[data-query]').boundingBox();
         for (const field of await page.locator('[data-line] input').all()) {
           const at = await field.boundingBox();
           if (card === null || at === null) throw new Error('not drawn');

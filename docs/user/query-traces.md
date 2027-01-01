@@ -14,11 +14,11 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 |---|---|
 | **The picture** | Every request by when it began and how long it took; the stronger the colour, the more there were. They are counted, not a sample. The number stands above it |
 | **The list at the left** | How each service does, or each value of another attribute: requests a second, how many failed, what 95 of 100 took at most, and how that compares with the same time a day before |
-| **Traces** | The requests themselves, the slowest first. It says how many they are of: "50 most recent", or "all 76". Press one to open it |
+| **Traces** | The requests themselves, the slowest first. It says how many they are of: "50 most recent", or "all 76". A failed one is red, one that took at least three times as long as others of its name is orange. Press one to open it |
 
 **A value needs a look** if over 5 % of its requests failed, whether they did the day before or not, or if it takes over 1.5 times the usual and at least 5 ms more, or 3 times the usual, from 100 requests on, today and the day before. Without a day before only failures count, and the list says so.
 
-**What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. Press the **i** beside it to see which steps are counted, and which of your conditions the list leaves out.
+**What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. The number beside it says how many values there are, and of how many when your conditions narrow them. Press the **i** to see which steps are counted, and which of your conditions the list leaves out.
 
 ### Look closer
 
@@ -63,7 +63,7 @@ The text can be edited; **Enter** runs it. What the chips can't say stays as you
 
 Each part reads by itself: a slow one says so and keeps nothing else waiting, one that fails has **Try again**. What is pale is still of the query, time or selection before; the picture says of which time. A refresh changes nothing until the new numbers are there. Over 7 days the list waits until you press **Count them**.
 
-The address has the query, what the list is by and the selection: copy it with the button beside the text. **Back** undoes the last step.
+The address has the query, what the list is by and the selection: copy it with **Share**. **Back** undoes the last step.
 
 > What is different about the slow ones, who held each trace, comparing two traces and the map of calls aren't built yet.
 

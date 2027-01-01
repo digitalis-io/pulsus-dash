@@ -26,8 +26,15 @@ export const LinePartsContext = createContext<{ readonly lit: RegExp | null }>({
 export const LineRoomContext = createContext<number | null>(null);
 
 /** A longer line has parts up to here, and never more of them than this; the rest is plain. */
-const MOST_TEXT = 2_000;
-const MOST_PARTS = 40;
+interface Most {
+  readonly text: number;
+  readonly parts: number;
+}
+/** Of a line that goes on out of sight. */
+const IN_SIGHT: Most = { text: 2_000, parts: 40 };
+/** Of one that is wrapped or printed, so that all of it shows. */
+const WHOLE: Most = { text: 8_000, parts: 600 };
+const MOST_MARKS = 40;
 /** What is looked for is found in more of it. */
 const MOST_SEARCHED = 20_000;
 
@@ -109,7 +116,7 @@ function inkAfter(args: string, ink: Ink | undefined): Ink | undefined {
 }
 
 /** The parts of `text`, which begins at `start` of its line. */
-function read(text: string, start: number, ink: Ink | undefined, out: Stretch[]): void {
+function read(text: string, start: number, ink: Ink | undefined, most: Most, out: Stretch[]): void {
   const more = ink === undefined ? {} : { ink };
   let at = 0;
   const put = (from: number, to: number, kind: PartKind) => {
@@ -118,7 +125,7 @@ function read(text: string, start: number, ink: Ink | undefined, out: Stretch[])
     at = to;
   };
   PART.lastIndex = 0;
-  while (out.length < MOST_PARTS) {
+  while (out.length < most.parts) {
     const m = PART.exec(text);
     if (m === null) break;
     // The second group is the sign between the numbers of a date.
@@ -136,13 +143,13 @@ function read(text: string, start: number, ink: Ink | undefined, out: Stretch[])
   put(text.length, text.length, null);
 }
 
-function stretchesOf(line: string): Stretch[] {
+function stretchesOf(line: string, most: Most): Stretch[] {
   const out: Stretch[] = [];
   let at = 0;
   let ink: Ink | undefined;
   const upTo = (to: number) => {
-    const end = Math.min(to, MOST_TEXT);
-    if (end > at) read(line.slice(at, end), at, ink, out);
+    const end = Math.min(to, most.text);
+    if (end > at) read(line.slice(at, end), at, ink, most, out);
     const from = Math.max(at, end);
     if (to > from) out.push({ from, to, kind: null, ...(ink === undefined ? {} : { ink }) });
     at = to;
@@ -159,17 +166,22 @@ function stretchesOf(line: string): Stretch[] {
   return out;
 }
 
-export function linePartsOf(line: string, lit: RegExp | null): readonly LinePart[] {
+export function linePartsOf(
+  line: string,
+  lit: RegExp | null,
+  /** All of it shows. */
+  isWhole = false,
+): readonly LinePart[] {
   const marks: (readonly [number, number])[] = [];
   if (lit !== null) {
     for (const m of line.slice(0, MOST_SEARCHED).matchAll(lit)) {
       if (m[0] !== '') marks.push([m.index, m.index + m[0].length]);
-      if (marks.length >= MOST_PARTS) break;
+      if (marks.length >= MOST_MARKS) break;
     }
   }
   const parts: LinePart[] = [];
   let next = 0;
-  for (const { from, to, ...how } of stretchesOf(line)) {
+  for (const { from, to, ...how } of stretchesOf(line, isWhole ? WHOLE : IN_SIGHT)) {
     if (how.code === true) {
       parts.push({ text: line.slice(from, to), ...how, lit: false });
       continue;

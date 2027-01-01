@@ -161,8 +161,6 @@ export interface LogStreamProps {
   /** 'bound' (default): `wrapLines`; 'row': every wrapped row estimated 24 px (the harness's E7). */
   readonly wrapEstimate?: 'bound' | 'row';
   readonly ref?: Ref<LogStreamHandle>;
-  /** What the page says of the lines, in the row of the tools; on a phone it has no place there. */
-  readonly status?: ReactNode;
   /** What an empty list shows instead of "No data". */
   readonly empty?: ReactNode;
   /** Each frame of the shown list's loop (#379: the harness's frames, #380's stalls). */
@@ -202,7 +200,6 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     prefetchRows = PREFETCH_ROWS,
     wrapEstimate = 'bound',
     ref,
-    status,
     empty,
     onFrame,
     onInspect,
@@ -822,7 +819,6 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
           wrap={wrapLines}
           onWrapChange={onWrapChange}
           compact={compact}
-          status={status}
           display={{
             minimap,
             prettify,

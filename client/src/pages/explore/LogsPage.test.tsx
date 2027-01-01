@@ -51,9 +51,11 @@ afterEach(() => {
 
 /** The card titled `name` (its `<section>`). */
 function card(name: string): HTMLElement {
-  const h = within(screen.getByRole('main')).getByRole('heading', { level: 2, name });
-  const s = h.closest('section');
-  if (s === null) throw new Error(`no card ${name}`);
+  // The list of the lines is a region of the same name.
+  const s = within(screen.getByRole('main'))
+    .getAllByRole('region', { name })
+    .find((e) => e.tagName === 'SECTION');
+  if (s === undefined) throw new Error(`no card ${name}`);
   return s;
 }
 
@@ -100,7 +102,7 @@ describe('unit:logs-page', () => {
       await screen.findByRole('heading', { level: 2, name: 'Too much for the source' }),
     ).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^stub/ })).toBeInTheDocument();
-    expect(run).toBeEnabled();
+    expect(run).toBeDisabled();
     await flush();
     // Only the lines and errors of the places are counted, by the server.
     expect(s.places).toHaveLength(1);
@@ -198,12 +200,13 @@ describe('unit:logs-page', () => {
     expect(s.logs[1]?.req.toMs).toBe((s.logs[0]?.req.toMs ?? 0) + MIN);
   });
 
-  it('LP7 Run with the draft equal to q reruns both and aborts the previous requests', async () => {
+  it('LP7 Run is pale for the query that shows; its key reruns both and aborts the previous requests', async () => {
     const s = await opened('{app="a"}');
     await waitFor(() => {
       expect(s.volume).toHaveLength(1);
     });
-    fireEvent.click(runButton());
+    expect(runButton()).toBeDisabled();
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
       expect(s.volume).toHaveLength(2);
@@ -483,7 +486,7 @@ describe('unit:logs-page', () => {
     const S = seriesAnswer([1, 2]);
     await s.logs[0]?.resolve(S);
     await screen.findByRole('heading', { level: 2, name: 'Result' });
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });
@@ -511,7 +514,7 @@ describe('unit:logs-page', () => {
     const S = seriesAnswer([1, 2]);
     await s.logs[0]?.resolve(S);
     await screen.findByRole('heading', { level: 2, name: 'Result' });
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });

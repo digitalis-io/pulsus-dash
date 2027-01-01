@@ -111,7 +111,7 @@ export function LogVolumeCard({
       }
       actions={
         <>
-          <ul className={cx(styles['legend'])}>
+          <ul className={cx(styles['legend'])} data-levels="">
             {levels.map(({ level, n }) => {
               const name = t(LEVEL_NAME[level]);
               const words = (
