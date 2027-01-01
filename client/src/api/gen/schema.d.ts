@@ -4101,7 +4101,7 @@ export interface components {
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
-            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again */
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
             after?: string;
             /** @default 100 */
             limit: number;
@@ -4136,7 +4136,7 @@ export interface components {
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
-            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again */
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
             after?: string;
             /** @default 100 */
             limit: number;
@@ -4248,6 +4248,8 @@ export interface components {
             as_of: number;
             /** @description What could not be read about the entries */
             missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         ListValue: {
@@ -4289,6 +4291,8 @@ export interface components {
             as_of: number;
             /** @description What could not be read about the entries */
             missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         PromMatcher: {

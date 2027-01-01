@@ -102,13 +102,103 @@ func TestListsPagesOfOneList(t *testing.T) {
 			}
 		}), want)
 	})
-	t.Run("gone", func(t *testing.T) {
-		v := visitLists(t, w, listgen.Options{})
-		l := v.metrics("")
+}
+
+// Three servers don't know each other's lists: the next page goes on behind the last entry, and says that it is of another list if it is.
+func TestListsPagesAtAnotherServer(t *testing.T) {
+	w, grown := worlds(2500)
+	walk := func(next *listgen.World) (got []string, changed int) {
+		vs := []*listVisit{visitLists(t, w, listgen.Options{}), visitLists(t, next, listgen.Options{})}
+		after := ""
+		for page := 0; ; page++ {
+			if page > 100 {
+				t.Fatal("no end")
+			}
+			l := vs[page%2].metrics(`,"limit":200` + after)
+			if l.Changed != nil && *l.Changed {
+				changed++
+			}
+			for _, x := range l.Items {
+				got = append(got, x.Name)
+			}
+			if l.Next == nil {
+				return got, changed
+			}
+			after = fmt.Sprintf(`,"after":%q`, *l.Next)
+		}
+	}
+	got, changed := walk(w)
+	if n := len(slices.Compact(slices.Sorted(slices.Values(got)))); n != 2000 || len(got) != 2000 || changed != 0 {
+		t.Errorf("the same source: %d entries, %d different, changed %d times", len(got), n, changed)
+	}
+	if got, changed = walk(grown); len(got) < 1000 || changed == 0 {
+		t.Errorf("other numbers: %d entries, changed %d times", len(got), changed)
+	}
+	// So it is when the list isn't kept any more.
+	v := visitLists(t, w, listgen.Options{})
+	l := v.metrics("")
+	v.source(grown, listgen.Options{})
+	v.later(2 * time.Hour)
+	if l = v.metrics(fmt.Sprintf(`,"after":%q`, *l.Next)); l.Changed == nil || !*l.Changed || len(l.Items) == 0 {
+		t.Errorf("%+v", l)
+	}
+}
+
+// Somebody's search doesn't put everybody's list in its order.
+func TestListsSearchAndPlainAtOnce(t *testing.T) {
+	v := visitLists(t, listgen.Small(), listgen.Options{})
+	want := v.metrics("").Items[0].Name
+	for range 3 {
 		v.later(2 * time.Hour)
-		rec := v.ask(t.Context(), listNamesPath, v.body(fmt.Sprintf(`,"after":%q`, *l.Next)))
-		wantError(t, "a list that isn't kept any more", rec, 400, "invalid", "/after", "lists.gone")
-	})
+		v.src.Load().Reset()
+		var wg sync.WaitGroup
+		wg.Go(func() { v.metrics(`,"find":"warehouse_worker"`) })
+		eventually(t, "it is read", func() bool { return v.reads("names") == 1 })
+		for range 2 {
+			if got := v.metrics("").Items[0].Name; got != want {
+				t.Errorf("%s first, not %s", got, want)
+			}
+		}
+		wg.Wait()
+	}
+}
+
+// Entries of q.only are all in the one answer that there is.
+func TestListsOnlyIsOnePage(t *testing.T) {
+	w := listgen.Small()
+	v := visitLists(t, w, listgen.Options{})
+	if l := v.metrics(fmt.Sprintf(`,"limit":2,"only":[%q,%q,%q,%q]`, w.Name(3), w.Name(4), w.Name(5), w.Name(6))); len(l.Items) != 4 || l.Next != nil {
+		t.Errorf("%d items, next %v", len(l.Items), l.Next)
+	}
+}
+
+// Many time ranges, each looked at while it is read and after: none pushes the pages of another out, and an old one is made again.
+func TestListsOfManyTimesStay(t *testing.T) {
+	v := visitLists(t, listgen.Large(), listgen.Options{On: func(r *listgen.Read) {
+		if r.Kind == "names" {
+			r.Cost = 0
+		}
+	}})
+	at := func(days int64) string {
+		end := listNoon.UnixMilli() - days*dayMs
+		return fmt.Sprintf(`,"from":%d,"to":%d`, end-3_600_000, end)
+	}
+	next := *v.metrics(at(0)).Next
+	for days := range int64(4) {
+		v.metrics(at(days+1) + `,"wait":false`)
+		v.metrics(at(days + 1))
+	}
+	if l := v.metrics(at(0) + fmt.Sprintf(`,"after":%q`, next)); l.Changed != nil {
+		t.Error("the list is gone after four others")
+	}
+	for days := range int64(8) {
+		v.metrics(at(days + 10))
+	}
+	v.later(31 * time.Minute)
+	v.source(listgen.Large(), listgen.Options{On: func(r *listgen.Read) { r.Cost = 200 * time.Second }})
+	if l := v.metrics(at(0)); l.Reason != nil || l.Total.N < 12_000 {
+		t.Errorf("half an hour later: %s", state(l))
+	}
 }
 
 // Time ranges don't push each other's names out.
@@ -212,10 +302,21 @@ func TestListsFindHistograms(t *testing.T) {
 	parts := base + "_bucket " + base + "_count " + base + "_sum"
 	for _, find := range []string{base + "_sum", base + "_bucket", base + "_co", base} {
 		l := v.metrics(fmt.Sprintf(`,"find":%q`, find))
-		if itemNames(l) != base || l.Listed != "all" || l.Items[0].Parts == nil || strings.Join(*l.Items[0].Parts, " ") != parts || *l.Items[0].Type != "histogram" {
+		if itemNames(l) != base || l.Listed != "all" || *l.Items[0].Type != "histogram" || (l.Items[0].Parts != nil) != (find == base) {
 			t.Errorf("%s: %s %+v", find, state(l), l.Items)
 		}
 	}
+	if l := v.metrics(fmt.Sprintf(`,"only":[%q]`, base)); l.Items[0].Parts == nil || strings.Join(*l.Items[0].Parts, " ") != parts {
+		t.Errorf("%+v", l.Items)
+	}
+	// Of many none is left out.
+	n := 0
+	for _, x := range entries(w) {
+		if strings.HasSuffix(x, "0_seconds") {
+			n++
+		}
+	}
+	v.want("many by their endings", v.metrics(`,"find":"0_seconds_sum"`), fmt.Sprintf("all - exact %d", n))
 	for _, x := range v.metrics(`,"find":"bucket","limit":200`).Items {
 		if x.Parts != nil && len(*x.Parts) != 3 {
 			t.Fatalf("%+v", x)

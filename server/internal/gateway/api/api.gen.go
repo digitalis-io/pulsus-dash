@@ -9786,7 +9786,7 @@ type ListName struct {
 
 // ListNamesRequest defines model for ListNamesRequest.
 type ListNamesRequest struct {
-	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`
 	After *string `json:"after,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
@@ -9833,8 +9833,11 @@ type ListNamesRequestWhat string
 // ListNamesResponse defines model for ListNamesResponse.
 type ListNamesResponse struct {
 	// AsOf When the oldest part of it was read; ms since the epoch
-	AsOf         int64        `json:"as_of"`
-	Basis        ListBasis    `json:"basis"`
+	AsOf  int64     `json:"as_of"`
+	Basis ListBasis `json:"basis"`
+
+	// Changed true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again
+	Changed      *bool        `json:"changed,omitempty"`
 	Completeness Completeness `json:"completeness"`
 	Items        []ListName   `json:"items"`
 
@@ -9895,7 +9898,7 @@ type ListValuesOfSource string
 
 // ListValuesRequest defines model for ListValuesRequest.
 type ListValuesRequest struct {
-	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`
 	After *string `json:"after,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
@@ -9939,8 +9942,11 @@ type ListValuesRequestLang string
 // ListValuesResponse defines model for ListValuesResponse.
 type ListValuesResponse struct {
 	// AsOf When the oldest part of it was read; ms since the epoch
-	AsOf         int64                      `json:"as_of"`
-	Basis        ListBasis                  `json:"basis"`
+	AsOf  int64     `json:"as_of"`
+	Basis ListBasis `json:"basis"`
+
+	// Changed true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again
+	Changed      *bool                      `json:"changed,omitempty"`
 	Completeness Completeness               `json:"completeness"`
 	Counted      *ListValuesResponseCounted `json:"counted,omitempty"`
 	Items        []ListValue                `json:"items"`

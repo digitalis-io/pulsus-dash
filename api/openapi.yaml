@@ -3813,7 +3813,7 @@ components:
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
-        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again' }
+        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
         retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
@@ -3833,7 +3833,7 @@ components:
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
-        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again' }
+        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
         retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
@@ -3899,6 +3899,7 @@ components:
         basis: { $ref: '#/components/schemas/ListBasis' }
         as_of: { type: integer, format: int64, description: 'When the oldest part of it was read; ms since the epoch' }
         missing: { type: array, items: { $ref: '#/components/schemas/ListMissing' }, description: 'What could not be read about the entries' }
+        changed: { type: boolean, description: 'true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     ListValue:
       type: object
@@ -3928,6 +3929,7 @@ components:
         basis: { $ref: '#/components/schemas/ListBasis' }
         as_of: { type: integer, format: int64, description: 'When the oldest part of it was read; ms since the epoch' }
         missing: { type: array, items: { $ref: '#/components/schemas/ListMissing' }, description: 'What could not be read about the entries' }
+        changed: { type: boolean, description: 'true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     PromMatcher:
       type: object
