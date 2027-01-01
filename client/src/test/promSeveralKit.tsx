@@ -5,7 +5,7 @@ import type { StubApi } from '../api/StubApi';
 import type { RangeResult } from '../data/decode';
 import { bodyRows, plannedAs, range, ser, W0 } from './exploreTestKit';
 import { resizeAll } from './fakeResizeObserver';
-import { card, listApi, openProm } from './promPageKit';
+import { listApi, openProm, row } from './promPageKit';
 
 export interface Asked {
   readonly q: string;
@@ -57,10 +57,9 @@ export const settled = async (n: number) => {
     expect(bodyRows()).toHaveLength(n);
   });
 };
+/** The box of a metric, which may stand among the others, a press away. */
 export const tick = (name: string) =>
-  within(card('metric')).findByRole('button', {
-    name: new RegExp(`(Add ${name} as|^${name} is query)`),
-  });
+  row('metric', new RegExp(`(Add ${name} as|^${name} is query)`));
 export const other = (letter: string) =>
   screen.findByRole('button', { name: new RegExp(`^Query ${letter}: `) });
 export const inHand = () => document.querySelector('[data-in-hand]')?.textContent ?? null;

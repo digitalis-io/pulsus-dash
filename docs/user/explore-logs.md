@@ -3,7 +3,7 @@
 **Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: click what you want
 to see or not, and read the query that comes of it. If you know the language, write it. For developers: [the log page](../client/log-page.md).
 
-**Metrics | Logs | Traces** at the top, and the buttons beside the box, are the same [on all query pages](query-pages.md). The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
+**Metrics | Logs | Traces** at the top, and the buttons at the right, are the same [on all query pages](query-pages.md). The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
 
 ## Start: the newest lines of everything
 
@@ -82,7 +82,7 @@ language. What you type changes the chips. A part that the page can't read is a 
   They change the query only: the time, the order and Wrap lines stay, and you stay on the page. The browser's **Back** goes back through all of it.
 - With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
 - Take the last label away and the query is of everything again. The label that the page has set stays: the database takes no query without one.
-- The **link** button copies a link with the time fixed, so others see the same lines.
+- **Share** has a link, with the time fixed if you like, so others see the same lines.
 - **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes. If they can't be counted, the page says why. What a query of everything leaves out is said there too.
 
 ## The fields
@@ -105,7 +105,7 @@ it, and the number at the right says the same.
 - **A long name** is cut in the middle. The whole of it shows beside the row under the pointer and the focus.
 - **Over more than 31 days** the fields are those of the last 31, and the page says so.
 - **Fields such as ids**, where nearly every line has its own value, may have no list. **Find another…** puts the name into the box.
-- **Find a field** searches all of them, also those in few lines and those with a single value, which come last.
+- **The glass** in the head, *Find a field*, searches all of them, also those in few lines and those with a single value, which come last.
 - **By keyboard**, Tab goes to the list, the arrows move, **O** is Only and **X** is Not.
 - **On a phone** or in a narrow window press **Fields**: they come from the bottom.
 

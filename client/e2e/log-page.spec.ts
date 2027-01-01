@@ -143,7 +143,7 @@ test.describe('e2e:log-page', () => {
     await result(page);
     const places = () =>
       page.evaluate(() =>
-        ['[data-log-query]', '[data-logs-results]', '[data-log-stream]'].map((s) => {
+        ['[data-query]', '[data-explorer-results]', '[data-log-stream]'].map((s) => {
           const r = document.querySelector(s)?.getBoundingClientRect();
           return r === undefined ? null : [r.top, r.left, r.width, r.height].map(Math.round);
         }),
@@ -239,8 +239,10 @@ test.describe('e2e:log-page', () => {
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('main *')]
+          // The levels of the volume are one line that scrolls by itself.
+          .filter((e) => e.closest('[data-levels]') === null)
           .filter((e) => e.getBoundingClientRect().right > innerWidth)
-          .map((e) => e.tagName),
+          .map((e) => e.outerHTML.slice(0, 200)),
       ),
     ).toEqual([]);
   });

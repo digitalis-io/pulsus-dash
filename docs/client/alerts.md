@@ -662,15 +662,16 @@ Fired row, read-only when managed, Save paused, its lost answer, Pause and Resum
 
 ## Finding rules (#529)
 
-The Rules room has two rows. The first holds the search, the link facets (**All**, **Linked**,
-**Standalone**, each with its count over every other filter) and **New rule**. The second holds
-the filters, each labelled above its control:
+Over the list is the row of the [boards and query pages](query-frame.md#other-pages-of-these-parts) (`Bar`). At its left, the search
+(`FilterField`, as on the Boards page) and the link facets (**All**, **Linked**, **Standalone**, each with its count over every other
+filter), and under them the filters as chips, with the name in the field ("Board All"). At its right, **Import**, **Export** and
+**New rule**:
 
 | Control | URL key | Values |
 |---|---|---|
 | **Board**, **Team**, **Folder** (`FilterCombo`) | `board`, `team`, `folder` | one uid of `^[a-z0-9-]{1,40}$`; a value off the pattern reads as none |
-| **Kind** (`kit/Select`) | `kind` | All kinds, Threshold, Absence (the v1 kinds) |
-| **Severity** (`kit/Select`) | `severity` | All severities, SEV1 to SEV4, each with its severity glyph |
+| **Kind** (`kit/Select`) | `kind` | All, Threshold, Absence (the v1 kinds) |
+| **Severity** (`kit/Select`) | `severity` | All, SEV1 to SEV4, each with its severity glyph |
 | **State** (`kit/Select`) | `state` | as [below](#rule-state-in-the-list-576-part-a) |
 | **Clear filters** (a button, shown while any of the first five is set) | removes `board`, `team`, `folder`, `kind` and `severity` | |
 
@@ -708,6 +709,9 @@ first (#579): **≠ Drifted** (`drifted`) when `links.drifted` > 0, else **Unlin
 **Unlinked** and **Drifted** facets beside the link facets set `link=` and show `facets.unlinked`
 and `facets.drifted` (blank from a previous release).
 
+A column is there only as long as it has room (`ROOM` in `RulesPage.tsx`, by the width of the page): with less of it first **Kind** and
+**Version** go, then **Updated**, **Last evaluated**, **Links**, **Owner team** and, on a phone, **Silence**. The rule's page has all of it.
+
 **The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
 folder; a board filter needs a live board of the stub), evaluates each link against its board's head
 on every answer ([below](#drift-compare-and-re-sync-674)) and answers `options(field, q, cursor, limit)`
@@ -731,12 +735,12 @@ state isn't `nodata` itself; the cell
 carries `data-rule-state`. **Last evaluated** is the age, with the exact date and time in its
 tooltip, or **Never** (`data-last-eval`). It and **Updated** count from the moment the list was read
 (`readAt` on each page of the answer), not from the time bar's anchor, which can be of another day (#820).
-**As of** above the list says when that was, with both ends when the pages were read a minute or more
+**As of** in the head of the list says when that was, with both ends when the pages were read a minute or more
 apart. The ages do not count on by themselves: a rule may have been evaluated since. Every loaded page
 is read again on **Refresh now**, on each auto-refresh tick, on a new time range and on a return to
 the tab. The list shown stays meanwhile, and also when the read fails or doesn't
 answer within 60 s, with a notice and **Retry**. The **State** select
-(`kit/Select`) in the filter row writes `state` to the URL (one of the seven states; **All states**
+(`kit/Select`) in the filter row writes `state` to the URL (one of the seven states; **All**
 removes it) and the list request sends it as `state`. A list item of a previous release's
 replica (no `state` or `counts`, during a rolling upgrade) shows `—` in both columns; the client
 types these fields as optional (`AlertRuleListItem`), and `RulesPage.test.tsx` renders a recorded
@@ -1281,7 +1285,7 @@ the body as text; a 200 with no body is `''`. A 422 `too_broad` is an `ExportToo
 (`reason` `export.tooMany` or `export.tooLarge`, `count`, and `max` from `hint.max` or
 `hint.maxBytes`); every other answer maps as `callRule` maps the rule routes. The stub answers the
 rules its list would show, by uid, through `ruleYamlDocument` (over 500: `ExportTooBroadError`).
-The Rules room's **Export** (after the link facets) calls it with the page's current `q`, `link`,
+The Rules room's **Export** calls it with the page's current `q`, `link`,
 `board`, `team`, `folder`, `kind`, `severity` and `state`, saves the text as `alert-rules.yaml`
 through a Blob's object URL (revoked after the click), and is disabled while it runs. A too-broad
 answer shows "‹count› rules match; export takes up to ‹max›. Narrow the filters." or "The export
@@ -1340,7 +1344,7 @@ is `?digest=…&dryRun=false`. A 200 is the `RuleImportReport` (`types.ts`, mirr
 stub keeps no YAML reader: each `  uid: "…"` line of a known rule is `unchanged`, any other
 `create`; the digest is zeros and a commit writes nothing.
 
-**The dialog.** The Rules room's **Import** (after **Export**) mounts a fresh `ImportDialog` (its
+**The dialog.** The Rules room's **Import** (before **Export**) mounts a fresh `ImportDialog` (its
 `key` moves on every opening, so no state carries over) in a wide `ModalDialog` titled "Import
 rules". **Choose YAML file** is a `FileTrigger` (`.yaml`, `.yml`, `application/yaml`); a file over
 16 MiB (`IMPORT_MAX_BYTES`) says "Over 16 MiB." and sends nothing, else its text is previewed by a
@@ -1761,7 +1765,8 @@ outcomes are announced in a polite live region; severity is a glyph and a name, 
 
 ## Look
 
-Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--elevation-card`;
+The lists of rules and of silences, and the forms of a silence, are built of the parts of a board
+([which](query-frame.md#other-pages-of-these-parts)). What follows is the rule editor, which still draws its own cards. Cards are 8 px (`--radius-md`) on `--surface-1` with the card sheen and `--elevation-card`;
 controls 6 and 4 px; no pills; 8 px gaps and 28 px rows. The Queries card carries the accent wash;
 the Condition card's 3 px strip, the severity glyphs and the preview chip take the severity's state
 colour through `theme/stateEncoding` (`severityState`: SEV1 failing, SEV2 and SEV3 degraded, SEV4
@@ -1817,4 +1822,5 @@ A) (`e2e/{panel-add-alert,promote-thresholds,create-alert-from-inspector,alert-d
 `e2e:contact-points` (`e2e/{contact-point-send,contact-points}.spec.ts`, #763); the Rules room's INP document of
 `bench:inp-rooms` (#529); `bench:backtest-drag` (#578). Silences: `src/alerts/silences/{when,scope,words}.test.ts`, `src/api/http/silences.test.ts`,
 `src/pages/alerts/silences/{QuickSilence,SilencesPage}.test.tsx`, `e2e:silence` (`e2e/silences.spec.ts`), `golden:silences`
-(`e2e/golden-silences.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).
+(`e2e/golden-silences.spec.ts`), `e2e:alert-lists-room` (`e2e/alert-lists-room.spec.ts`), `golden:alert-rules`
+(`e2e/golden-alert-rules.spec.ts`) and L36 of the [keyboard script](README.md#keyboard-coverage).

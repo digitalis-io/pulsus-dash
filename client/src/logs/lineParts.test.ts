@@ -109,6 +109,21 @@ describe('unit:line-parts', () => {
     }
   });
 
+  it('a line of which all shows has its parts to the end', () => {
+    const line = JSON.stringify(
+      Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${String(i)}`, i])),
+    );
+    const last = (isWhole: boolean) =>
+      linePartsOf(line, null, isWhole).findLast((p) => p.kind === 'key')?.text;
+    expect(last(true)).toBe('"k59"');
+    expect(last(false)).not.toBe('"k59"');
+    expect(
+      linePartsOf(line, null, true)
+        .map((p) => p.text)
+        .join(''),
+    ).toBe(line);
+  });
+
   it('what was found out of sight is shown with its surroundings; what is in sight is not', () => {
     const line = `${E}[32m${'x'.repeat(100)} the request had a timeout after three tries`;
     const parts = linePartsOf(line, litOf([text('timeout')]));

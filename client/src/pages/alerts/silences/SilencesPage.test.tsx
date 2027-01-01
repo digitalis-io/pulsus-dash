@@ -101,6 +101,10 @@ describe('the list', () => {
     expect(now.getByText('left, still firing')).toBeInTheDocument();
     expect(now.getByText('3 alerts muted')).toBeInTheDocument();
     expect(now.getByText('by Mina Park')).toBeInTheDocument();
+    // How many, beside the title.
+    expect(
+      screen.getByRole('region', { name: 'Muted now' }).querySelector('h2')?.nextSibling,
+    ).toHaveTextContent('2');
     // Its own zone is said, as it isn't the person's.
     expect(now.getByText('Every day, 21:00 to 23:00 Tokyo time')).toBeInTheDocument();
     expect(now.getByText('until 14:00')).toBeInTheDocument();
@@ -190,6 +194,8 @@ describe('the list', () => {
     expect(
       await screen.findByText('Nothing is muted. Every alert reaches its people.'),
     ).toBeInTheDocument();
+    // Once for the whole page, not in each of its sections.
+    expect(document.querySelector('[data-silence-card]')).toBeNull();
     cleanup();
     app.stub.failure.list = new ApiError('unavailable', 'x');
     app.queryClient.clear();

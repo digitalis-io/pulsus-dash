@@ -11,9 +11,10 @@ async function shown(page: Page, theme: 'dark' | 'light', more = ''): Promise<vo
   }, theme);
   await open(page, `/t/demo/query/traceql?${TIME}${more}`);
   await expect(page.locator('[data-traces] [data-row]').first()).toBeVisible();
-  await expect(page.locator('[data-find-query] .cm-content')).toBeVisible();
-  // The day before comes last.
-  if (!more.includes('q=')) await expect(page.getByText('As usual')).toBeVisible();
+  await expect(page.locator('[data-query] .cm-content')).toBeVisible();
+  // The day before comes last. On a phone the list is a sheet.
+  if (!more.includes('q=') && (page.viewportSize()?.width ?? 0) >= 1000)
+    await expect(page.getByText('As usual')).toBeVisible();
 }
 
 async function ready(page: Page): Promise<void> {
@@ -41,9 +42,24 @@ test('two steps', async ({ page }) => {
   await expect(page.locator('main')).toHaveScreenshot('two-steps-dark.png');
 });
 
+test('the box for a condition', async ({ page }) => {
+  await shown(page, 'dark');
+  await page.getByRole('button', { name: 'Add a condition' }).click();
+  const box = page.getByRole('dialog', { name: 'Add a condition' });
+  await box.getByRole('button', { name: 'cloud.region', exact: true }).click();
+  await expect(box.getByRole('button', { name: /^eu-west, / })).toBeVisible();
+  await ready(page);
+  await expect(box).toHaveScreenshot('condition-values-dark.png');
+  await box.getByRole('button', { name: 'duration', exact: true }).click();
+  await expect(box.getByRole('button', { name: 'Apply' })).toBeVisible();
+  await ready(page);
+  await expect(box).toHaveScreenshot('condition-duration-dark.png');
+});
+
 test('a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await shown(page, 'light');
   await ready(page);
-  await expect(page.locator('main')).toHaveScreenshot('phone-light.png');
+  // What is in sight: a picture of all of it would scroll under the header.
+  await expect(page).toHaveScreenshot('phone-light.png');
 });

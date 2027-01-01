@@ -40,7 +40,8 @@
   color: var(--text-muted);
 }
 
-.button[data-disabled] {
+/* `aria-disabled`: the keys still get to it, as its hint says why it can't. */
+.button:is([data-disabled], [aria-disabled='true']) {
   box-shadow: none;
   cursor: default;
   color: var(--text-muted);
@@ -62,7 +63,7 @@
   background: linear-gradient(180deg, var(--accent-sheen), transparent 70%), var(--accent-fill);
 }
 
-.primary[data-disabled] {
+.primary:is([data-disabled], [aria-disabled='true']) {
   border-color: var(--border-control);
   background: var(--control);
   box-shadow: none;
@@ -91,6 +92,10 @@
 
 .ghost[data-pressed] {
   background: var(--control-pressed);
+}
+
+.button[aria-disabled='true']:is([data-hovered], [data-pressed]) {
+  background: none;
 }
 
 /* `ButtonLink`: the browser tells a link's states itself. */

@@ -384,6 +384,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
           <GroupList
             found={{ ...found, groupsState: without(found.groupsState, isWrong) }}
             by={by}
+            range={range}
             splits={splits.data ?? null}
             fields={fields}
             chosen={by === null ? undefined : chosenOf(reading, by)}

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2027-01-01); metrics are in the frame, logs and traces follow. All three have the switch and the order of actions |
+| **Status** | Proposed (2027-01-01), amended the same day: boards are the standard, so the frame is built of their parts, with the lists at the left. All three pages are in it |
 | **Applies** | [ADR-0018](0018-query-language-modules.md), [ADR-0021](0021-query-planning-is-server-side.md), [ADR-0103](0103-lists-of-any-size-stay-on-the-server.md) |
 | **See** | [04](../product/04-surfaces.md) SRF-093; [T09](../technical/T09-query-editors.md) §4.12 |
 
@@ -13,17 +13,18 @@ writing their language. People liked the page of metrics best: four lists beside
 
 ## Decision
 
-1. **One frame for all three:** the search with the actions, four columns (what it is about, labels, values, functions), the text, the result. It knows no language. A page gives it what stands in each part.
+1. **One frame for all three,** built as a board is: what is asked with the actions, the text, lists at the left, the chart over the results at the right. It knows no language. A page gives it what stands in each part.
 2. **The text stays the only model** (T09-018, T09-020, T09-024). A column is a reading of it, a press an edit of it. What a column can't show stays in the text as it is written.
 3. **No common query** lies between the three languages. What is alike is what a person sees and does; reading and changing stay with each language's module.
-4. **What is alike is one piece of code:** the switch, the actions, the columns with their widths, height, folding, keys and tabs. A page can't put them in another order.
+4. **What is alike is one piece of code:** the switch, the actions, the lists with their heads, search, folding and keys, the sheet of a narrow window. A page can't put them in another order.
+5. **Nothing is drawn twice.** Sections, panels, chips, the row of actions and the field of the query are parts of the kit, which boards use too. A page has no style of its own for them, and a check in the build says so.
 
 ## Consequences
 
 - A change of the frame is a change of three pages, and runs the tests of all three.
 - Each page is a chunk of its own; what they share is loaded once.
-- The columns take height from the result, so they can be folded to their heads.
-- The columns may be drawn by another part of the page than the one that holds the text and the result: they find the frame through a context.
+- A change of a part of the kit changes boards and query pages together, and runs the goldens of both.
+- Lists at the left leave the chart its height. They have less width than columns had, so long names give way in their middle.
 
 ## Alternatives considered
 
@@ -31,4 +32,4 @@ writing their language. People liked the page of metrics best: four lists beside
 |---|---|
 | One model for three languages that prints the text | It loses what is typed by hand, comments and order; T09-020 withdrew that once |
 | The same look, built three times | It drifts apart again with the first change |
-| A list at the left for logs and traces | No room for functions, and the order label, then value, is hidden in a tree |
+| Four columns over the text, as it was at first | They took the height from the chart, and looked like nothing else in the product |

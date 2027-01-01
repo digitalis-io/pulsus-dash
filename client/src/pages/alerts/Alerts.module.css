@@ -64,8 +64,18 @@
   content: '';
 }
 
-.colTitle {
-  width: 23%;
+/* The title has what the others leave; which of them are there is for the page to say (`ROOM`). */
+.ruleTable .colEvaluated,
+.ruleTable .colTeam {
+  width: calc(var(--space-16) * 1.75);
+}
+
+.ruleTable .colLinks {
+  width: calc(var(--space-16) * 2);
+}
+
+.ruleTable .colUpdated {
+  width: calc(var(--space-16) * 1.625);
 }
 
 /* Faint where nothing is wrong. */
@@ -98,6 +108,18 @@
 
 .ruleTable .colVersion {
   width: calc(var(--space-16) * 1.125);
+}
+
+.ruleTable[data-narrow] :is(th, td) {
+  padding-inline: var(--space-2);
+}
+
+.ruleTable[data-narrow] .colState {
+  width: calc(var(--space-16) * 1.75);
+}
+
+.ruleTable[data-narrow] .colSeverity {
+  width: calc(var(--space-16) * 1.25);
 }
 
 /* One button, whatever the others take. */
@@ -1274,22 +1296,7 @@
 
 /* A phone has room for a rule's title, state and severity; the rest is on its own page. The rule
    editor's status is a line of its own, above the buttons. */
-/* Without room for all of them: the age, the team and the links come first. */
-@media (width < 1200px) {
-  .ruleTable :is(th, td):is(:nth-child(4), :nth-child(8)) {
-    display: none;
-  }
-}
-
 @media (width < 480px) {
-  .ruleTable :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(n + 6)) {
-    display: none;
-  }
-
-  .colTitle {
-    width: 50%;
-  }
-
   .footer {
     flex-wrap: wrap;
     justify-content: flex-end;

@@ -64,7 +64,8 @@ export function ListSection({
         isShown && (
           <FilterField
             over
-            // It may be there with its words as the page opens.
+            // It may be there with its words as the list comes: then the focus stays where it is.
+            takesFocus={() => isOpen}
             label={s.label}
             hint={s.hint}
             text={s.value}
