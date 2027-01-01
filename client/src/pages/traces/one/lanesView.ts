@@ -65,6 +65,8 @@ const MOVE = 0.25;
 /** A closer silhouette is asked for once a slice is wider than so many px. */
 const COARSE = 1.2;
 
+/** A trace of so many steps is large: who held it may stand far down. */
+const LARGE = 5000;
 /** What is free under the last row, and how far a press goes before it is a drag, px. */
 const BELOW = 14;
 const DRAG_PX = 4;
@@ -268,9 +270,9 @@ export class LanesView {
     }
     if (this.begun !== rows) {
       this.begun = rows;
-      // It begins at the top, unless who is chosen stands further down.
+      // It begins at the top; of a large one, or where a step was asked for, with who held longest, or that step, in sight.
       if (this.scroll !== null) this.scroll.scrollTop = 0;
-      this.reveal(p.selected, 0.5);
+      if (p.opened || p.scene.cols.n >= LARGE) this.reveal(p.selected, 0.5);
     }
     paintRows(g, size, scene, v, {
       shown,

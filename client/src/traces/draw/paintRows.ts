@@ -107,8 +107,11 @@ function grounds(
     g.fillRect(0, topOf(m, row), w, m.at.h);
     g.globalAlpha = 1;
   };
-  tint(rowOf(top), top < 0 ? undefined : s.colours[hueOf(s.facts, top)]?.held.fill, 0.1);
-  tint(rowOf(m.selected), ink.accent, 0.14);
+  const chosen = rowOf(m.selected);
+  // Two tints on one row would be grey.
+  if (rowOf(top) !== chosen)
+    tint(rowOf(top), top < 0 ? undefined : s.colours[hueOf(s.facts, top)]?.held.fill, 0.1);
+  tint(chosen, ink.accent, 0.14);
   tint(m.over, ink.text, 0.05);
 }
 

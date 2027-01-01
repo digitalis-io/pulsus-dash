@@ -296,6 +296,10 @@
   list-style: none;
 }
 
+.legend ul {
+  flex: 0 1 auto;
+}
+
 .legend li {
   color: var(--text);
 }

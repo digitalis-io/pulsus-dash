@@ -1,6 +1,6 @@
 /** `unit:trace-lanes` (T23-043, T23-044): what the lanes ask for at rest, and where the keys lead. */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { broken, job, single, wide } from '../../../api/stub/traces/large';
+import { broken, deep, job, single, wide } from '../../../api/stub/traces/large';
 import type { BoxCanvas } from '../../../charts/useBoxCanvas';
 import type { PanZoomControl } from '../../../charts/usePanZoom';
 import { recordingContext } from '../../../test/recordingContext';
@@ -194,7 +194,7 @@ describe('rows', () => {
   const NAME_X = 120;
   const at = (row: number): number => 30 + row * 24 + 12;
 
-  it('begins at the top, or where the chosen step is in sight', () => {
+  it('begins at the top; a large one, or one with an open step, where that is in sight', () => {
     const r = readSteps(single());
     const l = lanes(r, 1200);
     l.take({ selected: 2 });
@@ -203,7 +203,16 @@ describe('rows', () => {
     const low = lanes(r, 1200);
     low.take({ selected: r.cols.n - 1 });
     low.draw();
-    expect(low.scroll.scrollTop).toBeGreaterThan(150);
+    expect(low.scroll.scrollTop).toBe(0);
+    const asked = lanes(r, 1200);
+    asked.take({ selected: r.cols.n - 1, opened: true });
+    asked.draw();
+    expect(asked.scroll.scrollTop).toBeGreaterThan(150);
+    const large = readSteps(deep());
+    const chain = lanes(large, 1200);
+    chain.take({ selected: 4000 });
+    chain.draw();
+    expect(chain.scroll.scrollTop).toBeCloseTo(4000 * 24 - 0.5 * (H - 44), -1);
     // Scrolled by hand it stays.
     low.scroll.scrollTop = 40;
     low.draw();

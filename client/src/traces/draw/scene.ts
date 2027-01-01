@@ -8,7 +8,7 @@ import { MANY } from '../read/silhouette';
 /** The room for the lanes' names, and what stands over the other edges, px. Rows have more, where there is room. */
 export const NAMES_W = 178;
 const ROW_NAMES_W = 360;
-const ROW_NAMES = 0.3;
+const ROW_NAMES = 0.36;
 export const RIGHT = 14;
 export const TOP = 30;
 const BOTTOM = 12;

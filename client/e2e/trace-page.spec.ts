@@ -183,6 +183,80 @@ test.describe('e2e:trace-page', () => {
     await expect(lanes(page)).toBeFocused();
   });
 
+  /** Row `n` of a trace that is shown as rows, 24 px each: its name, or a moment of it. */
+  const ROW = 24;
+  const rowY = (b: { readonly y: number }, n: number): number => b.y + 30 + n * ROW + ROW / 2;
+  const scrolled = (page: Page) =>
+    lanes(page).evaluate((el) => el.parentElement?.scrollTop ?? Number.NaN);
+
+  test('a trace of one service has a row for each step: the wheel scrolls over the names and zooms beside them', async ({
+    page,
+  }) => {
+    await shown(page, 9);
+    await expect(page.getByRole('button', { name: /^One row for each step/ })).toBeVisible();
+    const b = await box(page);
+    expect(await scrolled(page)).toBe(0);
+    await page.mouse.move(b.x + 120, b.y + 300);
+    await page.mouse.wheel(0, 120);
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(50);
+    expect(searchOf(page)['view']).toBeUndefined();
+    const top = await scrolled(page);
+    await page.mouse.move(b.x + b.width * 0.6, b.y + 300);
+    await page.mouse.wheel(0, -300);
+    await expect.poll(() => searchOf(page)['view']).toBeDefined();
+    expect(await scrolled(page)).toBe(top);
+    // A drag down brings the rows above back, and leaves the time alone.
+    const was = searchOf(page)['view'];
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width * 0.6, b.y + 300 + top + 40, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => scrolled(page)).toBe(0);
+    expect(searchOf(page)['view']).toBe(was);
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  test('a press on a name opens the step, on that of a run its steps; by the keys, too', async ({
+    page,
+  }) => {
+    await shown(page, 9);
+    const b = await box(page);
+    await page.mouse.click(b.x + 120, rowY(b, 9));
+    await expect(page.getByText('12 steps folded into 1 row')).toBeVisible();
+    await page.mouse.click(b.x + 120, rowY(b, 11));
+    await expect(details(page).getByRole('heading', { name: 'SELECT stock' })).toBeVisible();
+    await expect(details(page)).toContainText('line2');
+    await expect(aside(page)).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(details(page)).toContainText('line3');
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+    await page.keyboard.press(' ');
+    await expect(page.getByText('30 steps folded into 2 rows')).toBeVisible();
+    // A finding leads to a step that is out of sight.
+    await page.getByRole('button', { name: /^12 in a row/ }).click();
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+  });
+
+  test('10,000 steps of one service: who held them is in sight, and any trace can be shown so', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await shown(page, 10);
+    await expect(page.getByText(/^10,508 steps folded into 3 rows$/)).toBeVisible();
+    await expect(moment(page)).toContainText('wait for lock');
+    const b = await box(page);
+    await page.mouse.click(b.x + 120, b.y + 30 + 3.5 * 30);
+    await expect(page.getByText(/steps folded into 2 rows$/)).toBeVisible();
+    await lanes(page).press('e');
+    await expect.poll(() => scrolled(page)).toBeGreaterThan(10_000);
+
+    await shown(page, 1, '&split=rows');
+    await expect(sentence(page)).toContainText('made-up-fraud held this request');
+    await page.getByRole('button', { name: /^One row for each step/ }).click();
+    await page.getByRole('menuitemradio', { name: /^service\.name/ }).click();
+    await expect.poll(() => searchOf(page)['split']).toBe('resource.service.name');
+  });
+
   test('under reduced motion every move is a cut', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await shown(page, 1);
@@ -255,6 +329,7 @@ test.describe('e2e:trace-page', () => {
     [3, /held this trace|No single step stands out/],
     [4, /^made-up-cart held this request/],
     [5, /^read held this trace/],
+    [9, /^SELECT stock held this request/],
     [6, /^made-up-packing held/],
     [7, /^At least 250,000 steps\. Too large/],
   ] as const)
@@ -289,17 +364,24 @@ test.describe('e2e:trace-page', () => {
       await page.keyboard.press('Shift+T');
       await expect(page.getByRole('grid')).toBeVisible();
       expect(await found()).toEqual([]);
+      await shown(page, 9);
+      expect(await found()).toEqual([]);
     });
 
-  test('on a phone the lanes keep a height, and nothing is wider than the window', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await shown(page, 1);
-    const b = await box(page);
-    expect(b.height).toBeGreaterThanOrEqual(280);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      390,
-    );
-  });
+  for (const n of [1, 9])
+    test(`on a phone trace ${String(n)} keeps a height, and nothing is wider than the window`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await shown(page, n);
+      const b = await box(page);
+      expect(b.height).toBeGreaterThanOrEqual(n === 1 ? 280 : 260);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        390,
+      );
+      for (const li of await page.getByRole('listitem').all()) {
+        const r = await li.boundingBox();
+        if (r !== null && r.y > 60) expect(r.x + r.width).toBeLessThanOrEqual(390);
+      }
+    });
 });
