@@ -37,6 +37,7 @@ import { ExplorerLayout } from '../../explore/browse/ExplorerLayout';
 import frame from '../../explore/browse/frame.module.css';
 import { focusRun } from '../../explore/browse/QueryActions';
 import { likedSplit, likeSplit } from '../one/liked';
+import { attributeWords } from '../one/words';
 import { tagsQuery } from '../reads';
 import {
   asked,
@@ -376,7 +377,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         </TracesText>
       }
       pick={{
-        label: tf('by.title'),
+        label: by === null ? tf('by.title') : attributeWords(by),
         isOpen: isListOpen,
         onOpenChange: setListOpen,
         lists: (

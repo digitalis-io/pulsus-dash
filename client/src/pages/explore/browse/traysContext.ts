@@ -21,3 +21,11 @@ export const TraysContext = createContext<TraysControl>({
 
 /** What is chosen in each card, by its id. */
 export const SaidContext = createContext<ReadonlyMap<string, string | undefined>>(new Map());
+
+/** To the search of a list: into its field, which the button in the head opens. */
+export function toSearch(root: HTMLElement | null, id: string): void {
+  const head = root?.querySelector(`[data-tray="${id}"]`);
+  const field = head?.querySelector<HTMLElement>('[data-tree-filter] input');
+  if (field != null) field.focus();
+  else head?.querySelector<HTMLElement>('[data-head-search]:not(:disabled)')?.click();
+}

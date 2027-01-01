@@ -126,6 +126,8 @@ export interface LogStreamProps {
   readonly onWrapChange: (wrap: boolean) => void;
   /** On a phone the tools take two rows (`LogToolbar`). */
   readonly compact?: boolean;
+  /** Where the tools stand instead of over the lines: the head of a page's box. */
+  readonly toolsIn?: HTMLElement | null;
   /** The minimap column (T26-001); default true. */
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
@@ -182,6 +184,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     level: levelDisplay = 'tag',
     onWrapChange,
     compact = false,
+    toolsIn = null,
     minimap = true,
     onMinimapChange,
     prettify = false,
@@ -802,6 +805,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         data-empty={nothing ? '' : undefined}
       >
         <LogToolbar
+          place={toolsIn}
           filterText={filterText}
           onFilterText={onFilterText}
           count={

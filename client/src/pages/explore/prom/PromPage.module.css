@@ -9,60 +9,48 @@
   white-space: nowrap;
 }
 
-/* The functions of the query, over the list of all. */
-/* Many of them scroll; none gives up its height. */
+/* The functions over the page: those of the query as chips, in the order they work, and the button for more. */
+.top,
+.functions,
 .steps {
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
-  gap: var(--space-1);
-  margin: 0;
-  list-style: none;
+  display: contents;
 }
 
-.step {
-  position: relative;
+.functionsBox {
   display: flex;
-  gap: var(--space-1);
-  align-items: flex-start;
-  padding: calc(var(--space-0-5) + var(--border-hairline)) var(--space-0-5)
-    calc(var(--space-0-5) + var(--border-hairline)) calc(var(--space-2) - var(--border-hairline));
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--control);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-highlight);
+  flex-direction: column;
+  width: min(calc(var(--space-16) * 7), 100vw - var(--space-10));
+  height: min(calc(var(--space-16) * 8), 70dvh);
+  outline: none;
 }
 
-.step::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--section-hue, var(--accent));
-  opacity: var(--opacity-query-chip);
-  content: '';
+.functionsBox > * {
+  flex: 1;
 }
 
-.step code {
-  flex: none;
-  color: var(--section-hue, var(--accent));
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
+.steps > .step {
+  max-width: 100%;
+  padding-inline-start: var(--space-2);
+  list-style: none;
 }
 
 /* Its name and fields, on a second line where one has no room for them. */
 .given {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
   gap: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));
   align-items: center;
   min-width: 0;
-  min-height: calc(var(--space-6) - var(--space-0-5));
   color: var(--text-muted);
   font-size: var(--font-size-sm);
+}
+
+.given code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
 }
 
 .given small {
@@ -330,16 +318,25 @@
 
 /* The result: the chart, and the table of its series beside it. */
 .result {
-  display: grid;
-  flex: 1;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) minmax(calc(var(--space-16) * 5 + var(--space-3)), 35%);
+  display: flex;
+  flex-direction: column;
   gap: var(--size-board-gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.result > :first-of-type {
+  flex: 1 1 0;
   min-height: calc(var(--space-16) * 3);
 }
 
-.result[data-alone] {
-  grid-template-columns: minmax(0, 1fr);
+/* As high as its rows, and never more than a third: it scrolls in itself. */
+.result > :nth-of-type(2) {
+  flex: none;
+  height: min(
+    34%,
+    calc(var(--size-board-panel-header) + var(--space-6) + var(--space-8) * (var(--rows, 1) + 1))
+  );
 }
 
 .filling {
@@ -528,17 +525,12 @@
 
 /* A narrower window, then a phone: the page scrolls. */
 @media (width < 1000px) {
-  .result {
-    grid-template-rows: none;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .result > :first-of-type {
     height: calc(var(--size-chart) + var(--space-16));
   }
 
   .result > :nth-of-type(2) {
-    max-height: calc(var(--space-16) * 5);
+    height: calc(var(--space-16) * 5);
   }
 
   .tableCard > * {

@@ -5,6 +5,7 @@
  * with Baseline and Sort (T26-048, T26-051).
  */
 import type { JSX, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { PatternBaseline } from '../api/types';
 import { t, type MessageId } from '../i18n/t';
 import { Checkbox } from '../kit/Checkbox';
@@ -80,7 +81,15 @@ function InlineSelect<T extends string>({ c }: { readonly c: Choice<T> }): JSX.E
   );
 }
 
-export function LogToolbar(p: LogToolbarProps): JSX.Element {
+export function LogToolbar({
+  place,
+  ...p
+}: LogToolbarProps & { readonly place?: HTMLElement | null }): JSX.Element {
+  const tools = <Tools {...p} isInHead={place != null} />;
+  return place == null ? tools : createPortal(tools, place);
+}
+
+function Tools(p: LogToolbarProps & { readonly isInHead: boolean }): JSX.Element {
   const pt = p.patterns;
   if (pt?.mode === 'patterns') {
     const baseline: Choice<PatternBaseline> = {
@@ -104,7 +113,11 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
       );
     }
     return (
-      <div className={cx(styles['toolbar'])} data-log-tools="">
+      <div
+        className={cx(styles['toolbar'])}
+        data-log-tools=""
+        data-in-head={p.isInHead ? '' : undefined}
+      >
         <ShowControl p={pt} />
         {p.status}
         <InlineSelect c={baseline} />
@@ -134,7 +147,11 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
     );
   }
   return (
-    <div className={cx(styles['toolbar'])} data-log-tools="">
+    <div
+      className={cx(styles['toolbar'])}
+      data-log-tools=""
+      data-in-head={p.isInHead ? '' : undefined}
+    >
       {pt !== undefined && <ShowControl p={pt} />}
       {p.status}
       {find}

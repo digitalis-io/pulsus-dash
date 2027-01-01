@@ -141,6 +141,8 @@ export interface MetricsTrayProps {
   readonly own: string;
   readonly onOwn: (words: string) => void;
   readonly shown: MetricsShown;
+  /** Only what is chosen shows, and this opens the list; null: the whole list. */
+  readonly onAll: (() => void) | null;
 }
 
 function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): readonly Item[] {
@@ -174,11 +176,13 @@ function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): re
   return out;
 }
 
+const NO_ITEMS: readonly Item[] = Object.freeze([]);
+
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
 const charted = (xs: readonly Item[]): readonly string[] =>
   xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [chartName(x.m)] : []));
 
-export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Element {
+export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): JSX.Element {
   const { list, words, need, refused, view, total } = shown;
   const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
@@ -389,13 +393,13 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
         isDisabled: b.all !== '',
         onEnter,
       }}
-      above={note}
+      above={onAll === null ? note : null}
     >
       <TrayList
         id="metric"
         label={tq('metrics')}
         pinned={pinned}
-        items={items}
+        items={onAll === null ? items : NO_ITEMS}
         about={words}
         row={row}
         onSight={onSight}
@@ -410,6 +414,13 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
           return true;
         }}
       />
+      {onAll !== null && (
+        <div className={cx(styles['foot'])}>
+          <button type="button" className={cx(styles['more'])} data-all-metrics="" onClick={onAll}>
+            {tq('metrics.all')}
+          </button>
+        </div>
+      )}
     </Tray>
   );
 }

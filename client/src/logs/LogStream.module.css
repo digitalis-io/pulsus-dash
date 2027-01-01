@@ -20,6 +20,24 @@
   padding-bottom: var(--space-2);
 }
 
+/* In the head of a page's box: one line, whose filter gives way. */
+.toolbar[data-in-head] {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-bottom: 0;
+  white-space: nowrap;
+}
+
+.toolbar[data-in-head] > * {
+  flex-shrink: 0;
+}
+
+.toolbar[data-in-head] > [data-log-filter] {
+  flex: 0 1 calc(var(--space-16) * 2.5);
+  min-width: var(--space-16);
+}
+
 /* On a phone: Show and Display, and for lines the filter below them. */
 .toolbar[data-compact] {
   justify-content: space-between;

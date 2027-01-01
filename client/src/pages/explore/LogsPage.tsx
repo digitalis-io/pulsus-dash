@@ -61,8 +61,6 @@ import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { SearchField } from '../../kit/SearchField';
-import { Section } from '../../kit/Section';
 import { inTextField } from '../../kit/inTextField';
 import { LinePartsContext, litOf } from '../../logs/lineParts';
 import { LineActionsContext, type LineActions } from '../../logs/lineActions';
@@ -81,6 +79,7 @@ import { useFlat } from './ExploreAlerts';
 import { ExplorerLayout } from './browse/ExplorerLayout';
 import frame from './browse/frame.module.css';
 import { HUES } from './browse/hues';
+import { ListSection } from './browse/ListSection';
 import { focusRun } from './browse/QueryActions';
 import { ExploreFilters } from './ExploreFilters';
 import { FieldActions } from './logs/FieldActions';
@@ -873,23 +872,25 @@ function LogsView(): JSX.Element {
                   isOpen: sheet,
                   onOpenChange: setSheet,
                   lists: (
-                    <Section
+                    <ListSection
                       hue={HUES.label}
                       title={tl('fields')}
-                      isFilled
-                      actions={
-                        <SearchField
-                          value={findField}
-                          onChange={setFindField}
-                          aria-label={tl('fields.find')}
-                          placeholder={tl('fields.find')}
-                        />
-                      }
+                      search={{
+                        value: findField,
+                        onChange: setFindField,
+                        label: tl('fields.find'),
+                        hint: tl('fields.find'),
+                        onDown: () => {
+                          document
+                            .querySelector<HTMLElement>('[data-log-fields] [data-rail-row] button')
+                            ?.focus();
+                        },
+                      }}
                     >
                       <div className={cx(frame['listBody'])} data-scroll-fade="">
                         {refused !== null || unread ? null : rail}
                       </div>
-                    </Section>
+                    </ListSection>
                   ),
                 }
           }

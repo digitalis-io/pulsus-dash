@@ -61,6 +61,8 @@
   }
 
   .still > .toolbar {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     order: -1;
   }
 

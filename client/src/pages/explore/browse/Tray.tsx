@@ -1,9 +1,8 @@
 /** One card: its title with a number, its search field, and its list. */
 import { useContext, useId, type JSX, type ReactNode } from 'react';
-import { SearchField } from '../../../kit/SearchField';
-import { Section } from '../../../kit/Section';
 import { FrameContext } from './frameContext';
 import { HUES } from './hues';
+import { ListSection } from './ListSection';
 import { SaidContext, TraysContext } from './traysContext';
 
 export type TrayKind = 'metric' | 'label' | 'value' | 'function';
@@ -34,44 +33,42 @@ export function Tray(p: TrayProps): JSX.Element {
   const trays = useContext(TraysContext);
   const said = useContext(SaidContext).get(p.kind);
   const saidId = useId();
-  const { onFold } = useContext(FrameContext);
+  const { isFolded, onFold } = useContext(FrameContext);
   return (
-    <Section
+    <ListSection
       hue={HUES[p.kind]}
       heading="h3"
       title={p.title}
       count={p.count}
-      isFilled
       data-kind={p.kind}
       data-tray={p.kind}
       aria-label={p.name}
       aria-describedby={said === undefined ? undefined : saidId}
-      {...(onFold === null ? {} : { onToggle: onFold })}
-      actions={
-        <SearchField
-          data-tray-search=""
-          aria-label={s.label}
-          placeholder={s.placeholder}
-          value={s.value}
-          disabled={s.isDisabled}
-          onChange={s.onChange}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'ArrowDown') trays.into(p.kind);
-            else if (e.key === 'Enter') s.onEnter();
-            else if (e.key === 'Escape' && s.value !== '') s.onChange('');
-            else return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        />
-      }
+      isFolded={isFolded(p.kind)}
+      {...(onFold === null
+        ? {}
+        : {
+            onToggle: () => {
+              onFold(p.kind);
+            },
+          })}
+      search={{
+        value: s.value,
+        onChange: s.onChange,
+        label: s.label,
+        hint: s.placeholder,
+        isDisabled: s.isDisabled,
+        onDown: () => {
+          trays.into(p.kind);
+        },
+        onEnter: s.onEnter,
+      }}
     >
       {p.above}
       {p.children}
       <span id={saidId} hidden>
         {said}
       </span>
-    </Section>
+    </ListSection>
   );
 }

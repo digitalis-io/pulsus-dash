@@ -6,7 +6,8 @@ import { formatMoment, formatTime } from '../../../i18n/format';
 import { count, tf } from '../../../i18n/messages.tracesFind';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Panel } from '../../../kit/Panel';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../../explore/browse/hues';
 import row from '../../../kit/row.module.css';
 import { contextSearchString } from '../../../state/contextSearch';
 import { writeOne } from '../../../state/tracesParams';
@@ -67,13 +68,16 @@ export function TraceList(p: TraceListProps): JSX.Element {
   const [at, setAt] = useState<string | null>(null);
   const stop = rows.some((r) => r.trace_id === at) ? at : (rows[0]?.trace_id ?? null);
   return (
-    <Panel
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
       title={tf(p.isSelected ? 'traces.title.sel' : 'traces.title')}
-      about={listed !== null && rows.length > 0 && headWords(listed, rows.length)}
+      count={listed !== null && rows.length > 0 && headWords(listed, rows.length)}
       aria-label={tf(p.isSelected ? 'traces.title.sel' : 'traces.title')}
       data-old={state.isOld ? '' : undefined}
       data-traces=""
-      tools={
+      actions={
         slowest !== null && (
           <Button variant="ghost" isDisabled={sought === 'reading'} onPress={slowest.find}>
             {tf(sought === 'reading' ? 'traces.slowest.reading' : 'traces.slowest')}
@@ -128,7 +132,7 @@ export function TraceList(p: TraceListProps): JSX.Element {
           </ul>
         )}
       </div>
-    </Panel>
+    </Section>
   );
 }
 

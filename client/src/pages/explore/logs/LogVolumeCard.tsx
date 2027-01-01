@@ -19,7 +19,8 @@ import { useChartInspect } from '../../../inspector/useChartInspect';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
-import { Panel } from '../../../kit/Panel';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../browse/hues';
 import { LEVEL_NAME } from '../../../logs/levels';
 import { View3dTool } from '../../../panels/View3DButton';
 import { useFollowing } from '../../../state/followWindow';
@@ -28,6 +29,10 @@ import { NothingToDraw } from '../NothingToDraw';
 import { SHIMMER_DELAY_MS } from '../ResultCard';
 import explore from '../Explore.module.css';
 import styles from './LogResults.module.css';
+
+/** “1.9k”: with many levels there is no room for more. */
+const COMPACT = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 });
+const compact = (n: number): string => COMPACT.format(n).toLowerCase();
 
 export interface LogVolumeCardProps {
   /** Explore's query: the Inspector's origin (T25 §5). */
@@ -88,21 +93,23 @@ export function LogVolumeCard({
   // No line in the range: no level, or only zeros.
   const none = shown !== null && emptyVolume(shown);
   return (
-    <Panel
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
       ref={card}
       title={t('explore.logs.volume.card')}
       aria-label={t('explore.logs.volume.card')}
       data-volume=""
-      isFitted
       data-old={volume.old ? '' : undefined}
-      about={
+      count={
         volume.old && !volume.fetching
           ? tl('volume.old')
           : shown !== null &&
             !none &&
             (total === 1 ? tl('volume.total.one') : tl('volume.total', { n: countText(total) }))
       }
-      tools={
+      actions={
         <>
           <ul className={cx(styles['legend'])}>
             {levels.map(({ level, n }) => {
@@ -112,7 +119,9 @@ export function LogVolumeCard({
                   <i aria-hidden="true" data-level={level} />
                   {name}
                   <span className={cx(styles['srOnly'])}> </span>
-                  <span className={cx(styles['number'])}>{shortCount(n)}</span>
+                  <span className={cx(styles['number'])}>
+                    {levels.length > 4 ? compact(n) : shortCount(n)}
+                  </span>
                 </>
               );
               return (
@@ -172,6 +181,6 @@ export function LogVolumeCard({
           )}
         </div>
       </div>
-    </Panel>
+    </Section>
   );
 }

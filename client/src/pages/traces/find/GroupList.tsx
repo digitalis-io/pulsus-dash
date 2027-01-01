@@ -12,8 +12,6 @@ import { Dialog } from '../../../kit/Dialog';
 import { Icon } from '../../../kit/Icon';
 import { Popover } from '../../../kit/Popover';
 import row from '../../../kit/row.module.css';
-import { SearchField } from '../../../kit/SearchField';
-import { Section } from '../../../kit/Section';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { chipsOf } from '../../../traces/query/chips';
 import { readQuery } from '../../../traces/query/read';
@@ -22,6 +20,7 @@ import { took } from '../../../traces/draw/took';
 import browse from '../../explore/browse/browse.module.css';
 import frame from '../../explore/browse/frame.module.css';
 import { HUES } from '../../explore/browse/hues';
+import { ListSection } from '../../explore/browse/ListSection';
 import { MiniLine } from '../../explore/browse/MiniLine';
 import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
@@ -130,26 +129,28 @@ export function GroupList(p: GroupListProps): JSX.Element {
     beforeIs === 'there' ? tf('list.usual') : tf(look.length > 0 ? 'list.others' : 'list.all');
 
   return (
-    <Section
+    <ListSection
       hue={HUES.label}
       title={<ByMenu {...p} words={words} />}
-      isFilled
       aria-label={by === null ? tf('by.title') : tf('list.name', { by: words })}
       data-old={state.isOld ? '' : undefined}
       data-groups=""
       actions={
-        <>
-          <SearchField
-            value={find}
-            onChange={setFind}
-            aria-label={tf('list.find')}
-            placeholder={tf('list.find')}
-          />
-          {groups !== null && uncounted === null && (
-            <Counted query={groups.query} asked={groups.asked} leaves={p.leaves} />
-          )}
-        </>
+        groups !== null &&
+        uncounted === null && (
+          <Counted query={groups.query} asked={groups.asked} leaves={p.leaves} />
+        )
       }
+      search={{
+        value: find,
+        onChange: setFind,
+        label: tf('list.find'),
+        hint: tf('list.find'),
+        count: sought === '' ? null : n,
+        onDown: () => {
+          document.querySelector<HTMLElement>('[data-groups] [data-row][tabindex="0"]')?.focus();
+        },
+      }}
     >
       {uncounted !== null ? (
         <p className={cx(styles['reading'])}>{tf(`no.${uncounted}`)}</p>
@@ -218,7 +219,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
           )}
         </>
       )}
-    </Section>
+    </ListSection>
   );
 }
 

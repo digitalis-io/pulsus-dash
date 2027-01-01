@@ -21,7 +21,8 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { IconButton } from '../../../kit/IconButton';
 import { inTextField } from '../../../kit/inTextField';
-import { Panel } from '../../../kit/Panel';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../../explore/browse/hues';
 import { Tooltip } from '../../../kit/Tooltip';
 import type { TraceSelected } from '../../../state/tracesParams';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
@@ -112,13 +113,16 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
   }, []);
 
   return (
-    <Panel
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
       title={head.title}
-      about={head.about}
+      count={head.about}
       aria-label={tf(p.ofRequests ? 'pic.name' : 'pic.name.steps')}
       data-old={state.isOld ? '' : undefined}
       data-picture=""
-      tools={
+      actions={
         <>
           {selected !== null && grid !== null && (
             <SelectedTools
@@ -174,7 +178,7 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
           )}
         </div>
       </div>
-    </Panel>
+    </Section>
   );
 }
 

@@ -359,23 +359,15 @@
 }
 
 .small[data-on] {
-  color: var(--text-on-row-selected);
+  color: var(--text-on-accent);
 }
 
 .small[data-on]::before {
-  background: var(--section-hue, var(--accent));
+  background: var(--accent-fill);
   box-shadow: none;
 }
 
-.row:is([data-state='on'], [data-state='hand']) .small[data-on] {
-  color: var(--section-hue, var(--accent));
-}
-
-.row:is([data-state='on'], [data-state='hand']) .small[data-on]::before {
-  background: var(--text-on-row-selected);
-}
-
-.row:is([data-state='on'], [data-state='hand']) .small:not([data-on]):hover::before {
+.row:is([data-state='on'], [data-state='hand']) .small:hover::before {
   background: var(--accent-sheen);
 }
 
@@ -422,9 +414,9 @@
 }
 
 .small[data-tick][data-on] .tick {
-  background: var(--section-hue, var(--accent));
+  background: var(--accent-fill);
   box-shadow: none;
-  color: var(--text-on-row-selected);
+  color: var(--text-on-accent);
 }
 
 /* Which of several queries it is. */
@@ -560,6 +552,22 @@
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
+}
+
+/* What is chosen alone: as high as it is. */
+.grid:has(+ .foot) > .pinned {
+  max-height: none;
+}
+
+.grid:has(+ .foot) > .list {
+  flex: none;
+  padding: 0;
+}
+
+.foot {
+  flex: none;
+  height: var(--size-control);
+  margin: 0 var(--space-2) var(--space-1);
 }
 
 .more {

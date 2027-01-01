@@ -87,8 +87,10 @@ button.level:focus-visible {
 /* One line, whatever the number of levels: they give way, the gravest last. */
 .legend {
   flex-wrap: nowrap;
+  min-width: 0;
   max-height: var(--size-target-min);
-  overflow: hidden;
+  overflow: auto hidden;
+  scrollbar-width: none;
   white-space: nowrap;
 }
 
@@ -110,18 +112,13 @@ button.level:focus-visible {
   min-height: 0;
 }
 
-.about {
-  display: flex;
-  flex: 1 1 0;
-  gap: var(--space-3);
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
+.tools {
+  display: contents;
 }
 
-.about > .status {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Each a part of the head's own line. */
+.about {
+  display: contents;
 }
 
 .stream {

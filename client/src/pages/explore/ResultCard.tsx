@@ -51,8 +51,10 @@ import { t } from '../../i18n/t';
 import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
 import { Button } from '../../kit/Button';
+import { cssVar } from '../../explore/query/cssVar';
 import { cx } from '../../kit/cx';
-import { Panel } from '../../kit/Panel';
+import { Section } from '../../kit/Section';
+import { HUES } from './browse/hues';
 import { Icon } from '../../kit/Icon';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
@@ -313,6 +315,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const hasTable = n > 0;
   return (
     <section
+      ref={cssVar('--rows', String(n))}
       className={cx(own['result'])}
       aria-labelledby={titleId}
       data-prom-result=""
@@ -321,9 +324,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
       <h2 id={titleId} className={cx(own['srOnly'])}>
         {t('explore.result.card')}
       </h2>
-      <Panel
+      <Section
+        hue={HUES.result}
+        isFilled
+        isPadded
         title={t('explore.result.card')}
-        about={
+        count={
           <>
             {p.status !== null && (
               <span
@@ -338,7 +344,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             )}
           </>
         }
-        tools={
+        actions={
           <>
             {p.alerts !== undefined && (
               <ExploreAlertsTool
@@ -456,14 +462,15 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
             <CoverageMeter coverage={planData.coverage} onNarrow={p.onNarrow} />
           )}
         </div>
-      </Panel>
+      </Section>
       {hasTable && (
-        <Panel title={n === 1 ? tq('series.one') : tq('series.n', { n: count(n) })}>
-          <div
-            className={cx(own['filling'], own['tableCard'])}
-            data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
-          >
-            {shown !== null && (
+        <Section
+          hue={HUES.result}
+          isFilled
+          isPadded
+          title={n === 1 ? tq('series.one') : tq('series.n', { n: count(n) })}
+          actions={
+            shown !== null && (
               <SeriesLabels
                 result={shown.result}
                 rows={p.rows}
@@ -471,7 +478,13 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
                 swatches={p.vis !== 'heatmap'}
                 several={merged}
               />
-            )}
+            )
+          }
+        >
+          <div
+            className={cx(own['filling'], own['tableCard'])}
+            data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
+          >
             <SeriesTable
               beside
               rows={p.rows}
@@ -487,7 +500,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               captionDisplay="hidden"
               labels={{
                 ...COLUMN_NAMES,
-                series: n === 1 ? tq('series.one') : tq('series.n', { n: count(n) }),
+                series: tq('labels'),
               }}
               columns={TABLE_COLUMNS}
               maxRows={TABLE_ROWS}
@@ -497,7 +510,7 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
               onRowHover={setRowKey}
             />
           </div>
-        </Panel>
+        </Section>
       )}
     </section>
   );

@@ -2,16 +2,17 @@
  * The log lines (SRF-036): the merged completeness of the pages read (in Patterns, the patterns answer's, #376) and
  * `LogStream`. While another query is read the lines before stay, dimmed; the first time grey rows stand where lines will.
  */
-import { useMemo, type JSX, type ReactNode } from 'react';
+import { useMemo, useState, type JSX, type ReactNode } from 'react';
 import type { Api } from '../../../api/Api';
 import type { EverythingNote } from '../../../explore/logs/useBegin';
-import { usePhone } from '../../../explore/query/useNarrow';
+import { usePhone, useRoomy } from '../../../explore/query/useNarrow';
 import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';
 import { cx } from '../../../kit/cx';
-import { Panel } from '../../../kit/Panel';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../browse/hues';
 import type { LogPager, LogPagerState } from '../../../logs/logPager';
 import { LogStream, type LogStreamProps } from '../../../logs/LogStream';
 import { patternsCompleteness, usePatternEntry } from '../../../logs/patternCache';
@@ -53,6 +54,8 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
   const { params, onParams, state, everything } = p;
   const { tip, on } = useTip();
   const phone = usePhone();
+  const roomy = useRoomy();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
   const patterns = usePatternEntry(p.pager, params.patternBaseline);
   const patternNotice = useMemo(() => patternsCompleteness(patterns), [patterns]);
@@ -95,6 +98,11 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
   const about = (
     <span className={cx(styles['about'])} {...on}>
+      {p.status !== null && (
+        <span role="status" className={cx(styles['status'])}>
+          {p.status}
+        </span>
+      )}
       {everything !== null && (
         <span
           className={cx(styles['status'])}
@@ -110,15 +118,18 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
         </span>
       )}
       <Tip tip={tip} />
-      {p.status !== null && (
-        <span role="status" className={cx(styles['status'])}>
-          {p.status}
-        </span>
-      )}
     </span>
   );
   return (
-    <Panel title={t('explore.logs.stream.card')} about={about} data-lines="">
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
+      title={t('explore.logs.stream.card')}
+      count={about}
+      actions={roomy && <div ref={setTools} className={cx(styles['tools'])} />}
+      data-lines=""
+    >
       <div className={cx(styles['lines'])}>
         {everything?.without != null && (
           <p className={cx(styles['without'])} data-log-without="">
@@ -138,6 +149,7 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
               pager={p.pager}
               label={t('explore.logs.stream.label')}
               compact={phone}
+              toolsIn={roomy ? tools : null}
               wrap={params.wrap}
               onWrapChange={(wrap) => {
                 onParams({ wrap });
@@ -166,6 +178,6 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
           {p.over}
         </div>
       </div>
-    </Panel>
+    </Section>
   );
 }
