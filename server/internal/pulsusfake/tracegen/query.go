@@ -2,6 +2,7 @@ package tracegen
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -385,8 +386,8 @@ func (f field) fits(op string, v any) string {
 	return ""
 }
 
-// compareWith is `f op v`; an attribute that isn't there meets only `= nil`. The source differs in one thing (asked on
-// 2026-12-31): there `!= "x"` doesn't find a number. The client's tests have the same reader, so both change together.
+// compareWith is `f op v`; an attribute that isn't there meets only `= nil`, and one of another type nothing: `!= "x"` doesn't
+// find a number (asked of the source on 2026-12-31). The client's tests have the same reader, so both change together.
 func compareWith(f field, op string, v any) (cond, error) {
 	if v == nil {
 		if f.scope == "" {
@@ -430,7 +431,7 @@ func compareWith(f field, op string, v any) (cond, error) {
 				return a <= b
 			}
 		}
-		return x != nil && (op == "=" && x == v || op == "!=" && x != v)
+		return reflect.TypeOf(x) == reflect.TypeOf(v) && (op == "=" && x == v || op == "!=" && x != v)
 	}, nil
 }
 

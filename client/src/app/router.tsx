@@ -239,7 +239,7 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               },
               lazy: () => routeModules.logs().then((m) => ({ Component: m.LogsPage })),
             },
-            // The four pages of traces, which the route's own module tells apart (IA-022). No item of the menu yet.
+            // The four pages of traces, which the route's own module tells apart (IA-022).
             {
               id: 'traces',
               path: 'query/traceql/*',

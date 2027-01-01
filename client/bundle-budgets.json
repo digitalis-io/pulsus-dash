@@ -29,6 +29,7 @@
       "src/editor/lang/logql/logql.ts",
       "src/editor/lang/traceql/traceql.ts",
       "src/editor/logqlEditor.ts",
+      "src/editor/traceqlEditor.ts",
       "src/widgets/text/TextMarkdown.tsx",
       "src/charts/GeoMapFrame.tsx",
       "src/engine/canvas2d/geo/scene.ts",
@@ -78,6 +79,7 @@
     "src/editor/lang/promql/promql.ts",
     "src/editor/lang/logql/logql.ts",
     "src/editor/lang/traceql/traceql.ts",
-    "src/editor/logqlEditor.ts"
+    "src/editor/logqlEditor.ts",
+    "src/editor/traceqlEditor.ts"
   ]
 }

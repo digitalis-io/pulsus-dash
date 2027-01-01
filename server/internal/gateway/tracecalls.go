@@ -171,7 +171,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		names = append([]traceplan.Attribute{*c.outside}, names...)
 	}
 	names, unread := fittingNames(c, names, s)
-	count := newCallCount(c.split, names, c.outside != nil)
+	count := newCallTally(c.split, names, c.outside != nil)
 	count.blind = unread || first > 0 && (failed[0] != nil || ofNames.Stopped)
 	reads, ofSteps, err := a.callReads(q, q.listWindow, sample, count)
 	if err != nil {
@@ -292,7 +292,7 @@ func fittingNames(c callsAsked, names []traceplan.Attribute, s *leftOut) (_ []tr
 }
 
 // callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.
-func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callCount) (reads []func(context.Context) error, comps []pulsusdb.Completeness, err error) {
+func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callTally) (reads []func(context.Context) error, comps []pulsusdb.Completeness, err error) {
 	as := count.asked()
 	per := traceplan.IDsPerRead(as, callIDs)
 	if per == 0 {
@@ -316,13 +316,13 @@ func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesS
 }
 
 // usualCalls counts the calls that each value took in a sample of a day before; nil when that can't be read, or not to its end.
-func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callCount, error) {
+func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callTally, error) {
 	win := listWindow{from: q.from - dayMs, to: q.to - dayMs}
 	sample, missed, err := a.sampleTraces(ctx, t, q, win.from, win.to, usualTraces, usualTimes)
 	if err != nil || missed > 0 || sample.comp.Stopped {
 		return nil, canceled(ctx)
 	}
-	count := newCallCount(split, nil, false)
+	count := newCallTally(split, nil, false)
 	reads, comps, err := a.callReads(q, win, sample, count)
 	if err != nil {
 		return nil, err

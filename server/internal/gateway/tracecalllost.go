@@ -35,7 +35,7 @@ type lostName struct {
 }
 
 // whose answers for the kinds of calls that nobody recorded taking who was called; and for those of which that isn't known, who it may have been.
-func (c *callCount) whose() (called map[sendKind]int32, may map[sendKind][]int32) {
+func (c *callTally) whose() (called map[sendKind]int32, may map[sendKind][]int32) {
 	like := c.likes()
 	called, may = map[sendKind]int32{}, map[sendKind][]int32{}
 	type wayTo struct {
@@ -66,7 +66,7 @@ func (c *callCount) whose() (called map[sendKind]int32, may map[sendKind][]int32
 }
 
 // named is the place whose own name is in a text of the step with which nearly all recorded calls went there; -1 when there is none, or several.
-func (c *callCount) named(k sendKind) int32 {
+func (c *callTally) named(k sendKind) int32 {
 	to := int32(-1)
 	for i, v := range k.texts {
 		at := c.placedAt(i, v)
@@ -83,7 +83,7 @@ func (c *callCount) named(k sendKind) int32 {
 
 // elsewhere: a text of these calls never led to the place at, and it was seen on calls that nobody took and that didn't fail. So it isn't about what went
 // wrong, and they went to somebody else.
-func (c *callCount) elsewhere(k sendKind, at int32) bool {
+func (c *callTally) elsewhere(k sendKind, at int32) bool {
 	for i, v := range k.texts {
 		if x := &c.texts[i]; v != noText && !c.ofReasons(i) && x.placed[v][at] == 0 && x.fineSent[v] {
 			return true
@@ -94,7 +94,7 @@ func (c *callCount) elsewhere(k sendKind, at int32) bool {
 
 // ledTo is where the recorded calls went that are like these, of the same name and from the same place: those with the same texts, or with the same text of an
 // attribute that tells them apart. -1 when that isn't one place.
-func (c *callCount) ledTo(k sendKind, like *likeCalls) int32 {
+func (c *callTally) ledTo(k sendKind, like *likeCalls) int32 {
 	if like == nil || c.blind || slices.Contains(k.texts[:], refusedText) {
 		return -1
 	}
@@ -117,7 +117,7 @@ func (c *callCount) ledTo(k sendKind, like *likeCalls) int32 {
 
 // differs: these calls have a text that those of side lack or the other way round, or another one where side's went nowhere else. Only where calls to others
 // have the same text as side, as with a status, it may say how the call went.
-func (c *callCount) differs(k sendKind, side *likeSide) bool {
+func (c *callTally) differs(k sendKind, side *likeSide) bool {
 	for i, v := range k.texts {
 		if c.ofReasons(i) || side.texts[i][v] > 0 || v == noText && side.has[i] < side.n {
 			continue
@@ -137,11 +137,11 @@ func (c *callCount) differs(k sendKind, side *likeSide) bool {
 }
 
 // ofReasons: the attribute stands on steps that failed alone, also on some whose call was recorded. So it says what went wrong, not who was called.
-func (c *callCount) ofReasons(k int) bool {
+func (c *callTally) ofReasons(k int) bool {
 	return c.fine > 0 && c.texts[k].fine == 0 && c.texts[k].taken > 0
 }
 
-func (c *callCount) withoutReasons(texts [callOutside]int16) [callOutside]int16 {
+func (c *callTally) withoutReasons(texts [callOutside]int16) [callOutside]int16 {
 	for i := range texts {
 		if c.ofReasons(i) {
 			texts[i] = noText
@@ -151,7 +151,7 @@ func (c *callCount) withoutReasons(texts [callOutside]int16) [callOutside]int16 
 }
 
 // mayBe are those who may have been called: whoever took calls of the same name from the same place, and whoever one of the texts led to.
-func (c *callCount) mayBe(k sendKind, like *likeCalls) []int32 {
+func (c *callTally) mayBe(k sendKind, like *likeCalls) []int32 {
 	all := map[int32]bool{}
 	if like != nil {
 		for to := range like.to {
@@ -168,7 +168,7 @@ func (c *callCount) mayBe(k sendKind, like *likeCalls) []int32 {
 
 // mayName reports whether the text of the i-th attribute may name a box of its own, for a call of kind k of which it isn't known who was called. It may not if
 // it may just as well say what went wrong.
-func (c *callCount) mayName(i int, k sendKind, like *likeCalls) bool {
+func (c *callTally) mayName(i int, k sendKind, like *likeCalls) bool {
 	v, x := k.texts[i], &c.texts[i]
 	switch {
 	case v < 0:
@@ -195,7 +195,7 @@ func (c *callCount) mayName(i int, k sendKind, like *likeCalls) bool {
 }
 
 // placedAt is where nearly all recorded calls with a text went; -1 when there is no such place.
-func (c *callCount) placedAt(k int, v int16) int32 {
+func (c *callTally) placedAt(k int, v int16) int32 {
 	if v < 0 {
 		return -1
 	}
@@ -212,7 +212,7 @@ func (c *callCount) placedAt(k int, v int16) int32 {
 }
 
 // likes puts the recorded calls together by the names that calls have which nobody took.
-func (c *callCount) likes() map[lostName]*likeCalls {
+func (c *callTally) likes() map[lostName]*likeCalls {
 	like := map[lostName]*likeCalls{}
 	for k := range c.sent {
 		like[lostName{k.from, k.name}] = nil
