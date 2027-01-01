@@ -23,6 +23,7 @@ type costPlan struct {
 	leaves map[string]map[string]bool // family → leaves
 	rows   map[string]float64         // family → rows visited (returned + removed) × loops
 	out    map[string]float64         // family → rows returned × loops
+	whole  map[string]float64         // leaf → rows visited by sequential scans
 	ms     float64
 }
 
@@ -37,6 +38,9 @@ func costWalk(n map[string]any, p *costPlan) {
 			recheck, _ := n["Rows Removed by Index Recheck"].(float64)
 			p.rows[f] += (rows + removed + recheck) * max(loops, 1)
 			p.out[f] += rows * max(loops, 1)
+			if n["Node Type"] == "Seq Scan" {
+				p.whole[rel] += (rows + removed + recheck) * max(loops, 1)
+			}
 			if p.leaves[f] == nil {
 				p.leaves[f] = map[string]bool{}
 			}
@@ -59,7 +63,7 @@ func (e *henv) costExplain(t *testing.T, name, sql string, args ...any) costPlan
 	if err := json.Unmarshal([]byte(raw), &plans); err != nil {
 		t.Fatal(err)
 	}
-	p := costPlan{leaves: map[string]map[string]bool{}, rows: map[string]float64{}, out: map[string]float64{}}
+	p := costPlan{leaves: map[string]map[string]bool{}, rows: map[string]float64{}, out: map[string]float64{}, whole: map[string]float64{}}
 	costWalk(plans[0]["Plan"].(map[string]any), &p)
 	p.ms, _ = plans[0]["Execution Time"].(float64)
 	t.Logf("%s: %.1f ms, rows %v, leaves %v", name, p.ms, p.rows, p.leaves)
@@ -86,7 +90,8 @@ func namedArgs(t *testing.T, names []string, vals map[string]any) []any {
 // instances and for every rule, the answer has every instance firing since its start and acked at
 // its start; and each statement, as EXPLAIN (ANALYZE, BUFFERS) shows it, scans at most 2 leaves per
 // class of each history table, visits no more rows of them than the authorised rules have in the
-// window (nothing before lo), at most 49 coverage rows, and at most 49 stats rows per rule from the
+// window (nothing before lo; a leaf may be read whole when it has at most fewPages or the window holds a
+// tenth of it, as the window of every rule does until about the 20th of a month), at most 49 coverage rows, and at most 49 stats rows per rule from the
 // window's daily leaves.
 func TestStateAtCost(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -143,6 +148,7 @@ func TestStateAtCost(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			small := e.smallLeaves(t)
 			one := "cost-7"
 			oneID := uuid.MustParse("00000000-0000-4000-8000-000000000007")
 			for _, at := range []time.Time{floor.Add(49 * time.Hour), now.Add(-time.Hour)} {
@@ -176,7 +182,14 @@ func TestStateAtCost(t *testing.T) {
 							t.Errorf("window at %v: %d leaves of %s, want at most 2", at, n, f)
 						}
 					}
-					if v := p.rows["alert_transitions"] + p.rows["alert_transition_carries"]; v > float64(inWindow) {
+					v := p.rows["alert_transitions"] + p.rows["alert_transition_carries"]
+					for leaf, read := range p.whole {
+						in := storetest.QueryInt(t, sup, "SELECT count(*) FROM public."+leaf+" WHERE rule_id = ANY($1::uuid[]) AND at >= $2 AND at <= $3", ids, lo, at)
+						if small[leaf] || float64(10*in) >= read {
+							v -= read - float64(in)
+						}
+					}
+					if v > float64(inWindow) {
 						t.Errorf("window at %v over %d rules: %.0f rows visited, want at most the %d in the window", at, len(ids), v, inWindow)
 					}
 					sql, names := statement(t, "RuleEvalGaps")

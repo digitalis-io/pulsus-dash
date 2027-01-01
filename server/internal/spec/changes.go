@@ -121,8 +121,9 @@ func DecodeChanges(raw []byte) (ChangeList, bool) {
 
 // AllChanges is Changes without the cut, for a comparison that shows every changed panel. It is never nil.
 //
-// Panels are paired by their id over all grids and sections, and those left over by title and kind where both boards have one such panel; sections
-// likewise, by title; variables by name. The title comes first, then what is gone, what is new, what was changed, the
+// Panels are paired by their id over all grids and sections, and those left over by title and kind where both boards have one such panel; variables
+// by name, so that one with another name is one removed and one added. Sections are paired by id and title, then by title, and last by id alone: an
+// import gives them their ids by place, which are others once one before them is gone. The title comes first, then what is gone, what is new, what was changed, the
 // settings, and last the places of the panels: a panel whose place alone changed counts in the one fact about those.
 func AllChanges(from, to Board) []Change {
 	var d differ
@@ -232,21 +233,14 @@ func (d *differ) tags(from, to []string) {
 // paired is a thing of both boards, by its index in each.
 type paired struct{ from, to int }
 
-// pairs finds what is in both boards: by id, then what is left by another key that only one of each has. It returns the pairs in the order
-// of the newer board, and the indices of what only one board has.
-func pairs[T any](from, to []T, id, key func(T) string) (both []paired, gone, added []int) {
-	at := make(map[string]int, len(from))
-	for i, x := range from {
-		at[id(x)] = i
-	}
+// pairs finds what is in both boards by the first of the keys, then what is left by the next one, and so on: a key pairs two things when only
+// one of what is left of each board has it. It returns the pairs in the order of the newer board, and the indices of what only one board has.
+func pairs[T any](from, to []T, keys ...func(T) string) (both []paired, gone, added []int) {
 	match := make([]int, len(to))
-	taken := make([]bool, len(from))
-	for j, x := range to {
+	for j := range match {
 		match[j] = -1
-		if i, ok := at[id(x)]; ok && !taken[i] {
-			match[j], taken[i] = i, true
-		}
 	}
+	taken := make([]bool, len(from))
 	// once is the index of each key that one thing has, -1 for one that several have.
 	once := func(m map[string]int, k string, i int) {
 		if _, twice := m[k]; twice {
@@ -254,20 +248,22 @@ func pairs[T any](from, to []T, id, key func(T) string) (both []paired, gone, ad
 		}
 		m[k] = i
 	}
-	left, came := map[string]int{}, map[string]int{}
-	for i, x := range from {
-		if !taken[i] {
-			once(left, key(x), i)
+	for _, key := range keys {
+		left, came := make(map[string]int, len(from)), make(map[string]int, len(to))
+		for i, x := range from {
+			if !taken[i] {
+				once(left, key(x), i)
+			}
 		}
-	}
-	for j, x := range to {
-		if match[j] < 0 {
-			once(came, key(x), j)
+		for j, x := range to {
+			if match[j] < 0 {
+				once(came, key(x), j)
+			}
 		}
-	}
-	for k, j := range came {
-		if i, ok := left[k]; ok && i >= 0 && j >= 0 {
-			match[j], taken[i] = i, true
+		for k, j := range came {
+			if i, ok := left[k]; ok && i >= 0 && j >= 0 {
+				match[j], taken[i] = i, true
+			}
 		}
 	}
 	for i := range from {
@@ -299,7 +295,8 @@ func was(from, to string) string {
 }
 
 func (d *differ) sections(from, to []Section) {
-	both, gone, added := pairs(from, to, func(s Section) string { return s.ID }, func(s Section) string { return s.Title })
+	id, title := func(s Section) string { return s.ID }, func(s Section) string { return s.Title }
+	both, gone, added := pairs(from, to, func(s Section) string { return s.ID + "\x00" + s.Title }, title, id)
 	for _, i := range gone {
 		d.add(Change{What: ChangeSection, Did: DidRemove, ID: from[i].ID, Name: from[i].Title})
 	}
@@ -478,7 +475,7 @@ func (d *differ) variables(from, to []Variable) {
 		}
 		return v.Name
 	}
-	both, gone, added := pairs(from, to, name, name)
+	both, gone, added := pairs(from, to, name)
 	for _, i := range gone {
 		d.add(Change{What: ChangeVariable, Did: DidRemove, Name: label(from[i])})
 	}

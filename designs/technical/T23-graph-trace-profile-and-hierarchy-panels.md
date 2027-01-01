@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2027-01-01 |
+| **Version** | 1.8-rc · 2027-01-01 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
@@ -391,7 +391,7 @@ folded step is drawn in the row it is folded into. The rows scroll in their own 
 
 #### T23-047 — The map of calls
 **MUST** — Columns by the longest way from an entry, rings broken at the weakest call, six columns at most; the same data gives the same map. At most 60 boxes: those that need a look stay single. One **needs a look** if over 5 % fail and that is twice the usual, or if its 95th percentile is over 1.5 times the usual, from 100 steps on, then and now; the usual is
-the same length of time a day before, and without it only failures count. It starts in 2D at every size; standing up, each column is a floor (ADR-0100).
+the same length of time a day before, and without it only failures count. Where the numbers are those of a sample, the 100 steps are the sample's. A box that no request of the sample went through has no column of its own, and it is said that nobody is known to call it. A sentence says that somebody waits only where the calls were waited for (T07-039). It starts in 2D at every size; standing up, each column is a floor (ADR-0100).
 
 #### T23-048 — Panels of traces
 **MUST** — Four kinds on boards: one trace (a fixed one, one of a variable, or the slowest), slow traces with a strip of who held each, who held the requests over time (an area, or a number for one value), and what is different. They MUST read only while in sight, through the same guards as the pages (T06-031), and say when a trace is no longer kept. Panels draw at full strength.
@@ -621,3 +621,4 @@ None. Owner decisions of 2026-11-24:
 | 1.5-rc | 2026-12-31 | `unit:splits-parity`: the server chooses what splits by the examples of the page |
 | 1.6-rc | 2027-01-01 | T23-041 to T23-044: a trace that nothing splits is shown as rows, in the order of the calls; what their colour tells, like steps folded, scrolling |
 | 1.7-rc | 2027-01-01 | Satisfies SRF-040: its tests are there; T23-047: the usual says something from 100 steps on, too |
+| 1.8-rc | 2027-01-01 | T23-047: a sample's numbers, a box that nobody is known to call, and who waits |
