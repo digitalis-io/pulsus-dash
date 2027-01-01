@@ -734,7 +734,7 @@ func TestRuleStoreList(t *testing.T) {
 // itest:rule-list-filters (TestRuleListState, ALR-102, #576 §4.6): seven rules, one per rule
 // state. Each list item carries its state (paused, else the worst instance state firing > error >
 // nodata > pending > resolved, else normal), the non-normal instance counts and its last
-// evaluation; each of the seven state filters returns exactly its rule, and the facets ignore it. A rule
+// evaluation; each of the eight state filters returns exactly its rule, and the facets ignore it. A rule
 // whose last evaluation found no data is nodata before it is pending, resolved or normal, but not one that looks for that (T16-003).
 func TestRuleListState(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -750,6 +750,7 @@ func TestRuleListState(t *testing.T) {
 				core.StateNoData:   {"nodata", "pending"},
 				core.StateError:    {"error", "nodata"},
 				core.StatePaused:   {"firing"},
+				core.StateNoLines:  {"resolved"},
 			}
 			uids := map[string]string{}
 			for _, st := range core.RuleStates {
@@ -767,13 +768,14 @@ func TestRuleListState(t *testing.T) {
 			}
 			evalAt := time.Date(2026, 12, 4, 10, 0, 30, 0, time.UTC)
 			storetest.Exec(t, e.db.SuperURL, "UPDATE alert_rules SET last_eval_at = $2, last_eval_status = 'error' WHERE uid = $1", uids[core.StateError], evalAt)
+			storetest.Exec(t, e.db.SuperURL, "UPDATE alert_rules SET last_eval_status = 'noLines' WHERE uid = $1", uids[core.StateNoLines])
 			r := do(t, h, http.MethodGet, rulesPath+"?limit=200", nil, "")
 			if r.status != http.StatusOK {
 				t.Fatalf("list: %d %s", r.status, r.raw)
 			}
 			items, _ := r.body["items"].([]any)
-			if len(items) != 7 {
-				t.Fatalf("%d rules, want 7", len(items))
+			if len(items) != 8 {
+				t.Fatalf("%d rules, want 8", len(items))
 			}
 			for _, x := range items {
 				it := x.(map[string]any)
@@ -817,8 +819,8 @@ func TestRuleListState(t *testing.T) {
 					t.Errorf("state=%s: %d %v, want only %s", st, f.status, got, uids[st])
 				}
 				facets, _ := f.body["facets"].(map[string]any)
-				if facets["linked"].(float64)+facets["standalone"].(float64) != 7 {
-					t.Errorf("state=%s: facets %v, want all 7 rules (the facets ignore state)", st, facets)
+				if facets["linked"].(float64)+facets["standalone"].(float64) != 8 {
+					t.Errorf("state=%s: facets %v, want all 8 rules (the facets ignore state)", st, facets)
 				}
 			}
 			both := do(t, h, http.MethodGet, rulesPath+"?state=firing,paused", nil, "")
@@ -835,7 +837,7 @@ func TestRuleListState(t *testing.T) {
 				got[x.(map[string]any)["uid"]] = true
 			}
 			for st, uid := range uids {
-				want := slices.Contains([]string{core.StateNormal, core.StatePending, core.StateResolved, core.StateNoData}, st)
+				want := slices.Contains([]string{core.StateNormal, core.StatePending, core.StateResolved, core.StateNoData, core.StateNoLines}, st)
 				if got[uid] != want {
 					t.Errorf("%s, and the last evaluation found no data: listed as nodata %v, want %v", st, got[uid], want)
 				}

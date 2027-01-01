@@ -718,6 +718,7 @@ CROSS JOIN LATERAL (
 CROSS JOIN LATERAL (
   SELECT CASE WHEN r.paused THEN 'paused' WHEN c.firing > 0 THEN 'firing' WHEN c.error > 0 THEN 'error'
               WHEN c.nodata > 0 OR (r.last_eval_status = 'noData' AND r.kind <> 'absence') THEN 'nodata'
+              WHEN r.last_eval_status = 'noLines' AND r.kind <> 'absence' THEN 'nolines'
               WHEN c.pending > 0 THEN 'pending' WHEN c.resolved > 0 THEN 'resolved' ELSE 'normal' END AS state) st
 WHERE r.org_id = $1 AND r.deleted_at IS NULL
   AND ($2::boolean OR EXISTS (

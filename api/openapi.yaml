@@ -5747,7 +5747,7 @@ components:
         linkStatus: { type: array, items: { $ref: '#/components/schemas/RuleLinkStatus' } }
         folder: { type: string, description: 'The uid of the rule''s folder (#672): its YAML document''s metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
-        lastEvalStatus: { type: string, enum: [ok, error, noData], description: 'What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing' }
+        lastEvalStatus: { type: string, enum: [ok, error, noData, noLines], description: 'What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0' }
         dataStopped: { $ref: '#/components/schemas/AlertDataStopped' }
         openOutside: { $ref: '#/components/schemas/AlertOpenOutside' }
         managedBy: { type: string, description: 'The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)' }
@@ -5779,7 +5779,7 @@ components:
         state: { $ref: '#/components/schemas/RuleState' }
         counts: { $ref: '#/components/schemas/InstanceCounts' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
-        lastEvalStatus: { type: string, enum: [ok, error, noData] }
+        lastEvalStatus: { type: string, enum: [ok, error, noData, noLines] }
         dataStopped: { $ref: '#/components/schemas/AlertDataStopped' }
         openOutside: { $ref: '#/components/schemas/AlertOpenOutside' }
         managedBy: { type: string, description: 'The source that manages the rule (#672): git:<repo> or terraform; absent when none' }
@@ -5874,7 +5874,7 @@ components:
               label: { type: string }
               detail: { type: string, description: 'Secondary text: a folder''s uid, a board''s folder title and uid' }
         next: { type: string, description: 'The cursor of the next page; absent on the last' }
-    RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone' }
+    RuleState: { type: string, enum: [normal, pending, firing, resolved, nodata, nolines, error, paused], description: 'paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone' }
     InstanceState: { type: string, enum: [normal, pending, firing, resolved, nodata, error, paused], description: The instance states of T16 Table 3.2 }
     InstanceCounts:
       type: object
@@ -6320,7 +6320,7 @@ components:
         acked: { type: integer, format: int64, description: 'Firing episodes that started in the window and were acknowledged before its end (#640)' }
         mttaMs: { type: integer, format: int64, description: 'Mean time to acknowledge of those episodes: first ack minus the episode''s start, in ms; absent when acked is 0 (T16 §4.16)' }
         lastEvalAt: { $ref: '#/components/schemas/EpochMs' }
-        lastEvalStatus: { type: string, enum: [ok, error, noData] }
+        lastEvalStatus: { type: string, enum: [ok, error, noData, noLines] }
     BoardAlertOverlays:
       type: object
       additionalProperties: false

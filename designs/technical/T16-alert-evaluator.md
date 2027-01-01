@@ -664,7 +664,7 @@ An open NoData of a rule that no longer tells of missing data ends at the next e
 Error MUST have the per-rule policies *alert*, *ignore*, *keep last* or *OK*, and under *alert*
 MUST be entered after 2 consecutive failed evaluations. Neither missing data nor an error MUST map to
 Normal or healthy unless the error policy is *OK*; a rule whose last evaluation found no data MUST show as NoData in place of Pending, Resolved or Normal
-in lists and on boards, unless its kind is `absence`; in the feed (§4.15) they MUST map to health Unknown,
+in lists and on boards, unless its kind is `absence` (a count of log lines without a line, of a rule that doesn't tell of missing data: as No lines in the list and on its page); in the feed (§4.15) they MUST map to health Unknown,
 and *keep last* MUST set the `stale` flag so views can show "(stale)".
 
 #### T16-004 — Flapping

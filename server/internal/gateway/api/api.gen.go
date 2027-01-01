@@ -373,9 +373,10 @@ func (e AlertFeedServer8Type) Valid() bool {
 
 // Defines values for AlertHistorySummaryLastEvalStatus.
 const (
-	AlertHistorySummaryLastEvalStatusError  AlertHistorySummaryLastEvalStatus = "error"
-	AlertHistorySummaryLastEvalStatusNoData AlertHistorySummaryLastEvalStatus = "noData"
-	AlertHistorySummaryLastEvalStatusOk     AlertHistorySummaryLastEvalStatus = "ok"
+	AlertHistorySummaryLastEvalStatusError   AlertHistorySummaryLastEvalStatus = "error"
+	AlertHistorySummaryLastEvalStatusNoData  AlertHistorySummaryLastEvalStatus = "noData"
+	AlertHistorySummaryLastEvalStatusNoLines AlertHistorySummaryLastEvalStatus = "noLines"
+	AlertHistorySummaryLastEvalStatusOk      AlertHistorySummaryLastEvalStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the AlertHistorySummaryLastEvalStatus enum.
@@ -384,6 +385,8 @@ func (e AlertHistorySummaryLastEvalStatus) Valid() bool {
 	case AlertHistorySummaryLastEvalStatusError:
 		return true
 	case AlertHistorySummaryLastEvalStatusNoData:
+		return true
+	case AlertHistorySummaryLastEvalStatusNoLines:
 		return true
 	case AlertHistorySummaryLastEvalStatusOk:
 		return true
@@ -724,9 +727,10 @@ func (e AlertOverlaySpanState) Valid() bool {
 
 // Defines values for AlertRuleLastEvalStatus.
 const (
-	AlertRuleLastEvalStatusError  AlertRuleLastEvalStatus = "error"
-	AlertRuleLastEvalStatusNoData AlertRuleLastEvalStatus = "noData"
-	AlertRuleLastEvalStatusOk     AlertRuleLastEvalStatus = "ok"
+	AlertRuleLastEvalStatusError   AlertRuleLastEvalStatus = "error"
+	AlertRuleLastEvalStatusNoData  AlertRuleLastEvalStatus = "noData"
+	AlertRuleLastEvalStatusNoLines AlertRuleLastEvalStatus = "noLines"
+	AlertRuleLastEvalStatusOk      AlertRuleLastEvalStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleLastEvalStatus enum.
@@ -735,6 +739,8 @@ func (e AlertRuleLastEvalStatus) Valid() bool {
 	case AlertRuleLastEvalStatusError:
 		return true
 	case AlertRuleLastEvalStatusNoData:
+		return true
+	case AlertRuleLastEvalStatusNoLines:
 		return true
 	case AlertRuleLastEvalStatusOk:
 		return true
@@ -820,9 +826,10 @@ func (e AlertRuleListAppliedLink) Valid() bool {
 
 // Defines values for AlertRuleListItemLastEvalStatus.
 const (
-	AlertRuleListItemLastEvalStatusError  AlertRuleListItemLastEvalStatus = "error"
-	AlertRuleListItemLastEvalStatusNoData AlertRuleListItemLastEvalStatus = "noData"
-	AlertRuleListItemLastEvalStatusOk     AlertRuleListItemLastEvalStatus = "ok"
+	AlertRuleListItemLastEvalStatusError   AlertRuleListItemLastEvalStatus = "error"
+	AlertRuleListItemLastEvalStatusNoData  AlertRuleListItemLastEvalStatus = "noData"
+	AlertRuleListItemLastEvalStatusNoLines AlertRuleListItemLastEvalStatus = "noLines"
+	AlertRuleListItemLastEvalStatusOk      AlertRuleListItemLastEvalStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleListItemLastEvalStatus enum.
@@ -831,6 +838,8 @@ func (e AlertRuleListItemLastEvalStatus) Valid() bool {
 	case AlertRuleListItemLastEvalStatusError:
 		return true
 	case AlertRuleListItemLastEvalStatusNoData:
+		return true
+	case AlertRuleListItemLastEvalStatusNoLines:
 		return true
 	case AlertRuleListItemLastEvalStatusOk:
 		return true
@@ -4666,6 +4675,7 @@ const (
 	RuleStateError    RuleState = "error"
 	RuleStateFiring   RuleState = "firing"
 	RuleStateNodata   RuleState = "nodata"
+	RuleStateNolines  RuleState = "nolines"
 	RuleStateNormal   RuleState = "normal"
 	RuleStatePaused   RuleState = "paused"
 	RuleStatePending  RuleState = "pending"
@@ -4680,6 +4690,8 @@ func (e RuleState) Valid() bool {
 	case RuleStateFiring:
 		return true
 	case RuleStateNodata:
+		return true
+	case RuleStateNolines:
 		return true
 	case RuleStateNormal:
 		return true
@@ -7777,7 +7789,7 @@ type AlertRule struct {
 	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
 	LastEvalAt *EpochMs `json:"lastEvalAt,omitempty"`
 
-	// LastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+	// LastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
 	LastEvalStatus *AlertRuleLastEvalStatus `json:"lastEvalStatus,omitempty"`
 	LinkStatus     []RuleLinkStatus         `json:"linkStatus"`
 	Links          struct {
@@ -7804,7 +7816,7 @@ type AlertRule struct {
 	Version   int64  `json:"version"`
 }
 
-// AlertRuleLastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+// AlertRuleLastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
 type AlertRuleLastEvalStatus string
 
 // AlertRuleBatch 1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.
@@ -7987,7 +7999,7 @@ type AlertRuleListItem struct {
 	Paused    bool   `json:"paused"`
 	Severity  string `json:"severity"`
 
-	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
+	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
 	State     RuleState `json:"state"`
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
@@ -12890,7 +12902,7 @@ type RuleQueryLang string
 // RuleQueryRef defines model for RuleQuery.Ref.
 type RuleQueryRef string
 
-// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
+// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
 type RuleState string
 
 // SavedQuery defines model for SavedQuery.

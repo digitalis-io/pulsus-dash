@@ -74,7 +74,8 @@ function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null 
       </span>
     );
   }
-  if (seen.lastEvalStatus !== 'noData' || seen.kind === 'absence') return null;
+  const none = seen.lastEvalStatus === 'noLines' ? 'noLines' : 'noData';
+  if (seen.lastEvalStatus !== none || seen.kind === 'absence') return null;
   const at = seen.lastEvalAt;
   return (
     <span
@@ -84,7 +85,7 @@ function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null 
         at === undefined ? undefined : `${formatDate(at, timeZone)}, ${formatTime(at, timeZone)}`
       }
     >
-      {ta('alerts.editor.noDataChip')}
+      {ta(`alerts.editor.${none}Chip`)}
     </span>
   );
 }

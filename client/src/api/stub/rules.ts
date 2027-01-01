@@ -70,9 +70,9 @@ import {
 /** A stub rule's evaluated state (#576 §4.6): what the evaluator would have left. */
 export interface StubRuleState {
   readonly state: RuleState;
-  readonly counts?: Partial<Record<Exclude<RuleState, 'normal'>, number>>;
+  readonly counts?: Partial<Record<Exclude<RuleState, 'normal' | 'nolines'>, number>>;
   readonly lastEvalAt?: number;
-  readonly lastEvalStatus?: 'ok' | 'error' | 'noData';
+  readonly lastEvalStatus?: 'ok' | 'error' | 'noData' | 'noLines';
   readonly dataStopped?: NonNullable<AlertRuleListItem['dataStopped']>;
   readonly openOutside?: NonNullable<AlertRuleListItem['openOutside']>;
 }

@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"cmp"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,13 +27,14 @@ func TestLinesStop(t *testing.T) {
 		then   eval.Answer
 		fails  bool
 		want   string
+		status string // of the check, ok when empty
 	}{
-		"no lines":                     {first: series(jobA, 3), then: eval.Answer{Counts: true}, want: "resolved"},
+		"no lines":                     {first: series(jobA, 3), then: eval.Answer{Counts: true}, want: "resolved", status: "noLines"},
 		"no lines of this series":      {first: series(jobA, 3), then: eval.Answer{Counts: true, Series: []eval.Series{series(jobB, 1)}}, want: "resolved"},
-		"no count of lines":            {first: series(jobA, 3), then: eval.Answer{}, want: "firing"},
-		"the query fails":              {first: series(jobA, 3), then: eval.Answer{Counts: true}, fails: true, want: "firing"},
-		"fewer, and now none":          {change: true, first: eval.Series{Labels: jobA, Value: 1, Past: &nine}, then: eval.Answer{Counts: true, PastOnly: then}, want: "firing"},
-		"fewer, and none then and now": {change: true, first: eval.Series{Labels: jobA, Value: 1, Past: &nine}, then: eval.Answer{Counts: true}, want: "resolved"},
+		"no count of lines":            {first: series(jobA, 3), then: eval.Answer{}, want: "firing", status: "noData"},
+		"the query fails":              {first: series(jobA, 3), then: eval.Answer{Counts: true}, fails: true, want: "firing", status: "error"},
+		"fewer, and now none":          {change: true, first: eval.Series{Labels: jobA, Value: 1, Past: &nine}, then: eval.Answer{Counts: true, PastOnly: then}, want: "firing", status: "noLines"},
+		"fewer, and none then and now": {change: true, first: eval.Series{Labels: jobA, Value: 1, Past: &nine}, then: eval.Answer{Counts: true}, want: "resolved", status: "noLines"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -55,6 +57,10 @@ func TestLinesStop(t *testing.T) {
 				_, st, ok := db.instance(id, jobA, false)
 				if !ok || string(st.State) != c.want {
 					t.Fatalf("%v, %s; want %s", ok, st.State, c.want)
+				}
+				marks := db.marksOf(id)
+				if got := marks[len(marks)-1].Status; got != cmp.Or(c.status, "ok") {
+					t.Errorf("the check found %s, want %s", got, cmp.Or(c.status, "ok"))
 				}
 				db.mu.Lock()
 				defer db.mu.Unlock()

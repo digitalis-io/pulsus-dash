@@ -170,6 +170,7 @@ const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
   firing: 'failing',
   resolved: 'ok',
   nodata: 'unknown',
+  nolines: 'unknown',
   error: 'degraded',
   paused: 'unknown',
 };
@@ -193,7 +194,7 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
   }
   const e = StateEncoding[RULE_STATE_HEALTH[state]];
   const name = ta(`alerts.state.${state}`);
-  const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
+  const n = state === 'normal' || state === 'nolines' ? 0 : (rule.counts?.[state] ?? 0);
   return (
     <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>

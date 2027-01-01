@@ -11,13 +11,14 @@ import { useLocation, useNavigate } from 'react-router';
 import { contextSearchString, type SearchParamPair } from './contextSearch';
 import { useTimeContext } from './useTimeContext';
 
-/** The seven rule states of the list (#576 §4.6). */
+/** The eight rule states of the list (#576 §4.6). */
 export const RULE_STATES = [
   'normal',
   'pending',
   'firing',
   'resolved',
   'nodata',
+  'nolines',
   'error',
   'paused',
 ] as const;

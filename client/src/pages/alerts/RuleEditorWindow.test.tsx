@@ -84,20 +84,22 @@ describe('a rule whose data arrives seldom', () => {
 
 describe('a rule without data at present (T16-003)', () => {
   it.each([
-    ['threshold', true],
-    ['absence', false],
-  ])('kind %s', async (kind, says) => {
+    ['threshold', 'noData', 'No data'],
+    ['threshold', 'noLines', 'No lines'],
+    ['absence', 'noData', null],
+  ] as const)('kind %s, %s', async (kind, lastEvalStatus, says) => {
     const api = new StubApi();
     const read = api.getAlertRule.bind(api);
     vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => ({
       ...(await read(uid, signal)),
       kind,
-      lastEvalStatus: 'noData' as const,
+      lastEvalStatus,
       lastEvalAt: Date.now(),
     }));
     await open(api, 'up');
     await screen.findByRole('button', { name: /Save rule/ });
-    expect(document.querySelector('[data-no-data-chip]') !== null).toBe(says);
+    const chip = document.querySelector('[data-no-data-chip]')?.textContent;
+    expect(chip).toBe(says === null ? undefined : `⊘ ${says} at the last check`);
   });
 
   it('says that the data of an alert that fires has stopped, and since when', async () => {

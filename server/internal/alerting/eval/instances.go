@@ -37,6 +37,8 @@ const (
 	statusOK     = "ok"
 	statusError  = "error"
 	statusNoData = "noData"
+	// statusNoLines: a count of log lines found none, which is 0, and the rule doesn't tell of missing data.
+	statusNoLines = "noLines"
 )
 
 // instKey identifies an instance in memory: the placeholder flag and the labels_hash. No series is
@@ -279,6 +281,8 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 		status = statusNoData
 		if qerr != nil {
 			kind, status = alertcore.ResultError, statusError
+		} else if ans.Counts && !r.Core.NoDataAlert {
+			status = statusNoLines
 		}
 		for k, in := range insts {
 			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind, Past: past[k]}})

@@ -6343,10 +6343,10 @@ export interface components {
             folder?: string;
             lastEvalAt?: components["schemas"]["EpochMs"];
             /**
-             * @description What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing
+             * @description What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
              * @enum {string}
              */
-            lastEvalStatus?: "ok" | "error" | "noData";
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
             dataStopped?: components["schemas"]["AlertDataStopped"];
             openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
@@ -6395,7 +6395,7 @@ export interface components {
             counts: components["schemas"]["InstanceCounts"];
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
-            lastEvalStatus?: "ok" | "error" | "noData";
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
             dataStopped?: components["schemas"]["AlertDataStopped"];
             openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
@@ -6478,10 +6478,10 @@ export interface components {
             next?: string;
         };
         /**
-         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; counts has the alerts alone
+         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
          * @enum {string}
          */
-        RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "error" | "paused";
+        RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "nolines" | "error" | "paused";
         /**
          * @description The instance states of T16 Table 3.2
          * @enum {string}
@@ -6998,7 +6998,7 @@ export interface components {
             mttaMs?: number;
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
-            lastEvalStatus?: "ok" | "error" | "noData";
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
         };
         /** @description One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap. */
         BoardAlertOverlays: {

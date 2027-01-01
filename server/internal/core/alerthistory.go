@@ -23,6 +23,7 @@ const (
 	StateFiring   = "firing"
 	StateResolved = "resolved"
 	StateNoData   = "nodata"
+	StateNoLines  = "nolines" // of a rule alone
 	StateError    = "error"
 	StatePaused   = "paused"
 )
@@ -357,9 +358,9 @@ func (e *HistoryUnavailable) Error() string {
 
 func (e *HistoryUnavailable) Unwrap() error { return e.Err }
 
-// RuleStates are the seven states of a rule in the rule list (#576 §4.6), in the API's order:
-// paused, or the worst instance state, or normal.
-var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved, StateNoData, StateError, StatePaused}
+// RuleStates are the eight states of a rule in the rule list (#576 §4.6), in the API's order:
+// paused, or the worst instance state, or normal. nolines: the last evaluation of a count of log lines found none.
+var RuleStates = []string{StateNormal, StatePending, StateFiring, StateResolved, StateNoData, StateNoLines, StateError, StatePaused}
 
 // RuleListItem is a rule of the rule list with its state (#576 §4.6): the worst instance state,
 // the non-normal instance counts per state, and the rule's last evaluation.

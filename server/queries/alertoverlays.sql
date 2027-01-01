@@ -8,7 +8,7 @@
 -- name: BoardLinkBatch :many
 SELECT l.rule_id, l.panel_id, l.refs, l.link_state, coalesce(l.drift, '')::text AS drift,
        r.uid, r.kind, r.title, r.paused,
-       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') = 'noData')::boolean AS missing, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
+       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') IN ('noData', 'noLines'))::boolean AS missing, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'for', '0')::text AS for_dur,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition,
        coalesce(ARRAY(SELECT q.value->>'ref' FROM jsonb_array_elements(coalesce(v.spec->'queries', '[]'::jsonb)) WITH ORDINALITY AS q(value, n)
@@ -77,7 +77,7 @@ SELECT pulsus_floor('alert_history')::timestamptz AS floor;
 -- each statement reads the head specs of its own rules only.
 -- name: LiveRuleQueryBatch :many
 SELECT r.id AS rule_id, r.uid, r.kind, r.title, r.paused,
-       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') = 'noData')::boolean AS missing,
+       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') IN ('noData', 'noLines'))::boolean AS missing,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->>'for', '0')::text AS for_dur, coalesce(v.spec->>'tenant', '')::text AS tenant,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition, coalesce(v.spec->'queries', '[]'::jsonb)::text AS queries

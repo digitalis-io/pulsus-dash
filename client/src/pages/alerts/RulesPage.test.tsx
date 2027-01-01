@@ -525,6 +525,9 @@ describe('a rule without data (T16-003)', () => {
     const v = render(<RuleStateTag rule={rule({ state: 'nodata', counts })} />);
     expect(v.container.textContent).toMatch(/no data$/);
     expect(note({ state: 'nodata' })).toBeNull();
+    v.rerender(<RuleStateTag rule={rule({ state: 'nolines', counts })} />);
+    expect(v.container.textContent).toMatch(/no lines$/);
+    expect(note({ state: 'nolines', lastEvalStatus: 'noLines' })).toBeNull();
     expect(note({ state: 'firing' })).toBe('No data now.');
     expect(note({ state: 'firing', lastEvalStatus: 'ok' })).toBeNull();
     expect(note({ state: 'firing', kind: 'absence' })).toBeNull();
