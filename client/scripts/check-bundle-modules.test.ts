@@ -266,6 +266,19 @@ describe('unit:bundle-modules (on demand in the board route, #752)', () => {
     });
   });
 
+  it.each(['/repo/client/src/i18n/messages.en-GB.ts', '/repo/client/src/styles/tokens.ts'])(
+    '%s is for the pages: a board may import it, the initial JS may not',
+    (module) => {
+      const { manifest, chunks } = boardBuild([module]);
+      expect(onDemandInRoute(manifest, chunks)).toEqual([]);
+      const start = manifest['index.html']?.file ?? '';
+      const merged = { ...chunks, [start]: [...(chunks[start] ?? []), module] };
+      expect(onDemandInRoute(manifest, merged)).toEqual([
+        expect.objectContaining({ rule: 'on-demand-in-route', chunk: start, module }),
+      ]);
+    },
+  );
+
   it('fails closed: a missing root or an unmapped chunk is a finding', () => {
     const { manifest, chunks } = boardBuild([]);
     const noRoot = Object.fromEntries(
