@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -179,25 +180,28 @@ func (q *Queries) GetBoardHead(ctx context.Context, arg GetBoardHeadParams) (Get
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash)
-VALUES ($1, $2, $3, $4, $5, $8, $6, $9, $10, $11, $12, $13, $14, $7)
+INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash, subject_id, subject_version, ip)
+VALUES ($1, $2, $3, $4, $5, $8, $6, $9, $10, $11, $12, $13, $14, $7, $15, $16, $17)
 `
 
 type InsertAuditParams struct {
-	OrgID        pgtype.UUID
-	Rclass       int64
-	At           pgtype.Timestamptz
-	ID           pgtype.UUID
-	ActorKind    string
-	Action       string
-	Hash         []byte
-	ActorID      pgtype.UUID
-	ResourceKind pgtype.Text
-	ResourceID   pgtype.Text
-	Diff         []byte
-	RequestID    pgtype.Text
-	TokenID      pgtype.UUID
-	PrevHash     []byte
+	OrgID          pgtype.UUID
+	Rclass         int64
+	At             pgtype.Timestamptz
+	ID             pgtype.UUID
+	ActorKind      string
+	Action         string
+	Hash           []byte
+	ActorID        pgtype.UUID
+	ResourceKind   pgtype.Text
+	ResourceID     pgtype.Text
+	Diff           []byte
+	RequestID      pgtype.Text
+	TokenID        pgtype.UUID
+	PrevHash       []byte
+	SubjectID      pgtype.UUID
+	SubjectVersion pgtype.Int8
+	Ip             *netip.Addr
 }
 
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
@@ -216,6 +220,9 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 		arg.RequestID,
 		arg.TokenID,
 		arg.PrevHash,
+		arg.SubjectID,
+		arg.SubjectVersion,
+		arg.Ip,
 	)
 	return err
 }

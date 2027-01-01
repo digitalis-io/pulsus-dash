@@ -1,0 +1,253 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// AuditEvent is one row of audit_events (T11-017). Diff is canonical JSON (an RFC 6902 patch) or nil.
+type AuditEvent struct {
+	ID                                          uuid.UUID
+	At                                          time.Time
+	Actor                                       Actor
+	Action, ResourceKind, ResourceID, RequestID string
+	Diff                                        []byte
+	// Subject is the thing's own id, for the kinds whose uid can pass on to another thing: boards, folders, contact points and saved
+	// queries. uuid.Nil for every other kind.
+	Subject uuid.UUID
+	// Version is the version of a board that the change made, 0 if it made none.
+	Version int64
+}
+
+// AuditChange is what kind of change an action is.
+type AuditChange string
+
+// The kinds of change.
+const (
+	AuditCreate  AuditChange = "create"
+	AuditUpdate  AuditChange = "change"
+	AuditDelete  AuditChange = "delete"
+	AuditRestore AuditChange = "restore"
+	AuditAlert   AuditChange = "alert"
+	AuditAccess  AuditChange = "access"
+	AuditSystem  AuditChange = "system"
+)
+
+// AuditAction is an action of the audit log, the kind of resource it is about, and what kind of change it is.
+type AuditAction struct {
+	Name, Resource string
+	Change         AuditChange
+}
+
+// AuditActions is every action that the audit log can have, the only list of them. The integration tests fail for an entry whose action
+// isn't here (storetest).
+var AuditActions = []AuditAction{
+	{"board.create", "board", AuditCreate},
+	{"board.update", "board", AuditUpdate},
+	{"board.move", "board", AuditUpdate},
+	{"board.uid.free", "board", AuditUpdate},
+	{"board.delete", "board", AuditDelete},
+	{"board.restore", "board", AuditRestore},
+	{"board.undelete", "board", AuditRestore},
+	{"folder.create", "folder", AuditCreate},
+	{"folder.rename", "folder", AuditUpdate},
+	{"folder.move", "folder", AuditUpdate},
+	{"folder.uid.free", "folder", AuditUpdate},
+	{"folder.delete", "folder", AuditDelete},
+	{"alert_rule.create", "alert_rule", AuditCreate},
+	{"alert_rule.import.create", "alert_rule", AuditCreate},
+	{"alert_rule.update", "alert_rule", AuditUpdate},
+	{"alert_rule.pause", "alert_rule", AuditUpdate},
+	{"alert_rule.resume", "alert_rule", AuditUpdate},
+	{"alert_rule.pin", "alert_rule", AuditUpdate},
+	{"alert_rule.detach", "alert_rule", AuditUpdate},
+	{"alert_rule.resync", "alert_rule", AuditUpdate},
+	{"alert_rule.import.update", "alert_rule", AuditUpdate},
+	{"alert_rule.delete", "alert_rule", AuditDelete},
+	{"alert_rule.restore", "alert_rule", AuditRestore},
+	{"alert_rule.import.restore", "alert_rule", AuditRestore},
+	{"contact_point.create", "contact_point", AuditCreate},
+	{"contact_point.update", "contact_point", AuditUpdate},
+	{"contact_point.uid.free", "contact_point", AuditUpdate},
+	{"contact_point.delete", "contact_point", AuditDelete},
+	{"contact_point.restore", "contact_point", AuditRestore},
+	{"contact_point.test", "contact_point", AuditAlert},
+	{"notification_template.create", "notification_template", AuditCreate},
+	{"notification_template.update", "notification_template", AuditUpdate},
+	{"notification_template.delete", "notification_template", AuditDelete},
+	{"notification_policy.create", "notification_policy", AuditCreate},
+	{"notification_policy.update", "notification_policy", AuditUpdate},
+	{"notification_policy.import", "notification_policy", AuditUpdate},
+	{"redaction_policy.create", "redaction_policy", AuditCreate},
+	{"redaction_policy.update", "redaction_policy", AuditUpdate},
+	{"retention_policy.update", "retention_policy", AuditUpdate},
+	{"retention_policy.converge", "retention_policy", AuditSystem},
+	{"saved_query.create", "saved_query", AuditCreate},
+	{"saved_query.update", "saved_query", AuditUpdate},
+	{"saved_query.delete", "saved_query", AuditDelete},
+	{"annotation.create", "annotation", AuditCreate},
+	{"annotation.delete", "annotation", AuditDelete},
+	{"silence.create", "silence", AuditAlert},
+	{"silence.update", "silence", AuditAlert},
+	{"silence.extend", "silence", AuditAlert},
+	{"silence.end", "silence", AuditAlert},
+	{"user.create", "user", AuditCreate},
+	{"user.update", "user", AuditUpdate},
+	{"user.password_reset", "user", AuditUpdate},
+	{"user.password_change", "user", AuditUpdate},
+	{"user.boards_share", "user", AuditUpdate},
+	{"user.boards_delete", "user", AuditDelete},
+	{"service_account.create", "service_account", AuditCreate},
+	{"service_account.update", "service_account", AuditUpdate},
+	{"token.create", "token", AuditCreate},
+	{"token.revoke", "token", AuditDelete},
+	{"token.refused", "token", AuditAccess},
+	{"secret.create", "secret", AuditCreate},
+	{"secret.set", "secret", AuditCreate},
+	{"secret.replace", "secret", AuditUpdate},
+	{"secret.delete", "secret", AuditDelete},
+	{"alert.ack", "alert_instance", AuditAlert},
+	{"alert.unack", "alert_instance", AuditAlert},
+	{"incident.ack", "incident", AuditAlert},
+	{"incident.unack", "incident", AuditAlert},
+	{"incident.resolve", "incident", AuditAlert},
+	{"session.open", "user", AuditAccess},
+	{"session.close", "user", AuditAccess},
+	{"sign_in.refused", "user", AuditAccess},
+	{"sign_in.on", "organisation", AuditAccess},
+	{"sign_in.off", "organisation", AuditAccess},
+	{"access.refused", "organisation", AuditAccess},
+	{"audit.export", "organisation", AuditAccess},
+	{"secret.kek_rewrap", "data_key", AuditSystem},
+	{"secret.kek_relabel", "data_key", AuditSystem},
+	{"secret.dek_retire", "data_key", AuditSystem},
+}
+
+// EmailPattern matches an e-mail address anywhere in a text (#572's pattern), and MaskedEmail is what stands in its place. redact goes by
+// the same two.
+const (
+	EmailPattern = `[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`
+	MaskedEmail  = "[redacted-email]"
+)
+
+// maskedHash stands for a hash that an address or an account is part of: whoever guesses that could confirm it.
+const maskedHash = "[redacted-hash]"
+
+var emailPattern = regexp.MustCompile(EmailPattern)
+
+// MaskAuditDiff puts MaskedEmail for the e-mail addresses of an entry's diff: of a contact point for every string in the places that hold
+// one, whatever it looks like, and for the hashes of them (maskAt), and in every kind for what EmailPattern finds. Numbers stay as they are written. What is masked
+// already stays as it is.
+func MaskAuditDiff(resourceKind string, diff []byte) ([]byte, error) {
+	places := resourceKind == "contact_point"
+	if len(diff) == 0 || !places && !bytes.ContainsRune(diff, '@') && !bytes.Contains(diff, []byte(`\u0040`)) {
+		return diff, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(diff))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("audit: mask diff: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("audit: mask diff: more than one JSON value")
+	}
+	if ops, ok := doc.([]any); ok {
+		for i, op := range ops {
+			ops[i] = maskOp(op, places)
+		}
+	} else {
+		doc = maskValue(doc, nil, places)
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(doc); err != nil {
+		return nil, fmt.Errorf("audit: mask diff: %w", err)
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+}
+
+// maskOp masks an operation of a patch: its value stands at its path.
+func maskOp(op any, places bool) any {
+	m, ok := op.(map[string]any)
+	if !ok {
+		return maskValue(op, nil, places)
+	}
+	path, _ := m["path"].(string)
+	value, ok := m["value"]
+	delete(m, "value")
+	out := maskValue(m, nil, false).(map[string]any) //nolint:forcetypeassert // a map stays one
+	if ok {
+		var at []string
+		if path != "" {
+			at = strings.Split(path, "/")[1:]
+		}
+		out["value"] = maskValue(value, at, places)
+	}
+	return out
+}
+
+// maskValue masks a value that stands at a place in the document.
+func maskValue(v any, at []string, places bool) any {
+	switch x := v.(type) {
+	case string:
+		if places {
+			if mask := maskAt(at); mask != "" {
+				return mask
+			}
+		}
+		return emailPattern.ReplaceAllLiteralString(x, MaskedEmail)
+	case []any:
+		for i, e := range x {
+			x[i] = maskValue(e, append(slices.Clip(at), "-"), places)
+		}
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			name := emailPattern.ReplaceAllLiteralString(k, MaskedEmail)
+			if name != k { // two names must not become one
+				masked := name
+				for n := 2; ; n++ {
+					if _, taken := out[name]; !taken {
+						break
+					}
+					name = masked + " " + strconv.Itoa(n)
+				}
+			}
+			out[name] = maskValue(x[k], append(slices.Clip(at), k), places)
+		}
+		return out
+	}
+	return v
+}
+
+// maskAt is what stands for a string at a place in a contact point, "" if the place holds no address. At or below one of the settings that hold
+// an address or an account, those of e-mail (from, to, cc, auth.username) and of Jira (email), it is MaskedEmail; for what a secret is bound
+// to, maskedHash: a hash over the account (auth.relay of e-mail, binding of Jira). The binding of a webhook, over its token's URL and
+// certificates, goes with them, since the place alone doesn't tell the kind.
+func maskAt(at []string) string {
+	if len(at) < 4 || at[0] != "integrations" || at[2] != "settings" {
+		return ""
+	}
+	for _, k := range at[3:] {
+		switch k {
+		case "to", "cc", "from", "email", "username":
+			return MaskedEmail
+		case "relay", "binding":
+			return maskedHash
+		}
+	}
+	return ""
+}

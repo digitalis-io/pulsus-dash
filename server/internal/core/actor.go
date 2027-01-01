@@ -1,6 +1,10 @@
 package core
 
-import "github.com/google/uuid"
+import (
+	"net/netip"
+
+	"github.com/google/uuid"
+)
 
 // ActorKind says what kind of principal performed an action.
 type ActorKind string
@@ -33,6 +37,8 @@ type Actor struct {
 	Token uuid.UUID
 	// TokenName is the token's name, for AuthorName.
 	TokenName string
+	// Address is the network address that the request came from, the zero Addr if that isn't known. It is stored in audit_events only.
+	Address netip.Addr
 }
 
 // AuthorName is the name stored with a version that keeps its author's: with a token "terraform (production)", the account or

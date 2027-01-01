@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.291-rc · 2027-01-01 |
+| **Version** | 1.292-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1376,6 +1376,11 @@ the merge train), nightly (release blocker).
 | `itest:token-flood` | #60: 200 made-up tokens a second: known tokens, new ones from elsewhere, sessions and transactions go on; one revoked meanwhile ends within 2 s; who got no turn never gets the old answer, for sessions too | PR | yes |
 | `itest:token-program` | #60: A program with alerts, boards, rules and queries: its name where people look, `token_id` in the audit log, `source` `api`, and the token in no log, table or request to PulsusDB | PR | yes |
 | `itest:audit-hash-chain` | #60: Events of before migration 51 and after it, with a token and without, verify; a changed, removed or added `token_id` doesn't | PR | yes |
+| `itest:audit-hash-fields` | #992: One chain from before migration 57, over it, and with the writes of schema 56 in between verifies; a subject, version or address changed, added or removed doesn't | PR | yes |
+| `itest:audit-subjects` | #992: Every action of boards, folders, contact points and saved queries has the id of its thing, `uid.free` that of the one that gave the uid up | PR | yes |
+| `itest:audit-masks-email` | #992: Contact points with addresses in seven forms, created, changed in one address, and replaced by Jira: none in the audit log, and the chain verifies; `unit:audit-mask` has the places and the queries that stay | PR | yes |
+| `itest:audit-index-migration` | #992: Migration 57 changes no row, stops over its limit, and attaches indexes built month by month; a transaction that stays open holds it up, and others for a moment only | PR | yes |
+| `itest:audit-actions-listed` | #992: An action outside `core.AuditActions` in any test's database fails that test | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2462,6 +2467,7 @@ Meta-testing:
 | 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
-| 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.291-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.290-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.291-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.292-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |

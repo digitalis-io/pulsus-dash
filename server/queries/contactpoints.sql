@@ -37,7 +37,7 @@ ON CONFLICT (org_id, uid) DO NOTHING;
 -- its jobs, digests and record of failures stay with its id. A provisioned one keeps its uid (#645). No row: the uid is in use.
 -- name: FreeContactPointUID :one
 UPDATE contact_points SET uid = sqlc.arg(new_uid) WHERE org_id = sqlc.arg(org_id) AND uid = sqlc.arg(uid) AND deleted_at IS NOT NULL AND managed_by IS NULL
-RETURNING version, fallback_generation, receiver_revision;
+RETURNING id, version, fallback_generation, receiver_revision;
 
 -- ContactPointUIDTaken reports whether a create can't have the uid (#801).
 -- name: ContactPointUIDTaken :one

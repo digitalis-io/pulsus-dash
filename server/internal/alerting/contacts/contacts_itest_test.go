@@ -4,7 +4,6 @@ package contacts_test
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -161,36 +160,8 @@ func TestContactPointCRUD(t *testing.T) {
 // verifyChain recomputes every audit hash of the organisation (T11-017).
 func verifyChain(t *testing.T, e *env) {
 	t.Helper()
-	rows := storetest.QueryRows(t, e.tdb.SuperURL, `SELECT id::text, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-		actor_kind, coalesce(actor_id::text, ''), action, coalesce(resource_kind, ''), coalesce(resource_id, ''), coalesce(request_id, ''),
-		coalesce(diff::text, ''), coalesce(encode(prev_hash, 'hex'), ''), encode(hash, 'hex')
-		FROM audit_events WHERE org_id = $1 ORDER BY at, id`, uuid.UUID(e.org))
-	prevHash := ""
-	for i, r := range rows {
-		at, err := time.Parse("2006-01-02T15:04:05.000000Z", r[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		ev := core.AuditEvent{ID: uuid.MustParse(r[0]), At: at, Actor: core.Actor{Kind: core.ActorKind(r[2])}, Action: r[4],
-			ResourceKind: r[5], ResourceID: r[6], RequestID: r[7]}
-		if r[3] != "" {
-			ev.Actor.ID = uuid.MustParse(r[3])
-		}
-		if r[8] != "" {
-			ev.Diff = []byte(r[8])
-		}
-		if r[9] != prevHash {
-			t.Errorf("event %d prev_hash %s, want %s", i, r[9], prevHash)
-		}
-		prev, _ := hex.DecodeString(r[9])
-		h, err := store.AuditHash(prev, e.org, ev)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if hex.EncodeToString(h[:]) != r[10] {
-			t.Errorf("event %d (%s) hash does not verify", i, ev.Action)
-		}
-		prevHash = r[10]
+	if n := storetest.BrokenAudit(t, e.tdb.SuperURL, e.org, store.AuditHash); n != 0 {
+		t.Errorf("%d audit events don't verify", n)
 	}
 }
 
