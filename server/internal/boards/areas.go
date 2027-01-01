@@ -209,7 +209,7 @@ func (s *Service) ShareLocalArea(ctx context.Context, tx *store.OrgTx) (core.Are
 
 // ShareLeaver moves the Personal area of a disabled user to Shared, as the folder "From ‹name›". What was written before the
 // move stays private, as in any move to Shared.
-func (s *Service) ShareLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (core.AreaShared, error) {
+func (s *Service) ShareLeaver(ctx context.Context, tx *store.OrgTx, by core.Actor, u core.User) (core.AreaShared, error) {
 	if err := tx.LockFolderTree(ctx); err != nil {
 		return core.AreaShared{}, err
 	}

@@ -16,7 +16,7 @@ import (
 )
 
 // itest:board-row-security (#60 §2, migration 50): statements that forget the filter of #879 altogether still show and change nothing of
-// other people's Personal areas, in any of the four tables. Without a viewer they see everything while sign-in is off,
+// other people's Personal areas, in any of the five tables. Without a viewer they see everything while sign-in is off,
 // as the release before does, and shared boards only while it is on.
 func TestBoardRowSecurity(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -26,6 +26,7 @@ func TestBoardRowSecurity(t *testing.T) {
 			ada, ben := uuid.New(), uuid.New()
 			o := uuid.UUID(org)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM board_imports WHERE org_id = $1", o)
+			storetest.Exec(t, db.SuperURL, "DELETE FROM board_events WHERE org_id = $1", o)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM board_versions WHERE org_id = $1", o)
 			storetest.Exec(t, db.SuperURL, "DELETE FROM boards WHERE org_id = $1", o)
 			storetest.Exec(t, db.SuperURL, "UPDATE alert_rules SET folder_id = folder_id WHERE org_id = $1", o)
@@ -39,7 +40,9 @@ func TestBoardRowSecurity(t *testing.T) {
 				SELECT org_id, id, 1, '{}', 1, sha256(uid::bytea), 'local', uid, 'ui' FROM boards WHERE org_id = $1`, o)
 			storetest.Exec(t, db.SuperURL, `INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report)
 				SELECT org_id, id, 1, uid, sha256(uid::bytea), uid, 1, '{}' FROM boards WHERE org_id = $1`, o)
-			tables := map[string]string{"folders": "title", "boards": "uid", "board_versions": "message", "board_imports": "source_name"}
+			storetest.Exec(t, db.SuperURL, `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private)
+				SELECT org_id, id, gen_random_uuid(), 'move', 1, uid, 'local', false FROM boards WHERE org_id = $1`, o)
+			tables := map[string]string{"folders": "title", "boards": "uid", "board_versions": "message", "board_imports": "source_name", "board_events": "uid"}
 			d, err := Open(itestCtx(t), db.AppURL, 4)
 			if err != nil {
 				t.Fatal(err)
