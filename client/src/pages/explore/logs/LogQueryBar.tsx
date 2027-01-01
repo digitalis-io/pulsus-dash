@@ -1,6 +1,6 @@
 /**
- * The query of the log page: the search box with the parts of the query as chips, and always the LogQL text under them
- * (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
+ * The query of the log page: the search box with the parts of the query as chips, a row for each text in the
+ * lines, and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
  */
 import { useId, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Diagnostic, LogSource } from '../../../editor/lang/types';
@@ -15,7 +15,9 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
+import { QueryActions, type Act } from '../browse/QueryActions';
 import { QueryFallback } from '../QueryFallback';
+import { LineTexts } from './LineTexts';
 import styles from './LogBox.module.css';
 import { LogChips } from './LogChips';
 import { LogSearchBox, type LogSearchBoxHandle, type LogSearchBoxProps } from './LogSearchBox';
@@ -24,18 +26,23 @@ export interface LogQueryBarProps {
   readonly box: Omit<LogSearchBoxProps, 'ref' | 'onBack'>;
   readonly boxRef: RefObject<LogSearchBoxHandle | null>;
   readonly draft: Draft;
-  readonly onEdit: (e: Edit) => void;
+  /** False when it couldn't be made. */
+  readonly onEdit: (e: Edit) => boolean;
   readonly notices: readonly Notice[];
   /** Puts a name in place of the one that was typed. */
   readonly onNear: (n: Notice, name: string) => void;
   /** Over the box; null: nothing. */
   readonly over: ReactNode;
-  /** More beside Undo. */
-  readonly tools: ReactNode;
+  /** Opens the fields where they have no column of their own. */
+  readonly fields: ReactNode;
+  readonly saved: ReactNode;
+  readonly save: ReactNode;
   /** Little room: actions are icons. */
   readonly narrow: boolean;
   /** Null: nothing to undo. */
-  readonly onUndo: (() => void) | null;
+  readonly onUndo: Act;
+  /** Null: there is nothing to clear. */
+  readonly onClear: Act;
   /** Create alert (#528 §3.5): opens a new rule with this query; null hides it. */
   readonly onCreateAlert: (() => void) | null;
   readonly onCopyLink: () => void;
@@ -93,12 +100,13 @@ export function LogQueryBar({
           />
         </div>
         <div className={cx(styles['actions'])}>
-          {p.onUndo !== null && (
-            <Button variant="ghost" onPress={p.onUndo}>
-              {tl('text.undo')}
-            </Button>
-          )}
-          {p.tools}
+          <QueryActions
+            onUndo={p.onUndo}
+            columns={p.fields}
+            onClear={p.onClear}
+            saved={p.saved}
+            save={p.save}
+          />
           {/* With little room it has no row of its own before there is a query. */}
           {p.onCreateAlert !== null && p.narrow && p.q.trim() !== '' && (
             <IconButton
@@ -115,6 +123,7 @@ export function LogQueryBar({
           )}
         </div>
       </div>
+      <LineTexts draft={p.draft} onEdit={p.onEdit} diagnostics={p.diagnostics} />
       <div className={cx(styles['text'])}>
         <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>
         {Editor !== null && p.source !== null ? (

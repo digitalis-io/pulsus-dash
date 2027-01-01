@@ -98,17 +98,25 @@ func (q *promAsk) key(kind string, parts ...string) string {
 // labelNames are the labels of the series that match, without the metric's name.
 func (q *promAsk) labelNames(ctx context.Context) (*textList, time.Time, error) {
 	return q.list(ctx, q.key("labels", q.m.Key()), func(ctx context.Context) (found, error) {
-		r, err := q.p.a.q.d.PulsusDB.Labels(ctx, q.rc, q.match(q.m.Selector(nameLabel), maxLimit))
-		if err != nil {
-			return found{}, err
-		}
-		x := listOf(r, maxLimit, maxLimit)
-		l := x.v.(*textList)
-		if i, ok := slices.BinarySearch(l.texts, nameLabel); ok {
-			l.texts = slices.Delete(l.texts, i, i+1)
-		}
-		return x, nil
+		return q.readLabelNames(ctx, 0)
 	})
+}
+
+// readLabelNames is their read; within is its time, 0 that of every small read.
+func (q *promAsk) readLabelNames(ctx context.Context, within time.Duration) (found, error) {
+	m := q.match(q.m.Selector(nameLabel), maxLimit)
+	m.Within = within
+	r, err := q.p.a.q.d.PulsusDB.Labels(ctx, q.rc, m)
+	if err != nil {
+		return found{}, err
+	}
+	x := listOf(r, maxLimit, maxLimit)
+	l := x.v.(*textList)
+	if i, ok := slices.BinarySearch(l.texts, nameLabel); ok {
+		l.texts = slices.Delete(l.texts, i, i+1)
+		l.distinct--
+	}
+	return x, nil
 }
 
 func (q *promAsk) list(ctx context.Context, key string, f func(context.Context) (found, error)) (*textList, time.Time, error) {
@@ -135,20 +143,31 @@ func (q *promAsk) valuesKey(m *promplan.Matchers, label, contains string) string
 
 func (q *promAsk) valuesUnder(ctx context.Context, m *promplan.Matchers, label, contains string) (*textList, time.Time, error) {
 	return q.list(ctx, q.valuesKey(m, label, contains), func(ctx context.Context) (found, error) {
-		most, limit := headValues, headValues+1
-		if label == nameLabel {
-			most, limit = maxLimit, maxLimit
-		}
-		var part []promplan.Matcher
+		pattern := ""
 		if contains != "" {
-			part = []promplan.Matcher{{Label: label, Op: "=~", Value: promplan.ContainsPattern(contains)}}
+			pattern = promplan.ContainsPattern(contains)
 		}
-		r, err := q.p.a.q.d.PulsusDB.LabelValues(ctx, q.rc, label, q.match(m.Selector(label, part...), limit))
-		if err != nil {
-			return found{}, err
-		}
-		return listOf(r, most, limit), nil
+		return q.readValues(ctx, m, label, pattern, 0)
 	})
+}
+
+// readValues reads the values of a label under m, those that fit pattern if there is one; within is its time, 0 that of every small read.
+func (q *promAsk) readValues(ctx context.Context, m *promplan.Matchers, label, pattern string, within time.Duration) (found, error) {
+	most, limit := headValues, headValues+1
+	if label == nameLabel {
+		most, limit = maxLimit, maxLimit
+	}
+	var part []promplan.Matcher
+	if pattern != "" {
+		part = []promplan.Matcher{{Label: label, Op: "=~", Value: pattern}}
+	}
+	match := q.match(m.Selector(label, part...), limit)
+	match.Within = within
+	r, err := q.p.a.q.d.PulsusDB.LabelValues(ctx, q.rc, label, match)
+	if err != nil {
+		return found{}, err
+	}
+	return listOf(r, most, limit), nil
 }
 
 // keptValues is the list of a label that is there already; nil without one.
@@ -170,18 +189,23 @@ type metricCount struct {
 func (q *promAsk) metricsWith(ctx context.Context, label, value string) (metricCount, time.Time, error) {
 	m := q.m.Without(label)
 	v, at, err := q.once(ctx, q.key("count", label, value, m.Key()), promListAge, true, func(ctx context.Context) (found, error) {
-		selector := m.Selector(nameLabel, promplan.Matcher{Label: label, Op: "=", Value: value})
-		r, err := q.p.a.q.d.PulsusDB.LabelValues(ctx, q.rc, nameLabel, q.match(selector, maxLimit))
-		if err != nil {
-			return found{}, err
-		}
-		partial := partlyRead(r.Completeness, len(r.Values), maxLimit)
-		return found{metricCount{len(r.Values), partial || len(r.Values) >= maxLimit}, 0, partial}, nil
+		return q.readMetricsWith(ctx, m, label, value, 0)
 	})
 	if err != nil {
 		return metricCount{}, at, err
 	}
 	return v.(metricCount), at, nil
+}
+
+func (q *promAsk) readMetricsWith(ctx context.Context, m *promplan.Matchers, label, value string, within time.Duration) (found, error) {
+	match := q.match(m.Selector(nameLabel, promplan.Matcher{Label: label, Op: "=", Value: value}), maxLimit)
+	match.Within = within
+	r, err := q.p.a.q.d.PulsusDB.LabelValues(ctx, q.rc, nameLabel, match)
+	if err != nil {
+		return found{}, err
+	}
+	partial := partlyRead(r.Completeness, len(r.Values), maxLimit)
+	return found{metricCount{len(r.Values), partial || len(r.Values) >= maxLimit}, 0, partial}, nil
 }
 
 // textIn checks a text of the body.

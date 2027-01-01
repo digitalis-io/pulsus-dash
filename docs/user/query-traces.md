@@ -4,7 +4,7 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 
 ## Find traces
 
-**TraceQL** under *Query* in the menu. You need no query language: everything has a control, and the text under the controls always says the same.
+**TraceQL** under *Query* in the menu, or **Traces** at the top of the [other query pages](query-pages.md). You need no query language: everything has a control, and the text under the controls always says the same.
 
 **To the slowest failed request of one service**: press the service in the list at the left, press **Failed only**, press **Show the slowest** if it is there, and press the first trace.
 
@@ -16,7 +16,7 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 | **The list at the left** | How each service does, or each value of another attribute: requests a second, how many failed, what 95 of 100 took at most, and how that compares with the same time a day before |
 | **Traces** | The requests themselves, the slowest first. It says how many they are of: "50 most recent", or "all 76". Press one to open it |
 
-**A value needs a look** if over 5 % of its requests failed and that is twice the usual, or if it takes over 1.5 times the usual, from 100 requests on, today and the day before. Without a day before only failures count, and the list says so.
+**A value needs a look** if over 5 % of its requests failed, whether they did the day before or not, or if it takes over 1.5 times the usual and at least 5 ms more, or 3 times the usual, from 100 requests on, today and the day before. Without a day before only failures count, and the list says so.
 
 **What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. Press the **i** beside it to see which steps are counted, and which of your conditions the list leaves out.
 

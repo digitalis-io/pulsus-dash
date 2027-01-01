@@ -9,6 +9,8 @@ It is plain TypeScript in `client/src/editor/lang/logql/`, without React, the ed
 |---|---|
 | `read.ts` | `readQuery(text)`: the parts of a query, each with its place |
 | `edit.ts` | `editQuery(text, edits)`: the new text, and what changed |
+| `lineTexts.ts` | `lineRows(query)`: the filters of the line as choices and texts; `writeLine`: back into LogQL |
+| `faults.ts` | `faultOf(kind, text)`: what is surely wrong in a pattern or an address, before it is sent |
 | `chips.ts` | `chipsOf(text)`: the parts in words, and what a click may do to each |
 | `box.ts` | `readBox(text, fields)`: what the search box means, as edits; `boxNotice(item)`: what to say about a word |
 | `count.ts` | `countQuery(text, { range, by })`: the query that counts these lines, for a panel or an alert; written by `editCount` |
@@ -45,6 +47,7 @@ have, more rather than fewer: `editQuery(q, edits, { labels })`. Without them a 
 | `not` | It has none of `values`. If they are among those asked for, they are taken off that list. If they are all that was asked for, it is from then on all but these |
 | `range` | A number within all `bounds`, or one of the values `or`, instead of the range and values before |
 | `text` | The line contains each of `values`, or with `not` none |
+| `line` | The filter of the line at `at` asks for `ask` instead; with `at: null` a new one. Values that stay keep their quotes |
 | `remove`, `negate`, `replace` | The part at `at`: the place of a chip. Only what the chip's `can` lists |
 
 `anyCase: true` on `only` and `not` takes large and small letters as the same: `level=~"(?i)error|err"`. Several edits in a list are one change: all or
@@ -216,6 +219,7 @@ by `or`, or a value and a range, are one chip that can only be removed. Whether 
 
 | Gate | |
 |---|---|
+| `unit:line-texts`, `prop:line-texts`, `unit:line-faults` | `lineTexts.test.ts`, `faults.test.ts`; `server/internal/pulsusdb/logs/linefaults_test.go` has the same patterns and addresses |
 | `unit:logql-reader` | `literals`, `read`, `edit`, `chips`, `box` and `count.test.ts` |
 | `prop:logql-reader` | `reader.property.test.ts`, over the made-up texts of `src/test/logqlTexts.ts`. `src/test/logqlMeaning.ts` runs a query over made-up lines as the database was seen to, so that an edit is judged by the lines that pass |
 | `bench:logql-reader` | `reader.perf.test.ts`: 64,000 characters in under 50 ms |

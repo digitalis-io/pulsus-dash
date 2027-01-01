@@ -71,10 +71,6 @@ import { LineActionsContext, type LineActions } from '../../../logs/lineActions'
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
-import { inTextField } from '../../../kit/inTextField';
-import { Tooltip } from '../../../kit/Tooltip';
-import { ContextSummary } from '../../../shell/ContextSummary';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { readPromAsks, writePromAsks } from '../../../state/promParams';
@@ -88,7 +84,7 @@ import { barchartModel } from '../../../vis/barchart';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
-import type { TraysControl } from '../browse/traysContext';
+import { QueryFrame, type FrameHandle } from '../browse/QueryFrame';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
 import { FieldActions } from '../logs/FieldActions';
@@ -162,10 +158,7 @@ function PromView(): JSX.Element {
 
   const editorRef = useRef<PromQLEditorHandle>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
-  const trays = useRef<TraysControl | null>(null);
-  const control = useCallback((c: TraysControl) => {
-    trays.current = c;
-  }, []);
+  const frame = useRef<FrameHandle>(null);
   const setWhole = useCallback<SetQuery>(
     ({ q: whole, saved: of }, o) => {
       setAsks(asksOf(whole), of, o);
@@ -325,7 +318,7 @@ function PromView(): JSX.Element {
   }, [editor, api, queryClient, tenant]);
   const onEscape = useCallback(() => {
     if (runButtonRef.current !== null) runButtonRef.current.focus();
-    else trays.current?.into(null);
+    else frame.current?.into();
   }, []);
   // The Inspector closes when Explore runs another query (T25-012); ✎ focuses the editor (T25-015).
   const originKey = useCallback(() => queries.map((x) => x.text).join('\n'), [queries]);
@@ -602,10 +595,9 @@ function PromView(): JSX.Element {
     onQuery: savedQueries.onSave,
   });
 
-  // --- the search over all lists, and the keys ---
+  // --- the search over all lists, and the actions ---
 
   const [all, setAll] = useState('');
-  const allRef = useRef<HTMLInputElement>(null);
   /** Clear begins anew: the lists forget what was in hand. */
   const [cleared, setCleared] = useState(0);
   const onClear = () => {
@@ -616,26 +608,12 @@ function PromView(): JSX.Element {
     query.clear(wholeOf(NOTHING));
   };
   // A press that waits is what was done last: Undo takes that back, and Redo has nothing after it.
-  const onUndo = useCallback((): boolean => stop() || undo(), [stop, undo]);
-  const onRedo = useCallback((): boolean => stop() || redo(), [stop, redo]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || e.altKey) return;
-      const target = e.composedPath()[0] ?? e.target;
-      if (inTextField(target)) return;
-      if (target instanceof Element && target.closest('[role="dialog"]') !== null) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (e.key === '/' && !mod) allRef.current?.focus();
-      else if (mod && e.key.toLowerCase() === 'z') {
-        if (!(e.shiftKey ? onRedo() : onUndo())) return;
-      } else return;
-      e.preventDefault();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [onUndo, onRedo]);
+  const onUndo = useCallback(() => {
+    if (!stop()) undo();
+  }, [stop, undo]);
+  const onRedo = useCallback(() => {
+    if (!stop()) redo();
+  }, [stop, redo]);
 
   const empty = isAlone(queries) && q.trim() === '';
   const own = run.shown?.result;
@@ -718,113 +696,77 @@ function PromView(): JSX.Element {
         onEditQuery={onEditQuery}
         {...(save.onInspectorAlert === null ? {} : { onCreateAlert: save.onInspectorAlert })}
       >
-        <div className={cx(styles['page'])} data-prom-page="">
-          <div className={cx(styles['srOnly'])}>
-            <ContextSummary />
-          </div>
-          <div className={cx(styles['top'])}>
-            <div className={cx(styles['all'])}>
-              <Icon name="compass" />
-              <input
-                ref={allRef}
-                type="text"
-                aria-label={tq('all')}
-                placeholder={tq('all')}
-                value={all}
-                autoComplete="off"
-                spellCheck={false}
-                data-prom-search=""
-                onChange={(e) => {
-                  setAll(e.target.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  if (e.key === 'ArrowDown' || e.key === 'Enter') trays.current?.into(null);
-                  else if (e.key === 'Escape' && all !== '') setAll('');
-                  else return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                }}
+        <QueryFrame
+          ref={frame}
+          page="metrics"
+          search={{ value: all, label: tq('all'), onChange: setAll }}
+          filters={<ExploreFilters state={exploreFilters} />}
+          actions={{
+            onUndo: query.canUndo || dirty || press.waits ? onUndo : null,
+            onRedo,
+            onClear: empty && !dirty && cmp === null && line === null ? null : onClear,
+            saved: (
+              <SavedButton
+                buttonRef={savedQueries.listRef}
+                onPress={savedQueries.onList}
+                onNear={nearList}
               />
-              <kbd aria-hidden="true">/</kbd>
-            </div>
-            <Tooltip label={tq('undo')} placement="bottom end">
-              <Button
-                variant="ghost"
-                className={cx(styles['undo'])}
-                aria-label={tq('undo')}
-                isDisabled={!query.canUndo && !dirty && !press.waits}
-                onPress={() => {
-                  onUndo();
-                }}
-              >
-                <span className={cx(styles['undoIcon'])} aria-hidden="true" />
-              </Button>
-            </Tooltip>
-            <Button
-              className={cx(styles['clear'])}
-              isDisabled={empty && !dirty && cmp === null && line === null}
-              onPress={onClear}
-            >
-              {tq('clear')}
-            </Button>
-            <SavedButton
-              buttonRef={savedQueries.listRef}
-              onPress={savedQueries.onList}
-              onNear={nearList}
+            ),
+            save: save.menu,
+          }}
+          columns={
+            <PromLists
+              key={`${tenant} ${cleared}`}
+              scope={scope}
+              query={query}
+              press={press}
+              queries={queries}
+              hand={hand}
+              onOut={onOut}
+              beside={{ cmp, line, set: setBeside, vis, isForAll: isSeveral }}
+              all={all}
+              onAll={setAll}
+              rate={rate}
+              drawn={drawn}
+              onServerRate={onServerRate}
+              last={last}
+              highest={highest}
+              onEdit={onEditQuery}
+              onFit={setFit}
             />
-            {save.menu}
-          </div>
-          <ExploreFilters state={exploreFilters} />
-          <PromLists
-            key={`${tenant} ${cleared}`}
-            scope={scope}
-            query={query}
-            press={press}
-            queries={queries}
-            hand={hand}
-            onOut={onOut}
-            beside={{ cmp, line, set: setBeside, vis, isForAll: isSeveral }}
-            all={all}
-            onAll={setAll}
-            rate={rate}
-            drawn={drawn}
-            onServerRate={onServerRate}
-            last={last}
-            highest={highest}
-            onEdit={onEditQuery}
-            control={control}
-            onFit={setFit}
-          />
-          <QueryLine
-            modules={modules}
-            q={query.value}
-            source={source}
-            diagnostics={diagnostics}
-            onDraft={onDraft}
-            onRun={onRun}
-            onEscape={onEscape}
-            run={canRun}
-            runReady={runReady}
-            status={status}
-            editorRef={editorRef}
-            runButtonRef={runButtonRef}
-            over={savedQueries.line}
-            lines={{
-              hand,
-              isAlone: isAlone(queries),
-              queries: queries.map((x, i) => ({ ...x, note: notes[i] ?? null })),
-              onHand,
-              onOut,
-              onHide,
-              onAdd: isFull
-                ? null
-                : (byKey) => {
-                    onMore(null, byKey);
-                  },
-              onCopy: isFull ? null : onMore,
-            }}
-          />
+          }
+          query={
+            <QueryLine
+              modules={modules}
+              q={query.value}
+              source={source}
+              diagnostics={diagnostics}
+              onDraft={onDraft}
+              onRun={onRun}
+              onEscape={onEscape}
+              run={canRun}
+              runReady={runReady}
+              status={status}
+              editorRef={editorRef}
+              runButtonRef={runButtonRef}
+              over={savedQueries.line}
+              lines={{
+                hand,
+                isAlone: isAlone(queries),
+                queries: queries.map((x, i) => ({ ...x, note: notes[i] ?? null })),
+                onHand,
+                onOut,
+                onHide,
+                onAdd: isFull
+                  ? null
+                  : (byKey) => {
+                      onMore(null, byKey);
+                    },
+                onCopy: isFull ? null : onMore,
+              }}
+            />
+          }
+        >
           {isAny ? (
             // Keyed by tenant (T25 §8): a tenant change on this route gets a new chart, canvas and
             // engine frame, so no mark or selection of the last tenant is ever drawn in this one.
@@ -887,7 +829,7 @@ function PromView(): JSX.Element {
           </p>
           {save.dialog}
           {savedQueries.dialog}
-        </div>
+        </QueryFrame>
       </InspectorHost>
     </LineActionsContext.Provider>
   );

@@ -10,7 +10,9 @@ export const DEVICE_KEYS = [
   'pulsus-dash.patterns',
   'pulsus-dash.sidebar',
   'pulsus-dash.sidebarWidth',
-  'pulsus-dash.promLists',
+  'pulsus-dash.mapView',
+  'pulsus-dash.queryColumns',
+  'pulsus-dash.queryFolded',
   'pulsus-dash.traceBox',
 ] as const;
 
@@ -26,6 +28,7 @@ export const USER_KEYS = [
   'pulsus-dash.boardTree.view',
   'pulsus-dash.alerts.ownerTeam',
   'pulsus-dash.editor.splits',
+  'pulsus-dash.logTextCase',
   'pulsus-dash.traceShown',
   'pulsus-dash.engine-failed',
   'pulsus-dash.engine-failed-reason',

@@ -3,7 +3,7 @@
 **Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: choose a service, click what you want
 to see or not, and read the query that comes of it. If you know the language, write it. For developers: [the log page](../client/log-page.md).
 
-The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
+**Metrics | Logs | Traces** at the top, and the buttons beside the box, are the same [on all query pages](query-pages.md). The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
 
 ## Start: where to look
 
@@ -40,14 +40,33 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 - Something like `http://example.test` or `14:05` is searched for as text, and the page says so if it could have been meant as a field.
 - **A slash too many** does no harm: `/level:error` is the filter `level:error`. A path such as `/api/v1` is searched for.
 
+## Text in the lines
+
+Under the box each text that the lines are filtered by has a row. **+ Text** adds one: write what to look for and press **Enter**.
+
+| Choose | You get lines |
+|---|---|
+| contains, doesn't contain | with this text in them, or without it |
+| matches the pattern, doesn't match the pattern | in which a regular expression fits, or doesn't: `took \d+ms` |
+| has an IP address, has no IP address | with an address such as `10.1.2.3`, in a network such as `10.0.0.0/8` or in a range such as `10.0.0.1-10.0.0.9`; also IPv6. Every line is read for this, so choose a label or a text too |
+
+- **+ or** adds another text to a row: one of them is enough. With "contains none of" a line may have none of them. Rows all hold together.
+- **Aa** lit: capitals count, `Error` isn't `error`. Press it and they are the same. The next new row begins as you left it.
+- A row runs when you press **Enter**, leave it, choose something else in its list or press **Aa**. What you typed stays when you choose. Each run is a step for **Undo**. **Esc** brings back what ran.
+- **×** takes the row away.
+- **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before.
+- **Text that you typed in LogQL shows as rows too.** What no choice says exactly is "Written by hand" and stays as it is: for example `word("…")`, a variable, or a sign that the source doesn't know.
+- "Of the changed line": a stage before the row changes the line, and the row looks at the new one.
+- While no label is chosen, and in a query that counts, **+ Text** is pale and says why.
+
 ## The query: chips and text
 
-Each part of the query is a **chip** beside the box. Click a chip to turn it into its opposite ("status is 500" becomes "status is not 500"). Click **×** to take it away.
+Each other part of the query is a **chip** beside the box. Click a chip to turn it into its opposite ("status is 500" becomes "status is not 500"). Click **×** to take it away.
 
 The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
 language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.
 
-- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again.
+- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again. **Clear** begins anew, with the question where to look.
   They change the query only: the time, the order and Wrap lines stay, and you stay on the page. The browser's **Back** goes back through all of it.
 - With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
 - One label has to stay: the database takes no query without one.
@@ -364,7 +383,7 @@ under **Warnings**; other notes under **Notes**.
 
 ## Saved queries
 
-**Save query…** keeps what the page asks for under a name.
+**Save** keeps what the page asks for under a name.
 
 | | |
 |---|---|
@@ -375,7 +394,7 @@ What stands in the query is saved, run or not. So are the label filters, the ord
 
 **Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
 
-**Find one.** **Saved queries** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
+**Find one.** **Saved** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
 to what was there before.
 
 **⋯** beside a query has:
@@ -385,12 +404,12 @@ to what was there before.
 
 **Which one is open** stands in a line over the query, with *changed since* once the page shows something else:
 
-- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save query…**.
+- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save**.
 - **Save as a new one…** stands there if your role can't change shared queries.
 - **×** goes on without the name. The query stays.
 - **Try again** stands there if the name couldn't be read. The query itself runs all the same.
 
-If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved queries**.
+If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved**.
 
 The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
 

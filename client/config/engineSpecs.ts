@@ -34,6 +34,7 @@ export const ENGINE_ONLY_SPECS = [
   // ADR-0100: scenes of boxes, and their bench (project `bench`).
   'boxes.spec.ts',
   'bench-boxes.spec.ts',
+  'service-map-3d.spec.ts',
 ] as const;
 
 /** Specs in both suites; their engine legs skip outside the engine projects. */

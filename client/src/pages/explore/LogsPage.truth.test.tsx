@@ -12,6 +12,7 @@ import {
   answer,
   box,
   chips,
+  lines,
   enter,
   grid,
   head,
@@ -218,7 +219,7 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     const s = await open(Q);
     type('b');
     await enter();
-    await press('Remove “contains “b””');
+    await press('Remove “contains b”');
     expect(queryOf(s)).toBe(Q);
     fireEvent.keyDown(document.body, { key: '=', code: 'Equal' });
     await flush();
@@ -228,7 +229,7 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     expect(queryOf(s)).toBe(Q);
     await undoKey();
     expect(queryOf(s)).toBe(Q);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
 
   it('leaves Wrap and the order as they are', async () => {
@@ -274,7 +275,7 @@ describe('unit:log-page truth: nothing typed is lost', () => {
     await flush();
     expect(queryOf(s)).toBe('{app="a"} |= "x"');
     expect(textbox()).toHaveValue('{app="a"} |= "x" |= "y"');
-    expect(chips()).toContain('contains “y”');
+    expect(lines()).toContain('contains y');
     // And it is what runs next.
     fireEvent.keyDown(textbox(), { key: 'Enter', ctrlKey: true });
     await flush();
@@ -641,7 +642,7 @@ describe('unit:log-page truth: the text and the query are one', () => {
     await flush();
     expect(textbox()).toHaveValue('{app="o"}');
     expect(chips()).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     await undoKey();
     expect(queryOf(s)).toBe('{app="o"}');
     // A step here is one again.
