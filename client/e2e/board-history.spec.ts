@@ -80,6 +80,6 @@ test.describe('e2e:board-history', () => {
         const wider = await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         );
-        expect(wider).toBe(0);
+        expect(wider).toBeLessThanOrEqual(0);
       });
 });

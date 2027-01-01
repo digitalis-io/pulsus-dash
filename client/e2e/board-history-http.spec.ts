@@ -61,7 +61,7 @@ test.describe('e2e:board-history-http', () => {
       204,
     );
     await save(request, uid, 3, { title: `Machines ${id}`, panels: [] });
-    await page.goto(`/t/default/board/${uid}/history`);
+    await page.goto(`/t/demo/board/${uid}/history`);
     await expect(row(page, 4)).toContainText('Renamed from');
     await expect(row(page, 4)).toContainText('Live');
     await row(page, 4).getByRole('button', { name: 'and 1 more' }).click();
@@ -79,7 +79,7 @@ test.describe('e2e:board-history-http', () => {
     uid = await createBoard(request, 'Long story', []);
     for (let n = 1; n < 60; n++)
       await save(request, uid, n, { title: `Story ${String(n)}`, panels: [] }, `step ${String(n)}`);
-    await page.goto(`/t/default/board/${uid}/history`);
+    await page.goto(`/t/demo/board/${uid}/history`);
     await expect(row(page, 60)).toContainText('step 59');
     await expect(row(page, 11)).toBeVisible();
     await expect(row(page, 10)).toHaveCount(0);
