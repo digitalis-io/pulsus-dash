@@ -43,7 +43,7 @@ func TestUsesOfValues(t *testing.T) {
 		`sum(a{x="1"}) / on (y) {x="1",z=~"${v}|6",__name__=~"b|c"}`:           "x=1 z=6",
 		`label_values(a{x="with $v in it",y="é"}, z)`:                          "y=é",
 		`a{x=~"web-[0-9][0-9]",y=~"a[bc]",z=~"(d|e)f",v=~"x(d|e)",w=~"d|e.*"}`: "", // nobody wrote these values
-		`a{x=~"(d|e)",y=~"(?:f|g)",z=~"10\\.0|web-1|web\\-2"}`:                     "x=d x=e y=f y=g z=10.0 z=web-1 z=web-2",
+		`a{x=~"(d|e)",y=~"(?:f|g)",z=~"10\\.0|web-1|web\\-2"}`:                 "x=d x=e y=f y=g z=10.0 z=web-1 z=web-2",
 		`a{x=`: "",
 	} {
 		_, _, vs := Uses(text)
