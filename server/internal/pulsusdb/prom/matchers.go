@@ -220,3 +220,6 @@ func plainLabel(n string) bool {
 
 // ContainsPattern is the pattern of the values that have text in them, in any case; the signs of text are plain.
 func ContainsPattern(text string) string { return `(?i).*` + regexp.QuoteMeta(text) + `.*` }
+
+// BeginsPattern is the pattern of those that begin with text.
+func BeginsPattern(text string) string { return `(?i)` + regexp.QuoteMeta(text) + `.*` }
