@@ -139,7 +139,7 @@ isn't the one for the number 1. What can't be read says nothing.
 | Picture, traces, list, day before | with the query, the time and a refresh | the list and the day before when somebody asks |
 | Attributes, values, their counts, splits | after 5 minutes, or with another range as it is written | as usual |
 
-- The window is widened to whole slices of the source's steps, so what the picture counts and what the search finds is of the same time. A cell is at least 10 px wide.
+- The picture has whole slices of time, so it may begin and end a little beyond the range; its axis says where. The list of traces has the range, or the time of the cells that are selected. A cell is at least 10 px wide, or 5 px where there would be under 30 columns.
 - A sample at `t` is about the slice that ends there. The one at the beginning is of the time before, and isn't drawn.
 - What the list is by is `by` of the address, else the last choice (shared with the lanes of one trace) if it has two values here, else the first of `splits`, else the name of the step.
 - An answer for another query is drawn pale (`data-old`) until the new one is there. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.

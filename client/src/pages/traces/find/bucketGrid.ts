@@ -27,16 +27,20 @@ export interface Cell {
 
 /** 1 µs: whatever is shorter stands with it. */
 const LEAST = 10;
-/** A cell's least width, px. */
+/** A cell's least width, px; where that leaves few columns, they may be narrower. */
 const CELL = 10;
+const NARROW = 5;
+const FEW = 30;
 
 const rowOfNs = (ns: number): number =>
   Math.max(LEAST, Math.ceil(Math.log2(Math.max(1, ns)) - 1e-9));
 
 /** Columns that are wide enough to be pressed, and the time that whole ones cover. */
 export function timeOf(from: number, to: number, widthPx: number) {
-  const columns = Math.max(4, Math.floor(widthPx / CELL));
-  const g = logGrid(from, to, columns);
+  const fit = (cell: number) => logGrid(from, to, Math.max(4, Math.floor(widthPx / cell)));
+  const wide = fit(CELL);
+  const isFew = wide !== null && (to - from) / wide.stepMs < FEW;
+  const g = isFew ? fit(NARROW) : wide;
   const step = g?.stepMs ?? LOG_LADDER_MS.at(-1) ?? to - from;
   const start = Math.floor(from / step) * step;
   return { from: start, to: Math.max(start + step, Math.ceil(to / step) * step), step };

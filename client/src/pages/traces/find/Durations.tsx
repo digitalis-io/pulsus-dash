@@ -164,7 +164,7 @@ function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
   return (
     <p className={cx(styles['amount'])}>
       <b>{amount(grid.total, p.ofRequests)}</b> {how}
-      {traces === null && isCut && ` ${[tf('pic.cut'), ...notes].join(' ')}`}
+      {traces === null && isCut && `. ${[tf('pic.cut'), ...notes].join(' ')}`}
     </p>
   );
 }

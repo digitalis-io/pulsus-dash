@@ -214,7 +214,8 @@ function useListed(
   const own = uncounted(r) === null;
   const query = searchText(r, sel);
   const limit = limitOf(p, sel);
-  const [from, to] = [sel?.from ?? t?.from ?? 0, sel?.to ?? t?.to ?? 0];
+  // The time that was asked for, or that of the cells: the picture may begin and end a little beyond the former.
+  const { from, to } = sel ?? s;
   return useQuery({
     ...FRESH,
     queryKey: ['traceList', s.tenant, query, from, to, limit, s.from, s.to, s.epoch],

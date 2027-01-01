@@ -103,7 +103,9 @@ describe('unit:traces-grid', () => {
       to: FROM + 60 * MIN,
       step: MIN,
     });
-    expect(timeOf(FROM, FROM + 60 * MIN, 330).step).toBe(5 * MIN);
+    expect(timeOf(FROM, FROM + 60 * MIN, 330).step).toBe(MIN);
+    expect(timeOf(FROM, FROM + 60 * MIN, 250).step).toBe(5 * MIN);
+    expect(timeOf(FROM, FROM + 180 * MIN, 1000).step).toBe(5 * MIN);
   });
 });
 
