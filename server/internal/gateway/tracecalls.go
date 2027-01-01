@@ -90,6 +90,7 @@ func (a *analysisRoutes) serveCalls(w http.ResponseWriter, r *http.Request) {
 
 func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c callsAsked) (out api.TraceCallsResponse, err error) {
 	s := newLeftOut()
+	asked := q.listWindow
 	if now := a.q.now().UnixMilli(); q.from < now { // what hasn't been has no calls
 		q.to = min(q.to, now)
 	}
@@ -114,7 +115,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	}
 
 	// 2. What names those that record nothing, which doesn't change so fast and is asked once in ten minutes, and the source's own numbers.
-	again := key(q.rc, "calls_outside", q.steps.Then("").Query, strconv.FormatInt(q.to-q.from, 10), strconv.FormatInt(q.to/splitsAge.Milliseconds(), 10))
+	again := key(q.rc, "calls_outside", q.steps.Then("").Query, strconv.FormatInt(asked.to-asked.from, 10), strconv.FormatInt(asked.to/splitsAge.Milliseconds(), 10))
 	var outside []traceplan.Attribute
 	v, isKnown := a.callers.get(again)
 	if isKnown {
@@ -274,6 +275,7 @@ func fittingNames(c callsAsked, names []traceplan.Attribute, s *leftOut) (_ []tr
 	names = slices.DeleteFunc(names, func(at traceplan.Attribute) bool { return (c.outside == nil || at != *c.outside) && !askable(at) })
 	reserved := all - len(names)
 	s.reserved(reserved)
+	unread = reserved > 0 || len(names) > callOutside
 	names = names[:min(len(names), callOutside)]
 	var split []traceplan.Attribute
 	if c.split.Scope != "" {
@@ -286,7 +288,7 @@ func fittingNames(c callsAsked, names []traceplan.Attribute, s *leftOut) (_ []tr
 	if long > 0 {
 		s.info(counted(long, "attribute wasn't looked at: its name is too long", "attributes weren't looked at: their names are too long"))
 	}
-	return names, reserved+long > 0
+	return names, unread || long > 0
 }
 
 // callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.

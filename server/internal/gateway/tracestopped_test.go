@@ -213,11 +213,10 @@ func TestTraceHeldRangeHangs(t *testing.T) {
 	a, _, ask := clocked(t, up, listTo+3_600_000)
 	a.within, a.quickIn = 3*time.Second, 0
 	body := slicedBody(firstSteps, listFrom, listTo, 12, "")
-	if x := ask(body); len(x.Slices) != 2 {
-		t.Fatalf("%d slices: nothing hangs", len(x.Slices))
-	}
-	if x := ask(body); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "in time") {
-		t.Errorf("%d of 12 slices at the second request, %+v", len(x.Slices), x.Completeness)
+	for again := range 3 {
+		if x := ask(body); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "1 of 12 parts of the time couldn't be read in time") {
+			t.Errorf("request %d: %d of 12 slices, %+v", again+1, len(x.Slices), x.Completeness)
+		}
 	}
 }
 

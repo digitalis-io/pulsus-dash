@@ -103,18 +103,18 @@ type sliceKey struct {
 }
 
 type keptSlice struct {
-	key   sliceKey
-	at    time.Time // when it was read
-	size  int
-	s     *heldSlice
-	tries int // without a slice that can be kept; then s is nil
+	key  sliceKey
+	at   time.Time // when it was read
+	size int
+	s    *heldSlice
+	note sliceNote // when s is nil
 }
 
 func newKeptSlices(now func() time.Time) *keptSlices {
 	return &keptSlices{now: now, most: slicesKept, order: list.New(), m: map[sliceKey]*list.Element{}}
 }
 
-// get answers a slice, or how often it was tried in vain.
+// get answers a slice, or what is known of it.
 func (k *keptSlices) get(key sliceKey) (*heldSlice, sliceNote) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -128,7 +128,7 @@ func (k *keptSlices) get(key sliceKey) (*heldSlice, sliceNote) {
 		return nil, sliceNote{}
 	}
 	k.order.MoveToFront(e)
-	return x.s, sliceNote{tries: x.tries}
+	return x.s, x.note
 }
 
 func (k *keptSlices) put(key sliceKey, s *heldSlice) {
@@ -137,18 +137,14 @@ func (k *keptSlices) put(key sliceKey, s *heldSlice) {
 	k.set(&keptSlice{key: key, size: s.bytes(), s: s})
 }
 
-// try notes that a slice was asked for and can't be kept; inVain: it failed, hung or was stopped early, and not only isn't finished yet.
-func (k *keptSlices) try(key sliceKey, inVain bool) {
+// note keeps what is known of a slice, if that isn't there: another run may have read it meanwhile.
+func (k *keptSlices) note(key sliceKey, n sliceNote) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	tries := 0
-	if e := k.m[key]; e != nil {
-		tries = e.Value.(*keptSlice).tries
-		k.drop(e)
+	if e := k.m[key]; e != nil && e.Value.(*keptSlice).s != nil {
+		return
 	}
-	if inVain {
-		k.set(&keptSlice{key: key, size: triedBytes, tries: tries + 1})
-	}
+	k.set(&keptSlice{key: key, size: triedBytes, note: n})
 }
 
 func (k *keptSlices) set(x *keptSlice) {
@@ -175,5 +171,3 @@ type sliceNote struct {
 	alone  bool // it failed or hung by itself, so it is read alone
 	failed bool // and it was the source that failed
 }
-
-func (k *keptSlices) note(sliceKey, sliceNote) {}

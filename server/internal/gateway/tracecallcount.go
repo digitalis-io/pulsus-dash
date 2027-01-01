@@ -917,7 +917,8 @@ func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
 		// With 24 values of the same weight the ten listed would have ten parts of 24. One with more can't name boxes, but if its texts are
 		// short, as addresses are, they tell who was called and who wasn't.
 		many := x.values >= compareValues && x.listed < 0.4*c.have[0]
-		if c.rest = c.score <= 0 || many; c.rest && (2*c.have[0] < float64(all[0]) || many && x.long > callShortText*x.values) {
+		// One of which each call has its own, such as a number of a request, tells nothing and would only make calls differ.
+		if c.rest = c.score <= 0 || many; c.rest && (2*c.have[0] < float64(all[0]) || many && (x.long > callShortText*x.values || x.listed < float64(2*x.values))) {
 			continue
 		}
 		list = append(list, c)
