@@ -274,10 +274,12 @@ func (m *model) make(p *somebody) {
 }
 
 func (m *model) save(p *somebody, older bool) {
-	b := m.boardFor(p)
-	if b == nil {
-		return
+	if b := m.boardFor(p); b != nil {
+		m.saveBoard(p, b, older)
 	}
+}
+
+func (m *model) saveBoard(p *somebody, b *modelBoard, older bool) {
 	m.say("%s saves %s (older server: %v)", p.name, b.uid, older)
 	raw, title := m.raw()
 	_, err := m.e.svc.SaveBoard(m.ctx(p), p.rc, b.uid, m.etag(b), raw, "note of "+p.name)
@@ -417,10 +419,12 @@ func (m *model) folders(p *somebody) {
 }
 
 func (m *model) remove(p *somebody, older bool) {
-	b := m.boardFor(p)
-	if b == nil {
-		return
+	if b := m.boardFor(p); b != nil {
+		m.removeBoard(p, b, older)
 	}
+}
+
+func (m *model) removeBoard(p *somebody, b *modelBoard, older bool) {
 	m.say("%s deletes %s (older server: %v)", p.name, b.uid, older)
 	m.must(m.e.svc.DeleteBoard(m.ctx(p), p.rc, b.uid, m.etag(b)))
 	b.deleted = true
@@ -432,6 +436,36 @@ func (m *model) remove(p *somebody, older bool) {
 	b.events = append(b.events, modelEvent{kind: store.EventDelete, version: len(b.versions), by: p, public: !b.at.private()})
 	d := b.events[len(b.events)-1]
 	b.deletion = &d
+}
+
+// away is what single steps seldom make together: a board that was deleted in private goes to Shared with its folder, by an older server, and back; then
+// it is brought back, saved and shared. What was deleted never was live in Shared.
+func (m *model) away(p *somebody) {
+	if p.home == nil || !sees(p, m.shop) {
+		return
+	}
+	if m.shop.area() == nil {
+		m.moveFolder(p, false)
+	}
+	var b *modelBoard
+	for _, x := range m.boards {
+		if !x.deleted && x.at.in(m.shop) {
+			b = x
+		}
+	}
+	if b == nil {
+		return
+	}
+	m.saveBoard(p, b, false)
+	m.removeBoard(p, b, false)
+	m.moveFolder(p, true)
+	m.moveFolder(p, false)
+	m.say("%s brings %s back", p.name, b.uid)
+	storetest.Exec(m.t, m.e.db.SuperURL, "UPDATE boards SET deleted_at = NULL, delete_event = NULL WHERE uid = $1", b.uid)
+	b.deleted, b.deletion = false, nil
+	m.saveBoard(p, b, false)
+	m.saveBoard(p, b, false)
+	m.moveFolder(p, false)
 }
 
 // turnOn is the day people sign in: the area of all becomes a folder that everybody sees.
@@ -663,7 +697,9 @@ func TestBoardHistoryWho(t *testing.T) {
 					older := i%3 == 0
 					for range whoSteps {
 						p, old := m.actor(), older && m.r.IntN(3) == 0
-						switch k := m.r.IntN(20); {
+						switch k := m.r.IntN(21); {
+						case k == 20:
+							m.away(p)
 						case k < 3 || len(m.boards) == 0:
 							if len(m.boards) < 5 {
 								m.make(p)
@@ -680,7 +716,7 @@ func TestBoardHistoryWho(t *testing.T) {
 							m.deleteFolder(p)
 						case k < 19 && m.r.IntN(3) == 0:
 							m.turnOn()
-						case k >= 19 && m.r.IntN(3) == 0:
+						case k == 19 && m.r.IntN(3) == 0:
 							m.leave()
 						}
 						m.check(false)
