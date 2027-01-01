@@ -3,11 +3,14 @@ package gateway
 import (
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 )
 
 // What one person's look means for the others (T07-042, T07-033).
@@ -110,4 +113,35 @@ func TestLogBeginKeepsAGoodOne(t *testing.T) {
 	if out := v.once(time.Hour, `,"retry":true`); out.Text != nil && *out.Text == `{service=~".+"}` {
 		t.Error("the query that is refused is given again")
 	}
+}
+
+// A value that is cut out of a line holds all of it in memory, unless it is a copy.
+func TestCountedFieldsHoldNoLine(t *testing.T) {
+	line := strings.Repeat("user=u0 level=info msg=secret ", 20)
+	s := &sample{total: 1, all: true}
+	s.Add([]pulsusdb.SampleLine{{Fields: []pulsusdb.LogField{
+		{Name: line[0:4], Source: pulsusdb.SourceLine, Parser: pulsusdb.ParserLogfmt, Path: []string{line[0:4]}, Value: line[5:7]},
+		{Name: line[8:13], Source: pulsusdb.SourceLine, Parser: pulsusdb.ParserLogfmt, Path: []string{line[8:13]}, Value: line[14:18]}}}})
+	where := func(s string) uintptr { return uintptr(unsafe.Pointer(unsafe.StringData(s))) } // #nosec G103 -- only compared
+	check := func(what, s string) {
+		if at := where(s); at >= where(line) && at < where(line)+uintptr(len(line)) {
+			t.Errorf("the %s %q is a part of its line", what, s)
+		}
+	}
+	c := countFields(s)
+	if len(c.fields) != 2 || c.level == nil {
+		t.Fatalf("%+v", c)
+	}
+	for _, f := range c.fields {
+		check("name", f.Name)
+		for _, p := range f.Path {
+			check("path", p)
+		}
+		for _, x := range f.Values {
+			check("value", x.Value)
+		}
+	}
+	check("name of the level", c.level.Field)
+	k := countKinds(&pulsusdb.PatternsResult{Patterns: []pulsusdb.Pattern{{Template: line[:30]}}}, 0, 60)
+	check("kind", k.rows[0].template)
 }
