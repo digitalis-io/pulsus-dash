@@ -30,11 +30,12 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `GET /api/dash/v1/prom/metadata` | `tenant`, `metric` (optional), `limit` | `PromMetadataResponse` | 10 s |
 | `POST /api/dash/v1/query/logql/range?tenant=<slug>` | `{"query", "from", "to", "width_px", "limit"?, "direction"?, "cursor"?, "timeout_ms"?, "vars"?, "min_step_ms"?, "scrape_ms"?, "filters"?}` (`query` is the raw text) | `LogqlRangeResponse`: a log page (`kind: streams`) or frames streamed on the grid (`kind: series`), `planned` after `kind` | `timeout_ms`, shared by every upstream request of the page |
 | `POST /api/dash/v1/query/logql/volume?tenant=<slug>` | `{"query", "from", "to", "width_px", "timeout_ms"?, "vars"?, "filters"?}` | `LogqlVolumeResponse`, `planned` first, one frame per level | `timeout_ms` |
-| `POST /api/dash/v1/query/logql/patterns?tenant=<slug>` | `{"query", "from", "to", "baseline", "templates"?, "timeout_ms"?, "vars"?, "filters"?}` | `LogqlPatternsResponse`: `kind` (`patterns`, `statuses` or `pipeline`), then `planned` ([The patterns route](#the-patterns-route-t26-042)) | `timeout_ms`, shared by every upstream call |
-| `POST /api/dash/v1/query/logql/fields?tenant=<slug>` | `{"query", "from", "to", "values"?, "vars"?, "filters"?}` | `LogqlFieldsResponse` ([Log fields](#log-fields-t07-033)) | 20 s |
+| `POST /api/dash/v1/query/logql/patterns?tenant=<slug>` | `{"query", "from", "to", "baseline"?, "shared"?, "templates"?, "timeout_ms"?, "vars"?, "filters"?}` | `LogqlPatternsResponse`: `kind` (`patterns`, `statuses` or `pipeline`), then `planned` ([The patterns route](#the-patterns-route-t26-042)) | `timeout_ms`, shared by every upstream call |
+| `POST /api/dash/v1/query/logql/fields?tenant=<slug>` | `{"query", "from", "to", "values"?, "shared"?, "vars"?, "filters"?}` | `LogqlFieldsResponse` ([Log fields](#log-fields-t07-033)) | 20 s |
 | `POST /api/dash/v1/query/logql/field-values?tenant=<slug>` | as above without `values`; `"field"`, `"source"?`, `"limit"?` | `LogqlFieldValuesResponse` | 20 s |
 | `POST /api/dash/v1/query/logql/compare?tenant=<slug>` | `{"query", "from", "to", "ref_from"?, "ref_to"?, "vars"?, "filters"?}` | `LogqlCompareResponse` | 20 s |
 | `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
+| `POST /api/dash/v1/query/logql/begin?tenant=<slug>` | `{"from", "to", "filters"?, "timeout_ms"?, "retry"?}` | `LogqlBeginResponse` ([A query of everything](#a-query-of-everything-t07-042)) | 10 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
 | `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` | 20 s |
@@ -1305,6 +1306,8 @@ record (T06-006, T06-009).
 | `LogVolume` | `logs_volume` | `GET /api/logs/v1/query_range` | `query` (the planned volume text below, byte for byte), `start` = grid start, `end` = grid end, `step` | yes | yes |
 | `LogQuery` | `logs_query` | `GET /api/logs/v1/query` (a POST form over 8 KiB) | `query` (byte for byte), `time` (ns), `limit=1000`, `direction=backward`; decoded whole: a vector or a scalar, anything else (a log query's `streams`) is `KindProtocol` | yes | yes |
 | `LogPatterns` | `logs_patterns` | `GET /api/logs/v1/patterns` (a POST form over 8 KiB) | `query` (a stream selector, byte for byte), `start`, `end` (ns), `step` (`<n>ms`); decoded whole, at most 1 000 entries kept ([the patterns route](#the-patterns-route-t26-042)) | yes | no (the route deadline) |
+| `LogSizes` | `logs_sizes` | `GET /api/logs/v1/volume` | `query` (matchers alone), `start`, `end` (ns), `limit=5000`; `targetLabels` for the bytes of each value of a label, else `aggregateBy=labels` for those of the streams that have each label named in the query. No line is read | yes | no (4 s by its caller) |
+| `LogLabelNumbers` | `logs_label_numbers` | `GET /api/logs/v1/detected_labels` | `start`, `end`; `query` only when set; the list is in `detectedLabels` | yes | no (10 s) |
 | `LogSample` | `logs_query_range` | `GET /api/logs/v1/query_range`, once | as `LogQueryRange`, `direction=backward`; only the fields of the lines are returned, never the lines | yes | yes |
 | `LogLabels` | `logs_labels` | `GET /api/logs/v1/labels` | `start`, `end`; `query` only when set | yes | no (10 s) |
 | `LogLabelValues` | `logs_label_values` | `GET /api/logs/v1/label/<name, path-escaped>/values` | as `LogLabels` | yes | no (10 s) |
@@ -1532,6 +1535,7 @@ The step of every `/patterns` call is `max(10 s, ⌈(to − from) / 600 000⌉ �
 | Planned text | `templates` | Upstream calls | 200 body |
 |---|---|---|---|
 | One closed stream selector, nothing else (`{app="x"}`) | ignored (still checked) | `/patterns` over W and over B in parallel, then at most 10 counts | `kind: patterns` |
+| The same, without `baseline` | absent | `/patterns` over W | `kind: patterns` without `status`, `baseline_empty` and `pattern_coverage` |
 | Anything else (`{app="x"} \|= "err"`, a metric query) | absent | none | `{"kind":"pipeline","planned":{…}}` |
 | Anything else, with a closed first selector | present | `/patterns` over B for the first selector, then at most 10 counts over the whole text | `kind: statuses` |
 | No closed selector (`{app="x"`) | present | none | 400 `/query` `query.invalid`, with `planned` |
@@ -1546,8 +1550,8 @@ server: the browser builds its own templates from the lines it already has
 ```json
 {"kind":"patterns","planned":{"query":"{app=\"checkout\"}","expanded":"{app=\"checkout\"}","bytes":16,"step_ms":60000},
  "step_ms":60000,"baseline_empty":false,"truncated":false,
- "patterns":[{"template":"timeout calling payments after <_>","total":1832,"bins":[0,…,48,…,56],"status":"new"},
-   {"template":"GET <_> <_> <_>","total":900,"bins":[15,…,15],"status":"seen"}],
+ "patterns":[{"template":"timeout calling payments after <_>","total":1832,"bins":[0,…,48,…,56],"level":"error","status":"new"},
+   {"template":"GET <_> <_> <_>","total":900,"bins":[15,…,15],"level":"info","status":"seen"}],
  "completeness":{"truncated":false,"warnings":[],"infos":[],"query_id":"…","approximation":"pattern_diff",
    "pattern_coverage":{"list_cap":1000,"verify_cap":10,"candidates":1,"verified_new":1,"verified_seen":0,"unverified":0,"saturated":false}}}
 ```
@@ -1556,7 +1560,8 @@ server: the browser builds its own templates from the lines it already has
   route merges them into one row at the template's first position, the counts added. `bins` are
   60 sparkline bins over W (a sample at `t` falls in bin `⌊(t − from) × 60 / (to − from)⌋`, samples
   before W in the first and at or after its end in the last); `total` is their sum. Totals and bins
-  stop at 2⁶³ − 1 rather than wrap, and `pattern_coverage.saturated` says so.
+  stop at 2⁶³ − 1 rather than wrap, and `pattern_coverage.saturated` says so. `level` is the one that most of the row's lines have.
+- **`shared: true`** is for the log page: W goes to the grid of [what is counted for all](#what-is-counted-for-all), and is in the body as `from`, `to` and `as_of`. W's list is one answer, what is new in it since B another, which is made once somebody asks with a `baseline`. Their reads take places of the [budget](#log-fields-t07-033). Not with `templates` (400 `field.unexpected`).
 - **Statuses.** With an empty baseline (`baseline_empty`: B listed nothing) every row is `seen`
   and nothing is counted: there is nothing to be new against. Otherwise a row whose template B
   lists is `seen`; every other row is a **candidate**.
@@ -1657,7 +1662,28 @@ stages; 400 `/from` `range.too_long` over 31 days, or 7 for each stretch of `com
 keep boards waiting. One run uses at most half of those (at least one) and its own reads wait for each other as long as it lasts, so it never refuses
 itself and leaves room for a second person. For places that others hold a read waits 7 s, then the answer is 429. When the run's 20 s end, the parts not read are `missed`. Requests with the same planned text, times, tenant binding and data
 scope at the same time are one run, whoever asks; those with access tokens are apart, since they have places of their own. The run is cancelled when the
-last request has gone. Nothing about log lines is kept after it.
+last request has gone. Nothing about log lines is kept after it, but for what is counted for all.
+
+#### What is counted for all
+
+Many open the log page over everything at about the same time. With `shared: true` the fields and the kinds of line are counted once for them (`countedOnce`, `internal/gateway/logcounted.go`):
+
+| Matter | Rule |
+|---|---|
+| Times | `from` goes down and `to` up to a whole minute, or 5 minutes when they are over 6 hours apart. So people whose clocks differ by seconds ask for the same. The answer has the window as `from`, `to`, and `as_of` |
+| Kept | names, types and numbers of the fields with up to ten values each; kinds of line with their numbers; what is new among them. As they come from the redactor, for 1 minute, or 5 when the range is over 6 hours |
+| Never kept | a line, the sample, anything on a disk or in our log |
+| By | tenant binding, data scope, whether by access token, planned text with its filters, window, and a hash of what the redactor takes out, so that another password begins anew. Permission and scope are checked before |
+| Failures | one that took too long or was refused is kept as long, so that it isn't tried again at once |
+| Room | 16 MiB a server, 8 of a tenant binding, whose oldest goes; an answer over 1 MiB is given but not kept |
+
+| Reads when the log page opens | First person | Others in the same minute | 2 to 5 minutes later |
+|---|---|---|---|
+| a query of everything | 6, at most 25 | 0 | 0 |
+| fields | 5 | 0 | 5; over 6 hours 0 |
+| kinds of line | 1 | 0 | 1; over 6 hours 0 |
+
+Who asks across an edge of the grid begins a new count.
 
 **Logs.** One debug record for each answer (`logql_fields`, `logql_field_values`, `logql_compare`) with numbers only.
 
@@ -1703,6 +1729,37 @@ A run makes 10 counts at most, one after the other. With one too big name among 
 
 Refusals: 400 `/label` `field.pattern`; 400 `/from` `range.too_long` over a day. The debug record is `logql_places`, with numbers only and `kept` for an answer without a run.
 
+### A query of everything (T07-042)
+
+`POST …/query/logql/begin` gives the log page a query to open with (`internal/gateway/logbegin.go`). How to use it is in [the API guide](../api/queries.md#a-query-for-everything).
+
+**The label.** `LogLabelNumbers` gives the labels of the last day of the range (of the last 6 hours or hour when it is shorter) with their numbers of values. Those with at most 1,000 come into question, or if there are none, all.
+Up to five are measured by `LogSizes`, each read as `{a=~".+", b=~".*", c=~".*", …}` with `aggregateBy=labels`: it tells the bytes of the streams that have `a`, and how many of these have `b` and `c` too. That makes few reads enough, and a label with one value isn't
+mistaken for the widest. The first is the one that shared boards ask for most (`SharedLogQueries`, as for the metrics), else with the fewest values; then in turn the one with the least of the bytes seen and the one with the most. The label with the most bytes wins; of equals, the one on boards, then the one with more values.
+
+**Too many streams.** PulsusDB used to refuse a query over 100,000 streams of a month; newer ones don't. A label that is refused is searched, the one with the most values first:
+
+1. `placeSearch` halves the values, as for the [places](#places-t07-035), 10 reads a look. One that is refused alone is left out. Then all others are tried at once.
+2. If no single one is to blame, the value with the most bytes is left out, and the others are tried.
+3. More than 5 values, or half of them: the label isn't taken, and the next one is searched. When the reads are used up, the answer has `text: null` and `pending`, and the next request goes on where this one stopped.
+
+**What is missing.** `covers` is `some` when a measured label has bytes on streams without the chosen one, else `unknown`. The share of what is left out is read in parts, `{L=~"…", M="v"}` for each value of another label of at most ten and for `M=""`, since as a whole it is refused; if one of them is refused, too, there is no number.
+Where nothing is left out the first answer has all of this. Else the shares follow in a run of its own, `pending` until then. If the look for the query left too few reads for them, they are read 10 minutes later, when somebody asks.
+
+| Kept | For | By |
+|---|---|---|
+| The choice, with `covers` and `measured` | 6 h; 10 min when a read was late or nothing has lines; 1 min when nothing was found in time. After an hour it is given while it is made anew. `retry` begins anew, once a minute for everybody | tenant binding, data scope, whether by access token, a hash of what the redactor takes out, filters, and the time (below) |
+| Values to leave out, where the search stands | 6 h | the same and the label |
+| The shares | 6 h; 10 min when a read was late or missing | the same and the choice: with a new one they are read anew |
+| Sizes, numbers and values of labels | 5 min; pauses after a late or refused one as for the [lists](#lists-of-any-size-t07-041) | the same and the stretch, on the grid of the lists |
+
+**One time never decides for another.** Ranges that end now (at most 5 minutes ago) and for which the last hour, 6 hours or day is measured share one choice on a day (UTC). Any other range has its own, shared only with who asks for the same.
+A look that finds no query, or that couldn't see all, leaves a kept one in place, unless PulsusDB refuses that by now. It goes on to its end, 10 s at most, when the one who asked doesn't wait.
+
+**Not checked:** a PulsusDB that refuses too many streams counts those of the whole month, but only the last day of the range is tried. In a range that reaches into the month before, or that had other large values last week, the query may be refused all the same; then the page has to say so. Newer ones refuse nothing.
+One look makes 25 reads at most, each of 4 s, one after the other, and ends after 10 s with the best it has. It ends, too, at the second late read, or at the first once something is measured.
+4 MiB of a tenant binding and 16 MiB in all are kept. A `$` in a value is written `\x24`, so that it isn't taken for a variable. The debug record is `logql_begin`, with numbers only.
+
 ### Lists of the PromQL page (T07-036)
 
 `GET …/prom/start` and `POST …/prom/{lists,label-heads,values}` (`internal/gateway/promreads.go`, `promstart.go`, `promlists.go`). How to use them
@@ -1731,7 +1788,7 @@ The small charts go by the same. The planner of queries, which boards use, takes
 
 **The start** is two answers. The metrics are the names of the last hour (10,000 at most), the metadata and the series per metric; the labels
 are their names and a sample: the series of 150 metrics of at most 20 series each, evenly over the names, in one read. `uses` counts the PromQL queries of panels and variables of the organisation's live **shared** boards that name a metric, or a label in a matcher, `by` or `on`
-(`prom.Uses`, over at most 5,000 different texts of at most 8 KiB). The statement (`SharedBoardPromQueries`) knows no viewer: a Personal board doesn't count for its owner either.
+(`prom.Uses`, over at most 5,000 different texts of at most 8 KiB). The statement (`SharedBoardQueries`) knows no viewer: a Personal board doesn't count for its owner either.
 In a query with variables outside strings a name, a duration and a number are tried in their place; one that still can't be read counts for nothing.
 
 A renewal needs nobody who waits. There is one at a time for each key, and after a failed one the next comes a minute later at the earliest; the old answer

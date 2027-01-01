@@ -3,11 +3,13 @@ package gateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -38,6 +40,8 @@ type logPatternsRequest struct {
 	Vars      vars.Map  `json:"vars"`
 	// Filters are the label filters (#193), checked by the planner.
 	Filters []labelfilter.Filter `json:"filters"`
+	// Shared: the kinds of a time on the grid of countedOnce, counted once for all who ask for them.
+	Shared bool `json:"shared"`
 }
 
 // rawQuery is readBody's UTF-8 pointer: bad bytes in the query are /query, else /vars.
@@ -77,9 +81,9 @@ type patternCoverage struct {
 // patternRow is one template of W, its levels merged.
 type patternRow struct {
 	template string
+	level    string // the one with most lines
 	total    int64
 	bins     [logplan.SparkBins]int64
-	status   patternStatus
 }
 
 // unverifiedWarning is the warning of n candidates no count proved (T26-042).
@@ -140,13 +144,15 @@ func appendPatternCompleteness(b []byte, c pulsusdb.Completeness, cov patternCov
 	return append(b, "}}"...)
 }
 
-// patternsWindow is the validated request: W, the baseline window B and the templates.
+// patternsWindow is the validated request: W, the baseline window B, if there is one, and the templates.
 type patternsWindow struct {
 	tenant    string
 	from, to  int64
 	lo, hi    int64 // B
 	templates []string
 	timeout   time.Duration
+	baseline  string // "": none, and no statuses
+	shared    bool
 }
 
 // readPatterns is steps 1–6 of the request order (plan #375 §4.1): the window, or false once the
@@ -158,13 +164,16 @@ func readPatterns(w http.ResponseWriter, r *http.Request, req *logPatternsReques
 	}
 	if e == nil {
 		e = firstError(required("query", req.Query != nil), required("from", req.From != nil), required("to", req.To != nil),
-			required("baseline", req.Baseline != nil))
+			required("baseline", req.Baseline != nil || req.Templates == nil))
+		if e == nil && req.Shared && req.Templates != nil {
+			e = fieldError("/templates", "field.unexpected", "shared is for the kinds of line that the source lists, without templates")
+		}
 	}
 	if e != nil {
 		writeReqError(w, e)
 		return patternsWindow{}, false
 	}
-	pw := patternsWindow{tenant: tenant, from: *req.From, to: *req.To}
+	pw := patternsWindow{tenant: tenant, from: *req.From, to: *req.To, shared: req.Shared}
 	timeout, te := timeoutOf(req.TimeoutMs)
 	if e := firstError(rangeIf(pw.from < 0, "/from", "from must be at least 0"), toBeyond(pw.to),
 		rangeIf(pw.from >= pw.to, "/to", "to must be after from"), te); e != nil {
@@ -172,11 +181,23 @@ func readPatterns(w http.ResponseWriter, r *http.Request, req *logPatternsReques
 		return patternsWindow{}, false
 	}
 	pw.timeout = timeout
+	if pw.shared {
+		s := stretch{pw.from, pw.to}.forAll()
+		pw.from, pw.to = s.from, s.to
+		if e := toBeyond(pw.to); e != nil {
+			writeReqError(w, e)
+			return patternsWindow{}, false
+		}
+	}
+	if req.Baseline == nil {
+		return pw, true
+	}
 	bl, ok := logplan.ParseBaseline(*req.Baseline)
 	if !ok {
 		writeReqError(w, fieldError("/baseline", "field.range", "baseline must be prev, 1d or 7d"))
 		return patternsWindow{}, false
 	}
+	pw.baseline = *req.Baseline
 	pw.lo, pw.hi = logplan.BaselineWindow(bl, pw.from, pw.to)
 	if pw.lo < 0 {
 		writeReqError(w, fieldError("/baseline", "field.range", "the baseline window starts before 1970"))
@@ -198,7 +219,8 @@ func readPatterns(w http.ResponseWriter, r *http.Request, req *logPatternsReques
 }
 
 // servePatterns is POST /api/dash/v1/query/logql/patterns (T26-042).
-func (q *dataRoutes) servePatterns(w http.ResponseWriter, r *http.Request) {
+func (a *analysisRoutes) servePatterns(w http.ResponseWriter, r *http.Request) {
+	q := a.q
 	var req logPatternsRequest
 	pw, ok := readPatterns(w, r, &req)
 	if !ok {
@@ -235,11 +257,14 @@ func (q *dataRoutes) servePatterns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pr := patternsRun{q: q, w: w, r: r, ctx: ctx, rc: dataRequestCtx(r, tc), tc: tc, planned: planned, pw: pw, sel: sel}
-	if selectorOnly {
+	switch {
+	case !selectorOnly:
+		pr.statuses()
+	case pw.shared:
+		a.sharedKinds(pr)
+	default:
 		pr.list()
-		return
 	}
-	pr.statuses()
 }
 
 // writePatternsBody writes a 200 JSON body.
@@ -260,7 +285,19 @@ type patternsRun struct {
 	planned logplan.Planned
 	pw      patternsWindow
 	sel     string // the first (selector-only: the only) closed selector
+	turns   *turns // of a shared run: its reads take the places of T07-036
 }
+
+// read runs one read.
+func (p *patternsRun) read(ctx context.Context, f func() error) error {
+	if p.turns == nil {
+		return f()
+	}
+	return p.turns.read(ctx, f)
+}
+
+func (p *patternsRun) ranged() [2]int64 { return [2]int64{p.pw.from, p.pw.to} }
+func (p *patternsRun) before() [2]int64 { return [2]int64{p.pw.lo, p.pw.hi} }
 
 // fetch runs the /patterns calls over windows in parallel, each writing its own slot; the first
 // error cancels the others.
@@ -270,9 +307,10 @@ func (p *patternsRun) fetch(windows ...[2]int64) ([]*pulsusdb.PatternsResult, er
 	step := logplan.PatternStepMs(p.pw.from, p.pw.to)
 	for i, win := range windows {
 		g.Go(func() error {
-			res, err := p.q.d.PulsusDB.LogPatterns(gctx, p.rc, pulsusdb.PatternsQuery{Query: p.sel, StartMs: win[0], EndMs: win[1], StepMs: step})
-			out[i] = res
-			return err
+			return p.read(gctx, func() (err error) {
+				out[i], err = p.q.d.PulsusDB.LogPatterns(gctx, p.rc, pulsusdb.PatternsQuery{Query: p.sel, StartMs: win[0], EndMs: win[1], StepMs: step})
+				return err
+			})
 		})
 	}
 	return out, g.Wait()
@@ -292,47 +330,144 @@ func candidatesOf(n int, template func(int) string, inB map[string]struct{}, bas
 	return out
 }
 
-// list is the selector-only branch: W and B, the diff, the verification and the patterns body.
+// list is the selector-only branch: W and, with a baseline, B, the diff, the verification; and the patterns body.
 func (p *patternsRun) list() {
-	res, err := p.fetch([2]int64{p.pw.from, p.pw.to}, [2]int64{p.pw.lo, p.pw.hi})
+	windows := [][2]int64{p.ranged()}
+	if p.pw.baseline != "" {
+		windows = append(windows, p.before())
+	}
+	res, err := p.fetch(windows...)
+	var j *kindsJudged
+	var k *kindsCounted
+	if err == nil {
+		k = countKinds(res[0], p.pw.from, p.pw.to)
+		if p.pw.baseline != "" {
+			j, err = p.judge(k, res[1])
+		}
+	}
 	if err != nil {
 		p.q.failLogPlanned(p.w, p.r, err, p.planned)
 		return
 	}
-	wr, br := res[0], res[1]
-	var cov patternCoverage
-	rows := mergeRows(wr.Patterns, p.pw.from, p.pw.to, &cov)
-	baselineEmpty := br.Entries == 0
-	cands := candidatesOf(len(rows), func(i int) string { return rows[i].template }, templateSet(br.Patterns), baselineEmpty)
-	tpls := make([]string, len(cands))
-	for i, c := range cands {
-		tpls[i] = rows[c].template
-	}
-	outcomes, counts, ok := p.verify(p.sel, tpls, &cov)
-	if !ok {
+	p.answer(k, j, nil)
+}
+
+// sharedKinds is list for all who ask in the same minute. What is new is looked up by itself, once somebody asks.
+func (a *analysisRoutes) sharedKinds(p patternsRun) {
+	fail := func(err error) { a.fail(p.w, p.r, err, p.planned) }
+	if !p.rc.Scope.IsFullTenant() {
+		fail(pulsusdb.NewError(pulsusdb.KindScopeDenied))
 		return
 	}
-	for i, c := range cands {
-		rows[c].status = outcomes[i]
+	// The run isn't this request's: it has its own context, and writes nothing.
+	run := p
+	run.w, run.r, run.turns = nil, nil, a.turns(p.rc)
+	s := stretch{p.pw.from, p.pw.to}
+	v, at, err := a.countedOnce(p.ctx, p.rc, s, "kinds", []string{p.sel}, func(ctx context.Context) (any, int, error) {
+		run := run
+		run.ctx = ctx
+		res, err := run.fetch(run.ranged())
+		if err != nil {
+			return nil, 0, err
+		}
+		k := countKinds(res[0], s.from, s.to)
+		return k, k.size(), nil
+	})
+	if err != nil {
+		fail(err)
+		return
 	}
-	truncated := wr.Entries >= logplan.PatternListCap || br.Entries >= logplan.PatternListCap
-	comp := p.completeness(append([]pulsusdb.Completeness{wr.Completeness, br.Completeness}, counts...), truncated, cov)
+	k := v.(*kindsCounted)
+	var j *kindsJudged
+	if p.pw.baseline != "" {
+		// Its statuses are of the rows of k, whose time is therefore in the key.
+		v, _, err := a.countedOnce(p.ctx, p.rc, s, "new kinds", []string{p.sel, p.pw.baseline, strconv.FormatInt(at.UnixNano(), 10)}, func(ctx context.Context) (any, int, error) {
+			run := run
+			run.ctx = ctx
+			res, err := run.fetch(run.before())
+			if err != nil {
+				return nil, 0, err
+			}
+			j, err := run.judge(k, res[0])
+			return j, 1024 + len(k.rows), err
+		})
+		if err != nil {
+			fail(err)
+			return
+		}
+		j = v.(*kindsJudged)
+	}
+	p.answer(k, j, &at)
+}
 
-	b := make([]byte, 0, 1024+2*len(p.planned.Query)+len(rows)*(128+8*logplan.SparkBins))
+// countKinds makes the rows of W.
+func countKinds(r *pulsusdb.PatternsResult, from, to int64) *kindsCounted {
+	out := &kindsCounted{entries: r.Entries, merged: r.Completeness}
+	out.rows, out.saturated = mergeRows(r.Patterns, from, to)
+	return out
+}
+
+// judge diffs the rows against the baseline and verifies what it lacks.
+func (p *patternsRun) judge(k *kindsCounted, br *pulsusdb.PatternsResult) (*kindsJudged, error) {
+	out := &kindsJudged{statuses: make([]patternStatus, len(k.rows)), empty: br.Entries == 0, cut: br.Entries >= logplan.PatternListCap}
+	cands := candidatesOf(len(k.rows), func(i int) string { return k.rows[i].template }, templateSet(br.Patterns), out.empty)
+	tpls := make([]string, len(cands))
+	for i, c := range cands {
+		tpls[i] = k.rows[c].template
+	}
+	outcomes, counts, err := p.verify(p.sel, tpls, &out.cov)
+	if err != nil {
+		return nil, err
+	}
+	for i, c := range cands {
+		out.statuses[c] = outcomes[i]
+	}
+	out.merged = append([]pulsusdb.Completeness{br.Completeness}, counts...)
+	return out, nil
+}
+
+// answer writes the patterns body. j is nil without a baseline, at with nobody to share it.
+func (p *patternsRun) answer(k *kindsCounted, j *kindsJudged, at *time.Time) {
+	merged, cov, truncated := []pulsusdb.Completeness{k.merged}, patternCoverage{}, k.entries >= logplan.PatternListCap
+	if j != nil {
+		merged, cov, truncated = append(merged, j.merged...), j.cov, truncated || j.cut
+	}
+	cov.Saturated = k.saturated
+	comp := p.completeness(merged, truncated, cov)
+
+	b := make([]byte, 0, 1024+2*len(p.planned.Query)+len(k.rows)*(128+8*logplan.SparkBins))
 	b = p.head(b, "patterns")
 	b = append(b, `,"step_ms":`...)
 	b = strconv.AppendInt(b, logplan.PatternStepMs(p.pw.from, p.pw.to), 10)
-	b = appendDiffFlags(b, baselineEmpty, truncated)
+	if j != nil {
+		b = append(b, `,"baseline_empty":`...)
+		b = strconv.AppendBool(b, j.empty)
+	}
+	b = append(b, `,"truncated":`...)
+	b = strconv.AppendBool(b, truncated)
+	if at != nil {
+		b = fmt.Appendf(b, `,"from":%d,"to":%d,"as_of":%d`, p.pw.from, p.pw.to, at.UnixMilli())
+	}
 	b = append(b, `,"patterns":[`...)
-	for i := range rows {
+	for i := range k.rows {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		b = appendPatternRow(b, &rows[i])
+		b = appendPatternRow(b, &k.rows[i])
+		if j != nil {
+			b = append(b, `,"status":"`...)
+			b = append(b, j.statuses[i].String()...)
+			b = append(b, '"')
+		}
+		b = append(b, '}')
 	}
 	b = append(b, `],"completeness":`...)
-	b = appendPatternCompleteness(b, comp, cov)
-	p.done("patterns", len(rows), cov)
+	if j != nil {
+		b = appendPatternCompleteness(b, comp, cov)
+	} else {
+		b = append(appendCompletenessMembers(b, comp, -1), '}')
+	}
+	p.done("patterns", len(k.rows), cov)
 	writePatternsBody(p.w, append(b, '}'))
 }
 
@@ -353,8 +488,9 @@ func (p *patternsRun) statuses() {
 		tpls[i] = ts[c]
 	}
 	var cov patternCoverage
-	outcomes, counts, ok := p.verify(p.planned.Query, tpls, &cov)
-	if !ok {
+	outcomes, counts, err := p.verify(p.planned.Query, tpls, &cov)
+	if err != nil {
+		p.q.failLogPlanned(p.w, p.r, err, p.planned)
 		return
 	}
 	sts := make([]patternStatus, len(ts))
@@ -410,10 +546,9 @@ func (p *patternsRun) done(kind string, rows int, cov patternCoverage) {
 // verify is the status of each candidate template (T26-042): the first NewVerify with a fragment
 // are counted over text over exactly B, at most countConcurrency at a time; a count that proves
 // presence is seen, one that proves absence is new, and every other candidate is unverified. A
-// count error never fails the request; the route deadline does (504, written here, ok false),
-// and a browser abort writes nothing. counts holds the completeness of each count that answered,
+// count error never fails the request; the route deadline does. counts holds the completeness of each count that answered,
 // in candidate order.
-func (p *patternsRun) verify(text string, cands []string, cov *patternCoverage) ([]patternStatus, []pulsusdb.Completeness, bool) {
+func (p *patternsRun) verify(text string, cands []string, cov *patternCoverage) ([]patternStatus, []pulsusdb.Completeness, error) {
 	out := make([]patternStatus, len(cands))
 	comps := make([]*pulsusdb.Completeness, len(cands))
 	var g errgroup.Group
@@ -431,14 +566,16 @@ func (p *patternsRun) verify(text string, cands []string, cov *patternCoverage) 
 			continue
 		}
 		g.Go(func() error {
-			out[i], comps[i] = p.count(qt)
+			_ = p.read(p.ctx, func() error { // without a place it stays unverified
+				out[i], comps[i] = p.count(qt)
+				return nil
+			})
 			return nil
 		})
 	}
 	_ = g.Wait()
 	if err := p.ctx.Err(); err != nil {
-		p.q.failLogPlanned(p.w, p.r, err, p.planned)
-		return nil, nil, false
+		return nil, nil, err
 	}
 	var counts []pulsusdb.Completeness
 	cov.Candidates = len(cands)
@@ -455,7 +592,7 @@ func (p *patternsRun) verify(text string, cands []string, cov *patternCoverage) 
 			counts = append(counts, *comps[i])
 		}
 	}
-	return out, counts, true
+	return out, counts, nil
 }
 
 // count runs one verification count and judges its answer (T26-042): any finite value > 0 is
@@ -507,27 +644,40 @@ func (p *patternsRun) count(text string) (patternStatus, *pulsusdb.Completeness)
 }
 
 // mergeRows merges W's (template, level) series into one row per template, in PulsusDB's order
-// (first position kept), the counts binned onto W and summed with saturation.
-func mergeRows(ps []pulsusdb.Pattern, from, to int64, cov *patternCoverage) []patternRow {
-	rows := make([]patternRow, 0, len(ps))
+// (first position kept), the counts binned onto W and summed with saturation, and the level of the most lines.
+func mergeRows(ps []pulsusdb.Pattern, from, to int64) (rows []patternRow, saturated bool) {
+	rows = make([]patternRow, 0, len(ps))
 	at := make(map[string]int, len(ps))
+	levels := make([][pulsusdb.LevelCritical + 1]int64, 0, len(ps)) // the lines of each row by level, whatever its spellings
 	for _, pt := range ps {
 		i, ok := at[pt.Template]
 		if !ok {
 			i = len(rows)
 			at[pt.Template] = i
-			rows = append(rows, patternRow{template: pt.Template})
+			rows = append(rows, patternRow{template: strings.Clone(pt.Template)})
+			levels = append(levels, [pulsusdb.LevelCritical + 1]int64{})
 		}
 		row := &rows[i]
+		lines := &levels[i][pulsusdb.LevelOf([]pulsusdb.Label{{Name: "level", Value: pt.Level}})]
 		for _, s := range pt.Samples {
 			k := logplan.BinOf(s.Ms, from, to)
 			var o1, o2 bool
 			row.bins[k], o1 = satAdd(row.bins[k], s.Count)
 			row.total, o2 = satAdd(row.total, s.Count)
-			cov.Saturated = cov.Saturated || o1 || o2
+			*lines, _ = satAdd(*lines, s.Count)
+			saturated = saturated || o1 || o2
 		}
 	}
-	return rows
+	for i, of := range levels {
+		most := pulsusdb.LevelCritical // of equals the worst
+		for l := range of {
+			if x := pulsusdb.Level(len(of) - 1 - l); of[x] > of[most] { // #nosec G115 -- 0 to 6
+				most = x
+			}
+		}
+		rows[i].level = most.String()
+	}
+	return rows, saturated
 }
 
 // templateSet is the templates of a /patterns answer.
@@ -547,7 +697,7 @@ func appendDiffFlags(b []byte, baselineEmpty, truncated bool) []byte {
 	return strconv.AppendBool(b, truncated)
 }
 
-// appendPatternRow appends one LogqlPattern object.
+// appendPatternRow appends one LogqlPattern object, up to its status.
 func appendPatternRow(b []byte, row *patternRow) []byte {
 	b = append(b, `{"template":`...)
 	b = appendString(b, row.template)
@@ -560,7 +710,7 @@ func appendPatternRow(b []byte, row *patternRow) []byte {
 		}
 		b = strconv.AppendInt(b, v, 10)
 	}
-	b = append(b, `],"status":"`...)
-	b = append(b, row.status.String()...)
-	return append(b, `"}`...)
+	b = append(b, `],"level":"`...)
+	b = append(b, row.level...)
+	return append(b, '"')
 }
