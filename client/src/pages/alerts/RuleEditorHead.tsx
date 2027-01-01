@@ -133,7 +133,6 @@ export function RuleEditorHead(p: {
           ? ta('alerts.editor.unsaved')
           : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
       </span>
-      {head !== null && <Times head={head} />}
       {head?.paused === true && (
         <span
           className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
@@ -143,6 +142,7 @@ export function RuleEditorHead(p: {
         </span>
       )}
       {head !== null && <NoDataChip head={head} />}
+      {head !== null && <Times head={head} />}
       <span className={cx(styles['spacer'])} />
       {head !== null && (
         <SilenceButton
