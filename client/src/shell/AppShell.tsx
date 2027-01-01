@@ -35,10 +35,11 @@ export function AppShell() {
   );
 }
 
-/** Widths (px) of the page beside the menu from which its header has room for one line, for one with the start of a range that isn't a quick one, and for all of that range. */
+/** Widths (px) of the page beside the menu from which its header has room for one line, for one with the start of a range that isn't a quick one, and for all of that range: one of over a
+ * year beside a board's shortest name, its buttons and a silence about to end (`e2e:header-narrow`). */
 const ROOM_LINE = 480;
 const ROOM_START = 620;
-const ROOM_RANGE = 768;
+const ROOM_RANGE = 848;
 /** `lines`: two, as on a phone, where the page has the whole window. `short`: one, with the start of such a range. */
 function headerAt(width: number, isQuick: boolean): 'lines' | 'short' | undefined {
   if (width === 0 || width >= ROOM_RANGE) return undefined;
