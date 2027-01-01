@@ -58,7 +58,8 @@
    "flags": [],
    "data": "error",
    "history": true,
-   "outbox": true
+   "outbox": true,
+   "unseen": "nodata"
   },
   {
    "t": "2026-01-01T12:01:00Z",

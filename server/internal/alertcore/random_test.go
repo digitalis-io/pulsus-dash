@@ -88,7 +88,7 @@ type rxTransition struct {
 	Data    string `json:"data"`
 	History bool   `json:"history"`
 	Outbox  bool   `json:"outbox"`
-	Gone    bool   `json:"gone,omitempty"`
+	Unseen  State  `json:"unseen,omitempty"`
 }
 
 type rxCase struct {
@@ -223,7 +223,7 @@ func randomCorpus(t *testing.T) []byte {
 			c.Ticks = append(c.Ticks, tk)
 			for _, r := range recs {
 				c.Expect = append(c.Expect, rxTransition{T: rxTime(r.T), From: r.From, To: r.To, Flags: r.Flags, Data: string(r.Data),
-					History: r.History, Outbox: r.Outbox, Gone: r.Gone})
+					History: r.History, Outbox: r.Outbox, Unseen: r.Unseen})
 			}
 			tms += step
 		}

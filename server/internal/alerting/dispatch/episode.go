@@ -46,8 +46,8 @@ type Event struct {
 	Labels  map[string]string
 	Visible time.Time
 	Hold    bool // a move to paused (#616): the episodes are held, neither ended nor opened
-	// Quiet are the states whose open episode this event ends without a message (T16-003).
-	Quiet []string
+	// Unseen, when State is "": nobody saw the alert fine, which was open in this state (T16-003).
+	Unseen string
 }
 
 // eventBody is the evaluator's outbox body v1, the fields the dispatcher reads. Actor is set only
@@ -57,7 +57,7 @@ type eventBody struct {
 	To     string            `json:"to"`
 	T      string            `json:"t"`
 	Actor  json.RawMessage   `json:"actor"`
-	Quiet  []string          `json:"quietEnd"`
+	Unseen string            `json:"unseen"`
 }
 
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
@@ -80,7 +80,7 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if err != nil {
 		return Event{}, false, fmt.Errorf("dispatch: event %d time: %w", e.ID, err)
 	}
-	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible, Quiet: b.Quiet}
+	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible, Unseen: b.Unseen}
 	copy(ev.Key[:16], e.Rule[:])
 	copy(ev.Key[16:], e.LabelsHash[:])
 	if ev.Labels == nil {
@@ -114,7 +114,7 @@ func clone(eps []Episode) []Episode {
 // another state ends it at the event's time and opens the new state's; inactive ends it. With
 // none, or an ended one: active opens an episode (older ones are untouched); inactive changes
 // nothing. A hold (a move to paused) changes nothing but the open episode's event id. An open episode that
-// the event ends quietly (Event.Quiet) is taken out instead of ended, with the episodes of other states that it followed without a gap: its group then has nothing to say of it, and a group
+// the event ends unseen (Event.Unseen) is taken out instead of ended, with the episodes of other states that it followed without a gap: its group then has nothing to say of it, and a group
 // that is left empty closes its lineage (cleanup).
 func Fold(eps []Episode, ev Event) []Episode {
 	if n := len(eps); n > 0 && ev.ID <= eps[n-1].EventID {
@@ -131,7 +131,7 @@ func Fold(eps []Episode, ev Event) []Episode {
 		out[n-1].EventID = ev.ID
 		return out
 	}
-	if n := len(eps); n > 0 && eps[n-1].End == nil && ev.State != eps[n-1].State && slices.Contains(ev.Quiet, eps[n-1].State) {
+	if n := len(eps); n > 0 && eps[n-1].End == nil && ev.State == "" && ev.Unseen != "" {
 		// With its whole run: an earlier state that people were told of isn't told as resolved either, since the alert went on from it.
 		start := eps[n-1].Start
 		for eps = eps[:n-1]; len(eps) > 0 && eps[len(eps)-1].End != nil && eps[len(eps)-1].End.Equal(start); eps = eps[:len(eps)-1] {

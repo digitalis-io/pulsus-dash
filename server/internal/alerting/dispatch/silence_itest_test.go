@@ -194,16 +194,16 @@ func TestSilenceDecisions(t *testing.T) {
 				t.Errorf("incidents %s, want the one", got)
 			}
 		}},
-		{"turns NoData and Firing again in the silence, by a rule that no longer tells of missing data", silOptions{}, func(t *testing.T, x *silEnv) {
+		{"turns NoData and Firing again in the silence", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
 			x.silence(t, "s", podsScope, 10, 250)
 			x.podIs(t, 1, "n1", "nodata", 20)
 			x.pass(t, 61)
-			x.podEndsQuietly(t, 1, "n1", "nodata", "firing", 70)
+			x.podIs(t, 1, "n1", "firing", 70)
 			x.pass(t, 121, 181, 241)
 			x.heard(t, "in the silence", "trigger", first1)
 			x.pass(t, 252)
-			x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:firing|]")
+			x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:firing|shop-1:firing]")
 			if got := x.incidents(); got != "open" {
 				t.Errorf("incidents %s, want the one", got)
 			}
@@ -213,7 +213,7 @@ func TestSilenceDecisions(t *testing.T) {
 			x.silence(t, "s", podsScope, 10, 250)
 			x.podIs(t, 1, "n1", "nodata", 20)
 			x.pass(t, 61)
-			x.podEndsQuietly(t, 1, "n1", "nodata", "normal", 70)
+			x.podEndsUnseen(t, 1, "n1", "nodata", "normal", 70)
 			x.pass(t, 121, 181, 252)
 			x.heard(t, "after it", "trigger,resolve", first1)
 			x.idle(t)
@@ -222,7 +222,7 @@ func TestSilenceDecisions(t *testing.T) {
 			x.told(t)
 			x.silence(t, "s", podsScope, 10, 250)
 			x.pass(t, 61)
-			x.podEndsQuietly(t, 1, "n1", "firing", "normal", 70)
+			x.podEndsUnseen(t, 1, "n1", "firing", "normal", 70)
 			x.pass(t, 121, 181, 252)
 			x.heard(t, "after it", "trigger,resolve", first1)
 			x.idle(t)

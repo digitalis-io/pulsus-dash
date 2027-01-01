@@ -1,0 +1,248 @@
+{
+ "version": 1,
+ "name": "firing-damped-paused-nodata",
+ "about": "Damping holds the records back, and the end that nobody saw stays one: the alert is told as unseen, not as resolved",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "damping": true
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "result": {
+    "kind": "value",
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:09:00Z",
+   "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:21:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T13:20:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T13:21:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T13:30:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  },
+  {
+   "t": "2026-01-01T13:31:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "from": "resolved",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "resolved",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": false
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "from": "resolved",
+   "to": "firing",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": false
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": false,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:09:00Z",
+   "from": "firing",
+   "to": "paused",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": false
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "from": "paused",
+   "to": "firing",
+   "flags": [
+    "flapping"
+   ],
+   "data": "ok",
+   "history": true,
+   "outbox": false
+  },
+  {
+   "t": "2026-01-01T13:20:00Z",
+   "from": "firing",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true,
+   "unseen": "firing"
+  },
+  {
+   "t": "2026-01-01T13:30:00Z",
+   "from": "normal",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": false,
+   "outbox": true
+  }
+ ]
+}

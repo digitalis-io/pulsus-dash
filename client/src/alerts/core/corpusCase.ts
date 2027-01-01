@@ -13,15 +13,18 @@ import {
   HEALTHS,
   RESULT_KINDS,
   STATES,
+  UNSEEN,
   type CoreRule,
   type DataStatus,
   type Flags,
+  type Held,
   type Health,
   type InstanceState,
   type Result,
   type State,
   type TickInput,
   type Transition,
+  type Unseen,
 } from './types';
 
 export interface CorpusCase {
@@ -243,7 +246,8 @@ function checkRule(v: unknown): void {
 function initialOf(v: unknown): InstanceState {
   if (v === null) return newInstance();
   const o = object(v, '/initial');
-  keysWithin(o, INSTANCE_KEYS, INSTANCE_KEYS, '/initial');
+  const more = ['unseen', 'openSince', 'held', 'notifiedUnseen'];
+  keysWithin(o, [...INSTANCE_KEYS, ...more], INSTANCE_KEYS, '/initial');
   const flaps = array(o['flaps'], '/initial/flaps');
   if (flaps.length > 16) fail('/initial/flaps', 'more than 16 flaps');
   const errors = o['errors'];
@@ -269,6 +273,14 @@ function initialOf(v: unknown): InstanceState {
     flags: flags(o['flags'], '/initial/flags', false),
     data: oneOf<DataStatus>(o['data'], DATA_STATUSES, '/initial/data'),
     flaps: flaps.map((f, i) => ms(f, `/initial/flaps/${String(i)}`)),
+    unseen: oneOf<Unseen | ''>(o['unseen'] ?? '', ['', ...UNSEEN], '/initial/unseen'),
+    openSince: ms(o['openSince'] ?? 0, '/initial/openSince'),
+    held: oneOf<Held>(o['held'] ?? '', ['', ...UNSEEN, 'error'], '/initial/held'),
+    notifiedUnseen: oneOf<Unseen | ''>(
+      o['notifiedUnseen'] ?? '',
+      ['', ...UNSEEN],
+      '/initial/notifiedUnseen',
+    ),
     notified: oneOf<State>(o['notified'], STATES, '/initial/notified'),
     notifiedFlags: flags(o['notifiedFlags'], '/initial/notifiedFlags', false),
     notifiedData: oneOf<DataStatus>(o['notifiedData'], DATA_STATUSES, '/initial/notifiedData'),
@@ -328,8 +340,7 @@ export function decodeCase(file: string, raw: string): CorpusCase {
   const expect = array(doc['expect'], '/expect').map((v, i): Transition => {
     const path = `/expect/${String(i)}`;
     const e = object(v, path);
-    keysWithin(e, [...TRANSITION_KEYS, 'gone'], TRANSITION_KEYS, path);
-    if ('gone' in e && e['gone'] !== true) fail(`${path}/gone`, 'not true');
+    keysWithin(e, [...TRANSITION_KEYS, 'unseen'], TRANSITION_KEYS, path);
     return {
       t: time(e['t'], `${path}/t`),
       from: oneOf<State>(e['from'], STATES, `${path}/from`),
@@ -338,7 +349,7 @@ export function decodeCase(file: string, raw: string): CorpusCase {
       data: oneOf<DataStatus>(e['data'], DATA_STATUSES, `${path}/data`),
       history: bool(e['history'], `${path}/history`),
       outbox: bool(e['outbox'], `${path}/outbox`),
-      ...('gone' in e ? { gone: true as const } : {}),
+      ...('unseen' in e ? { unseen: oneOf<Unseen>(e['unseen'], UNSEEN, `${path}/unseen`) } : {}),
     };
   });
   return { name, rule, initial, ticks, health, expect };

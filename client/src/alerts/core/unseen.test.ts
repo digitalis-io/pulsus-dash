@@ -6,14 +6,15 @@ import type { CoreRule, Result, State, Transition } from './types';
 
 const MIN = 60_000;
 const RESULTS: Record<string, Result> = {
-  b: { kind: 'value', value: 1 },
+  b: { kind: 'value', value: 9 },
   f: { kind: 'value', value: 0 },
   n: { kind: 'noSeries', value: 0 },
   e: { kind: 'error', value: 0 },
   p: { kind: 'paused', value: 0 },
 };
 const ACTIVE = new Set<State>(['firing', 'nodata', 'error', 'paused']);
-const toldOver = (r: Transition): boolean => r.outbox && r.gone !== true && !ACTIVE.has(r.to);
+const toldOver = (r: Transition): boolean =>
+  r.outbox && r.unseen === undefined && !ACTIVE.has(r.to);
 
 const ALERT = { noDataAlert: true };
 const FOR = { forMs: 5 * MIN };
@@ -23,7 +24,12 @@ const FLAPPING = 'bfbfbfbbb';
 const CASES: readonly [string, Partial<CoreRule>, string, State][] = [
   ['failed, then one check without data', {}, 'been', 'error'],
   ['the same, alert', ALERT, 'been', 'error'],
-  ['failed, then without data for its for', { ...ALERT, ...FOR }, `bbbbbbee${N.repeat(6)}`, 'nodata'],
+  [
+    'failed, then without data for its for',
+    { ...ALERT, ...FOR },
+    `bbbbbbee${N.repeat(6)}`,
+    'nodata',
+  ],
   ['failed, without data, and bad again', {}, 'beennb', 'firing'],
   ['with a for: failed, and bad again', FOR, 'bbbbbbeeb', 'firing'],
   ['with a for: NoData, and bad again', { ...ALERT, ...FOR }, `bbbbbb${N.repeat(7)}b`, 'firing'],
@@ -39,10 +45,10 @@ const CASES: readonly [string, Partial<CoreRule>, string, State][] = [
 
 describe('an end that nobody saw (T16-003)', () => {
   it.each(CASES)('unseen: %s', (_name, over, run, want) => {
-    const rule: CoreRule = { ...coreRule({ value: 0 }), noDataAlert: false, forMs: 0, ...over };
+    const rule: CoreRule = { ...coreRule({}), ...over };
     let s = newInstance();
     let fired = false;
-    [...run].forEach((c, i) => {
+    Array.from(run).forEach((c, i) => {
       const result = RESULTS[c];
       if (result === undefined) throw new Error(c);
       const input = { t: T0 + i * MIN, result, silenced: false, maintenance: false };

@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -219,13 +218,13 @@ func TestMissingSeries(t *testing.T) {
 				for _, e := range b.Events {
 					var body struct {
 						From, To string
-						QuietEnd []string
+						Unseen   string
 					}
 					if err := json.Unmarshal(e.Body, &body); err != nil {
 						t.Fatal(err)
 					}
 					if e.Rule == id && e.LabelsHash == hash8(keyhash.Labels(jobA)) {
-						out = append(out, fmt.Sprint(body.From, ">", body.To, body.QuietEnd))
+						out = append(out, body.From+">"+body.To+" "+body.Unseen)
 					}
 				}
 			}
@@ -240,11 +239,11 @@ func TestMissingSeries(t *testing.T) {
 			t.Errorf("20 min without data: %s, want nodata", got)
 		}
 		step(q, 60)
-		if got, ev := state(q), events(q); got != "firing" || !reflect.DeepEqual(ev, []string{"normal>firing[]"}) {
+		if got, ev := state(q), events(q); got != "firing" || !reflect.DeepEqual(ev, []string{"normal>firing "}) {
 			t.Errorf("59 min without data: %s, events %v; want firing and only its start", got, ev)
 		}
 		step(q, 61)
-		if got, ev := state(q), events(q); got != "normal" || !reflect.DeepEqual(ev, []string{"normal>firing[]", "firing>normal[firing]"}) {
+		if got, ev := state(q), events(q); got != "normal" || !reflect.DeepEqual(ev, []string{"normal>firing ", "firing>normal firing"}) {
 			t.Errorf("60 min without data: %s, events %v; want normal by an end without a message", got, ev)
 		}
 		step(q, 77)

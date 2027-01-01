@@ -25,6 +25,7 @@ import {
   newInstance,
   step,
   toldData,
+  toldUnseen,
 } from './step';
 import type { ShardRange } from '../sim/types';
 import type { CoreRule, InstanceState, Result, Transition } from './types';
@@ -485,7 +486,8 @@ function nextEvent(
   if (
     st.notified !== st.state ||
     st.notifiedFlags !== st.flags ||
-    st.notifiedData !== toldData(st)
+    st.notifiedData !== toldData(st) ||
+    st.notifiedUnseen !== toldUnseen(st)
   ) {
     return i + 1;
   }

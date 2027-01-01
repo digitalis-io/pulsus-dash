@@ -10,7 +10,7 @@ type unseenStep struct {
 
 // toldOver is whether the record tells people that the alert is over: one that nobody saw end says so.
 func toldOver(r Transition) bool {
-	return r.Outbox && !r.Gone && (r.To == Normal || r.To == Pending || r.To == Resolved)
+	return r.Outbox && r.Unseen == "" && (r.To == Normal || r.To == Pending || r.To == Resolved)
 }
 
 // An alert that fired is not told as over before a value is seen that is fine, whatever comes between: failed queries, missing data,

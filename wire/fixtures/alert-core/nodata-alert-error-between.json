@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "nodata-alert-error-between",
- "about": "A failed query breaks the run without data: it starts over (T16-003)",
+ "about": "One failed query does not count among the checks without data, and does not start them anew (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -72,15 +72,6 @@
   },
   {
    "t": "2026-01-01T12:04:00Z",
-   "from": "normal",
-   "to": "normal",
-   "flags": [],
-   "data": "ok",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:06:00Z",
    "from": "normal",
    "to": "nodata",
    "flags": [],

@@ -224,26 +224,26 @@ func TestFiringPausedDataGone(t *testing.T) {
 	}
 }
 
-// emitQuiet is emitL of an event that ends the alert of the state without a message.
-func (e *henv) emitQuiet(t *testing.T, rule uuid.UUID, lh byte, state, to string, at time.Time, labels map[string]string) {
+// emitUnseen is emitL of an event that ends the alert that was open in the state, without that anybody saw it fine.
+func (e *henv) emitUnseen(t *testing.T, rule uuid.UUID, lh byte, state, to string, at time.Time, labels map[string]string) {
 	t.Helper()
 	id := e.emitL(t, e.org, rule, lh, to, at, labels)
-	storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_events SET body = body || jsonb_build_object('quietEnd', jsonb_build_array($2::text)) WHERE id = $1`, id, state)
+	storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_events SET body = body || jsonb_build_object('unseen', $2::text) WHERE id = $1`, id, state)
 }
 
-// podEndsQuietly is podIs of an event that ends the alert of the state without a message, with its row of the history.
-func (x *podEnv) podEndsQuietly(t *testing.T, lh byte, node, state, to string, s int) {
+// podEndsUnseen is podIs of such an event, with its row of the history.
+func (x *podEnv) podEndsUnseen(t *testing.T, lh byte, node, state, to string, s int) {
 	t.Helper()
-	x.emitQuiet(t, x.pod, lh, state, to, x.at(s), map[string]string{"app": "shop", "pod": fmt.Sprintf("shop-%d", lh), "node": node})
+	x.emitUnseen(t, x.pod, lh, state, to, x.at(s), map[string]string{"app": "shop", "pod": fmt.Sprintf("shop-%d", lh), "node": node})
 	storetest.Exec(t, x.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
 			to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
 		VALUES ($1, 13, $3, gen_random_uuid(), $2, 1, $4, 'state', $5, $6, $3, 0, 0, 'SEV2', gen_random_uuid(), '{}', 1, 'ok')`,
 		uuid.UUID(x.org), x.pod, x.at(s), lhBytes(lh), state, to)
 }
 
-// itest:quiet-end: in a routed organisation an alert that ends without a message leaves its group: the others go on and their end is told
-// without it, and when it was the last one the incident of the group is closed. What follows in the same event is told.
-func TestQuietEndRouted(t *testing.T) {
+// itest:unseen-end: in a routed organisation an alert that ends without a message leaves its group: the others go on and their end is told
+// without it, and when it was the last one the incident of the group is closed.
+func TestUnseenEndRouted(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newEnv(t, c)
@@ -259,7 +259,7 @@ func TestQuietEndRouted(t *testing.T) {
 			e.emitL(t, e.org, r, 2, "firing", t0, two)
 			e.passTimes(t, d, w, t0, 0, 10*time.Second)
 			waitEvents(t, pd, 1, "the trigger")
-			e.emitQuiet(t, r, 1, "nodata", "normal", t0.Add(20*time.Second), one)
+			e.emitUnseen(t, r, 1, "nodata", "normal", t0.Add(20*time.Second), one)
 			e.passTimes(t, d, w, t0, 30*time.Second, 40*time.Second)
 			e.settle(t)
 			if got := summary(e.sent(t, e.org)); got == "" || len(e.sent(t, e.org)) != 1 {
@@ -276,7 +276,7 @@ func TestQuietEndRouted(t *testing.T) {
 			e.emitL(t, e.org, r, 1, "firing", t0.Add(70*time.Second), one)
 			e.passTimes(t, d, w, t0, 70*time.Second, 80*time.Second)
 			waitEvents(t, pd, 3, "the second trigger")
-			e.emitQuiet(t, r, 1, "firing", "normal", t0.Add(90*time.Second), one)
+			e.emitUnseen(t, r, 1, "firing", "normal", t0.Add(90*time.Second), one)
 			e.passTimes(t, d, w, t0, 100*time.Second)
 			waitEvents(t, pd, 4, "the closing of the incident")
 			js = e.sent(t, e.org)
@@ -291,23 +291,12 @@ func TestQuietEndRouted(t *testing.T) {
 					t.Errorf("incident %+v is still open", inc)
 				}
 			}
-			// NoData that turns into Firing under such a rule: only the firing alert is told.
-			e.emitL(t, e.org, r, 1, "nodata", t0.Add(110*time.Second), one)
-			e.passTimes(t, d, w, t0, 110*time.Second, 120*time.Second)
-			waitEvents(t, pd, 5, "the third trigger")
-			e.emitQuiet(t, r, 1, "nodata", "firing", t0.Add(130*time.Second), one)
-			e.passTimes(t, d, w, t0, 140*time.Second)
-			waitEvents(t, pd, 6, "the firing alert")
-			js = e.sent(t, e.org)
-			if last := js[len(js)-1].N; last.Reason != "new_alerts" || len(last.Labels) != 1 || !slices.Equal(last.Firing, []string{fp(r, 1)}) {
-				t.Errorf("NoData to Firing: %s with %v, want new_alerts with the firing one alone", last.Reason, last.Labels)
-			}
 		})
 	}
 }
 
-// itest:quiet-end-inhibits: an alert that ended without a message no longer inhibits others.
-func TestQuietEndInhibits(t *testing.T) {
+// itest:unseen-end-inhibits: an alert that ended without a message no longer inhibits others.
+func TestUnseenEndInhibits(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e, d, w, _, s, _, t0, _ := pdInhibitEnv(t, c)
@@ -317,7 +306,7 @@ func TestQuietEndInhibits(t *testing.T) {
 			if got := open(); got != "1" {
 				t.Fatalf("%s open sources, want 1", got)
 			}
-			e.emitQuiet(t, s, 1, "firing", "normal", t0.Add(70*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
+			e.emitUnseen(t, s, 1, "firing", "normal", t0.Add(70*time.Second), map[string]string{"severity": "critical", "cluster": "a"})
 			e.passAt(t, d, w, t0.Add(121*time.Second))
 			if got := open(); got != "0" {
 				t.Errorf("%s open sources after the end, want none", got)

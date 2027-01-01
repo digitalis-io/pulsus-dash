@@ -31,8 +31,8 @@ func evt(id int64, k [24]byte, state string, s int) Event {
 	return Event{ID: id, Key: k, State: state, At: at(s), Labels: map[string]string{"job": "a"}, Visible: at(s)}
 }
 
-func quietly(ev Event, states ...string) Event {
-	ev.Quiet = states
+func unseen(ev Event, state string) Event {
+	ev.Unseen = state
 	return ev
 }
 
@@ -58,15 +58,11 @@ func TestFoldTable(t *testing.T) {
 			[]Episode{ep(a, "firing", 0, tp(10), 3), ep(a, "error", 10, nil, 3)}},
 		{"open, inactive", []Episode{ep(a, "firing", 0, nil, 2)}, evt(3, a, "", 10), []Episode{ep(a, "firing", 0, tp(10), 3)}},
 		{"replayed event", []Episode{ep(a, "firing", 0, nil, 4)}, evt(4, a, "", 10), []Episode{ep(a, "firing", 0, nil, 4)}},
-		{"ended without a message", []Episode{ep(a, "firing", 0, tp(5), 2), ep(a, "nodata", 6, nil, 3)}, quietly(evt(4, a, "", 10), "nodata"),
+		{"ended without a message", []Episode{ep(a, "firing", 0, tp(5), 2), ep(a, "nodata", 6, nil, 3)}, unseen(evt(4, a, "", 10), "nodata"),
 			[]Episode{ep(a, "firing", 0, tp(5), 2)}},
-		{"ended without a message, other state", []Episode{ep(a, "nodata", 0, nil, 2)}, quietly(evt(3, a, "firing", 10), "nodata"),
-			[]Episode{ep(a, "firing", 10, nil, 3)}},
 		{"with all of its unbroken run", []Episode{ep(a, "firing", 0, tp(2), 2), ep(a, "firing", 3, tp(6), 3), ep(a, "nodata", 6, nil, 3)},
-			quietly(evt(4, a, "", 10), "nodata"), []Episode{ep(a, "firing", 0, tp(2), 2)}},
-		{"another state's end is told", []Episode{ep(a, "firing", 0, nil, 2)}, quietly(evt(3, a, "", 10), "nodata"),
-			[]Episode{ep(a, "firing", 0, tp(10), 3)}},
-		{"a hold ends nothing", []Episode{ep(a, "nodata", 0, nil, 2)}, quietly(held(3, a, 10), "nodata"), []Episode{ep(a, "nodata", 0, nil, 3)}},
+			unseen(evt(4, a, "", 10), "nodata"), []Episode{ep(a, "firing", 0, tp(2), 2)}},
+		{"a hold ends nothing", []Episode{ep(a, "nodata", 0, nil, 2)}, unseen(held(3, a, 10), "nodata"), []Episode{ep(a, "nodata", 0, nil, 3)}},
 		{"older event", []Episode{ep(a, "firing", 0, nil, 4)}, evt(3, a, "error", 10), []Episode{ep(a, "firing", 0, nil, 4)}},
 	}
 	for _, c := range cases {

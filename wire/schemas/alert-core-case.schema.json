@@ -104,7 +104,11 @@
         "flaps": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/ms" } },
         "notified": { "$ref": "#/$defs/state" },
         "notifiedFlags": { "$ref": "#/$defs/flags" },
-        "notifiedData": { "$ref": "#/$defs/data" }
+        "notifiedData": { "$ref": "#/$defs/data" },
+        "unseen": { "enum": ["", "firing", "nodata"] },
+        "openSince": { "$ref": "#/$defs/ms" },
+        "held": { "enum": ["", "firing", "nodata", "error"] },
+        "notifiedUnseen": { "enum": ["", "firing", "nodata"] }
       }
     },
     "tick": {
@@ -143,7 +147,7 @@
         "data": { "$ref": "#/$defs/data" },
         "history": { "type": "boolean" },
         "outbox": { "type": "boolean" },
-        "gone": { "const": true }
+        "unseen": { "description": "The alert that was open in this state is over, and nobody saw it fine (T16-003).", "enum": ["firing", "nodata"] }
       }
     }
   }

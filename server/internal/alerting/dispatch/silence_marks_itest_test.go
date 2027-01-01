@@ -119,10 +119,10 @@ func TestSilenceMarks(t *testing.T) {
 			x.pass(t, 12)
 			x.podIs(t, 1, "n1", "nodata", 20)
 			x.pass(t, 22)
-			x.podEndsQuietly(t, 1, "n1", "nodata", "firing", 30)
+			x.podIs(t, 1, "n1", "firing", 30)
 			x.pass(t, 32)
 			x.wantMarks(t, "firing again", "1:firing s 10-20, 1:nodata s 20-30, 1:firing s 30-")
-			x.podEndsQuietly(t, 1, "n1", "firing", "normal", 40)
+			x.podEndsUnseen(t, 1, "n1", "firing", "normal", 40)
 			x.pass(t, 42)
 			x.wantMarks(t, "over", "1:firing s 10-20, 1:nodata s 20-30, 1:firing s 30-40")
 		}},

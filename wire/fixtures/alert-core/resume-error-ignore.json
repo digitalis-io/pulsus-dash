@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "resume-error-ignore",
- "about": "Resuming always leaves Paused for Normal, even when the first result is skipped: a firing rule resumed into a failing query under error ignore (#616)",
+ "about": "Resuming always leaves Paused, even when the first result is skipped: a firing rule resumed into a failing query under error ignore is Firing (#616)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -70,7 +70,7 @@
   {
    "t": "2026-01-01T12:03:00Z",
    "from": "paused",
-   "to": "normal",
+   "to": "firing",
    "flags": [],
    "data": "error",
    "history": true,

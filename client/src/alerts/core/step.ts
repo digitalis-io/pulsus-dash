@@ -19,6 +19,7 @@ import {
   type State,
   type TickInput,
   type Transition,
+  type Unseen,
 } from './types';
 
 /** T16-002: Resolved is held this long before Normal. */
@@ -59,6 +60,10 @@ export function newInstance(): InstanceState {
     notified: 'normal',
     notifiedFlags: 0,
     notifiedData: 'ok',
+    unseen: '',
+    openSince: 0,
+    held: '',
+    notifiedUnseen: '',
   };
 }
 
@@ -78,28 +83,30 @@ export function step(
   if (input.t <= prev.lastEval) return [prev, []];
   const s: Mut = { ...prev };
   const from = s.state;
+  if (s.unseen === '' && (from === 'firing' || from === 'nodata')) s.unseen = from;
   const fromFlags = s.flags;
   const fromData = toldData(s);
-  const notified = s.notified;
-  const notifiedFlags = s.notifiedFlags;
-  const notifiedData = s.notifiedData;
+  const fromUnseen = toldUnseen(s);
+  const { notified, notifiedFlags, notifiedData, notifiedUnseen } = s;
 
   const out = classify(input, rule, s);
   s.data = dataOf(input.result, rule);
-  let to = from;
-  if (out === 'skip' && base(from, input.result.kind, rule) !== from) {
-    // A resume always leaves Paused for Normal, even when its first result is skipped (#616); so
-    // does a NoData of a rule that no longer tells of it.
-    to = 'normal';
-  } else if (out === 'skip') {
-    // Only the lifecycle timers freeze; flags and the data status still update.
+  const b = base(from, out, input.result.kind, rule, s);
+  let to = b;
+  if (out !== 'skip') {
+    to = apply(out, b, s, input.t, rule);
+  } else if (b === from) {
+    // Only the lifecycle timers freeze; flags and the data status still update. Otherwise a resume
+    // leaves Paused even when its first result is skipped (#616), and a NoData of a rule that no
+    // longer tells of it goes to Normal.
     const d = input.t - prev.lastEval;
     s.activeAt = shift(s.activeAt, d);
     s.keepFiringSince = shift(s.keepFiringSince, d);
     s.resolvedAt = shift(s.resolvedAt, d);
-  } else {
-    to = apply(out, base(from, input.result.kind, rule), s, input.t, rule);
+    s.openSince = shift(s.openSince, d);
   }
+  if (to === 'firing' && s.firedAt === 0) s.firedAt = input.t;
+  seen(from, to, out, input.result.kind, s);
   s.lastEval = input.t;
   if (to !== from) {
     s.state = to;
@@ -114,47 +121,40 @@ export function step(
   if (flapCount(s.flaps, input.t) >= FLAP_THRESHOLD) flags |= FLAPPING;
   s.flags = flags;
   const data = toldData(s);
+  const unseen = toldUnseen(s);
 
   // Records (§4.5).
   const stateChanged = to !== from;
   const marksChanged = flags !== fromFlags || data !== fromData;
-  const held = notified !== from || notifiedFlags !== fromFlags || notifiedData !== fromData;
-  const damp = rule.damping && ((flags & FLAPPING) !== 0 || held);
+  const held =
+    notified !== from ||
+    notifiedFlags !== fromFlags ||
+    notifiedData !== fromData ||
+    notifiedUnseen !== fromUnseen;
+  const damp = held || (rule.damping && (flags & FLAPPING) !== 0);
   const agree = out !== 'skip' && !stateChanged;
-  // An alert that was held through a pause finds no data at the end of it: nobody knows whether it is over.
-  const unseen = (x: State): { gone?: true } =>
-    x === 'paused' && to === 'normal' && out === 'missing' ? { gone: true } : {};
   const recs: Transition[] = [];
-  const t = input.t;
-  if (from === 'firing' && to === 'normal') {
-    // Only missing data ends a firing alert so. Damping has nothing to wait for.
-    const outbox = notified === from;
-    recs.push({ t, from, to, flags, data, history: true, outbox, gone: true });
-    if (!outbox && notified !== to) {
-      recs.push({ t, from: notified, to, flags, data, history: false, outbox: true, gone: true });
-    }
+  const history = stateChanged || marksChanged;
+  const push = (since: State, kept: boolean, outbox: boolean): void => {
+    const rec = { t: input.t, from: since, to, flags, data, history: kept, outbox };
+    recs.push(unseen === '' ? rec : { ...rec, unseen });
+  };
+  const tell = (): void => {
     s.notified = to;
     s.notifiedFlags = flags;
     s.notifiedData = data;
-  } else if (!damp) {
-    if (stateChanged || marksChanged) {
-      recs.push({ t, from, to, flags, data, history: true, outbox: true, ...unseen(from) });
-    }
-    s.notified = to;
-    s.notifiedFlags = flags;
-    s.notifiedData = data;
-  } else if (!agree) {
-    if (stateChanged || marksChanged) {
-      recs.push({ t, from, to, flags, data, history: true, outbox: false, ...unseen(from) });
-    }
+    s.notifiedUnseen = unseen;
+  };
+  if (!damp) {
+    // That an alert which ended unseen is fine after all is told, and is no line of the history.
+    if (history || unseen !== fromUnseen) push(from, history, true);
+    tell();
   } else {
-    if (marksChanged) recs.push({ t, from: to, to, flags, data, history: true, outbox: false });
-    if (notified !== to || notifiedFlags !== flags || notifiedData !== data) {
-      const net = { t, from: notified, to, flags, data, history: false, outbox: true };
-      recs.push({ ...net, ...unseen(notified) });
-      s.notified = to;
-      s.notifiedFlags = flags;
-      s.notifiedData = data;
+    if (history) push(from, true, false);
+    const same = notified === to && notifiedFlags === flags && notifiedData === data;
+    if (agree && !(same && notifiedUnseen === unseen)) {
+      push(notified, false, true);
+      tell();
     }
   }
   return [s, recs];
@@ -166,6 +166,40 @@ export function step(
  */
 export function toldData(s: Pick<InstanceState, 'state' | 'data'>): DataStatus {
   return s.data === 'noData' && s.state !== 'nodata' ? 'ok' : s.data;
+}
+
+/**
+ * `unseen` as the records tell it: of an alert that is over, in Normal, Pending or Resolved. One
+ * that is open tells it by its state, and a pause says nothing.
+ */
+export function toldUnseen(s: Pick<InstanceState, 'state' | 'unseen'>): Unseen | '' {
+  return s.state === 'normal' || s.state === 'pending' || s.state === 'resolved' ? s.unseen : '';
+}
+
+/**
+ * Updates `unseen` after a tick that led from `from` to `to`. Only a value tells that an alert is
+ * fine, or a failed query of one that is open under the error policy OK.
+ */
+function seen(from: State, to: State, out: Outcome, kind: ResultKind, s: Mut): void {
+  if (to !== 'paused') s.held = '';
+  switch (to) {
+    case 'firing':
+      s.unseen = 'firing';
+      s.openSince = 0;
+      return;
+    case 'nodata':
+      if (s.unseen !== 'firing') s.unseen = 'nodata';
+      return;
+    case 'error':
+    case 'paused':
+      return;
+    default:
+  }
+  s.openSince = 0;
+  const open = from !== 'normal' && from !== 'pending' && from !== 'resolved';
+  const fine = kind === 'value' && (out === 'false' || s.unseen === 'nodata');
+  const failed = kind !== 'value' && kind !== 'noSeries' && kind !== 'paused';
+  if (fine || (failed && out === 'false' && open)) s.unseen = '';
 }
 
 /** A policy as the core reads it: anything but ignore, keepLast and ok is alert. */
@@ -204,14 +238,19 @@ function dataOf(r: Result, rule: CoreRule): DataStatus {
   }
 }
 
-/** §4.2: the outcome of a result, updating errors, absentSince and the run without data. */
+/**
+ * §4.2: the outcome of a result, updating errors, absentSince and the run without data, which a
+ * value ends, and the second failed query in a row. A single one is left out of it, with its time.
+ */
 function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
-  if (input.result.kind !== 'noSeries') {
-    // An error too: only an unbroken run counts.
+  const kind = input.result.kind;
+  if (kind !== 'noSeries' && kind !== 'value' && kind !== 'paused' && s.errors === 0) {
+    s.noDataSince = shift(s.noDataSince, input.t - s.lastEval);
+  } else if (kind !== 'noSeries') {
     s.noDataSince = 0;
     s.missed = 0;
   }
-  switch (input.result.kind) {
+  switch (kind) {
     case 'paused':
       s.errors = 0;
       s.absentSince = 0;
@@ -227,7 +266,10 @@ function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
       s.errors = 0;
       if (rule.kind === 'absence') {
         if (s.absentSince === 0) s.absentSince = input.t;
-        return input.t - s.absentSince >= rule.cond.overMs ? 'true' : 'false';
+        // What is absent still doesn't end an alert that is open, however short it was looked for
+        // since a failed query or a pause.
+        const open = s.state === 'firing' || s.openSince !== 0;
+        return open || input.t - s.absentSince >= rule.cond.overMs ? 'true' : 'false';
       }
       if (s.missed === 0) s.noDataSince = input.t;
       s.missed = Math.min(s.missed + 1, MISSES_TO_ACT);
@@ -286,18 +328,26 @@ export function holds(c: Condition, r: Result): boolean {
   }
 }
 
-/** §4.3: the state a tick starts from. */
-function base(cur: State, kind: ResultKind, rule: CoreRule): State {
-  switch (cur) {
-    case 'paused':
-      return kind !== 'paused' ? 'normal' : cur;
-    case 'error':
-      return kind === 'value' || kind === 'noSeries' ? 'normal' : cur;
-    case 'nodata':
-      return kind === 'value' || !rule.noDataAlert ? 'normal' : cur;
-    default:
-      return cur;
+/**
+ * §4.3: the state a tick starts from. What was open before a pause goes on after it as if there had
+ * been none. An alert that fired and went into Error, NoData or a pause is Firing again when the
+ * condition holds: it is the same alert, without a new `for`. Without data after an Error it stays
+ * in it, as it would in Firing; an Error that no alert was open before is over when the query works.
+ */
+function base(from: State, out: Outcome, kind: ResultKind, rule: CoreRule, s: Mut): State {
+  let cur = from;
+  if (cur === 'paused' && out !== 'pause') cur = s.held === '' ? 'normal' : s.held;
+  if (cur === 'error' && kind === 'noSeries') {
+    if (s.unseen === 'nodata') cur = 'nodata';
+    else if (s.openSince === 0) cur = 'normal';
   }
+  if ((cur === from && cur !== 'error' && cur !== 'nodata') || cur === 'normal') return cur;
+  if (s.openSince !== 0 && (out === 'true' || (cur === 'firing' && kind !== 'value'))) {
+    s.activeAt = s.openSince;
+    s.openSince = 0;
+    return 'firing';
+  }
+  return kind === 'value' || (cur === 'nodata' && !rule.noDataAlert) ? 'normal' : cur;
 }
 
 /** §4.4: the next state from an outcome and a base state, updating the timers. */
@@ -341,6 +391,8 @@ function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State
     case 'nodata':
     case 'error':
     case 'paused':
+      if (b === 'firing') s.openSince = s.activeAt;
+      if (to === 'paused' && (b === 'firing' || b === 'nodata' || b === 'error')) s.held = b;
       s.activeAt = 0;
       s.firedAt = 0;
       s.resolvedAt = 0;
@@ -399,15 +451,16 @@ function applyFalse(b: State, s: Mut, t: number, rule: CoreRule): State {
  * A tick without data (T16-003). One missed tick, or two, change nothing. Once the data has been
  * gone for the rule's `for`, and for MISSES_TO_ACT ticks at least, it is NoData, if the rule tells
  * of missing data, and a Pending alert is given up. A Firing one of a rule that doesn't tell is
- * held for GONE_HOLD_MS (longer with a longer `for`) and then ends (`gone`).
+ * held for GONE_HOLD_MS (longer with a longer `for`) and then ends unseen; one that went
+ * into Error is held just so.
  */
 function applyMissing(b: State, s: Mut, t: number, rule: CoreRule): State {
   const gone = (ms: number): boolean => s.missed >= MISSES_TO_ACT && t - s.noDataSince >= ms;
   if (rule.noDataAlert && (b === 'nodata' || gone(rule.forMs))) return 'nodata';
   if (b === 'pending' && !gone(rule.forMs)) return 'pending';
-  if (b === 'firing') {
+  if (b === 'firing' || b === 'error') {
     const held = rule.noDataAlert || !gone(Math.max(GONE_HOLD_MS, rule.forMs));
-    return held ? 'firing' : 'normal';
+    return held ? b : 'normal';
   }
   return applyFalse(b, s, t, rule);
 }

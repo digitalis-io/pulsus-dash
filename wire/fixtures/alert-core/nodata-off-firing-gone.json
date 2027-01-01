@@ -485,7 +485,7 @@
    "data": "ok",
    "history": true,
    "outbox": true,
-   "gone": true
+   "unseen": "firing"
   },
   {
    "t": "2026-01-01T13:03:00Z",

@@ -166,23 +166,30 @@ type TickInput struct {
 
 // InstanceState is an instance's persisted state. All times are unix ms; 0 is unset.
 type InstanceState struct {
-	State           State      `json:"state"`
-	Since           int64      `json:"since"` // time of the last state change
-	LastEval        int64      `json:"lastEval"`
-	ActiveAt        int64      `json:"activeAt"`
-	FiredAt         int64      `json:"firedAt"`
-	ResolvedAt      int64      `json:"resolvedAt"`
-	KeepFiringSince int64      `json:"keepFiringSince"`
-	AbsentSince     int64      `json:"absentSince"` // absence kind: first tick of the current no-series run
-	NoDataSince     int64      `json:"noDataSince"` // any other kind: first tick of the current run without data
-	Missed          int        `json:"missed"`      // the ticks of that run, saturates at 3
-	Errors          int        `json:"errors"`      // consecutive failed evaluations, saturates at 2
-	Flags           Flags      `json:"flags"`
-	Data            DataStatus `json:"data"`          // "" reads as ok
-	Flaps           []int64    `json:"flaps"`         // newest ≤ 16 counted state-change times, ascending
-	Notified        State      `json:"notified"`      // state of the last outbox event (damping)
-	NotifiedFlags   Flags      `json:"notifiedFlags"` // flags of the last outbox event (damping)
-	NotifiedData    DataStatus `json:"notifiedData"`  // data status of the last outbox event (damping)
+	State           State `json:"state"`
+	Since           int64 `json:"since"` // time of the last state change
+	LastEval        int64 `json:"lastEval"`
+	ActiveAt        int64 `json:"activeAt"`
+	FiredAt         int64 `json:"firedAt"`
+	ResolvedAt      int64 `json:"resolvedAt"`
+	KeepFiringSince int64 `json:"keepFiringSince"`
+	AbsentSince     int64 `json:"absentSince"` // absence kind: first tick of the current no-series run
+	NoDataSince     int64 `json:"noDataSince"` // any other kind: first tick of the current run without data
+	Missed          int   `json:"missed"`      // the ticks of that run, saturates at 3
+	Errors          int   `json:"errors"`      // consecutive failed evaluations, saturates at 2
+	// Unseen is Firing for an alert that fired, and NoData for one of missing data, until a value says that it is over; whatever State is.
+	Unseen State `json:"unseen"`
+	// OpenSince is ActiveAt of the alert that fired and then went into Error, NoData or a pause; 0: none did. Held is the state,
+	// Firing, NoData or Error, that a pause holds.
+	OpenSince      int64      `json:"openSince"`
+	Held           State      `json:"held"`
+	Flags          Flags      `json:"flags"`
+	Data           DataStatus `json:"data"`           // "" reads as ok
+	Flaps          []int64    `json:"flaps"`          // newest ≤ 16 counted state-change times, ascending
+	Notified       State      `json:"notified"`       // state of the last outbox event (damping)
+	NotifiedFlags  Flags      `json:"notifiedFlags"`  // flags of the last outbox event (damping)
+	NotifiedData   DataStatus `json:"notifiedData"`   // data status of the last outbox event (damping)
+	NotifiedUnseen State      `json:"notifiedUnseen"` // ToldUnseen of the last outbox event
 }
 
 // Transition is one record to persist. History writes an alert_transitions row and Outbox an
@@ -195,9 +202,9 @@ type Transition struct {
 	Data     DataStatus // data status after the tick: noData only in state NoData
 	History  bool       // write an alert_transitions row
 	Outbox   bool       // write an alert_events row
-	// Gone: a firing alert ended since its data has been missing too long, or there was none at the end of a pause. Nobody
-	// saw the condition turn false, so nobody is told that it did.
-	Gone bool
+	// Unseen, on a record to Normal, Pending or Resolved: the alert that was open in this state (Firing or NoData), here or before, is over
+	// for the evaluator, but nobody saw it fine. So nobody may be told that it is.
+	Unseen State
 }
 
 // Kind is the rule kinds the core evaluates.

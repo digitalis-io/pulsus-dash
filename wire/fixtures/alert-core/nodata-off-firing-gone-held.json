@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "nodata-off-firing-gone-held",
- "about": "The end of an alert that is gone does not wait for damping (T16-003, T16-004)",
+ "about": "Damping holds the end of an alert that is gone back like any other, and it is told as unseen (T16-003, T16-004)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -50,6 +50,12 @@
    "result": {
     "kind": "noSeries"
    }
+  },
+  {
+   "t": "2026-01-01T13:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
   }
  ],
  "expect": [
@@ -61,17 +67,17 @@
    "data": "ok",
    "history": true,
    "outbox": false,
-   "gone": true
+   "unseen": "firing"
   },
   {
-   "t": "2026-01-01T13:01:00Z",
+   "t": "2026-01-01T13:02:00Z",
    "from": "resolved",
    "to": "normal",
    "flags": [],
    "data": "ok",
    "history": false,
    "outbox": true,
-   "gone": true
+   "unseen": "firing"
   }
  ]
 }

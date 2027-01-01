@@ -37,6 +37,9 @@ var corpusCaseNames = func() []string {
 		"flags-silence-maintenance", "paused", "pause-resume-window", "resume-nodata-off", "resume-error-ignore", "resume-error-first", "flapping-8m",
 		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-damped-skip",
 		"flapping-clears", "slo-burn",
+		"firing-error-nodata", "firing-error-nodata-alert", "firing-error-nodata-for", "firing-error-gone", "firing-gone-back-bad",
+		"firing-gone-error", "firing-gone-pending-nodata", "firing-paused-nodata", "firing-paused-for", "firing-damped-paused-nodata",
+		"nodata-paused-nodata", "nodata-alert-single-failures", "nodata-alert-failure-in-for", "absence-firing-error", "absence-firing-error-alert",
 	}
 	for _, at := range []string{"normal", "firing"} {
 		for _, p := range []string{"ignore", "keeplast", "ok"} {
@@ -100,7 +103,7 @@ type fxTransition struct {
 	Data    string   `json:"data"`
 	History bool     `json:"history"`
 	Outbox  bool     `json:"outbox"`
-	Gone    bool     `json:"gone"`
+	Unseen  string   `json:"unseen"`
 }
 
 type fxCase struct {
@@ -359,7 +362,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	c.rule = rule
 	c.initial = NewInstance()
 	if !bytes.Equal(bytes.TrimSpace(fx.Initial), []byte("null")) {
-		if err := keysWithin(fx.Initial, instanceKeys, instanceKeys); err != nil {
+		if err := keysWithin(fx.Initial, append(slices.Clone(instanceKeys), "unseen", "openSince", "held", "notifiedUnseen"), instanceKeys); err != nil {
 			return c, fmt.Errorf("initial: %w", err)
 		}
 		if err := strictDecode(fx.Initial, &c.initial); err != nil {
@@ -416,7 +419,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	}
 	for i, e := range rawExpect.Expect {
 		all := []string{"t", "from", "to", "flags", "data", "history", "outbox"}
-		if err := keysWithin(e, append(all, "gone"), all); err != nil {
+		if err := keysWithin(e, append(all, "unseen"), all); err != nil {
 			return c, fmt.Errorf("expect %d: %w", i, err)
 		}
 	}
@@ -433,7 +436,10 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		if !slices.Contains(states, from) || !slices.Contains(states, to) || !slices.Contains(dataStates, data) {
 			return c, fmt.Errorf("expect %d: unknown state or data status", i)
 		}
-		c.expect = append(c.expect, Transition{T: t, From: from, To: to, Flags: f, Data: data, History: e.History, Outbox: e.Outbox, Gone: e.Gone})
+		if u := State(e.Unseen); u != "" && u != Firing && u != NoData {
+			return c, fmt.Errorf("expect %d: unseen %q", i, u)
+		}
+		c.expect = append(c.expect, Transition{T: t, From: from, To: to, Flags: f, Data: data, History: e.History, Outbox: e.Outbox, Unseen: State(e.Unseen)})
 	}
 	return c, nil
 }
@@ -466,7 +472,7 @@ func fmtMs(ms int64) string { return time.UnixMilli(ms).UTC().Format("15:04") }
 
 func fmtTransition(tr Transition) string {
 	f, _ := json.Marshal(tr.Flags)
-	return fmt.Sprintf("%s %s→%s %s data=%s H=%t O=%t gone=%t", fmtMs(tr.T), tr.From, tr.To, f, tr.Data, tr.History, tr.Outbox, tr.Gone)
+	return fmt.Sprintf("%s %s→%s %s data=%s H=%t O=%t unseen=%s", fmtMs(tr.T), tr.From, tr.To, f, tr.Data, tr.History, tr.Outbox, tr.Unseen)
 }
 
 func fmtTransitions(trs []Transition) string {

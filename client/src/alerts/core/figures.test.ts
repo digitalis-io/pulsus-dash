@@ -139,7 +139,11 @@ describe('backtest figures (ALR-011)', () => {
       truncated: false,
     };
     const sim = simulate(prepare(d), coreRule({}));
-    expect(sim.runs[0]?.records.at(-1)).toMatchObject({ t: at(2, 0), to: 'normal', gone: true });
+    expect(sim.runs[0]?.records.at(-1)).toMatchObject({
+      t: at(2, 0),
+      to: 'normal',
+      unseen: 'firing',
+    });
     const c = ctx({ routing: { groups: [G], seriesGroups: [[0], [0], [0]] } });
     // Both from 00:00:30, and the repeats every 4 h: no page when a goes at 02:00.
     expect(figures(sim, d, c).pagesPerMonth).toBe(180);

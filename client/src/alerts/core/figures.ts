@@ -237,12 +237,12 @@ function pages(s: Simulation, d: BacktestData, routing: Routing, windowEnd: numb
   return pagesOf({ t, member, active }, (m) => groupsOf[m] ?? [], routing, windowEnd);
 }
 
-/** An outbox record's `active` when its alert is gone: it ends and nobody is told. */
-const GONE = 2;
+/** An outbox record's `active` when nobody saw its alert fine: it ends and nobody is told. */
+const UNSEEN_END = 2;
 
-/** 1: active after the record (firing, nodata or error); 0: ended; GONE. */
+/** 1: active after the record (firing, nodata or error); 0: ended; UNSEEN_END. */
 export const activity = (r: Transition): number =>
-  r.gone === true ? GONE : ACTIVE.has(r.to) ? 1 : 0;
+  r.unseen !== undefined ? UNSEEN_END : ACTIVE.has(r.to) ? 1 : 0;
 
 /** The pages of the outbox events `ev`, each member's groups `groupsOf(member)`. */
 export function pagesOf(
@@ -278,7 +278,7 @@ function applyRecord(st: GroupState, g: Group, m: number, t: number, act: number
   if (now) st.active.add(m);
   else st.active.delete(m);
   if (st.open) {
-    st.dirty ||= act !== GONE;
+    st.dirty ||= act !== UNSEEN_END;
   } else if (was === 0) {
     st.open = true;
     st.flushAt = t + g.waitMs;

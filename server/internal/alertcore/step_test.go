@@ -158,7 +158,7 @@ func TestForLengthened(t *testing.T) {
 	rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0.02},
 		IntervalMs: 60_000, ForMs: 600_000, Severity: SEV1, NoDataAlert: true, Error: PolicyAlert}
 	next, recs := Step(prev, TickInput{T: minuteAt(5), Result: Result{Kind: ResultValue, Value: 1}}, rule)
-	want := []Transition{{T: minuteAt(5), From: Firing, To: Pending, Data: DataOK, History: true, Outbox: true}}
+	want := []Transition{{T: minuteAt(5), From: Firing, To: Pending, Data: DataOK, History: true, Outbox: true, Unseen: Firing}}
 	if next.State != Pending || next.FiredAt != 0 || next.ActiveAt != minuteAt(0) || !slices.Equal(recs, want) {
 		t.Errorf("state %+v, records %v", next, fmtTransitions(recs))
 	}

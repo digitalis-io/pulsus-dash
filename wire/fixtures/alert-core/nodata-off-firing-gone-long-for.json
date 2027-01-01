@@ -108,7 +108,7 @@
    "data": "ok",
    "history": true,
    "outbox": true,
-   "gone": true
+   "unseen": "firing"
   }
  ]
 }
