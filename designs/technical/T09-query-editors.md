@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2027-01-01 |
+| **Version** | 1.44-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -83,6 +83,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-028](../product/04-surfaces.md#srf-028--query-explain) | §4.5 (explain: structure + `X-Pulsus-Explain`) | `itest:explain-matches-headers` (T07 co-owns): rollup, rows read and server time match the PulsusDB response for a seeded 7-day query |
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
+| [SRF-091](../product/04-surfaces.md#srf-091--lists-of-any-size) | §4.9 (the metrics page) | `unit:use-list`, `unit:metric-book`; `e2e:prom-page-reads`: of 2,000 metrics the first hundred is read, and each further page once |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
 | [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, the strip, keys, tabs, a board's filters; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
@@ -538,6 +539,10 @@ for is one step "written by hand", and the selectors inside it are read all the 
 **Writing.** `editProm(text, edits, facts)` gives the new text with what it replaced, the steps that were set for the person,
 and what is to be said; or it refuses with a reason. The page gives it the *facts*: types, labels, and how many series have a
 value. A fact that isn't known is never guessed.
+
+**The lists are parts** (SRF-091, T07-041). Each begins with its first hundred, gets more at its end, and is searched by the server; one that nobody looks at reads nothing. So the page never holds all metrics: it keeps those
+that it has seen, and looks up by its name one in the text that no list has shown, before an edit goes by its type. An answer MUST only show for the question that it was asked for, and a list that isn't whole MUST say so. Before there is a metric the
+values of a label that nobody pressed are examples without numbers.
 
 | Press | Written |
 |---|---|
@@ -1029,3 +1034,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
 | 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
 | 1.43-rc | 2027-01-01 | New §4.12: the frame of the query pages; Satisfies SRF-093 |
+| 1.44-rc | 2027-01-01 | §4.9: the lists of the PromQL page are read page by page (SRF-091, T07-041) |
