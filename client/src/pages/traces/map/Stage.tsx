@@ -1,5 +1,5 @@
 /**
- * The map, flat (SRF-087, T23-047): boxes that are buttons, over lines on a canvas. Wider or higher than its room, it scrolls;
+ * The map (SRF-087, T23-047), flat or standing (`scene.ts`). Flat: boxes that are buttons, over lines on a canvas. Wider or higher than its room, it scrolls;
  * nothing in it gets smaller than can be read. A press on a box or a line chooses it, and what it hangs together with stays
  * bright. The arrows go from box to box: up and down in a column, on to what is called most, back to who calls it most.
  */
@@ -13,8 +13,10 @@ import {
   type JSX,
   type KeyboardEvent,
   type PointerEvent,
+  type RefObject,
 } from 'react';
 import type { TraceAttribute } from '../../../api/traces';
+import { BoxScene } from '../../../charts/BoxScene';
 import { onFrame, useBoxCanvas } from '../../../charts/useBoxCanvas';
 import { cssVar } from '../../../explore/query/cssVar';
 import { count, tm } from '../../../i18n/messages.tracesMap';
@@ -26,6 +28,7 @@ import { around, isBad, type MapBox, type MapLine } from './boxes';
 import { curve, nearest, pointAt, width } from './curves';
 import { placed, type Column, type Placed, type Rect } from './layout';
 import { DASH_LENGTH, paintLines, type DrawnLine, type LineState } from './paintLines';
+import { specOf, standingOf } from './scene';
 import { Tip, type TipOf } from './Tip';
 import {
   columnWords,
@@ -65,24 +68,35 @@ export interface StageProps {
   /** To the field that finds a box. */
   readonly onFind: () => void;
   readonly say: (key: string) => void;
+  /** It stands up (ADR-0100), or is asked to. */
+  readonly stands: boolean;
+  readonly onStands: (to: boolean) => void;
+  /** Where the switch for that is. */
+  readonly switchIn: Element | null;
 }
 
 /** The size of what an element shows, and the element. */
-function useRoom(): readonly [(el: HTMLDivElement | null) => void, typeof ROOM] {
+function useRoom(
+  scrollerRef: RefObject<HTMLDivElement | null>,
+): readonly [(el: HTMLDivElement | null) => void, typeof ROOM] {
   const [room, setRoom] = useState(ROOM);
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    if (el === null) return undefined;
-    const measure = (): void => {
-      const [w, h] = [el.clientWidth, el.clientHeight];
-      if (w > 0 && h > 0) setRoom((r) => (r.w === w && r.h === h ? r : { w, h }));
-    };
-    measure();
-    const o = new ResizeObserver(measure);
-    o.observe(el);
-    return () => {
-      o.disconnect();
-    };
-  }, []);
+  const ref = useCallback(
+    (el: HTMLDivElement | null) => {
+      scrollerRef.current = el;
+      if (el === null) return undefined;
+      const measure = (): void => {
+        const [w, h] = [el.clientWidth, el.clientHeight];
+        if (w > 0 && h > 0) setRoom((r) => (r.w === w && r.h === h ? r : { w, h }));
+      };
+      measure();
+      const o = new ResizeObserver(measure);
+      o.observe(el);
+      return () => {
+        o.disconnect();
+      };
+    },
+    [scrollerRef],
+  );
   return [ref, room];
 }
 
@@ -107,7 +121,10 @@ export function Stage(p: StageProps): JSX.Element {
   const { columns, lines, by, chosen } = p;
   const theme = useResolvedTheme();
   const still = useSyncExternalStore(subscribeMotion, reducedMotion);
-  const [room, size] = useRoom();
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [room, size] = useRoom(scrollerRef);
+  // What of the 2D picture was in sight when the map stood up: it stands up out of just that.
+  const [from, setFrom] = useState({ x: 0, y: 0 });
   const world = useRef<HTMLDivElement>(null);
   const at = useMemo(() => placed(columns, size.w, size.h), [columns, size]);
   const drawn = useMemo(() => drawnLines(lines, at), [lines, at]);
@@ -213,85 +230,142 @@ export function Stage(p: StageProps): JSX.Element {
   const failedOf = (l: DrawnLine): number =>
     lines.find((x) => x.from === l.from && x.to === l.to)?.failed ?? 0;
 
+  const standing = useMemo(
+    () => standingOf(columns, lines, at, size.w, theme),
+    [columns, lines, at, size.w, theme],
+  );
+  const title = tm('stand.title');
+  const spec = useMemo(
+    () =>
+      specOf(standing, {
+        columns,
+        at,
+        sight: { ...from, ...size },
+        pose: p.stands ? 'stand' : 'plan',
+        title,
+        nameOf: (b) => shortName(b, by, start),
+        stateOf: stateWords,
+        bright,
+        chosen: chosen.key,
+      }),
+    [standing, columns, at, from, size, p.stands, title, by, start, bright, chosen.key],
+  );
+  const scene = useRef<HTMLDivElement>(null);
+  const flat = (
+    <div ref={room} className={cx(styles['scroll'])} data-scroll-fade="">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys are those of its buttons, and a line is in the lists and the table, too */}
+      <div
+        ref={(el) => {
+          world.current = el;
+          cssVar('--w', String(at.w))(el);
+          cssVar('--h', String(at.h))(el);
+        }}
+        className={cx(styles['world'])}
+        role="group"
+        aria-label={tm('map.label', { n: count(boxes.length) })}
+        data-line={over.into === null ? undefined : ''}
+        onKeyDown={onKeyDown}
+        onPointerMove={onPointerMove}
+        onPointerLeave={leave}
+        onClick={(e) => {
+          if (e.target instanceof Element && e.target.closest('[data-box]') !== null) return;
+          const line = lineAt(e);
+          if (line === undefined) p.onBox(null);
+          else p.onLine(line.from, line.to);
+        }}
+      >
+        <canvas ref={canvas} className={cx(styles['lines'])} aria-hidden="true" />
+        {columns.map((c, i) => (
+          <span
+            key={String(c.tier)}
+            ref={cssVar('--x', String(at.middles[i] ?? 0))}
+            className={cx(styles['column'], styles[`hue${String(i % 6)}`])}
+          >
+            {columnWords(c)}
+          </span>
+        ))}
+        {columns.map((c, i) =>
+          c.boxes.map((b) => (
+            <Box
+              key={b.key}
+              box={b}
+              by={by}
+              start={start}
+              rect={at.rects.get(b.key)}
+              hue={i % 6}
+              isChosen={chosen.key === b.key && chosen.into === null}
+              isDim={bright !== null && !bright.has(b.key)}
+              tab={tab === b.key ? 0 : -1}
+              onFocus={setStop}
+              onPress={(key) => {
+                p.onBox(chosen.key === key && chosen.into === null ? null : key);
+              }}
+            />
+          )),
+        )}
+        {bad.map((l) => {
+          const [x, y] = pointAt(l.curve, 0.5);
+          return (
+            <span
+              key={`${l.from}\n${l.to}`}
+              ref={(el) => {
+                cssVar('--x', String(Math.round(x)))(el);
+                cssVar('--y', String(Math.round(y)))(el);
+              }}
+              className={cx(
+                styles['chip'],
+                StateEncoding.failing.className,
+                stateOf(l) === 'dim' && styles['dim'],
+              )}
+              aria-hidden="true"
+            >
+              {tm('chip.bad', { n: percent(failedOf(l)) })}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
   return (
     <div className={cx(styles['stage'])} data-map="">
-      <div ref={room} className={cx(styles['scroll'])} data-scroll-fade="">
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys are those of its buttons, and a line is in the lists and the table, too */}
-        <div
-          ref={(el) => {
-            world.current = el;
-            cssVar('--w', String(at.w))(el);
-            cssVar('--h', String(at.h))(el);
+      <div ref={scene} className={cx(styles['scene'])}>
+        <BoxScene
+          spec={spec}
+          frame={standing.frame}
+          flat={flat}
+          switchIn={p.switchIn}
+          onPose={(pose) => {
+            const el = scrollerRef.current;
+            if (pose === 'stand' && el !== null) setFrom({ x: el.scrollLeft, y: el.scrollTop });
+            leave();
+            p.onStands(pose === 'stand');
           }}
-          className={cx(styles['world'])}
-          role="group"
-          aria-label={tm('map.label', { n: count(boxes.length) })}
-          data-line={over.into === null ? undefined : ''}
-          onKeyDown={onKeyDown}
-          onPointerMove={onPointerMove}
-          onPointerLeave={leave}
-          onClick={(e) => {
-            if (e.target instanceof Element && e.target.closest('[data-box]') !== null) return;
-            const line = lineAt(e);
-            if (line === undefined) p.onBox(null);
-            else p.onLine(line.from, line.to);
+          onHover={(id, where) => {
+            const key = id === null ? undefined : standing.keys[id];
+            if (key === undefined) {
+              leave();
+              return;
+            }
+            const r = scene.current?.getBoundingClientRect();
+            setOver({ key, into: null });
+            setTip({ key, into: null, x: where.x + (r?.left ?? 0), y: where.y + (r?.top ?? 0) });
           }}
-        >
-          <canvas ref={canvas} className={cx(styles['lines'])} aria-hidden="true" />
-          {columns.map((c, i) => (
-            <span
-              key={String(c.tier)}
-              ref={cssVar('--x', String(at.middles[i] ?? 0))}
-              className={cx(styles['column'], styles[`hue${String(i % 6)}`])}
-            >
-              {columnWords(c)}
-            </span>
-          ))}
-          {columns.map((c, i) =>
-            c.boxes.map((b) => (
-              <Box
-                key={b.key}
-                box={b}
-                by={by}
-                start={start}
-                rect={at.rects.get(b.key)}
-                hue={i % 6}
-                isChosen={chosen.key === b.key && chosen.into === null}
-                isDim={bright !== null && !bright.has(b.key)}
-                tab={tab === b.key ? 0 : -1}
-                onFocus={setStop}
-                onPress={(key) => {
-                  p.onBox(chosen.key === key && chosen.into === null ? null : key);
-                }}
-              />
-            )),
-          )}
-          {bad.map((l) => {
-            const [x, y] = pointAt(l.curve, 0.5);
-            return (
-              <span
-                key={`${l.from}\n${l.to}`}
-                ref={(el) => {
-                  cssVar('--x', String(Math.round(x)))(el);
-                  cssVar('--y', String(Math.round(y)))(el);
-                }}
-                className={cx(
-                  styles['chip'],
-                  StateEncoding.failing.className,
-                  stateOf(l) === 'dim' && styles['dim'],
-                )}
-                aria-hidden="true"
-              >
-                {tm('chip.bad', { n: percent(failedOf(l)) })}
-              </span>
-            );
-          })}
-        </div>
+          onSelect={(id) => {
+            const key = id === null ? null : (standing.keys[id] ?? null);
+            p.onBox(key === chosen.key ? null : key);
+          }}
+        />
       </div>
       <Key boxes={boxes} hasBad={bad.length > 0} start={start} />
       {tip !== null && <Tip of={tip} boxes={known} lines={lines} by={by} />}
     </div>
   );
+}
+
+/** The name without what nearly all begin with. */
+function shortName(b: MapBox, by: TraceAttribute, start: string): string {
+  const name = nameOf(b, by);
+  return hasOwnName(b) && name.startsWith(start) ? name.slice(start.length) : name;
 }
 
 /** Where an arrow leads from a box; undefined: nowhere, null: it is no arrow. */
@@ -375,7 +449,7 @@ function Box(p: {
     >
       <b>
         {state !== null && <i aria-hidden="true">{StateEncoding[state].glyph}</i>}
-        <span>{hasOwnName(b) && name.startsWith(p.start) ? name.slice(p.start.length) : name}</span>
+        <span>{shortName(b, p.by, p.start)}</span>
       </b>
       <small data-state={stateWords(b) === '' ? undefined : ''}>
         {subParts(b).map((x) => (

@@ -70,6 +70,8 @@ export const mapMessages = {
   'key.outside': 'records nothing itself',
   'key.joined': 'several in one box',
   'key.start': 'names without “{start}”',
+  'stand.title': 'Who calls whom. T turns it between 2D and 3D; standing, the arrow keys turn it',
+  'stand.height': 'Each floor is one call further from the entry',
   // A box.
   'box.failed': '{n} % failed',
   'box.times': '{n} × usual',

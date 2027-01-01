@@ -476,10 +476,24 @@
   box-shadow: var(--elevation-card);
 }
 
-.scroll {
+.scene {
   flex: 1;
   min-height: 0;
+}
+
+.scroll {
+  height: 100%;
   overflow: auto;
+}
+
+.switch {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.switch:empty {
+  display: none;
 }
 
 .world {
@@ -542,7 +556,7 @@
   z-index: -1;
   border-radius: inherit;
   background: var(--hue);
-  opacity: 0.15;
+  opacity: 0.2;
   content: '';
 }
 
@@ -623,12 +637,16 @@
   background: var(--surface-1);
 }
 
+.box[data-kind='outside'] {
+  --hue: var(--text-muted);
+}
+
 .box[data-kind='outside']::after {
   border: var(--border-hairline) dashed var(--text-muted);
   opacity: 0.8;
 }
 
-.box:is([data-kind='outside'], [data-kind='gone']):not([data-look])::before {
+.box[data-kind='gone']::before {
   opacity: 0;
 }
 

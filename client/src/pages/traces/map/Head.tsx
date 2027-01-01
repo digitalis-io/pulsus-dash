@@ -33,10 +33,12 @@ export function Head(p: {
   /** The control that says what the boxes are told apart by, and that which names what records nothing. */
   readonly splitting: ReactNode;
   readonly naming: ReactNode;
+  /** Gets the place of the switch between 2D and 3D. */
+  readonly onSwitch: (el: HTMLElement | null) => void;
   readonly onWhole: () => void;
   readonly onTable: () => void;
 }): JSX.Element {
-  const { answer, said, all, shown } = p;
+  const { answer, said, all, shown, onSwitch } = p;
   const state = said.t === 'look' ? (said.box.look === 'slow' ? 'degraded' : 'failing') : null;
   const joined = shown.boxes.filter((b) => b.of.length > 0);
   const within = joined.reduce((n, b) => n + b.of.length, 0);
@@ -95,6 +97,7 @@ export function Head(p: {
         </div>
       </div>
       <div className={cx(styles['tools'])}>
+        <span ref={onSwitch} className={cx(styles['switch'])} />
         <Link to={p.findHref} className={cx(styles['go'])} title={tm('find.tip')}>
           {tm('find')}
         </Link>

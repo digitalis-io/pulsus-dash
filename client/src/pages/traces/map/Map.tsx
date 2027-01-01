@@ -19,6 +19,7 @@ import { saidOf } from './said';
 import { Side } from './Side';
 import { Stage, type Chosen } from './Stage';
 import type { MapAnswer, MapScope } from './useMap';
+import { keepView, keptView } from './view';
 import { listWords, nameOf, rateWords, stateWords } from './words';
 import styles from './MapPage.module.css';
 
@@ -83,6 +84,7 @@ export function Map(p: {
   const { text: said, announce } = usePoliteAnnouncer();
   const find = useRef<HTMLInputElement>(null);
   const [isTable, setTable] = useState(false);
+  const [switchIn, setSwitchIn] = useState<HTMLElement | null>(null);
 
   // The address has values, and two boxes may have the same one, or a box none: what was pressed is kept here.
   const [pressed, setPressed] = useState<Chosen>({ key: null, into: null });
@@ -176,10 +178,25 @@ export function Map(p: {
     choose(from, to);
   };
 
+  const onStands = useCallback(
+    (stands: boolean): void => {
+      keepView(stands);
+      set({ stands }, { replace: true });
+    },
+    [set],
+  );
+  // It opens as it was left, whatever page one comes from.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current && !asks.stands && keptView()) set({ stands: true }, { replace: true });
+    first.current = false;
+  }, [asks.stands, set]);
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || inTextField(e.target)) return;
       if (e.key.toLowerCase() === 't' && e.shiftKey) setTable((on) => !on);
+      else if (e.key === 't' && !isTable) onStands(!asks.stands);
       else if (e.key === '/' && find.current !== null) find.current.focus();
       else return;
       e.preventDefault();
@@ -188,7 +205,7 @@ export function Map(p: {
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, []);
+  }, [isTable, asks.stands, onStands]);
 
   const hasOutside = all.boxes.some((b) => !b.recorded);
   const nearBox = isNear ? boxes.get(named) : undefined;
@@ -204,6 +221,7 @@ export function Map(p: {
         near={nearBox === undefined ? null : nameOf(nearBox, by)}
         findHref={findHref(scope.tenant, search, askedOf(asks.q), by)}
         isTable={isTable}
+        onSwitch={setSwitchIn}
         splitting={p.splitting}
         naming={hasOutside ? p.naming : null}
         onWhole={() => {
@@ -264,6 +282,9 @@ export function Map(p: {
               find.current?.focus();
             }}
             say={say}
+            stands={asks.stands}
+            onStands={onStands}
+            switchIn={switchIn}
           />
         )}
       </div>

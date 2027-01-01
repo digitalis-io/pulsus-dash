@@ -25,6 +25,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   boxesRefused,
   NO_BOX,
@@ -57,6 +58,8 @@ export interface BoxSceneProps {
   readonly onSelect?: (id: number | null) => void;
   /** The engine put a picture on the canvas. */
   readonly onDrawn?: () => void;
+  /** Where the page has the switch, null: it isn't there yet; absent: in the scene's corner. */
+  readonly switchIn?: Element | null;
   /** The id of what says the same in words. */
   readonly describedBy?: string;
 }
@@ -88,6 +91,7 @@ export function BoxScene({
   onHover,
   onSelect,
   onDrawn,
+  switchIn,
   describedBy,
 }: BoxSceneProps) {
   const engine = useContext(ChartEngineContext);
@@ -222,6 +226,29 @@ export function BoxScene({
     if (up && own.current?.contains(document.activeElement) === true)
       host.current?.focus({ preventScroll: true });
   }, [up]);
+  const control = (
+    <>
+      {!available && (
+        <span id={`${id}why`} className={cx(styles['refused'])}>
+          {why}
+        </span>
+      )}
+      <SegmentedControl
+        label={t('chart.view3d')}
+        options={[
+          { id: 'plan', label: tb('flat') },
+          {
+            id: 'stand',
+            label: tb('stand'),
+            isDisabled: !available,
+            ...(available ? {} : { describedBy: `${id}why` }),
+          },
+        ]}
+        value={pose}
+        onChange={onPose}
+      />
+    </>
+  );
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keys of the scene
     <div
@@ -264,25 +291,11 @@ export function BoxScene({
       </div>
       <div className={cx(styles['tools'])}>
         {up && pose === 'stand' && <span className={cx(styles['height'])}>{spec.heightOf}</span>}
-        {!available && (
-          <span id={`${id}why`} className={cx(styles['refused'])}>
-            {why}
-          </span>
-        )}
-        <SegmentedControl
-          label={t('chart.view3d')}
-          options={[
-            { id: 'plan', label: tb('flat') },
-            {
-              id: 'stand',
-              label: tb('stand'),
-              isDisabled: !available,
-              ...(available ? {} : { describedBy: `${id}why` }),
-            },
-          ]}
-          value={pose}
-          onChange={onPose}
-        />
+        {switchIn === undefined
+          ? control
+          : switchIn === null
+            ? null
+            : createPortal(control, switchIn)}
       </div>
     </div>
   );
