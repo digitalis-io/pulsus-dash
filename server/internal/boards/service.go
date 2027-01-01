@@ -95,13 +95,15 @@ func (s *Service) toBoard(h store.BoardHead) (core.Board, error) {
 	}, nil
 }
 
-func (s *Service) event(rc *core.RequestCtx, action, uid string, diff []byte) (core.AuditEvent, error) {
+// event is an audit event of the board or folder subject, which has the uid, or had it until now. version is the version of a board that the
+// change made, 0 for none.
+func (s *Service) event(rc *core.RequestCtx, action, uid string, subject uuid.UUID, version int64, diff []byte) (core.AuditEvent, error) {
 	id, err := core.NewID()
 	if err != nil {
 		return core.AuditEvent{}, fmt.Errorf("boards: new audit id: %w", err)
 	}
 	return core.AuditEvent{ID: id, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: "board",
-		ResourceID: uid, RequestID: rc.RequestID, Diff: diff}, nil
+		ResourceID: uid, RequestID: rc.RequestID, Diff: diff, Subject: subject, Version: version}, nil
 }
 
 // ListBoards returns at most 1000 boards the caller may see and that match f, whether more matched,
@@ -177,9 +179,10 @@ func (s *Service) CreateBoardIn(ctx context.Context, rc *core.RequestCtx, raw []
 	return s.create(ctx, rc, raw, in, "", nil)
 }
 
-// freedBoard is a deleted board that gave its uid up, and whether it is in a Personal area.
+// freedBoard is a deleted board that gave its uid up, its id, and whether it is in a Personal area.
 type freedBoard struct {
 	store.FreedBoard
+	id       uuid.UUID
 	personal bool
 }
 
@@ -228,7 +231,7 @@ func (s *Service) insertBoard(ctx context.Context, tx *store.OrgTx, rc *core.Req
 			return "", nil, err
 		}
 		// A page that still shows the deleted board has its ETag, and must not save over the new one.
-		freed, etag = &freedBoard{f, have.Personal}, f.ETag+1
+		freed, etag = &freedBoard{f, have.ID, have.Personal}, f.ETag+1
 	}
 	return "", nil, errNoFreeUID
 }
@@ -299,11 +302,11 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 			return err
 		}
 		if freed != nil {
-			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
+			if err := s.change(ctx, tx, rc, "board", "board.uid.free", uid, freed.id, unless(freed.personal, replaced("/uid", uid, freed.UID))...); err != nil {
 				return err
 			}
 		}
-		ev, err := s.event(rc, "board.create", uid, unless(personal, diff))
+		ev, err := s.event(rc, "board.create", uid, id, 1, unless(personal, diff))
 		if err != nil {
 			return err
 		}
@@ -424,7 +427,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, action, uid, unless(at.Personal, diff))
+		ev, err := s.event(rc, action, uid, at.ID, next, unless(at.Personal, diff))
 		if err != nil {
 			return err
 		}
@@ -477,7 +480,7 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, "board.delete", uid, nil)
+		ev, err := s.event(rc, "board.delete", uid, at.ID, 0, nil)
 		if err != nil {
 			return err
 		}

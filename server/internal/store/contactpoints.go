@@ -183,8 +183,11 @@ func (t *OrgTx) CreateContactPoint(ctx context.Context, r ContactPointRow, freed
 }
 
 // FreedContactPoint is what goes on from a deleted contact point to the next one of its uid: the version (its ETag), and the two
-// counters that the watchdog and the dispatcher compare by uid.
-type FreedContactPoint struct{ version, fallbackGeneration, receiverRevision int64 }
+// counters that the watchdog and the dispatcher compare by uid. ID is the deleted one's.
+type FreedContactPoint struct {
+	ID                                            uuid.UUID
+	version, fallbackGeneration, receiverRevision int64
+}
 
 // FreeContactPointUID gives a deleted contact point another uid, so that uid can be inserted; nil when a live or a provisioned one has it.
 func (t *OrgTx) FreeContactPointUID(ctx context.Context, uid, newUID string) (*FreedContactPoint, error) {
@@ -195,7 +198,7 @@ func (t *OrgTx) FreeContactPointUID(ctx context.Context, uid, newUID string) (*F
 	if err != nil {
 		return nil, fmt.Errorf("store: free contact point uid: %w", err)
 	}
-	return &FreedContactPoint{version: r.Version, fallbackGeneration: r.FallbackGeneration, receiverRevision: r.ReceiverRevision}, nil
+	return &FreedContactPoint{ID: uuid.UUID(r.ID.Bytes), version: r.Version, fallbackGeneration: r.FallbackGeneration, receiverRevision: r.ReceiverRevision}, nil
 }
 
 // SetContactPointIntegrations writes the integrations of a contact point just created.
