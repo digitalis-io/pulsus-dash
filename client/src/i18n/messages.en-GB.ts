@@ -999,7 +999,6 @@ export const messages = {
   'explore.logs.status.streams': '{count} loaded',
   'explore.logs.status.all': '{count} log lines',
   'explore.logs.status.series': '{count} series · step {step}',
-  'explore.error.positionUnknown': ' (position unknown)',
   'explore.error.queryTooLarge':
     'This query is over 128 KB. Completion is paused, and it cannot be run until it is shorter.',
   'explore.error.timeout': 'The query timed out. Narrow the time range or the query.',

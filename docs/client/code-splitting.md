@@ -161,6 +161,10 @@ from `./start`, so that it doesn't bring all the words with it.
 give that module `t` from `i18n/start`. Nothing waits longer for its words: a page's import asks for all the files it
 needs at once, and the page is drawn when they are in, as before.
 
+The query languages (`src/editor/lang/`) take `t` from `i18n/start` too, though they are not in the initial JS: a page starts its
+language beside its own chunk and once only, so a words file that failed for both would leave the board without PromQL
+after Retry (`unit:start-imports`, `e2e:lazy-load retry`).
+
 ## The colours
 
 The DOM takes its colours from `tokens.css`; only charts read them in script. So the initial JS takes `space`, `size` and `motion` from

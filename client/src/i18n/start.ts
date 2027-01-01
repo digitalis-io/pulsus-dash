@@ -7,11 +7,6 @@ import { startMessages, type StartMessageId } from './messages.start';
 
 export type { StartMessageId as MessageId };
 
-/** Nothing for a string of the start; for any other, what the compiler says of it. */
-type Known<K> = K extends StartMessageId
-  ? unknown
-  : { 'not in messages.start.ts: move it there, or take t from i18n/t outside the initial JS': K };
-
 /** `text` with each `{name}` replaced by `values[name]`. */
 export function fill(text: string, values?: Readonly<Record<string, string | number>>): string {
   if (values === undefined) return text;
@@ -22,9 +17,14 @@ export function fill(text: string, values?: Readonly<Record<string, string | num
 }
 
 /** The string for `id`, with each `{name}` replaced by `values[name]`. */
+export function t(id: StartMessageId, values?: Readonly<Record<string, string | number>>): string;
+/** No call is this one: it has what the compiler says of an id that is, or may be, a string of the pages. */
 export function t<K extends AnyMessageId>(
-  id: K & Known<K>,
+  id: K & {
+    'not in messages.start.ts: move it there, or take t from i18n/t outside the initial JS': K;
+  },
   values?: Readonly<Record<string, string | number>>,
-): string {
-  return fill(startMessages[id as StartMessageId], values);
+): string;
+export function t(id: StartMessageId, values?: Readonly<Record<string, string | number>>): string {
+  return fill(startMessages[id], values);
 }

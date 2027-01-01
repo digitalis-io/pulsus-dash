@@ -5,7 +5,7 @@
  * caller passes `toSource = (i) => i` and `sent = text`; `planned.query` never places an underline.
  */
 import { isApiError } from '../../api/types';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import type { Diagnostic } from './types';
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;

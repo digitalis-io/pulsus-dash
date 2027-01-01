@@ -230,6 +230,8 @@ export const startMessages = {
   'about.dev': 'dev',
   'about.licence': 'Free software under the GNU Affero General Public License v3.0 (AGPL-3.0).',
   'about.close': 'Close',
+  // The query languages load beside a page, which may fail alone: they have no words of the pages.
+  'explore.error.positionUnknown': ' (position unknown)',
   'chart.grab.title': 'Values as text',
   'chart.grab.format': 'Format',
   'chart.grab.text': 'Text',
