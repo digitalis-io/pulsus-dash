@@ -1207,7 +1207,10 @@ export const messages = {
   'table.field.time': 'Time',
   'table.field.query': 'Query',
   'table.field.series': 'Series',
-  'table.filter.regexInvalid': 'Not a valid regular expression: {reason}',
+  'table.filter.regexInvalid':
+    'This regular expression can’t be used here: it is incomplete, too large, or has something like (?=…) or \\1',
+  'table.filter.regexWork':
+    'This regular expression is too much work for this column: try a shorter one',
   'table.filter.regexLong': 'A regular expression is at most 256 characters',
   'table.filter.unknownField': 'No column {field}',
   'table.filter.expr': 'Expression: {reason}',

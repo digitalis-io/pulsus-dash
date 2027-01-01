@@ -129,11 +129,11 @@ describe('unit:prom-edit values of a label', () => {
     ['a_total{p!~"1.*"}', [is('p', '1')], '! wouldEmpty'],
     ['{p=~"1.*"}', [is('p', '2')], '! wouldEmpty'],
     ['a_total{p=~"1.*"}', [not('p', '2')], 'a_total{p=~"1.*",p!="2"}'],
-    // Three repeats, a count, a class by its name: read here as at the database; a class of Unicode isn't.
+    // Three repeats, a count, a class by its name: read here as at the database; a class of Unicode isn't, and says nothing.
     ['u{x=~"a.*b.*c.*"}', [is('x', 'b')], '! wouldEmpty'],
     ['u{x=~"(a+)+"}', [is('x', 'b')], '! wouldEmpty'],
     ['u{x=~"[[:alpha:]]{1,2}"}', [is('x', 'b')], 'u{x=~"[[:alpha:]]{1,2}",x="b"}'],
-    ['u{x=~"\\\\pL"}', [is('x', 'b')], '! hand'],
+    ['u{x=~"\\\\pL"}', [is('x', 'b')], 'u{x=~"\\\\pL",x="b"}'],
     ['u{x=~"$v"}', [is('x', 'b')], '! hand'],
     ['u{x="$v", y="u"}', [is('z', '1')], 'u{x="$v", y="u", z="1"}'],
     ["u{ x = 'a' , y='u',}", [is('x', 'b')], "u{ x =~ 'a|b' , y='u',}"],

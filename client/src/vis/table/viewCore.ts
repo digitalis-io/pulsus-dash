@@ -10,6 +10,7 @@
  * (ADR-0042, `ci:worker-allowlist`), so `view.ts` resolves each issue with `t` on the main thread.
  */
 import type { State } from '../../data/frames';
+import { matcherOf } from '../../security/matcher';
 import { compare, evaluate, parseExpr, type CellReader, type Cmp } from './expr';
 import { fieldOf, rank, rowWorst, type TableModel } from './model';
 
@@ -50,7 +51,8 @@ export type FilterIssueId =
   | 'table.filter.expr'
   | 'table.filter.unknownField'
   | 'table.filter.regexLong'
-  | 'table.filter.regexInvalid';
+  | 'table.filter.regexInvalid'
+  | 'table.filter.regexWork';
 
 /** An invalid filter: its index in `filters`, and its message's catalogue id and values. */
 export interface FilterIssue {
@@ -83,6 +85,8 @@ export const NO_QUERY: TableQuery = Object.freeze({
 
 export const MAX_SORT_KEYS = 3;
 export const MAX_REGEX = 256;
+/** Of a pattern over all cells of a column: some 100 ms. */
+const MAX_REGEX_STEPS = 10_000_000;
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'variant' });
 
@@ -167,16 +171,16 @@ function compile(m: ViewModel, f: ColumnFilter): Test | Issue {
     case 'regex': {
       if (Array.from(f.pattern).length > MAX_REGEX)
         return { id: 'table.filter.regexLong', values: {} };
-      let re: RegExp;
-      try {
-        re = new RegExp(f.pattern, 'u');
-      } catch (e) {
-        return {
-          id: 'table.filter.regexInvalid',
-          values: { reason: e instanceof Error ? e.message : String(e) },
-        };
+      const pattern = matcherOf(f.pattern, { isBrowser: true });
+      if (typeof pattern === 'string') return { id: 'table.filter.regexInvalid', values: {} };
+      const budget = { left: MAX_REGEX_STEPS };
+      const fits = new Map<string, boolean>();
+      for (let row = 0; row < m.n; row++) {
+        const cell = text(m, f.field, row);
+        if (!fits.has(cell)) fits.set(cell, pattern.isIn(cell, budget));
+        if (budget.left < 0) return { id: 'table.filter.regexWork', values: {} };
       }
-      return (row) => re.test(text(m, f.field, row));
+      return (row) => fits.get(text(m, f.field, row)) === true;
     }
     case 'cmp':
       return (row) => {
