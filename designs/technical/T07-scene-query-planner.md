@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2027-01-01 |
+| **Version** | 1.46-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1272,7 +1272,7 @@ Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 #### T07-041 — A list is bounded, says what it leaves out, and has a way on
 **MUST** — A list of names or values on a query page MUST be answered in pages of at most 200 entries and 256 KB, whatever the size of the source, and searched on the server
 ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)). It MUST say whether it is everything that fits in the time it names, and if not, why, where that is known: too many, still being read, late, refused. A number MUST be exact, or be
-called about or at least, or be missing. What is known only from boards, or only of now, MUST be marked as not checked; it MUST go once a read has shown that it isn't there, and boards MUST count only for who may read them, and never a Personal one.
+called about or at least, or be missing. Metrics MAY be asked for by their types, so that the number of those that a function fits is known without reading them all. What is known only from boards, or only of now, MUST be marked as not checked; it MUST go once a read has shown that it isn't there, and boards MUST count only for who may read them, and never a Personal one.
 The pages behind the first MUST be of the same list as it where that is kept, so that none repeats an entry or leaves one out, whatever was read anew meanwhile. Where it isn't, as at another server, a page MUST go on behind the last entry, and MUST say so if the list is another one.
 
 Times MUST go out to whole hours, over 7 days to whole days. A list is kept for 5 minutes, 30 when its read took over 2 s, and then given for up to an hour while it is read anew; the one of the hour before stands in for a new hour, marked as being read.
@@ -1281,7 +1281,7 @@ a busy source or a read that nobody waited for MUST NOT make one, and the last w
 The names of all metrics or labels MAY go on by themselves for up to a minute once they took 10 s, one such read at a time for a tenant, metrics first, and not while a person's search waits or where there is one place for long reads; who waits is told. A search among the values of a label MAY take 20 s and runs to its end. Together these long reads have at most half of the places of T07-036, at least one.
 One `page` of a person or token has one such search at a time, or one step of a search through all labels, and only its newest text waits; nobody else's is ever replaced. Two texts that were too slow MUST close their label to further ones for a while, as a pause does. Every other read but that of the sample ends with the last who waits for it. One who leaves, is late or asks for something else MUST NOT change what others get.
 
-A label is read for up to 1,000 values. One that has more MUST be said to have too many, and isn't read again for 6 hours for the same filters, but in a time range that may differ it is. Where a list isn't whole, examples come from a sample of series that fit the filters, and MUST be told from values of boards. A number that nobody asked for isn't read: numbers come one after the other, and stop when one took over a second; a slow label rests by itself, and all only after a second one. `as_of` MUST be that of the oldest part, and what is older than five minutes is read anew when it is asked for. All of it goes the way of T07-036.
+A label is read for up to 1,000 values. One that has more MUST be said to have too many, and isn't read again for 6 hours for the same filters, but in a time range that may differ it is. Where a list isn't whole, examples come from a sample of series that fit the filters, and MUST be told from values of boards. A sample that was made before the names of all metrics were read, and needed them, MUST be made anew once they are there. A number that nobody asked for isn't read: numbers come one after the other, and stop when one took over a second; a slow label rests by itself, and all only after a second one. `as_of` MUST be that of the oldest part, and what is older than five minutes is read anew when it is asked for. All of it goes the way of T07-036.
 
 Tests: `itest:lists-metrics`, `itest:lists-time`, `itest:lists-back-off`, `itest:lists-pages`, `itest:lists-scope`, `itest:lists-press`, `itest:lists-find`, `itest:lists-labels`, `itest:lists-numbers`, `itest:lists-boards-unchecked`, `itest:lists-names-first`, `itest:lists-typing`, `itest:lists-late-label`, `itest:lists-fifty`, `itest:lists-honest`, `itest:lists-filters`, `itest:lists-numbers-slow`, `itest:lists-as-of`, `itest:lists-only`, `itest:lists-crowd`, over the made-up sources of `unit:listgen`.
 
@@ -1606,3 +1606,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.43-rc | 2027-01-01 | New T07-041: lists of any size ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)); Satisfies SRF-091 |
 | 1.44-rc | 2027-01-01 | T07-039: who held requests over time and who calls whom: slices that are kept, how long their reads may take, what a call is, who was called when nobody recorded it, what names those that record nothing, when the numbers are the source's |
 | 1.45-rc | 2027-01-01 | T07-041: labels and values, long searches by page and label ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)) |
+| 1.46-rc | 2027-01-01 | T07-041: metrics of some types; the sample is made anew once the names are there |

@@ -336,6 +336,8 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - `checked: false` marks an entry that is known only from shared boards, or only of now. It may not be there in this time range; `only` tells.
 - `as_of` is when the oldest part of the answer was read.
 - A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole, or found by their endings (`_sum`); `only` with the entry's name tells them. `find` and `only` know it by any of them.
+- `types` keeps the metrics of some types, such as `["counter", "histogram"]`; `total` counts them alone. `unknown` are those whose type nobody knows.
+- `find` looks in the names, and where the list is whole in `help` too.
 - `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
 - `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
