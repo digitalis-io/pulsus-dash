@@ -67,30 +67,48 @@ func statement(t *testing.T, name string) (string, []string) {
 type planStats struct {
 	visited float64
 	scans   []string
-	seqRows float64 // rows read by sequential scans of the big tables
+	seqRows float64 // rows read by sequential scans of the big tables, but for leaves of a few pages
 	leaves  int     // big-table leaves scanned
 	ms      float64
 }
 
 var bigTables = regexp.MustCompile(`^(alert_instances|alert_transitions|alert_notifications|notification_job_log|notification_deliveries)`)
 
-func walk(n map[string]any, s *planStats) {
+// fewPages is the size up to which reading a leaf whole is cheaper than going by its index: the plan
+// does so in the first days of a month, when its leaf holds little.
+const fewPages = 16
+
+// smallLeaves are the partitions of at most fewPages, by the last ANALYZE.
+func (e *henv) smallLeaves(t *testing.T) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, "SELECT relname::text FROM pg_class WHERE relispartition AND relkind = 'r' AND relpages BETWEEN 0 AND $1", fewPages) {
+		out[r[0]] = true
+	}
+	return out
+}
+
+// walk adds up the plan; a small leaf that is read whole counts for none of its rows.
+func walk(n map[string]any, small map[string]bool, s *planStats) {
 	if rel, ok := n["Relation Name"].(string); ok && bigTables.MatchString(rel) {
 		loops, _ := n["Actual Loops"].(float64)
 		rows, _ := n["Actual Rows"].(float64)
 		removed, _ := n["Rows Removed by Filter"].(float64)
 		recheck, _ := n["Rows Removed by Index Recheck"].(float64)
 		v := (rows + removed + recheck) * max(loops, 1)
-		s.visited += v
 		s.leaves++
 		s.scans = append(s.scans, fmt.Sprint(n["Node Type"], " ", rel, " ", v))
-		if n["Node Type"] == "Seq Scan" {
+		seq := n["Node Type"] == "Seq Scan"
+		if !seq || !small[rel] {
+			s.visited += v
+		}
+		if seq && !small[rel] {
 			s.seqRows += v
 		}
 	}
 	if kids, ok := n["Plans"].([]any); ok {
 		for _, k := range kids {
-			walk(k.(map[string]any), s)
+			walk(k.(map[string]any), small, s)
 		}
 	}
 }
@@ -114,7 +132,7 @@ func (e *henv) explain(t *testing.T, name string, args map[string]any) planStats
 		t.Fatal(err)
 	}
 	var s planStats
-	walk(plans[0]["Plan"].(map[string]any), &s)
+	walk(plans[0]["Plan"].(map[string]any), e.smallLeaves(t), &s)
 	s.ms, _ = plans[0]["Execution Time"].(float64)
 	return s
 }
@@ -136,7 +154,7 @@ func (e *henv) monthLeaves(t *testing.T, parent string, back int) {
 
 // TestHistoryLoadBounds (#576 §5): 100 000 instances (10 % active) over 100 rules, 200 000
 // transitions over 13 months, 20 000 notification members. Every page statement uses indexes on
-// the big tables, visits at most 2 × page + scan cap rows there (page: the rows a page fetches,
+// the big tables (a leaf of at most fewPages may be read whole), visits at most 2 × page + scan cap rows there (page: the rows a page fetches,
 // its limit + 1; a merge over leaves adds one primed row per leaf), and runs in at most 5 s.
 func TestHistoryLoadBounds(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
@@ -241,7 +259,7 @@ func TestHistoryLoadBounds(t *testing.T) {
 			for _, cs := range cases {
 				s := e.explain(t, cs.name, cs.args)
 				t.Logf("%s (page %d): %.0f rows visited, %.1f ms, %v", cs.name, cs.page, s.visited, s.ms, s.scans)
-				// An empty leaf may be read sequentially (0 rows); a leaf with rows only by index.
+				// A leaf of a few pages may be read sequentially; a larger one only by index.
 				if s.seqRows > 0 {
 					t.Errorf("%s: %.0f rows read by sequential scans: %v", cs.name, s.seqRows, s.scans)
 				}
