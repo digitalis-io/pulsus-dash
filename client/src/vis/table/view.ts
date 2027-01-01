@@ -48,3 +48,13 @@ export function tableViewHere(m: ViewModel, q: TableQuery): View | null {
   large.add(q);
   return null;
 }
+
+/** A view of other data of the same table, for `m`: its rows by their keys, as far as they are there still; null: none is. */
+export function viewFor(m: ViewModel, of: ViewModel, view: View): View | null {
+  const at = new Map(m.keys.map((key, row) => [key, row]));
+  const order = Array.from(view.order, (row) => at.get(of.keys[row] ?? '')).filter(
+    (row) => row !== undefined,
+  );
+  if (order.length === 0 && view.shown > 0) return null;
+  return { ...view, order: Uint32Array.from(order), total: m.n, shown: order.length, groups: null };
+}

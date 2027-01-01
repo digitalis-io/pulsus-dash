@@ -190,7 +190,10 @@ export function runTableView(
   }
   return new Promise<View>((resolve, reject) => {
     const onAbort = (): void => {
-      if (own.pending?.runId === runId) abortPending(own);
+      if (own.pending?.runId !== runId) return;
+      // Nothing else is asked for that would end its work.
+      worker.postMessage({ type: 'stop' }, []);
+      abortPending(own);
     };
     signal.addEventListener('abort', onAbort, { once: true });
     own.pending = {

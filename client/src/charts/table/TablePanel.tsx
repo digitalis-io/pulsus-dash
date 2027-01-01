@@ -33,7 +33,7 @@ import {
   visibleColumns,
   type TableState,
 } from '../../vis/table/tableState';
-import { tableViewHere, type TableQuery, type View } from '../../vis/table/view';
+import { tableViewHere, viewFor, type TableQuery, type View } from '../../vis/table/view';
 import { disposeTableView, runTableView } from '../../vis/table/viewClient';
 import { IssueChip } from '../IssueChip';
 import { renderCell, type CellRenderer } from './cells';
@@ -85,6 +85,13 @@ interface Shown {
   readonly isPending: boolean;
 }
 
+/** An answer, and what it is of. */
+interface Answer {
+  readonly m: TableModel;
+  readonly q: TableQuery;
+  readonly v: View;
+}
+
 /** The view of `m` under `state`: on this thread up to 2 000 rows, else in the worker. */
 function useView(m: TableModel, state: TableState): Shown {
   // A board's table and its full screen are both there: each has its own.
@@ -96,43 +103,66 @@ function useView(m: TableModel, state: TableState): Shown {
   // By the rows: a column's new name or format sorts and filters nothing again.
   const rows = m.num;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
-  const sync = useMemo(() => tableViewHere(m, q), [rows, q]);
-  const isHere = sync !== null;
-  const [async, setAsync] = useState<{ m: TableModel; q: TableQuery; v: View } | null>(null);
+  const here = useMemo(() => tableViewHere(m, q), [rows, q]);
+  const isHere = here !== null;
+  const [last, setLast] = useState<Answer | null>(null);
+  if (here !== null && last?.v !== here) setLast({ m, q, v: here });
+
+  const run = useRef<{ readonly q: TableQuery; readonly stop: AbortController } | null>(null);
+  /** The newest data that came while a run was under way. */
+  const waiting = useRef<TableModel | null>(null);
   useEffect(() => {
-    if (isHere) return;
-    const ac = new AbortController();
-    runTableView(id, m, q, ac.signal).then(
-      (v) => {
-        setAsync({ m, q, v });
-      },
-      (e: unknown) => {
-        // Another run has taken its place.
-        if (e instanceof Error && e.name === 'AbortError') return;
-        const message = t('table.filter.failed');
-        setAsync({
-          m,
-          q,
-          v: { ...identity(m), errors: q.filters.map((_, index) => ({ index, message })) },
-        });
-      },
-    );
-    return () => {
-      ac.abort();
+    const end = (): void => {
+      run.current?.stop.abort();
+      run.current = null;
+      waiting.current = null;
     };
+    const start = (of: TableModel): void => {
+      const own = { q, stop: new AbortController() };
+      run.current = own;
+      const done = (v: View): void => {
+        if (run.current !== own) return;
+        setLast({ m: of, q, v });
+        run.current = null;
+        const next = waiting.current;
+        waiting.current = null;
+        if (next !== null) start(next);
+      };
+      runTableView(id, of, q, own.stop.signal).then(done, () => {
+        // It does nothing for a run that another one has taken the place of.
+        const message = t('table.filter.failed');
+        done({ ...identity(of), errors: q.filters.map((_, index) => ({ index, message })) });
+      });
+    };
+    if (isHere) end();
+    else if (run.current?.q === q) waiting.current = m;
+    else {
+      // It takes the place of the one before.
+      waiting.current = null;
+      start(m);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
   }, [isHere, id, rows, q]);
   useEffect(
     () => () => {
+      run.current = null;
+      waiting.current = null;
       disposeTableView(id);
     },
     [id],
   );
-  if (sync !== null) return { view: sync, isPending: false };
-  // New names or formats over the same rows keep the order they have.
-  return async !== null && async.m.num === m.num
-    ? { view: async.v, isPending: async.q !== q }
-    : { view: identity(m), isPending: true };
+
+  // What was shown last stays meanwhile: the same rows, by what the new data say of them.
+  const before = useMemo((): View => {
+    if (last === null) return identity(m);
+    // New names or formats over the same rows keep the order they have.
+    const v = last.m.num === rows ? last.v : (viewFor(m, last.m, last.v) ?? identity(m));
+    // The faults of other filters say nothing of these.
+    return last.q === q ? v : { ...v, errors: [] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
+  }, [last, rows, q]);
+  if (here !== null) return { view: here, isPending: false };
+  return { view: before, isPending: last?.m.num !== rows || last.q !== q };
 }
 
 /** How many rows there are, and how many filters do nothing: their columns may be hidden or out of sight. */
@@ -269,7 +299,7 @@ export function TablePanel({
         <p className={cx(styles['caption'])} aria-live="polite" data-table-caption="">
           {ownTable
             ? t('table.ownTable')
-            : isFiltering
+            : isFiltering && view.errors.length === 0
               ? t('table.filtering', { n: COUNT.format(view.total) })
               : caption(view)}
         </p>

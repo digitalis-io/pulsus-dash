@@ -426,7 +426,8 @@ describe('unit:table-filter-state', () => {
     rerender(both(large()));
     await act(() => Promise.resolve());
     expect(screen.getAllByText('Filtering 2,001 rows…')).toHaveLength(2);
-    for (const { say } of workers)
+    // The data of before, then the new ones.
+    for (const { say } of [...workers, ...workers])
       await say({ order: Uint32Array.from([1, 2]), total: 2_001, shown: 2 });
     expect(screen.getAllByText('2 of 2,001 rows')).toHaveLength(2);
     // The one that goes takes its worker along.

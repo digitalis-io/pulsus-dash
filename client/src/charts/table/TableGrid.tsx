@@ -644,9 +644,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
 
   const filtered = new Set(state.filters.map((f) => f.field));
   /** The columns whose filter does nothing, and why. */
-  const unused = new Map(
-    (isFiltering ? [] : view.errors).map((e) => [state.filters[e.index]?.field, e.message]),
-  );
+  const unused = new Map(view.errors.map((e) => [state.filters[e.index]?.field, e.message]));
   const primary = state.sort[0];
   const tabbable = (row: number, col: number): 0 | -1 =>
     focus.row === row && focus.col === col ? 0 : -1;

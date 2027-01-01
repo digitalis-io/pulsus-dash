@@ -10,7 +10,7 @@
  * (ADR-0042, `ci:worker-allowlist`), so `view.ts` resolves each issue with `t` on the main thread.
  */
 import type { State } from '../../data/frames';
-import { matcherOf } from '../../security/matcher';
+import { matcherOf, type Budget } from '../../security/matcher';
 import { compare, evaluate, parseExpr, type CellReader, type Cmp } from './expr';
 import { fieldOf, rank, rowWorst, type TableModel } from './model';
 
@@ -160,7 +160,7 @@ export function atOnce<T>(work: Work<T>): T {
 }
 
 /** The row test of filter `f`, or why it is invalid. */
-function* compile(m: ViewModel, f: ColumnFilter, mostSteps: number): Work<Test | Issue> {
+function* compile(m: ViewModel, f: ColumnFilter, budget: Budget): Work<Test | Issue> {
   if (f.op === 'expr') {
     const p = parseExpr(f.expr);
     if (!p.ok) return { id: 'table.filter.expr', values: { reason: p.message } };
@@ -189,12 +189,11 @@ function* compile(m: ViewModel, f: ColumnFilter, mostSteps: number): Work<Test |
       const pattern = matcherOf(f.pattern, { isBrowser: true, isCore: true });
       if (typeof pattern === 'string') return { id: 'table.filter.regexInvalid', values: {} };
       const fits = new Map<string, boolean>();
-      const budget = { left: mostSteps };
-      let rest = mostSteps - REGEX_STEPS_A_TURN;
+      let rest = budget.left - REGEX_STEPS_A_TURN;
       for (let row = 0; row < m.n; row++) {
         const cell = text(m, f.field, row);
         if (fits.has(cell)) continue;
-        fits.set(cell, pattern.isIn(cell, budget));
+        if (budget.left >= 0) fits.set(cell, pattern.isIn(cell, budget));
         if (budget.left < 0) return { id: 'table.filter.regexWork', values: {} };
         if (budget.left < rest) {
           yield;
@@ -303,16 +302,22 @@ function groupRows(
   return { order: out, groups };
 }
 
-/** The view of `m` under `q`: filter → sort → group, with each invalid filter's issue. */
-export const tableViewCore = (m: ViewModel, q: TableQuery): ViewCore =>
-  atOnce(tableViewWork(m, q, MAX_REGEX_STEPS));
+/** The view of `m` under `q`: filter → sort → group, with each invalid filter's issue. All filters share the page's time. */
+export function tableViewCore(m: ViewModel, q: TableQuery): ViewCore {
+  const budget = { left: MAX_REGEX_STEPS };
+  return atOnce(tableViewWork(m, q, () => budget));
+}
 
-/** The same with rests in between, as a large table may take seconds. */
-export function* tableViewWork(m: ViewModel, q: TableQuery, mostSteps: number): Work<ViewCore> {
+/** The same with rests in between, as a large table may take seconds; each filter asks for its budget. */
+export function* tableViewWork(
+  m: ViewModel,
+  q: TableQuery,
+  budgetOf: () => Budget,
+): Work<ViewCore> {
   const issues: FilterIssue[] = [];
   const tests: Test[] = [];
   for (const [index, f] of q.filters.entries()) {
-    const c = yield* compile(m, f, mostSteps);
+    const c = yield* compile(m, f, budgetOf());
     if (typeof c === 'function') tests.push(c);
     else issues.push({ index, ...c });
   }

@@ -184,7 +184,7 @@ describe('unit:table-view', () => {
     expect(tableViewHere(names, by('name'))?.shown).toBe(n);
     expect(tableViewHere(long, by('a+b'))).toBeNull();
     // All filters together have the page's time.
-    const one = { field: 'host', op: 'regex' as const, pattern: '(\\w?){45}:' };
+    const one = { field: 'host', op: 'regex' as const, pattern: '(?:\\w?){25}:' };
     expect(tableViewHere(names, q({ filters: [one] }))).not.toBeNull();
     expect(tableViewHere(names, q({ filters: [one, one] }))).toBeNull();
   });

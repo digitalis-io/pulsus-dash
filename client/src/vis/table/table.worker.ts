@@ -23,15 +23,17 @@ export type TableRequest =
       readonly modelId: number;
       readonly q: TableQuery;
     }
-  | { readonly type: 'drop'; readonly modelId: number };
+  | { readonly type: 'drop'; readonly modelId: number }
+  /** Nobody waits for the run that is under way. */
+  | { readonly type: 'stop' };
 
 export type TableReply =
   ({ readonly runId: number } & ViewCore) | { readonly runId: number; readonly error: string };
 
 export interface TableWorkerState {
   readonly models: Map<number, ViewModel>;
-  /** The run that was asked for last: nobody waits for the ones before. */
-  wanted?: number;
+  /** The run that was asked for last: nobody waits for the ones before. Null: for none. */
+  wanted?: number | null;
 }
 
 /** The most models a worker keeps: the newest one and the one before it. */
@@ -51,12 +53,15 @@ export function* onTableMessage(st: TableWorkerState, m: TableRequest): Work<Tab
     case 'drop':
       st.models.delete(m.modelId);
       return null;
+    case 'stop':
+      st.wanted = null;
+      return null;
     case 'view': {
       st.wanted = m.runId;
       const model = st.models.get(m.modelId);
       if (model === undefined) return { runId: m.runId, error: 'The table worker has no model' };
       try {
-        const work = tableViewWork(model, m.q, MAX_REGEX_STEPS_WORKER);
+        const work = tableViewWork(model, m.q, () => ({ left: MAX_REGEX_STEPS_WORKER }));
         for (;;) {
           const turn = work.next();
           if (turn.done === true) return { runId: m.runId, ...turn.value };
