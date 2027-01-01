@@ -166,6 +166,23 @@
   width: calc(var(--space-16) * 1.25);
 }
 
+/* No title is cut where there are two columns, and the severity is under the state. */
+.ruleTable[data-tight] td:first-child :is(a, .titleManaged > a) {
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-normal);
+  white-space: normal;
+}
+
+.ruleTable[data-tight] tbody tr:not(.noteRow) td {
+  padding-block: var(--space-1);
+}
+
+.ruleTable[data-tight] .stateTag + .sevTag {
+  display: flex;
+  width: fit-content;
+  margin-block-start: var(--space-0-5);
+}
+
 /* One button, whatever the others take. */
 .ruleTable .colSilence {
   width: calc(var(--size-control) + var(--space-4));
@@ -1311,7 +1328,9 @@
 }
 
 .ruleTable[data-narrow] .managedChip {
+  min-width: 0;
   padding-inline: var(--space-1);
+  overflow-wrap: anywhere;
 }
 
 .ruleTable[data-narrow] :is(.managedChip > [aria-hidden], .managedSep) {

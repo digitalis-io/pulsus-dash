@@ -713,7 +713,7 @@ A column is there only as long as it has room (`ROOM` in `RulesPage.tsx`, by the
 **Version** go, then **Updated**, **Last evaluated**, **Links**, **Owner team** and, on a phone, **Silence**. The rule's page has all of it:
 its head says when the rule was changed and last evaluated (`data-rule-times`). **Last evaluated**, **Owner team**, **Links** and **Updated**
 grow with the page, and a text that is cut all the same is whole in its tooltip. Where a rule has the badge of its source, the columns go
-earlier (`BADGE`), and the badge stands under the title when it has no room beside it. The page keeps the set of columns and not its width
+earlier (`BADGE`), and the badge stands under the title when it has no room beside it. Under 320 px, as on a small phone or beside the open menu, **Severity** is under the state and a title wraps, whole. The page keeps the set of columns and not its width
 (`useWidth` with `atLimit`), so a resize renders the list only when a limit is crossed. The dialog of **Silence** belongs to the page
 (`SilenceDialog`), not to the row: it stays with what is typed when the column or the row goes. If its button is gone as it
 closes, the focus goes to the rule in the list, to the first one, or to the search (`returnTo`).
@@ -1687,8 +1687,10 @@ changes nothing.
 | A shown event below that place | unchanged |
 
 **The head of the list** (`Section`) stays in sight while the page scrolls: what fires now with
-**Show them**, else *As of 13:03*, and on its right the new alerts that wait. So nothing it says
-covers a row or moves one. Without a row to list, the same is a line above what is said instead.
+**Show them**, else *As of 13:03*, and on its right the new alerts that wait (`news`). So nothing it says
+covers a row or moves one: on a phone the new alerts take the place of the title and of **Show them** until they are shown.
+Without a row to list, the same is a line above what is said instead, and *As of 13:03* is among its reasons.
+A filter that is set says its name and its value, and wraps where it is long.
 
 A row whose event is no longer told as running says **Was firing**, as it isn't known to be so now. A
 range that ends later than now (today, picked in the calendar) is sent without its end and is live
