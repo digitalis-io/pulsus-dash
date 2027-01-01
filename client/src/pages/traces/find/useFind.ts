@@ -350,13 +350,15 @@ export function useFind(a: {
     groups: g ?? null,
     groupsState: state(groups, by !== null && g !== undefined && g.asked !== listText(r, by)),
     before: before.data ?? null,
-    beforeIs: before.isError
-      ? ('failed' as const)
-      : before.data === undefined
-        ? ('reading' as const)
-        : before.data.rows.length === 0
-          ? ('none' as const)
-          : ('there' as const),
+    // A part of that day would look like growth.
+    beforeIs:
+      before.isError || before.data?.completeness.truncated === true
+        ? ('failed' as const)
+        : before.data === undefined
+          ? ('reading' as const)
+          : before.data.rows.length === 0
+            ? ('none' as const)
+            : ('there' as const),
     isLong,
   };
 }

@@ -94,7 +94,7 @@ export const findTracesMessages = {
   'list.without': 'without {by}',
   'list.empty': 'empty',
   'list.more': 'Show all {n}',
-  'list.cut': 'The {n} with the most steps.',
+  'list.cut': 'Not all could be counted.',
   'list.comparing': 'Comparing with the day before…',
   'list.noBefore': 'No day before to compare with.',
   'list.beforeFailed': 'The day before couldn’t be read, so only failures are compared.',

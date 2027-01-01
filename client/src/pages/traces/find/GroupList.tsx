@@ -165,7 +165,9 @@ export function GroupList(p: GroupListProps): JSX.Element {
                   {tf('list.more', { n: count(n) })}
                 </Button>
               )}
-              {groups.completeness.truncated && <small>{tf('list.cut', { n: count(n) })}</small>}
+              {groups.completeness.truncated && (
+                <small>{[tf('list.cut'), ...groups.completeness.warnings].join(' ')}</small>
+              )}
               {beforeIs === 'reading' && <small>{tf('list.comparing')}</small>}
               {beforeIs === 'none' && <small>{tf('list.noBefore')}</small>}
               {beforeIs === 'failed' && <small>{tf('list.beforeFailed')}</small>}
