@@ -1,11 +1,12 @@
 package alertcore
 
 import (
+	"math"
 	"math/rand/v2"
 	"testing"
 )
 
-// unseenStep is a result, n times: b bad, f fine, n no data, e a failed query, p paused; m is the minutes to the next.
+// unseenStep is a result, n times: b bad, f fine, q NaN, n no data, e a failed query, p paused; m is the minutes to the next.
 type unseenStep struct {
 	what byte
 	n, m int
@@ -39,6 +40,16 @@ func TestUnseenEnd(t *testing.T) {
 		"NoData paused, then one check without data": {CoreRule{NoDataAlert: true}, []unseenStep{{'n', 3, 1}, {'p', 1, 1}, {'n', 1, 1}}, NoData},
 		"NoData failed, then one without data":       {CoreRule{NoDataAlert: true}, []unseenStep{{'n', 3, 1}, {'e', 2, 1}, {'n', 1, 1}}, NoData},
 		"failed, then an hour without data":          {CoreRule{}, []unseenStep{{'b', 1, 1}, {'e', 2, 1}, {'n', hour + 1, 1}}, Normal},
+		"one check that answers NaN":                 {CoreRule{}, []unseenStep{{'b', 1, 1}, {'q', 1, 1}}, Firing},
+		"NaN, then bad again":                        {CoreRule{ForMs: 5 * 60_000}, []unseenStep{{'b', 6, 1}, {'q', 4, 1}, {'b', 1, 1}}, Firing},
+		"NaN and no data by turns, for an hour":      {CoreRule{}, []unseenStep{{'b', 1, 1}, {'q', 30, 1}, {'n', 30, 1}, {'q', 2, 1}}, Normal},
+		"ended unseen, then NaN":                     {CoreRule{}, []unseenStep{{'b', 1, 1}, {'n', hour + 1, 1}, {'q', 5, 1}}, Normal},
+		"failed, then NaN":                           {CoreRule{}, []unseenStep{{'b', 1, 1}, {'e', 2, 1}, {'q', 1, 1}}, Error},
+		"paused, then NaN":                           {CoreRule{}, []unseenStep{{'b', 1, 1}, {'p', 1, 1}, {'q', 1, 1}}, Firing},
+		"kept firing, then NaN":                      {CoreRule{KeepFiringMs: 3 * 60_000}, []unseenStep{{'b', 1, 1}, {'q', 9, 1}}, Firing},
+		"NaN for its for, alert":                     {CoreRule{NoDataAlert: true, ForMs: 5 * 60_000}, []unseenStep{{'b', 6, 1}, {'q', 6, 1}}, NoData},
+		"NoData of an alert that fired, then NaN":    {CoreRule{NoDataAlert: true}, []unseenStep{{'b', 1, 1}, {'n', 3, 1}, {'q', 3, 1}}, NoData},
+		"ended unseen, NoData, failed, then no data": {CoreRule{NoDataAlert: true}, []unseenStep{{'b', 1, 1}, {'n', 3, 1}, {'e', 2, 1}, {'n', 1, 1}}, Error},
 		"flapping and damped, paused, without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
 			{'f', 1, 1}, {'b', 3, 1}, {'p', 1, 1}, {'n', 2, 1}}, Firing},
 		"flapping and damped, paused, an hour without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
@@ -49,8 +60,8 @@ func TestUnseenEnd(t *testing.T) {
 			s, at, fired := NewInstance(), t1200, false
 			for _, x := range c.steps {
 				for range x.n {
-					r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError},
-						'p': {Kind: ResultPaused}}[x.what]
+					r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'q': {Kind: ResultValue, Value: math.NaN()},
+						'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[x.what]
 					var recs []Transition
 					s, recs = Step(s, TickInput{T: at, Result: r}, c.rule)
 					for _, rec := range recs {
@@ -66,6 +77,79 @@ func TestUnseenEnd(t *testing.T) {
 				t.Errorf("%s at the end, want %s", s.State, c.want)
 			}
 		})
+	}
+}
+
+// For an alert that fired, a value that says nothing is a check without data; for any other instance it only doesn't meet the condition.
+func TestUnknownValue(t *testing.T) {
+	nan, inf := math.NaN(), math.Inf(1)
+	p := func(v float64) *float64 { return &v }
+	up, down := Condition{Type: CondChange, Op: OpIncrease, By: 5}, Condition{Type: CondChange, Op: OpDecrease, By: 5}
+	upPct, downPct := up, down
+	upPct.Percent, downPct.Percent = true, true
+	over := Condition{Type: CondThreshold, Op: OpAbove, Value: 1}
+	for name, c := range map[string]struct {
+		cond    Condition
+		v       float64
+		past    *float64
+		unknown bool
+	}{
+		"NaN":                               {over, nan, nil, true},
+		"NaN, below":                        {Condition{Type: CondThreshold, Op: OpBelow, Value: 1}, nan, nil, true},
+		"NaN, outside":                      {Condition{Type: CondRange, Op: OpOutside, Low: 1, High: 2}, nan, nil, true},
+		"-Inf is below":                     {over, -inf, nil, false},
+		"Inf isn't inside":                  {Condition{Type: CondRange, Op: OpInside, Low: 1, High: 2}, inf, nil, false},
+		"no older value":                    {up, 3, nil, true},
+		"an older value of NaN":             {up, 3, &nan, true},
+		"no change":                         {up, 3, p(3), false},
+		"Inf since Inf":                     {up, inf, &inf, true},
+		"down from Inf, by percent":         {downPct, 3, &inf, true},
+		"up from nothing, by percent":       {upPct, 3, p(0), true},
+		"nothing since nothing":             {upPct, 0, p(0), false},
+		"down from nothing, by percent":     {downPct, -3, p(0), true},
+		"up from nothing, looking for less": {downPct, 3, p(0), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule := CoreRule{Kind: KindThreshold, Cond: c.cond}
+			r := Result{Kind: ResultValue, Value: c.v, Past: c.past}
+			if s, recs := Step(NewInstance(), TickInput{T: t1200, Result: r}, rule); s.State != Normal || s.Data != DataOK || s.Missed != 0 || len(recs) != 0 {
+				t.Errorf("a new instance: %+v, %s", s, fmtTransitions(recs))
+			}
+			firing := InstanceState{State: Firing, FiredAt: 1, ActiveAt: 1, LastEval: 1, Notified: Firing}
+			s, recs := Step(firing, TickInput{T: t1200, Result: r}, rule)
+			if c.unknown && (s.State != Firing || s.Data != DataNoData || s.Missed != 1 || len(recs) != 0) {
+				t.Errorf("an alert that fires: %+v, %s; want it held, without data", s, fmtTransitions(recs))
+			}
+			if !c.unknown && (s.State != Resolved || s.Unseen != "") {
+				t.Errorf("an alert that fires: %+v; want it resolved", s)
+			}
+		})
+	}
+}
+
+// An Error that was told ends with a word, though the rule was deleted and restored meanwhile: no data before it says nothing of it.
+func TestRestartAfterError(t *testing.T) {
+	rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0}, NoDataAlert: true}
+	for _, run := range []string{"nnnee|", "nnneep|", "nnnee|e"} {
+		s, at := NewInstance(), t1200
+		var last Transition
+		for _, c := range run + "n" {
+			at += 60_000
+			var recs []Transition
+			if c == '|' {
+				s, recs = Restart(s, at)
+			} else {
+				s, recs = Step(s, TickInput{T: at, Result: map[rune]Result{'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[c]}, rule)
+			}
+			for _, r := range recs {
+				if r.Outbox {
+					last = r
+				}
+			}
+		}
+		if last.To != Normal || last.Unseen != "" {
+			t.Errorf("%s: %+v was told last, want the end of the Error", run, last)
+		}
 	}
 }
 
@@ -117,10 +201,11 @@ func TestUnseenRandom(t *testing.T) {
 			}
 		}
 		step := func() {
-			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
+			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'q': {Kind: ResultValue, Value: math.NaN()},
+				'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
 			run = append(run, what)
-			fine := what == 'f' || absence && what == 'b' || what == 'e' && rule.Error == PolicyOK
-			if fine || what == 'b' && open == NoData {
+			fine := what == 'f' || absence && (what == 'b' || what == 'q') || what == 'e' && rule.Error == PolicyOK
+			if fine || open == NoData && (what == 'b' || what == 'q' && s.Unseen != Firing) {
 				open = ""
 			}
 			was := s.State
@@ -133,7 +218,7 @@ func TestUnseenRandom(t *testing.T) {
 		}
 		for range 120 {
 			if rng.IntN(4) == 0 {
-				what = "bbbffnnnep"[rng.IntN(10)]
+				what = "bbbbffnnnepq"[rng.IntN(12)]
 			}
 			switch rng.IntN(60) {
 			case 0:

@@ -2,12 +2,13 @@
 import { describe, expect, it } from 'vitest';
 import { coreRule, T0 } from '../../test/backtestSynth';
 import { newInstance, step } from './step';
-import type { CoreRule, Result, State, Transition } from './types';
+import type { CoreRule, InstanceState, Result, State, Transition } from './types';
 
 const MIN = 60_000;
 const RESULTS: Record<string, Result> = {
   b: { kind: 'value', value: 9 },
   f: { kind: 'value', value: 0 },
+  q: { kind: 'value', value: NaN },
   n: { kind: 'noSeries', value: 0 },
   e: { kind: 'error', value: 0 },
   p: { kind: 'paused', value: 0 },
@@ -39,6 +40,13 @@ const CASES: readonly [string, Partial<CoreRule>, string, State][] = [
   ['NoData paused, then one check without data', ALERT, 'nnnpn', 'nodata'],
   ['NoData failed, then one without data', ALERT, 'nnneen', 'nodata'],
   ['failed, then an hour without data', {}, `bee${N.repeat(61)}`, 'normal'],
+  ['one check that answers NaN', {}, 'bq', 'firing'],
+  ['NaN and no data by turns, for an hour', {}, `b${'qn'.repeat(31)}`, 'normal'],
+  ['ended unseen, then NaN', {}, `b${N.repeat(61)}qqq`, 'normal'],
+  ['failed, then NaN', {}, 'beeq', 'error'],
+  ['paused, then NaN', {}, 'bpq', 'firing'],
+  ['NaN for its for, alert', { ...ALERT, ...FOR }, `bbbbbb${'q'.repeat(6)}`, 'nodata'],
+  ['ended unseen, NoData, failed, then no data', ALERT, 'bnnneen', 'error'],
   ['flapping and damped, paused', { damping: true }, `${FLAPPING}pnn`, 'firing'],
   ['flapping and damped, an hour', { damping: true }, `${FLAPPING}p${N.repeat(62)}`, 'normal'],
 ];
@@ -61,5 +69,39 @@ describe('an end that nobody saw (T16-003)', () => {
       fired ||= s.state === 'firing';
     });
     expect(s.state).toBe(want);
+  });
+});
+
+describe('a value that says nothing (T16-003)', () => {
+  const change = (op: string, percent: boolean): CoreRule => {
+    const rule = coreRule({});
+    return { ...rule, cond: { ...rule.cond, type: 'change', op, percent, by: 5 } };
+  };
+  const up = change('increase', false);
+  const upPct = change('increase', true);
+  const downPct = change('decrease', true);
+  it.each<[string, CoreRule, number, number | undefined, boolean]>([
+    ['NaN', coreRule({}), NaN, undefined, true],
+    ['-Inf is below', coreRule({}), -Infinity, undefined, false],
+    ['no older value', up, 3, undefined, true],
+    ['an older value of NaN', up, 3, NaN, true],
+    ['no change', up, 3, 3, false],
+    ['Inf since Inf', up, Infinity, Infinity, true],
+    ['down from Inf, by percent', downPct, 3, Infinity, true],
+    ['up from nothing, by percent', upPct, 3, 0, true],
+    ['nothing since nothing', upPct, 0, 0, false],
+    ['down from nothing, by percent', downPct, -3, 0, true],
+    ['up from nothing, looking for less', downPct, 3, 0, false],
+  ])('%s', (_name, rule, value, past, unknown) => {
+    const result: Result =
+      past === undefined ? { kind: 'value', value } : { kind: 'value', value, past };
+    const input = { t: T0, result, silenced: false, maintenance: false };
+    const [fresh, none] = step(newInstance(), input, rule);
+    expect([fresh.state, fresh.data, none]).toEqual(['normal', 'ok', []]);
+    const firing: InstanceState = { ...newInstance(), state: 'firing', notified: 'firing' };
+    const [s] = step({ ...firing, activeAt: 1, firedAt: 1 }, input, rule);
+    expect([s.state, s.data, s.unseen]).toEqual(
+      unknown ? ['firing', 'noData', 'firing'] : ['resolved', 'ok', ''],
+    );
   });
 });
