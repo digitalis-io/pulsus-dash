@@ -185,6 +185,24 @@ test.describe('e2e:alert-lists-room', () => {
     });
   }
 
+  test('the preview of a notification lies over the whole page', async ({ page }) => {
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await ONE['a new rule']?.(page);
+      await page.getByRole('button', { name: 'Preview notification' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Notification preview' });
+      await expect(drawer).toBeVisible();
+      const covered = await drawer.evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        const at = [0.05, 0.3, 0.6, 0.95];
+        return at
+          .flatMap((x) => at.map((y) => [r.left + r.width * x, r.top + r.height * y] as const))
+          .filter(([x, y]) => !e.contains(document.elementFromPoint(x, y)));
+      });
+      expect(covered, `${String(width)} px`).toEqual([]);
+    }
+  });
+
   test('a saved secret keeps Replace in its box', async ({ page }) => {
     await seedContacts(page);
     for (const width of WIDTHS) {

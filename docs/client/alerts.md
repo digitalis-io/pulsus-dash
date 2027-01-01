@@ -1793,6 +1793,8 @@ with what it is about at the left and what can be done at the right, and every b
   an error, is its `always`. The row over the page is sticky, and the heads of the sections stop below it: the page measures it
   (`--bar-px`), as it has more lines in a narrow window.
 - The page of one alert: its head is a panel lit by its state (`panelCard` with `litCard`).
+- What lies over the whole page doesn't stand in a section, which is a layer of its own: the preview of a notification is put at the
+  end of the editor (`createPortal`).
 - Standalone is a muted chip, Linked (and "‹n› boards") the accent; a filter option's detail is mono and muted, and Show more is accent
   text over a hairline. Tokens only, in both themes.
 

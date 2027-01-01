@@ -6,6 +6,7 @@
  */
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { HUES } from '../../alerts/hues';
 import { queryHash } from '../../alerts/links/hash';
 import { ruleYamlDocument } from '../../alerts/ruleYaml';
@@ -284,7 +285,10 @@ export const previewDrawerLoader = chunkLoader(
 );
 
 /** The drawer; if it fails to load, a notice under its button, and the draft stays (#769). */
-function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | null {
+function LazyPreviewDrawer({
+  at,
+  ...p
+}: NotificationPreviewDrawerProps & { readonly at: Element }): JSX.Element | null {
   const chunk = useChunk(previewDrawerLoader);
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
@@ -295,7 +299,8 @@ function LazyPreviewDrawer(p: NotificationPreviewDrawerProps): JSX.Element | nul
     );
   }
   const Drawer = chunk.value;
-  return <Drawer {...p} />;
+  // Over the whole page: in its section the sections after it would lie over it.
+  return createPortal(<Drawer {...p} />, at);
 }
 
 /** What the notification preview reads of the editor (#709 §4.3). */
@@ -310,28 +315,30 @@ export interface NotificationPreviewInput {
 
 /** The Preview notification button and its drawer. */
 function PreviewButton({ input }: { readonly input: NotificationPreviewInput }): JSX.Element {
-  const [open, setOpen] = useState(false);
+  /** Where the drawer stands while it is open. */
+  const [at, setAt] = useState<Element | null>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const firings = useBacktestFirings(input.live, input.data);
   return (
     <>
       <Button
         ref={opener}
-        onPress={() => {
-          setOpen(true);
+        onPress={(e) => {
+          setAt(e.target.closest('[data-rule-editor]') ?? document.body);
         }}
       >
         {ta('alerts.notify.preview')}
       </Button>
-      {open && (
+      {at !== null && (
         <LazyPreviewDrawer
+          at={at}
           head={input.head}
           dirty={input.dirty}
           draft={input.draft}
           meta={input.meta}
           backtest={firings}
           onClose={() => {
-            setOpen(false);
+            setAt(null);
             opener.current?.focus();
           }}
         />
@@ -625,7 +632,8 @@ export function RuleYamlCard({ head }: { readonly head: AlertRule | null }): JSX
       {text === null ? (
         <p className={cx(styles['hint'])}>{ta('alerts.yaml.unsaved')}</p>
       ) : (
-        <pre className={cx(styles['yamlBlock'])} data-rule-yaml="">
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls
+        <pre className={cx(styles['yamlBlock'])} tabIndex={0} data-rule-yaml="">
           {text}
         </pre>
       )}

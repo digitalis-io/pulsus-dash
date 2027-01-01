@@ -130,7 +130,7 @@ export function MoveRole(p: {
   );
   return (
     <ModalDialog
-      title={`${tc('contacts.move.label', { role: tc(`contacts.role.${role}`) })}?`}
+      title={tc('contacts.move.title', { role: tc(`contacts.role.${role}`) })}
       icon="send"
       isOpen
       onCloseRequest={() => !busy}

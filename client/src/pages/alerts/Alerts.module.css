@@ -1182,6 +1182,11 @@
   white-space: pre;
 }
 
+.yamlBlock:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(var(--size-focus-ring) * -1);
+}
+
 /* A managed rule's badge after its title in the Rules room, or under it where there is no room for both. */
 .rowManaged {
   display: inline-flex;
