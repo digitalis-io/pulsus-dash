@@ -139,7 +139,7 @@ tabs.
 
 - **A list begins with its first hundred**; scroll for more, or type: the source is searched, not only what is listed. When a list isn't all there is, it says so and why, such as *The source didn't answer in time*.
 - The first time in a while, labels take a few seconds to read. The other lists don't wait for them.
-- Of a metric up to 200 values are listed. Before there is one, a label with over 1,000 shows some examples. Type to find any other, three letters or more where there are very many; without a label in hand the search goes through all labels, those that boards use first and those with very many values last. It shows what it finds as it comes, and goes on by itself until the card is full or for about ten seconds; then **Look further** goes on.
+- Of a metric up to 200 values are listed. Before there is one, a label with over 1,000 shows some examples. Type to find any other, three letters or more where there are very many; without a label in hand the search goes through all labels, those that boards use first and those with very many values last. It shows what it finds as it comes, and goes on by itself until the card is full or for about ten seconds; then **Look further** goes on. Before you press a label its values are examples without numbers.
 - Filters that only leave something out can't always be looked up before there is a metric. The page says so and shows all metrics; add a filter that says what you want.
 - The change since a day ago can't be asked of a query with `or` in it, nor of one that works on lines after choosing some of them, such as `abs(topk(3, x))` or `(x > 3) * 2`. `sum(topk(3, x))` works. Write the others in the text.
 - How many series pair is told of the last 24 hours at most.
