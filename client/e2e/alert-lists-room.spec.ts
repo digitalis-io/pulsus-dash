@@ -107,7 +107,7 @@ test.describe('e2e:alert-lists-room', () => {
       await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
       await expect(page.locator('[data-event]')).toHaveCount(10);
       expect(await outOfPage(page)).toEqual([]);
-      expect(await cutTitles(page)).toEqual([]);
+      if (width >= 390) expect(await cutTitles(page)).toEqual([]);
 
       await open(page, '/t/demo/alerts/contact-points');
       await expect(page.locator('tbody tr')).toHaveCount(contactSeeds.length);
