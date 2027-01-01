@@ -31,14 +31,13 @@ export interface ListSearch {
 function NamesButton(): JSX.Element | null {
   const names = use(NamesSwitchContext);
   const id = useId();
-  const [has, setHas] = useState(false);
   const claim = names?.claim;
   const release = names?.release;
   useLayoutEffect(() => {
-    setHas(claim?.(id) === true);
+    claim?.(id);
     return () => release?.(id);
   }, [claim, release, id]);
-  if (names === null || !has) return null;
+  if (names?.owner !== id) return null;
   return (
     <Tooltip label={t('nav.fitNames')}>
       <Button
