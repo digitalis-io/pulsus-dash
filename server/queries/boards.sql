@@ -186,3 +186,13 @@ CROSS JOIN LATERAL (
 WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NULL AND f.owner_id IS NULL
   AND octet_length(q.query->>'text') BETWEEN 1 AND 8192
 GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 5000;
+
+-- name: AuditSubjectOf :one
+-- audience: shared
+-- The thing in Shared that has the uid now, deleted or not, for the filter of the audit log: everybody who may read that gets the same.
+SELECT x.id::uuid AS id FROM (
+  SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+   WHERE sqlc.arg(kind)::text = 'board' AND b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid)::text AND f.owner_id IS NULL
+  UNION ALL SELECT f.id FROM folders f WHERE sqlc.arg(kind)::text = 'folder' AND f.org_id = sqlc.arg(org_id) AND f.uid = sqlc.arg(uid)::text AND f.owner_id IS NULL
+  UNION ALL SELECT c.id FROM contact_points c WHERE sqlc.arg(kind)::text = 'contact_point' AND c.org_id = sqlc.arg(org_id) AND c.uid = sqlc.arg(uid)::text
+  UNION ALL SELECT q.id FROM saved_queries q WHERE sqlc.arg(kind)::text = 'saved_query' AND q.org_id = sqlc.arg(org_id) AND q.uid = sqlc.arg(uid)::text AND q.owner_id IS NULL) x;

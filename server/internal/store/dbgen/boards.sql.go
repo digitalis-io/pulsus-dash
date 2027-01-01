@@ -37,6 +37,30 @@ func (q *Queries) AuditLock(ctx context.Context, dollar_1 pgtype.UUID) error {
 	return err
 }
 
+const auditSubjectOf = `-- name: AuditSubjectOf :one
+SELECT x.id::uuid AS id FROM (
+  SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+   WHERE $1::text = 'board' AND b.org_id = $2 AND b.uid = $3::text AND f.owner_id IS NULL
+  UNION ALL SELECT f.id FROM folders f WHERE $1::text = 'folder' AND f.org_id = $2 AND f.uid = $3::text AND f.owner_id IS NULL
+  UNION ALL SELECT c.id FROM contact_points c WHERE $1::text = 'contact_point' AND c.org_id = $2 AND c.uid = $3::text
+  UNION ALL SELECT q.id FROM saved_queries q WHERE $1::text = 'saved_query' AND q.org_id = $2 AND q.uid = $3::text AND q.owner_id IS NULL) x
+`
+
+type AuditSubjectOfParams struct {
+	Kind  string
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// audience: shared
+// The thing in Shared that has the uid now, deleted or not, for the filter of the audit log: everybody who may read that gets the same.
+func (q *Queries) AuditSubjectOf(ctx context.Context, arg AuditSubjectOfParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, auditSubjectOf, arg.Kind, arg.OrgID, arg.Uid)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const boardIDByUID = `-- name: BoardIDByUID :one
 SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
 WHERE b.org_id = $1 AND b.uid = $2 AND b.deleted_at IS NULL AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)

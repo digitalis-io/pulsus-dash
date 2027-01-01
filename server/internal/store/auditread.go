@@ -2,26 +2,170 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// AuditReadTimeout is the most that one read of the audit log takes.
+// Reading the audit log (ENT-018, T11 §4.7). An entry's time is its place: each is strictly after the one before in its organisation
+// (AppendAudit), so a page goes on before the time of the last entry of the one before, and no entry is there twice or left out.
+
+// AuditReadTimeout is the most that one read of the audit log takes; then IsTimeout.
 const AuditReadTimeout = 5 * time.Second
 
-// AuditRow is an entry of the audit log as it is read.
+// AuditRow is an entry of the audit log as it is read: Actor has no names, and HasDiff says that there is a diff, which only AuditEntry reads.
 type AuditRow struct {
 	core.AuditEvent
 	HasDiff bool
 }
 
-// AuditEntries is not there yet.
-func (t *OrgTx) AuditEntries(context.Context, core.AuditFilter, int) ([]AuditRow, bool, error) {
-	return nil, false, nil
+const auditColumns = `at, id, actor_kind, actor_id, token_id, host(ip), action, coalesce(resource_kind, ''), coalesce(resource_id, ''), coalesce(request_id, ''),
+	subject_id, coalesce(subject_version, 0), diff IS NOT NULL`
+
+// auditSQL puts the statement of a page together: every value is an argument, and the text is ours.
+type auditSQL struct {
+	args  []any
+	where []string
 }
 
-// AuditEntry is not there yet.
-func (t *OrgTx) AuditEntry(context.Context, time.Time) (AuditRow, error) {
-	return AuditRow{}, core.ErrNotFound
+// and adds a condition; each $ in it is the value.
+func (q *auditSQL) and(cond string, value any) { q.where = append(q.where, q.with(cond, value)) }
+
+// with is the condition with the value as an argument of the statement.
+func (q *auditSQL) with(cond string, value any) string {
+	q.args = append(q.args, value)
+	return strings.ReplaceAll(cond, "$", "$"+strconv.Itoa(len(q.args)))
+}
+
+// newest is the newest limit entries that hold for the conditions and for more. Ordered by at alone, so that an index that ends in it is
+// read from its end and no further than the page is long.
+func (q *auditSQL) newest(limit string, more ...string) string {
+	return "SELECT " + auditColumns + " FROM audit_events WHERE " + strings.Join(append(q.where[:len(q.where):len(q.where)], more...), " AND ") +
+		" ORDER BY at DESC LIMIT " + limit
+}
+
+// AuditEntries is a page of the audit log: the newest entries that f leaves, at most limit, the newest first, and whether there are more.
+// Everybody who may ask gets the same: it doesn't go by who the transaction is for.
+func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int) ([]AuditRow, bool, error) {
+	actions, some := f.Actions()
+	if some && len(actions) == 0 {
+		return nil, false, nil // such as the sign-ins of boards
+	}
+	if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
+		return nil, false, err
+	}
+	q := &auditSQL{}
+	q.and("org_id = $", pgUUID(t.org))
+	q.and("rclass = $", auditClass)
+	for _, c := range []struct {
+		cond string
+		at   time.Time
+	}{{"at >= $", f.From}, {"at < $", f.To}, {"at < $", f.Before}} {
+		if !c.at.IsZero() {
+			q.and(c.cond, c.at)
+		}
+	}
+	for _, c := range []struct {
+		cond string
+		id   uuid.UUID
+	}{{"actor_id = $", f.Actor}, {"token_id = $", f.Token}, {"subject_id = $", f.Subject}} {
+		if c.id != uuid.Nil {
+			q.and(c.cond, pgUUID(c.id))
+		}
+	}
+	r, ofOne := f.Resource, f.Subject != uuid.Nil || f.Resource != nil
+	if some && ofOne { // the entries of one thing are few
+		q.and("action = ANY ($::text[])", actions)
+	}
+	lim := q.with("$::int", limit32(limit)+1)
+	var sql string
+	switch {
+	case r != nil && core.AuditKindHasSubject(r.Kind):
+		id, err := t.q.AuditSubjectOf(ctx, dbgen.AuditSubjectOfParams{Kind: r.Kind, OrgID: pgUUID(t.org), Uid: r.ID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("store: audit subject: %w", err)
+		}
+		sql = q.ofThing(*r, uuid.UUID(id.Bytes), lim)
+	case r != nil:
+		sql = q.newest(lim, q.with("resource_kind = $", r.Kind), q.with("resource_id = $", r.ID))
+	case some && !ofOne:
+		// Each action by itself, or a rare one is looked for through all entries of the others.
+		sql = "SELECT e.* FROM unnest(" + q.with("$::text[]", actions) + ") AS a (name) CROSS JOIN LATERAL (" +
+			q.newest(lim, "action = a.name") + ") e ORDER BY e.at DESC LIMIT " + lim
+	default:
+		sql = q.newest(lim)
+	}
+	rows, err := t.tx.Query(ctx, sql, q.args...)
+	if err != nil {
+		return nil, false, fmt.Errorf("store: audit entries: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditRow, error) { return auditRow(r) })
+	if err != nil {
+		return nil, false, fmt.Errorf("store: audit entries: %w", err)
+	}
+	if more := len(out) > int(limit32(limit)); more {
+		return out[:limit32(limit)], true, nil
+	}
+	return out, false, nil
+}
+
+// ofThing is the entries of the thing that has the uid of r: those with its id, and of those that say no id, from before migration 57 or by
+// an older server, the ones since it was made. Its id has that time. Of an entry *.uid.free without an id nobody can tell whose it is: it was written
+// after the new thing's id was made, and is about the one before.
+func (q *auditSQL) ofThing(r core.AuditResource, id uuid.UUID, lim string) string {
+	with := q.newest(lim, q.with("subject_id = $", pgUUID(id)))
+	if id.Version() != 7 {
+		return with
+	}
+	sec, nsec := id.Time().UnixTime()
+	without := q.newest(lim, "subject_id IS NULL", q.with("resource_kind = $", r.Kind), q.with("resource_id = $", r.ID),
+		q.with("action <> $", r.Kind+".uid.free"), q.with("at >= $", time.Unix(sec, nsec).UTC()))
+	return "SELECT * FROM ((" + with + ") UNION ALL (" + without + ")) e ORDER BY at DESC LIMIT " + lim
+}
+
+// AuditEntry is the entry of a time with its diff, or core.ErrNotFound: there is none, or it is older than the log is kept.
+func (t *OrgTx) AuditEntry(ctx context.Context, at time.Time) (AuditRow, error) {
+	if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
+		return AuditRow{}, err
+	}
+	var diff []byte
+	out, err := auditRow(t.tx.QueryRow(ctx, "SELECT "+auditColumns+", diff::text FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at = $3",
+		pgUUID(t.org), auditClass, at), &diff)
+	if err != nil {
+		return AuditRow{}, notFound("audit entry", err)
+	}
+	out.Diff = diff
+	return out, nil
+}
+
+// auditRow reads auditColumns, and what follows them into more.
+func auditRow(r pgx.Row, more ...any) (AuditRow, error) {
+	var e AuditRow
+	var actor, token, subject pgtype.UUID
+	var ip *string
+	if err := r.Scan(append([]any{&e.At, &e.ID, &e.Actor.Kind, &actor, &token, &ip, &e.Action, &e.ResourceKind, &e.ResourceID, &e.RequestID, &subject, &e.Version, &e.HasDiff}, more...)...); err != nil {
+		return AuditRow{}, err
+	}
+	e.At, e.Actor.ID, e.Actor.Token, e.Subject = e.At.UTC(), uuid.UUID(actor.Bytes), uuid.UUID(token.Bytes), uuid.UUID(subject.Bytes)
+	if ip != nil {
+		a, err := netip.ParseAddr(*ip)
+		if err != nil {
+			return AuditRow{}, err
+		}
+		e.Actor.Address = a
+	}
+	return e, nil
 }
