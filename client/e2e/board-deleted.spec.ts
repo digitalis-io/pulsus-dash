@@ -190,4 +190,42 @@ test.describe('e2e:board-deleted', () => {
         { past: 0, isBeside: true, isPlaceBeside: true },
       ]);
     });
+
+  for (const width of [390, 500, 640, 768, 1024])
+    for (const search of [false, true])
+      test(`the Boards page too says when and by whom at ${String(width)} px${search ? ', of a search' : ''}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await seedTree(page, DEEP);
+        await open(page, `/t/demo/boards${search ? '?q=replication' : '?folder=pg'}`);
+        await expect(row(page, 'Replication')).toContainText('Ada Admin');
+        if (search)
+          await expect(row(page, 'Replication')).toContainText('Infrastructure / Postgres');
+        const cut = await row(page, 'Replication')
+          .locator('td:not(:first-child, :last-child)')
+          .evaluateAll((cells) =>
+            cells
+              .flatMap((c) => [c, ...c.querySelectorAll<HTMLElement>('span, a')])
+              .filter((c) => c.textContent !== '' && getComputedStyle(c).display !== 'inline')
+              .filter((c) => !c.matches('[aria-hidden]') && !c.textContent.startsWith(','))
+              .filter((c) => c.clientWidth === 0 || c.scrollWidth > c.clientWidth + 1)
+              .map((c) => c.textContent),
+          );
+        expect(cut).toEqual([]);
+        for (const text of ['Nov 2026', 'Ada Admin'])
+          await expect(row(page, 'Replication').getByText(text)).toBeInViewport({ ratio: 1 });
+        // What stands below leaves its room to the name.
+        const link = row(page, 'Replication').getByRole('link', { name: 'Replication' });
+        expect(await link.evaluate((a) => a.scrollWidth - a.clientWidth)).toBeLessThanOrEqual(0);
+        // Heads that are drawn stand beside each other.
+        const over = await page
+          .getByRole('main')
+          .getByRole('columnheader')
+          .evaluateAll(
+            (heads) =>
+              heads.filter((h) => h.clientWidth > 1 && h.scrollWidth > h.clientWidth).length,
+          );
+        expect(over).toBe(0);
+      });
 });

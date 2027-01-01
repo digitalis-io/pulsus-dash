@@ -95,6 +95,7 @@ Edit mode. A name is required and can be at most 200 characters. **New folder** 
 **Rename** in a row's menu is saved against the latest version of the board, so it never undoes someone else's change. If the board changed while the dialog was open,
 the dialog says so; **Save** again renames the latest version. **Delete…** takes the board with its versions out of the list, and asks again if the board changed meanwhile. It can be [brought back](#deleted-boards).
 
+- In a narrow window a row has below the name where the board is, if you search, then when it was changed and by whom.
 - After **Move to…**, **Undo** shows at the foot of the page for 8 seconds.
 - An address of a folder that isn't there for you says **This folder can't be opened**. If it was deleted, what was in it is in the folder that was around it. Choose
   **Shared** or **Personal** to go on; until then, and while the folders can't be read, nothing new can be made there.

@@ -68,7 +68,7 @@ export function Line({
   );
 }
 
-/** `place`: null, it has no such column. */
+/** `place`: null, it has no such column, and keeps the others in less room. */
 export function BoardTable({
   label,
   kind,
@@ -82,33 +82,37 @@ export function BoardTable({
   children: ReactNode;
 }) {
   return (
-    <table
-      className={cx(styles['table'])}
-      aria-label={label}
-      {...(kind === undefined ? {} : { [`data-${kind}`]: '' })}
-    >
-      <thead>
-        <tr>
-          <th scope="col" className={cx(styles['name'])}>
-            {t('boards.col.name')}
-          </th>
-          {heads.place !== null && (
-            <th scope="col" className={cx(styles['place'])}>
-              {heads.place}
-            </th>
-          )}
-          <th scope="col" className={cx(styles['date'])}>
-            {heads.date}
-          </th>
-          <th scope="col" className={cx(styles['by'])}>
-            {heads.by}
-          </th>
-          <th scope="col" className={cx(styles['actions'])}>
-            <span className={cx(styles['hidden'])}>{t('boards.col.actions')}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>{children}</tbody>
-    </table>
+    <div className={cx(styles['room'])}>
+      <div className={cx(styles['rows'])} data-wide={heads.place === null ? undefined : ''}>
+        <table
+          className={cx(styles['table'])}
+          aria-label={label}
+          {...(kind === undefined ? {} : { [`data-${kind}`]: '' })}
+        >
+          <thead>
+            <tr>
+              <th scope="col" className={cx(styles['name'])}>
+                {t('boards.col.name')}
+              </th>
+              {heads.place !== null && (
+                <th scope="col" className={cx(styles['place'])}>
+                  {heads.place}
+                </th>
+              )}
+              <th scope="col" className={cx(styles['date'])}>
+                {heads.date}
+              </th>
+              <th scope="col" className={cx(styles['by'])}>
+                {heads.by}
+              </th>
+              <th scope="col" className={cx(styles['actions'])}>
+                <span className={cx(styles['hidden'])}>{t('boards.col.actions')}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      </div>
+    </div>
   );
 }
