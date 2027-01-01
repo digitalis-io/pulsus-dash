@@ -97,6 +97,10 @@ func logql(text string) []byte {
 	return fmt.Appendf(nil, `{"lang":"logql","queries":[{"ref":"A","text":%q}]}`, text)
 }
 
+func traceql(text, by string) []byte {
+	return fmt.Appendf(nil, `{"lang":"traceql","queries":[{"ref":"A","text":%q}],"traces":{"by":%q}}`, text, by)
+}
+
 func (e *env) make(c caller, uid string, area core.SavedQueryArea) (core.SavedQuery, error) {
 	return e.svc.Create(c.ctx, c.rc, core.SavedQueryNew{UID: uid, Title: "Query " + uid, Area: area, Spec: promql(uid)})
 }
@@ -483,6 +487,81 @@ func TestSavedQueriesEtag(t *testing.T) {
 	})
 }
 
+// itest:saved-queries-traces: a query for traces is kept, listed, changed and deleted as one of metrics or logs, with what its rows are by, and
+// the audit log has the same of it.
+func TestSavedQueriesTraces(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		e.mustMake(t, ada, "metrics", core.SavedQueryShared)
+		was, is := traceql("{ status = error }", "resource.service.name"), traceql("{ status = error }", "name")
+		q, err := e.svc.Create(ada.ctx, ada.rc, core.SavedQueryNew{UID: "failed", Title: "Failed", Area: core.SavedQueryShared, Spec: was})
+		if err != nil || string(q.Spec) != string(was) {
+			t.Fatalf("made: %+v, %v", q, err)
+		}
+		if got, all := e.list(t, ada, "traceql"), e.list(t, ada, ""); !slices.Equal(got, []string{"failed"}) || !slices.Equal(all, []string{"failed", "metrics"}) {
+			t.Errorf("TraceQL: %v, all: %v", got, all)
+		}
+		if _, err := e.change(ada, q, core.SavedQueryChange{Spec: logql("{}")}); said(err) != "/spec/lang savedQueries.lang.fixed" {
+			t.Errorf("another language: %v", err)
+		}
+		if _, err := e.change(ada, q, core.SavedQueryChange{Spec: traceql("{ }", "duration")}); said(err) != "/spec/traces/by savedQueries.schema.invalid" {
+			t.Errorf("by what nothing is told apart by: %v", err)
+		}
+		if q, err = e.change(ada, q, titled("Renamed")); err != nil || string(q.Spec) != string(was) {
+			t.Errorf("a new name: %s, %v", q.Spec, err)
+		}
+		if q, err = e.change(ada, q, core.SavedQueryChange{Spec: is}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.svc.Get(ada.ctx, ada.rc, "failed"); err != nil || string(got.Spec) != string(is) {
+			t.Errorf("read: %s, %v", got.Spec, err)
+		}
+		if err := e.svc.Delete(ada.ctx, ada.rc, "failed", q.ETag); err != nil {
+			t.Fatal(err)
+		}
+		doc := func(title string, spec []byte) string {
+			return `{"area":"shared","spec":` + string(spec) + `,"title":"` + title + `"}`
+		}
+		want := []string{
+			`[{"op":"add","path":"","value":` + doc("Failed", was) + `}]`,
+			`[{"op":"replace","path":"/title","value":"Renamed"}]`,
+			`[{"op":"replace","path":"/spec/traces/by","value":"name"}]`,
+			`[{"op":"test","path":"","value":` + doc("Renamed", is) + `},{"op":"remove","path":""}]`,
+		}
+		var got []string
+		for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE resource_id = 'failed' ORDER BY at") {
+			got = append(got, canonical(t, r[0]))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("audited:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	})
+}
+
+// A change that says nothing of the spec leaves it as it is stored, with what a later release has put there; one that has a spec replaces it.
+func TestSavedQueriesSpecStays(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		q := e.mustMake(t, ada, "one", core.SavedQueryShared)
+		storetest.Exec(t, e.tdb.SuperURL, `UPDATE saved_queries SET spec = spec || '{"later":{"a":1}}' WHERE uid = 'one'`)
+		later := func() string {
+			return storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(spec->>'later', 'gone') || ' ' || (spec->'queries'->0->>'text') FROM saved_queries WHERE uid = 'one'")
+		}
+		for _, x := range []struct {
+			ch   core.SavedQueryChange
+			want string
+		}{{titled("Renamed"), `{"a": 1} one`}, {to(core.SavedQueryPersonal), `{"a": 1} one`}, {core.SavedQueryChange{Spec: promql("two")}, "gone two"}} {
+			var err error
+			if q, err = e.change(ada, q, x.ch); err != nil {
+				t.Fatal(err)
+			}
+			if got := later(); got != x.want {
+				t.Errorf("stored after %+v: %s, want %s", x.ch, got, x.want)
+			}
+		}
+	})
+}
+
 // fill puts n rows into an area, uuid.Nil for Shared, without the service.
 func (e *env) fill(t *testing.T, prefix string, n int, owner uuid.UUID) {
 	t.Helper()
@@ -636,6 +715,38 @@ func TestSavedQueriesAudit(t *testing.T) {
 			if got := [3]string{r[0], names[r[1]], diff}; got != want[i] || r[3] != "saved_query" || r[4] != "itest-1" {
 				t.Errorf("event %d:\n%v\nwant\n%v", i, r, want[i])
 			}
+		}
+	})
+}
+
+// itest:audit-subjects (T11-017), of saved queries: the entries of a deleted query keep its id, and so do those of the next one with its uid.
+func TestAuditSubjects(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		ids := map[uuid.UUID]string{}
+		save := func(as string, area core.SavedQueryArea) core.SavedQuery {
+			t.Helper()
+			q := e.mustMake(t, ada, "one", area)
+			ids[uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM saved_queries WHERE uid = 'one'"))] = as
+			return q
+		}
+		q, err := e.change(ada, save("first", core.SavedQueryShared), titled("Other"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.Delete(ada.ctx, ada.rc, "one", q.ETag); err != nil {
+			t.Fatal(err)
+		}
+		save("second", core.SavedQueryPersonal)
+		got := ""
+		for _, a := range storetest.AuditEntries(t, e.tdb.SuperURL, e.org) {
+			got += a.Action + " " + ids[a.Subject] + ", "
+		}
+		if got != "saved_query.create first, saved_query.update first, saved_query.delete first, saved_query.create second, " {
+			t.Errorf("entries: %s", got)
+		}
+		if n := storetest.BrokenAudit(t, e.tdb.SuperURL, e.org, store.AuditHash); n != 0 {
+			t.Errorf("%d don't verify", n)
 		}
 	})
 }

@@ -9,6 +9,14 @@
   mask-size: contain;
 }
 
+/* The ground is the picture, so it keeps its colour: that of the text beside it, as the system has it. */
+@media (forced-colors: active) {
+  .icon {
+    color: inherit !important; /* one of its own is the page's, not the system's */
+    forced-color-adjust: preserve-parent-color;
+  }
+}
+
 .activity {
   mask-image: url('../icons/activity.svg');
 }

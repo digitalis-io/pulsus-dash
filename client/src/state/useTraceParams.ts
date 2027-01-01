@@ -9,13 +9,20 @@ import {
   useNavigate,
 } from 'react-router';
 import { contextSearchString, readContextSearch, type SearchParamPair } from './contextSearch';
+import { readSaved, withSaved, type SavedParam } from './savedParam';
 import { useTimeContext } from './useTimeContext';
 
 type Pairs = readonly SearchParamPair[];
 
 export interface TraceParams<T> {
   readonly asks: T;
-  readonly set: (p: Partial<T>, o: { readonly replace: boolean }) => void;
+  /** Which saved query the address says that is of. */
+  readonly saved: SavedParam | null;
+  /** `saved` absent: as it is. */
+  readonly set: (
+    p: Partial<T> & { readonly saved?: SavedParam | null },
+    o: { readonly replace: boolean },
+  ) => void;
 }
 
 /** `read` and `write` stay the same. */
@@ -28,17 +35,19 @@ export function useTraceParams<T>(
   const router = useContext(DataRouterContext)?.router;
   const { pathname, search } = useLocation();
   const asks = useMemo(() => read(rest), [read, rest]);
+  const saved = useMemo(() => readSaved(rest), [rest]);
   const set = useCallback(
-    (p: Partial<T>, o: { readonly replace: boolean }) => {
+    (p: Partial<T> & { readonly saved?: SavedParam | null }, o: { readonly replace: boolean }) => {
       const now = router?.state.navigation.location ?? router?.state.location;
       // On the way to another page nothing is told any more.
       if (now !== undefined && now.pathname !== pathname) return;
       const env = { nowMs: anchorMs, timeZone };
       const c = readContextSearch(new URLSearchParams(now?.search ?? search), env);
-      const next = contextSearchString(c.search, write(c.rest, { ...read(c.rest), ...p }));
-      void navigate(pathname + next, { replace: o.replace });
+      const next = write(c.rest, { ...read(c.rest), ...p });
+      const named = p.saved === undefined ? next : withSaved(next, p.saved);
+      void navigate(pathname + contextSearchString(c.search, named), { replace: o.replace });
     },
     [router, search, anchorMs, timeZone, navigate, pathname, read, write],
   );
-  return useMemo(() => ({ asks, set }), [asks, set]);
+  return useMemo(() => ({ asks, saved, set }), [asks, saved, set]);
 }

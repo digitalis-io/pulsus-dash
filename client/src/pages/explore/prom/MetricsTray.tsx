@@ -2,7 +2,7 @@
  * The metrics (T09 §4.9): those that fit the filters and the functions, the most used on boards first; the chosen one on
  * top with what is known of it, then its family.
  */
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState, type JSX } from 'react';
 import type { ListCount } from '../../../api/lists';
 import { REST_MS, useRested } from '../../../explore/lists/rest';
 import { useLooked } from '../../../explore/lists/useLooked';
@@ -23,6 +23,7 @@ import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
+import { afterGone, TraysContext } from '../browse/traysContext';
 import { useEnter } from '../browse/useEnter';
 import { atOf, hasMetric, type Browsing, type Queries } from './browsing';
 import { chartWords, seriesWords } from './smallChart';
@@ -187,6 +188,7 @@ const charted = (xs: readonly Item[]): readonly string[] =>
 
 export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): JSX.Element {
   const { list, words, need, refused, view, total } = shown;
+  const trays = useContext(TraysContext);
   const h = usePhone() ? 38 : 28;
   const [isOpen, setOpen] = useState<boolean | null>(null);
   // Who looks for another metric by name means any, also one that the filters of this one don't fit.
@@ -395,9 +397,18 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
         about={words}
         row={row}
         onSight={onSight}
-        onMore={open && hasRest ? (isChecked ? shown.onMoreRest : undefined) : shown.onMore}
+        // What stands aside isn't read on.
+        onMore={
+          onAll !== null
+            ? undefined
+            : open && hasRest
+              ? isChecked
+                ? shown.onMoreRest
+                : undefined
+              : shown.onMore
+        }
         empty={empty}
-        nMore={leftOf(view)}
+        nMore={onAll !== null ? 0 : leftOf(view)}
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
             remove(x.m);
@@ -408,7 +419,15 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
       />
       {onAll !== null && (
         <div className={cx(styles['foot'])}>
-          <button type="button" className={cx(styles['more'])} data-all-metrics="" onClick={onAll}>
+          <button
+            type="button"
+            className={cx(styles['more'])}
+            data-all-metrics=""
+            onClick={() => {
+              onAll();
+              afterGone(() => trays.into('metric'));
+            }}
+          >
             {tq('metrics.all')}
           </button>
         </div>

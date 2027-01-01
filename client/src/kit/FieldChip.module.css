@@ -86,3 +86,19 @@
   width: var(--space-3);
   height: var(--space-3);
 }
+
+/* As long as it has to be, on as many lines. */
+.whole {
+  max-width: 100%;
+}
+
+.whole .part {
+  height: auto;
+  min-height: calc(var(--size-control) - var(--border-hairline) * 2);
+}
+
+.whole .chipValue {
+  max-width: none;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

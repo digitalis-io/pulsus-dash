@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { StubApi } from '../../api/StubApi';
 import { ApiError, BoardConflictError } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
@@ -232,6 +232,7 @@ describe('list flow failures', () => {
         new ApiError('notFound', 'gone'),
       ],
     });
+    const sent = vi.spyOn(api, 'deleteBoard');
     const { user } = renderApp('/t/demo/boards', { api });
     await table();
     await user.click((await page()).getByRole('button', { name: 'Actions for Checkout latency' }));
@@ -244,10 +245,17 @@ describe('list flow failures', () => {
         'The board changed since you opened this dialog. Delete it anyway?',
       ),
     ).toBeVisible();
-    await user.click(del);
+    // The second press of a double click, and a key that is held, don't answer the question.
+    await user.click(within(d).getByRole('button', { name: 'Delete anyway' }));
+    expect(sent).toHaveBeenCalledTimes(1);
+    const anyway = (): HTMLElement => within(d).getByRole('button', { name: 'Delete anyway' });
+    await waitFor(() => {
+      expect(anyway()).toBeEnabled();
+    });
+    await user.click(anyway());
     expect(await within(d).findByText('The change could not be saved. Try again.')).toBeVisible();
     expect(screen.getByRole('dialog', { name: 'Delete board?' })).toBeInTheDocument();
-    await user.click(del);
+    await user.click(within(d).getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Delete board?' })).toBeNull();
     });

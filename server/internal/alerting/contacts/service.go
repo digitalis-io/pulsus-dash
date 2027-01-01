@@ -190,18 +190,19 @@ func mapErr(err error) error {
 	return err
 }
 
-func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, diff []byte) error {
-	return s.auditKind(ctx, tx, rc, "contact_point", action, uid, diff)
+// audit appends an audit event of the contact point subject, which has the uid, or had it until now.
+func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, subject uuid.UUID, diff []byte) error {
+	return s.auditKind(ctx, tx, rc, "contact_point", action, uid, subject, diff)
 }
 
-// auditKind appends one audit event of a resource kind (T11-017).
-func (s *Service) auditKind(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, id string, diff []byte) error {
+// auditKind appends one audit event of a resource kind (T11-017); subject is uuid.Nil for a kind without (core.AuditEvent).
+func (s *Service) auditKind(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, id string, subject uuid.UUID, diff []byte) error {
 	eid, err := core.NewID()
 	if err != nil {
 		return fmt.Errorf("contacts: audit id: %w", err)
 	}
 	_, err = tx.AppendAudit(ctx, core.AuditEvent{ID: eid, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: kind,
-		ResourceID: id, RequestID: rc.RequestID, Diff: diff})
+		ResourceID: id, RequestID: rc.RequestID, Diff: diff, Subject: subject})
 	return err
 }
 
@@ -331,13 +332,13 @@ func (s *Service) apply(ctx context.Context, tx *store.OrgTx, rc *core.RequestCt
 
 func deliveryJSON(d core.ContactPointDelivery) ([]byte, error) { return spec.Canonical(d) }
 
-// auditFreed records that a deleted contact point gave uid up and has the uid fresh now.
-func (s *Service) auditFreed(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, uid, fresh string) error {
+// auditFreed records that the deleted contact point subject gave uid up and has the uid fresh now.
+func (s *Service) auditFreed(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, subject uuid.UUID, uid, fresh string) error {
 	diff, err := spec.Canonical([]map[string]any{{"op": "test", "path": "/uid", "value": uid}, {"op": "replace", "path": "/uid", "value": fresh}})
 	if err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, rc, "contact_point.uid.free", uid, diff)
+	return s.audit(ctx, tx, rc, "contact_point.uid.free", uid, subject, diff)
 }
 
 // CreateContactPoint creates a contact point at version 1, or at the next version of a deleted one whose uid it asks for (#600 §4): the row is inserted with no
@@ -430,11 +431,11 @@ func (s *Service) CreateContactPoint(ctx context.Context, rc *core.RequestCtx, b
 			return err
 		}
 		if freed != nil { // after the secrets, whose events come first
-			if err := s.auditFreed(ctx, tx, rc, p.UID, fresh); err != nil {
+			if err := s.auditFreed(ctx, tx, rc, freed.ID, p.UID, fresh); err != nil {
 				return err
 			}
 		}
-		if err := s.audit(ctx, tx, rc, "contact_point.create", p.UID, diff); err != nil {
+		if err := s.audit(ctx, tx, rc, "contact_point.create", p.UID, id, diff); err != nil {
 			return err
 		}
 		if heartbeat {
@@ -621,7 +622,7 @@ func (s *Service) SaveContactPoint(ctx context.Context, rc *core.RequestCtx, uid
 		if err != nil {
 			return err
 		}
-		if err := s.audit(ctx, tx, rc, "contact_point.update", uid, diff); err != nil {
+		if err := s.audit(ctx, tx, rc, "contact_point.update", uid, row.ID, diff); err != nil {
 			return err
 		}
 		if res.ContactPoint, err = s.read(ctx, tx, uid); err != nil {
@@ -711,7 +712,7 @@ func (s *Service) DeleteContactPoint(ctx context.Context, rc *core.RequestCtx, u
 				return err
 			}
 		}
-		if err := s.audit(ctx, tx, rc, "contact_point.delete", uid, diff); err != nil {
+		if err := s.audit(ctx, tx, rc, "contact_point.delete", uid, row.ID, diff); err != nil {
 			return err
 		}
 		if err := remove(ctx, tx, row.ID, u); err != nil {

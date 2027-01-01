@@ -7,6 +7,7 @@ package dbgen
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -34,6 +35,30 @@ SELECT pg_advisory_xact_lock(hashtext($1::uuid::text))
 func (q *Queries) AuditLock(ctx context.Context, dollar_1 pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, auditLock, dollar_1)
 	return err
+}
+
+const auditSubjectOf = `-- name: AuditSubjectOf :one
+SELECT x.id::uuid AS id FROM (
+  SELECT b.id FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+   WHERE $1::text = 'board' AND b.org_id = $2 AND b.uid = $3::text AND f.owner_id IS NULL
+  UNION ALL SELECT f.id FROM folders f WHERE $1::text = 'folder' AND f.org_id = $2 AND f.uid = $3::text AND f.owner_id IS NULL
+  UNION ALL SELECT c.id FROM contact_points c WHERE $1::text = 'contact_point' AND c.org_id = $2 AND c.uid = $3::text
+  UNION ALL SELECT q.id FROM saved_queries q WHERE $1::text = 'saved_query' AND q.org_id = $2 AND q.uid = $3::text AND q.owner_id IS NULL) x
+`
+
+type AuditSubjectOfParams struct {
+	Kind  string
+	OrgID pgtype.UUID
+	Uid   string
+}
+
+// audience: shared
+// The thing in Shared that has the uid now, deleted or not, for the filter of the audit log: everybody who may read that gets the same.
+func (q *Queries) AuditSubjectOf(ctx context.Context, arg AuditSubjectOfParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, auditSubjectOf, arg.Kind, arg.OrgID, arg.Uid)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const boardIDByUID = `-- name: BoardIDByUID :one
@@ -179,25 +204,28 @@ func (q *Queries) GetBoardHead(ctx context.Context, arg GetBoardHeadParams) (Get
 }
 
 const insertAudit = `-- name: InsertAudit :exec
-INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash)
-VALUES ($1, $2, $3, $4, $5, $8, $6, $9, $10, $11, $12, $13, $14, $7)
+INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash, subject_id, subject_version, ip)
+VALUES ($1, $2, $3, $4, $5, $8, $6, $9, $10, $11, $12, $13, $14, $7, $15, $16, $17)
 `
 
 type InsertAuditParams struct {
-	OrgID        pgtype.UUID
-	Rclass       int64
-	At           pgtype.Timestamptz
-	ID           pgtype.UUID
-	ActorKind    string
-	Action       string
-	Hash         []byte
-	ActorID      pgtype.UUID
-	ResourceKind pgtype.Text
-	ResourceID   pgtype.Text
-	Diff         []byte
-	RequestID    pgtype.Text
-	TokenID      pgtype.UUID
-	PrevHash     []byte
+	OrgID          pgtype.UUID
+	Rclass         int64
+	At             pgtype.Timestamptz
+	ID             pgtype.UUID
+	ActorKind      string
+	Action         string
+	Hash           []byte
+	ActorID        pgtype.UUID
+	ResourceKind   pgtype.Text
+	ResourceID     pgtype.Text
+	Diff           []byte
+	RequestID      pgtype.Text
+	TokenID        pgtype.UUID
+	PrevHash       []byte
+	SubjectID      pgtype.UUID
+	SubjectVersion pgtype.Int8
+	Ip             *netip.Addr
 }
 
 func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error {
@@ -216,6 +244,9 @@ func (q *Queries) InsertAudit(ctx context.Context, arg InsertAuditParams) error 
 		arg.RequestID,
 		arg.TokenID,
 		arg.PrevHash,
+		arg.SubjectID,
+		arg.SubjectVersion,
+		arg.Ip,
 	)
 	return err
 }

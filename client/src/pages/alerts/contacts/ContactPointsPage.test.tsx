@@ -293,3 +293,22 @@ describe('health in the list (#765 §4.3)', () => {
     });
   });
 });
+
+it('one lasting status says how many are found, also when none is (look B, finding 5)', async () => {
+  const s = await open([point({ uid: 'a', name: 'Alpha' }), point({ uid: 'b', name: 'Beta' })]);
+  await rows();
+  const main = within(screen.getByRole('main'));
+  const said = main.getByRole('status');
+  const box = main.getByRole('searchbox');
+  for (const [text, words] of [
+    ['zzz', 'Nothing found'],
+    ['alp', '1 found'],
+  ] as const) {
+    await s.user.clear(box);
+    await s.user.type(box, text);
+    await waitFor(() => {
+      expect(said.textContent).toBe(words);
+    });
+    expect(main.getAllByRole('status')).toEqual([said]);
+  }
+});

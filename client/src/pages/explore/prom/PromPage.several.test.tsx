@@ -815,6 +815,20 @@ describe('unit:prom-several what goes along to an alert and a board', () => {
     expect(p.all()).toHaveLength(3);
   });
 
+  it('why there can’t be one is said under the query too, for who has no pointer to rest on it', async () => {
+    await page('a1', `${more('a2', '')}&letters=BEF&hide=E`);
+    await settled(2);
+    fireEvent.click(await other('F'));
+    const note = () => document.querySelector('[data-save-notes]');
+    // By touch it is there at once (the style sheet shows it), else as soon as the button is pressed.
+    expect(note()).toHaveTextContent('Query F has nothing chosen yet.');
+    expect(note()).toHaveTextContent('A panel gets the queries that are shown.');
+    expect(note()).not.toHaveAttribute('data-told');
+    fireEvent.click(alertButton());
+    expect(note()).toHaveAttribute('data-told');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('five don’t go on a panel; one query has nothing to say', async () => {
     await page('a1', more('a2', 'a3', 'a4', 'a5'));
     await settled(10);

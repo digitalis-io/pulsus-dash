@@ -1,6 +1,6 @@
-/** `golden:board-history` (SRF-023), on the stub in both themes: the rows of every kind, with the saves of one person open. Chromium only (T05-005). */
+/** `golden:board-history` (SRF-023), on the stub in both themes: the rows of every kind, with the saves of one person open, and the dialog of a restore. Chromium only (T05-005). */
 import { expect, test } from '@playwright/test';
-import { open } from './helpers.ts';
+import { animationsDone, open } from './helpers.ts';
 
 for (const theme of ['dark', 'light'] as const)
   for (const size of ['wide', 'phone'] as const)
@@ -21,4 +21,10 @@ for (const theme of ['dark', 'light'] as const)
         });
       });
       await expect(page.getByRole('main')).toHaveScreenshot(`${size}-${theme}.png`);
+      if (size === 'phone') return;
+      await page.getByRole('button', { name: 'Restore version 7…' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Restore version 7?' });
+      await expect(dialog.getByRole('button', { name: 'Restore' })).toBeEnabled();
+      await animationsDone(page);
+      await expect(dialog).toHaveScreenshot(`restore-${theme}.png`);
     });

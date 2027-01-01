@@ -246,29 +246,11 @@ export function ContactPointsPage(): JSX.Element {
       </EmptyState>
     );
   } else if (found.length === 0) {
-    body = (
-      <div role="status">
-        <EmptyState title={tc('contacts.list.none', { q: text.trim() })} />
-      </div>
-    );
+    body = <EmptyState title={tc('contacts.list.none', { q: text.trim() })} />;
   } else {
     const left = Math.min(PAGE, found.length - shown);
     body = (
-      <Section
-        hue={HUES.points}
-        title={tc('contacts.title')}
-        isPadded
-        count={
-          <span role="status">
-            <span aria-hidden="true">{found.length}</span>
-            <span className={cx(styles['srOnly'])}>
-              {found.length === 1
-                ? tc('contacts.list.countOne')
-                : tc('contacts.list.count', { n: found.length })}
-            </span>
-          </span>
-        }
-      >
+      <Section hue={HUES.points} title={tc('contacts.title')} isPadded count={found.length}>
         <div className={cx(styles['room'])}>
           <table className={cx(listTable, styles['table'])} aria-label={tc('contacts.title')}>
             <thead>
@@ -320,7 +302,7 @@ export function ContactPointsPage(): JSX.Element {
                   label={tc('contacts.list.search')}
                   hint={tc('contacts.list.placeholder')}
                   text={text}
-                  count={null}
+                  count={needle === '' ? null : found.length}
                   onText={setText}
                   onClear={() => {
                     setText('');

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.29-rc · 2027-01-01 |
+| **Version** | 1.30-rc · 2027-01-01 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -452,6 +452,7 @@ Every view is deep-linkable and reproducible. The URL encodes Context + scene + 
 | `/t/{tenant}/query/{language}?q={queries}&from=…&to=…&f={filters}` | A Query workbench, `language` = `promql` \| `logql` (later that of profiles), with its queries and Context |
 | `/t/{tenant}/query/traceql`, `…/traceql/trace/{id}`, `…/traceql/compare`, `…/traceql/map` | The four pages of traces: find, one trace, two, the map of calls. One route; an address below it that is none of them is not found. Their keys: [T09](../technical/T09-query-editors.md) T09-023 |
 | `/t/{tenant}/boards` | The Boards list |
+| `/t/{tenant}/deleted-boards?q=…` | The deleted boards, for who may edit ([04](04-surfaces.md) SRF-092) |
 | `/t/{tenant}/board/{boardUid}?e={entityRef,...}&var-x=…&f={filters}&collapse={sectionId}&expand={sectionId}&from=…&to=…&vp={focusedViewport}&map={mapView}&geo={mapArea}&panel={panelId}&alert={ruleUid}.{instance}.{at}` | A Board with the entity set, variables, filters, View-mode section state, time, focused viewport, map views and map area; with `panel` and `alert`, that alert marked on that panel (ALR-105) |
 | `/t/{tenant}/inv/{investigationId}#evidence-{n}` | An Investigation, scrolled to evidence item n |
 | `/t/{tenant}/incident/{incidentId}` | The Alert Lens (RCA card) for the incident |
@@ -669,3 +670,4 @@ tenant table, with the acceptance unchanged.
 | 1.27-rc | 2026-12-31 | §3.1 TraceQL is in the menu |
 | 1.28-rc | 2027-01-01 | §3.1 the switch between the query pages in the header |
 | 1.29-rc | 2027-01-01 | #990: IA-029 what of a board's history is private: what was written in a person's Personal area, and no more; before, the history began at the move to Shared |
+| 1.30-rc | 2027-01-01 | #990: IA-022 the address of the deleted boards |

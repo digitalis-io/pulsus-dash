@@ -661,6 +661,33 @@
   }
 }
 
+/* Beside the open menu in a small window: the words alone, whole. */
+@container (width < 270px) {
+  .table tr > :is(th, td) {
+    padding-inline: var(--space-1) 0;
+  }
+
+  .table tr > :first-child {
+    padding-inline-start: 0;
+  }
+
+  .kind > [aria-hidden='true'] {
+    display: none;
+  }
+
+  .nameCell > .chip {
+    padding-inline: var(--space-1);
+  }
+
+  .colName {
+    width: 32%;
+  }
+
+  .colKinds {
+    width: 33%;
+  }
+}
+
 @container (width < 330px) {
   .table :is(thead th, tbody td) {
     padding-inline: var(--space-1);

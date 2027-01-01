@@ -63,6 +63,7 @@ import {
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
+import { RULE_STATE_HEALTH, RuleStateMark } from './RuleStateMark';
 import styles from './Alerts.module.css';
 import { download } from './download';
 import { FilterCombo } from './FilterCombo';
@@ -164,18 +165,6 @@ const CLEARED: Pick<RuleListParams, 'board' | 'team' | 'folder' | 'kind' | 'seve
   severity: 'all',
 };
 
-/** The health encoding of a rule state (T02-004): its glyph and colour, never colour alone. */
-const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
-  normal: 'ok',
-  pending: 'watch',
-  firing: 'failing',
-  resolved: 'ok',
-  nodata: 'unknown',
-  nolines: 'unknown',
-  error: 'degraded',
-  paused: 'unknown',
-};
-
 /**
  * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
  * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
@@ -193,15 +182,8 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
       </span>
     );
   }
-  const e = StateEncoding[RULE_STATE_HEALTH[state]];
-  const name = ta(`alerts.state.${state}`);
   const n = state === 'normal' || state === 'nolines' ? 0 : (rule.counts?.[state] ?? 0);
-  return (
-    <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
-      <span aria-hidden="true">{e.glyph}</span>
-      {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
-    </span>
-  );
+  return <RuleStateMark state={state} n={n} />;
 }
 
 /**
@@ -239,6 +221,8 @@ const ROOM = {
   links: 686,
   team: 558,
   silence: 372,
+  /** Below this it stands under the state, and a title is on as many lines as it needs. */
+  severity: 320,
 } as const;
 /** Below this the columns that stay are narrower, so that the title has a part of it. */
 const NARROW = 446;
@@ -409,8 +393,10 @@ export function RulesPage(): JSX.Element {
     rules.data?.pages.flatMap((p) => p.items.map((r) => ({ ...r, readAt: p.readAt }))) ?? [];
   const badge = items.some((r) => managedLabel(r.managedBy) !== null) ? BADGE : 0;
   const has = (c: keyof typeof ROOM): boolean =>
-    c === 'silence' ? maySilence && width >= ROOM[c] : width >= ROOM[c] + badge;
-  const columns = 3 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
+    c === 'silence'
+      ? maySilence && width >= ROOM[c]
+      : width >= ROOM[c] + (c === 'severity' ? 0 : badge);
+  const columns = 2 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
   const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
   const listKeys: readonly string[] = RULE_LIST_KEYS;
   const editorSearch = contextSearchString(
@@ -459,6 +445,7 @@ export function RulesPage(): JSX.Element {
             className={cx(listTable, styles['ruleTable'])}
             aria-label={ta('alerts.rules.title')}
             data-narrow={width < NARROW ? '' : undefined}
+            data-tight={has('severity') ? undefined : ''}
             data-few={has('version') ? undefined : ''}
             data-managed={badge > 0 ? '' : undefined}
           >
@@ -480,9 +467,11 @@ export function RulesPage(): JSX.Element {
                     {ta('alerts.rules.columns.kind')}
                   </th>
                 )}
-                <th scope="col" className={cx(styles['colSeverity'])}>
-                  {ta('alerts.rules.columns.severity')}
-                </th>
+                {has('severity') && (
+                  <th scope="col" className={cx(styles['colSeverity'])}>
+                    {ta('alerts.rules.columns.severity')}
+                  </th>
+                )}
                 {has('team') && (
                   <th scope="col" className={cx(styles['colTeam'])}>
                     {ta('alerts.rules.columns.team')}
@@ -554,6 +543,7 @@ export function RulesPage(): JSX.Element {
                     </td>
                     <td>
                       <RuleStateTag rule={r} />
+                      {!has('severity') && <SeverityTag severity={r.severity} />}
                     </td>
                     {has('evaluated') &&
                       (r.lastEvalAt === undefined || r.state === undefined ? (
@@ -576,9 +566,11 @@ export function RulesPage(): JSX.Element {
                         </span>
                       </td>
                     )}
-                    <td>
-                      <SeverityTag severity={r.severity} />
-                    </td>
+                    {has('severity') && (
+                      <td>
+                        <SeverityTag severity={r.severity} />
+                      </td>
+                    )}
                     {has('team') && (
                       <td
                         className={cx(styles['meta'], styles['mono'])}

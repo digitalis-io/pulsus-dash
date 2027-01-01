@@ -46,6 +46,14 @@ func (p Proxies) Client(r *http.Request) netip.Addr {
 	return client
 }
 
+// Known is Client for what is kept: the zero Addr while the setting isn't there, since the peer may be a proxy that all clients share.
+func (p Proxies) Known(r *http.Request) netip.Addr {
+	if !p.set {
+		return netip.Addr{}
+	}
+	return p.Client(r)
+}
+
 // Forwarding is what a request says of the setting: missing, a listed proxy that adds no X-Forwarded-For, so that all its
 // clients count as one address; unlisted, the header from an address that isn't listed, which may be a proxy nobody told
 // the server of. Neither proves a fault: a listed address may ask for itself, and anybody can send the header.

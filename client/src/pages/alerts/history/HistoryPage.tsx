@@ -490,6 +490,9 @@ export function HistoryPage(): JSX.Element {
         }
       >
         <div className={cx(styles['why'])}>
+          {firing === 0 && (
+            <p className={cx(pages['muted'])}>{th('history.asOf', { time: moment(now) })}</p>
+          )}
           {reasons.length > 0 && (
             <ul className={cx(styles['reasons'])}>
               {reasons.map((r) => (
@@ -534,17 +537,13 @@ export function HistoryPage(): JSX.Element {
         {th('history.firing.show')}
       </Button>
     ) : undefined;
-  const fresh = (
-    <div role="status" className={cx(styles['news'])}>
-      {news !== null && (
-        <>
-          {news}
-          <Button variant="primary" onPress={onShow}>
-            {th('history.new.show')}
-          </Button>
-        </>
-      )}
-    </div>
+  const fresh = news !== null && (
+    <>
+      {news}
+      <Button variant="primary" onPress={onShow}>
+        {th('history.new.show')}
+      </Button>
+    </>
   );
 
   return (
@@ -593,7 +592,7 @@ export function HistoryPage(): JSX.Element {
           title={th('history.title')}
           count={about}
           undo={toFiring}
-          actions={fresh}
+          news={fresh}
           isPadded
         >
           <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
@@ -604,7 +603,9 @@ export function HistoryPage(): JSX.Element {
             <div className={cx(styles['status'])}>
               {about}
               {toFiring}
-              {fresh}
+              <div role="status" className={cx(styles['news'])}>
+                {fresh}
+              </div>
             </div>
           )}
           <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>

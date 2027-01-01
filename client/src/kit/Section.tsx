@@ -28,6 +28,11 @@ export interface SectionProps extends Omit<
   readonly undo?: ReactNode;
   /** At the right of the strip. */
   readonly actions?: ReactNode;
+  /**
+   * What is new since: said at the right of the strip, as a status. Given, also as `false` while there is none, the strip stays
+   * in sight in every browser. Where there is no room for both it takes the place of the title, so nothing below moves.
+   */
+  readonly news?: ReactNode;
   readonly isFolded?: boolean;
   /** Folds and unfolds it; absent: it has no arrow. */
   readonly onToggle?: () => void;
@@ -52,6 +57,7 @@ export function Section({
   count,
   undo,
   actions,
+  news,
   isFolded = false,
   onToggle,
   isToggleDisabled = false,
@@ -65,6 +71,7 @@ export function Section({
 }: SectionProps): JSX.Element {
   const id = useId();
   const isSlim = isFolded && (always == null || always === false);
+  const isNews = news != null && news !== false;
   const swatch = <span aria-hidden="true" className={cx(styles['sectionSwatch'])} />;
   return (
     <section
@@ -75,6 +82,7 @@ export function Section({
       data-filled={isFilled ? '' : undefined}
       data-padded={isPadded ? '' : undefined}
       data-wrapped={isWrapped ? '' : undefined}
+      data-news={news === undefined ? undefined : isNews ? 'some' : 'none'}
       data-hue={hue}
       className={cx(styles['section'])}
     >
@@ -109,6 +117,11 @@ export function Section({
           {undo != null && <div className={cx(styles['sectionUndo'])}>{undo}</div>}
           {actions != null && actions !== false && (
             <div className={cx(styles['sectionActions'])}>{actions}</div>
+          )}
+          {news !== undefined && (
+            <div role="status" className={cx(styles['sectionNews'])}>
+              {news}
+            </div>
           )}
           {over != null && over !== false && (
             <div className={cx(styles['sectionOver'])}>{over}</div>

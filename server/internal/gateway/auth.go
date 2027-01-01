@@ -189,7 +189,7 @@ func (a *authRoutes) signOut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.d.Auth.SignOut(r.Context(), t, b.Everywhere, rcFrom(r.Context()).RequestID); err != nil {
+	if err := a.d.Auth.SignOut(r.Context(), t, b.Everywhere, rcFrom(r.Context()).Actor.Address, rcFrom(r.Context()).RequestID); err != nil {
 		a.fail(w, r, "sign-out", err) // the cookie stays, so that it can be tried again
 		return
 	}

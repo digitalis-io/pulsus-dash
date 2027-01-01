@@ -138,6 +138,24 @@ test.describe('e2e:prom-page', () => {
     await expect(page.getByRole('tooltip')).toContainText('Histogram', { timeout: 100 });
   });
 
+  test('the label in hand stands whole beside Values where it has room, else with a sign for what is left out', async ({
+    page,
+  }) => {
+    await open(page, PAGE('demo', 'http_requests_in_flight{service="checkout"}'));
+    const of = card(page, 'value').locator('h3 + span > span');
+    await expect(of).toHaveText('of service');
+    for (const width of [1000, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const cut = (text: string) =>
+        of.evaluate((e, t) => {
+          e.textContent = t;
+          return [e.scrollWidth - e.clientWidth, getComputedStyle(e).textOverflow] as const;
+        }, text);
+      expect(await cut('of cluster_name')).toEqual([0, 'ellipsis']);
+      expect((await cut('of a_label_of_sixteen'))[0]).toBeGreaterThan(0);
+    }
+  });
+
   test('the page fills the window and doesn’t scroll', async ({ page }) => {
     for (const q of ['', 'http_requests_total']) {
       await open(page, PAGE('demo', q));

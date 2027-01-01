@@ -268,7 +268,7 @@ once for everybody, don't count as the token's.
 
 **Who did it.** Boards, annotations and acknowledgements name the owner. A rule's version stores `terraform (production)`, the account or person and the token. Versions of boards and rules have the source `api`, but
 an import stays `import`. Each audit event has `token_id`; `service_account.create`, `service_account.update`, `token.create` and `token.revoke` have ids and roles, no names. The `http` and `permission_denied`
-records have `token_id`; `token_refused` comes at most once a minute for each address and reason. The scrubber masks what looks like a token in any record.
+records have `token_id`; `token_refused` comes at most once a minute for each address and reason, and the audit log counts [all of them](audit-log.md#refused-attempts). The scrubber masks what looks like a token in any record.
 
 **A service account has no Personal area.** `core.Actor.Viewer` is nobody's id for it, and its transactions are bound to the viewer `shared`, which is no owner. A person's token sees that person's.
 

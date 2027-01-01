@@ -101,7 +101,7 @@ import { QueryStatus, statusView } from '../QueryStatus';
 import { ResultCard } from '../ResultCard';
 import { MetricTiles } from './MetricTiles';
 import { EarlierNote, type Beside } from './PageLines';
-import { fitWords, PromLists, type PromFit } from './PromLists';
+import { fitWords, NO_TILES, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
 import { SavedButton, SaveQueryButton } from '../saved/SavedButton';
@@ -118,12 +118,11 @@ const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** The series table begins with the highest now. */
 const HIGHEST_NOW: SortState = { column: 'last', direction: 'descending' };
 const NO_FIT: PromFit = {
-  metrics: [],
+  tiles: NO_TILES,
   n: 0,
   total: 0,
   isKnown: false,
   empties: null,
-  narrowed: false,
 };
 
 /** The lists that fold. */
@@ -408,9 +407,14 @@ function PromView(): JSX.Element {
     stopPress();
     setRunRefusal(null);
   }, [stopPress]);
-  const toMetrics = useCallback(() => {
-    toSearch(document.body, 'metric');
+  const toBox = useCallback(() => {
+    box.current?.focus();
   }, []);
+  const toMetrics = useCallback(() => {
+    // With little room the lists are out of sight.
+    if (narrow) box.current?.focus();
+    else toSearch(document.body, 'metric');
+  }, [narrow]);
   const { onHand, onOut, onHide, onMore, isFull } = useLines({
     query,
     hand,
@@ -839,6 +843,7 @@ function PromView(): JSX.Element {
                 top={top}
                 folds={folds}
                 stack={stack}
+                toSearch={toBox}
               />
               <p aria-live="polite" className={cx(styles['srOnly'])}>
                 {live}
@@ -897,8 +902,8 @@ function PromView(): JSX.Element {
             </p>
           ) : (
             <MetricTiles
-              metrics={fit.metrics}
-              fit={fit.narrowed ? fit.n : null}
+              metrics={fit.tiles.metrics}
+              fit={fit.tiles.n}
               previews={previews}
               onChoose={(m) => {
                 press.press([{ do: 'metric', name: m.name }]);

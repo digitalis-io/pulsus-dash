@@ -226,14 +226,21 @@ export function Filters({
   const chips = [
     ...p.rules.map((uid, i) => ({
       id: `rule ${uid}`,
+      name: th('history.rule'),
+      value: seen.get(uid) ?? titles[i]?.data ?? uid,
       text: th('history.rule.chip', { title: seen.get(uid) ?? titles[i]?.data ?? uid }),
       next: { rules: p.rules.filter((x) => x !== uid) },
     })),
-    ...p.labels.map((l) => ({
-      id: l,
-      text: l,
-      next: { labels: p.labels.filter((x) => x !== l) },
-    })),
+    ...p.labels.map((l) => {
+      const at = l.search(/!?=/);
+      return {
+        id: l,
+        name: l.slice(0, at),
+        value: l.slice(at).replace(/^!?=/, '$& '),
+        text: l,
+        next: { labels: p.labels.filter((x) => x !== l) },
+      };
+    }),
   ];
   const n = chips.length + Number(p.state !== 'all') + Number(p.severity !== 'all');
 
@@ -344,7 +351,10 @@ export function Filters({
             {chips.map((c) => (
               <SetChip
                 key={c.id}
-                value={c.text}
+                name={c.name}
+                value={c.value}
+                isWhole
+                hint={c.text}
                 press={null}
                 remove={{
                   label: th('history.remove', { text: c.text }),

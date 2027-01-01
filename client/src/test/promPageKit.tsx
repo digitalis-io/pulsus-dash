@@ -46,6 +46,8 @@ export function row(kind: Card, name: string | RegExp): Promise<HTMLElement> {
     if (kind === 'function') {
       const own = within(steps()).queryByRole('button', { name });
       if (own !== null) return own;
+      // One that is there, or is about to be, is taken out over the page.
+      if (String(name).startsWith('Take ')) return within(steps()).getByRole('button', { name });
     }
     const list = within(card(kind));
     const found = list.queryByRole('button', { name });

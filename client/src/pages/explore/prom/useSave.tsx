@@ -191,6 +191,14 @@ export function useSave(p: SaveInput): Save {
     ...(refsOf(letters).join('') !== letters.join('') ? [tq('save.letters')] : []),
     ...earlier,
   ];
+  // A finger has nothing to rest on a button: the style sheet shows them there at once, and anywhere a press that can't do more.
+  const notes = [
+    ...new Set([...(mayAlert ? alertNotes : []), ...(mayBoard ? boardNotes : [])]),
+  ].join(' ');
+  const [told, setTold] = useState('');
+  const onWhy = () => {
+    setTold(notes);
+  };
   const runs =
     onPanel.length > 0 &&
     onPanel.every(
@@ -203,7 +211,7 @@ export function useSave(p: SaveInput): Save {
       className={cx(styles['toBoard'])}
       // One that says why it can't can still be pointed at and reached by the keys.
       {...(noBoard !== null ? { 'aria-disabled': true } : { isDisabled: !runs })}
-      onPress={onBoard}
+      onPress={noBoard === null ? onBoard : onWhy}
     >
       <Icon name="layout-dashboard" />
       <span>{tb('title')}</span>
@@ -221,6 +229,7 @@ export function useSave(p: SaveInput): Save {
                 }
               : null,
           hint: alertNotes.length === 0 ? undefined : alertNotes.join(' '),
+          onWhy,
         }
       : undefined,
     board:
@@ -234,6 +243,16 @@ export function useSave(p: SaveInput): Save {
       )),
     said: (
       <>
+        {notes !== '' && (
+          <p
+            role="status"
+            className={cx(styles['saveNotes'])}
+            data-save-notes=""
+            data-told={told === notes ? '' : undefined}
+          >
+            {notes}
+          </p>
+        )}
         {cannotAdd === q && filters.length > 0 && <p role="alert">{tb('no.filters')}</p>}
         {added !== null && added.q === q && (
           <p data-added="">

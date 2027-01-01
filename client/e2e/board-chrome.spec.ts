@@ -86,6 +86,39 @@ test.describe('e2e:board-chrome', () => {
     }
   });
 
+  test('forced colours show the icons', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await open(page, '/t/demo/board/b-1');
+    /** How much of a picture stands out from its ground: 0 is an empty box. */
+    const drawn = async (button: Locator): Promise<number> => {
+      const icon = button.locator('span[aria-hidden="true"]').first();
+      const png = (await icon.screenshot()).toString('base64');
+      return page.evaluate(async (data) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes]));
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        const draw = canvas.getContext('2d');
+        draw?.drawImage(image, 0, 0);
+        const px = draw?.getImageData(0, 0, image.width, image.height).data ?? [];
+        const light = (i: number): number => (px[i] ?? 0) + (px[i + 1] ?? 0) + (px[i + 2] ?? 0);
+        let n = 0;
+        for (let i = 0; i < px.length; i += 4) if (Math.abs(light(i) - light(0)) > 300) n += 1;
+        return n / (px.length / 4);
+      }, png);
+    };
+    for (const name of [
+      /^(Collapse|Expand) sidebar$/,
+      'Refresh now',
+      /^Panel menu: Request rate/,
+    ]) {
+      const button = page.getByRole('button', { name }).first();
+      await button.hover();
+      const share = await drawn(button);
+      expect(share, String(name)).toBeGreaterThan(0.03);
+      expect(share, String(name)).toBeLessThan(0.7);
+    }
+  });
+
   // #287: the line legend showed its header but clipped its rows (the 40 % cap resolved against
   // the legend's own auto track, so the legend scrolled its table under the header). Every drawn
   // series has a row that is on screen: the topmost element at its centre is inside it.

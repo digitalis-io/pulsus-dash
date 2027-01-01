@@ -148,6 +148,8 @@ detector run (the `noPrefilter` seam); `BenchmarkApplyLabels` reports the cost p
 redacted with one policy: the feed snapshot keeps one per encoding goroutine. Its output and errors
 are `Map`'s (`TestMapMemoSame`); a memo is not safe for concurrent use.
 
+**What people see** of alerts passes it too: labels, annotations and titles in the lists of alerts, rules and incidents, [silences](silences.md), and what the [audit log](audit-log.md#answering) says of them.
+
 ## Freshness
 
 `redact.NewLoader` is one cache per process (at most 4 096 organisations by default, least

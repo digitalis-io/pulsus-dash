@@ -1,5 +1,5 @@
 /**
- * Saved queries (SRF-083; `docs/server/saved-queries.md`): what the PromQL or the LogQL page shows, under a name. The two pages load
+ * Saved queries (SRF-083; `docs/server/saved-queries.md`): what the PromQL, the LogQL or the TraceQL page shows, under a name. The pages load
  * the client's half when it is first needed (`Api.savedQueries`).
  */
 import type { components } from './gen/schema';

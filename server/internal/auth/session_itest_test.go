@@ -52,8 +52,8 @@ func TestSessionLifecycle(t *testing.T) {
 			check(b, "the other server, 2 s later")
 			storetest.Exec(t, tdb.SuperURL, "UPDATE users SET active = true")
 		}
-		ended("sign-out here", false, func(x SignedIn) error { return a.SignOut(itestCtx(t), ParseToken(x.Session), false, "") })
-		ended("sign-out everywhere", true, func(x SignedIn) error { return a.SignOut(itestCtx(t), ParseToken(x.Session), true, "") })
+		ended("sign-out here", false, func(x SignedIn) error { return a.SignOut(itestCtx(t), ParseToken(x.Session), false, netip.Addr{}, "") })
+		ended("sign-out everywhere", true, func(x SignedIn) error { return a.SignOut(itestCtx(t), ParseToken(x.Session), true, netip.Addr{}, "") })
 		ended("disabled", true, func(SignedIn) error { return a.SetActive(itestCtx(t), system, ada.ID, false, "") })
 		ended("reset", true, func(SignedIn) error {
 			ada2, _ := a.UserByEmail(itestCtx(t), adaMail)
@@ -482,7 +482,7 @@ func TestLookupBehindSignOut(t *testing.T) {
 		s.sessions.mu.Lock()
 		gen := s.sessions.gen
 		s.sessions.mu.Unlock()
-		if err := s.SignOut(itestCtx(t), x, false, ""); err != nil {
+		if err := s.SignOut(itestCtx(t), x, false, netip.Addr{}, ""); err != nil {
 			t.Fatal(err)
 		}
 		storetest.Exec(t, tdb.SuperURL, `INSERT INTO sessions (sid_hash, org_id, user_id, method, auth_time, idle_expires_at, absolute_expires_at)
@@ -679,10 +679,10 @@ func TestAuthAudit(t *testing.T) {
 		if err := s.SetRole(itestCtx(t), system, ben.ID, core.RoleEditor, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SignOut(itestCtx(t), ParseToken(x.Session), true, ""); err != nil {
+		if err := s.SignOut(itestCtx(t), ParseToken(x.Session), true, netip.Addr{}, ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.SignOut(itestCtx(t), ParseToken(x.Session), true, ""); err != nil {
+		if err := s.SignOut(itestCtx(t), ParseToken(x.Session), true, netip.Addr{}, ""); err != nil {
 			t.Fatal(err)
 		}
 		got := storetest.QueryString(t, tdb.SuperURL, "SELECT string_agg(action || ' ' || actor_kind, ', ' ORDER BY at, id) FROM audit_events WHERE resource_kind = 'user'")

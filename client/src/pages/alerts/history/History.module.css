@@ -543,6 +543,27 @@
   }
 }
 
+/* Beside the open menu in a small window: when and how long go under the labels. */
+@container (width < 270px) {
+  .stateCell {
+    grid-column: 1 / span 3;
+  }
+
+  .started,
+  .row:has(.silence > *) .started {
+    grid-area: 3 / 1;
+    justify-self: start;
+  }
+
+  .lasted {
+    grid-area: 3 / 2 / auto / span 2;
+  }
+
+  .ack {
+    grid-row: 4;
+  }
+}
+
 @media (forced-colors: active) {
   .row[data-running] {
     border-inline-start: calc(var(--border-hairline) * 3) solid CanvasText;
