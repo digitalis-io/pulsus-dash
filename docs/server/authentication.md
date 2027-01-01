@@ -173,7 +173,8 @@ A temporary password (20 characters, 100 bits, valid 72 h) opens no session. The
 ## Counting guesses
 
 Each attempt is counted in `sign_in_failures` **before** its password is looked at, in one transaction that holds the
-rows, so guesses at the same time count one after another on all nodes. An attempt that has to wait counts nothing.
+rows, so guesses at the same time count one after another on all nodes. Each transaction first takes an advisory lock for each of its keys, in their order (`LockSignInKeys`): a success deletes rows, and
+without these locks several sign-ins of one account at once ended in a deadlock and a 503 (`TestSignInAtOnce`). An attempt that has to wait counts nothing.
 What wasn't a guess is taken back: a success, a refusal for want of a place, an error. A success also clears the
 counter of its account and address, or of its device, but not the totals. The third failure of an account and address holds the two back for 15 minutes (`limit.hold`); if one of the three is taken
 back, so is the hold (`TestSignInThrottle`). `users unlock` (`Service.Unlock`) deletes all counters of the account, as a new password does, and writes `user.unlock` into the audit log. The limits are in

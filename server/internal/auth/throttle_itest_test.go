@@ -302,3 +302,42 @@ func TestSignInThrottle(t *testing.T) {
 		}
 	})
 }
+
+// itest:sign-in-at-once: many attempts for one account at the same moment, right and wrong ones, on two servers, from one address and from several, beside
+// a command that clears the counters: each is decided or has to wait, and none ends in a deadlock.
+func TestSignInAtOnce(t *testing.T) {
+	each(t, func(t *testing.T, tdb *storetest.TestDB, ada, _ core.User) {
+		a, b := node(t, tdb.AppURL, Options{}), node(t, tdb.AppURL, Options{})
+		for round := range 40 {
+			a.refusals.m, b.refusals.m = map[[32]byte]refusal{}, map[[32]byte]refusal{}
+			var wg sync.WaitGroup
+			for i := range 8 {
+				wg.Go(func() {
+					password, from := adaPass, home
+					if i == 7 {
+						password = wrong
+					}
+					if round%2 == 1 {
+						from = addr(i % 3)
+					}
+					_, err := signIn(t, []*Service{a, b}[i%2], adaMail, password, from, "")
+					var th *ThrottledError
+					if err != nil && !errors.As(err, &th) && (i != 7 || !errors.Is(err, ErrSignIn)) {
+						t.Errorf("round %d, attempt %d: %v", round, i, err)
+					}
+				})
+			}
+			if round%4 > 1 {
+				wg.Go(func() {
+					if err := b.Unlock(itestCtx(t), system, ada, ""); err != nil {
+						t.Errorf("round %d, unlock: %v", round, err)
+					}
+				})
+			}
+			wg.Wait()
+			if err := b.Unlock(itestCtx(t), system, ada, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
