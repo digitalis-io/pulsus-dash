@@ -190,7 +190,7 @@ describe('unit:prom-lists-honest labels', () => {
     search('label', 'servi');
     enter('label');
     await waitFor(() => {
-      expect(within(card('value')).getByRole('heading')).toHaveTextContent('service');
+      expect(card('value')).toHaveAccessibleName('Values of service');
     });
   });
 });

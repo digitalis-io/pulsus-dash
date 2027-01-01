@@ -4,15 +4,7 @@
  * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
  * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import {
-  useCallback,
-  useId,
-  useMemo,
-  useState,
-  type JSX,
-  type ReactNode,
-  type RefCallback,
-} from 'react';
+import { useCallback, useMemo, useState, type JSX, type ReactNode, type RefCallback } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
@@ -217,7 +209,6 @@ const rowOf = (rows: readonly SeriesRow[], key: string | null): string | null =>
   key === null || rows.some((r) => r.key === key) ? key : earlierKey(key);
 
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
-  const titleId = useId();
   const shown = p.run.shown;
   const { window: win } = useTimeContext();
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
@@ -314,16 +305,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const n = p.rows.length;
   const hasTable = n > 0;
   return (
-    <section
+    <div
       ref={cssVar('--rows', String(n))}
       className={cx(own['result'])}
-      aria-labelledby={titleId}
       data-prom-result=""
       data-alone={hasTable ? undefined : ''}
     >
-      <h2 id={titleId} className={cx(own['srOnly'])}>
-        {t('explore.result.card')}
-      </h2>
       <Section
         hue={HUES.result}
         isFilled
@@ -512,6 +499,6 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           </div>
         </Section>
       )}
-    </section>
+    </div>
   );
 }
