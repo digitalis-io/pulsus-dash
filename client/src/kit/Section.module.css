@@ -181,7 +181,9 @@
 .sectionUndo {
   display: flex;
   flex: none;
-  margin-inline-start: calc(-1 * var(--space-1));
+
+  /* Its target has room of its own around the sign. */
+  margin-inline: calc(-1 * var(--space-2));
 }
 
 .sectionActions {
