@@ -351,7 +351,7 @@ type cursorWire struct {
 }
 
 func (c listCursor) text() *string {
-	b, _ := json.Marshal(cursorWire{c, []byte(c.Name)}) // numbers and texts
+	b, _ := json.Marshal(cursorWire{c, append([]byte{}, c.Name...)}) // numbers and texts
 	s := base64.RawURLEncoding.EncodeToString(b)
 	return &s
 }
