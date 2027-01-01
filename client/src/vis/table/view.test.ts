@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { instant } from '../../dev/categorySynth';
 import type { Thresholds } from '../thresholds';
 import { cellText, DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from './model';
+import { onTableMessage } from './table.worker';
 import { NO_QUERY, tableView, type TableQuery } from './view';
 import { parseExpr } from './expr';
 
@@ -123,6 +124,41 @@ describe('unit:table-view', () => {
     const v = by(long, '(\\w+\\s?)+(a|a)*a{100}:');
     expect(performance.now() - from).toBeLessThan(2_000);
     expect([v.shown, v.errors[0]?.message]).toEqual([7, expect.stringContaining('too much work')]);
+  });
+
+  it('regex: everyday patterns on a hundred thousand long texts, in the worker', () => {
+    const n = 100_000;
+    const texts = Array.from({ length: n }, (_, i) => {
+      const own = `request-${String(i)} ${i % 10 === 0 ? 'error' : 'done'} `;
+      return (
+        `${own}${'some words of it '.repeat(7)}`.slice(0, 110).padEnd(110, 'x') +
+        `-foo-${String(i).padStart(6, '0')}`
+      );
+    });
+    const host = Uint32Array.from({ length: n }, (_, i) => i + 1);
+    const m = {
+      ...model(),
+      n,
+      keys: texts,
+      dict: ['', ...texts],
+      num: new Map(),
+      str: new Map([['host', host]]),
+    };
+    const st = { models: new Map([[1, m]]) };
+    const shown = (pattern: string) => {
+      const filters = [{ field: 'host', op: 'regex', pattern }] as const;
+      const r = onTableMessage(st, { type: 'view', runId: 1, modelId: 1, q: q({ filters }) });
+      return r !== null && 'issues' in r ? [r.shown, r.issues] : r;
+    };
+    expect(shown('.*foo')).toEqual([n, []]);
+    expect(shown('error')).toEqual([n / 10, []]);
+    expect(shown('\\w+-\\d+$')).toEqual([n, []]);
+    // On the page's own thread there is less time.
+    const own = tableView(
+      m,
+      q({ filters: [{ field: 'host', op: 'regex', pattern: '\\w+-\\d+$' }] }),
+    );
+    expect(own.errors).toHaveLength(1);
   });
 
   it('cmp and between on numbers; nulls never match', () => {

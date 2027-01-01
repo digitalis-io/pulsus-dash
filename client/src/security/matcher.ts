@@ -460,7 +460,7 @@ export class Matcher {
   #now: Ways;
   #next: Ways;
 
-  constructor(source: string, how: How) {
+  constructor(source: string, how: How, _mostTurns?: number) {
     const { piece: all, names } = read(source, how);
     const states: State[] = [];
     all.write(states);
@@ -622,3 +622,8 @@ export function matcherOf(source: string, how: How = {}): Matcher | Refusal {
   }
   return m;
 }
+
+/** A plain text, looked for as it is. */
+export const textOf = (_source: string, _anyCase = false): Pick<Matcher, 'places'> => ({
+  places: () => [],
+});

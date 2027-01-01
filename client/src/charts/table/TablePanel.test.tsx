@@ -12,6 +12,7 @@ import { installResizeObserver } from '../../test/fakeResizeObserver';
 import type { Thresholds } from '../../vis/thresholds';
 import { DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from '../../vis/table/model';
 import { tableState, type TableState } from '../../vis/table/tableState';
+import { setTableViewEnv, type TableWorkerLike } from '../../vis/table/viewClient';
 import { TablePanel, type TablePanelProps } from './TablePanel';
 
 const VIEW_H = 280;
@@ -299,6 +300,81 @@ describe('unit:table-keys (grid)', () => {
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Contains' }), 'api');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     expect(screen.getByText('20 of 40 rows')).toBeInTheDocument();
+  });
+});
+
+describe('unit:table-filter-state', () => {
+  const by = (pattern: string) => (s: TableState) => ({
+    ...s,
+    filters: [{ field: 'job', op: 'regex' as const, pattern }],
+  });
+  const head = () => screen.getByRole('columnheader', { name: /^Sort by job/ });
+
+  it('a saved filter that can’t be used says so at its column and over the table, and never "Filtered"', async () => {
+    render(<Harness {...base(model())} init={by('(?=a)')} />);
+    expect(screen.getByText('40 of 40 rows, 1 filter isn’t used')).toBeInTheDocument();
+    expect(within(head()).queryByText('Filtered')).toBeNull();
+    const why = within(head()).getByRole('button', { name: /^Not filtered: .*can’t be used here/ });
+    // It opens the filter to change it.
+    await userEvent.click(why);
+    expect(await screen.findByRole('dialog', { name: 'Filter job' })).toBeInTheDocument();
+  });
+
+  it('one that worked and is too much work after a refresh says so then', () => {
+    const m = model();
+    const init = by('(\\w+\\s?)+:|api');
+    const { rerender } = render(<Harness {...base(m)} init={init} />);
+    expect(screen.getByText('20 of 40 rows')).toBeInTheDocument();
+    expect(within(head()).getByText('Filtered')).toBeInTheDocument();
+    const more = {
+      ...m,
+      num: new Map(m.num),
+      dict: m.dict.map((x) => `${x}${'a'.repeat(500_000)}`),
+    };
+    rerender(<Harness {...base(more)} init={init} />);
+    expect(screen.getByText('40 of 40 rows, 1 filter isn’t used')).toBeInTheDocument();
+    expect(within(head()).queryByText('Filtered')).toBeNull();
+    expect(
+      within(head()).getByRole('button', { name: /^Not filtered: .*too much work/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('while the worker is at it, and when it fails, nothing says "Filtered"', async () => {
+    const r = instant(
+      Array.from({ length: 2_001 }, (_, i) => ({
+        labels: { host: String(i), job: 'api' },
+        value: i,
+      })),
+    );
+    const m = tableModel(
+      [{ ref: 'A', legendFormat: null, result: r }],
+      null,
+      DEFAULT_TABLE_OPTIONS,
+      {
+        unit: { kind: 'none' },
+        thresholds: null,
+        legendFormat: null,
+      },
+    );
+    let worker: TableWorkerLike | null = null;
+    setTableViewEnv({
+      createWorker: () =>
+        (worker = {
+          postMessage: () => undefined,
+          onmessage: null,
+          onerror: null,
+          terminate: () => undefined,
+        }),
+    });
+    render(<Harness {...base(m)} init={by('api')} />);
+    expect(screen.getByText('Filtering 2,001 rows…')).toBeInTheDocument();
+    expect(within(head()).queryByText('Filtered')).toBeNull();
+    await act(async () => {
+      (worker as TableWorkerLike | null)?.onerror?.(new Event('error'));
+      await Promise.resolve();
+    });
+    expect(screen.getByText('2,001 of 2,001 rows, 1 filter isn’t used')).toBeInTheDocument();
+    setTableViewEnv(null);
   });
 });
 

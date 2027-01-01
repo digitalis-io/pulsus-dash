@@ -24,6 +24,7 @@ export interface LinePart {
 export interface Lit {
   /** Its places in a line, from left to right. */
   readonly placesIn: (line: string) => readonly (readonly [number, number])[];
+  readonly later: (line: string, el: unknown, again: () => void) => void;
 }
 
 /** What to light in the lines: what a page's query looks for. */
@@ -97,6 +98,7 @@ export function litOf(asks: readonly LitAsk[]): Lit | null {
     places: [],
   };
   return {
+    later: () => undefined,
     placesIn: (line) => {
       if (line === last.line) return last.places;
       // What is drawn together is drawn before this comes.

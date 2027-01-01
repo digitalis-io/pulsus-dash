@@ -2,7 +2,7 @@
 // safe, and its work, which is counted.
 import { describe, expect, it } from 'vitest';
 import raw from '../../../wire/fixtures/logql/patterns.json?raw';
-import { matcherOf, type How } from './matcher';
+import { Matcher, matcherOf, textOf, type How } from './matcher';
 
 const LOTS = 1e9;
 const made = (source: string, how?: How) => {
@@ -53,6 +53,7 @@ describe('unit:matcher', () => {
     ['(?i)[k-l]é', 'KÉ \u212aé', ['KÉ', '\u212aé']],
     // Whole letters, also those of two units.
     ['.', '😀a', ['😀', 'a']],
+    ['a(?)b', 'ab', ['ab']],
     ['[😀-😂]+', 'x😁😂', ['😁😂']],
     // Nothing is no place.
     ['a*', 'baab', ['aa']],
@@ -62,13 +63,46 @@ describe('unit:matcher', () => {
     expect(places(source, text)).toEqual(want);
   });
 
-  it('a text is only itself, and what may stand around what is looked for isn’t lit', () => {
-    expect(places('a.*(', 'a.*( abc(', { isText: true })).toEqual(['a.*(']);
-    expect(places('A', 'aA', { isText: true, anyCase: true })).toEqual(['a', 'A']);
+  it('a text is only itself, whatever its length, and goes through a line once', () => {
+    const at = (source: string, line: string, anyCase = false, upTo = LOTS) =>
+      textOf(source, anyCase).places(line, upTo, LOTS, { left: LOTS });
+    expect(at('a.*(', 'a.*( abc(')).toEqual([[0, 4]]);
+    expect(at('aab', 'aaab aab')).toEqual([
+      [1, 4],
+      [5, 8],
+    ]);
+    expect(at('aa', 'aaaaa')).toEqual([
+      [0, 2],
+      [2, 4],
+    ]);
+    expect(at('ÉK😀', 'x éK😀', true)).toEqual([[2, 6]]);
+    expect(at('ab', 'ab ab', false, 4)).toEqual([[0, 2]]);
+    const long = `${'ab'.repeat(20_000)}!`;
+    expect(at(long, `ab${long}`)).toEqual([[2, 40_003]]);
+    const budget = { left: LOTS };
+    textOf(`${'a'.repeat(5_000)}b`, true).places('a'.repeat(20_000), LOTS, LOTS, budget);
+    expect(LOTS - budget.left).toBeLessThan(50_000);
+  });
+
+  it('what may stand around what is looked for isn’t lit', () => {
     for (const x of ['.*b.*c.*?', '(?i).*?b.*c'])
       expect(places(x, 'a b-c d', { isCore: true })).toEqual(['b-c']);
     expect(places('.*b|c.*', 'a b c d', { isCore: true })).toEqual(['b', 'c']);
     expect(places('.*', 'ab', { isCore: true })).toEqual([]);
+  });
+
+  it('letters by their number as the browser writes them, only where its patterns are read', () => {
+    const own = { isBrowser: true };
+    expect(places('\\u00e9\\u{1F600}|[\\u3040-\\u30ff]+', 'é😀 あア', own)).toEqual([
+      'é😀',
+      'あア',
+    ]);
+    expect(places('[\\ud83d\\ude00-\\ud83d\\ude02]', 'x😁', own)).toEqual(['😁']);
+    expect([matcherOf('\\u00e9'), matcherOf('\\u00', own), matcherOf('\\u{110000}', own)]).toEqual([
+      'wrong',
+      'wrong',
+      'wrong',
+    ]);
   });
 
   it('behind a cut nobody knows how it goes on', () => {
@@ -170,6 +204,35 @@ describe('unit:matcher', () => {
     expect(budget.left).toBeGreaterThan(-100);
   });
 
+  it('a step is a bounded piece of work, also for letters beyond ASCII in a large class', () => {
+    const many = Array.from({ length: 1_900 }, (_, i) => String.fromCodePoint(0x4e00 + 2 * i)).join(
+      '',
+    );
+    const line = '\u3042\u3044\u3046\u30a2'.repeat(500);
+    for (const source of [
+      `(?i)[^${many}]{900}y`,
+      `(?i)(${`[^${many.slice(0, 300)}]+`.repeat(5)}){50}y`,
+    ]) {
+      const m = made(source);
+      const budget = { left: 2_000_000 };
+      const from = performance.now();
+      while (budget.left > 0) m.isIn(line, budget);
+      // Some 20 ms on a quiet machine; it was 12 s.
+      expect(performance.now() - from).toBeLessThan(400);
+    }
+  });
+
+  it('a matcher goes on for as long as the page lives', () => {
+    for (const source of ['(a+)+b', '\\w+-\\d+$', '(a*)*b']) {
+      // It counts the places it was at, up to here.
+      const m = new Matcher(source, {}, 7);
+      for (let i = 0; i < 50; i++) {
+        expect(m.isIn('aaa-aab-12', { left: LOTS })).toBe(true);
+        expect(m.isIn('aaa-a', { left: LOTS })).toBe(false);
+      }
+    }
+  });
+
   it('40 lines of 2,000 letters are done soon', () => {
     const line = 'ts=2027-01-01T10:00:00.1Z msg="retrying charge" took=281ms status=502 '.repeat(
       29,
@@ -190,7 +253,7 @@ describe('prop:matcher', () => {
     return each[rnd(each.length)] ?? '';
   };
   const ATOMS =
-    'a b A 1 . \\w \\d \\s \\W \\S \\D [ab] [^a] [a-c1] [^\\w] [\\d-] \\b \\B ^ $ \\. \\n é [^é] \\x41 |';
+    'a b A 1 . \\u00e9 \\w \\d \\s \\W \\S \\D [ab] [^a] [a-c1] [^\\w] [\\d-] \\b \\B ^ $ \\. \\n é [^é] \\x41 |';
   const pattern = (deep: number): string =>
     Array.from({ length: 1 + rnd(4) }, () => {
       const isGroup = deep > 0 && rnd(3) === 0;
