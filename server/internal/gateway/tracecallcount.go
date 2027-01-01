@@ -87,6 +87,8 @@ type callCount struct {
 
 	mu                                                  sync.Mutex
 	traces, parts, orphans, unnamed, otherSide, dropped int
+	seen                                                int // traces that were answered
+	unusable                                            int // steps
 	matched, matchedWhole                               int64
 	at                                                  map[pulsusdb.TraceValue]int32
 	places                                              []*callPlace
@@ -147,96 +149,132 @@ func (c *callCount) text(s *pulsusdb.StepOf, k int) int16 {
 	return at
 }
 
-// add counts a trace, of which the query found matched steps.
-func (c *callCount) add(x *pulsusdb.StepsOf, matched int) {
+// callTrace is what is counted of a trace: small, since a read holds its traces until its end.
+type callTrace struct {
+	matched  int // how many steps the query found
+	unusable int
+	part     bool
+	unnamed  bool
+	steps    []callStepOf // in the order of the tree
+	calls    []tracefacts.Call
+}
+
+// callStepOf is a step of it.
+type callStepOf struct {
+	in, parent          int32 // places: of c.places, of the tree
+	name                uint64
+	ns                  int64
+	texts               [callOutside]int16
+	kind, status, flags uint8
+	took, begins        bool
+}
+
+// take reads off a trace what is counted of it later: only when a read has ended it is known whether its traces are whole.
+func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
+	out := callTrace{matched: matched, unusable: x.Unusable}
 	if len(x.Steps) == 0 {
-		return
+		return out
 	}
 	tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
-	part, _ := partOf(x)
-	whole := !part
-	step := func(i int32) *pulsusdb.StepOf { return &x.Steps[tree.Order[i]] }
+	out.part, _ = partOf(x)
+	out.steps = make([]callStepOf, len(x.Steps))
+	c.mu.Lock()
+	for i := range out.steps {
+		at := int32(i) //nolint:gosec // at most 100 steps, here and below
+		s := &x.Steps[tree.Order[i]]
+		v := valueOf(s, c.split, 0)
+		if v.Type == pulsusdb.ListValue {
+			v, out.unnamed = pulsusdb.TraceValue{}, true
+		}
+		one := callStepOf{in: c.place(v), parent: tree.Parent[i], name: maphash.String(c.seed, s.Name), ns: s.End - s.Start,
+			kind: s.Kind, status: s.Status, flags: s.Flags, took: tree.Took(at), begins: s.Parent == 0}
+		for k := range one.texts {
+			if one.texts[k] = -1; k < len(c.names) {
+				one.texts[k] = c.text(s, k)
+			}
+		}
+		out.steps[i] = one
+	}
+	c.mu.Unlock()
+	out.calls = tree.Calls(func(i int32) int32 { return out.steps[i].in }, c.split.Scope == "resource")
+	return out
+}
+
+// add counts the traces of a read that has ended. stopped: the source stopped it early, so each of them may be a part.
+func (c *callCount) add(traces []callTrace, stopped bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for i := range traces {
+		c.one(&traces[i], stopped)
+	}
+}
+
+func (c *callCount) one(x *callTrace, stopped bool) {
+	c.seen++
+	if c.unusable += x.unusable; len(x.steps) == 0 {
+		return
+	}
+	whole := !x.part && !stopped
 	c.traces++
-	c.matched += int64(matched)
+	c.matched += int64(x.matched)
 	if whole {
-		c.matchedWhole += int64(matched)
-	} else {
+		c.matchedWhole += int64(x.matched)
+	} else if x.part {
 		c.parts++
 	}
-	in, unnamed := make([]int32, len(x.Steps)), false
-	for i := range tree.Order {
-		v := valueOf(step(int32(i)), c.split, 0) //nolint:gosec // at most 100 steps, here and below
-		if v.Type == pulsusdb.ListValue {
-			v, unnamed = pulsusdb.TraceValue{}, true
-		}
-		if in[i] = c.place(v); in[i] < 0 {
-			c.dropped++
-		}
-	}
-	if unnamed {
+	if x.unnamed {
 		c.unnamed++
 	}
-	arrived := make([]bool, len(x.Steps))
-	for _, call := range tree.Calls(func(i int32) int32 { return in[i] }, c.split.Scope == "resource") {
+	arrived := make([]bool, len(x.steps))
+	for _, call := range x.calls {
 		if call.To >= 0 {
 			arrived[call.To] = true
-			c.took(call, in, step)
+			c.took(call, x.steps)
 		} else if whole { // else the step that took it may be one that wasn't answered
-			c.lost(call, in, step, tree.Parent[call.From])
+			c.lost(call, x.steps)
 		}
 	}
-	for i := range tree.Order {
-		at := int32(i) //nolint:gosec // as above
-		s, p := step(at), tree.Parent[i]
-		if p >= 0 && in[i] == in[p] && !arrived[i] && s.Kind != tracefacts.Client && s.Kind != tracefacts.Producer {
+	for i := range x.steps {
+		s := &x.steps[i]
+		if p := s.parent; p >= 0 && s.in == x.steps[p].in && !arrived[i] && s.kind != tracefacts.Client && s.kind != tracefacts.Producer {
 			c.innerAll++
-			for k := range c.names {
-				if v := c.text(s, k); v >= 0 && v != c.text(step(p), k) {
+			for k, v := range s.texts {
+				if v >= 0 && v != x.steps[p].texts[k] {
 					c.texts[k].inner++
 				}
 			}
 		}
-		if whole && s.Flags&tracefacts.Orphan != 0 && (s.Kind == tracefacts.Server || s.Kind == tracefacts.Consumer) {
+		if whole && s.flags&tracefacts.Orphan != 0 && (s.kind == tracefacts.Server || s.kind == tracefacts.Consumer) {
 			c.orphans++
 		}
-		if in[i] < 0 {
+		if s.in < 0 {
+			c.dropped++
 			continue
 		}
-		place, took := c.places[in[i]], tree.Took(at)
-		if took {
+		place := c.places[s.in]
+		if s.took {
 			place.took++
 			if whole {
 				place.tookWhole++
 			}
 		}
-		if s.Parent == 0 {
+		if s.begins {
 			place.begins++
 		}
-		if took || arrived[i] {
+		if s.took || arrived[i] {
 			place.arrived++
-			if s.Status == tracefacts.Failed {
+			if s.status == tracefacts.Failed {
 				place.failed++
 			}
-			place.ns = append(place.ns, s.End-s.Start)
+			place.ns = append(place.ns, s.ns)
 		}
 	}
-}
-
-func (c *callCount) kindOf(from int32, s *pulsusdb.StepOf) sendKind {
-	k := sendKind{from: from, name: maphash.String(c.seed, s.Name)}
-	for i := range k.texts {
-		if k.texts[i] = -1; i < len(c.names) {
-			k.texts[i] = c.text(s, i)
-		}
-	}
-	return k
 }
 
 // took counts a call that somebody recorded taking.
-func (c *callCount) took(call tracefacts.Call, in []int32, step func(int32) *pulsusdb.StepOf) {
-	from, to := in[call.From], in[call.To]
+func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
+	s := &steps[call.From]
+	from, to := s.in, steps[call.To].in
 	if from < 0 || to < 0 {
 		return
 	}
@@ -250,11 +288,10 @@ func (c *callCount) took(call tracefacts.Call, in []int32, step func(int32) *pul
 		c.pairs[[2]int32{from, to}] = pair
 	}
 	pair.add(call)
-	s := step(call.From)
-	if s.Kind != tracefacts.Client && s.Kind != tracefacts.Producer {
+	if s.kind != tracefacts.Client && s.kind != tracefacts.Producer {
 		return
 	}
-	k := c.kindOf(from, s)
+	k := sendKind{from: from, name: s.name, texts: s.texts}
 	if was, ok := c.targets[k]; ok && was != to {
 		to = severalPlaces
 	}
@@ -264,30 +301,30 @@ func (c *callCount) took(call tracefacts.Call, in []int32, step func(int32) *pul
 			if c.texts[i].placed[v] == nil {
 				c.texts[i].placed[v] = map[int32]int64{}
 			}
-			c.texts[i].placed[v][in[call.To]]++
+			c.texts[i].placed[v][steps[call.To].in]++
 		}
 	}
 }
 
 // lost counts a call that nobody recorded taking.
-func (c *callCount) lost(call tracefacts.Call, in []int32, step func(int32) *pulsusdb.StepOf, above int32) {
-	from, s := in[call.From], step(call.From)
-	if from < 0 {
+func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
+	s := &steps[call.From]
+	if s.in < 0 {
 		return
 	}
-	k := c.kindOf(from, s)
+	k := sendKind{from: s.in, name: s.name, texts: s.texts}
 	sum := c.sent[k]
 	if sum == nil {
 		sum = &callSum{}
 		c.sent[k] = sum
 	}
 	sum.add(call)
-	sum.ns = append(sum.ns, s.End-s.Start)
+	sum.ns = append(sum.ns, s.ns)
 	c.sentAll++
 	for i, v := range k.texts {
 		if v >= 0 {
 			c.texts[i].sent[v]++
-			if above < 0 || c.text(step(above), i) != v {
+			if s.parent < 0 || steps[s.parent].texts[i] != v {
 				c.texts[i].fresh++
 			}
 		}
@@ -701,6 +738,7 @@ func (c *callCount) say(s *leftOut) {
 	if c.unnamed > 0 {
 		s.info(counted(c.unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))
 	}
+	s.unusable(c.unusable)
 	if c.dropped > 0 {
 		s.missing("the attribute has very many values, of which not all were counted")
 	}

@@ -130,6 +130,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	if err != nil {
 		return out, err
 	}
+	s.merge(sample.comp)
 	if missed > 0 {
 		s.missing(counted(missed, "part of the time couldn't be searched, so the sample is smaller", "parts of the time couldn't be searched, so the sample is smaller"))
 	}
@@ -140,10 +141,11 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 
 	// 2. What names those that record nothing, and the source's own numbers.
 	n := &callNumbers{by: []traceplan.Attribute{c.split}, seconds: float64(q.to-q.from) / 1000}
+	var ofNames, ofCount pulsusdb.Completeness
 	var reads []func(context.Context) error
 	if !isKnown {
 		reads = append(reads, func(ctx context.Context) (err error) {
-			known.outside, err = a.outsideNames(ctx, q, sample.ids)
+			known.outside, ofNames, err = a.outsideNames(ctx, q, sample.ids)
 			return err
 		})
 	}
@@ -152,7 +154,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		reads = append(reads, a.readGroups(q, tookCalls, n.by, q.from, q.to, &n.now)...)
 	} else {
 		reads = append(reads, func(ctx context.Context) (err error) {
-			n.found, err = a.countOf(ctx, q)
+			n.found, ofCount, err = a.countOf(ctx, q)
 			return err
 		})
 	}
@@ -160,12 +162,15 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	if err != nil {
 		return out, err
 	}
+	s.merge(ofNames)
 	switch m, _ := counting(failed[first:]); {
 	case m > 0:
 		s.missing("the source couldn't count the calls, so the numbers are those of the sample, and how many there are a second isn't known")
+	case n.now.stopped() || ofCount.Stopped: // a part of it would look like few calls
+		s.missing("the count of the calls stopped early, so the numbers are those of the sample, and how many there are a second isn't known")
 	case known.wide:
 		n.exact = true
-		s = newLeftOut(s.c, n.now.comps[0], n.now.comps[1])
+		s.merge(n.now.comps[:]...)
 	default:
 		n.counted = true
 		s.info("not all steps of these requests meet the query's conditions, so the source can't count them: the numbers are worked out from the sample")
@@ -174,7 +179,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		s.info("what names those that record nothing couldn't be read in time")
 		learnt = false
 	}
-	if learnt && !isKnown {
+	if learnt && !isKnown && !ofNames.Stopped && !sample.comp.Stopped {
 		a.callers.put(again, known)
 	}
 
@@ -186,7 +191,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		names = append([]traceplan.Attribute{*c.outside}, names...)
 	}
 	count := newCallCount(c.split, names[:min(len(names), callOutside)], c.outside != nil)
-	reads, err = a.callReads(q, q.listWindow, sample, count)
+	reads, ofSteps, err := a.callReads(q, q.listWindow, sample, count)
 	if err != nil {
 		return out, err
 	}
@@ -204,13 +209,21 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	case m > 0:
 		s.missing(counted(m, "read of the steps failed or took too long, so fewer traces were looked at", "reads of the steps failed or took too long, so fewer traces were looked at"))
 	}
-	const noDayBefore = "the day before couldn't be read in time, so nothing is compared with it"
+	s.merge(ofSteps...)
+	if m := len(sample.ids) - count.seen; m > 0 && !s.c.Truncated {
+		s.info(counted(m, "trace wasn't found again", "traces weren't found again"))
+	}
+	const noDayBefore = "the day before couldn't be read in time or to its end, so nothing is compared with it"
 	if before {
-		if m, _ := counting(failed[steps:]); m > 0 {
+		switch m, _ := counting(failed[steps:]); {
+		case m > 0:
 			n.before = groupsRead{}
 			s.missing(noDayBefore)
-		} else {
-			s = newLeftOut(s.c, n.before.comps[0], n.before.comps[1])
+		case n.before.stopped():
+			n.before = groupsRead{}
+			s.missing("the count of the day before stopped early, so nothing is compared with it")
+		default:
+			s.merge(n.before.comps[:]...)
 		}
 	}
 
@@ -234,7 +247,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 type tracesSample struct {
 	ids     []string
 	matched map[string]int
-	at      map[string]timeSlice // the stretch of time that each was found in
+	comp    pulsusdb.Completeness
 }
 
 // sampleTraces finds n traces that began in [from, to) ms, the most recent of each of some stretches of it. missed is how many of these
@@ -253,15 +266,15 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 	if missed == len(times) {
 		return out, missed, why
 	}
-	out.matched, out.at = map[string]int{}, map[string]timeSlice{}
-	for i, r := range found {
+	out.matched = map[string]int{}
+	for _, r := range found {
 		if r == nil {
 			continue
 		}
+		out.comp = mergeCompleteness(out.comp, r.Completeness)
 		for _, x := range r.Traces {
 			if _, twice := out.matched[x.TraceID]; !twice && len(out.ids) < n {
 				out.ids = append(out.ids, x.TraceID)
-				out.at[x.TraceID] = times[i]
 			}
 			out.matched[x.TraceID] += x.Matched
 		}
@@ -315,31 +328,39 @@ func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAske
 	return false, true, nil
 }
 
-// callReads are the reads of the steps of a sample, which count counts.
-func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callCount) (reads []func(context.Context) error, err error) {
+// callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.
+func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callCount) (reads []func(context.Context) error, comps []pulsusdb.Completeness, err error) {
 	as := count.asked()
 	per := traceplan.IDsPerRead(as, callIDs)
 	if per == 0 {
-		return nil, errTooLongAsked
+		return nil, nil, errTooLongAsked
 	}
-	for ids := range slices.Chunk(sample.ids, per) {
+	chunks := slices.Collect(slices.Chunk(sample.ids, per))
+	comps = make([]pulsusdb.Completeness, len(chunks))
+	for i, ids := range chunks {
 		reads = append(reads, func(ctx context.Context) error {
-			_, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { count.add(x, sample.matched[x.ID]) })
-			return err
+			traces := make([]callTrace, 0, len(ids))
+			comp, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { traces = append(traces, count.take(x, sample.matched[x.ID])) })
+			if err != nil {
+				return err
+			}
+			comps[i] = comp
+			count.add(traces, comp.Stopped)
+			return nil
 		})
 	}
-	return reads, nil
+	return reads, comps, nil
 }
 
-// usualCalls counts the calls that each value took in a sample of a day before; nil when that can't be read.
+// usualCalls counts the calls that each value took in a sample of a day before; nil when that can't be read, or not to its end.
 func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callCount, error) {
 	win := listWindow{from: q.from - dayMs, to: q.to - dayMs}
 	sample, missed, err := a.sampleTraces(ctx, t, q, q.steps.Then, win.from, win.to, usualTraces, usualTimes)
-	if err != nil || missed > 0 {
+	if err != nil || missed > 0 || sample.comp.Stopped {
 		return nil, canceled(ctx)
 	}
 	count := newCallCount(split, nil, false)
-	reads, err := a.callReads(q, win, sample, count)
+	reads, comps, err := a.callReads(q, win, sample, count)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +368,7 @@ func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked
 	if err != nil {
 		return nil, err
 	}
-	if n, _ := counting(failed); n > 0 {
+	if n, _ := counting(failed); n > 0 || mergeCompleteness(comps...).Stopped {
 		return nil, canceled(ctx)
 	}
 	return count, nil
@@ -362,17 +383,17 @@ func canceled(ctx context.Context) error {
 }
 
 // countOf is how many steps the query finds in all.
-func (a *analysisRoutes) countOf(ctx context.Context, q tracesAsked) (n int64, err error) {
-	ns, _, err := a.numbers(ctx, q, q.steps.Then("| count_over_time()"), q.from, q.to)
+func (a *analysisRoutes) countOf(ctx context.Context, q tracesAsked) (n int64, comp pulsusdb.Completeness, err error) {
+	ns, comp, err := a.numbers(ctx, q, q.steps.Then("| count_over_time()"), q.from, q.to)
 	for _, x := range ns {
 		n += int64(x.Value)
 	}
-	return n, err
+	return n, comp, err
 }
 
 // outsideNames finds attributes that may name what records nothing: texts that steps which send have and others lack, in 100 traces of the sample. Of those
 // that always stand together one goes first, so that rarer ones have a place.
-func (a *analysisRoutes) outsideNames(ctx context.Context, q tracesAsked, ids []string) ([]traceplan.Attribute, error) {
+func (a *analysisRoutes) outsideNames(ctx context.Context, q tracesAsked, ids []string) ([]traceplan.Attribute, pulsusdb.Completeness, error) {
 	ctx, cancel := context.WithTimeout(ctx, callOutsideWait)
 	defer cancel()
 	some := make([]string, 0, callIDs)
@@ -380,11 +401,11 @@ func (a *analysisRoutes) outsideNames(ctx context.Context, q tracesAsked, ids []
 		some = append(some, ids[i*len(ids)/min(callIDs, len(ids))])
 	}
 	startNs, endNs := q.around()
-	ns, _, err := a.q.d.PulsusDB.TraceNumbers(ctx, q.rc, pulsusdb.TraceNumbersQuery{Query: traceplan.SendersOf(some, compareValues), StartNs: startNs, EndNs: endNs})
+	ns, comp, err := a.q.d.PulsusDB.TraceNumbers(ctx, q.rc, pulsusdb.TraceNumbersQuery{Query: traceplan.SendersOf(some, compareValues), StartNs: startNs, EndNs: endNs})
 	if err != nil {
-		return nil, err
+		return nil, comp, err
 	}
-	return pickOutside(ns), nil
+	return pickOutside(ns), comp, nil
 }
 
 // slicesEven cuts [from, to) into n equal parts, without empty ones.

@@ -115,7 +115,7 @@ func (a *analysisRoutes) heldRange(ctx context.Context, t *turns, q tracesAsked,
 					return a.readSlices(ctx, t, q, split, times, some, func(i int, s *heldSlice) {
 						done[i] = s // each has a place of its own
 						got.Add(1)
-						if finished(i) {
+						if finished(i) && s.whole() {
 							a.slices.put(sliceKey{question, times[i]}, s)
 						}
 					})
@@ -176,18 +176,27 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 		var reads []func(context.Context) error
 		for ids := range slices.Chunk(ids, per) {
 			reads = append(reads, func(ctx context.Context) error {
-				_, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) {
-					if len(x.Steps) == 0 {
-						return
+				// Only at the end is it known whether the source read all of them to their ends.
+				traces := make(map[string]heldNs, len(ids))
+				comp, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { traces[x.ID] = heldNsOf(x, split) })
+				if err != nil {
+					return err
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				for _, id := range ids {
+					h, ok := traces[id]
+					h.about = h.about || comp.Stopped
+					for _, k := range in[id] {
+						c := &slicesRead[k]
+						if c.stopped = c.stopped || comp.Stopped; ok {
+							c.add(h)
+						} else {
+							c.unfound++
+						}
 					}
-					h := heldNsOf(x, split)
-					mu.Lock()
-					defer mu.Unlock()
-					for _, k := range in[x.ID] {
-						slicesRead[k].add(h)
-					}
-				})
-				return err
+				}
+				return nil
 			})
 		}
 		if err := a.all(ctx, t, reads...); err != nil {
@@ -196,6 +205,7 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 	}
 	for k, r := range found {
 		if r != nil {
+			slicesRead[k].stopped = slicesRead[k].stopped || r.Completeness.Stopped
 			each(some[k], slicesRead[k].slice())
 		}
 	}
@@ -207,9 +217,13 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 type heldNs struct {
 	ns                    map[pulsusdb.TraceValue]int64
 	about, doubt, unnamed bool
+	unusable              int // steps
 }
 
 func heldNsOf(x *pulsusdb.StepsOf, split traceplan.Attribute) (h heldNs) {
+	if h.unusable = x.Unusable; len(x.Steps) == 0 {
+		return h
+	}
 	s := heldIn(x, split)
 	t := tracefacts.NewTree(s.n, s.step)
 	path := t.Path()
@@ -242,7 +256,7 @@ type sliceCount struct {
 }
 
 func (c *sliceCount) add(h heldNs) {
-	if h.doubt {
+	if c.unusable += h.unusable; h.doubt {
 		c.doubt++
 		return
 	}
@@ -303,13 +317,18 @@ func medianOf(ns []int64, n int) int64 {
 
 func heldRangeAnswer(times []timeSlice, done []*heldSlice, why error) (api.TraceHeldRangeResponse, error) {
 	out := api.TraceHeldRangeResponse{Slices: make([]api.TraceHeldSlice, 0, len(times))}
-	s, about, doubt, unnamed, more, missing := newLeftOut(), 0, 0, 0, false, 0
+	s, missing, stopped := newLeftOut(), 0, 0
+	var all heldSlice
 	for i, x := range done {
 		if x == nil {
 			missing++
 			continue
 		}
-		about, doubt, unnamed, more = about+x.about, doubt+x.doubt, unnamed+x.unnamed, more || x.more
+		all.about, all.doubt, all.unnamed, all.more = all.about+x.about, all.doubt+x.doubt, all.unnamed+x.unnamed, all.more || x.more
+		all.unfound, all.unusable = all.unfound+x.unfound, all.unusable+x.unusable
+		if x.stopped {
+			stopped++
+		}
 		one := api.TraceHeldSlice{At: times[i].at, To: &times[i].to, Traces: x.traces, Held: make([]api.TraceHeldBy, len(x.held))}
 		if x.about > 0 {
 			one.About = &x.about
@@ -325,16 +344,23 @@ func heldRangeAnswer(times []timeSlice, done []*heldSlice, why error) (api.Trace
 	if missing > 0 {
 		s.missing(strconv.Itoa(missing) + " of " + counted(len(times), "part", "parts") + " of the time couldn't be read in time; what was read is kept, so asking again goes on from there")
 	}
-	if about > 0 {
-		s.info(counted(about, "trace was worked out from a part of its steps", "traces were worked out from a part of their steps"))
+	if stopped > 0 {
+		s.missing("the source stopped early in " + strconv.Itoa(stopped) + " of " + counted(len(times), "part", "parts") + " of the time, so these are from fewer traces or steps; they are read again the next time")
 	}
-	if doubt > 0 {
-		s.info(counted(doubt, "trace isn't counted, since nobody can tell who held it", "traces aren't counted, since nobody can tell who held them"))
+	if all.unfound > 0 {
+		s.info(counted(all.unfound, "trace wasn't found again", "traces weren't found again"))
 	}
-	if unnamed > 0 {
-		s.info(counted(unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))
+	if all.about > 0 {
+		s.info(counted(all.about, "trace was worked out from a part of its steps", "traces were worked out from a part of their steps"))
 	}
-	if more {
+	if all.doubt > 0 {
+		s.info(counted(all.doubt, "trace isn't counted, since nobody can tell who held it", "traces aren't counted, since nobody can tell who held them"))
+	}
+	if all.unnamed > 0 {
+		s.info(counted(all.unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))
+	}
+	s.unusable(all.unusable)
+	if all.more {
 		s.info("some parts of the time have very many values, of which not all are here")
 	}
 	out.Completeness = toAPI(s.c)

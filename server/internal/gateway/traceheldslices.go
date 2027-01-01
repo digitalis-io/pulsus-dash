@@ -61,7 +61,14 @@ type heldSlice struct {
 	unnamed int // have a value that no query can name
 	held    []heldShare
 	more    bool // values were left out
+
+	unusable int // steps that were left out
+	// The source stopped a read early, or didn't find a trace again: asked anew the slice may be another one, so it isn't kept.
+	stopped bool
+	unfound int
 }
+
+func (s *heldSlice) whole() bool { return !s.stopped && s.unfound == 0 }
 
 type heldShare struct {
 	value pulsusdb.TraceValue

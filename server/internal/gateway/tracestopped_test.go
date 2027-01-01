@@ -61,7 +61,7 @@ func TestTraceCallsStopped(t *testing.T) {
 		})
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 		x := ofList[api.TraceCallsResponse](t, h, "calls", callsBody(c.query, ""))
-		if !x.Completeness.Truncated || !mentions(x.Completeness.Warnings, "stopped early") {
+		if !x.Completeness.Truncated || !mentions(x.Completeness.Warnings, "stopped early") && !mentions(x.Completeness.Warnings, "or to its end") {
 			t.Errorf("%s: shown as complete: %+v", c.name, x.Completeness)
 		}
 		for _, b := range x.Nodes {

@@ -90,6 +90,9 @@ type groupsRead struct {
 	comps             [2]pulsusdb.Completeness
 }
 
+// stopped: one of the two counts isn't of all steps.
+func (r *groupsRead) stopped() bool { return r.comps[0].Stopped || r.comps[1].Stopped }
+
 var statusAttribute = traceplan.Attribute{Key: "status"}
 
 // readGroups are the two reads for one stretch of time: the counts by the values and the status, which tells those that failed, and the
@@ -140,7 +143,7 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 		case n > 0:
 			hasUsual = false
 			s.missing("the day before couldn't be read in time, so nothing is compared with it")
-		case before.comps[0].Stopped || before.comps[1].Stopped: // a part of it would look like growth
+		case before.stopped(): // a part of it would look like growth
 			hasUsual = false
 			s.missing("the count of the day before stopped early, so nothing is compared with it")
 		default:
