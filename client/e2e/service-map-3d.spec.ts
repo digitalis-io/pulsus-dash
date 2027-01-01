@@ -68,10 +68,15 @@ test('e2e:landscape the key under the map is in sight below the line about the e
     await goTo(page, `${PAGE}&view=3d&mode=st`);
     await stands(page);
     const line = await page.locator('[data-engine-mode-banner]').boundingBox();
-    const key = await page.getByText(/^Each floor is one call further/).boundingBox();
+    // All of it: it may take two lines.
+    const key = await page
+      .getByRole('list')
+      .filter({ hasText: 'Each floor is one call further' })
+      .last()
+      .boundingBox();
     if (line === null || key === null) throw new Error('not there');
     expect(key.y + key.height).toBeLessThanOrEqual(900);
     // And no more is taken from the page than that line needs.
-    expect(key.y + key.height).toBeGreaterThan(900 - 3 * line.height);
+    expect(key.y + key.height).toBeGreaterThan(900 - line.height);
   });
 });
