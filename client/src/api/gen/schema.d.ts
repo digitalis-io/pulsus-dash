@@ -579,6 +579,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/boards/{uid}/versions/{n}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what restoring a version would do
+         * @description What a restore of this version would change on the live board, and which alert rules would lose their panel or differ from it. Writes nothing.
+         */
+        get: operations["previewBoardRestore"];
+        put?: never;
+        /**
+         * Restore a version of a board, as its next version
+         * @description Saves the board as it was in this version, with the checks of a save (SRF-023). When the board already is like that nothing is written and changed is false, whatever If-Match says, so a request may be sent again.
+         */
+        post: operations["restoreBoardVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/deleted-boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the deleted boards
+         * @description The deleted boards that the caller may bring back, the last deleted first (SRF-092). One that somebody deleted in their Personal area is in nobody else's list.
+         */
+        get: operations["listDeletedBoards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/deleted-boards/{uid}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a deleted board back
+         * @description Brings a deleted board back with its versions, its stars and its links to alert rules, into the folder it is in or another one of the same area (SRF-092). Sent again, it answers with changed false.
+         */
+        post: operations["returnBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/board-imports/lookup": {
         parameters: {
             query?: never;
@@ -5607,6 +5671,105 @@ export interface components {
                 path: string;
                 value?: unknown;
             }[];
+        };
+        BoardRestore: {
+            /** @description The note of the new version */
+            message?: string;
+            /** @description Everyone who can open the board may see what was written in private */
+            showPrivate?: boolean;
+        };
+        /** @description current is the live board, there when it changed since it was read */
+        BoardRestoreConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current?: components["schemas"]["Board"];
+        };
+        RestoredRule: {
+            uid: string;
+            title: string;
+            /** @description The state of the rule now */
+            state: components["schemas"]["RuleState"];
+            /** @description The id of the panel it is linked to */
+            panel: string;
+            /** @description The title of that panel on the live board; empty when it has none */
+            panelTitle: string;
+            /**
+             * @description The link after the restore: the rule loses its panel, or will differ from it
+             * @enum {string}
+             */
+            after: "unlinked" | "drifted";
+            /**
+             * @description Why it is unlinked
+             * @enum {string}
+             */
+            reason?: "panelRemoved" | "refRemoved";
+        };
+        BoardRestorePreview: {
+            /** Format: int64 */
+            version: number;
+            /** @description The board already is as this version: a restore would write nothing */
+            same: boolean;
+            /** @description Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate */
+            private: boolean;
+            /** @description What a restore would change, at most 50 facts */
+            changes: components["schemas"]["BoardChanges"];
+            /** @description The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries */
+            rules: {
+                items: components["schemas"]["RestoredRule"][];
+                /** @description There are others that the caller may not see */
+                hidden: boolean;
+            };
+        };
+        DeletedBoard: {
+            /** @description Its uid now, by which it is brought back */
+            uid: string;
+            title: string;
+            /** @description The uid of the folder it would come back into; root or personal at the top level */
+            folder: string;
+            /** @description The titles on the way to that folder, from the top */
+            place: string[];
+            /** @enum {string} */
+            area: "shared" | "personal";
+            /** @description It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then */
+            private: boolean;
+            /** @description The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it */
+            folderGone?: string[];
+            /** @description Another board got its uid: it comes back under a new one */
+            linkTaken: boolean;
+            /** @description The board that its old link opens now, if the caller may see it */
+            linkOpens?: {
+                uid: string;
+                title: string;
+            };
+            /** Format: date-time */
+            deletedAt: string;
+            /** @description Absent when it isn't known */
+            deletedBy?: components["schemas"]["Author"];
+        };
+        DeletedBoardList: {
+            items: components["schemas"]["DeletedBoard"][];
+            /** @description Absent on the last page */
+            nextCursor?: string;
+        };
+        BoardReturn: {
+            /** @description A folder uid of the same area, root or personal; absent, the folder it is in */
+            folder?: string;
+            /** @description Everyone may see a board that was deleted in private and is in Shared now */
+            showPrivate?: boolean;
+        };
+        BoardReturned: {
+            uid: string;
+            title: string;
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            /** @description The uid of the folder it is in; root or personal at the top level */
+            folder: string;
+            /** @description The titles on the way to it, from the top */
+            place: string[];
+            /** @description false when it had already come back */
+            changed: boolean;
+            /** @description Another board has its old link */
+            linkTaken: boolean;
         };
         BoardSaveResult: {
             board: components["schemas"]["Board"];
@@ -11534,6 +11697,256 @@ export interface operations {
                 };
             };
             /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewBoardRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardRestorePreview"];
+                };
+            };
+            /** @description Board or version not found, or the board is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The version or the live board can't be read: hint reason version_unreadable, why newer, invalid or gone, and its version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    restoreBoardVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardRestore"];
+            };
+        };
+        responses: {
+            /** @description Restored, or unchanged when the board already is as the version */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the board head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSaveResult"];
+                };
+            };
+            /** @description Invalid If-Match or body, or a save of that board would be refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Board or version not found, or the board is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and never was live in Shared, and others can open the board, which needs showPrivate; or version_unreadable, with why and version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardRestoreConflict"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDeletedBoards: {
+        parameters: {
+            query?: {
+                /** @description A part of the title, 1–100 characters */
+                q?: string;
+                limit?: number;
+                /** @description The nextCursor of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted boards, the last deleted first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedBoardList"];
+                };
+            };
+            /** @description Invalid q, limit or cursor, the first in that order (boards.<name>.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    returnBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardReturn"];
+            };
+        };
+        responses: {
+            /** @description Brought back, or it already was */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardReturned"];
+                };
+            };
+            /** @description No such folder (/folder boards.folder.unknown), one of the other area (/folder boards.folder.area), or a malformed body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Board not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written: the board isn't deleted (hint.reason not_deleted), or it was deleted in private and everyone would see it (private), which needs showPrivate */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

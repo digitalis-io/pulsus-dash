@@ -1835,6 +1835,24 @@ func (e DatasourceStatusState) Valid() bool {
 	}
 }
 
+// Defines values for DeletedBoardArea.
+const (
+	DeletedInPersonal DeletedBoardArea = "personal"
+	DeletedInShared   DeletedBoardArea = "shared"
+)
+
+// Valid indicates whether the value is a known member of the DeletedBoardArea enum.
+func (e DeletedBoardArea) Valid() bool {
+	switch e {
+	case DeletedInPersonal:
+		return true
+	case DeletedInShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DestinationNobody.
 const (
 	Missing       DestinationNobody = "missing"
@@ -4208,6 +4226,42 @@ func (e RedactionRuleMatch) Valid() bool {
 	case RedactionRuleMatchKey:
 		return true
 	case RedactionRuleMatchValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RestoredRuleAfter.
+const (
+	RuleDrifted  RestoredRuleAfter = "drifted"
+	RuleUnlinked RestoredRuleAfter = "unlinked"
+)
+
+// Valid indicates whether the value is a known member of the RestoredRuleAfter enum.
+func (e RestoredRuleAfter) Valid() bool {
+	switch e {
+	case RuleDrifted:
+		return true
+	case RuleUnlinked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RestoredRuleReason.
+const (
+	RulePanelRemoved RestoredRuleReason = "panelRemoved"
+	RuleRefRemoved   RestoredRuleReason = "refRemoved"
+)
+
+// Valid indicates whether the value is a known member of the RestoredRuleReason enum.
+func (e RestoredRuleReason) Valid() bool {
+	switch e {
+	case RulePanelRemoved:
+		return true
+	case RuleRefRemoved:
 		return true
 	default:
 		return false
@@ -8683,6 +8737,69 @@ type BoardRefList struct {
 	Truncated bool            `json:"truncated"`
 }
 
+// BoardRestore defines model for BoardRestore.
+type BoardRestore struct {
+	// Message The note of the new version
+	Message *string `json:"message,omitempty"`
+
+	// ShowPrivate Everyone who can open the board may see what was written in private
+	ShowPrivate *bool `json:"showPrivate,omitempty"`
+}
+
+// BoardRestoreConflict current is the live board, there when it changed since it was read
+type BoardRestoreConflict struct {
+	Current *Board    `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
+}
+
+// BoardRestorePreview defines model for BoardRestorePreview.
+type BoardRestorePreview struct {
+	// Changes What a restore would change, at most 50 facts
+	Changes json.RawMessage `json:"changes"`
+
+	// Private Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate
+	Private bool `json:"private"`
+
+	// Rules The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries
+	Rules struct {
+		// Hidden There are others that the caller may not see
+		Hidden bool           `json:"hidden"`
+		Items  []RestoredRule `json:"items"`
+	} `json:"rules"`
+
+	// Same The board already is as this version: a restore would write nothing
+	Same    bool  `json:"same"`
+	Version int64 `json:"version"`
+}
+
+// BoardReturn defines model for BoardReturn.
+type BoardReturn struct {
+	// Folder A folder uid of the same area, root or personal; absent, the folder it is in
+	Folder *string `json:"folder,omitempty"`
+
+	// ShowPrivate Everyone may see a board that was deleted in private and is in Shared now
+	ShowPrivate *bool `json:"showPrivate,omitempty"`
+}
+
+// BoardReturned defines model for BoardReturned.
+type BoardReturned struct {
+	// Changed false when it had already come back
+	Changed bool   `json:"changed"`
+	Etag    string `json:"etag"`
+
+	// Folder The uid of the folder it is in; root or personal at the top level
+	Folder string `json:"folder"`
+
+	// LinkTaken Another board has its old link
+	LinkTaken bool `json:"linkTaken"`
+
+	// Place The titles on the way to it, from the top
+	Place   []string `json:"place"`
+	Title   string   `json:"title"`
+	Uid     string   `json:"uid"`
+	Version int64    `json:"version"`
+}
+
 // BoardSaveResult defines model for BoardSaveResult.
 type BoardSaveResult struct {
 	Board   Board `json:"board"`
@@ -9227,6 +9344,51 @@ type DatasourceStatus struct {
 
 // DatasourceStatusState defines model for DatasourceStatus.State.
 type DatasourceStatusState string
+
+// DeletedBoard defines model for DeletedBoard.
+type DeletedBoard struct {
+	Area      DeletedBoardArea `json:"area"`
+	DeletedAt time.Time        `json:"deletedAt"`
+
+	// DeletedBy Absent when it isn't known
+	DeletedBy *Author `json:"deletedBy,omitempty"`
+
+	// Folder The uid of the folder it would come back into; root or personal at the top level
+	Folder string `json:"folder"`
+
+	// FolderGone The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it
+	FolderGone *[]string `json:"folderGone,omitempty"`
+
+	// LinkOpens The board that its old link opens now, if the caller may see it
+	LinkOpens *struct {
+		Title string `json:"title"`
+		Uid   string `json:"uid"`
+	} `json:"linkOpens,omitempty"`
+
+	// LinkTaken Another board got its uid: it comes back under a new one
+	LinkTaken bool `json:"linkTaken"`
+
+	// Place The titles on the way to that folder, from the top
+	Place []string `json:"place"`
+
+	// Private It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then
+	Private bool   `json:"private"`
+	Title   string `json:"title"`
+
+	// Uid Its uid now, by which it is brought back
+	Uid string `json:"uid"`
+}
+
+// DeletedBoardArea defines model for DeletedBoard.Area.
+type DeletedBoardArea string
+
+// DeletedBoardList defines model for DeletedBoardList.
+type DeletedBoardList struct {
+	Items []DeletedBoard `json:"items"`
+
+	// NextCursor Absent on the last page
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
 
 // DeliveryFailure The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination.
 type DeliveryFailure struct {
@@ -12210,6 +12372,32 @@ type RedactionTestResult struct {
 	Values []RedactionKeyValue `json:"values"`
 }
 
+// RestoredRule defines model for RestoredRule.
+type RestoredRule struct {
+	// After The link after the restore: the rule loses its panel, or will differ from it
+	After RestoredRuleAfter `json:"after"`
+
+	// Panel The id of the panel it is linked to
+	Panel string `json:"panel"`
+
+	// PanelTitle The title of that panel on the live board; empty when it has none
+	PanelTitle string `json:"panelTitle"`
+
+	// Reason Why it is unlinked
+	Reason *RestoredRuleReason `json:"reason,omitempty"`
+
+	// State The state of the rule now
+	State RuleState `json:"state"`
+	Title string    `json:"title"`
+	Uid   string    `json:"uid"`
+}
+
+// RestoredRuleAfter The link after the restore: the rule loses its panel, or will differ from it
+type RestoredRuleAfter string
+
+// RestoredRuleReason Why it is unlinked
+type RestoredRuleReason string
+
 // RetentionPolicy defines model for RetentionPolicy.
 type RetentionPolicy struct {
 	// ChangedAt The last change; absent while the domain has its default
@@ -14851,9 +15039,24 @@ type ListBoardVersionsParams struct {
 	Limit  *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// RestoreBoardVersionParams defines parameters for RestoreBoardVersion.
+type RestoreBoardVersionParams struct {
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // GetDatasourceCheckParams defines parameters for GetDatasourceCheck.
 type GetDatasourceCheckParams struct {
 	Tenant Tenant `form:"tenant" json:"tenant"`
+}
+
+// ListDeletedBoardsParams defines parameters for ListDeletedBoards.
+type ListDeletedBoardsParams struct {
+	// Q A part of the title, 1–100 characters
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The nextCursor of the previous page
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // DeleteFolderParams defines parameters for DeleteFolder.
@@ -15020,6 +15223,12 @@ type UpdateBoardJSONRequestBody = BoardUpdate
 
 // MoveBoardJSONRequestBody defines body for MoveBoard for application/json ContentType.
 type MoveBoardJSONRequestBody = BoardMove
+
+// RestoreBoardVersionJSONRequestBody defines body for RestoreBoardVersion for application/json ContentType.
+type RestoreBoardVersionJSONRequestBody = BoardRestore
+
+// ReturnBoardJSONRequestBody defines body for ReturnBoard for application/json ContentType.
+type ReturnBoardJSONRequestBody = BoardReturn
 
 // CreateFolderJSONRequestBody defines body for CreateFolder for application/json ContentType.
 type CreateFolderJSONRequestBody = FolderCreate
@@ -17726,12 +17935,24 @@ type ServerInterface interface {
 	// DiffBoardVersions Compare two versions of a board
 	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
 	DiffBoardVersions(w http.ResponseWriter, r *http.Request, uid string, n int64, other int64)
+	// PreviewBoardRestore See what restoring a version would do
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64)
+	// RestoreBoardVersion Restore a version of a board, as its next version
+	// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
 	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams)
+	// ListDeletedBoards List the deleted boards
+	// (GET /api/dash/v1/deleted-boards)
+	ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams)
+	// ReturnBoard Bring a deleted board back
+	// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+	ReturnBoard(w http.ResponseWriter, r *http.Request, uid string)
 	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(w http.ResponseWriter, r *http.Request)
@@ -17891,6 +18112,18 @@ func (_ Unimplemented) DiffBoardVersions(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// PreviewBoardRestore See what restoring a version would do
+// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+func (_ Unimplemented) PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreBoardVersion Restore a version of a board, as its next version
+// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+func (_ Unimplemented) RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetBootstrap Who you are and what you may do; the organisation and its tenants
 // (GET /api/dash/v1/bootstrap)
 func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -17900,6 +18133,18 @@ func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 // GetDatasourceCheck Whether the data source answers
 // (GET /api/dash/v1/datasource/check)
 func (_ Unimplemented) GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListDeletedBoards List the deleted boards
+// (GET /api/dash/v1/deleted-boards)
+func (_ Unimplemented) ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReturnBoard Bring a deleted board back
+// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+func (_ Unimplemented) ReturnBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18474,6 +18719,100 @@ func (siw *ServerInterfaceWrapper) DiffBoardVersions(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewBoardRestore operation middleware
+func (siw *ServerInterfaceWrapper) PreviewBoardRestore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewBoardRestore(w, r, uid, n)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreBoardVersion operation middleware
+func (siw *ServerInterfaceWrapper) RestoreBoardVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RestoreBoardVersionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreBoardVersion(w, r, uid, n, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetBootstrap operation middleware
 func (siw *ServerInterfaceWrapper) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 
@@ -18512,6 +18851,91 @@ func (siw *ServerInterfaceWrapper) GetDatasourceCheck(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDatasourceCheck(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDeletedBoards operation middleware
+func (siw *ServerInterfaceWrapper) ListDeletedBoards(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDeletedBoardsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeletedBoards(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReturnBoard operation middleware
+func (siw *ServerInterfaceWrapper) ReturnBoard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReturnBoard(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19930,6 +20354,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/diff/{other}", wrapper.DiffBoardVersions)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/restore", wrapper.PreviewBoardRestore)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/restore", wrapper.RestoreBoardVersion)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/deleted-boards", wrapper.ListDeletedBoards)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/deleted-boards/{uid}/restore", wrapper.ReturnBoard)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/dash/v1/board-imports/lookup", wrapper.LookupBoardImports)
 	})
 	r.Group(func(r chi.Router) {
@@ -20845,6 +21281,190 @@ func (response DiffBoardVersions503JSONResponse) VisitDiffBoardVersionsResponse(
 	return err
 }
 
+type PreviewBoardRestoreRequestObject struct {
+	Uid string `json:"uid"`
+	N   int64  `json:"n"`
+}
+
+type PreviewBoardRestoreResponseObject interface {
+	VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error
+}
+
+type PreviewBoardRestore200JSONResponse BoardRestorePreview
+
+func (response PreviewBoardRestore200JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore404JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore404JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore409JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore409JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore503JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore503JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersionRequestObject struct {
+	Uid    string `json:"uid"`
+	N      int64  `json:"n"`
+	Params RestoreBoardVersionParams
+	Body   *RestoreBoardVersionJSONRequestBody
+}
+
+type RestoreBoardVersionResponseObject interface {
+	VisitRestoreBoardVersionResponse(w http.ResponseWriter) error
+}
+
+type RestoreBoardVersion200ResponseHeaders struct {
+	ETag *string
+}
+
+type RestoreBoardVersion200JSONResponse struct {
+	Body    BoardSaveResult
+	Headers RestoreBoardVersion200ResponseHeaders
+}
+
+func (response RestoreBoardVersion200JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion400JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion400JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion404JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion404JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion409JSONResponse BoardRestoreConflict
+
+func (response RestoreBoardVersion409JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion413JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion413JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion428JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion428JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion503JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion503JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetBootstrapRequestObject struct {
 }
 
@@ -20968,6 +21588,149 @@ func (response GetDatasourceCheck504JSONResponse) VisitGetDatasourceCheckRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoardsRequestObject struct {
+	Params ListDeletedBoardsParams
+}
+
+type ListDeletedBoardsResponseObject interface {
+	VisitListDeletedBoardsResponse(w http.ResponseWriter) error
+}
+
+type ListDeletedBoards200JSONResponse DeletedBoardList
+
+func (response ListDeletedBoards200JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoards400JSONResponse ErrorEnvelope
+
+func (response ListDeletedBoards400JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoards503JSONResponse ErrorEnvelope
+
+func (response ListDeletedBoards503JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoardRequestObject struct {
+	Uid  string `json:"uid"`
+	Body *ReturnBoardJSONRequestBody
+}
+
+type ReturnBoardResponseObject interface {
+	VisitReturnBoardResponse(w http.ResponseWriter) error
+}
+
+type ReturnBoard200JSONResponse BoardReturned
+
+func (response ReturnBoard200JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard400JSONResponse ErrorEnvelope
+
+func (response ReturnBoard400JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard404JSONResponse ErrorEnvelope
+
+func (response ReturnBoard404JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard409JSONResponse ErrorEnvelope
+
+func (response ReturnBoard409JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard413JSONResponse ErrorEnvelope
+
+func (response ReturnBoard413JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard503JSONResponse ErrorEnvelope
+
+func (response ReturnBoard503JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22606,12 +23369,24 @@ type StrictServerInterface interface {
 	// DiffBoardVersions Compare two versions of a board
 	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
 	DiffBoardVersions(ctx context.Context, request DiffBoardVersionsRequestObject) (DiffBoardVersionsResponseObject, error)
+	// PreviewBoardRestore See what restoring a version would do
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	PreviewBoardRestore(ctx context.Context, request PreviewBoardRestoreRequestObject) (PreviewBoardRestoreResponseObject, error)
+	// RestoreBoardVersion Restore a version of a board, as its next version
+	// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	RestoreBoardVersion(ctx context.Context, request RestoreBoardVersionRequestObject) (RestoreBoardVersionResponseObject, error)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
 	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(ctx context.Context, request GetDatasourceCheckRequestObject) (GetDatasourceCheckResponseObject, error)
+	// ListDeletedBoards List the deleted boards
+	// (GET /api/dash/v1/deleted-boards)
+	ListDeletedBoards(ctx context.Context, request ListDeletedBoardsRequestObject) (ListDeletedBoardsResponseObject, error)
+	// ReturnBoard Bring a deleted board back
+	// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+	ReturnBoard(ctx context.Context, request ReturnBoardRequestObject) (ReturnBoardResponseObject, error)
 	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(ctx context.Context, request CreateFolderRequestObject) (CreateFolderResponseObject, error)
@@ -23074,6 +23849,68 @@ func (sh *strictHandler) DiffBoardVersions(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// PreviewBoardRestore operation middleware
+func (sh *strictHandler) PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	var request PreviewBoardRestoreRequestObject
+
+	request.Uid = uid
+	request.N = n
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewBoardRestore(ctx, request.(PreviewBoardRestoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewBoardRestore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewBoardRestoreResponseObject); ok {
+		if err := validResponse.VisitPreviewBoardRestoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreBoardVersion operation middleware
+func (sh *strictHandler) RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams) {
+	var request RestoreBoardVersionRequestObject
+
+	request.Uid = uid
+	request.N = n
+	request.Params = params
+
+	var body RestoreBoardVersionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RestoreBoardVersion(ctx, request.(RestoreBoardVersionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreBoardVersion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreBoardVersionResponseObject); ok {
+		if err := validResponse.VisitRestoreBoardVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetBootstrap operation middleware
 func (sh *strictHandler) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	var request GetBootstrapRequestObject
@@ -23117,6 +23954,65 @@ func (sh *strictHandler) GetDatasourceCheck(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDatasourceCheckResponseObject); ok {
 		if err := validResponse.VisitGetDatasourceCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDeletedBoards operation middleware
+func (sh *strictHandler) ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams) {
+	var request ListDeletedBoardsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListDeletedBoards(ctx, request.(ListDeletedBoardsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDeletedBoards")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDeletedBoardsResponseObject); ok {
+		if err := validResponse.VisitListDeletedBoardsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReturnBoard operation middleware
+func (sh *strictHandler) ReturnBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	var request ReturnBoardRequestObject
+
+	request.Uid = uid
+
+	var body ReturnBoardJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReturnBoard(ctx, request.(ReturnBoardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReturnBoard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReturnBoardResponseObject); ok {
+		if err := validResponse.VisitReturnBoardResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

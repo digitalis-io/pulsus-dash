@@ -19,6 +19,35 @@ type fakeHistory struct {
 	page    core.BoardHistoryPage
 	version core.BoardVersion
 	diff    core.BoardDiff
+	preview core.BoardRestorePreview
+	saved   core.SaveResult
+	deleted []core.DeletedBoard
+	next    *core.DeletedBoardCursor
+	back    core.BoardReturned
+}
+
+func (f *fakeHistory) PreviewBoardRestore(_ context.Context, _ *core.RequestCtx, uid string, n int64) (core.BoardRestorePreview, error) {
+	f.calls = append(f.calls, fmt.Sprint("preview ", uid, " ", n))
+	return f.preview, f.err
+}
+
+func (f *fakeHistory) RestoreBoardVersion(_ context.Context, _ *core.RequestCtx, uid string, n, ifMatch int64, r core.BoardRestore) (core.SaveResult, error) {
+	f.calls = append(f.calls, fmt.Sprintf("restore %s %d %d %+v", uid, n, ifMatch, r))
+	return f.saved, f.err
+}
+
+func (f *fakeHistory) ListDeletedBoards(_ context.Context, _ *core.RequestCtx, q core.DeletedBoardFilter) ([]core.DeletedBoard, *core.DeletedBoardCursor, error) {
+	after := ""
+	if q.After != nil {
+		after = fmt.Sprint(" ", q.After.At.Format(time.RFC3339Nano), " ", q.After.ID)
+	}
+	f.calls = append(f.calls, fmt.Sprintf("deleted %q %d%s", q.Q, q.Limit, after))
+	return f.deleted, f.next, f.err
+}
+
+func (f *fakeHistory) ReturnBoard(_ context.Context, _ *core.RequestCtx, uid string, r core.BoardReturn) (core.BoardReturned, error) {
+	f.calls = append(f.calls, fmt.Sprintf("return %s %q %v", uid, r.Folder, r.ShowPrivate))
+	return f.back, f.err
 }
 
 func (f *fakeHistory) ListBoardVersions(_ context.Context, _ *core.RequestCtx, uid string, before int64, limit int) (core.BoardHistoryPage, error) {

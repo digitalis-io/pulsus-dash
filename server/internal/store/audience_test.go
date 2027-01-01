@@ -21,8 +21,8 @@ import (
 // the tag repair, which answers nothing. InsertSavedQuery has no row to compare yet, and ShareLocalSavedQueries is the day sign-in is
 // turned on, for nobody.
 var systemStatements = []string{
-	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertBoardEvents", "InsertBoardVersion", "InsertFolder", "InsertSavedQuery", "KeepPrivateDeleted", "LockBoardRow", "LockFolderTree",
-	"MoveBoardHead", "MoveFolderPaths", "RepairBoardTags", "ReparentBoards", "ReparentFolders", "RootFolderID", "SetBoardFolder",
+	"BoardsForMove", "DeleteFolder", "EnsurePersonalRoot", "EnsureRootFolder", "FolderInUse", "FreeBoardUID", "HoldFolder", "InsertBoard", "InsertBoardEvents", "InsertBoardVersion", "InsertFolder", "InsertSavedQuery", "KeepPrivateDeleted", "LockBoardRow", "LockDeletedBoard", "LockFolderTree",
+	"MoveBoardHead", "MoveFolderPaths", "RepairBoardTags", "ReparentBoards", "ReparentFolders", "ReturnBoard", "RootFolderID", "SetBoardFolder",
 	"SetFolder", "SetFolderUID", "ShareBoards", "ShareLocalSavedQueries", "SoftDeleteBoard", "SubtreeFolders",
 }
 

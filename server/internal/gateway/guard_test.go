@@ -144,6 +144,10 @@ editor
 	PUT /api/dash/v1/boards/{uid}
 	DELETE /api/dash/v1/boards/{uid}
 	PUT /api/dash/v1/boards/{uid}/folder
+	GET /api/dash/v1/boards/{uid}/versions/{n}/restore
+	POST /api/dash/v1/boards/{uid}/versions/{n}/restore
+	GET /api/dash/v1/deleted-boards
+	POST /api/dash/v1/deleted-boards/{uid}/restore
 	POST /api/dash/v1/folders
 	PATCH /api/dash/v1/folders/{uid}
 	DELETE /api/dash/v1/folders/{uid}
