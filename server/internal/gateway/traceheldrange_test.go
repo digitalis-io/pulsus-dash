@@ -252,48 +252,53 @@ func TestKeptSlices(t *testing.T) {
 	}
 }
 
-// A source that is too slow for the time there is: what was read stays, each request goes on from there, and no finished slice that was answered is read
-// again. However slow it is, each one gets further.
+// A source that is too slow for the time there is: here it answers some reads of each request and hangs on the others. What was read stays, each
+// request goes on from there, and no finished slice that was answered is read again. However slow it is, each one gets further.
 func TestTraceHeldRangeSlow(t *testing.T) {
 	for _, c := range []struct {
-		name          string
-		within, quick time.Duration
-		most          int // requests
-	}{{"many at once", 480 * time.Millisecond, time.Second, 8}, {"two at once", 260 * time.Millisecond, 0, 30}} {
-		up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
-			select {
-			case <-time.After(60 * time.Millisecond):
-				next.ServeHTTP(w, r)
-			case <-r.Context().Done():
+		name  string
+		quick time.Duration
+		reads int64 // of each request that are answered
+		want  []int // slices of each answer
+	}{
+		// 2 slices by 3 reads, then 8 by 10. One of the 12 isn't finished, and is read each time.
+		{"many at once", time.Hour, 13, []int{10, 12}},
+		{"two at once", 0, 3, []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+	} {
+		var left atomic.Int64
+		up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			if left.Add(-1) < 0 {
+				<-r.Context().Done()
+				return
 			}
+			ids := []string{fmt.Sprintf("%032s", r.Form.Get("start"))}
+			if x := idsIn.FindStringSubmatch(r.Form.Get("q")); x != nil {
+				ids = strings.Split(x[1], "|")
+			}
+			var out []string
+			for _, id := range ids {
+				out = append(out, fmt.Sprintf(`{"traceID":%q,"startTimeUnixNano":"%d","durationMs":5,"spanSets":[{"matched":1,"spans":[%s]}]}`, id, listFrom*1e6, madeStep("1", "", listFrom, 5)))
+			}
+			writeJSONBody(w, `{"traces":[`+strings.Join(out, ",")+`]}`)
 		})
 		a, _, ask := clocked(t, up, listTo+60_000)
-		a.within, a.quickIn = c.within, c.quick
+		a.within, a.quickIn = time.Second, c.quick
 		had := map[int64]bool{}
-		for n := 1; ; n++ {
+		for n, want := range c.want {
 			up.reset()
+			left.Store(c.reads)
 			x := ask(slicedBody(firstSteps, listTo-3_600_000, listTo, 24, ""))
+			if len(x.Slices) != want || x.Completeness.Truncated != (want < 12) {
+				t.Fatalf("%s, request %d: %d slices, want %d, %+v", c.name, n+1, len(x.Slices), want, x.Completeness)
+			}
 			at, _ := searches(up)
 			for _, s := range at {
-				if had[s*1000] && s*1000+300_000 <= listTo-240_000 {
+				if had[s*1000] && s*1000 != listTo-300_000 {
 					t.Errorf("%s: the slice at %d was read again", c.name, s)
 				}
 			}
-			before := len(had)
 			for _, s := range x.Slices {
 				had[s.At] = true
-			}
-			if whole := len(x.Slices) == 12; x.Completeness.Truncated == whole || n == 1 && whole {
-				t.Fatalf("%s, request %d: %d slices, %+v", c.name, n, len(x.Slices), x.Completeness)
-			} else if whole {
-				t.Logf("%s: whole after %d requests", c.name, n)
-				break
-			}
-			if n == c.most {
-				t.Fatalf("%s: %d slices after %d requests", c.name, len(x.Slices), n)
-			}
-			if len(had) == before {
-				t.Logf("%s: request %d got no further", c.name, n) // on a busy machine
 			}
 		}
 	}
