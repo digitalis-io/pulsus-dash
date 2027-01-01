@@ -38,7 +38,6 @@ export function ListsColumn(p: {
 }): JSX.Element {
   const [width, setWidth] = useState(read);
   const lists = useRef<HTMLElement>(null);
-  const [owner, setOwner] = useState<string | null>(null);
   const isWhole = width.fit !== null;
   const shown = shownWidth(width);
 
@@ -50,16 +49,7 @@ export function ListsColumn(p: {
     const el = lists.current;
     if (el !== null) change(switchedWidth(width, widthOfLists(el), LISTS_USUAL));
   }, [change, width]);
-  const claim = useCallback((id: string): void => {
-    setOwner((o) => o ?? id);
-  }, []);
-  const release = useCallback((id: string): void => {
-    setOwner((o) => (o === id ? null : o));
-  }, []);
-  const names = useMemo(
-    () => ({ isWhole, flip, owner, claim, release }),
-    [isWhole, flip, owner, claim, release],
-  );
+  const names = useMemo(() => ({ isWhole, flip }), [isWhole, flip]);
 
   useLayoutEffect(() => {
     lists.current?.style.setProperty('--lists-width', String(shown));

@@ -218,35 +218,3 @@ export function linePartsOf(
   }
   return parts;
 }
-
-/** Letters around what was found, and the most of it that is shown. */
-const AROUND = 14;
-const MOST_FOUND = 32;
-
-export interface Found {
-  readonly before: string;
-  readonly lit: string;
-  readonly after: string;
-}
-
-/** The first that was found, with what is around it, where it begins or ends out of sight; else null. */
-export function foundBeyond(parts: readonly LinePart[], room: number): Found | null {
-  const seen = parts.filter((p) => p.code !== true);
-  const k = seen.findIndex((p) => p.lit);
-  if (k < 0) return null;
-  let last = k;
-  while (seen[last + 1]?.lit === true) last++;
-  const text = (from: number, to?: number) =>
-    seen
-      .slice(from, to)
-      .map((p) => p.text)
-      .join('');
-  const before = text(0, k);
-  const lit = text(k, last + 1);
-  if (before.length + Math.min(lit.length, MOST_FOUND) <= room) return null;
-  return {
-    before: before.slice(-AROUND),
-    lit: lit.slice(0, MOST_FOUND),
-    after: lit.length > MOST_FOUND ? '' : text(last + 1).slice(0, AROUND),
-  };
-}

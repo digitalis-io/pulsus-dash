@@ -2,7 +2,7 @@
  * A section with a list to pick from: its head reads as a board's, with a glass at the right that opens the search over the
  * title, as in the menu's Boards row. The field stays as long as it holds words; Escape or its × closes it.
  */
-import { use, useId, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { use, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -30,14 +30,7 @@ export interface ListSearch {
 /** In the head of the first list: every name whole, or the person's own width. */
 function NamesButton(): JSX.Element | null {
   const names = use(NamesSwitchContext);
-  const id = useId();
-  const claim = names?.claim;
-  const release = names?.release;
-  useLayoutEffect(() => {
-    claim?.(id);
-    return () => release?.(id);
-  }, [claim, release, id]);
-  if (names?.owner !== id) return null;
+  if (names === null) return null;
   return (
     <Tooltip label={t('nav.fitNames')}>
       <Button
@@ -56,8 +49,13 @@ function NamesButton(): JSX.Element | null {
 export function ListSection({
   search: s,
   actions,
+  isFirst,
   ...section
-}: Omit<SectionProps, 'over' | 'isFilled'> & { readonly search: ListSearch }): JSX.Element {
+}: Omit<SectionProps, 'over' | 'isFilled'> & {
+  readonly search: ListSearch;
+  /** The first list of the column: its head has the button for whole names. */
+  readonly isFirst?: boolean;
+}): JSX.Element {
   const [isOpen, setOpen] = useState(false);
   const isShown = (isOpen || s.value !== '') && s.isDisabled !== true;
   const button = useRef<HTMLButtonElement>(null);
@@ -75,7 +73,7 @@ export function ListSection({
       actions={
         <>
           {actions}
-          <NamesButton />
+          {isFirst === true && <NamesButton />}
           <Button
             ref={button}
             variant="ghost"

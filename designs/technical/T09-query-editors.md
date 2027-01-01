@@ -752,7 +752,7 @@ each that runs is one step of Undo.
 
 5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
    lines keep their room: at least 20 at 1440 × 900.
-6. **What is looked for is lit** in the lines, for every text of a row that isn't a *not*, and for a pattern that is a list of texts. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. Any other pattern is lit nowhere, and finds the same lines at the source. On a label's value a person's pattern MUST run in the browser only as a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted.
+6. **What is looked for is lit** in the lines, for every text of a row that isn't a *not*, and for a pattern that is a list of texts. Nothing of a line is shown twice: where the first lies beyond what is in sight, the line is scrolled, wrapped or opened. Any other pattern is lit nowhere, and finds the same lines at the source. On a label's value a person's pattern MUST run in the browser only as a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted.
 
 Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts`.
 

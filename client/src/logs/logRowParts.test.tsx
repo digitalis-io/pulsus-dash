@@ -27,23 +27,26 @@ const draw = (isOn: boolean, room: number | null) => {
     </LinePartsContext.Provider>,
   );
   const of = (s: string) => container.querySelector(s);
-  return { line: of('[data-log-line]'), found: of('[data-log-found]'), lit: of('[data-lit]') };
+  return {
+    line: of('[data-log-line]'),
+    lit: of('[data-lit]'),
+    text: container.textContent,
+  };
 };
 
 describe('unit:line-parts in a row', () => {
-  it('the line keeps its text, and the first hit beyond the edge is told, hidden from screen readers', () => {
-    const { line, found, lit } = draw(true, 50);
-    expect(line?.textContent).toBe(LINE);
-    expect(lit?.textContent).toBe('timeout');
-    expect(found?.textContent).toBe('…request had a timeout…');
-    expect(found?.getAttribute('aria-hidden')).toBe('true');
+  it('the line keeps its text with what is looked for lit, and nothing is said of it twice', () => {
+    for (const room of [50, 200, null]) {
+      const { line, lit, text } = draw(true, room);
+      expect(line?.textContent).toBe(LINE);
+      expect(lit?.textContent).toBe('timeout');
+      expect(text.split('timeout')).toHaveLength(2);
+    }
   });
 
-  it('with room for it, with wrapped lines and in a panel nothing is told', () => {
-    expect(draw(true, 200).found).toBeNull();
-    expect(draw(true, null).found).toBeNull();
+  it('in a panel nothing is lit', () => {
     const panel = draw(false, 50);
-    expect([panel.found, panel.lit]).toEqual([null, null]);
+    expect(panel.lit).toBeNull();
     expect(panel.line?.textContent).toBe(LINE);
   });
 });

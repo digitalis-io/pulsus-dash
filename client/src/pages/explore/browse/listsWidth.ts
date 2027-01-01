@@ -9,10 +9,6 @@ export const LISTS_USUAL = 336;
 export interface NamesSwitch {
   readonly isWhole: boolean;
   readonly flip: () => void;
-  /** The list whose head has the button: the one that asked first. */
-  readonly owner: string | null;
-  readonly claim: (id: string) => void;
-  readonly release: (id: string) => void;
 }
 export const NamesSwitchContext = createContext<NamesSwitch | null>(null);
 
