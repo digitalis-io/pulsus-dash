@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-31 |
+| **Version** | 1.41-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -143,7 +143,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-080](../product/04-surfaces.md#srf-080--titles-show-the-picked-values) | T07-013 (a pick in a title asks for nothing), `client/src/boards/shownTitle.ts` | `unit:shown-title`, `unit:board-titles`, `e2e:board-variables` |
 | [PRF-025](../product/09-performance-contract.md#prf-025--local-first-analytics) | §4.5 (local placement), §4.12 (Postgres fallback pyramids) | `itest:planner-local-first` (Exact answerability issues no remote query; server refinement uses the same `LogicalQuery`); `itest:no-pulsusdb-writes` |
 | [EST-043](../product/15-estate-navigation.md#est-043--fetch-plan-budgets-and-timing) | §4.1, §4.8 (Background and Prefetch budgets per level) | `itest:fetch-plan-levels` ([T12](T12-entity-catalogue.md) co-owns Table 15-6) |
-| [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice), [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.16, T07-039 | `unit:calls` (owed): calls between the values of the chosen attribute, from a sample that is named |
+| [SRF-044](../product/04-surfaces.md#srf-044--traceql-metrics-and-service-graph-slice), [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.16, T07-039 | `unit:calls`: calls between the values of the chosen attribute, from a sample that is named |
 | [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6), §4.16, T07-039 | `unit:compare-requests`: a value that one inner step carries counts for its request<br>`itest:compare-native-and-r6` |
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
@@ -1281,6 +1281,15 @@ are left out, and a query that chooses steps by any other stage is refused with 
 | Groups | all steps of the time asked for, not of a grid around it | Counted once by the attributes and the status. A day before is not there where that time has no such step, and it is said when it couldn't be read. At most 500, those with the most steps |
 | What is different | the source's comparison of steps names 12 attributes; then all steps of up to 200 requests of each side | A share is of requests: one has a value if a step of it has. Listed from 5 of 100 on, at most 12, first one of each set of values that the same requests have. A request that couldn't be read isn't in the sample |
 | Who held it | the steps of up to 50 traces by one search; up to ten that it doesn't answer as they are, of 5,000 steps at most, read whole, 3 s each | The path and the naming of T23-040 and T23-045. What was worked out from a part of the steps is marked "about" |
+| Who held them over time | 20 traces of each slice, the most recent ones, up to 100 steps of each by search | Medians by value over the traces of the slice, of the path of T23-040; 0 for a trace that the value didn't hold. A trace of which it is in doubt who held it (T23-045) is left out and said. Slices are whole ones of a round length, at multiples of it, but for one or two, which are the time as asked |
+| Who calls whom | up to 1,000 traces, the most recent of each quarter of the time, up to 100 steps of each by search; the numbers of the values from the source, now and a day before | See below |
+
+**Calls.** A step takes a call if it has another value than the one above it, or is a server or consumer step under a client or producer step. Both sides are one call, each attempt is one, a step that came twice counts once. It failed if one of its sides did. A step that sends, with nothing below it that was taken or sends, made a call that nobody recorded taking; only a trace that
+was answered whole tells that. It counts for the value where all recorded calls like it (from the same value, of the same name and texts) went, if that is one; else for a box named by an attribute of the step that sent; else for one box without a name.
+The attributes that may name are texts of at most 24 values that steps which send have and others lack, in the order of T23-041, those with a single value last. One whose texts each stand for calls to several values that did record MUST NOT name anything.
+The numbers of a value are of all its steps that took a call or began a request, as the source counts them, only where the conditions of the query hold for all such steps of the requests (tried on 100 traces, one in 50 may differ). Else they are of the sample, MUST be marked, and are compared with a sample of a day before. A rate that can't be told is null.
+
+A kept slice is known by who may read what of which source, the query with its filters as it is sent, and what splits; it is kept for a day at most, 32 MB a server. When time runs out the slices that were read are the answer, those missing are said, and the next request goes on from there.
 
 A value of an attribute MUST be answered with its type (`TraceValue`), since TraceQL tells `"1"` from `1`: a page makes a condition from what is pressed as it is. The source leaves out the label of an attribute that a step lacks, so labels MUST be read by their keys, never by their places; a missing one is null. For some attributes it answers the text `nil` instead: that is taken as missing unless labels of the same attribute are left out as well, and it is said. A series keeps the types of its labels (`types`), and they are part of its key. Where no step was, a percentile, an average,
 the least and the greatest have no value, while a count is 0. The source may leave out the value of such a measure that is 0, too; so for all but durations an answer with a missing value MUST say that it was 0 or had no step. The API calls the scope of the instrumentation `scope`; in a query the source takes only `instrumentation.x`.
@@ -1290,7 +1299,7 @@ A filter MUST hold for all that is found: with filters, a query whose brackets, 
 
 Whether a step failed MUST be told only from the status that the query asks for, never from another attribute of that name; else it is unknown.
 
-Tests: `unit:traces-plan`. Owed: `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:calls`.
+Tests: `unit:traces-plan`, `unit:splits-parity`, `unit:held-parity`, `unit:compare-requests`, `unit:held-range`, `unit:calls`.
 
 **Known limits of the comparison (2026-12-29).** Its findings are hints from two samples, and a page MUST word them so. The standard errors
 assume lines that come one by one; a burst can pass them.
@@ -1573,3 +1582,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.39-rc | 2026-12-31 | T07-039, T07-002: what is sent for a query about traces; labels with types; no value where no step was or it was 0; filters hold for every text, or it is refused; `failed` is of the status alone |
 | 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087. Values have their type, labels are read by key, filters of a board |
 | 1.40-rc | 2026-12-31 | T07-039: the four lists of the find page, from what and by which rule; the text `nil` for a missing attribute |
+| 1.41-rc | 2027-01-01 | T07-039: who held requests over time and who calls whom: slices that are kept, what a call is, what names those that record nothing, when the numbers are the source's |
