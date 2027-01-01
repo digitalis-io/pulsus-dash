@@ -759,8 +759,8 @@
   }
 }
 
-/* A phone has room for the name, where it sends to and its health; the rest is on its own page. */
-@media (width < 480px) {
+/* With little room: the name, where it sends to and its health; the rest is on its own page. */
+@media (width < 960px) {
   .table :is(thead th, tbody td) {
     padding-inline: var(--space-2);
   }

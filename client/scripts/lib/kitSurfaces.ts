@@ -23,7 +23,6 @@ export const DRAW_THEIR_OWN: KitSurfaceLists = {
     'src/pages/alerts/NotificationPreviewDrawer.module.css',
     'src/pages/alerts/contacts/Contacts.module.css',
     'src/pages/alerts/history/Event.module.css',
-    'src/pages/alerts/history/History.module.css',
     'src/pages/alerts/history/ShareButton.module.css',
     'src/pages/alerts/shared/Shared.module.css',
     'src/pages/board/FieldsSection.module.css',
