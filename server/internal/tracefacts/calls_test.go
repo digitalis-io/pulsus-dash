@@ -85,26 +85,41 @@ func TestCalls(t *testing.T) {
 		{"a message whose sender wasn't recorded", []placed{{at: "a", under: -1, kind: Server}, {at: "b", under: 0, kind: Consumer}}, "a>b?"},
 		{"clocks that differ", []placed{{at: "a", under: -1, kind: Client, from: 100, to: 200}, {at: "b", under: 0, kind: Server, from: 40, to: 90}, {at: "c", under: 0, kind: Server, from: 190, to: 230}}, "a>b a>c"},
 		{"one id for both sides", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "b", under: 0, kind: Server, id: 7}, {at: "b", under: 2, kind: Client, id: 9}}, "a>b b>"},
+		{"one id for both sides, and one that only sends failed", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7, failed: true}, {at: "b", under: 0, kind: Server, id: 7}}, "a>b!"},
+		{"one id for both sides, and the one that takes failed", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "b", under: 0, kind: Server, id: 7, failed: true}}, "a>b!"},
+		{"two hops with one id each", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "b", under: 0, kind: Server, id: 7}, {at: "b", under: 2, kind: Client, id: 9, failed: true}, {at: "c", under: 2, kind: Server, id: 9}}, "a>b b>c!"},
+		{"two hops, one id, and the second without a side that sends", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "b", under: 0, kind: Server, id: 7}, {at: "c", under: 2, kind: Server}}, "a>b b>c"},
+		{"one id, and a step within whoever took it", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "b", under: 0, kind: Server, id: 7}, {at: "b", under: 2, kind: Internal}, {at: "c", under: 3, kind: Server}}, "a>b b>c"},
+		{"one id for a call of itself", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, id: 7}, {at: "a", under: 0, kind: Server, id: 7}, {at: "a", under: 2, kind: Client, id: 9}, {at: "b", under: 2, kind: Server, id: 9}}, "a>a a>b"},
+		{"one id, the other side of the call before wasn't received", []placed{{at: "a", under: -2, kind: Client, id: 7}, {at: "b", under: -2, kind: Server, id: 7}}, "a>b"},
+		{"one id, and a message", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Producer, id: 7}, {at: "b", under: 0, kind: Consumer, id: 7}}, "a>b~"},
+		{"a side that sends fails above a step within", []placed{{at: "a", under: -1, kind: Server}, {at: "a", under: 0, kind: Client, failed: true}, {at: "a", under: 1, kind: Internal}, {at: "b", under: 2, kind: Server}}, "a>b!"},
 		{"a step that came twice", []placed{{at: "a", under: -1, kind: Client}, {at: "b", under: 0, kind: Server, id: 7}, {at: "b", under: 0, kind: Server, id: 7}}, "a>b"},
 		{"a call whose sender wasn't received", []placed{{at: "a", under: -1, kind: Server}, {at: "b", under: -2, kind: Server}}, ""},
 	} {
 		if got := callsText(c.steps, true); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
-		if turned := slices.Clone(c.steps); len(turned) > 1 && !strings.Contains(c.name, "id") && !strings.Contains(c.name, "twice") {
-			// The order in which steps came changes nothing.
-			last := len(turned) - 1
-			for i := range turned {
-				if turned[i].under >= 0 {
-					turned[i].under = last - turned[i].under
+		if strings.Contains(c.name, "twice") {
+			continue // which of the two counts is a matter of order
+		}
+		// The order in which steps came changes nothing.
+		r := rand.New(rand.NewPCG(7, 7)) //nolint:gosec // the same each time
+		for range 20 {
+			order, turned := r.Perm(len(c.steps)), make([]placed, len(c.steps))
+			for i, to := range order {
+				x := c.steps[i]
+				if x.under >= 0 {
+					x.under = order[x.under]
 				}
-				if turned[i].to == 0 {
-					turned[i].from, turned[i].to = int64(i), int64(1000-10*i)
+				if x.to == 0 {
+					x.from, x.to = int64(i), int64(1000-10*i)
 				}
+				turned[to] = x
 			}
-			slices.Reverse(turned)
 			if got := callsText(turned, true); got != c.want {
-				t.Errorf("%s, turned: %q, want %q", c.name, got, c.want)
+				t.Errorf("%s, in the order %v: %q, want %q", c.name, order, got, c.want)
+				break
 			}
 		}
 	}
