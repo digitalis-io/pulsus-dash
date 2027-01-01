@@ -14,6 +14,7 @@ import {
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { DialogBody, ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
+import tree from './BoardTree.module.css';
 import { tt } from './text';
 import styles from './TreeDialogs.module.css';
 
@@ -116,7 +117,7 @@ export function ChangeDialog({
           ref={line}
           role="status"
           tabIndex={-1}
-          className={cx(styles[question === null ? 'unseen' : 'question'])}
+          className={cx(question === null ? tree['unseen'] : styles['question'])}
         >
           {question !== null && <p className={cx(styles['body'])}>{question}</p>}
         </div>

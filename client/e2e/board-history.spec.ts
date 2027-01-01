@@ -66,6 +66,11 @@ test.describe('e2e:board-history', () => {
   });
 
   test('a version is restored with the keyboard, and Undo takes it back', async ({ page }) => {
+    // A style sheet that is taken into another one mustn't lose its pictures.
+    const missing: string[] = [];
+    page.on('response', (r) => {
+      if (r.status() === 404) missing.push(r.url());
+    });
     await open(page, '/t/demo/board/b-1/history');
     await expect(row(page, 14).getByRole('button', { name: /^Restore/ })).toHaveCount(0);
     const restore = row(page, 13).getByRole('button', { name: 'Restore version 13…' });
@@ -81,6 +86,7 @@ test.describe('e2e:board-history', () => {
     await expect(row(page, 15)).toContainText('Live');
     await page.getByRole('button', { name: 'Undo' }).click();
     await expect(row(page, 16)).toContainText('Restored version 14');
+    expect(missing).toEqual([]);
     await expect(list(page)).toBeFocused();
   });
 
