@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/listgen"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/tracegen"
 )
 
@@ -38,6 +39,8 @@ type Options struct {
 	GenerateDelay time.Duration
 	// Traces answers what no transcript answers under /api/traces/v1/ from the made-up traces of tracegen.
 	Traces bool
+	// Lists answers what no transcript answers of the lists of metrics, labels and values from a made-up source of listgen.
+	Lists *listgen.Source
 }
 
 // Flip makes the generator answer an instant query (/api/v1/query) with Series series
@@ -103,12 +106,13 @@ func (f *Fake) Serve(w http.ResponseWriter, r *http.Request) Recorded {
 			}
 		}
 	}
-	generate := t == nil && f.o.Generate && (r.URL.Path == "/api/v1/query_range" || r.URL.Path == "/api/v1/query")
-	traces := t == nil && f.o.Traces && tracegen.Serves(r.URL.Path)
+	lists := t == nil && f.o.Lists != nil && listgen.Serves(r)
+	generate := t == nil && !lists && f.o.Generate && (r.URL.Path == "/api/v1/query_range" || r.URL.Path == "/api/v1/query")
+	traces := t == nil && !lists && f.o.Traces && tracegen.Serves(r.URL.Path)
 	switch {
 	case t != nil:
 		rec.Transcript = t.Name
-	case generate, traces:
+	case lists, generate, traces:
 		rec.Transcript = "generated"
 	}
 	f.add(rec)
@@ -117,8 +121,12 @@ func (f *Fake) Serve(w http.ResponseWriter, r *http.Request) Recorded {
 		f.replay(w, r, rec, t.Response)
 	case generate:
 		f.generate(w, r, rec)
-	case traces:
-		tracegen.Serve(w, r)
+	case lists, traces:
+		if lists {
+			f.o.Lists.ServeHTTP(w, r)
+		} else {
+			tracegen.Serve(w, r)
+		}
 		if r.Context().Err() != nil {
 			f.cancelled(rec)
 			break
