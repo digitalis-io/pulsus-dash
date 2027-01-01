@@ -209,18 +209,21 @@ Both query pages have them (SRF-083); the log page uses the same parts. What is 
 | *Clear* (`clear`) | A step without one |
 | ×, or it was deleted (`names.forget`) | Gone from every step |
 
-**Which ETag is sent:** `names.now()`. It is that of the step, followed through this page's own changes (`Steps.became`: 5 became 6). The ETag of a later read never goes into it: neither that of the line, which reads the query to show its name, nor that of a row in the
+**Which ETag is sent:** `names.now()`. It is that of the step, followed through one's own changes (`States`: 5 became 6). The ETag of a later read never goes into it: neither that of the line, which reads the query to show its name, nor that of a row in the
 list. So a change of somebody else always ends in a 409, also after a reload, by a link, after a rename in the list, or after opening the newer one and Undo. A `saved` without an ETag is treated like a 409, and nothing is sent.
 
 **An answer that is lost.** The page makes the uid. If a create is refused with `uid_taken`, `NewQuery` reads what is there. It is done if that is what is asked for now. If it is something this dialog sent before, it is changed to what is asked for now. If somebody has changed it since, it stays, and
-a new uid is taken. A change that is refused as `stale`, though all that it asks for is there, is done. `Changes` remembers what this page has sent from
+a new uid is taken. A change that is refused as `stale`, though all that it asks for is there, is done. `Changes` remembers what one has sent from
 each state: if one of those is what is there, the next change goes on from it. Only what was sent, or was known of the state before, counts as one's own: a name that somebody else may have given isn't written over. After a rename that went on like this, the open query's state is only seen,
-not taken over (`isSure`).
+not taken over (`isSure`). A change of it is then refused with "The saved one is newer than what is here": nobody knows whether somebody else was there, so nobody is named (`isUnsure`).
+
+**What one's own changes did is known after the page is gone.** One may leave before the answer and come back: the address still has the old ETag. `ownOf` keeps `States` and `Changes` for each tenant and person, outside the page, until a reload. It is bounded: 500 states,
+50 changes that were sent, 8 tenants or persons. What is forgotten ends in a 409, never in a query that is written over.
 
 **An answer belongs to the place that it was asked for at.** The browser's Back works behind a dialog too, and a page can be left while something is on its way. `placeNow` in `useSavedQueries` remembers the step, its name, what is asked for with what is typed, and the tenant. Whatever changes the page when an answer
 comes asks it first: giving the name to what was saved, running it, opening one. If the page has gone on, the query is saved all the same and the page is left alone.
 
-- What is known of the saved query itself holds wherever the page is: which state a change has made (`became`), and that it was deleted (`forget`). Once the page is gone, neither writes an address.
+- What is known of the saved query itself holds wherever the page is: which state a change has made (`became`), and that it was deleted (`forget`). Once the page is gone, neither writes an address. It counts as gone while the code of the next page is still on its way: an address written then would cancel the press on the link.
 - A refusal in the line is about one state (`Told.of`). It doesn't show on a newer one that was opened since.
 - `keep` stops a read of the query that is on its way, and never puts an older state over a newer one.
 - The focus goes to a button only if nothing else has taken it.
@@ -372,6 +375,7 @@ press: all or none.
 | `bench:prom-browse` | `browse.perf.test.ts`: a key in the search over 10,000 metrics in 16 ms |
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
 | `unit:query-steps`, `unit:saved-line`, `unit:saved-dialogs` | `explore/query/steps.test.ts`, `pages/explore/saved/*.test.tsx`, on both pages: whose name each step has, which state is sent, that nothing is written over another query or a newer one; saving, finding, renaming, deleting, by role |
+| `unit:saved-own` | `explore/saved/own.test.ts`: what is remembered of one's own changes, for whom and how much |
 | `unit:saved-once`, `unit:saved-query-http` | `explore/saved/saving.test.ts`: lost answers; `api/http/savedQueries.test.ts` |
 | `e2e:saved-queries` | `e2e/saved-queries.spec.ts`, on the real server: both pages, a reload, by keys, on a phone, in both themes, and between people |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |

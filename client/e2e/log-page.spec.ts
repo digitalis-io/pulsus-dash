@@ -4,6 +4,7 @@
  * phone, and axe finds nothing in the page's states.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { animationsDone, axeSerious, LOGS_RESULT, open, searchOf } from './helpers.ts';
 
 const q = (page: Page) => searchOf(page)['q'];
@@ -274,4 +275,51 @@ test.describe('e2e:log-page', () => {
       ),
     ).toEqual([]);
   });
+});
+
+// The stub always has lines, so this one asks the server.
+test.describe('e2e:log-page no lines', () => {
+  test.skip(PREVIEW, NEEDS_BFF);
+  test.use({ baseURL: HTTP_BFF });
+
+  for (const [what, words] of [
+    ['of many words', 'the payment of the order was refused by the bank '.repeat(4).trim()],
+    ['without a space', 'x'.repeat(200)],
+  ] as const)
+    test(`on a phone a long filter ${what} fits, and the button to remove it has it whole in its name`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const place = '{app="checkout"}';
+      await page.route(
+        (u) => u.pathname === '/api/dash/v1/query/logql/range',
+        async (route) => {
+          const body = route.request().postDataJSON() as { query: string };
+          if (body.query === place) return route.continue();
+          // As the server says it of a query that fits no line.
+          const r = await route.fetch({ postData: { ...body, query: place } });
+          const json = (await r.json()) as object;
+          return route.fulfill({ response: r, json: { ...json, streams: [] } });
+        },
+      );
+      const q = encodeURIComponent(`${place} |= "${words}"`);
+      await page.goto(
+        `/t/demo/query/logql?from=2026-01-01T12:00:00.000Z&to=2026-01-01T13:00:00.000Z&refresh=off&q=${q}`,
+      );
+      await expect(page.getByText('No lines match')).toBeVisible();
+      const remove = page
+        .locator('[data-log-message]')
+        .getByRole('button', { name: `Remove contains “${words}”`, exact: true });
+      await expect(remove).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        390,
+      );
+      const message = await page.locator('[data-log-message]').evaluate((e) => {
+        const r = e.getBoundingClientRect();
+        return { left: r.left, right: r.right, over: e.scrollWidth - e.clientWidth };
+      });
+      expect(message.left).toBeGreaterThanOrEqual(0);
+      expect(message.right).toBeLessThanOrEqual(390);
+      expect(message.over).toBeLessThanOrEqual(0);
+    });
 });

@@ -2,7 +2,7 @@
  * The page's side of the reading of one trace: the body goes to the worker as it comes, and what the worker says is kept
  * here for the page. One store reads one trace once; it is ended when the page leaves or reads again.
  */
-import type { TraceAttribute, TracesApi } from '../../api/traces';
+import type { TracesApi } from '../../api/traces';
 import { spawnAppWorker } from '../../workers/policy';
 import type {
   FromWorker,
@@ -12,6 +12,7 @@ import type {
   ToWorker,
   TraceColumns,
   TraceFacts,
+  TraceSplit,
   Trouble,
 } from './protocol';
 
@@ -114,7 +115,7 @@ export class TraceStore {
     };
   };
 
-  split(asked: TraceAttribute | null, liked: TraceAttribute | null): void {
+  split(asked: TraceSplit | null, liked: TraceSplit | null): void {
     this.post({ t: 'split', asked, liked });
   }
 

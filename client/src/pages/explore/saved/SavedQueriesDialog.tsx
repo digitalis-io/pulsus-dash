@@ -212,7 +212,7 @@ export function SavedQueriesDialog(p: SavedQueriesDialogProps): JSX.Element {
     try {
       await f();
     } catch (e) {
-      let { text } = refusalOf(e);
+      let { text } = refusalOf(e, p.changes);
       const there = currentOf(e);
       if (there !== null) {
         putRow(there);

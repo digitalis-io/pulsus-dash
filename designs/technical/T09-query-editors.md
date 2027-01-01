@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-31 |
+| **Version** | 1.42-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -649,12 +649,12 @@ data. Test: `unit:prom-generic`.
 
 6. Each step of Undo MUST have the saved query that its text is of, and that state; a page MUST write both into the address at once. An edit and a run keep it; Back, Forward and a link bring that of the address; saving as a new one names the
    present step; *Clear* is a step without one; taking the name away takes it from every step.
-7. A change MUST be sent with the state that the text on the page came from, or with what changes made on this page have made of that state; never with that of a later read. Without one nothing is sent.
+7. A change MUST be sent with the state that the text on the page came from, or with what one's own changes have made of that state; never with that of a later read. Without one nothing is sent.
 8. What is answered after the page has gone on (Back, another tenant, another page) MUST NOT change the page: a new name belongs only to the step and the query that it was asked for at, and one that is opened late isn't opened. What was asked for is
-   done all the same, and the state that a change has made is remembered.
+   done all the same, and the state that a change has made is remembered beyond the page, for the tenant and the person, until a reload. The page has been left as soon as another one is asked for, also while that one's code is on its way.
 
 It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
-`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`.
+`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`, `unit:saved-own`.
 
 #### T09-023 — The addresses of traces
 **MUST** — What a page of traces shows MUST be in its address, beside the shared keys of time, so that a link, Undo and a saved query give the same page back:
@@ -662,7 +662,7 @@ It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through
 | Page | Keys |
 |---|---|
 | Find | `q` the text, `by` the attribute of the list, `sel=from,to,min,max` the selection, `show`, `view=3d`, `saved` |
-| One trace | `split` the attribute of the lanes, `step`, `view=from-to` in µs, `at` when it was in ms |
+| One trace | `split` the attribute of the lanes, or `rows` for a row for each step, `step`, `view=from-to` in µs, `at` when it was in ms |
 | Two | `a`, `b` (none: a usual one), `split` |
 | Map | `q`, `by`, `focus`, `view=3d` |
 
@@ -740,15 +740,15 @@ of them, a text inside, a range, or "first step of a request". A `{ … }` after
 Tests: `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`.
 
 #### T09-025 — What the find page asks, and what a press makes of the query
-**MUST** — The page begins with the first steps of requests. Each of its parts reads by itself, four reads at once at most, the picture and the traces first and the day before last; one that is late or fails MUST say so in its own place and keep no other waiting, and what stood there stays, pale while it is of another query.
+**MUST** — The page begins with the first steps of requests. Each of its parts reads by itself, four reads at once at most, the picture and the traces first and the day before last; one that is late or fails MUST say so in its own place and keep no other waiting, and what stood there stays until its next answer. An answer keeps what it was asked for: one of another query, time or selection is pale, has its own time, and its rates are worked out with that one; a refresh isn't another time, and shows nothing of its own.
 
 1. **The picture** is counted by the source, in the doublings that it has, over whole slices of time. A selection snaps to its cells and is kept in the address, not in the query, until a press adds its durations.
 2. **What the source can't count** (two steps of one request, or what is written by hand) is drawn from the traces of one search, 1,000 at most, by the duration of the whole request, and says so. The list by an attribute isn't there then, and says why.
-3. **The traces** are the 50 most recent, sorted by duration; all of them, if it is known that they are at most 200, or at most 1,000 in a selection. "Show the slowest" selects the highest rows of the picture that hold at least 50.
+3. **The traces** are the 50 most recent, sorted by duration; all of them, if it is known that they are at most 200, or at most 1,000 in a selection. "Show the slowest" selects the highest rows of the picture that hold at least 50. A search gives the most recent, so where those rows hold more than fit into one, the source is asked how many took longer than durations within the lowest of them, until 50 to 990 do. If none is found it says so.
 4. **The list by an attribute** shows what else could be chosen: it counts the steps that the other conditions leave, without those on the attribute itself and on the status. What is asked of the first step alone isn't asked of the others, but for the duration, which is that of the request. For an attribute of the
-   resource only steps that answer somebody are counted (kind server or consumer), if there are any: a place is as slow as its callers find it, not as its many short inner steps. The list says what it counts.
-5. **A press on a value** is "only" (T09-024 item 6), takes the place of another value of the attribute, or takes the value out; the durations of a selection go along, and the selection is dropped. A query without a condition is the beginning again.
-6. **The box of a condition** says how many steps have each value. A value that no first step has, but steps inside do, is asked of those.
+   resource only steps that answer somebody are counted (kind server or consumer), if there are any: a place is as slow as its callers find it, not as its many short inner steps. The list says behind a button what it counts, and which conditions on the screen it leaves out. It is compared with the day before unless either count stopped early; values that were left out make the others no less whole.
+5. **A press on a value** is "only" (T09-024 item 6), takes the place of another value of the attribute, or takes the value out; the durations of a selection go along, and the selection is dropped. A query without a condition is the beginning again. A press that the query can't take is off or says why, and what was typed stays.
+6. **The box of a condition** says how many steps have each value. A value that no first step has, but steps inside do, is asked of those, once whole counts say so: while they are late, failed or cut it is asked of the first step. A condition stays until another one can take its place.
 
 Tests: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `golden:traces-find`.
 
@@ -1006,4 +1006,6 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.37-rc | 2026-12-31 | New §4.11 and T09-024: a trace query as conditions and back; T09-023 its keys are read |
 | 1.38-rc | 2026-12-31 | T09-022: which saved query a step of Undo is of, and which state a change is sent with |
 | 1.39-rc | 2026-12-31 | T09-022: a late answer doesn't change a page that has gone on |
-| 1.40-rc | 2026-12-31 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
+| 1.40-rc | 2027-01-01 | T09-022: one's own changes are known after the page is left; when a page counts as left |
+| 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
+| 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |

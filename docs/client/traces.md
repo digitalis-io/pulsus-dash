@@ -128,6 +128,7 @@ isn't the one for the number 1. What can't be read says nothing.
 | `useFind.ts` | The reads, behind one gate of four, each with a state of its own |
 | `bucketGrid.ts`, `paintGrid.ts`, `Durations.tsx`, `GridTable.tsx` | The picture: as numbers, on a 2D canvas, with the hand and the keys, as a table |
 | `needsLook.ts`, `GroupList.tsx` | Which values need a look (T23-047), and the list |
+| `slowest.ts` | The slowest of more than a search gives: a duration above which 50 to 990 are, by up to 12 counts |
 | `TraceList.tsx` | The traces, each a link with `at` |
 | `QueryCard.tsx`, `ConditionBox.tsx`, `ConditionForms.tsx`, `FieldTray.tsx`, `ValueTray.tsx` | The chips and the text; the box of a condition, made of the cards of the [query pages](explore.md) |
 | `typed.ts` | What the box takes: words, `field:value`, an id, a query |
@@ -142,8 +143,9 @@ isn't the one for the number 1. What can't be read says nothing.
 - The picture has whole slices of time, so it may begin and end a little beyond the range; its axis says where. The list of traces has the range, or the time of the cells that are selected. A cell is at least 10 px wide, or 5 px where there would be under 30 columns.
 - A sample at `t` is about the slice that ends there. The one at the beginning is of the time before, and isn't drawn.
 - What the list is by is `by` of the address, else the last choice (shared with the lanes of one trace) if it has two values here, else the first of `splits`, else the name of the step.
-- An answer for another query is drawn pale (`data-old`) until the new one is there. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.
-- What an answer says of itself (`warnings`, `infos`) stands in its own part: under the list, beside the number of the picture, above the traces, in the menu of attributes. A day before that wasn't counted whole isn't compared with.
+- **Each answer is kept with what it was asked for** (`Asked`, `useLast` in `useFind.ts`): the query, the time as it is written, a selection, and its own from and to. It stays until the next answer or failure. Is it of something else than what is asked for now, it is drawn pale (`data-old`) with its own time and rates; after a refresh it isn't. The day before is compared only with the rows that it belongs to. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.
+- What an answer says of itself (`warnings`, `infos`) stands in its own part: under the list, beside the number of the picture, above the traces, in the menu of attributes. A day before whose count stopped early (`stopped`) isn't compared with; one with values left out is, and the list says so.
+- A selection that cuts a cell or has time outside of the picture isn't counted by the picture: the search is asked for 1,000 then, and its answer says how many there are.
 - A press on "only" drops the selection with the same step of the address, so pressing twice adds nothing.
 
 Not built yet: what is different about a selection, who held each trace, and the picture in 3D.
@@ -164,8 +166,10 @@ A trace is read in an application worker of its own and drawn on a 2D canvas; th
 | `traces/read/path.ts` | Whether each step was waited for, who held, the time in which that isn't known, own time (T23-040) |
 | `traces/read/values.ts` | What can split the trace, and the rule that chooses (T23-041) |
 | `traces/read/tree.ts`, `lanes.ts`, `findings.ts`, `silhouette.ts` | Children by start; lanes and levels; what stands out and the sentence, as kinds and numbers; how many work at once |
+| `traces/read/calls.ts` | The steps as rows in the order of the calls, runs of like ones, and the hue of each (T23-042) |
 | `traces/read/store.ts` | The page's side: one store and one worker for each reading, ended when the page leaves or when a later reading has a picture |
 | `traces/draw/scene.ts`, `find.ts`, `paint.ts`, `took.ts` | Where lanes and steps stand; which step is where; the drawing; times as text |
+| `traces/draw/rows.ts`, `paintRows.ts` | Which rows there are with some runs open, what is under the pointer; the drawing of the rows |
 | `pages/traces/one/OnePage.tsx`, `Trace.tsx` | What there is before a trace, and why there is none; what is chosen, and the moment |
 | `pages/traces/one/Lanes.tsx`, `lanesView.ts` | The canvas with its buttons and bar; what the hand does with it ([canvas tools](pan-zoom.md)) |
 | `pages/traces/one/Head.tsx`, `Moment.tsx`, `StepSheet.tsx`, `StepTable.tsx`, `StepTip.tsx` | The parts. `StepActions.tsx` is the row of ways on from a step |
@@ -212,9 +216,24 @@ A lane is as high as what it held, by a square root, at least 30 px (22 from 13 
 
 `strengthRamp` gives each lane three colours: the hue for the path, its pale end for steps that wait, a step between for those that work beside it.
 
+### Rows
+
+If the best split has no score above 0, or `rows` was chosen (`split=rows`), the facts have `rows` beside the lanes: the sentence, the findings and "at work" go on by the lanes' values, which then are the names.
+
+`TraceRows` is a list of lines, depth first. A line is a step, or a run: `-1 - k` for run `k`, with its steps below it. `shownRows` passes what is below a run that isn't open, and knows the row of each line, folded or not; so the path, the chosen step and a press are found by `rowOfStep`, whether the step has a row of its own or not. Runs begin at
+8 (`RUN`); past 100 rows right below a step (`CROWD`) like ones are gathered wherever they stand.
+
+Rows scroll in a frame of the browser's, the canvas sticks to its top and draws those in sight. Over the names the wheel is kept from the canvas tools, so the browser scrolls. A row is 24 to 30 px high by the number of rows while all runs are folded, so nothing jumps as one opens. The names have 36 % of the width, 178 to 360 px. Past 38 % of that no
+row is set further in: its depth stands before the name.
+
+**Bounds.** Of the 4,000 shapes of a picture at most 1,200 are bars of runs and 800 marks of failures in them; the path has the rest. What is over that is joined by `thinned`: neighbours of a row that share 2 px, then 4, and so on, until the canvas is one cell, so it ends whatever the trace is. Failures in a run are drawn last, or a longer step would
+hide them: while the run is folded those below its steps, too. The number beside the cross is of the run's own steps.
+
+`hueOf` gives the place of a step's colour: its lane, or for rows `rows.hueOf`, by what splits the trace, by kind or by name (`tells`). Of more than eight values the seven that held longest keep a colour, the rest shares the last. `legendOf` has the words.
+
 ### Numbers
 
-100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s in four shapes (batches, all below one step, doubtful steps and steps of unknown callers between calls), `bench:trace-lanes-1e5` the script of a frame to 8 ms.
+100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s in four shapes (batches, all below one step, doubtful steps and steps of unknown callers between calls), `bench:trace-lanes-1e5` the script of a frame to 8 ms, as lanes and as rows.
 
 ## Tests
 
@@ -229,6 +248,7 @@ A lane is as high as what it held, by a square root, at least 30 px (22 from 13 
 | `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find` | the same in a browser, through the server, and as pictures |
 | `unit:held` | whether steps were waited for, who held, and all sentences about it, over `wire/fixtures/trace-held`: `pages/traces/one/held.test.ts` |
 | `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |
+| `unit:trace-rows` | the order of the rows, runs, colours: `traces/read/calls.test.ts`; what is under the pointer and what is drawn: `traces/draw/rows.test.ts` |
 | `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
 | `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |
@@ -238,5 +258,5 @@ After a change of the language in the made-up source or in the judge: `npx vites
 
 The stub has a request every four seconds, each drawn after one of two fixtures, and finds, counts and groups their steps by the conditions of a query (`api/stub/traces/found.ts`); what is written by hand it takes for true.
 
-It also has the traces of the server's `tracegen` under the same ids, `7ace` and the number in 28 digits: 1 `typical`, 2 `wide` (100,000 steps), 3 `deep`, 4 `broken`, 5 `plain`, 6 `other`, 7 `over` (cut off), 8 `quick`. The large ones
+It also has the traces of the server's `tracegen` under the same ids, `7ace` and the number in 28 digits: 1 `typical`, 2 `wide` (100,000 steps), 3 `deep`, 4 `broken`, 5 `plain`, 6 `other`, 7 `over` (cut off), 8 `quick`. Only the stub has three of one service: 9 `single` (59 steps), 10 `job` (10,513) and 11 `parallel` (six workers with 1,000 queries each). The large ones
 are made in the browser when they are opened (`api/stub/traces/large.ts`), by a small writer of lines (`build.ts`) that tests use for any tree.

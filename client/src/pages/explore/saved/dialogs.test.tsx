@@ -13,6 +13,7 @@ import {
   inLine,
   LANGS,
   LEE,
+  line,
   lose,
   nameIn,
   noDialog,
@@ -451,6 +452,48 @@ describe.each(LANGS)('unit:saved-dialogs %s: finding', (lang) => {
     await rowIn(d, 'Two');
     expect((await s.store.get('a')).title).toBe('Two');
   });
+
+  it.each(['nobody else', 'somebody'] as const)(
+    'after that, and %s has changed it: what is refused says so',
+    async (who) => {
+      const s = await savedApi({ seeds: seeds(lang) });
+      const p = await openPage(lang, s, b, `&saved=b.${await etagOf(s, 'b')}`);
+      await says('Beta · Shared');
+      await edit(lang, p, other);
+      const d = await openList(p.user);
+      await rowIn(d, 'Beta');
+      for (const name of ['One', 'Two']) {
+        if (name === 'One') {
+          lose(s, 'update');
+          await more(p, 'Beta', 'Rename…');
+        }
+        const field = await within(d).findByRole('textbox', { name: 'Name' });
+        await p.user.clear(field);
+        await p.user.type(field, `${name}{Enter}`);
+        if (name === 'One') await within(d).findByText(/^No answer came/);
+      }
+      await rowIn(d, 'Two');
+      // Once more: that is one's own, of a state that nobody can tell of.
+      await more(p, 'Two', 'Rename…');
+      await p.user.keyboard('{Control>}a{/Control}Three{Enter}');
+      await rowIn(d, 'Three');
+      const etag = await etagOf(s, 'b');
+      if (who === 'somebody') await s.as(LEE, () => s.store.update('b', etag, { title: 'Theirs' }));
+      await p.user.keyboard('{Escape}');
+      await noDialog();
+      const says2 = who === 'somebody' ? /^Somebody changed it\./ : /^The saved one is newer/;
+      const d2 = await openSave(p.user, lang);
+      await save(p.user, d2);
+      expect(await within(d2).findByRole('alert')).toHaveTextContent(says2);
+      await p.user.keyboard('{Escape}');
+      await noDialog();
+      await p.user.click(await inLine('Save changes'));
+      await waitFor(() => {
+        expect(line()).toHaveTextContent(new RegExp(says2.source.slice(1)));
+      });
+      expect(textOf(await s.store.get('b'))).toBe(b);
+    },
+  );
 
   it('asks before it deletes, and says who loses it', async () => {
     const s = await savedApi({ seeds: seeds(lang) });

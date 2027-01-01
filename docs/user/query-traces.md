@@ -16,15 +16,15 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 | **The list at the left** | How each service does, or each value of another attribute: requests a second, how many failed, what 95 of 100 took at most, and how that compares with the same time a day before |
 | **Traces** | The requests themselves, the slowest first. It says how many they are of: "50 most recent", or "all 76". Press one to open it |
 
-**A value needs a look** if over 5 % of its requests failed and that is twice the usual, or if it takes over 1.5 times the usual, from 100 requests on. Without a day before only failures count, and the list says so.
+**A value needs a look** if over 5 % of its requests failed and that is twice the usual, or if it takes over 1.5 times the usual, from 100 requests on, today and the day before. Without a day before only failures count, and the list says so.
 
-**What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. The **i** beside it says which steps are counted.
+**What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. Press the **i** beside it to see which steps are counted, and which of your conditions the list leaves out.
 
 ### Look closer
 
 - **Drag over what looks wrong** in the picture. The traces below are those that you selected, and the line above says how many. **Add duration to the query** keeps the durations as a condition, **Zoom to this time** sets the time range, **×** drops the selection.
 - **Press a value** in the list to see it alone, another one to change over, the same one again to take it out.
-- **Show the slowest** selects the slowest in the picture, so that the list has them all.
+- **Show the slowest** selects the slowest in the picture, so that the list has them all. Among very many that takes a moment: it looks for a duration above which there are 50 to 990. If too many took about as long to tell them apart, it says so.
 
 ### Conditions
 
@@ -61,7 +61,7 @@ The text can be edited; **Enter** runs it. What the chips can't say stays as you
 
 ### If something is missing
 
-Each part reads by itself: a slow one says so and keeps nothing else waiting, one that fails has **Try again**. What is pale is still of the query before. Over 7 days the list waits until you press **Count them**.
+Each part reads by itself: a slow one says so and keeps nothing else waiting, one that fails has **Try again**. What is pale is still of the query, time or selection before; the picture says of which time. A refresh changes nothing until the new numbers are there. Over 7 days the list waits until you press **Count them**.
 
 The address has the query, what the list is by and the selection: copy it with the button beside the text. **Back** undoes the last step.
 
@@ -117,9 +117,31 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 
 On a touch screen one finger moves along the time and two zoom.
 
+### One row for each step
+
+A trace whose steps all ran in the same place has no lanes to tell apart. It is shown as rows, from the top down: the first step, and below each step those that it called, one level further in. At the left are the name and how long it took, at the right the bar.
+
+- **Full colour** is the time in which the step held the request, pale is the rest. The thin lines lead from one to the next. A grey name held nothing.
+- **The colour** is the kind of step: calls another, own work, serves a call and so on. If nearly all steps are of one kind, it is their name. The line above the rows says which.
+- **18 × SELECT stock** is eight or more like steps, one after the other, in one row. Press its name to open or fold it. The time beside it is how long at least one of them was at work. If a step has called very many others by turns, like ones are together in one row, where the first of them began.
+- **A red cross** is a failure. Beside like steps stands how many of them failed; a cross without a number means that only steps below them did.
+- **Hatched, at the far left** below all others: the step that called it wasn't received, so nobody is named as its caller.
+
+Of a trace with 5,000 steps or more you see first who held it longest; all others begin at the top.
+
+Any trace can be shown so, and any trace can have lanes: press **one row for each step**, or what the lanes are, and choose. If an attribute splits the trace, such as `service.name`, the colour of the rows is that. If it has more than eight values, those that held least share one, and the line says "the others".
+
+| To | With the mouse | With the keys |
+|---|---|---|
+| go up and down | wheel over the names, drag up or down, the bar at the right | `↑`, `↓`, `Page Up`, `Page Down` |
+| open or fold like steps | press their name | `Space` |
+| open a step | press its name or its bar | `Enter` |
+
+All else is as in the lanes.
+
 ### What the lanes are
 
-Beside the number of steps stands what the lanes are, such as **8 service.name**. It was chosen from the data: what changes when one step calls another somewhere else. Press it for another choice. The next trace
+Beside the number of steps stands what the lanes are, such as **8 service.name**. It was chosen from the data: what changes when one step calls another somewhere else. If nothing does, there is a row for each step. Press it for another choice. The next trace
 starts with your choice, if it can be split by it.
 
 ### A step
@@ -133,6 +155,7 @@ The details of a step show who called it, from the first step down (press one to
 | It says | It means |
 |---|---|
 | **99,999 steps drawn as how many work at once** | A lane with 150 steps in sight or more is a hill: the higher, the more work at once. Go closer to see each |
+| **30 steps folded into 2 rows** | Like steps, and all that they called, are in one row each. Press its name to open it |
 | **12 steps share a pixel with others** | They are too short to be told apart at this distance |
 | **100,000 of 143,210 steps shown** | The rest is left out, the deepest first. The sentence is about all of them |
 | **At least 187,000 steps. Too large to read whole** | Reading stopped at the limit, so nobody is named |

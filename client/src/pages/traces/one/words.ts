@@ -3,7 +3,7 @@ import type { TraceAttribute } from '../../../api/traces';
 import { count, inWords, to } from '../../../i18n/messages.tracesOne';
 import { atWork } from '../../../traces/draw/find';
 import type { LaneWords } from '../../../traces/draw/paint';
-import type { Scene } from '../../../traces/draw/scene';
+import { hueOf, type Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import {
   ANSWER,
@@ -84,7 +84,53 @@ function idleLanes({ cols, facts }: Trace): string[] {
   );
 }
 
-export const laneOfStep = (t: Trace, i: number): string => laneName(t, t.facts.laneOf[i] ?? 0);
+/** What splits the trace, of a step; null where that is its name, which is said already. */
+export const placeOfStep = (t: Trace, i: number): string | null =>
+  isName(t.facts.by) ? null : laneName(t, t.facts.laneOf[i] ?? 0);
+
+export const isName = (by: TraceAttribute): boolean => 'intrinsic' in by && by.intrinsic === 'name';
+
+const KIND_SAYS = ['none', 'internal', 'server', 'client', 'producer', 'consumer'] as const;
+
+export interface Legend {
+  readonly title: string;
+  readonly of: readonly { readonly hue: number; readonly name: string }[];
+}
+
+/** What the colours of the rows say, the most frequent first; null: lanes, which have their names. */
+export function legendOf(t: Trace): Legend | null {
+  const { cols, facts } = t;
+  const { rows } = facts;
+  if (rows === null) return null;
+  const all = new Map<number, { n: number; name: string }>();
+  const lanes = facts.lanes.map((_, l) => laneName(t, l));
+  const laneOfStep = (i: number): string => lanes[facts.laneOf[i] ?? 0] ?? '';
+  for (let i = cols.madeUp ? 1 : 0; i < cols.n; i++) {
+    const hue = hueOf(facts, i);
+    const name =
+      rows.tells === 'split'
+        ? laneOfStep(i)
+        : rows.tells === 'name'
+          ? stepName(t, i)
+          : to(`colour.${KIND_SAYS[cols.kind[i] ?? 0] ?? 'none'}`);
+    const was = all.get(hue);
+    if (was === undefined) {
+      all.set(hue, { n: 1, name });
+      continue;
+    }
+    was.n++;
+    // The last colour may be that of several.
+    if (was.name !== name) was.name = to('colour.rest');
+  }
+  const title =
+    rows.tells === 'split'
+      ? to('colour.split', { by: attributeWords(facts.by) })
+      : to(`colour.by.${rows.tells}`);
+  const of = [...all].sort(([x, a], [y, b]) =>
+    rows.tells === 'kind' ? b.n - a.n || x - y : x - y,
+  );
+  return { title, of: of.map(([hue, { name }]) => ({ hue, name })) };
+}
 
 /** Under half of a thousandth of the whole it isn't worth a word beside a name. */
 const NOTHING = 0.0005;
@@ -148,8 +194,8 @@ function alsoWords(t: Trace, f: Found): string {
 
 export interface Said {
   readonly text: string;
-  /** The lane it is about, -1: none. */
-  readonly lane: number;
+  /** The step it is about, -1: none. */
+  readonly i: number;
 }
 
 export function sentenceWords(t: Trace): Said {
@@ -164,20 +210,20 @@ export function sentenceWords(t: Trace): Said {
   };
   switch (sentence.t) {
     case 'cut':
-      return { text: to('cut', { n: count(cols.total) }), lane: -1 };
+      return { text: to('cut', { n: count(cols.total) }), i: -1 };
     case 'nobody': {
       const [a, b, c] = sentence.first;
       const of = (h: Holder | undefined): string => (h === undefined ? '' : stepName(t, h.i));
       const ns = (h: Holder | undefined): string => (h === undefined ? '' : took(h.ns));
       const n = Math.min(3, sentence.first.length) as 0 | 1 | 2 | 3;
       const values = { a: of(a), x: ns(a), b: of(b), y: ns(b), c: of(c), z: ns(c), all };
-      return { text: to(`nobody.${n}`, values), lane: -1 };
+      return { text: to(`nobody.${n}`, values), i: -1 };
     }
     case 'unsure': {
       const [ns, step] = [took(sentence.ns), sentence.i === null ? '' : stepName(t, sentence.i)];
       return {
         text: step === '' ? to('unsure.some', { ns, all }) : to('unsure', { ns, all, step }),
-        lane: -1,
+        i: -1,
       };
     }
     case 'held': {
@@ -191,7 +237,7 @@ export function sentenceWords(t: Trace): Said {
       const same = who(by) === step ? '.same' : '';
       const first = to(`${kind}${same}`, { who: who(by), ns: took(by.ns), all, step });
       const more = also === null ? undefined : facts.findings[also];
-      return { text: more === undefined ? first : `${first} ${alsoWords(t, more)}`, lane: by.lane };
+      return { text: more === undefined ? first : `${first} ${alsoWords(t, more)}`, i: by.i };
     }
   }
 }
@@ -249,13 +295,19 @@ export interface WorkWords {
   /** How many steps are at work, or that none is. */
   readonly text: string;
   /** Those that are, by lane, the most first. */
-  readonly lanes: readonly { readonly l: number; readonly name: string; readonly n: number }[];
+  readonly lanes: readonly {
+    readonly l: number;
+    readonly name: string;
+    readonly n: number;
+    /** The place of their colour. */
+    readonly hue: number;
+  }[];
 }
 
 /** What is at work at a moment beside `held`, the one who holds; -1: nobody. */
 export function workWords(scene: Scene, ns: number, held: number): WorkWords {
   const { cols, facts } = scene;
-  const { n, lanes } = atWork(scene, ns, held);
+  const { n, lanes, first } = atWork(scene, ns, held);
   const holds = held > 0 || (held === 0 && !cols.madeUp);
   const after = !holds && ns > facts.answeredAt;
   // Of a trace that isn't here as a whole nothing is said of the rest.
@@ -270,7 +322,12 @@ export function workWords(scene: Scene, ns: number, held: number): WorkWords {
           ? to('moment.work.shown', { n: count(n) })
           : to(n === 1 ? 'moment.work.one' : 'moment.work', { n: count(n) }),
     lanes: [...lanes]
-      .map((of, l) => ({ l, name: laneName(scene, l), n: of }))
+      .map((of, l) => ({
+        l,
+        name: laneName(scene, l),
+        n: of,
+        hue: hueOf(facts, first[l] ?? 0),
+      }))
       .filter((x) => x.n > 0)
       .sort((a, b) => b.n - a.n || a.l - b.l),
   };

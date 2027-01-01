@@ -3,6 +3,7 @@
  * in the query field as it is typed. Each run is a step for the browser's Back and for Undo, which has a list of its own
  * (`Steps`): it changes the query alone, and never leaves the page.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useContext,
@@ -18,9 +19,11 @@ import {
   UNSAFE_DataRouterContext as DataRouterContext,
   useLocation,
 } from 'react-router';
+import { useSession } from '../../app/providers';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
 import type { FieldTurn, TextChange } from '../../editor/view';
 import { readSaved, SAVED_PARAM, savedText, type SavedParam } from '../../state/savedParam';
+import { ownOf, type Own } from '../saved/own';
 import { Draft } from './draft';
 import { Steps } from './steps';
 
@@ -72,6 +75,8 @@ export interface StepNames {
   readonly open: (search: URLSearchParams) => void;
   /** What stands there was saved as `name`; it runs, if it hasn't yet. */
   readonly give: (name: SavedParam) => void;
+  /** One's own changes in this tenant, as they are known beyond this page. */
+  readonly own: Own;
   /** A change of `uid` made here, sent with the state `sent`, has made `got` of it. */
   readonly became: (uid: string, sent: string, got: string) => void;
   /** The page is of `uid` no more, nor is any step. */
@@ -128,9 +133,15 @@ export function useTextQuery(
   const { key } = useLocation();
   const [draft] = useState(() => new Draft(whole.textOf(q)));
   // Another tenant begins a list of its own, with the query it comes with.
-  const [own, setOwn] = useState(() => ({ tenant, steps: new Steps(q, saved) }));
-  if (own.tenant !== tenant) setOwn({ tenant, steps: new Steps(q, saved) });
-  const { steps } = own;
+  const queryClient = useQueryClient();
+  const person = useSession().user.id;
+  const begin = () => {
+    const own = ownOf(queryClient, tenant, person);
+    return { tenant, own, steps: new Steps(q, saved, own.states) };
+  };
+  const [mine, setMine] = useState(begin);
+  if (mine.tenant !== tenant) setMine(begin());
+  const { steps, own } = mine;
   const canUndo = useSyncExternalStore(steps.subscribe, () => steps.canUndo);
   /** Which text the field has. */
   const field = useRef(whole.fieldOf(q).is);
@@ -264,22 +275,26 @@ export function useTextQuery(
     };
   }, []);
   const names = useMemo<StepNames>(() => {
+    /** Whether the page is there, of the same tenant. Its code stays while that of the next page is on its way: it is left by then. */
+    const isHere = (): boolean => {
+      const next = router?.state.navigation.location?.pathname;
+      return (
+        isShown.current &&
+        seen.current.steps === steps &&
+        (next === undefined || next === page.current)
+      );
+    };
     const rewrite = (): void => {
-      if (isShown.current) set({ q: steps.now, saved: steps.name }, { replace: true });
+      if (isHere()) set({ q: steps.now, saved: steps.name }, { replace: true });
     };
     const typed = () => whole.withText(steps.now, draft.get());
     return {
       typed,
       now: () => steps.name,
+      own,
       here: () => {
         const [at, uid, text] = [steps.at, steps.name?.uid, typed()];
-        return () =>
-          isShown.current &&
-          // Of the same tenant.
-          seen.current.steps === steps &&
-          steps.at === at &&
-          steps.name?.uid === uid &&
-          typed() === text;
+        return () => isHere() && steps.at === at && steps.name?.uid === uid && typed() === text;
       },
       open: (search) => {
         settle();
@@ -299,7 +314,7 @@ export function useTextQuery(
       became: (uid, sent, got) => {
         const was = steps.name;
         steps.became(uid, sent, got);
-        if (was?.uid !== uid || was.etag === steps.name?.etag) return;
+        if (!isHere() || was?.uid !== uid || was.etag === steps.name?.etag) return;
         steps.give({ uid, etag: got });
         rewrite();
       },
@@ -307,7 +322,7 @@ export function useTextQuery(
         if (steps.forget(uid)) rewrite();
       },
     };
-  }, [set, steps, whole, draft, send, settle, read, put]);
+  }, [set, steps, own, whole, draft, send, settle, read, put, router]);
 
   const go = useCallback(
     (was: string, to: string | null): boolean => {
