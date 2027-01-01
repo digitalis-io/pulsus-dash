@@ -14,7 +14,7 @@ import (
 
 // ChangesVersion is the number of the rules of Changes. It goes up with every change of them: facts stored under another number are
 // worked out again when they are read.
-const ChangesVersion = 1
+const ChangesVersion = 2
 
 // What a Change is about, and what happened to it.
 const (
@@ -61,7 +61,8 @@ const (
 type Change struct {
 	What string `json:"what"`
 	Did  string `json:"did"`
-	// ID is the panel's or section's in the newer board, in the older one when it was removed; Was its id in the older one if that was another.
+	// ID is the panel's or section's in the newer board, in the older one when it was removed, or the name of the variable; Was its id in the older one if that was another.
+	// Without Parts it is all that changed of a panel or section, and no news: whoever reads the facts of several saves follows it by that.
 	ID  string `json:"id,omitempty"`
 	Was string `json:"was,omitempty"`
 	// Name is the title of the panel or section, or the label of the variable, else its name: in the newer board, or in the older one when it was removed.
@@ -94,12 +95,21 @@ type storedChanges struct {
 	More  int      `json:"more"`
 }
 
-// Changes is what changed from one board to another, the most telling first, at most 50 facts.
+// Changes is what changed from one board to another, the most telling first, at most 50 facts. More counts none that only says another id.
 func Changes(from, to Board) ChangeList {
 	all := AllChanges(from, to)
 	n := min(len(all), changesMax)
-	return ChangeList{Items: all[:n:n], More: len(all) - n}
+	more := 0
+	for _, c := range all[n:] {
+		if !c.onlyID() {
+			more++
+		}
+	}
+	return ChangeList{Items: all[:n:n], More: more}
 }
+
+// onlyID reports whether c says no more than that a panel or section has another id.
+func (c Change) onlyID() bool { return c.Was != "" && c.Parts == nil }
 
 // Encode is l as a version keeps it: canonical JSON with the number of the rules.
 func (l ChangeList) Encode() ([]byte, error) {
@@ -124,7 +134,7 @@ func DecodeChanges(raw []byte) (ChangeList, bool) {
 // Panels are paired by their id over all grids and sections, and those left over by title and kind where both boards have one such panel; variables
 // by name, so that one with another name is one removed and one added. Sections are paired by title and panels, by id and title, by title, and last by id alone: an
 // import gives them their ids by place, which are others once one before them is gone. The title comes first, then what is gone, what is new, what was changed, the
-// settings, and last the places of the panels: a panel whose place alone changed counts in the one fact about those.
+// settings, and the places of the panels: a panel whose place alone changed counts in the one fact about those. Last comes what only has another id.
 func AllChanges(from, to Board) []Change {
 	var d differ
 	if from.Title != to.Title {
@@ -143,6 +153,7 @@ func AllChanges(from, to Board) []Change {
 	if len(d.out) == 0 && !alike(from, to) {
 		d.add(Change{What: ChangeOther, Did: DidChange})
 	}
+	d.out = append(d.out, d.ids...)
 	if d.out == nil {
 		return []Change{}
 	}
@@ -152,6 +163,8 @@ func AllChanges(from, to Board) []Change {
 // differ collects the facts.
 type differ struct {
 	out []Change
+	// ids are the facts that only say another id.
+	ids []Change
 	// sectionOf is the id in the newer board of a section of the older one that is in both.
 	sectionOf map[string]string
 	moved     int
@@ -159,6 +172,10 @@ type differ struct {
 
 func (d *differ) add(c Change) {
 	c.Name, c.From, c.To = cut(c.Name), cut(c.From), cut(c.To)
+	if c.onlyID() {
+		d.ids = append(d.ids, c)
+		return
+	}
 	d.out = append(d.out, c)
 }
 
@@ -322,7 +339,7 @@ func (d *differ) sections(from, to []Section) {
 		if a.Collapsed != b.Collapsed {
 			c.Parts = append(c.Parts, partOpen)
 		}
-		if c.Parts != nil {
+		if c.Parts != nil || c.Was != "" {
 			d.add(c)
 		}
 	}
@@ -368,7 +385,7 @@ func (d *differ) panels(from, to []placedPanel) {
 		} else if a.Grid != b.Grid {
 			d.moved++
 		}
-		if len(parts) == 0 {
+		if len(parts) == 0 && a.ID == b.ID {
 			continue
 		}
 		c := Change{What: ChangePanel, Did: DidChange, ID: b.ID, Was: was(a.ID, b.ID), Name: b.Title, Parts: parts}
@@ -485,14 +502,14 @@ func (d *differ) variables(from, to []Variable) {
 	}
 	both, gone, added := pairs(from, to, name)
 	for _, i := range gone {
-		d.add(Change{What: ChangeVariable, Did: DidRemove, Name: label(from[i])})
+		d.add(Change{What: ChangeVariable, Did: DidRemove, ID: from[i].Name, Name: label(from[i])})
 	}
 	for _, j := range added {
-		d.add(Change{What: ChangeVariable, Did: DidAdd, Name: label(to[j])})
+		d.add(Change{What: ChangeVariable, Did: DidAdd, ID: to[j].Name, Name: label(to[j])})
 	}
 	for _, p := range both {
 		if !alike(from[p.from], to[p.to]) {
-			d.add(Change{What: ChangeVariable, Did: DidChange, Name: label(to[p.to])})
+			d.add(Change{What: ChangeVariable, Did: DidChange, ID: to[p.to].Name, Name: label(to[p.to])})
 		}
 	}
 	if !inOrder(both) {

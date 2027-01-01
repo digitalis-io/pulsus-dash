@@ -283,7 +283,7 @@ func TestBoardVersionFacts(t *testing.T) {
 		ctx, ada, local := itestCtx(t), e.someone(), e.rc(e.org)
 		sa := e.rc(e.org)
 		sa.Actor = core.Actor{Kind: core.ActorServiceAccount, ID: uuid.New()}
-		const renamed = `{"v": 1, "more": 0, "items": [{"to": "b", "did": "changed", "from": "a", "what": "title"}]}`
+		const renamed = `{"v": 2, "more": 0, "items": [{"to": "b", "did": "changed", "from": "a", "what": "title"}]}`
 		for _, x := range []struct {
 			rc      *core.RequestCtx
 			in      string

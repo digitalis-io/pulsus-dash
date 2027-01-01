@@ -214,7 +214,7 @@ describe('unit:boards-page-folders', () => {
     expect((await main()).queryByRole('button', { name: 'Actions for Ops' })).toBeNull();
     await user.click((await main()).getByRole('button', { name: 'Actions for Lag' }));
     const items = (await screen.findAllByRole('menuitem')).map((x) => x.textContent);
-    expect(items).toEqual(['Open in new tab', '☆Star']);
+    expect(items).toEqual(['Open in new tab', '☆Star', 'History']);
   });
 });
 

@@ -5212,8 +5212,8 @@ components:
       properties:
         what: { type: string, enum: [title, panel, section, variable, layout, time, refresh, zone, tags, other], x-enum-varnames: [ChangeTitle, ChangePanel, ChangeSection, ChangeVariable, ChangeLayout, ChangeTime, ChangeRefresh, ChangeZone, ChangeTags, ChangeOther], description: 'other: something changed that none of these says; with the name unreadable, the version before can''t be read' }
         did: { type: string, enum: [added, removed, changed] }
-        id: { type: string, description: 'Of a panel or section: in the newer board, in the older one when it was removed' }
-        was: { type: string, description: 'Its id in the older board, if that was another' }
+        id: { type: string, description: 'Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name' }
+        was: { type: string, description: 'Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn''t count them' }
         name: { type: string, description: 'The title of a panel or section; the label of a variable, else its name' }
         from: { type: string, description: 'The title, kind, refresh or zone before; of the time its two ends with a space between' }
         to: { type: string, description: 'The same afterwards' }
@@ -5223,13 +5223,14 @@ components:
     BoardVersionInfo:
       type: object
       additionalProperties: false
-      required: [version, createdAt, author, schemaVersion, private]
+      required: [version, createdAt, author, schemaVersion, private, others]
       properties:
         version: { type: integer, format: int64 }
         createdAt: { type: string, format: date-time }
         author: { $ref: '#/components/schemas/Author' }
         schemaVersion: { type: integer, format: int64, description: 'The schema it was written in' }
         private: { type: boolean, description: 'Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared' }
+        others: { type: boolean, description: 'Others who may open the board see this version too; false for all of a board in the caller''s Personal area' }
         source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning], description: 'Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are' }
         message: { type: string, description: 'The note of whoever saved it' }
         importName: { type: string, description: 'The name of the file it was imported from, if it had one' }
@@ -5238,7 +5239,7 @@ components:
     BoardVersion:
       type: object
       additionalProperties: false
-      required: [version, createdAt, author, schemaVersion, private]
+      required: [version, createdAt, author, schemaVersion, private, others]
       description: 'A BoardVersionInfo with either spec or unreadable'
       properties:
         version: { type: integer, format: int64 }
@@ -5246,6 +5247,7 @@ components:
         author: { $ref: '#/components/schemas/Author' }
         schemaVersion: { type: integer, format: int64, description: 'The schema it was written in; spec is in the newest' }
         private: { type: boolean }
+        others: { type: boolean }
         source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning] }
         message: { type: string }
         importName: { type: string }
