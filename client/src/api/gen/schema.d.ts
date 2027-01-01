@@ -4099,7 +4099,7 @@ export interface components {
             /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
-            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
@@ -4113,11 +4113,11 @@ export interface components {
              */
             wait: boolean;
             /**
-             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @description true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
+            /** @description A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
         ListValuesRequest: {
@@ -4134,7 +4134,7 @@ export interface components {
             /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
-            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
@@ -4148,11 +4148,11 @@ export interface components {
              */
             wait: boolean;
             /**
-             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @description true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
+            /** @description A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
         /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
@@ -4211,9 +4211,9 @@ export interface components {
             uses: number;
             /** @description false: known from boards, or from what there is now, and not looked up in this time range */
             checked: boolean;
-            /** @description Of a label, where they were counted */
+            /** @description Of a label, where they were counted, in the last 5 minutes (30 where that took long) or for `only` */
             values?: components["schemas"]["ListCount"];
-            /** @description Of a label: it has over 1,000 values, or probably so */
+            /** @description Of a label: it has over 1,000 values, or probably so. It is only guessed where no filter is set */
             many: boolean;
             type?: components["schemas"]["ListMetricType"];
             /** @description At most 300 bytes; left out when not known */

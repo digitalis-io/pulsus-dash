@@ -340,7 +340,7 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
 - `matchers` and `filters` are those of the next section, and `metric` is short for a matcher of the name.
 
-**Labels** are the same with `what: "labels"`. `many: true` marks one that has over 1,000 values, or probably so. How many values labels have is read only for those in `only`, twelve at a time:
+**Labels** are the same with `what: "labels"`. `many: true` marks one that has over 1,000 values, or probably so. How many values labels have is read only for those in `only`, twelve at a time. One that was read up to an hour ago is given at once and read anew meanwhile; `as_of` says how old the oldest is:
 
 ```sh
 jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "labels", from: $from, to: $to, only: ["job", "pod"]}' |
@@ -352,7 +352,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "la
 {"name":"pod","values":{"n":1001,"is":"at_least"},"many":true}
 ```
 
-Where PulsusDB can't list the labels in time, they are those of a sample of metrics (`basis.of: sample`, and `basis.looked_at` metrics) and those on shared boards.
+Where PulsusDB can't list the labels in time, they are those of a sample of metrics (`basis.of: sample`, and `basis.looked_at` metrics) and those on shared boards. With `find` another label is then found only by its whole name.
 
 **Values** of a label come from `lists/values`:
 
@@ -369,12 +369,12 @@ ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].v
 {"listed": "all", "found": ["checkout-7c9f", "checkout-b21d"]}
 ```
 
-- Up to 1,000 values are a whole list. With more, `reason` is `many`, and the items are examples from a sample and what shared boards ask for (`checked: false`). Look for a part of three letters or more with `find`.
+- Up to 1,000 values are a whole list. With more, `reason` is `many`, and the items are examples from a sample and what shared boards ask for (`checked: false`). Look for a part of three letters or more with `find`. `retry: true` looks again whether there are still so many, once a minute.
 - `find` may take 20 seconds, and wait as long for its turn. What a source can't do in that time is `slow`. After two such texts the label rests, for everybody, until `retry_at`; other labels don't. A whole answer for "joh" also answers "john", without a read.
-- **While somebody types,** send the same random `page` with each text: one search runs, the newest text is next, and the ones between are refused with 429 and `hint.reason` `superseded`. A program that wants all its answers leaves `page` out.
-- `only` counts the metrics that have each value (`counted: metrics`), twelve at a time and while PulsusDB is quick; an item without `count` wasn't counted. A value that isn't in a `listed: all` answer isn't there.
-- Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. `reason: slow` ends it: look in one label then.
-- With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part.
+- **While somebody types,** send the same random `page` with each text: one search runs, the newest text is next, and the ones between are refused with 429 and `hint.reason` `superseded`. A program that wants all its answers leaves `page` out. It works the same in all labels.
+- `only` counts the metrics that have each value (`counted: metrics`), twelve at a time and while PulsusDB is quick; an item without `count` wasn't counted: ask again. A value that isn't in a `listed: all` answer wasn't there at `as_of`, which is then a few minutes ago at most, or 30 where the list took long to read.
+- Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
+- With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part, and values of over 256 bytes are left out (`listed: some`).
 
 Logs and traces come later under the same two addresses; until then they are refused with `lists.not_yet`.
 

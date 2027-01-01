@@ -3812,13 +3812,13 @@ components:
         matchers: { $ref: '#/components/schemas/PromMatchers' }
         query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
-        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
         after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
-        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
-        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
     ListValuesRequest:
       type: object
       additionalProperties: false
@@ -3832,13 +3832,13 @@ components:
         matchers: { $ref: '#/components/schemas/PromMatchers' }
         query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
-        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
         after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
-        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
-        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
     ListValuesOf:
       description: 'The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.'
       type: object
@@ -3877,8 +3877,8 @@ components:
         scope: { $ref: '#/components/schemas/TraceScope' }
         uses: { type: integer, format: int64, description: 'Queries on shared boards that name it; 0 without the right to read boards' }
         checked: { type: boolean, description: 'false: known from boards, or from what there is now, and not looked up in this time range' }
-        values: { $ref: '#/components/schemas/ListCount', description: 'Of a label, where they were counted' }
-        many: { type: boolean, description: 'Of a label: it has over 1,000 values, or probably so' }
+        values: { $ref: '#/components/schemas/ListCount', description: 'Of a label, where they were counted, in the last 5 minutes (30 where that took long) or for `only`' }
+        many: { type: boolean, description: 'Of a label: it has over 1,000 values, or probably so. It is only guessed where no filter is set' }
         type: { $ref: '#/components/schemas/ListMetricType' }                  # of a metric, from here on
         help: { type: string, description: 'At most 300 bytes; left out when not known' }
         unit: { type: string }
