@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.6-rc · 2027-01-01 |
+| **Version** | 1.7-rc · 2027-01-01 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
