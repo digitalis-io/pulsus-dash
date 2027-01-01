@@ -2,12 +2,16 @@
  * A section with a list to pick from: its head reads as a board's, with a glass at the right that opens the search over the
  * title, as in the menu's Boards row. The field stays as long as it holds words; Escape or its × closes it.
  */
-import { useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { use, useId, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
 import { Section, type SectionProps } from '../../../kit/Section';
+import { Tooltip } from '../../../kit/Tooltip';
 import { FilterField } from '../../../shell/tree/FilterField';
 import styles from './frame.module.css';
+import { NamesSwitchContext } from './listsWidth';
 
 export interface ListSearch {
   readonly label: string;
@@ -21,6 +25,33 @@ export interface ListSearch {
   /** Down, into the list. */
   readonly onDown?: () => void;
   readonly onEnter?: () => void;
+}
+
+/** In the head of the first list: every name whole, or the person's own width. */
+function NamesButton(): JSX.Element | null {
+  const names = use(NamesSwitchContext);
+  const id = useId();
+  const [has, setHas] = useState(false);
+  const claim = names?.claim;
+  const release = names?.release;
+  useLayoutEffect(() => {
+    setHas(claim?.(id) === true);
+    return () => release?.(id);
+  }, [claim, release, id]);
+  if (names === null || !has) return null;
+  return (
+    <Tooltip label={t('nav.fitNames')}>
+      <Button
+        variant="ghost"
+        className={cx(styles['glassButton'])}
+        aria-label={t('nav.fitNames')}
+        aria-pressed={names.isWhole}
+        onPress={names.flip}
+      >
+        <Icon name="move-horizontal" />
+      </Button>
+    </Tooltip>
+  );
 }
 
 export function ListSection({
@@ -45,6 +76,7 @@ export function ListSection({
       actions={
         <>
           {actions}
+          <NamesButton />
           <Button
             ref={button}
             variant="ghost"

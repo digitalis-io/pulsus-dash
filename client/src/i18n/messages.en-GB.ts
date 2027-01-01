@@ -48,6 +48,7 @@ export const messages = {
   'nav.closeMenu': 'Close menu',
   'nav.width': 'Sidebar width',
   'nav.fitNames': 'Show whole names',
+  'explore.listsWidth': 'Width of the lists',
 
   'sidebar.dataSource': 'Data source: {slug}',
   'sidebar.dataSourceNotChecked': 'Not checked',
