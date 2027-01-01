@@ -24,7 +24,6 @@ import { useExamples, useNumbers } from '../../../explore/lists/useNumbers';
 import {
   chosen,
   filtersOf,
-  groupsOf,
   matchersOf,
   needOf,
   reading as readOnce,
@@ -76,6 +75,7 @@ import { LabelsTray } from './LabelsTray';
 import { MetricsTray, useMetricsList } from './MetricsTray';
 import { PageLines, type Beside } from './PageLines';
 import styles from './PromPage.module.css';
+import { TILES } from './smallChart';
 import { MOST_VALUES, ValuesTray } from './ValuesTray';
 
 /** Groups of values of a metric's labels that are read ahead of the rows in sight. */
@@ -208,7 +208,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   );
   const need = useMemo(() => needOf(reading, auto), [reading, auto]);
 
-  // The label in hand: the one pressed, else the first that is asked about.
+  // The label in hand: the one pressed, else the first that the query filters by.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   // Another query has a label of its own in hand, and sides of its own.
   const letter = queries[inQuery]?.letter;
@@ -218,7 +218,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
     setPicked(undefined);
     setSide(null);
   }
-  const first = [...filtersOf(selectors).keys()][0] ?? groupsOf(reading.root)[0] ?? null;
+  const first = [...filtersOf(selectors).keys()][0] ?? null;
   const hand = picked === undefined ? first : picked;
   const [own, setOwn] = useState({ metric: '', label: '', value: '', function: '' });
   const setWords = (id: keyof typeof own) => (words: string) => {
@@ -558,7 +558,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const fits = shown.fit?.n ?? 0;
   useEffect(() => {
     onFit({
-      metrics: [...list.family, ...list.good].slice(0, 8),
+      metrics: [...list.family, ...list.good].slice(0, TILES),
       n: fits,
       total,
       isKnown: shown.isKnown,
@@ -650,6 +650,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
       onAgain={(fn) => {
         b.press({ do: 'add', fn, arg: { again: true } });
       }}
+      // Of the chips over the page nobody sees enough behind an open list.
+      onDone={() => {
+        setFnOpen(false);
+      }}
       isServerRate={isServerRate}
       rows={rows}
       page={{
@@ -723,7 +727,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
                 ? { n: seenLabels.rows.length, is: seenLabels.isHere ? 'exact' : 'at_least' }
                 : without(shownLabels, NO_NAMES)
           }
-          total={isMetric || !(narrows || isSearch) ? null : without(ofAll, NO_NAMES)}
+          total={isMetric || narrows || isSearch ? without(ofAll, NO_NAMES) : null}
           onSight={onLabels}
           failed={isFailed || (!isMetric && some.failed)}
           onRetry={() => {
@@ -747,6 +751,12 @@ export function PromLists(p: PromListsProps): JSX.Element {
           onPatternOpen={setPatternOpen}
           labels={inSight}
           has={hasHand}
+          nMetrics={
+            // The number of those that fit the filters, and nothing but these.
+            narrows && shown.refused === null && shown.need === null && shown.words.trim() === ''
+              ? shown.fit
+              : null
+          }
           values={values}
           ofMetric={kept.of}
           examples={examples}

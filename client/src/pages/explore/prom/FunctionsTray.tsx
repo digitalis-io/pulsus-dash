@@ -48,6 +48,8 @@ export interface FunctionsTrayProps {
   readonly onFunction: (id: FnId) => void;
   /** Puts one more on, after the others. */
   readonly onAgain: (id: FnId) => void;
+  /** Something was pressed that asks for nothing more. */
+  readonly onDone: () => void;
   /** The functions of the query, and as they show. */
   readonly rows: readonly Row[];
   /** The server draws the rate of a bare counter. */
@@ -80,13 +82,18 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
   const press = (id: FnId | PageFn, at: Element | null) => {
     if (isPageFn(id)) {
       p.page.toggle(id);
+      p.onDone();
       return;
     }
     const canAsk = b.named.length > 0 && b.reading.error === null;
+    if (canAsk && !on.has(id) && asksFirst(id) && at !== null) {
+      setAsked({ fn: id, at });
+      return;
+    }
     if (on.has(id) || !asksFirst(id) || at === null) p.onFunction(id);
     // Two of nothing: the page says what is missing.
-    else if (!canAsk) b.press({ do: 'add', fn: id });
-    else setAsked({ fn: id, at });
+    else b.press({ do: 'add', fn: id });
+    p.onDone();
   };
   const items = useMemo(() => {
     const type = kind === null ? '' : typeWords(kind).name.toLowerCase();
@@ -137,6 +144,7 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
                 data-tip={ts('again.tip')}
                 onClick={() => {
                   p.onAgain(id);
+                  p.onDone();
                 }}
               >
                 {ts('again')}
@@ -197,6 +205,7 @@ export function FunctionsTray(p: FunctionsTrayProps): JSX.Element {
           onAdd={(...edits: readonly PromEdit[]) => {
             setAsked(null);
             b.press(...edits);
+            p.onDone();
           }}
           onClose={() => {
             setAsked(null);

@@ -12,7 +12,9 @@ export interface TrayProps {
   readonly title: ReactNode;
   /** For the region and the search field. */
   readonly name: string;
-  readonly count?: string | null;
+  readonly count?: ReactNode;
+  /** Takes back what `count` says. */
+  readonly undo?: ReactNode;
   readonly search: {
     readonly value: string;
     readonly onChange: (text: string) => void;
@@ -40,11 +42,13 @@ export function Tray(p: TrayProps): JSX.Element {
       heading="h3"
       title={p.title}
       count={p.count}
+      undo={p.undo}
       data-kind={p.kind}
       data-tray={p.kind}
       aria-label={p.name}
       aria-describedby={said === undefined ? undefined : saidId}
-      isFolded={isFolded(p.kind)}
+      // What is found has to be seen.
+      isFolded={isFolded(p.kind) && s.value === ''}
       {...(onFold === null
         ? {}
         : {
