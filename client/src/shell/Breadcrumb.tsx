@@ -1,5 +1,5 @@
 /**
- * Ancestors of the page title (IA-016): `Boards` on a board page, and the folders it is in (`BoardPlace`), `Explore` on Explore pages,
+ * Ancestors of the page title (IA-016): `Boards` on a board page and its history, and the folders it is in (`BoardPlace`), `Explore` on Explore pages,
  * `Alerts` on History, Rules, Silences, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
  * editors (#528, #763) and forms, and `Admin` on Users (#60). `Query` on the page that finds
  * traces, and `Traces` on the other pages of traces, linked to it.
@@ -37,13 +37,13 @@ export function Breadcrumb({
   const isInTraces = useParams()['*'] !== '';
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
-  if (routeId === 'board' || routeId === 'users' || (routeId === 'traces' && isInTraces)) {
-    const [path, name] =
-      routeId === 'board'
-        ? (['boards', 'nav.boards'] as const)
-        : routeId === 'users'
-          ? (['admin', 'nav.admin'] as const)
-          : (['query/traceql', 'breadcrumb.traces'] as const);
+  const isBoard = routeId === 'board' || routeId === 'boardHistory';
+  if (isBoard || routeId === 'users' || (routeId === 'traces' && isInTraces)) {
+    const [path, name] = isBoard
+      ? (['boards', 'nav.boards'] as const)
+      : routeId === 'users'
+        ? (['admin', 'nav.admin'] as const)
+        : (['query/traceql', 'breadcrumb.traces'] as const);
     crumb = (
       <Link
         to={{ pathname: `/t/${tenant}/${path}`, search: contextSearchString(search) }}

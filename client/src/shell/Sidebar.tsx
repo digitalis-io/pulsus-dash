@@ -45,7 +45,7 @@ const BOARDS: NavItem = {
   icon: 'layout-dashboard',
   path: 'boards',
   module: 'boards',
-  ids: ['boards', 'board'],
+  ids: ['boards', 'board', 'boardHistory'],
 };
 const METRICS: NavItem = {
   label: 'nav.metrics',

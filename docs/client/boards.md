@@ -134,6 +134,32 @@ widget never reaches anything on this page.
 - **The header's room** (`useRoom` in `BoardPlace.tsx`, on the width of the bar's left part): the folders' names shrink before the board's does; below 420 px all but the last folder are in "…", with Boards, below 300 px
   that one too, and below 200 px the way isn't there. The star and the folder button stay.
 
+## The history of a board (#990, SRF-023)
+
+`board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. All below `pages/board/history/`.
+
+| File | What |
+|---|---|
+| `HistoryPage.tsx` | Reads the pages of 50 (`useInfiniteQuery`, `['boardHistory', tenant, uid]`, never taken as fresh), groups the rows by day in the page's time zone, and says what was written in Personal |
+| `fold.ts` | `rowsOf`: versions and events in one order, with runs of saves; `writtenInPersonal` |
+| `changeText.ts` | `sentences`: the server's facts in words, each with the part of the board that gives it its hue; `together`: the facts of several saves as those of one |
+| `HistoryRows.tsx`, `Mark.tsx` | The rows, their marks and tiles |
+| `i18n/messages.boardHistory.ts`, `text.ts` | The strings, loaded with the page |
+| `api/boardHistory.ts`, `api/http/`, `api/stub/` | The client's half, on demand (`Api.boardHistory`) |
+
+- **Order.** An event stands above the version that the board had at that moment (`version`), also when that one doesn't show.
+- **Folding.** A run is of one author and one `source`, with numbers that follow each other, within one day; each save at most 5 minutes after the one before, 60 in all. Never in a run: a note, an import, a restore, a
+  bare version, version 1 (there is none before it to compare with) and the live one. Another page of older versions changes the last run at most. Which rows are open is kept by version number, so a run may grow at
+  either end.
+- **Words.** Added panels are one sentence, removed ones another, and each changed panel one, by its id: a panel whose name and kind both changed has two facts. Facts, parts and kinds that this page doesn't know don't
+  break it. Numbers of moved panels of several saves are not added up, since the same panel may have moved twice.
+- **Written in Personal.** One's own are those with `private`, but for a version that was live at a move to Shared. Somebody else's are the numbers that aren't in the list; until the last page is read, only those above the
+  oldest version read.
+- **The address** keeps the time and the variables of the board, so that **Open board** goes back to what was there. `BoardPlace` shows the board as the last step of the way (`below`).
+- **The note of a save** is in `BoardPage`, for the next save, and goes when nothing is left to save. In the toolbar its room is kept from the start of Edit mode, so the first change moves nothing.
+- **The stub** notes saves, moves and deletions in a journal (`StubApi`), and has a made-up past for its first board, which is at version 14.
+- **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and the buttons at the end.
+
 ## What a panel sends (ADR-0021)
 
 A panel sends **inputs, never a planned text** (T06-029): the server's `prom.Plan` (#112)

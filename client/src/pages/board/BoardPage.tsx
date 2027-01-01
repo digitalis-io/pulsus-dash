@@ -285,6 +285,9 @@ function BoardEditor({
     if (m === null) setRefused(false);
   }, []);
   const dirty = isDirty(s);
+  // What the next save says of itself in the board's history.
+  const [note, setNote] = useState('');
+  if (note !== '' && !dirty) setNote('');
   const saving = s.save.status === 'saving';
   const busy = saving || discarding;
   const edit = s.mode === 'edit';
@@ -421,7 +424,8 @@ function BoardEditor({
     setGone(false);
     setDenied(false);
     dispatch({ type: 'saveStart' });
-    api.saveBoard(tenant, uid, etag, draft).then(
+    const message = note.trim();
+    api.saveBoard(tenant, uid, etag, draft, ...(message === '' ? [] : [message])).then(
       (r) => {
         seen.current = r.board;
         dispatch({ type: 'saveOk', board: r.board });
@@ -1000,6 +1004,8 @@ function BoardEditor({
                   : null,
               });
             }}
+            note={note}
+            onNote={setNote}
             onDiscard={discard}
             onSave={() => {
               save();
@@ -1009,6 +1015,9 @@ function BoardEditor({
         ) : (
           <BoardToolbar
             mode="view"
+            onHistory={() => {
+              void navigate({ pathname: `${location.pathname}/history`, search: location.search });
+            }}
             onEdit={
               mayEdit
                 ? () => {

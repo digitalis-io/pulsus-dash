@@ -7,6 +7,10 @@ import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { noteZoomOrigin } from '../../kit/zoomOrigin';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router';
+import { preloadRoute } from '../../app/routeModules';
+import { contextSearchString } from '../../state/contextSearch';
+import { useTimeContext } from '../../state/useTimeContext';
 import { useStarred } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { FolderGlyph } from './FolderGlyph';
@@ -52,6 +56,8 @@ export function TreeMenu({
 }: TreeMenuProps) {
   const { node, li, more, at } = menu;
   const api = useApi();
+  const navigate = useNavigate();
+  const { search } = useTimeContext();
   const prefs = useBoardPrefs();
   const starred = useStarred(tenant).data?.items.some((b) => b.uid === node.uid) ?? false;
   // Its item comes last, so that an answer that is late moves no other from under the pointer.
@@ -148,6 +154,24 @@ export function TreeMenu({
                 onAction={star}
               >
                 {tt(starred ? 'unstar' : 'star')}
+              </MenuItem>
+            </MenuSection>
+          )}
+          {node.kind === 'board' && (
+            <MenuSection aria-label={tt('history')}>
+              <MenuItem
+                icon={icon('history')}
+                onHoverStart={() => {
+                  preloadRoute('boardHistory');
+                }}
+                onAction={() => {
+                  void navigate({
+                    pathname: `/t/${tenant}/board/${node.uid}/history`,
+                    search: contextSearchString(search),
+                  });
+                }}
+              >
+                {tt('history')}
               </MenuItem>
             </MenuSection>
           )}

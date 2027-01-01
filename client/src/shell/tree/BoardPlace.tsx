@@ -93,9 +93,17 @@ interface Step {
   readonly at: ParentNode | null;
 }
 
-/** The folders around a board, as steps. `bar`: what they stand in, with the board's name. */
-export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTMLElement | null }) {
-  const { search } = useTimeContext();
+/**
+ * The folders around a board, as steps. `bar`: what they stand in, with the board's name. `below`: on a page of the
+ * board's own, its history, the board is the last step, and leads back to it as it was.
+ */
+export function FolderCrumbs({
+  tenant,
+  uid,
+  bar,
+  below,
+}: OfBoard & { readonly bar: HTMLElement | null; readonly below: boolean }) {
+  const { search, rest } = useTimeContext();
   const navigate = useNavigate();
   const { model } = useModel(tenant);
   const room = useRoom(bar);
@@ -105,7 +113,7 @@ export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTM
   const steps = around(board)
     .filter((n) => n.kind === 'folder' || n.personal)
     .map((n): Step => ({ key: n.key, title: n.title, at: n }));
-  if (steps.length === 0) return null;
+  if (steps.length === 0 && !below) return null;
   const to = ({ at }: Step) => ({
     pathname: `/t/${tenant}/boards`,
     search: at === null ? contextSearchString(search) : folderSearch(search, at.uid),
@@ -119,6 +127,7 @@ export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTM
         ...(room < 2 ? [{ key: 'boards', title: t('nav.boards'), at: null }] : []),
         ...steps.slice(from, until),
       ];
+  const last = below ? null : steps.at(-1);
   const slash = (
     <span className={cx(header['separator'])} aria-hidden="true">
       /
@@ -128,7 +137,7 @@ export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTM
     <li
       key={n.key}
       className={cx(header['crumb'], n.title.length > SHORT && styles['long'])}
-      data-place={n === steps.at(-1) ? '' : undefined}
+      data-place={n === last ? '' : undefined}
     >
       <Link to={to(n)} title={n.title} className={cx(header['crumbLink'], styles['step'])}>
         {n.title}
@@ -175,6 +184,24 @@ export function FolderCrumbs({ tenant, uid, bar }: OfBoard & { readonly bar: HTM
         </li>
       )}
       {folds && steps.slice(until).map(link)}
+      {below && (
+        <li
+          className={cx(header['crumb'], board.title.length > SHORT && styles['long'])}
+          data-place=""
+        >
+          <Link
+            to={{
+              pathname: `/t/${tenant}/board/${uid}`,
+              search: contextSearchString(search, rest),
+            }}
+            title={board.title}
+            className={cx(header['crumbLink'], styles['step'])}
+          >
+            {board.title}
+          </Link>
+          {slash}
+        </li>
+      )}
     </>
   );
 }

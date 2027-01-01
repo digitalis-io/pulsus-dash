@@ -34,7 +34,7 @@ a row: point at the row and press **…**, right-click it, or hold it on a touch
 |---|---|
 | Shared, Personal | **New board here**, **New folder here**, **Import dashboards here…**, **Show on the Boards page** |
 | Folder | **New board here**, **New folder here**, **Import dashboards here…**, **Show on the Boards page**, **Rename**, **Move to…**, **Delete…** |
-| Board | **Open in new tab**, **Star** or **Unstar**, **Rename**, **Move to…**, **Make a copy…**, **Delete…**; **Import report** if it was imported |
+| Board | **Open in new tab**, **Star** or **Unstar**, [**History**](#the-history-of-a-board), **Rename**, **Move to…**, **Make a copy…**, **Delete…**; **Import report** if it was imported |
 
 - **Moving** a board keeps its link, its versions, its stars and its alert rules. **Move to…** shows all folders of both areas; one that
   can't take it says why ("Too deep", "Name in use"). **Undo** shows for 8 seconds after a move, longer while you point at it.
@@ -150,6 +150,30 @@ Stars and recent boards start empty.
   **Move the board to Shared…** moves the board first and then links the rule to the panel.
 - If a board goes to Personal while its alert window is open, the window stays with what you typed, and says that the rule will have no link.
 
+## The history of a board
+
+**History**, beside **Share** on a board and in the menu of a board in the lists, shows who changed it, when, and what, the newest first and by day. Everyone who can open the board can read it.
+**Open board**, or the board's name in the header, goes back.
+
+Each save is a version with a number, the person, the time and what it changed in words: "Changed the query of CPU usage", "Added 2 panels: Errors, Queue". **and 3 more** opens the rest. The note that
+somebody wrote when saving stands beside it; press a long one to read it whole. **Live** marks the version that everybody sees on the board now.
+
+| Mark | What it is |
+|---|---|
+| Blue circle with a pencil | A save |
+| Blue circle with a number | So many saves of one person in a row, each at most five minutes after the one before and one hour in all. Press the arrow for the single ones |
+| Violet square | An earlier version was restored |
+| Cyan hexagon | A file was imported, with its name |
+| Yellow arrow | The board went to another folder, or to the other area |
+| Red octagon, green house | It was deleted, and brought back |
+
+A save with a note, the first version and the live one always have a row of their own. What a row says of several saves together is what came of them: a panel that one added and another removed isn't there.
+
+- **Show older** at the end brings the next 50 versions. **Refresh** in the header looks for new ones.
+- What was written while the board was in somebody's Personal area only its author sees; a line at the end says which versions those are. The one that was there when the board came to Shared everybody
+  sees, as "The board as it was when it was shared".
+- "Changed the board" stands where it isn't known what a save changed, "Changed. The version before can't be read." where that one was made by a newer release or is broken.
+
 ## Viewing a board
 
 A board opens in **View** mode. Under the page header:
@@ -157,7 +181,7 @@ A board opens in **View** mode. Under the page header:
 - on the left, the time window the panels show ("Showing …") and its length in days, hours, minutes
   and seconds ("1h 17m 35s"), the same as the time range picker, then the [filter bar](#the-filter-bar);
 - on the right, **Updated `n` s ago** (since the panels were last refreshed; after an hour, "Updated
-  at `HH:mm`"), **Share** and **Edit board**.
+  at `HH:mm`"), [**History**](#the-history-of-a-board), **Share** and **Edit board**.
 
 Panels sit on a grid of **12 columns** with rows of 40 px and gaps of 16 px.
 [Sections](#sections) group panels under a heading, each with its own grid. Each panel has a header with its title and, when the data
@@ -1304,6 +1328,7 @@ toolbar becomes:
 | **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
 | **Save refresh and time zone** | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them |
 | **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
+| **What changed? (optional)** | There once something has changed: a note for [the history](#the-history-of-a-board), at most 500 characters. **Enter** in it saves |
 | **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
 | **Done** (or **Shift+E**) | Returns to View mode; with unsaved changes it asks first |
 
