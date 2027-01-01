@@ -72,3 +72,15 @@ func TestSpellingsEnd(t *testing.T) {
 		}
 	}
 }
+
+// So is the finding of other spellings, which costs the more the more different numbers there are.
+func TestSpelledEnd(t *testing.T) {
+	var b strings.Builder
+	for i := range 2 * maxNumbers {
+		b.WriteString(strconv.Itoa(i) + "000,")
+	}
+	s := spellings{canon: []byte(`{"action":"test","diff":[` + b.String() + `0],"id":"1"}`), hash: make([]byte, 32)}
+	if s.find(); len(s.numbers) == 0 || len(s.numbers) > maxNumbers+1 || s.search() || s.tries > 0 {
+		t.Errorf("%d numbers, %d tries", len(s.numbers), s.tries)
+	}
+}

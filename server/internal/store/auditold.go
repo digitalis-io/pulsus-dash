@@ -25,6 +25,7 @@ const (
 const (
 	maxSpellings     = 4096
 	maxSpellingBytes = 32 << 20
+	maxNumbers       = 20_000 // different ones, for each of which the other spellings are worked out
 )
 
 // AuditMatchOf says whether a stored entry has the stored hash.
