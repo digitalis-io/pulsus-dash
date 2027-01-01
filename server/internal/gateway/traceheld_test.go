@@ -210,6 +210,31 @@ func TestTraceHeldHanging(t *testing.T) {
 	}
 }
 
+// A trace whose first step has no length has a strip without stretches: an empty list, never null.
+func TestTraceHeldInstant(t *testing.T) {
+	id := strings.Repeat("b", 32)
+	for name, whole := range map[string]string{
+		"not read whole": "",
+		"read whole":     fmt.Sprintf(`{"resourceSpans":[{"scopeSpans":[{"spans":[{"traceId":%q,"spanId":"0000000000000001","name":"x","startTimeUnixNano":"%d","endTimeUnixNano":"%d"}]}]}]}`, id, listFrom*1e6, listFrom*1e6),
+	} {
+		up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case !isWhole(r.URL.Path):
+				writeJSONBody(w, fmt.Sprintf(`{"traces":[{"traceID":%q,"startTimeUnixNano":"%d","durationMs":0,"spanSets":[{"matched":1,"spans":[%s]}]}]}`, id, listFrom*1e6, madeStep("01", "", listFrom, 0)))
+			case whole == "":
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				writeJSONBody(w, whole)
+			}
+		})
+		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+		x := ofList[api.TraceHeldResponse](t, h, "held", heldBody(byPlace, id))
+		if len(x.Traces) != 1 || x.Traces[0].Strip == nil || len(x.Traces[0].Strip) != 0 || x.Traces[0].Most != nil || x.Traces[0].DurationNs != 0 {
+			t.Errorf("%s: %+v", name, x.Traces)
+		}
+	}
+}
+
 // At most ten are read whole, those first of which a part is missing; what stays open is said.
 func TestTraceHeldMany(t *testing.T) {
 	var ids, out []string
