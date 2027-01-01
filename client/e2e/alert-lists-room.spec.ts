@@ -1,12 +1,12 @@
 /**
  * `e2e:alert-lists-room` (T08 §4.7): the five lists under Alerts, and a new silence, at every width and with the menu open and
  * folded. Nothing is wider than the page, and no text in a table is cut, but for one that says all of itself on hover; on a wide
- * page none is. What belongs to a row, but lies outside of it, is there at every width: its dialog and its hints. A new silence
+ * page none is. So are the pages of one rule, one contact point and one alert, and the forms. What belongs to a row, but lies outside of it, is there at every width: its dialog and its hints. A new silence
  * has the page's own room around it. Stub.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { contactSeeds, seedContacts } from './contactSeeds.ts';
-import { open } from './helpers.ts';
+import { animationsDone, open } from './helpers.ts';
 import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
@@ -132,6 +132,122 @@ test.describe('e2e:alert-lists-room', () => {
       expect(over).toEqual([]);
     });
   }
+
+  /** The pages of one thing, and the forms: how each is reached. */
+  const ONE: Readonly<Record<string, (page: Page) => Promise<void>>> = {
+    'a rule': async (page) => {
+      await open(page, '/t/demo/alerts/rules');
+      await page.locator('[data-rule-row] a').first().click();
+      await expect(page.locator('[data-rule-times]')).toBeVisible();
+    },
+    'a new rule': async (page) => {
+      await open(page, '/t/demo/alerts/rules/new');
+      await expect(page.locator('[data-rule-footer]')).toBeVisible();
+    },
+    'a contact point': async (page) => {
+      await open(page, '/t/demo/alerts/contact-points/payments');
+      for (const more of await page.locator('[data-integration] h3 button').all()) {
+        await more.click();
+      }
+      await expect(page.getByRole('button', { name: /^Replace/ })).toHaveCount(2);
+    },
+    'a new contact point': async (page) => {
+      await open(page, '/t/demo/alerts/contact-points/new');
+      await expect(page.getByRole('textbox', { name: 'Name' })).toBeVisible();
+    },
+    'an alert': async (page) => {
+      await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
+      await page.locator('[data-event] a').nth(1).click();
+      await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
+    },
+    'a route': async (page) => {
+      await open(page, '/t/demo/alerts/routing');
+      await page.getByRole('button', { name: /^Route 2:/ }).click();
+      await expect(page.locator('[data-panel]')).toBeVisible();
+    },
+  };
+  for (const [name, go] of Object.entries(ONE)) {
+    test(`${name} at every width`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await seedRules(page);
+      await seedContacts(page);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        await go(page);
+        expect(await outOfPage(page), `${String(width)} px`).toEqual([]);
+        if (width < 480) continue;
+        const fold = page.getByRole('button', { name: /^(Collapse|Expand) sidebar$/ });
+        await fold.click();
+        await page.waitForTimeout(300);
+        expect(await outOfPage(page), `${String(width)} px, menu folded`).toEqual([]);
+        await fold.click();
+      }
+    });
+  }
+
+  test('a saved secret keeps Replace in its box', async ({ page }) => {
+    await seedContacts(page);
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await ONE['a contact point']?.(page);
+      const out = await page.getByRole('button', { name: /^Replace/ }).evaluateAll(
+        (all) =>
+          all.filter((b) => {
+            const box = b.parentElement?.getBoundingClientRect();
+            return b.getBoundingClientRect().right > (box?.right ?? 0) + 0.5;
+          }).length,
+      );
+      expect(out, `${String(width)} px`).toBe(0);
+    }
+  });
+
+  test('the heads of a contact point stop below its row, on however many lines it is', async ({
+    page,
+  }) => {
+    await seedContacts(page);
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 500 });
+      await ONE['a contact point']?.(page);
+      const first = page.locator('[data-integration]').first();
+      await first.evaluate((e) => {
+        window.scrollTo(0, e.getBoundingClientRect().top + window.scrollY - 60);
+      });
+      await page.waitForTimeout(200);
+      const [bar, head] = await page.evaluate(() => {
+        const row = document.querySelector('[data-contact-editor] [data-bar-actions]');
+        const title = document.querySelector('[data-integration] h3');
+        return [
+          row?.parentElement?.parentElement?.getBoundingClientRect().bottom ?? 0,
+          title?.getBoundingClientRect().top ?? 0,
+        ];
+      });
+      expect(head, `${String(width)} px`).toBeGreaterThanOrEqual(bar - 1);
+      expect(head - bar, `${String(width)} px`).toBeLessThan(16);
+    }
+  });
+
+  test('the import of rules is as high as what it says', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedRules(page);
+    await open(page, '/t/demo/alerts/rules');
+    await page.getByRole('button', { name: 'Import' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import rules' });
+    await expect(dialog).toBeVisible();
+    await animationsDone(page);
+    expect((await dialog.boundingBox())?.height).toBeLessThan(260);
+    const rules = Array.from({ length: 60 }, (_, i) => `  uid: "r${String(i)}"`).join('\n');
+    await dialog
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'rules.yaml',
+        mimeType: 'application/yaml',
+        buffer: Buffer.from(rules),
+      });
+    await expect(dialog.locator('li')).toHaveCount(60);
+    const box = await dialog.boundingBox();
+    expect(box?.height).toBeGreaterThan(400);
+    expect(box?.height).toBeLessThan(880);
+  });
 
   test('a dialog over a row stays, with what is typed, when its column goes', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 800 });

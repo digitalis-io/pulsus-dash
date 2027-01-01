@@ -239,7 +239,7 @@ function Head(p: {
       className={cx(
         panelCard,
         styles['head'],
-        litRow['lit'],
+        litRow['litCard'],
         StateEncoding[recovered(e) ? 'ok' : healthOf(e)].className,
       )}
       data-running={running ? '' : undefined}

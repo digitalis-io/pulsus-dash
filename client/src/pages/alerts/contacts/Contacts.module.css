@@ -153,9 +153,11 @@
   gap: var(--space-3);
 }
 
-/* The name and the actions stay in reach while the forms scroll, and the heads of the sections stop below them. */
+/* The name and the actions stay in reach while the forms scroll, and the heads of the sections stop below them, on however
+   many lines they are (`--bar-px`, measured by the page). */
 .editor {
-  --below-bar: calc(var(--size-header) + var(--size-control) + var(--space-4));
+  --bar-px: 36;
+  --below-bar: calc(var(--size-header) + var(--bar-px) * var(--border-hairline));
 }
 
 .head {
@@ -408,10 +410,16 @@
 }
 
 /* In a narrow cell the date goes, so Replace keeps its place. */
-@container (width < 300px) {
+@container (width < 360px) {
   .saved > .hint {
     display: none;
   }
+}
+
+.saved > span:not(.dots, .spacer) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .saved > button {

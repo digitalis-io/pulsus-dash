@@ -254,7 +254,7 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
     <ModalDialog
       title={ta('alerts.import.title')}
       icon="import"
-      size="wide"
+      size="list"
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       isDismissable={phase !== 'committing'}

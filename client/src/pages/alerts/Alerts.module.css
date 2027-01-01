@@ -1,7 +1,5 @@
-/* Alerts › Rules and the rule editor (#528 §4.6): cards of 8 px (`--radius-md`) on `--surface-1`
-   (sections of the kit), controls of 6 and 4 px, no pills, 8 px gaps and 28 px
-   rows. State colour reaches these only through `stateEncoding` (`--state-colour`, `--state-text`):
-   the Condition card's 3 px strip, the severity glyphs and the condition chip. Tokens only. */
+/* Alerts › Rules and the rule editor (#528 §4.6): what stands in the sections of the kit. State colour reaches these only through
+   `stateEncoding` (`--state-colour`, `--state-text`): the severity glyphs and the condition chip. Tokens only. */
 
 /* ---- Rules room ---- */
 

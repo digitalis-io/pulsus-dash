@@ -5,7 +5,15 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCan } from '../../../app/can';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useLocation, useNavigate } from 'react-router';
 import {
@@ -198,6 +206,21 @@ function Editor({
   const announcer = usePoliteAnnouncer();
   const isLeaving = useIsLeaving();
   const root = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  // How high the row over the page is, for the heads that stop below it.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return undefined;
+    const read = (): void => {
+      root.current?.style.setProperty('--bar-px', String(el.offsetHeight));
+    };
+    read();
+    const o = new ResizeObserver(read);
+    o.observe(el);
+    return () => {
+      o.disconnect();
+    };
+  }, []);
   const summary = useRef<HTMLDivElement>(null);
   const list = useContactPoints();
 
@@ -730,7 +753,7 @@ function Editor({
       data-contact-editor=""
       data-readonly={readOnly ? '' : undefined}
     >
-      <div className={cx(styles['head'])}>
+      <div ref={bar} className={cx(styles['head'])}>
         <Bar
           label={tc('contacts.editor.bar')}
           chosen={

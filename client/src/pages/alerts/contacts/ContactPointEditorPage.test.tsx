@@ -149,6 +149,20 @@ describe('secrets (#763 §4.3, ALR-062)', () => {
   });
 });
 
+it('an integration that is folded still says what is to know about it', async () => {
+  await open('payments', [
+    point({
+      integrations: [
+        integration('s1', 'slack', undefined, { disabled: true }),
+        integration('e1', 'email'),
+      ],
+    }),
+  ]);
+  const c = await card(/^Slack/);
+  expect(within(c).queryByText('Webhook URL')).toBeNull();
+  expect(within(c).getByText('Enable it to send a test.')).toBeTruthy();
+});
+
 describe('error on its field (#763 §4.5)', () => {
   it('opens the card, marks the field and clears on an edit', async () => {
     const s = await open('payments', [

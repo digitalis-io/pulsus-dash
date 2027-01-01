@@ -70,7 +70,8 @@ test.describe('e2e:alert-share (stub)', () => {
       .boundingBox();
     expect((list?.x ?? 999) + (list?.width ?? 0)).toBeLessThanOrEqual(390);
     await row(page, 0).getByRole('link').click();
-    const head = page.locator('main section').first();
+    // The row over the alert.
+    const head = page.locator('main');
     await expect(head.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
     // One of a series has Older and Newer too; the stub's alerts have none, so they are put in.
     await head.getByRole('navigation').evaluate((nav) => {
