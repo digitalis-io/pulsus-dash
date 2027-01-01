@@ -83,7 +83,7 @@ a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the fir
 ## Answering
 
 `auditlog.Service` turns stored entries into answers, for `GET /api/dash/v1/audit` and `GET /api/dash/v1/audit/{id}` (`gateway/auditlog.go`, permission `audit.read`; [for programs](../api/audit-log.md)).
-Everything goes through `views`, the one place that decides what may be said. An export must use it too.
+Everything goes through `views`, the one place that decides what may be said, the export too.
 
 - **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
   Of an `*.uid.free` without one nobody can tell.
@@ -103,6 +103,19 @@ Everything goes through `views`, the one place that decides what may be said. An
   fails to give the policy, the whole answer is a 503. Nothing is ever shown unmasked instead.
 - Tokens have a name until 90 days after their end.
 
+## The export
+
+`GET /api/dash/v1/audit/export` (`gateway/auditexport.go`, `auditlog/export.go`) writes the entries of a filter as a file.
+
+1. It writes `audit.export` and commits it. Only then it reads, so nobody reads the log unseen, and it reads what is older than that entry.
+2. It reads the first page before the answer begins, so that what is wrong then is still a 503.
+3. `AuditPages` gives page after page through `views`, each in a transaction of its own, so a slow reader holds no connection to the database, and names are those of the moment the page is read. A page has 500 entries at most and ends
+   sooner when its diffs take 1 MB as they are stored (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB: at most 6 MB in memory.
+4. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
+
+**An export that can't go on is cut**: the handler ends the connection (`http.ErrAbortHandler`) and logs `audit_export_cut`, unless whoever asked went away. The answer has begun by then, so no status could say it. Either way its place is free at once.
+One runs at a time for each server. `Sec-Fetch-Site: cross-site` is refused, since the check for other sites lets every GET pass, and this one writes.
+
 ## A new action
 
 1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
@@ -118,12 +131,12 @@ Everything goes through `views`, the one place that decides what may be said. An
 | `access` | sign-in, sessions, refusals, exports |
 | `system` | keys and retention |
 
-`sign_in.refused`, `token.refused`, `access.refused` and `audit.export` are in the list, but nothing writes them yet.
+`sign_in.refused`, `token.refused` and `access.refused` are in the list, but nothing writes them yet.
 
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`, `TestAuditExportForms`, `TestAuditExportRefused` and `TestAuditExportBrokenOff` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 
