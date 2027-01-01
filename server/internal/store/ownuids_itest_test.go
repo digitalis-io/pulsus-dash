@@ -12,16 +12,26 @@ import (
 // Migration 52 beside a server that works: a transaction that has written a rule, a board or a link and stays open keeps the migration
 // waiting, and nobody else for more than a moment.
 func TestMigration52BesideWriter(t *testing.T) {
+	migrateBesideWriter(t, 52, "alert_rules", "boards", "alert_rule_links")
+}
+
+// TestMigration55BesideWriter: the same of the columns of a board's history.
+func TestMigration55BesideWriter(t *testing.T) {
+	migrateBesideWriter(t, 55, "boards", "board_versions", "alert_rule_links")
+}
+
+func migrateBesideWriter(t *testing.T, to int64, tables ...string) {
+	t.Helper()
 	const most = 2500 * time.Millisecond
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
-			for _, table := range []string{"alert_rules", "boards", "alert_rule_links"} {
+			for _, table := range tables {
 				db := storetest.NewDB(t, c)
-				migrateTo(t, db, 51)
+				migrateTo(t, db, to-1)
 				commit := storetest.InTx(t, db.SuperURL, "LOCK TABLE "+table+" IN ROW EXCLUSIVE MODE")
 				done := make(chan error, 1)
 				go func() {
-					_, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{FS: storetest.AheadFS(t, 52), Seed: testSeed})
+					_, err := Migrate(itestCtx(t), db.OwnerURL, MigrateOptions{FS: storetest.AheadFS(t, to), Seed: testSeed})
 					done <- err
 				}()
 				stop := make(chan struct{})

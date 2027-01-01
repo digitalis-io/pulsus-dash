@@ -52,6 +52,7 @@ var fixtures = map[string]rlsFixture{
 	"boards":            {"org_id", "INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT $1, $2, $3, f.id, $3, 1, 1 FROM folders f WHERE f.org_id = $1"},
 	"board_versions":    {"org_id", "INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source) SELECT $1, b.id, 1, '{}', 1, sha256($3::text::bytea), 'local', 'ui' FROM boards b WHERE b.org_id = $1 AND $2::uuid IS NOT NULL"},
 	"board_imports":     {"org_id", "INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report) SELECT $1, v.board_id, v.version, $3, sha256($3::text::bytea), $3, 1, '{}' FROM board_versions v WHERE v.org_id = $1 AND $2::uuid IS NOT NULL"},
+	"board_events":      {"org_id", "INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live) SELECT $1, b.id, $2, 'move', 1, $3, 'local', false, true FROM boards b WHERE b.org_id = $1"},
 	"audit_events":      {"org_id", "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) VALUES ($1, 13, now(), $2, 'local', $3, sha256($3::text::bytea))"},
 	"stars":             {"org_id", "INSERT INTO stars (org_id, user_id, kind, object_id) SELECT $1, $2, 'board', $2 WHERE $3::text IS NOT NULL"},
 	"recent_views":      {"org_id", "INSERT INTO recent_views (org_id, user_id, kind, id, viewed_at) SELECT $1, $2, 'board', $2, now() WHERE $3::text IS NOT NULL"},
@@ -188,7 +189,7 @@ var insertOrder = []string{"orgs", "tenant_bindings", "folders", "boards", "boar
 
 // newerTables come after insertOrder: they are of migrations after 53, and the tests that fill a database at an older schema from insertOrder
 // don't have them.
-var newerTables = []string{"saved_queries"}
+var newerTables = []string{"saved_queries", "board_events"}
 
 // authTables have the policy owner_all (#60): the auth_* functions run as the owner before an organisation is bound.
 // pulsus_app has no grant at all on those that are true.

@@ -89,6 +89,9 @@ viewer
 	GET /api/dash/v1/boards
 	GET /api/dash/v1/boards/{uid}
 	GET /api/dash/v1/boards/{uid}/import
+	GET /api/dash/v1/boards/{uid}/versions
+	GET /api/dash/v1/boards/{uid}/versions/{n}
+	GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other}
 	POST /api/dash/v1/board-imports/lookup
 	GET /api/dash/v1/board-tree
 	GET /api/dash/v1/folders/{uid}
