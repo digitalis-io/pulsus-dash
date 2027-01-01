@@ -635,6 +635,9 @@ func TestTraceListsLong(t *testing.T) {
 	times := fmt.Sprintf(`"from":%d,"to":%d`, listTo-8*dayMs, listTo)
 	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical")),
 		"calls": callsBody(firstSteps, ""), "held/range": slicedBody(firstSteps, listFrom, listTo, 1, "")} {
+		if route == "calls" && raceOn { // the made-up source makes all steps of 8 days four times over, for which 20 s may be too short then
+			continue
+		}
 		body = strings.Replace(body, fmt.Sprintf(`"from":%d,"to":%d`, listFrom, listTo), times, 1)
 		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
 			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
