@@ -3,7 +3,7 @@
  * the whole one replaces without moving what is read or pressed; and what it is told apart by before that is known for sure.
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../test/editorDom';
 import { StubApi } from '../../../api/StubApi';
 import type {
@@ -125,16 +125,90 @@ describe('unit:map-first', () => {
     expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
   });
 
-  it('nor does what was chosen; a press shows the whole map', async () => {
-    const { calls, user } = await opened('&by=resource.shop&focus="c"');
+  it('while it waits the sentence is that of the whole map, and a press shows it', async () => {
+    const { calls } = await opened();
+    await calls.answer(0, FIRST);
+    await map();
+    fireEvent.pointerOver(box(/^c,/));
+    await calls.answer(
+      1,
+      madeCalls({ a: {}, b: { failed: 1 }, c: {}, bb: {} }, { 'a>b': {}, 'a>bb': {}, 'a>c': {} }),
+    );
+    const show = await there();
+    expect(sentence()).toHaveTextContent(/b fails 100 % of its calls\./);
+    expect(sentence()).not.toHaveTextContent('So far');
+    fireEvent.click(show);
+    expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
+  });
+
+  it('a chosen box is no reason to wait: it stays chosen', async () => {
+    const { calls } = await opened('&by=resource.shop&focus="c"');
     await calls.answer(0, FIRST);
     await map();
     await calls.answer(1, MORE);
-    await there();
-    expect(screen.queryByRole('button', { name: /^bb,/ })).toBeNull();
-    await user.click(await there());
     expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
     expect(box(/^c,/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('it waits until the next refresh at the latest; one that fails is no failure of the whole map', async () => {
+    const { calls, from, user } = await opened();
+    await calls.answer(0, FIRST);
+    await map();
+    fireEvent.pointerOver(box(/^c,/));
+    await calls.answer(1, MORE);
+    await there();
+    act(() => {
+      screen.getByRole('button', { name: 'Refresh now' }).focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(from()).toEqual([100, 1000, 1000]);
+    });
+    await calls.answer(2, new ApiError('timeout', 'too slow'));
+    expect(
+      await screen.findByText('The map could not be read anew, so it is an older one.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Only these/)).toBeNull();
+  });
+
+  it('what was only true of 100 requests goes: no column of theirs, and no box as not seen now', async () => {
+    const { calls } = await opened();
+    await calls.answer(
+      0,
+      madeCalls(
+        { a: {}, b: {}, c: {}, lost: { value: null, recorded: false } },
+        { 'b>c': {}, 'c>lost': {} },
+        { traces: 100 },
+      ),
+    );
+    const heads = async () =>
+      within(await map())
+        .getAllByText(/^(Entry|\d calls? in)$/)
+        .map((e) => e.textContent);
+    expect(await heads()).toEqual(['Entry', '1 call in', '2 calls in']);
+    await calls.answer(
+      1,
+      madeCalls(
+        { a: {}, b: {}, c: {}, db: { recorded: false, attribute: HOUSE } },
+        { 'a>b': {}, 'b>c': {}, 'c>db': {} },
+      ),
+    );
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
+    expect(await heads()).toEqual(['Entry', '1 call in', '2 calls in', '3 calls in']);
+    expect(screen.queryByRole('button', { name: /not seen now/ })).toBeNull();
+  });
+
+  it('the table of a part says so, also in the name of its file', async () => {
+    const { calls, user } = await opened();
+    await calls.answer(0, FIRST);
+    await map();
+    await user.keyboard('{Shift>}T{/Shift}');
+    expect(await screen.findByRole('grid', { name: 'Boxes so far' })).toBeInTheDocument();
+    expect(screen.getByText('3 rows, counted from 100 requests so far')).toBeInTheDocument();
+    await calls.answer(1, SAME);
+    expect(await screen.findByRole('grid', { name: 'Boxes' })).toBeInTheDocument();
+    expect(screen.getByText('3 rows')).toBeInTheDocument();
   });
 
   it('with the same places it takes the numbers at once, whatever is pointed at on the map', async () => {
@@ -217,6 +291,50 @@ describe('unit:map-first', () => {
   });
 });
 
+describe('unit:map-first, a source that fails for a moment', () => {
+  const DOWN = new ApiError('unavailable', 'bad gateway');
+  const second = () => act(() => vi.advanceTimersByTimeAsync(1_500));
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('the first reads are tried once more by themselves, while it goes on counting', async () => {
+    const { calls, splits: s, from } = await opened('');
+    await s.answer(0, DOWN);
+    expect(s.asked).toHaveLength(1);
+    expect(screen.queryByText('What tells these steps apart could not be read')).toBeNull();
+    await second();
+    await s.answer(1, splits(SHOP));
+    await calls.answer(0, DOWN);
+    expect(from()).toEqual([100]);
+    await second();
+    expect(from()).toEqual([100, 100]);
+    await calls.answer(1, FIRST);
+    expect(await screen.findByText('counted from 100 requests so far')).toBeInTheDocument();
+  });
+
+  it('never more than once, and not when it was too slow or refused', async () => {
+    const twice = await opened('');
+    await twice.splits.answer(0, DOWN);
+    await second();
+    await twice.splits.answer(1, DOWN);
+    await second();
+    expect(twice.splits.asked).toHaveLength(2);
+    expect(screen.getByText('What tells these steps apart could not be read')).toBeInTheDocument();
+    twice.view.unmount();
+    for (const kind of ['timeout', 'queryInvalid'] as const) {
+      const { splits: s, view } = await opened('');
+      await s.answer(0, new ApiError(kind, 'no'));
+      await second();
+      expect(s.asked).toHaveLength(1);
+      view.unmount();
+    }
+  });
+});
+
 describe('unit:map-first, what it is told apart by', () => {
   const by = (calls: Held<CallsRequest, Calls>) =>
     calls.asked.map((r) => ('key' in r.split ? r.split.key : ''));
@@ -251,6 +369,20 @@ describe('unit:map-first, what it is told apart by', () => {
     await s.answer(0, splits(SHOP));
     await waitFor(() => {
       expect(by(calls)).toEqual(['house', 'house', 'shop']);
+    });
+  });
+  it('after that by what was found in this visit, also when the time is another', async () => {
+    localStorage.setItem('pulsus-dash.mapSplits', '[["demo","resource.shop"]]');
+    const { calls, splits: s, router } = await opened('');
+    await calls.answer(0, FIRST);
+    await calls.answer(1, SAME);
+    await s.answer(0, splits(HOUSE));
+    await calls.answer(2, FIRST);
+    await calls.answer(3, SAME);
+    expect(by(calls)).toEqual(['shop', 'shop', 'house', 'house']);
+    await act(() => router.navigate(page().replace('T13:35', 'T13:05')));
+    await waitFor(() => {
+      expect(by(calls)).toEqual(['shop', 'shop', 'house', 'house', 'house']);
     });
   });
 });

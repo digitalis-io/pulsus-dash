@@ -9,6 +9,7 @@ import cases from '../../../../../wire/fixtures/trace-tiers/tiers.json';
 import { around, beside, mapOf, type MapBox, type MapData } from './boxes';
 import { curve, nearest, pointAt } from './curves';
 import { fold, MOST_BOXES, secondBy, secondOf, type Second } from './fold';
+import { Joined } from './join';
 import { columnsOf, placed, placesOf, withGone } from './layout';
 import { saidOf } from './said';
 import { needOf } from '../needs';
@@ -563,5 +564,73 @@ describe('unit:sentences, the map', () => {
   });
   it('what fails is named before what is slow, though it calls that', () => {
     expect(said({ a: { failed: 1 }, b: slow }, { 'a>b': {} })).toEqual(['a', 'failed', [], 1]);
+  });
+});
+
+describe('unit:map-layout, what joins many boxes', () => {
+  const value = (v: string) => ({ type: 'string' as const, value: v });
+  const nodes = madeCalls(
+    Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`p${String(i)}`, {}])),
+    {},
+  ).nodes;
+  const POD = { scope: 'resource', key: 'pod' } as const;
+  const whole = { truncated: false, warnings: [], infos: [] };
+  /** Each value is mostly in `most`, and in some others; 500 rows at most, as the server answers. */
+  const read = async (each: number, isStopped: (query: string) => boolean) => {
+    const asked: string[] = [];
+    const joined = new Joined();
+    const got = await joined.read(
+      POD,
+      nodes,
+      {
+        splits: () =>
+          Promise.resolve({
+            items: [
+              { attribute: { scope: 'resource', key: 'house' }, values: 9, coverage: 1, score: 1 },
+            ],
+            traces: 9,
+            completeness: whole,
+          }),
+        groups: (query) => {
+          asked.push(query);
+          const names = nodes.flatMap((n) => n.value?.value ?? []);
+          const all = names
+            .filter((n) => query === '{ }' || query.includes(`"${n}"`))
+            .flatMap((n) =>
+              Array.from({ length: each }, (_, k) => ({
+                values: [value(n), value(k === 0 ? 'most' : `h${String(k)}`)],
+                count: 10_000 - 100 * names.indexOf(n) - k,
+                failed: 0,
+                p50_ns: 1,
+                p95_ns: 1,
+              })),
+            );
+          return Promise.resolve({
+            rows: all.slice(0, 500),
+            stopped: isStopped(query),
+            completeness: whole,
+          });
+        },
+      },
+      new AbortController().signal,
+    );
+    return { got, asked };
+  };
+
+  it('asks again for those that an answer of 500 rows had no room for', async () => {
+    // 30 rows each: an answer has room for 17 of the 70.
+    const { got, asked } = await read(30, () => false);
+    expect([asked.length, got?.failed]).toEqual([6, false]);
+    expect([...(got?.of.values() ?? [])].map((v) => v?.value)).toEqual(Array(70).fill('most'));
+    // Without end it doesn't: what isn't known is said.
+    const few = await read(200, () => false);
+    expect([few.asked.length, few.got?.failed, few.got?.of.size]).toEqual([6, true, 18]);
+  });
+
+  it('a count that stopped early tells nothing: asked by name, or said', async () => {
+    const some = await read(2, (q) => q === '{ }');
+    expect([some.asked.length, some.got?.failed, some.got?.of.size]).toEqual([2, false, 70]);
+    const none = await read(2, () => true);
+    expect([none.got?.failed, none.got?.of.size]).toEqual([true, 0]);
   });
 });
