@@ -124,3 +124,10 @@ export function literalOf(v: Value | null): string | null {
 
 export const sameValue = (a: Value | null, b: Value | null): boolean =>
   a === b || (a !== null && b !== null && a.type === b.type && a.value === b.value);
+
+/** A number is one whether it is whole or not. */
+const kindOf = (t: ValueType): string => (['int', 'float', 'duration'].includes(t) ? 'size' : t);
+
+/** Whether the values are of one type, but for none: only then one can be another one than all of them. */
+export const areAlike = (values: readonly (Value | null)[]): boolean =>
+  new Set(values.flatMap((v) => (v === null ? [] : [kindOf(v.type)]))).size < 2;

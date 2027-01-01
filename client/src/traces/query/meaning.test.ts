@@ -37,9 +37,7 @@ describe('unit:traceql-meaning', () => {
       '{ } && { } | rate()',
       '{ } | histogram_over_time(trace:duration)',
     ];
-    // The fake of this branch doesn't know `instrumentation.x` yet; the source takes it.
-    const asked = texts.filter((text) => !text.includes('instrumentation.'));
-    const lines = asked.map((text) =>
+    const lines = texts.map((text) =>
       JSON.stringify({ text, ...(meaningOf(text) ?? { refused: true }) }),
     );
     expect(lines.filter((l) => l.includes('"refused"')).length).toBeLessThan(120);

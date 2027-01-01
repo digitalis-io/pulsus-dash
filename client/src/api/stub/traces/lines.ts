@@ -3,8 +3,14 @@ import other from '../../../../../wire/fixtures/trace-lines/other.ndjson?raw';
 import plain from '../../../../../wire/fixtures/trace-lines/plain.ndjson?raw';
 import quick from '../../../../../wire/fixtures/trace-lines/quick.ndjson?raw';
 import typical from '../../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
-import type { TraceAttribute, TraceLine, TraceValue } from '../../traces';
-import { DREW, madeAt, MS, REGIONS, text, type Made } from './made';
+import type {
+  TraceAttribute,
+  TraceKeyAttribute,
+  TraceLine,
+  TraceScope,
+  TraceValue,
+} from '../../traces';
+import { DREW, madeAt, MS, msOf, REGIONS, text, type Made } from './made';
 
 /** The id of a request of the stub: when it began, in seconds. */
 const REQUEST = '7ace000000000001';
@@ -32,11 +38,11 @@ const NAMED: ReadonlyMap<string, string> = new Map(
 
 /** A line of the fixture as `r` has it: its id and time, its region, its duration, and whether its first step failed. */
 function lineOf(line: TraceLine, id: string, r: Made): TraceLine {
-  const scale = r.slow ? 1 : r.ns / (DREW.quick * MS);
+  const scale = r.ns / ((r.slow ? DREW.slow : DREW.quick) * MS);
   const at = (ns: number): number => Math.round(ns * scale);
   switch (line.t) {
     case 'head':
-      return { ...line, trace_id: id, start_ns: `${String(r.sec)}000000000` };
+      return { ...line, trace_id: id, start_ns: `${String(msOf(r.sec))}000000` };
     case 'texts':
       return { ...line, v: line.v.map((v) => (v === REGIONS[0] ? r.region : v)) };
     case 'tree':
@@ -67,6 +73,54 @@ export function traceLines(id: string): string | null {
   const lines = linesOf(r.slow ? typical : quick).map((l) => JSON.stringify(lineOf(l, id, r)));
   return `${lines.join('\n')}\n`;
 }
+
+/** A step of a fixture, with all it says. */
+export interface FixtureStep {
+  readonly name: string;
+  readonly kind: number;
+  readonly failed: boolean;
+  readonly first: boolean;
+  readonly ns: number;
+  readonly attrs: readonly (TraceKeyAttribute & { readonly value: TraceValue })[];
+}
+
+const TYPE = { s: 'string', i: 'int', d: 'float', b: 'bool', x: 'string' } as const;
+
+function readSteps(raw: string): readonly FixtureStep[] {
+  const lines = linesOf(raw);
+  const of = <T extends TraceLine['t']>(t: T) =>
+    lines.filter((l): l is Extract<TraceLine, { t: T }> => l.t === t);
+  const texts = of('texts').flatMap((l) => l.v);
+  const [head] = of('head');
+  const [names, keys] = [head?.names ?? [], head?.keys ?? []];
+  const places = of('resource').flatMap((l) => l.attrs);
+  const details = of('detail');
+  const [attrs, events] = [details.flatMap((l) => l.attrs), details.flatMap((l) => l.events)];
+  const read = (scope: TraceScope, all: (typeof attrs)[number] = []) =>
+    all.map(([key, type, at]) => ({
+      scope,
+      key: keys[key] ?? '',
+      value: { type: TYPE[type], value: texts[at] ?? '' },
+    }));
+  return of('tree').flatMap((tree) =>
+    tree.dur.map((ns, i) => ({
+      name: names[tree.name[i] ?? 0] ?? '',
+      kind: tree.kind[i] ?? 0,
+      failed: tree.status[i] === 2,
+      first: tree.parent[i] === -1,
+      ns,
+      attrs: [
+        ...read('resource', places[tree.resource[i] ?? 0]),
+        ...read('span', attrs[i]),
+        ...(events[i] ?? []).flatMap(([, , own]) => read('event', own)),
+      ],
+    })),
+  );
+}
+const FIXTURES = { slow: readSteps(typical), quick: readSteps(quick) };
+
+/** The steps that the slow requests are drawn after, or the others. */
+export const stepsIn = (slow: boolean): readonly FixtureStep[] => FIXTURES[slow ? 'slow' : 'quick'];
 
 /** The steps of `quick` by name and by the value of an attribute of where they ran: how often, and the longest, in ns. */
 export function stepsOf(by: TraceAttribute | undefined) {

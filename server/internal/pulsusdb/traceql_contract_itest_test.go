@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// itest:traceql (T06-031): what the search over traces relies on, asked of a real deployment with five small reads;
+// itest:traceql (T06-031): what the search over traces relies on, asked of a real deployment with a few small reads;
 // skipped unless DASH_CONTRACT_PULSUSDB_URL is set. Each question is one read, and no value that is answered is shown.
 func TestTraceqlContract(t *testing.T) {
 	base := os.Getenv("DASH_CONTRACT_PULSUSDB_URL")
@@ -85,6 +85,20 @@ func TestTraceqlContract(t *testing.T) {
 			}
 		}
 		t.Logf("the least median of steps over 12 ms: %v s", least)
+	})
+	// "Isn't" a text finds no number: the client's judge, the made-up source and wire/fixtures/traceql/meaning.json have it so.
+	t.Run("a number and != with a text", func(t *testing.T) {
+		const numbers = `span.http.response.status_code >= 0`
+		r, err := search("{ "+numbers+" }", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Traces) == 0 {
+			t.Skip("no step has a number there")
+		}
+		if r, err = search("{ "+numbers+` && span.http.response.status_code != "x" }`, 1); err != nil || len(r.Traces) != 0 {
+			t.Errorf("numbers that aren't a text are found: %v, %v", r, err)
+		}
 	})
 	t.Run("tags", func(t *testing.T) {
 		seen := map[string]bool{}

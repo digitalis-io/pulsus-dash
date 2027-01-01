@@ -7,13 +7,15 @@ import { miniPath, SIDE } from './miniPath';
 export interface MiniLineProps {
   /** Evenly apart; null: a gap. */
   readonly points: readonly (number | null)[];
+  /** Small changes look small (`miniPath`). */
+  readonly isCalm?: boolean;
   /** A soft fill under it, for a large one. */
   readonly filled?: boolean;
 }
 
-export function MiniLine({ points, filled = false }: MiniLineProps): JSX.Element {
+export function MiniLine({ points, isCalm = false, filled = false }: MiniLineProps): JSX.Element {
   const id = useId();
-  const { line, area } = useMemo(() => miniPath(points), [points]);
+  const { line, area } = useMemo(() => miniPath(points, isCalm), [points, isCalm]);
   return (
     <svg
       className={cx(styles['miniLine'])}

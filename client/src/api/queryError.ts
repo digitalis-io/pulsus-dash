@@ -59,6 +59,7 @@ export function queryError(
   const hint = isRecord(body.hint) ? body.hint : undefined;
   const planned = plannedOf(body, decode);
   const fields = body.fields ?? [];
+  const named = fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key }));
   const queryId = typeof body.query_id === 'string' ? body.query_id : undefined;
   const detail = (extra: ApiErrorDetail = {}): ApiErrorDetail => ({
     ...extra,
@@ -82,10 +83,7 @@ export function queryError(
         f.pointer.startsWith('/vars'),
     )
   ) {
-    return new ApiError('invalid', message, {
-      fields: fields.map((f) => ({ pointer: f.pointer, messageKey: f.message_key })),
-      detail: detail(),
-    });
+    return new ApiError('invalid', message, { fields: named, detail: detail() });
   }
   if (status === 400 && body.code === 'virtual_unsupported') {
     return new ApiError('queryInvalid', message, { detail: withHint });
@@ -95,7 +93,7 @@ export function queryError(
     const position = isRecord(hint?.['position']) ? hint['position']['offset'] : undefined;
     if (typeof position === 'number') d.position = position;
     if (queryId !== undefined) d.queryId = queryId;
-    return new ApiError('queryInvalid', message, { detail: detail(d) });
+    return new ApiError('queryInvalid', message, { fields: named, detail: detail(d) });
   }
   if (status === 403 && body.code === 'scope_denied') {
     return new ApiError('scopeDenied', message, { detail: detail() });
