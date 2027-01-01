@@ -328,6 +328,16 @@ func (s *leftOut) unusable(n int) {
 	}
 }
 
+// reserved says how many attributes weren't asked for because no query may name them.
+func (s *leftOut) reserved(n int) {
+	if n > 0 {
+		s.info(counted(n, "attribute wasn't looked at: this server keeps a word in its name for itself", "attributes weren't looked at: this server keeps a word in their names for itself"))
+	}
+}
+
+// askable reports whether a query may name an attribute that was found in the data: the guard would refuse the whole read.
+func askable(at traceplan.Attribute) bool { return pulsusdb.CheckReserved("", at.Text()) == nil }
+
 func counted(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one

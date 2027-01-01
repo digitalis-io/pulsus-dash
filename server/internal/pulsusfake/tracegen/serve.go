@@ -19,6 +19,9 @@ const base = "/api/traces/v1/"
 // maxWindow is the longest time that is made up at once; a source has such a limit, too.
 const maxWindow = 8 * 24 * time.Hour
 
+// besideWindow is how much longer a time may be: whoever asks for the steps of traces found in maxWindow looks an hour beyond both ends.
+const besideWindow = 2 * time.Hour
+
 // lastTime is far enough from the last int64 for a window and a step to be added.
 const lastTime = int64(9e18)
 
@@ -120,8 +123,8 @@ func readAsk(r *http.Request) (ask, error) {
 		return a, err
 	case a.from > a.to:
 		return a, fmt.Errorf("start is after end")
-	case a.to-a.from > int64(maxWindow):
-		return a, fmt.Errorf("at most 8 days are made up at once")
+	case a.to-a.from > int64(maxWindow+besideWindow):
+		return a, fmt.Errorf("at most 8 days are made up at once, and an hour on both sides")
 	}
 	if a.scope = v.Get("scope"); a.scope != "" && !slices.Contains(tagScopes, a.scope) {
 		return a, fmt.Errorf("scope is one of %s", strings.Join(tagScopes, ", "))

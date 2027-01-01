@@ -141,6 +141,9 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 		out.Completeness = toAPI(s.c)
 		return out, nil
 	}
+	if every.Narrow() {
+		s.info("only what stands on steps that meet the query's other conditions was looked for; other steps of these requests may have more that is different")
+	}
 	picked := pickCandidates(values, n)
 	sample, err := a.sampleRequests(ctx, t, q, sel, s)
 	if err != nil {
@@ -163,6 +166,7 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 	if picked.left > 0 {
 		s.info(counted(picked.left, "more attribute may differ and wasn't counted", "more attributes may differ and weren't counted"))
 	}
+	s.reserved(picked.reserved)
 	out.Completeness = toAPI(s.c)
 	return out, nil
 }
@@ -209,6 +213,8 @@ type candidates struct {
 	keys []traceplan.Attribute
 	same int // values of the others that differ too little
 	left int // attributes that differ and weren't taken
+	// reserved is how many attributes no query may name.
+	reserved int
 }
 
 // pickCandidates guesses for each value how many requests of each side have it, from how many steps do, and takes the attributes of
@@ -219,6 +225,7 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 		v  pulsusdb.TraceValue
 	}
 	count := map[value]*[2]float64{}
+	reserved := map[traceplan.Attribute]bool{}
 	for i := range ns {
 		side, total, ok := sideOf(&ns[i])
 		if !ok || total {
@@ -227,6 +234,10 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 		for _, l := range ns[i].Labels {
 			at, is := traceplan.ParseLabel(l.Key)
 			if !is || at.Scope == "event" || at.Scope == "scope" || at.Scope != "" && l.TraceValue == saidNone {
+				continue
+			}
+			if !askable(at) {
+				reserved[at] = true
 				continue
 			}
 			k := value{at, l.TraceValue}
@@ -265,7 +276,7 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 	slices.SortFunc(list, func(x, y *candidate) int {
 		return cmp.Or(cmp.Compare(y.by, x.by), cmp.Compare(len(x.at.Text()), len(y.at.Text())), cmp.Compare(x.at.Text(), y.at.Text()))
 	})
-	var out candidates
+	out := candidates{reserved: len(reserved)}
 	taken := map[string]bool{} // keys: the source answers attributes without their scopes
 	seen := map[[2]float64]bool{}
 	take := func(twins bool) {

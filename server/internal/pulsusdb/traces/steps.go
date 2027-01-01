@@ -114,6 +114,9 @@ func skipSpace(text string, i int) int {
 	return i
 }
 
+// Narrow reports whether the one `{ … }` has a condition, so that a request may have steps that don't meet it.
+func (s Steps) Narrow() bool { return len(conjuncts(s.inner)) > 0 }
+
 // Several reports whether the steps are those of two or more `{ … }` in one request, which can be searched, not counted.
 func (s Steps) Several() bool { return s.sets > 1 }
 

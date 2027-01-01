@@ -258,6 +258,20 @@ func TestTraceCompareWorld(t *testing.T) {
 	}
 }
 
+// What stands on steps that don't meet the query's other conditions isn't found, and that is said.
+func TestTraceCompareNarrow(t *testing.T) {
+	_, h := madeUp(t)
+	for _, c := range []struct {
+		query, extra string
+		said         bool
+	}{{firstSteps, "", false}, {`{ }`, "", false}, {`{ nestedSetParent < 0 && resource.service.name = "made-up-edge" }`, "", true}, {firstSteps, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`, true}, {`{ kind = server }`, "", true}} {
+		x := ofList[api.TraceCompareResponse](t, h, "compare", listBody(c.query, c.extra+`,"of":"requests",`+slowOnes))
+		if got := slices.ContainsFunc(x.Completeness.Infos, func(s string) bool { return strings.Contains(s, "other conditions") }); got != c.said {
+			t.Errorf("%s%s: said: %t, %q", c.query, c.extra, got, x.Completeness.Infos)
+		}
+	}
+}
+
 // Of what differs most the list has one of each kind first, however many values always go together.
 func TestCompareRows(t *testing.T) {
 	c := &requestCount{sides: [2]int{100, 100}, sample: make([]sampledRequest, 200)}

@@ -552,3 +552,52 @@ func TestTraceListsBadStep(t *testing.T) {
 		t.Errorf("compare: %d rows, %+v", len(compare.Rows), compare.Completeness)
 	}
 }
+
+// A name that the server keeps for itself may stand in the data: an attribute with it can't be asked for, and the others can.
+func TestTraceListsReserved(t *testing.T) {
+	label := func(l map[string]any) map[string]any {
+		return map[string]any{"key": "resource.team.ALERTS", "value": l["value"]}
+	}
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r)
+		text := rec.Body.String()
+		if isWhole(r.URL.Path) {
+			text = strings.ReplaceAll(text, `"cloud.region"`, `"team.ALERTS"`)
+		}
+		writeJSONBody(w, text)
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	const left = "1 attribute wasn't looked at: this server keeps a word in its name for itself"
+	splits := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+	if attributeOf(t, splits.Items[0].Attribute) != "resource.service.name" || !slices.Contains(splits.Completeness.Infos, left) {
+		t.Errorf("splits: %+v", splits)
+	}
+	up = altered(t, asks("| compare("), func(body map[string]any) {
+		for _, x := range body["series"].([]any) {
+			for i, l := range x.(map[string]any)["labels"].([]any) {
+				if l := l.(map[string]any); l["key"] == "resource.cloud.region" {
+					x.(map[string]any)["labels"].([]any)[i] = label(l)
+				}
+			}
+		}
+	})
+	h, _ = queryGateway(t, up.URL, pulsusdb.Options{})
+	compare := ofList[api.TraceCompareResponse](t, h, "compare", listBody(firstSteps, `,"of":"requests",`+slowOnes))
+	if len(compare.Rows) == 0 || !slices.Contains(compare.Completeness.Infos, left) {
+		t.Errorf("compare: %d rows, %+v", len(compare.Rows), compare.Completeness)
+	}
+}
+
+// The longest time that the made-up source takes is one for the lists that look around it as well; the comparison does so by the same
+// function, and would take long here.
+func TestTraceListsLong(t *testing.T) {
+	_, h := madeUp(t)
+	times := fmt.Sprintf(`"from":%d,"to":%d`, listTo-8*dayMs, listTo)
+	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical"))} {
+		body = strings.Replace(body, fmt.Sprintf(`"from":%d,"to":%d`, listFrom, listTo), times, 1)
+		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
+			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
+		}
+	}
+}
