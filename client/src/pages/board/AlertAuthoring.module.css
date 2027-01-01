@@ -20,6 +20,9 @@
 }
 
 .drawer {
+  /* The heads of its sections stay at its own top. */
+  --size-header: 0;
+
   position: relative;
   display: flex;
   flex: none;

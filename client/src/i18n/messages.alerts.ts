@@ -108,6 +108,7 @@ export const alertsMessages = {
   'alerts.editor.draftNew': 'Draft · not saved · checked again when you save',
   'alerts.editor.draftDirty': 'Unsaved changes',
   'alerts.editor.draftClean': 'Saved as version {n}',
+  'alerts.editor.bar': 'Actions for the rule',
   'alerts.editor.menu': 'Rule actions',
   'alerts.editor.delete': 'Delete rule…',
   'alerts.editor.deleteTitle': 'Delete this rule?',

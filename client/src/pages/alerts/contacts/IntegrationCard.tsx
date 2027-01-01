@@ -4,6 +4,7 @@
  * is; one the server cannot show can only be removed.
  */
 import { useId, type JSX } from 'react';
+import { HUES } from '../../../alerts/hues';
 import type { IntegrationDraft } from '../../../alerts/contacts/draft';
 import { isUnsupported, settingsOf } from '../../../alerts/contacts/draft';
 import type { ContactError } from '../../../alerts/contacts/errors';
@@ -17,7 +18,8 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
 import { StateEncoding } from '../../../theme/stateEncoding';
-import { HUE_CLASS, hueOf, KindIcon } from '../shared/KindIcon';
+import { FormSection } from '../shared/FormSection';
+import { KindIcon } from '../shared/KindIcon';
 import styles from './Contacts.module.css';
 import { FieldControl } from './FieldControl';
 
@@ -134,121 +136,128 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
     Object.values(i.form ?? {}).some((v) => typeof v === 'object' && 'op' in v && v.op === 'set');
   // A test is real: said before it is sent, and by the answer after.
   const warns = k?.incidents === true && !i.disabled && p.run === undefined;
+  const isSaying =
+    i.disabled || warns || p.run !== undefined || cardErrors.length > 0 || k === undefined;
   const running = p.run !== undefined && p.run.text === null;
   return (
-    <section
+    <FormSection
       role="group"
-      aria-labelledby={id}
-      className={cx(HUE_CLASS, styles['card'], styles['integration'])}
-      data-hue={i.disabled ? 0 : hueOf(i.kind)}
+      hue={HUES.points}
+      heading="h3"
+      title={
+        <>
+          <KindIcon kind={i.kind} small off={i.disabled} />
+          <span id={id}>{label}</span>
+        </>
+      }
+      count={summary}
+      isFolded={!p.open}
+      onToggle={p.onToggle}
+      isToggleDisabled={p.busy}
+      actions={
+        <>
+          {i.disabled && <span className={cx(styles['chip'])}>{tc('contacts.card.disabled')}</span>}
+          {!unsupported && (
+            <Button
+              isDisabled={i.disabled || p.busy}
+              isPending={running}
+              data-field={`${i.uid}|test`}
+              aria-describedby={i.disabled ? `${id}-off` : warns ? `${id} ${id}-test` : id}
+              onPress={p.onTest}
+            >
+              {tc(p.dirty ? 'contacts.card.saveAndTest' : 'contacts.card.test')}
+            </Button>
+          )}
+          {!p.readOnly && (
+            <IconButton
+              icon="trash-2"
+              aria-label={`${tc('contacts.card.remove')} ${label}`}
+              isDisabled={p.busy}
+              onPress={p.onRemove}
+            />
+          )}
+        </>
+      }
+      always={
+        isSaying && (
+          <div className={cx(styles['cardSays'])}>
+            {i.disabled && !unsupported && (
+              <p id={`${id}-off`} className={cx(styles['hint'])}>
+                {tc('contacts.card.testDisabled')}
+              </p>
+            )}
+            {warns && (
+              <p id={`${id}-test`} className={cx(styles['hint'])}>
+                {k.tickets === true
+                  ? tc('contacts.tickets.test')
+                  : tc('contacts.incidents.test', { name: label })}
+              </p>
+            )}
+            <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
+            {cardErrors.map((e) => (
+              <p
+                key={e.key}
+                className={cx(styles['fieldError'])}
+                data-field={`${i.uid}|`}
+                tabIndex={-1}
+              >
+                {e.text}
+              </p>
+            ))}
+            {k === undefined && (
+              <p className={cx(styles['hint'])}>
+                {tc(unsupported ? 'contacts.card.unsupported' : 'contacts.card.unknown')}
+              </p>
+            )}
+          </div>
+        )
+      }
       data-integration={i.uid}
     >
-      {/* A save holds the form still, never the answer below: an inert one is not announced. */}
-      <div className={cx(styles['cardHead'])} inert={p.busy}>
-        <KindIcon kind={i.kind} off={i.disabled} />
-        <h3 className={cx(styles['cardTitle'])}>
-          <Button
-            variant="ghost"
-            className={cx(styles['cardToggle'])}
-            aria-expanded={p.open}
-            onPress={p.onToggle}
-          >
-            <span id={id} className={cx(styles['cardName'])}>
-              {label}
-            </span>
-            <span className={cx(styles['cardSummary'])}>{summary}</span>
-            <Icon name={p.open ? 'chevron-up' : 'chevron-down'} />
-          </Button>
-        </h3>
-        {i.disabled && <span className={cx(styles['chip'])}>{tc('contacts.card.disabled')}</span>}
-        {!unsupported && (
-          <Button
-            isDisabled={i.disabled || p.busy}
-            isPending={running}
-            data-field={`${i.uid}|test`}
-            aria-describedby={i.disabled ? `${id}-off` : warns ? `${id} ${id}-test` : id}
-            onPress={p.onTest}
-          >
-            {tc(p.dirty ? 'contacts.card.saveAndTest' : 'contacts.card.test')}
-          </Button>
+      <div className={cx(styles['cardBody'])} inert={p.busy}>
+        {k !== undefined && filling && (
+          <p className={cx(styles['help'])}>
+            <Icon name="info" />
+            <span>{tc(k.help)}</span>
+          </p>
         )}
-        {!p.readOnly && (
-          <IconButton
-            icon="trash-2"
-            aria-label={`${tc('contacts.card.remove')} ${label}`}
-            onPress={p.onRemove}
-          />
+        <div className={cx(styles['fields'])}>{field(false)}</div>
+        {k?.incidents === true && (
+          <p className={cx(styles['hint'])}>
+            {tc(k.tickets === true ? 'contacts.tickets.grouped' : 'contacts.incidents.grouped')}
+          </p>
+        )}
+        {more.length > 0 && (
+          <>
+            <Button
+              variant="ghost"
+              className={cx(styles['advanced'])}
+              aria-expanded={p.advanced}
+              onPress={p.onAdvanced}
+            >
+              <Icon name={p.advanced ? 'chevron-down' : 'chevron-right'} />
+              {tc('contacts.card.advanced')}
+            </Button>
+            {p.advanced && <div className={cx(styles['fields'])}>{more}</div>}
+          </>
+        )}
+        {!unsupported && (
+          <Checkbox
+            isSelected={!i.disabled}
+            isDisabled={p.readOnly}
+            onChange={(on) => {
+              p.onDisable(!on);
+            }}
+          >
+            {tc('contacts.card.enabled')}
+          </Checkbox>
+        )}
+        {k?.incidents === true && i.disabled && i.base !== null && !i.base.disabled && (
+          <p className={cx(styles['hint'])} role="status">
+            {tc('contacts.incidents.left', { name: label })}
+          </p>
         )}
       </div>
-      {i.disabled && !unsupported && (
-        <p id={`${id}-off`} className={cx(styles['hint'])}>
-          {tc('contacts.card.testDisabled')}
-        </p>
-      )}
-      {warns && (
-        <p id={`${id}-test`} className={cx(styles['hint'])}>
-          {k.tickets === true
-            ? tc('contacts.tickets.test')
-            : tc('contacts.incidents.test', { name: label })}
-        </p>
-      )}
-      <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
-      {cardErrors.map((e) => (
-        <p key={e.key} className={cx(styles['fieldError'])} data-field={`${i.uid}|`} tabIndex={-1}>
-          {e.text}
-        </p>
-      ))}
-      {k === undefined && (
-        <p className={cx(styles['hint'])}>
-          {tc(unsupported ? 'contacts.card.unsupported' : 'contacts.card.unknown')}
-        </p>
-      )}
-      {p.open && (
-        <div className={cx(styles['cardBody'])} inert={p.busy}>
-          {k !== undefined && filling && (
-            <p className={cx(styles['help'])}>
-              <Icon name="info" />
-              <span>{tc(k.help)}</span>
-            </p>
-          )}
-          <div className={cx(styles['fields'])}>{field(false)}</div>
-          {k?.incidents === true && (
-            <p className={cx(styles['hint'])}>
-              {tc(k.tickets === true ? 'contacts.tickets.grouped' : 'contacts.incidents.grouped')}
-            </p>
-          )}
-          {more.length > 0 && (
-            <>
-              <Button
-                variant="ghost"
-                className={cx(styles['advanced'])}
-                aria-expanded={p.advanced}
-                onPress={p.onAdvanced}
-              >
-                <Icon name={p.advanced ? 'chevron-down' : 'chevron-right'} />
-                {tc('contacts.card.advanced')}
-              </Button>
-              {p.advanced && <div className={cx(styles['fields'])}>{more}</div>}
-            </>
-          )}
-          {!unsupported && (
-            <Checkbox
-              isSelected={!i.disabled}
-              isDisabled={p.readOnly}
-              onChange={(on) => {
-                p.onDisable(!on);
-              }}
-            >
-              {tc('contacts.card.enabled')}
-            </Checkbox>
-          )}
-          {k?.incidents === true && i.disabled && i.base !== null && !i.base.disabled && (
-            <p className={cx(styles['hint'])} role="status">
-              {tc('contacts.incidents.left', { name: label })}
-            </p>
-          )}
-        </div>
-      )}
-    </section>
+    </FormSection>
   );
 }

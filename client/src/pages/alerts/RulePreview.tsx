@@ -7,7 +7,8 @@
  * one over 11 000 steps at the rule's step is disabled. A truncated answer has the boards'
  * "Partial data" badge, one with warnings "Warnings" (#829, PRF-031).
  */
-import { useId, useMemo, type JSX } from 'react';
+import { useMemo, type JSX } from 'react';
+import { HUES } from '../../alerts/hues';
 import { conditionChip, previewThresholds, severityState } from '../../alerts/condition';
 import type { RuleDraft } from '../../alerts/draft';
 import { errorMessage } from '../../alerts/fieldErrors';
@@ -23,6 +24,7 @@ import { distinctPlan } from '../../vis/distinctColours';
 import { panelUnits } from '../../vis/units';
 import { PanelNotices } from '../board/PanelNotices';
 import styles from './Alerts.module.css';
+import { FormSection } from './shared/FormSection';
 
 const WINDOWS = [
   { id: '1h', ms: 3_600_000 },
@@ -66,7 +68,6 @@ export interface RulePreviewProps {
 }
 
 export function RulePreview(p: RulePreviewProps): JSX.Element {
-  const titleId = useId();
   const { search, window: win, dispatch } = useTimeContext();
   const c = p.draft.condition;
   const lines = previewThresholds(c, p.draft.severity, p.draft.for);
@@ -121,38 +122,38 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
   }
 
   return (
-    <section
-      className={cx(styles['card'], styles['previewCard'])}
-      aria-labelledby={titleId}
+    <FormSection
+      hue={HUES.result}
+      title={title}
+      count={
+        <span className={cx(styles['conditionChip'], state.className)}>
+          {conditionChip(c, p.draft.severity, p.draft.for)}
+        </span>
+      }
+      actions={
+        <>
+          {data !== null && <PanelNotices title={title} completeness={data.completeness} />}
+          {p.presets !== false && (
+            <SegmentedControl<WindowId>
+              label={ta('alerts.preview.window')}
+              value={current ?? null}
+              options={WINDOWS.map((w) => ({
+                id: w.id,
+                label: w.id,
+                isDisabled:
+                  step !== null && !fitsPreview({ fromMs: nowMs - w.ms, toMs: nowMs }, step),
+              }))}
+              onChange={(id) => {
+                dispatch({ type: 'setRange', from: `now-${id}`, to: 'now' });
+              }}
+            />
+          )}
+        </>
+      }
       data-rule-card=""
       data-rule-preview=""
       data-threshold-lines={String(lines?.length ?? 0)}
     >
-      <div className={cx(styles['cardHeader'])}>
-        <h2 id={titleId} className={cx(styles['cardTitle'])}>
-          {title}
-        </h2>
-        <span className={cx(styles['conditionChip'], state.className)}>
-          {conditionChip(c, p.draft.severity, p.draft.for)}
-        </span>
-        <span className={cx(styles['spacer'])} />
-        {data !== null && <PanelNotices title={title} completeness={data.completeness} />}
-        {p.presets !== false && (
-          <SegmentedControl<WindowId>
-            label={ta('alerts.preview.window')}
-            value={current ?? null}
-            options={WINDOWS.map((w) => ({
-              id: w.id,
-              label: w.id,
-              isDisabled:
-                step !== null && !fitsPreview({ fromMs: nowMs - w.ms, toMs: nowMs }, step),
-            }))}
-            onChange={(id) => {
-              dispatch({ type: 'setRange', from: `now-${id}`, to: 'now' });
-            }}
-          />
-        )}
-      </div>
       <div className={cx(styles['previewHost'])} aria-busy={p.fetching}>
         {plan !== null && plan.spec !== null && plan.data !== null && (
           <ChartFrame spec={plan.spec} data={plan.data} fetching={p.fetching} />
@@ -168,6 +169,6 @@ export function RulePreview(p: RulePreviewProps): JSX.Element {
         )}
         {noLine && <span className={cx(styles['hint'])}>{ta('alerts.preview.noLine')}</span>}
       </div>
-    </section>
+    </FormSection>
   );
 }

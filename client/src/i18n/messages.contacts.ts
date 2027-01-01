@@ -53,6 +53,7 @@ export const contactsMessages = {
   'contacts.editor.notFoundBody': 'It may have been deleted.',
   'contacts.editor.loadFailed': 'The contact point could not be loaded',
   'contacts.editor.back': 'All contact points',
+  'contacts.editor.bar': 'Actions for the contact point',
   'contacts.editor.name': 'Name',
   'contacts.editor.namePlaceholder': 'payments-oncall',
   'contacts.editor.version': 'v{n}',

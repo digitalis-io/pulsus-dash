@@ -1,5 +1,5 @@
 /* Alerts › Rules and the rule editor (#528 §4.6): cards of 8 px (`--radius-md`) on `--surface-1`
-   with the card sheen and `--elevation-card`, controls of 6 and 4 px, no pills, 8 px gaps and 28 px
+   (sections of the kit), controls of 6 and 4 px, no pills, 8 px gaps and 28 px
    rows. State colour reaches these only through `stateEncoding` (`--state-colour`, `--state-text`):
    the Condition card's 3 px strip, the severity glyphs and the condition chip. Tokens only. */
 
@@ -18,24 +18,9 @@
   flex: 1;
 }
 
-.secondaryLink:focus-visible,
 .inlineLink:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: var(--size-focus-offset);
-}
-
-.secondaryLink {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border: var(--border-hairline) solid var(--border-control);
-  border-radius: var(--radius);
-  background: var(--control);
-  box-shadow: var(--elevation-1);
-  color: var(--text);
-  font-weight: var(--font-weight-medium);
-  text-decoration: none;
 }
 
 .inlineLink {
@@ -346,8 +331,10 @@
 
 .editorHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--size-control);
 }
 
 .version {
@@ -386,47 +373,6 @@
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-3);
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .card {
-    background: var(--surface-1);
-  }
-}
-
-@media (forced-colors: active) {
-  .card {
-    border: var(--border-hairline) solid CanvasText;
-    background: var(--surface-1);
-  }
-}
-
-.cardHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-control);
-}
-
-.cardTitle {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-lg);
 }
 
 .subTitle {
@@ -494,12 +440,6 @@
   margin: 0;
 }
 
-.queriesCard {
-  background:
-    linear-gradient(180deg, var(--accent-wash), transparent var(--space-16)), var(--material-card),
-    var(--surface-1);
-}
-
 .tenantChip {
   min-width: calc(var(--size-sidebar-collapsed) * 2.5);
 }
@@ -556,25 +496,6 @@
 }
 
 /* Condition */
-
-.conditionCard {
-  padding-top: calc(var(--space-3) + var(--space-0-5));
-}
-
-.strip {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: calc(var(--border-hairline) * 3);
-  background: var(--state-colour);
-}
-
-@media (forced-colors: active) {
-  .strip {
-    background: CanvasText;
-  }
-}
 
 .why {
   margin: 0;
@@ -801,10 +722,6 @@
 }
 
 /* Preview */
-
-.previewCard {
-  gap: var(--space-2);
-}
 
 .conditionChip {
   display: inline-flex;
@@ -1193,10 +1110,8 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: var(--border-hairline) solid var(--hairline);
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--surface-1);
-  box-shadow: var(--elevation-card);
+  background: var(--surface-2);
 }
 
 .managedLock {

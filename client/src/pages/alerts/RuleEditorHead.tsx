@@ -7,13 +7,15 @@
 import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
-import { Link, type To } from 'react-router';
+import type { To } from 'react-router';
 import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { formatDate, formatTime } from '../../i18n/format';
+import { Bar, ChipRow } from '../../kit/Bar';
 import { Button } from '../../kit/Button';
+import { ButtonLink } from '../../kit/ButtonLink';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem } from '../../kit/Menu';
@@ -102,51 +104,61 @@ export function RuleEditorHead(p: {
 }): JSX.Element {
   const { head } = p;
   return (
-    <div className={cx(styles['editorHead'])}>
-      <LinkChip count={p.linkCount} />
-      <span className={cx(styles['version'])}>
-        {head === null
-          ? ta('alerts.editor.unsaved')
-          : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
-      </span>
-      {head?.paused === true && (
-        <span
-          className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
-          data-paused-chip=""
-        >
-          {ta('alerts.editor.pausedChip')}
-        </span>
-      )}
-      {head !== null && <NoDataChip head={head} />}
-      <span className={cx(styles['spacer'])} />
-      {head !== null && (
-        <SilenceButton
-          as="bar"
-          target={{ rule: { uid: head.uid, title: head.spec.title }, labels: {} }}
-        />
-      )}
-      {head !== null && (
-        <MenuTrigger>
-          <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />
-          <Popover placement="bottom end">
-            <Menu aria-label={ta('alerts.editor.menu')}>
-              <MenuItem
-                id={head.paused ? 'resume' : 'pause'}
-                isDisabled={p.actionsOff}
-                onAction={() => {
-                  p.onPause(!head.paused);
-                }}
+    <Bar
+      label={ta('alerts.editor.bar')}
+      chosen={
+        <ChipRow>
+          <div className={cx(styles['editorHead'])}>
+            <LinkChip count={p.linkCount} />
+            <span className={cx(styles['version'])}>
+              {head === null
+                ? ta('alerts.editor.unsaved')
+                : ta('alerts.editor.version', { n: head.version, who: head.updatedBy.name })}
+            </span>
+            {head?.paused === true && (
+              <span
+                className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+                data-paused-chip=""
               >
-                {ta(head.paused ? 'alerts.editor.resume' : 'alerts.editor.pause')}
-              </MenuItem>
-              <MenuItem id="delete" isDisabled={p.deleteOff} onAction={p.onDelete}>
-                {ta('alerts.editor.delete')}
-              </MenuItem>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
-      )}
-    </div>
+                {ta('alerts.editor.pausedChip')}
+              </span>
+            )}
+            {head !== null && <NoDataChip head={head} />}
+          </div>
+        </ChipRow>
+      }
+      actions={
+        <>
+          {head !== null && (
+            <SilenceButton
+              as="bar"
+              target={{ rule: { uid: head.uid, title: head.spec.title }, labels: {} }}
+            />
+          )}
+          {head !== null && (
+            <MenuTrigger>
+              <IconButton icon="ellipsis" aria-label={ta('alerts.editor.menu')} />
+              <Popover placement="bottom end">
+                <Menu aria-label={ta('alerts.editor.menu')}>
+                  <MenuItem
+                    id={head.paused ? 'resume' : 'pause'}
+                    isDisabled={p.actionsOff}
+                    onAction={() => {
+                      p.onPause(!head.paused);
+                    }}
+                  >
+                    {ta(head.paused ? 'alerts.editor.resume' : 'alerts.editor.pause')}
+                  </MenuItem>
+                  <MenuItem id="delete" isDisabled={p.deleteOff} onAction={p.onDelete}>
+                    {ta('alerts.editor.delete')}
+                  </MenuItem>
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+          )}
+        </>
+      }
+    />
   );
 }
 
@@ -166,9 +178,9 @@ export function RuleEditorFooter(p: {
       <p className={cx(styles['footerMessage'])} role="status">
         {p.status}
       </p>
-      <Link to={p.rulesPath} className={cx(styles['secondaryLink'])}>
+      <ButtonLink variant="ghost" to={p.rulesPath}>
         {ta('alerts.editor.cancel')}
-      </Link>
+      </ButtonLink>
       {p.isNew && (
         <Button isDisabled={p.saveOff} onPress={p.onSavePaused}>
           {ta('alerts.editor.savePaused')}

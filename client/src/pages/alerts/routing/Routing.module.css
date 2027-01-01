@@ -89,7 +89,6 @@
 .row[data-lit='true'],
 .pending {
   outline: var(--border-hairline) solid var(--accent);
-  box-shadow: var(--elevation-2);
 }
 
 .row[data-lit='false'] {
@@ -101,8 +100,6 @@
 .pending {
   gap: var(--space-3);
   padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--accent-wash), transparent 40%), var(--surface-1);
 }
 
 /* A label, its operator, its value and Remove, which lines up with the inputs. */

@@ -58,7 +58,7 @@ export function SilenceButton(p: {
         className={cx(styles['button'], styles[as === 'bar' ? 'row' : as])}
         // Many stand in a list: each says what it silences.
         {...(as === 'page' ? {} : { 'aria-label': `${ts('form.silence')} ${target.rule.title}` })}
-        {...(as === 'icon' ? { variant: 'ghost' as const } : {})}
+        {...(as === 'row' ? {} : { variant: 'ghost' as const })}
         excludeFromTabOrder={as === 'row'}
         isDisabled={!may}
         {...(p.describedBy === undefined ? {} : { 'aria-describedby': p.describedBy })}

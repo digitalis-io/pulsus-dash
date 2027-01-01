@@ -14,6 +14,7 @@ import {
   type ContactPoint,
   type ContactPointSummary,
 } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import {
   checkDraft,
   draftOf,
@@ -58,6 +59,7 @@ import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
 import { usePoliteAnnouncer } from '../../../kit/announce';
+import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
@@ -75,8 +77,9 @@ import { useIsLeaving } from '../../../state/useLeaving';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { isApplePlatform } from '../../../theme/platform';
 import pages from '../../pages.module.css';
+import { FormSection } from '../shared/FormSection';
 import { FormErrorSummary } from '../shared/FormErrorSummary';
-import { HUE_CLASS, KindIcon, KindMark } from '../shared/KindIcon';
+import { KindIcon } from '../shared/KindIcon';
 import { CONTACT_POINTS_KEY, useContactPoints } from '../shared/useContactPoints';
 import { routesText, rulesText } from '../shared/UsedByList';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard';
@@ -715,51 +718,63 @@ function Editor({
       data-contact-editor=""
       data-readonly={readOnly ? '' : undefined}
     >
-      <header className={cx(styles['head'])}>
-        <div className={cx(styles['name'])} data-field="|/name">
-          <TextField
-            label={tc('contacts.editor.name')}
-            placeholder={tc('contacts.editor.namePlaceholder')}
-            autoComplete="off"
-            isReadOnly={readOnly || busy}
-            value={draft.name}
-            onChange={(name) => {
-              change((d) => ({ ...d, name }), null, '/name');
-            }}
-            error={nameError}
-          />
-        </div>
-        <p className={cx(styles['facts'])}>{facts}</p>
-        <span className={cx(styles['spacer'])} />
-        <p className={cx(styles['message'])} role="status">
-          {message ?? (reachesNobody ? tc('contacts.editor.reachNobody') : '')}
-        </p>
-        {base !== null && mayWrite && (!managed || managedBy === HEARTBEAT_OWNER) && (
-          <Button
-            isDisabled={busy}
-            onPress={() => {
-              setDeleting(true);
-            }}
-          >
-            {tc('contacts.editor.delete')}
-          </Button>
-        )}
-        {!readOnly && (
-          <Button
-            variant="primary"
-            isDisabled={busy}
-            aria-keyshortcuts={apple ? 'Meta+S' : 'Control+S'}
-            onPress={() => {
-              save();
-            }}
-          >
-            {tc('contacts.editor.save')}
-            <kbd className={cx(styles['kbd'])} aria-hidden="true">
-              {apple ? '⌘S' : 'Ctrl S'}
-            </kbd>
-          </Button>
-        )}
-      </header>
+      <div className={cx(styles['head'])}>
+        <Bar
+          label={tc('contacts.editor.bar')}
+          chosen={
+            <ChipRow>
+              <div className={cx(styles['name'])} data-field="|/name">
+                <TextField
+                  label={tc('contacts.editor.name')}
+                  placeholder={tc('contacts.editor.namePlaceholder')}
+                  autoComplete="off"
+                  isReadOnly={readOnly || busy}
+                  value={draft.name}
+                  onChange={(name) => {
+                    change((d) => ({ ...d, name }), null, '/name');
+                  }}
+                  error={nameError}
+                />
+              </div>
+              <p className={cx(styles['facts'])}>{facts}</p>
+              <p className={cx(styles['message'])} role="status">
+                {message ?? (reachesNobody ? tc('contacts.editor.reachNobody') : '')}
+              </p>
+            </ChipRow>
+          }
+          actions={
+            <>
+              {base !== null && mayWrite && (!managed || managedBy === HEARTBEAT_OWNER) && (
+                <Button
+                  variant="ghost"
+                  isDisabled={busy}
+                  onPress={() => {
+                    setDeleting(true);
+                  }}
+                >
+                  <Icon name="trash-2" />
+                  {tc('contacts.editor.delete')}
+                </Button>
+              )}
+              {!readOnly && (
+                <Button
+                  variant="primary"
+                  isDisabled={busy}
+                  aria-keyshortcuts={apple ? 'Meta+S' : 'Control+S'}
+                  onPress={() => {
+                    save();
+                  }}
+                >
+                  {tc('contacts.editor.save')}
+                  <kbd className={cx(styles['kbd'])} aria-hidden="true">
+                    {apple ? '⌘S' : 'Ctrl S'}
+                  </kbd>
+                </Button>
+              )}
+            </>
+          }
+        />
+      </div>
       <p className={cx(styles['srOnly'])} aria-live="polite">
         {announcer.text}
       </p>
@@ -835,23 +850,21 @@ function Editor({
             />
           ))}
           {!readOnly && draft.integrations.length === 0 && (
-            <section
-              className={cx(styles['choose'])}
-              aria-label={tc('contacts.editor.choose')}
+            <FormSection
+              hue={HUES.points}
+              heading="h3"
+              title={tc('contacts.editor.choose')}
               inert={busy}
             >
-              <h3 className={cx(styles['chooseTitle'])}>{tc('contacts.editor.choose')}</h3>
               <div className={cx(styles['choices'])} data-field="|add">
                 {KINDS.map((k) => (
                   <Button
                     key={k.kind}
-                    className={cx(HUE_CLASS, styles['choice'])}
-                    data-hue={k.hue}
+                    className={cx(styles['choice'])}
                     onPress={() => {
                       add(k);
                     }}
                   >
-                    <KindMark kind={k.kind} />
                     <KindIcon kind={k.kind} large />
                     <span className={cx(styles['choiceText'])}>
                       <span className={cx(styles['choiceName'])}>{tc(k.label)}</span>
@@ -860,7 +873,7 @@ function Editor({
                   </Button>
                 ))}
               </div>
-            </section>
+            </FormSection>
           )}
           {!readOnly && draft.integrations.length > 0 && (
             <div className={cx(styles['line'])} data-field="|add" inert={busy}>

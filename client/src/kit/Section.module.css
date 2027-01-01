@@ -157,7 +157,7 @@
   transition: transform var(--motion-fast) var(--motion-easing-out);
 }
 
-.section[data-collapsed] .sectionChevron {
+.section[data-folded] .sectionChevron {
   transform: none;
 }
 

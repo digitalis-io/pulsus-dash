@@ -46,6 +46,10 @@ async function open(
 }
 const region = (name: string) => screen.findByRole('region', { name });
 const head = () => region('Checkout p99 latency');
+/** The row over the page: the way to other alerts, and what can be done. */
+const row = async (): Promise<HTMLElement> =>
+  (await screen.findByRole('group', { name: 'Actions for the alert' }))
+    .parentElement as HTMLElement;
 type Message = AlertEventMessages['items'][number];
 const message = (over: Partial<Message> = {}): Message => ({
   job: '11111111-1111-1111-1111-111111111111',
@@ -221,7 +225,7 @@ describe('the address', () => {
       e.extra = { previous: { at: ago(90) } };
       e.events.push(one(90, { end: ago(80), endedBy: 'resolved' }));
     });
-    within(await head())
+    within(await row())
       .getByRole('link', { name: 'Older' })
       .focus();
     await s.user.keyboard('{Enter}');
@@ -255,7 +259,7 @@ describe('the address', () => {
     await head();
     await s.user.click(screen.getByRole('radio', { name: /1h|Last 1 hour/ }));
     await s.user.click(await screen.findByRole('button', { name: 'Whole alert' }));
-    await s.user.click(within(await head()).getByRole('button', { name: 'Back to the list' }));
+    await s.user.click(within(await row()).getByRole('button', { name: 'Back to the list' }));
     await list();
     expect(locationOf(s.router)).toContain('/alerts/history?from=now-6h');
   });
@@ -265,7 +269,7 @@ describe('the address', () => {
       e.extra = { previous: { at: ago(90) } };
       e.events.push(one(90, { end: ago(80), endedBy: 'resolved' }));
     });
-    const h = await head();
+    const h = await row();
     expect(within(h).queryByRole('link', { name: 'Newer' })).toBeNull();
     await s.user.click(within(h).getByRole('link', { name: 'Older' }));
     await waitFor(() => {
@@ -291,7 +295,6 @@ describe('the head', () => {
       '19 min',
       'Since 12:44',
       'SEV2',
-      'Not acknowledged',
       '1.82',
       'Alerts when > 75 for 5m',
       'pod=checkout-1',
@@ -303,6 +306,7 @@ describe('the head', () => {
     expect(within(h).getByRole('link', { name: 'Runbook' }).getAttribute('href')).toBe(
       'http://localhost/runbooks/checkout',
     );
+    expect((await row()).textContent).toContain('Not acknowledged');
   });
 
   it.each([
@@ -318,7 +322,7 @@ describe('the head', () => {
     expect(state?.textContent.includes('✓')).toBe(glyph === '✓');
     expect((await head()).textContent).toContain('12:44 to 12:53');
     expect((await head()).textContent).toContain('9 min');
-    expect(within(await head()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
+    expect(within(await row()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 
   it('names the rule itself too, as a narrow header has no room for it', async () => {
@@ -397,10 +401,10 @@ describe('the ack', () => {
   it('acknowledges this run, and takes it back', async () => {
     const s = await open([one(19)]);
     const ack = vi.spyOn(s.api, 'setAlertAck');
-    await s.user.click(within(await head()).getByRole('button', { name: 'Acknowledge' }));
+    await s.user.click(within(await row()).getByRole('button', { name: 'Acknowledge' }));
     expect(await screen.findByText('Acknowledged 13:03')).toBeTruthy();
     expect(ack).toHaveBeenCalledWith(expect.objectContaining({ instance: ID }), ago(19), true);
-    await s.user.click(within(await head()).getByRole('button', { name: 'Undo' }));
+    await s.user.click(within(await row()).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Not acknowledged')).toBeTruthy();
     expect(ack).toHaveBeenLastCalledWith(expect.anything(), ago(19), false);
   });
@@ -409,31 +413,31 @@ describe('the ack', () => {
     const s = await open([one(19)], (e) => {
       e.failures.ack = new ApiError('conflict', 'x');
     });
-    const button = within(await head()).getByRole('button', { name: 'Acknowledge' });
+    const button = within(await row()).getByRole('button', { name: 'Acknowledge' });
     s.stub.events = [one(19, { end: ago(0), endedBy: 'resolved' })];
     await s.user.click(button);
     expect(await screen.findByText('The alert has changed. This is how it is now.')).toBeTruthy();
     await waitFor(async () => {
       expect((await head()).querySelector('[data-state]')?.textContent).toBe('✓Resolved');
     });
-    expect(within(await head()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
+    expect(within(await row()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 
   it('says that it failed otherwise', async () => {
     const s = await open([one(19)], (e) => {
       e.failures.ack = new ApiError('unavailable', 'x');
     });
-    await s.user.click(within(await head()).getByRole('button', { name: 'Acknowledge' }));
+    await s.user.click(within(await row()).getByRole('button', { name: 'Acknowledge' }));
     expect(await screen.findByText('That didn’t work. Try again.')).toBeTruthy();
-    expect((await head()).textContent).toContain('Not acknowledged');
+    expect((await row()).textContent).toContain('Not acknowledged');
   });
 
   it('has no button without the permission', async () => {
     await open([one(19)], (e) => {
       e.extra = { canAck: false };
     });
-    expect((await head()).textContent).toContain('Not acknowledged');
-    expect(within(await head()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
+    expect((await row()).textContent).toContain('Not acknowledged');
+    expect(within(await row()).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 });
 

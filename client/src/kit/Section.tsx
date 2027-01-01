@@ -35,6 +35,8 @@ export interface SectionProps extends Omit<
   readonly isFilled?: boolean;
   /** … with room around it, as a chart has. */
   readonly isPadded?: boolean;
+  /** Below the strip, also of a folded one: what must be seen of it in any case. */
+  readonly always?: ReactNode;
   /** A field over the title and the actions. */
   readonly over?: ReactNode;
   readonly children?: ReactNode;
@@ -53,16 +55,19 @@ export function Section({
   isFilled = false,
   isPadded = false,
   over,
+  always,
   children,
   ...rest
 }: SectionProps): JSX.Element {
   const id = useId();
+  const isSlim = isFolded && (always == null || always === false);
   const swatch = <span aria-hidden="true" className={cx(styles['sectionSwatch'])} />;
   return (
     <section
       {...(rest['aria-label'] === undefined ? { 'aria-labelledby': `${id}-heading` } : {})}
       {...rest}
-      data-collapsed={isFolded ? '' : undefined}
+      data-collapsed={isSlim ? '' : undefined}
+      data-folded={isFolded ? '' : undefined}
       data-filled={isFilled ? '' : undefined}
       data-padded={isPadded ? '' : undefined}
       data-hue={hue}
@@ -105,9 +110,10 @@ export function Section({
           )}
         </div>
       </div>
-      {!isFolded && (
+      {!isSlim && (
         <div id={`${id}-grid`} className={cx(styles['sectionBody'])}>
-          {children}
+          {always}
+          {!isFolded && children}
         </div>
       )}
     </section>

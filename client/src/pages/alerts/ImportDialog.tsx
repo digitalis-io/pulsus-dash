@@ -253,7 +253,7 @@ export function ImportDialog({ isOpen, onOpenChange, onImported }: ImportDialogP
   return (
     <ModalDialog
       title={ta('alerts.import.title')}
-      icon="git-branch"
+      icon="import"
       size="wide"
       isOpen={isOpen}
       onOpenChange={onOpenChange}
