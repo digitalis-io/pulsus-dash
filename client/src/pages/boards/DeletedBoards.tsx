@@ -81,17 +81,19 @@ function Row({
     <tr data-row={index}>
       <td className={cx(styles['name'])}>
         <span className={cx(styles['cell'])}>
-          <Icon name="layout-dashboard" className={cx(styles['board'])} />
-          <Link
-            to={to}
-            state={BOARD_LINK_STATE}
-            className={cx(pages['rowLink'], styles['link'])}
-            title={row.title}
-            onPointerEnter={preload}
-            onFocus={preload}
-          >
-            <Name title={row.title} query={query} />
-          </Link>
+          <span className={cx(styles['named'])}>
+            <Icon name="layout-dashboard" className={cx(styles['board'])} />
+            <Link
+              to={to}
+              state={BOARD_LINK_STATE}
+              className={cx(pages['rowLink'], styles['link'])}
+              title={row.title}
+              onPointerEnter={preload}
+              onFocus={preload}
+            >
+              <Name title={row.title} query={query} />
+            </Link>
+          </span>
           {isNew && <span className={cx(styles['aside'])}>{taken}</span>}
           {row.private && !isBack && <span className={cx(styles['aside'])}>{td('private')}</span>}
         </span>

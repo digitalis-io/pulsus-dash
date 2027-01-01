@@ -157,7 +157,7 @@ Type a part of a name to find one, without its accents if you like; where not ev
 
 **Bring back** puts a board into the folder it was in, with its versions, its stars, its link and its links to alert rules. The row stays and says where the board is now, with **Open**.
 
-- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, the page says that the folder was made and is empty.
+- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, or you choose another place for it after that, the folder that was made stays where it is, and the page says so; delete it if you don't need it. If a folder of that name is there already, choose that one.
 - **Link is taken by “…”**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
 - **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
 - A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.

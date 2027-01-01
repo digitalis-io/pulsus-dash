@@ -141,13 +141,15 @@ widget never reaches anything on this page.
 | File | What |
 |---|---|
 | `DeletedBoards.tsx` | The page: reads 50 at a time (`useInfiniteQuery`, `['deletedBoards', tenant, q]`, never taken as fresh), the rows, and bringing one back at once |
+| `madeFolders.ts` | The folders that a dialog makes again, and what is said of them |
 | `BringBackDialog.tsx` | What is asked first: where to, and whether everyone may see it. A `ChangeDialog` with the `FolderPicker` of Move to… |
 | `BoardTable.tsx` | The table, its heads, the way to a folder, the date and the line of what went wrong, for the Boards page and for this one |
 | `deletedText.ts`, `i18n/messages.deletedBoards.ts` | The strings, and what a refusal means |
 
 - **The search** is the server's and in the address (`q`, `useSearchText`), as on the Boards page. The server doesn't look past accents, so what the page has read of all deleted boards is searched too (`foundOf`); while older ones aren't read, an empty answer says so. Until the server answers, it is neither counted nor said that there are none.
-- **A board that is back** keeps its row: the page remembers it by its uid and when it was deleted, so one that is deleted again is a deleted board again. Any change of the boards' lists reads this one again (`invalidateBoardLists`), and a failed read leaves the rows. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
-- **The folder made again** (`POST /folders`) is remembered until the board is in it, so a second try makes no other, and it moves along when another place is chosen. If the answer to making it was lost, the next try looks for it first. If the dialog closes without the board in it, the page says that it is empty.
+- **A board that is back** keeps its row: the page remembers it by its uid and when it was deleted, so one that is deleted again is a deleted board again. Any change of the boards or folders, here or in another window, reads this list again (`invalidateBoardFolders`, and `boardTree` on the channel), and a failed read leaves the rows. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
+- **Where to** is always sent, also without a question: the folder that the row names. If that was deleted since, or went to the other area, the server refuses, the page says so and the list is read again. So a board never comes back into the folder around it unasked.
+- **The folder made again** (`POST /folders`) gets a uid of the dialog's choice, one for each place, so a second try after a lost answer is about that folder alone: `uid_taken` means that it is there. Somebody else's folder of that name is refused as a name that is taken. Nothing is moved: if another place is chosen, the first folder stays. When the dialog is done, the tree is read, and the page says of each folder that is left where it was made, that it is empty if that is so, and that the board may be in it if no answer came. Cancel stops what comes next, but not what was sent, and the page says it after that.
 - **Widths.** The list changes by its own room, not by the window's: below 960 px its rows have three lines. The Boards page's buttons wrap.
 - **Refusals.** `private` opens the dialog, or asks in it. `not_deleted` and a 404 read the list again. A cursor that isn't valid any more reads it from the start. Only an error without an answer (`isUnanswered`) is told as not known.
 - **Not yet:** looking at a deleted board as it was comes with the page of a version.

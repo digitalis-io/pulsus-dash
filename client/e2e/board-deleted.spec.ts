@@ -134,4 +134,60 @@ test.describe('e2e:board-deleted', () => {
       for (const text of ['Folder is gone', 'Nov 2026', 'Ada Admin'])
         await expect(row(page, 'Replication').getByText(text)).toBeInViewport({ ratio: 1 });
     });
+
+  for (const width of [390, 500, 640, 768, 1024, 1280])
+    test(`long names fit too, beside their picture, at ${String(width)} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const long = 'Service overview of everything we look after for the other teams';
+      const around = 'Platform team weekly reviews and reports';
+      await seedTree(page, {
+        folders: [
+          ['around', around],
+          ['gone', 'Services we look after for other teams', 'around'],
+        ],
+        boards: [
+          ['l-1', long, 'gone'],
+          ['l-2', 'Service overview', 'around'],
+        ],
+      });
+      await open(page, '/t/demo/boards?folder=gone');
+      const wider = (): Promise<number> =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+      expect(await wider()).toBeLessThanOrEqual(0);
+      await remove(page, long, 'Delete');
+      await remove(page, 'Services we look after for other teams', 'Delete folder');
+      await remove(page, 'Service overview', 'Delete');
+      await toDeleted(page);
+      await expect(row(page, long)).toContainText('Folder is gone');
+      // The stub has one person; a name of 60 characters with nowhere to break is the worst.
+      const main = page.getByRole('main');
+      await main.getByText('Ada Admin').evaluateAll((cells) => {
+        for (const c of cells) c.textContent = 'A'.repeat(60);
+      });
+      expect(await wider()).toBeLessThanOrEqual(0);
+      const seen = await main.getByRole('table').evaluate((t) => {
+        const end = t.getBoundingClientRect().right;
+        return [...t.querySelectorAll('tbody tr')].map((r) => {
+          const name = r.querySelector('a');
+          const a = name?.previousElementSibling?.getBoundingClientRect();
+          const b = name?.getBoundingClientRect();
+          // The place too: its first words are beside its picture.
+          const words = r.querySelectorAll('td:nth-child(2) [title] > *');
+          const c = words[0]?.getBoundingClientRect();
+          const d = words[1]?.getClientRects()[0];
+          return {
+            past: [...r.children].filter((c) => c.getBoundingClientRect().right > end + 1).length,
+            isBeside: a !== undefined && b !== undefined && a.right <= b.left && a.bottom > b.top,
+            isPlaceBeside:
+              c !== undefined && d !== undefined && c.right <= d.left && c.bottom > d.top,
+          };
+        });
+      });
+      expect(seen).toEqual([
+        { past: 0, isBeside: true, isPlaceBeside: true },
+        { past: 0, isBeside: true, isPlaceBeside: true },
+      ]);
+    });
 });

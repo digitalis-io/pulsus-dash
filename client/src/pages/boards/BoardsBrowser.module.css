@@ -212,7 +212,21 @@
   padding-left: var(--space-6);
 }
 
-.table[data-deleted] .cell > :first-child {
+/* The picture and the name stay on one line. */
+.named {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.named > :first-child {
+  flex: none;
+}
+
+.table[data-deleted] .cell > .named {
+  flex: 0 1 auto;
+  max-width: calc(100% + var(--space-6));
   margin-left: calc(0px - var(--space-6));
 }
 
@@ -487,11 +501,31 @@
     order: 1;
   }
 
-  .table[data-deleted] .way {
-    flex-wrap: wrap;
+  .table[data-deleted] .by {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
 
-  .table[data-deleted] .lead {
+  /* As text after its picture: it goes on in the next line, and is never cut. */
+  .table[data-deleted] .was {
+    row-gap: 0;
+  }
+
+  .table[data-deleted] .way {
     display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .table[data-deleted] .way > :first-child {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .table[data-deleted] :is(.lead, .last) {
+    display: inline;
+    white-space: normal;
   }
 }
