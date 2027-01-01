@@ -53,7 +53,7 @@ func TestTraceListsContract(t *testing.T) {
 	}
 	q.Traces, q.Query = len(ids), `{ trace:id =~ "`+strings.Join(ids, "|")+`" } | select(span:parentID, name, kind, status, span."a b")`
 	n := 0
-	err = c.TraceSteps(ctxWithin(t, 30*time.Second), rc, q, func(x *StepsOf) {
+	comp, err = c.TraceSteps(ctxWithin(t, 30*time.Second), rc, q, func(x *StepsOf) {
 		n++
 		tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
 		path := tree.Path()
@@ -61,7 +61,7 @@ func TestTraceListsContract(t *testing.T) {
 			t.Errorf("%d of %d steps, several beginnings: %t, %d stretches, %d ns of %d ms", len(x.Steps), x.Matched, tree.MadeUp, len(path), tree.Length, x.DurationMs)
 		}
 	})
-	if err != nil || n != len(ids) {
-		t.Errorf("%d of %d traces, %v", n, len(ids), err)
+	if err != nil || n != len(ids) || comp.Truncated {
+		t.Errorf("%d of %d traces, %+v, %v", n, len(ids), comp, err)
 	}
 }

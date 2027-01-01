@@ -133,7 +133,7 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 	if !wider {
 		totals = values
 	}
-	s := newLeftOut(comps[0])
+	s := newLeftOut(comps[:]...)
 	n := totalsOf(totals)
 	out.Selected, out.Others = n[0], n[1]
 	if n[0] == 0 || n[1] == 0 {
@@ -142,7 +142,7 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 		return out, nil
 	}
 	picked := pickCandidates(values, n)
-	sample, err := a.sampleRequests(ctx, t, q, sel)
+	sample, err := a.sampleRequests(ctx, t, q, sel, s)
 	if err != nil {
 		return out, err
 	}
@@ -300,8 +300,8 @@ type sampledRequest struct {
 	durationNs int64
 }
 
-// sampleRequests finds requests of each side, the most recent of each of a few stretches of time.
-func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesAsked, sel selection) ([]sampledRequest, error) {
+// sampleRequests finds requests of each side, the most recent of each of a few stretches of time, and notes in s what isn't known.
+func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesAsked, sel selection, s *leftOut) ([]sampledRequest, error) {
 	type part struct {
 		from, to int64
 		side     int
@@ -350,6 +350,7 @@ func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesA
 	var out []sampledRequest
 	seen := map[string]bool{} // the selected ones come first, so a request that has steps on both sides is one of them
 	for i, r := range found {
+		s.merge(r.Completeness)
 		for _, x := range r.Traces {
 			if !seen[x.TraceID] {
 				seen[x.TraceID] = true
@@ -407,8 +408,9 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 	}
 	room := make([]int, len(keys))
 	parts, crowded := 0, false
-	failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) error {
-		return a.stepsOf(ctx, q.rc, q.listWindow, chunks[i], keys, func(x *pulsusdb.StepsOf) {
+	comps := make([]pulsusdb.Completeness, len(chunks))
+	failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) (err error) {
+		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, chunks[i], keys, func(x *pulsusdb.StepsOf) {
 			n, asked := at[x.ID]
 			if !asked || len(x.Steps) == 0 {
 				return
@@ -439,6 +441,7 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 				}
 			}
 		})
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -447,6 +450,7 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 	if missed == len(chunks) && missed > 0 {
 		return nil, why
 	}
+	s.merge(comps...)
 	if missed > 0 {
 		s.missing(counted(missed, "read of the requests failed or took too long, so the sample is smaller", "reads of the requests failed or took too long, so the sample is smaller"))
 	}

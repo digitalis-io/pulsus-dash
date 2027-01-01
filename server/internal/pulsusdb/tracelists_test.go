@@ -61,7 +61,7 @@ const stepsID = "a2cff4fd902ec807db3dc1d308a50487"
 func stepsOf(t *testing.T, body string, as ...func(string) bool) (out []StepsOf, err error) {
 	t.Helper()
 	u := newUpstream(t, answer(200, body))
-	err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
+	_, err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
 		c := *x
 		c.Steps = nil
 		for _, s := range x.Steps { // what each gets is written over
@@ -130,6 +130,21 @@ func TestTraceSteps(t *testing.T) {
 	}
 }
 
+// A search by ids that stopped early says so, wherever in the answer that stands.
+func TestTraceStepsStopped(t *testing.T) {
+	for _, c := range []struct {
+		body    string
+		stopped bool
+	}{{`{"traces":[],"metrics":{"completedJobs":1,"totalJobs":3}}`, true}, {`{"metrics":{"completedJobs":1,"totalJobs":3},"traces":[]}`, true},
+		{`{"traces":[],"metrics":{"completedJobs":3,"totalJobs":3}}`, false}, {`{"traces":[]}`, false}} {
+		u := newUpstream(t, answer(200, c.body))
+		comp, err := New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+		if err != nil || comp.Stopped != c.stopped || comp.Truncated != c.stopped || (len(comp.Warnings) == 1) != c.stopped {
+			t.Errorf("%s: %+v %v", c.body, comp, err)
+		}
+	}
+}
+
 // Whoever has gone ends the read, and its place is free.
 func TestTraceListsCancel(t *testing.T) {
 	began := make(chan struct{}, 1)
@@ -144,7 +159,7 @@ func TestTraceListsCancel(t *testing.T) {
 	for range 2 {
 		ctx, cancel := context.WithCancel(ctxWithin(t, 10*time.Second))
 		go func() { <-began; cancel() }()
-		if err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
+		if _, err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
 			t.Errorf("%v", err)
 		}
 		cancel()

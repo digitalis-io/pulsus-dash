@@ -298,29 +298,36 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	}
 	found := map[string]heldTrace{}
 	type part struct {
-		id      string
-		startNs int64
-		about   bool
+		id                  string
+		startNs, durationNs int64
+		matched             int
+		about               bool // what the search says of this trace; not that it stopped early
 	}
 	var parts []part
-	err := t.read(ctx, func() error {
-		return a.stepsOf(ctx, rc, win, ids, as, func(x *pulsusdb.StepsOf) {
+	var comp pulsusdb.Completeness
+	err := t.read(ctx, func() (err error) {
+		comp, err = a.stepsOf(ctx, rc, win, ids, as, func(x *pulsusdb.StepsOf) {
 			if len(x.Steps) == 0 {
 				return
 			}
 			h := heldOf(heldIn(x, split))
-			if h.about, h.open = partOf(x); h.about {
-				h.durationNs = max(h.durationNs, x.DurationMs*int64(time.Millisecond))
-			}
-			if (h.about || h.open) && x.Matched <= wholeSteps {
-				parts = append(parts, part{x.ID, x.StartNs, h.about})
-			}
+			h.about, h.open = partOf(x)
+			parts = append(parts, part{x.ID, x.StartNs, x.DurationMs * int64(time.Millisecond), x.Matched, h.about})
 			found[x.ID] = h
 		})
+		return err
 	})
 	if err != nil {
 		return api.TraceHeldResponse{}, err
 	}
+	parts = slices.DeleteFunc(parts, func(x part) bool {
+		h := found[x.id]
+		if h.about = h.about || comp.Stopped; h.about { // nobody knows which traces a search that stopped early didn't read to their ends
+			h.durationNs = max(h.durationNs, x.durationNs)
+			found[x.id] = h
+		}
+		return !h.about && !h.open || x.matched > wholeSteps
+	})
 	slices.SortFunc(parts, func(x, y part) int {
 		if x.about != y.about {
 			return map[bool]int{true: -1, false: 1}[x.about]
@@ -346,6 +353,7 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	}
 	out := api.TraceHeldResponse{Traces: make([]api.TraceHeld, 0, len(ids))}
 	s, about, unnamed, open := newLeftOut(), 0, 0, 0
+	s.merge(comp)
 	for _, id := range ids {
 		h, ok := found[id]
 		if !ok {
@@ -362,7 +370,9 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		}
 		out.Traces = append(out.Traces, api.TraceHeld{TraceId: id, DurationNs: h.durationNs, Errors: h.errors, About: h.about, Strip: h.strip, Most: h.most})
 	}
-	if n := len(ids) - len(out.Traces); n > 0 {
+	if n := len(ids) - len(out.Traces); n > 0 && comp.Stopped {
+		s.info(counted(n, "trace wasn't found before the search stopped", "traces weren't found before the search stopped"))
+	} else if n > 0 {
 		s.info(counted(n, "trace wasn't found in this time, or is no longer kept", "traces weren't found in this time, or are no longer kept"))
 	}
 	if about > 0 {

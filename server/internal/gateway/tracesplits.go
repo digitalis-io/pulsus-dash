@@ -65,7 +65,7 @@ func (a *analysisRoutes) serveSplits(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, out)
 }
 
-// splitsOf looks at the most recent traces of q. all: nothing failed on the way, so the answer may be kept.
+// splitsOf looks at the most recent traces of q. all: nothing failed or stopped early on the way, so the answer may be kept.
 func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) (out api.TraceSplitsResponse, all bool, err error) {
 	out.Items = []api.TraceSplit{}
 	var found *pulsusdb.TraceSearchResult
@@ -76,9 +76,10 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		return out, false, err
 	}
 	s := newLeftOut()
+	s.merge(found.Completeness)
 	if len(found.Traces) == 0 {
 		out.Completeness = toAPI(s.c)
-		return out, true, nil
+		return out, !s.c.Stopped, nil
 	}
 	rounds, unread, err := a.splitCandidates(ctx, t, q, found.Traces)
 	if err != nil {
@@ -110,9 +111,10 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		}
 	}
 	seed := maphash.MakeSeed()
-	failed, err := a.some(ctx, t, len(reads), func(ctx context.Context, i int) error {
+	comps := make([]pulsusdb.Completeness, len(reads))
+	failed, err := a.some(ctx, t, len(reads), func(ctx context.Context, i int) (err error) {
 		r := reads[i].of
-		return a.stepsOf(ctx, q.rc, q.listWindow, reads[i].ids, r.as, func(x *pulsusdb.StepsOf) {
+		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, reads[i].ids, r.as, func(x *pulsusdb.StepsOf) {
 			if len(x.Steps) == 0 {
 				return
 			}
@@ -132,6 +134,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 				return strconv.FormatUint(maphash.String(seed, x.Steps[tree.Order[i]].Name), 36), true
 			})
 		})
+		return err
 	})
 	if err != nil {
 		return out, false, err
@@ -164,7 +167,8 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 	for _, x := range best {
 		out.Items = append(out.Items, api.TraceSplit{Attribute: toAPIAttribute(x.at), Values: x.Values, Coverage: float32(x.Coverage), Score: float32(x.Score)})
 	}
-	all = unread.all()
+	s.merge(comps...)
+	all = unread.all() && !s.c.Stopped
 	if missed > 0 {
 		all = false
 		s.missing(counted(missed, "read of the steps failed or took too long, so fewer traces were looked at", "reads of the steps failed or took too long, so fewer traces were looked at"))

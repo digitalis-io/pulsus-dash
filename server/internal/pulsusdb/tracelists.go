@@ -154,18 +154,21 @@ type StepsOf struct {
 }
 
 // TraceSteps reads the steps of the traces q.IDs with one search and hands each trace to each as soon as it was read. What each
-// gets is valid during the call alone, so no more than one trace is held.
-func (c *Client) TraceSteps(ctx context.Context, rc *core.RequestCtx, q TraceStepsQuery, each func(*StepsOf)) error {
+// gets is valid during the call alone, so no more than one trace is held. Whether the source stopped early is known at the end only: then
+// any of the traces may have more steps than it says.
+func (c *Client) TraceSteps(ctx context.Context, rc *core.RequestCtx, q TraceStepsQuery, each func(*StepsOf)) (Completeness, error) {
 	if q.Traces < 1 || q.StartNs < 0 || q.EndNs < q.StartNs {
-		return protocolError()
+		return Completeness{}, protocolError()
 	}
 	cl := call{route: "traces_steps", method: http.MethodGet, path: "/api/traces/v1/search", query: q.Query,
 		form: url.Values{"q": {q.Query}, "start": {nsParam(q.StartNs)}, "end": {nsParam(q.EndNs)},
 			"limit": {strconv.Itoa(q.Traces)}, "spss": {strconv.Itoa(traceSpans)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: min(c.o.Limits.DataBody, maxTraceBody), capped: true, retry: true}
 	r := stepsReader{as: q.Attributes}
-	_, err := c.traceObject(ctx, rc, cl, 0, func(d *upstreamDecoder, _ *compBuilder, key string) error {
-		if key == "traces" {
+	var jobs jobCount
+	return c.traceObject(ctx, rc, cl, 0, func(d *upstreamDecoder, _ *compBuilder, key string) error {
+		switch key {
+		case "traces":
 			return eachElement(d, func() error {
 				if err := r.trace(d); err != nil {
 					return err
@@ -173,10 +176,11 @@ func (c *Client) TraceSteps(ctx context.Context, rc *core.RequestCtx, q TraceSte
 				each(&r.t)
 				return nil
 			}, tokObjStart)
+		case "metrics":
+			return jobs.read(d)
 		}
 		return skipValue(d)
-	}, nil)
-	return err
+	}, jobs.mark)
 }
 
 // stepsReader reads traces one after the other into the same place.
