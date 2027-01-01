@@ -30,6 +30,7 @@ type streams struct {
 	n      int
 	bytes  int64
 	day    int
+	since  int64 // ms; 0: always
 }
 
 func (s streams) has() map[string]string {
@@ -46,6 +47,7 @@ type logWorld struct {
 	streams []streams
 	limit   int
 	silent  *regexp.Regexp // of what it is asked: kind, then selector
+	slow    time.Duration  // of every answer
 	lines   lineSource
 	mu      sync.Mutex
 	asked   []string
@@ -60,7 +62,7 @@ func (s *logWorld) fit(r *http.Request) (out []streams) {
 	ns, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
 	day := time.Unix(0, ns-1).UTC().Day()
 	for _, x := range s.streams {
-		has, ok := x.has(), x.day == 0 || x.day == day
+		has, ok := x.has(), (x.day == 0 || x.day == day) && x.since*1e6 < ns
 		for _, m := range oneMatcher.FindAllStringSubmatch(r.Form.Get("query"), -1) {
 			text, _ := strconv.Unquote(m[3])
 			yes := has[m[1]] == text
@@ -93,6 +95,7 @@ func (s *logWorld) serve(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
+	time.Sleep(s.slow)
 	fit, values := s.fit(r), map[string]map[string]int64{} // of a label, the bytes of each
 	n := 0
 	for _, x := range fit {
