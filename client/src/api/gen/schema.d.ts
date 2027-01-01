@@ -2668,7 +2668,7 @@ export interface paths {
         put?: never;
         /**
          * Find what tells the steps of traces apart
-         * @description The attributes by whose values the steps of the traces of a query can be told apart, the one to take first: the one whose value changes most at calls from one place to another, and least inside. Looked at are the 200 most recent traces, and for which attributes there are, up to ten of them that are read whole. The query may have several `{ … }`. An answer is kept for ten minutes for the same query and length of time. Hand-written handler; excluded from server generation.
+         * @description The attributes by whose values the steps of the traces of a query can be told apart, the one to take first: the one whose value changes most at calls from one place to another, and least inside. Looked at are the 200 most recent traces, and for which attributes there are, up to ten of them that are read whole. The query may have several `{ … }`. An answer is kept for ten minutes for the same query and length of time, unless there were no traces, or a read failed, was too slow or stopped early. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceSplits"];
         delete?: never;
@@ -2688,7 +2688,7 @@ export interface paths {
         put?: never;
         /**
          * Count steps by attributes
-         * @description How many steps of a query have each value of one to three attributes, how many of them failed, and how long half of them and 95 of 100 took at most. All steps in the time are counted. With `usual` the same for the time a day before, with `points` how many steps there were in equal slices of the time. A query about two steps of one request is refused with `traces.two_steps`. Hand-written handler; excluded from server generation.
+         * @description How many steps of a query have each value of one to three attributes, how many of them failed, and how long half of them and 95 of 100 took at most. All steps in the time are counted. With `usual` the same for the time a day before, with `points` how many steps there were in equal slices of the time. The source gives at most 1,000 numbers a read, one for each group and status of its steps, and refuses more with 422: so some hundreds of groups are the most, not always 500. A query about two steps of one request is refused with `traces.two_steps`. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceGroups"];
         delete?: never;
@@ -2708,7 +2708,7 @@ export interface paths {
         put?: never;
         /**
          * Find what is different about a part of the requests
-         * @description What the requests with steps in a part of the picture, by when they began and how long they took, have that the others do not: the values whose shares of the requests differ most, counted over up to 200 requests of each side with all their steps. A request has a value when one of its steps has it. Hand-written handler; excluded from server generation.
+         * @description What the requests with steps in a part of the picture, by when they began and how long they took, have that the others do not: the values whose shares of the requests differ most, counted over up to 200 requests of each side with all their steps. A request has a value when one of its steps has it. Which attributes are counted is learnt from the steps that meet the query and its filters, but for the condition that takes only first steps; with other conditions `completeness.infos` says that more may be different. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceCompare"];
         delete?: never;
@@ -3834,7 +3834,7 @@ export interface components {
             score: number;
         };
         TraceSplitsResponse: {
-            /** @description The one to take first. The name of the steps is always among them: first when no attribute has a score above 0, else last */
+            /** @description The one to take first. When traces were looked at, the name of the steps is always among them: first when no attribute has a score above 0, else last. Empty when there were no traces */
             items: components["schemas"]["TraceSplit"][];
             /** @description How many traces were looked at, up to 100 steps of each */
             traces: number;
@@ -3877,9 +3877,9 @@ export interface components {
             p50_ns: number | null;
             /** Format: int64 */
             p95_ns: number | null;
-            /** @description A day before. Not there when that time has no such step, was not asked for or could not be read; `completeness` says the last */
+            /** @description A day before. Not there when that time has no such step, was not asked for, or could not be read or counted to the end; `completeness` says the last */
             usual?: components["schemas"]["TraceGroupNumbers"];
-            /** @description Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for */
+            /** @description Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for. Not there when they could not be read or counted to the end, which `completeness` says */
             line?: number[];
         };
         TraceGroupsResponse: {
@@ -3978,9 +3978,9 @@ export interface components {
             /** Format: int64 */
             duration_ns: number;
             errors: number;
-            /** @description Worked out from a part of its steps, so `strip`, `most` and `errors` may be others */
+            /** @description Worked out from a part of its steps, so `strip`, `most` and `errors` may be others: it has more than were read, the search stopped early, or steps without a usable id or beginning were left out */
             about: boolean;
-            /** @description Without gaps, until the first step ended. Of more than 64 stretches the shortest are joined to the one before */
+            /** @description Without gaps, until the first step ended; empty when that has no length. Of more than 64 stretches the shortest are joined to the one before */
             strip: components["schemas"]["TraceHeldStretch"][];
             /** @description Who held it longest, by the steps of one value and name. null: nobody may be named, since no one held a quarter of it, or it can not be told whether other steps were waited for */
             most: components["schemas"]["TraceHeldMost"] | null;

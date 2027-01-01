@@ -12696,12 +12696,12 @@ type TraceGroup struct {
 	Count  int64 `json:"count"`
 	Failed int64 `json:"failed"`
 
-	// Line Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for
+	// Line Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for. Not there when they could not be read or counted to the end, which `completeness` says
 	Line  *[]float32 `json:"line,omitempty"`
 	P50Ns *int64     `json:"p50_ns"`
 	P95Ns *int64     `json:"p95_ns"`
 
-	// Usual A day before. Not there when that time has no such step, was not asked for or could not be read; `completeness` says the last
+	// Usual A day before. Not there when that time has no such step, was not asked for, or could not be read or counted to the end; `completeness` says the last
 	Usual *TraceGroupNumbers `json:"usual,omitempty"`
 
 	// Values One for each of `by`, in its order
@@ -12768,7 +12768,7 @@ type TraceHeadLine struct {
 
 // TraceHeld defines model for TraceHeld.
 type TraceHeld struct {
-	// About Worked out from a part of its steps, so `strip`, `most` and `errors` may be others
+	// About Worked out from a part of its steps, so `strip`, `most` and `errors` may be others: it has more than were read, the search stopped early, or steps without a usable id or beginning were left out
 	About      bool  `json:"about"`
 	DurationNs int64 `json:"duration_ns"`
 	Errors     int   `json:"errors"`
@@ -12776,7 +12776,7 @@ type TraceHeld struct {
 	// Most Who held it longest, by the steps of one value and name. null: nobody may be named, since no one held a quarter of it, or it can not be told whether other steps were waited for
 	Most *TraceHeldMost `json:"most"`
 
-	// Strip Without gaps, until the first step ended. Of more than 64 stretches the shortest are joined to the one before
+	// Strip Without gaps, until the first step ended; empty when that has no length. Of more than 64 stretches the shortest are joined to the one before
 	Strip   []TraceHeldStretch `json:"strip"`
 	TraceId string             `json:"trace_id"`
 }
@@ -12971,7 +12971,7 @@ type TraceSplitsRequest struct {
 type TraceSplitsResponse struct {
 	Completeness Completeness `json:"completeness"`
 
-	// Items The one to take first. The name of the steps is always among them: first when no attribute has a score above 0, else last
+	// Items The one to take first. When traces were looked at, the name of the steps is always among them: first when no attribute has a score above 0, else last. Empty when there were no traces
 	Items []TraceSplit `json:"items"`
 
 	// Traces How many traces were looked at, up to 100 steps of each

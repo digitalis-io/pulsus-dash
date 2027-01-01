@@ -17,6 +17,130 @@ var (
 	ErrBatchAlreadyClosed = errors.New("batch already closed")
 )
 
+const closeMark = `-- name: CloseMark :batchexec
+UPDATE silenced_alerts SET muted_to = $1::timestamptz WHERE org_id = $2 AND rule_id = $3 AND labels_hash = $4
+  AND (silence_id = $5) IS TRUE AND starts_at = $6 AND state = $7 AND muted_from = $8
+`
+
+type CloseMarkBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type CloseMarkParams struct {
+	MutedTo    pgtype.Timestamptz
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	SilenceID  pgtype.UUID
+	StartsAt   pgtype.Timestamptz
+	State      string
+	MutedFrom  pgtype.Timestamptz
+}
+
+// CloseMark ends a mark; one statement for each, so that the plan doesn't depend on how many there are. IS TRUE: see OpenNewMarks.
+func (q *Queries) CloseMark(ctx context.Context, arg []CloseMarkParams) *CloseMarkBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.MutedTo,
+			a.OrgID,
+			a.RuleID,
+			a.LabelsHash,
+			a.SilenceID,
+			a.StartsAt,
+			a.State,
+			a.MutedFrom,
+		}
+		batch.Queue(closeMark, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &CloseMarkBatchResults{br, len(arg), false}
+}
+
+func (b *CloseMarkBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *CloseMarkBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
+const dropMark = `-- name: DropMark :batchexec
+DELETE FROM silenced_alerts WHERE org_id = $1 AND rule_id = $2 AND labels_hash = $3
+  AND (silence_id = $4) IS TRUE AND starts_at = $5 AND state = $6 AND muted_from = $7
+`
+
+type DropMarkBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type DropMarkParams struct {
+	OrgID      pgtype.UUID
+	RuleID     pgtype.UUID
+	LabelsHash []byte
+	SilenceID  pgtype.UUID
+	StartsAt   pgtype.Timestamptz
+	State      string
+	MutedFrom  pgtype.Timestamptz
+}
+
+// DropMark deletes a mark that has no time in it.
+func (q *Queries) DropMark(ctx context.Context, arg []DropMarkParams) *DropMarkBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.OrgID,
+			a.RuleID,
+			a.LabelsHash,
+			a.SilenceID,
+			a.StartsAt,
+			a.State,
+			a.MutedFrom,
+		}
+		batch.Queue(dropMark, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &DropMarkBatchResults{br, len(arg), false}
+}
+
+func (b *DropMarkBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *DropMarkBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}
+
 const upsertEvalStat = `-- name: UpsertEvalStat :batchexec
 INSERT INTO rule_eval_stats (org_id, rclass, hour, rule_id, evals, errors, late, missed, missed_ranges, dur_sum_ms, dur_max_ms)
 VALUES (pulsus_org(), pulsus_rclass('eval_health'), $1, $2, 1, $3::int, $4::int, $5::int,

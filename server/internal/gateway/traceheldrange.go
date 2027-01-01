@@ -176,7 +176,7 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 		var reads []func(context.Context) error
 		for ids := range slices.Chunk(ids, per) {
 			reads = append(reads, func(ctx context.Context) error {
-				return a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) {
+				_, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) {
 					if len(x.Steps) == 0 {
 						return
 					}
@@ -187,6 +187,7 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 						slicesRead[k].add(h)
 					}
 				})
+				return err
 			})
 		}
 		if err := a.all(ctx, t, reads...); err != nil {

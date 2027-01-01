@@ -233,7 +233,7 @@ describe('unit:add-to-board from the page', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((m) => m.textContent),
-    ).toEqual(['Alert me', 'Copy link']);
+    ).toEqual(['Save query…', 'Alert me', 'Copy link']);
     cleanup();
     localStorage.clear();
     const app = renderApp(url('{job="a"}'), { api: personalApi() });

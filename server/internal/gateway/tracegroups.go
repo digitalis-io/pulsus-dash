@@ -123,9 +123,10 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 	}
 	var lines []*pulsusdb.TraceSeries
 	points := 0 // of each line
+	var ofLines pulsusdb.Completeness
 	if g.points > 0 && len(now.counts) > 0 {
 		more = append(more, func(ctx context.Context) (err error) {
-			lines, points, err = a.groupLines(ctx, q, g)
+			lines, points, ofLines, err = a.groupLines(ctx, q, g)
 			return err
 		})
 	}
@@ -135,15 +136,27 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 	}
 	hasUsual := g.usual && q.from >= dayMs
 	if hasUsual {
-		if n, _ := counting(failed[:2]); n > 0 {
+		switch n, _ := counting(failed[:2]); {
+		case n > 0:
 			hasUsual = false
 			s.missing("the day before couldn't be read in time, so nothing is compared with it")
-		} else {
-			s = newLeftOut(s.c, before.comps[0], before.comps[1])
+		case before.comps[0].Stopped || before.comps[1].Stopped: // a part of it would look like growth
+			hasUsual = false
+			s.missing("the count of the day before stopped early, so nothing is compared with it")
+		default:
+			s.merge(before.comps[:]...)
 		}
 	}
-	if g.points > 0 && len(more) > 0 && len(now.counts) > 0 && failed[len(failed)-1] != nil {
-		s.missing("the small lines couldn't be read in time")
+	if g.points > 0 && len(now.counts) > 0 {
+		switch {
+		case failed[len(failed)-1] != nil:
+			s.missing("the small lines couldn't be read in time")
+		case ofLines.Stopped: // a part of them would look like a fall, or like no steps at all
+			lines, points = nil, 0
+			s.missing("the count for the small lines stopped early, so they are left out")
+		default:
+			s.merge(ofLines)
+		}
 	}
 
 	names := namesOf(g.by, now.counts, before.counts)
@@ -215,19 +228,19 @@ func (k groupKey) compare(o groupKey) int {
 
 // groupLines counts the steps of each group in equal slices of the time: whole steps of the source's grid within it, so that no
 // slice has steps from outside.
-func (a *analysisRoutes) groupLines(ctx context.Context, q tracesAsked, g groupsAsked) (lines []*pulsusdb.TraceSeries, points int, err error) {
+func (a *analysisRoutes) groupLines(ctx context.Context, q tracesAsked, g groupsAsked) (lines []*pulsusdb.TraceSeries, points int, comp pulsusdb.Completeness, err error) {
 	step := max(1000, int64(math.Ceil(float64(q.to-q.from)/float64(g.points)/1000))*1000)
 	// The number at t is about the slice that ends there.
 	first, last := (q.from+step-1)/step*step+step, q.to/step*step
 	if first > last {
-		return nil, 0, nil
+		return nil, 0, pulsusdb.Completeness{}, nil
 	}
 	asked := q.steps.Then("| count_over_time() by (" + traceplan.Texts(g.by) + ")")
 	if traceplan.EncodedTooLong(asked.Query) {
-		return nil, 0, errTooLongAsked
+		return nil, 0, pulsusdb.Completeness{}, errTooLongAsked
 	}
-	lines, _, err = a.q.d.PulsusDB.TraceMetricsRange(ctx, q.rc, pulsusdb.TraceMetricsQuery{Query: asked.Query, Grid: pulsusdb.Grid{Start: first, End: last, Step: step}})
-	return lines, int((last-first)/step) + 1, err
+	lines, comp, err = a.q.d.PulsusDB.TraceMetricsRange(ctx, q.rc, pulsusdb.TraceMetricsQuery{Query: asked.Query, Grid: pulsusdb.Grid{Start: first, End: last, Step: step}})
+	return lines, int((last-first)/step) + 1, comp, err
 }
 
 // groupNames reads the labels of groups. An attribute that steps lack has no label; but for some the source writes the text

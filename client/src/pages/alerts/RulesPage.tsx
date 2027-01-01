@@ -201,6 +201,12 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
   );
 }
 
+/** The colour of a rule's row: of its state, `unknown` where it has none. */
+function healthOf(rule: AlertRuleListItem): State {
+  const state = RULE_STATES.find((s) => s === rule.state);
+  return state === undefined ? 'unknown' : RULE_STATE_HEALTH[state];
+}
+
 function kindLabel(kind: string): string {
   return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
 }
@@ -393,7 +399,9 @@ export function RulesPage(): JSX.Element {
             <th scope="col" className={cx(styles['colTitle'])}>
               {ta('alerts.rules.columns.title')}
             </th>
-            <th scope="col">{ta('alerts.rules.columns.state')}</th>
+            <th scope="col" className={cx(styles['colState'])}>
+              {ta('alerts.rules.columns.state')}
+            </th>
             <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
             <th scope="col" className={cx(styles['colKind'])}>
               {ta('alerts.rules.columns.kind')}
@@ -434,7 +442,12 @@ export function RulesPage(): JSX.Element {
               </Link>
             );
             return (
-              <tr key={r.uid} data-rule-row={r.uid}>
+              <tr
+                key={r.uid}
+                data-rule-row={r.uid}
+                data-health={healthOf(r)}
+                className={cx(StateEncoding[healthOf(r)].className)}
+              >
                 <td className={cx(styles['colTitle'])}>
                   {managed === null ? (
                     title
@@ -465,7 +478,11 @@ export function RulesPage(): JSX.Element {
                     {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
                   </td>
                 )}
-                <td className={cx(styles['meta'])}>{kindLabel(r.kind)}</td>
+                <td>
+                  <span className={cx(styles['kindTag'])} data-kind={r.kind}>
+                    {kindLabel(r.kind)}
+                  </span>
+                </td>
                 <td>
                   <SeverityTag severity={r.severity} />
                 </td>

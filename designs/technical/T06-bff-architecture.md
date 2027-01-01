@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.51-rc · 2027-01-01 |
+| **Version** | 1.52-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -660,6 +660,7 @@ self tenant, and (b) the audit export when an operator configures PulsusDB as it
 history, alert state, baselines, anomaly scores, change events and fallback pyramids MUST NOT be
 written to PulsusDB (ADR-0012). No feature other than self-telemetry MAY depend on PulsusDB ingest
 being enabled; alerting in particular MUST work when ingest rejects Dash's writes (ALR-087).
+The server's own profiles are self-telemetry ([T19](T19-deployment.md) T19-020).
 
 #### T06-018 — Self-telemetry never loops
 **MUST** — Self-export MUST bypass `pulsusdb-client`'s budgets, planner and concurrency limiter, MUST
@@ -1158,5 +1159,6 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.47-rc | 2026-12-31 | T06-031 the bounds of the search over traces; §5.1 its routes are there |
 | 1.48-rc | 2026-12-31 | T06-031: one trace is there; what is kept is counted first, tokens have half of a tenant's places, a large trace is cut, not refused; §5.1 |
 | 1.49-rc | 2026-12-31 | T06-031: a tenant's share of large places and of the seats, keys and escapes counted, room to work, values and ends that can't be read |
-| 1.50-rc | 2026-12-31 | T06-031: the reads for the lists of traces; who waits for its own large place keeps nobody else from the server's; §5.1 `splits`, `groups`, `compare` and `held` are there |
-| 1.51-rc | 2027-01-01 | T06-031: how many reads the map and a panel of slices take; §5.1 `held/range` and `calls` are there |
+| 1.50-rc | 2026-12-31 | T06-017 the server's own profiles are self-telemetry |
+| 1.51-rc | 2026-12-31 | T06-031: the reads for the lists of traces; who waits for its own large place keeps nobody else from the server's; §5.1 `splits`, `groups`, `compare` and `held` are there |
+| 1.52-rc | 2027-01-01 | T06-031: how many reads the map and a panel of slices take; §5.1 `held/range` and `calls` are there |

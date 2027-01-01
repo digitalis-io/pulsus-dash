@@ -1,6 +1,8 @@
 /* The query of the log page: the box with its chips, and the text under it (SRF-081). */
 .card {
   position: relative;
+  /* What stands in a row goes by its own width: the menu may be open or not. */
+  container-type: inline-size;
   border-radius: var(--radius-md);
   background: var(--material-card), var(--surface-1);
   box-shadow: var(--elevation-card);
@@ -355,7 +357,8 @@ button.chipWords:hover {
   display: none;
 }
 
-@media (width < 700px) {
+/* The buttons have a row of their own where the box would have no room beside them. */
+@container (width < 850px) {
   .top {
     flex-wrap: wrap;
   }
@@ -367,7 +370,9 @@ button.chipWords:hover {
   .actions {
     width: 100%;
   }
+}
 
+@media (width < 700px) {
   /* 16 px: a smaller field makes a phone zoom in. */
   .input {
     height: calc(var(--size-control) + var(--space-2));

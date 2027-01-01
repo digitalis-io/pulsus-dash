@@ -218,17 +218,23 @@ func (a *analysisRoutes) numbers(ctx context.Context, q tracesAsked, asked trace
 	return ns, c, q.inPlan(err, asked)
 }
 
-// search asks for traces that began in [from, to) ms.
+// search asks for the most recent traces that began in [from, to) ms, at most limit. That there are more is no loss to a list, so its
+// Completeness says only whether the source stopped early.
 func (a *analysisRoutes) search(ctx context.Context, q tracesAsked, asked traceplan.Asked, from, to int64, limit int) (*pulsusdb.TraceSearchResult, error) {
 	if traceplan.EncodedTooLong(asked.Query) {
 		return nil, errTooLongAsked
 	}
 	r, err := a.q.d.PulsusDB.TraceSearch(ctx, q.rc, pulsusdb.TraceSearchQuery{Query: asked.Query, StartNs: from * 1e6, EndNs: to * 1e6, Limit: limit, PerTrace: 1})
-	return r, q.inPlan(err, asked)
+	if err != nil {
+		return nil, q.inPlan(err, asked)
+	}
+	r.Completeness.Truncated, r.Completeness.Infos = r.Completeness.Stopped, []string{}
+	return r, nil
 }
 
-// stepsOf asks for all steps of traces found in w, with the attributes as; no two of those may have one key.
-func (a *analysisRoutes) stepsOf(ctx context.Context, rc *core.RequestCtx, w listWindow, ids []string, as []traceplan.Attribute, each func(*pulsusdb.StepsOf)) error {
+// stepsOf asks for all steps of traces found in w, with the attributes as; no two of those may have one key. When the source stopped
+// early, which is known at the end only, the steps of any of them may be a part.
+func (a *analysisRoutes) stepsOf(ctx context.Context, rc *core.RequestCtx, w listWindow, ids []string, as []traceplan.Attribute, each func(*pulsusdb.StepsOf)) (pulsusdb.Completeness, error) {
 	is := make([]func(string) bool, len(as))
 	for i, at := range as {
 		is[i] = at.Answered
@@ -302,6 +308,11 @@ type leftOut struct{ c pulsusdb.Completeness }
 
 func newLeftOut(cs ...pulsusdb.Completeness) *leftOut { return &leftOut{mergeCompleteness(cs...)} }
 
+// merge adds what reads say of themselves.
+func (s *leftOut) merge(cs ...pulsusdb.Completeness) {
+	s.c = mergeCompleteness(append([]pulsusdb.Completeness{s.c}, cs...)...)
+}
+
 // missing says that something that was asked for isn't there.
 func (s *leftOut) missing(text string) {
 	s.c.Truncated = true
@@ -309,6 +320,23 @@ func (s *leftOut) missing(text string) {
 }
 
 func (s *leftOut) info(text string) { s.c.Infos = append(s.c.Infos, text) }
+
+// unusable says how many steps of traces were left out because nothing can be worked out from them.
+func (s *leftOut) unusable(n int) {
+	if n > 0 {
+		s.info(counted(n, "step without a usable id or beginning was left out", "steps without a usable id or beginning were left out"))
+	}
+}
+
+// reserved says how many attributes weren't asked for because no query may name them.
+func (s *leftOut) reserved(n int) {
+	if n > 0 {
+		s.info(counted(n, "attribute wasn't looked at: this server keeps a word in its name for itself", "attributes weren't looked at: this server keeps a word in their names for itself"))
+	}
+}
+
+// askable reports whether a query may name an attribute that was found in the data: the guard would refuse the whole read.
+func askable(at traceplan.Attribute) bool { return pulsusdb.CheckReserved("", at.Text()) == nil }
 
 func counted(n int, one, many string) string {
 	if n == 1 {

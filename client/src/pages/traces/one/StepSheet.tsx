@@ -2,11 +2,20 @@
  * A step with all that is known of it, in the Inspector's sheet over the page: how long, how much of it was its own, its
  * attributes, where it ran, its events and links, and one row of ways on.
  */
-import { useEffect, useId, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { Link } from 'react-router';
 import { count, to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
 import inspector from '../../../inspector/Inspector.module.css';
 import accents from '../../../inspector/accent.module.css';
+import { passDoubleClick } from '../../../inspector/passDoubleClick';
 import { cx } from '../../../kit/cx';
 import { Icon, type IconName } from '../../../kit/Icon';
 import { lastZoomOrigin, placeZoom, zoomRect } from '../../../kit/zoomOrigin';
@@ -16,6 +25,7 @@ import { moment, took } from '../../../traces/draw/took';
 import { idOf } from '../../../traces/read/columns';
 import { FAILED, WAIT_BIT, type Pair, type SpanDetail } from '../../../traces/read/protocol';
 import { seriesPalette } from '../../../styles/tokens';
+import { CalledBy, hasCallers } from './CalledBy';
 import { hue } from './hue';
 import { StepActions } from './StepActions';
 import { oddities } from './StepTip';
@@ -65,22 +75,45 @@ export function StepSheet(p: {
   readonly detail: SpanDetail | 'loading' | 'dropped';
   readonly usual: number | null;
   readonly logs: Logs;
+  /** A press on the lanes opened it: the focus stays there, and a second click of a double-click reaches them. */
+  readonly pressed: boolean;
+  /** The lanes may make room for it: no second click comes any more. */
+  readonly onSettled: () => void;
+  /** Goes to a step that called it. */
+  readonly onGo: (i: number) => void;
   readonly onClose: () => void;
 }): JSX.Element {
-  const { scene, i, detail, usual, onClose } = p;
+  const { scene, i, detail, usual, onSettled, onClose } = p;
   const { cols, facts } = scene;
   const sheet = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const id = useId();
-  // It opens from what was pressed, takes the focus, and gives it back.
+  const [pressed] = useState(p.pressed);
+  // It opens from what was pressed. Opened by the keys or a button it takes the focus, and gives it back.
   useLayoutEffect(() => {
+    const el = sheet.current;
+    if (el !== null) placeZoom(el, zoomRect(lastZoomOrigin()));
     const back = document.activeElement;
-    if (sheet.current !== null) placeZoom(sheet.current, zoomRect(lastZoomOrigin()));
-    heading.current?.focus({ preventScroll: true });
+    let stop: (() => void) | null = null;
+    if (pressed && el !== null) stop = passDoubleClick(el, null, onSettled);
+    else {
+      heading.current?.focus({ preventScroll: true });
+      onSettled();
+    }
     return () => {
+      stop?.();
+      const at = document.activeElement;
+      if (at !== document.body && el?.contains(at) !== true) return;
       if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
     };
-  }, []);
+  }, [pressed, onSettled]);
+  // What had the focus in here went with the last step.
+  const shown = useRef(i);
+  useLayoutEffect(() => {
+    if (shown.current !== i && document.activeElement === document.body)
+      heading.current?.focus({ preventScroll: true });
+    shown.current = i;
+  }, [i]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -166,6 +199,11 @@ export function StepSheet(p: {
               {to('step.error')}
               {known !== null && known.message !== '' && `: ${known.message}`}
             </section>
+          )}
+          {hasCallers(scene, i) && (
+            <Section icon="git-branch" title="step.callers">
+              <CalledBy scene={scene} i={i} onGo={p.onGo} />
+            </Section>
           )}
           <Section icon="list" title="step.facts">
             <dl className={cx(inspector['facts'])}>

@@ -97,8 +97,8 @@ type callsKnown struct {
 	outside []traceplan.Attribute // may name what records nothing
 }
 
-// asks makes a text from stages.
-type asks func(stages string) traceplan.Asked
+// askWith makes a text from stages.
+type askWith func(stages string) traceplan.Asked
 
 func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c callsAsked) (out api.TraceCallsResponse, err error) {
 	s := newLeftOut()
@@ -122,7 +122,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	}
 
 	// 1. The sample.
-	from := asks(q.steps.Then)
+	from := askWith(q.steps.Then)
 	if known.wide && !every.Any() {
 		from = tookCalls
 	}
@@ -239,7 +239,7 @@ type tracesSample struct {
 
 // sampleTraces finds n traces that began in [from, to) ms, the most recent of each of some stretches of it. missed is how many of these
 // couldn't be searched; when none could, that is an error.
-func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, asked asks, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
+func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, asked askWith, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
 	times := slicesEven(from, to, min(n, stretches))
 	found := make([]*pulsusdb.TraceSearchResult, len(times))
 	failed, err := a.some(ctx, t, len(times), func(ctx context.Context, i int) (err error) {
@@ -272,7 +272,7 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 // holdsForAll reports whether the conditions of a query are met by all steps that took a call, in all requests of which one is. Then the source
 // can count the calls of its requests step by step, as with the region of a request or a filter of a board. It looks at 100 traces of the
 // earliest quarter of the time that has some, since all their steps have come. sure is false when a read failed: then the numbers of a sample serve.
-func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAsked, tookCalls asks) (wide, sure bool, err error) {
+func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAsked, tookCalls askWith) (wide, sure bool, err error) {
 	notNow := func(err error) (bool, bool, error) {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return false, false, err
@@ -290,7 +290,7 @@ func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAske
 		looked, odd := 0, 0
 		ids := sample.ids[:min(len(sample.ids), traceplan.IDsPerRead(nil, callIDs))]
 		if err := t.read(ctx, func() error {
-			return a.stepsOf(ctx, q.rc, listWindow{from: some.at, to: some.to}, ids, nil, func(x *pulsusdb.StepsOf) {
+			_, err := a.stepsOf(ctx, q.rc, listWindow{from: some.at, to: some.to}, ids, nil, func(x *pulsusdb.StepsOf) {
 				if len(x.Steps) == 0 || x.Matched > len(x.Steps) {
 					return
 				}
@@ -306,6 +306,7 @@ func (a *analysisRoutes) holdsForAll(ctx context.Context, t *turns, q tracesAske
 					odd++
 				}
 			})
+			return err
 		}); err != nil {
 			return notNow(err)
 		}
@@ -323,7 +324,8 @@ func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesS
 	}
 	for ids := range slices.Chunk(sample.ids, per) {
 		reads = append(reads, func(ctx context.Context) error {
-			return a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { count.add(x, sample.matched[x.ID]) })
+			_, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { count.add(x, sample.matched[x.ID]) })
+			return err
 		})
 	}
 	return reads, nil

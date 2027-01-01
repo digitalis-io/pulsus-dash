@@ -213,3 +213,59 @@ func TestTraceSplitsMemory(t *testing.T) {
 		t.Errorf("%d bytes live, %d traces, %d attributes, %+v", held, x.Traces, len(x.Items), x.Completeness)
 	}
 }
+
+// What isn't kept: that there were no traces, which may be otherwise at once, and what a slow trace left out. What is too large stays so.
+func TestTraceSplitsAgain(t *testing.T) {
+	var mode atomic.Value
+	var wholes atomic.Int64
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		switch of := mode.Load().(string); {
+		case of == "none":
+			writeJSONBody(w, `{"traces":[]}`)
+		case of == "large" && isWhole(r.URL.Path) && wholes.Add(1) == 1:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"resourceSpans":[{"scopeSpans":[{"spans":[`)
+			for i := range 20_000 {
+				_, _ = fmt.Fprintf(w, `%s{"spanId":"%016x","name":"x","startTimeUnixNano":"5","endTimeUnixNano":"6","attributes":[{"key":"a","value":{"stringValue":"%d%s"}}]}`, strings.Repeat(",", min(1, i)), i+1, i, strings.Repeat("v", 500)) //nolint:gosec // numbers of a test
+			}
+			_, _ = fmt.Fprint(w, `]}]}]}`)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	ask := func() (api.TraceSplitsResponse, int) {
+		before := len(up.requests())
+		x := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+		return x, len(up.requests()) - before
+	}
+	mode.Store("none")
+	for range 2 {
+		if x, reads := ask(); len(x.Items) != 0 || x.Completeness.Truncated || reads != 1 {
+			t.Errorf("no traces: %+v after %d reads", x, reads)
+		}
+	}
+	mode.Store("large")
+	if x, reads := ask(); x.Traces != 200 || len(x.Completeness.Infos) != 1 || reads != 15 {
+		t.Errorf("one is large: %d traces, %+v, %d reads", x.Traces, x.Completeness, reads)
+	}
+	if _, reads := ask(); reads != 0 {
+		t.Errorf("one is large: %d reads for the same question", reads)
+	}
+}
+
+// A short time is enough for an answer also when no trace comes whole.
+func TestTraceSplitsShort(t *testing.T) {
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if isWhole(r.URL.Path) {
+			<-r.Context().Done()
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	x := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, `,"timeout_ms":5000`))
+	if x.Traces != 200 || len(x.Items) != 1 || attributeOf(t, x.Items[0].Attribute) != "name" || !x.Completeness.Truncated {
+		t.Errorf("%+v", x)
+	}
+}

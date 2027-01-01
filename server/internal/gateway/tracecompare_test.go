@@ -258,6 +258,20 @@ func TestTraceCompareWorld(t *testing.T) {
 	}
 }
 
+// What stands on steps that don't meet the query's other conditions isn't found, and that is said.
+func TestTraceCompareNarrow(t *testing.T) {
+	_, h := madeUp(t)
+	for _, c := range []struct {
+		query, extra string
+		said         bool
+	}{{firstSteps, "", false}, {`{ }`, "", false}, {`{ nestedSetParent < 0 && resource.service.name = "made-up-edge" }`, "", true}, {firstSteps, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`, true}, {`{ kind = server }`, "", true}} {
+		x := ofList[api.TraceCompareResponse](t, h, "compare", listBody(c.query, c.extra+`,"of":"requests",`+slowOnes))
+		if got := slices.ContainsFunc(x.Completeness.Infos, func(s string) bool { return strings.Contains(s, "other conditions") }); got != c.said {
+			t.Errorf("%s%s: said: %t, %q", c.query, c.extra, got, x.Completeness.Infos)
+		}
+	}
+}
+
 // Of what differs most the list has one of each kind first, however many values always go together.
 func TestCompareRows(t *testing.T) {
 	c := &requestCount{sides: [2]int{100, 100}, sample: make([]sampledRequest, 200)}
@@ -287,11 +301,17 @@ func TestCompareRows(t *testing.T) {
 
 // heldWhile is the most heap that f kept live, looked at every 20 ms.
 func heldWhile(f func()) int64 {
+	// The least of three looks: what is made while the collector runs counts as live, which on a busy machine is much, and what is held is there
+	// each time.
 	live := func() int64 {
-		var m runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&m)
-		return int64(m.HeapAlloc) //nolint:gosec // far smaller
+		least := uint64(math.MaxInt64)
+		for range 3 {
+			var m runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&m)
+			least = min(least, m.HeapAlloc)
+		}
+		return int64(least) //nolint:gosec // far smaller
 	}
 	before := live()
 	var most atomic.Int64

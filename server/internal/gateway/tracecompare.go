@@ -133,7 +133,7 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 	if !wider {
 		totals = values
 	}
-	s := newLeftOut(comps[0])
+	s := newLeftOut(comps[:]...)
 	n := totalsOf(totals)
 	out.Selected, out.Others = n[0], n[1]
 	if n[0] == 0 || n[1] == 0 {
@@ -141,8 +141,11 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 		out.Completeness = toAPI(s.c)
 		return out, nil
 	}
+	if every.Narrow() {
+		s.info("only what stands on steps that meet the query's other conditions was looked for; other steps of these requests may have more that is different")
+	}
 	picked := pickCandidates(values, n)
-	sample, err := a.sampleRequests(ctx, t, q, sel)
+	sample, err := a.sampleRequests(ctx, t, q, sel, s)
 	if err != nil {
 		return out, err
 	}
@@ -163,6 +166,7 @@ func (a *analysisRoutes) compareTraces(ctx context.Context, t *turns, q tracesAs
 	if picked.left > 0 {
 		s.info(counted(picked.left, "more attribute may differ and wasn't counted", "more attributes may differ and weren't counted"))
 	}
+	s.reserved(picked.reserved)
 	out.Completeness = toAPI(s.c)
 	return out, nil
 }
@@ -209,6 +213,8 @@ type candidates struct {
 	keys []traceplan.Attribute
 	same int // values of the others that differ too little
 	left int // attributes that differ and weren't taken
+	// reserved is how many attributes no query may name.
+	reserved int
 }
 
 // pickCandidates guesses for each value how many requests of each side have it, from how many steps do, and takes the attributes of
@@ -219,6 +225,7 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 		v  pulsusdb.TraceValue
 	}
 	count := map[value]*[2]float64{}
+	reserved := map[traceplan.Attribute]bool{}
 	for i := range ns {
 		side, total, ok := sideOf(&ns[i])
 		if !ok || total {
@@ -227,6 +234,10 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 		for _, l := range ns[i].Labels {
 			at, is := traceplan.ParseLabel(l.Key)
 			if !is || at.Scope == "event" || at.Scope == "scope" || at.Scope != "" && l.TraceValue == saidNone {
+				continue
+			}
+			if !askable(at) {
+				reserved[at] = true
 				continue
 			}
 			k := value{at, l.TraceValue}
@@ -265,7 +276,7 @@ func pickCandidates(ns []pulsusdb.TraceNumber, all [2]int64) candidates {
 	slices.SortFunc(list, func(x, y *candidate) int {
 		return cmp.Or(cmp.Compare(y.by, x.by), cmp.Compare(len(x.at.Text()), len(y.at.Text())), cmp.Compare(x.at.Text(), y.at.Text()))
 	})
-	var out candidates
+	out := candidates{reserved: len(reserved)}
 	taken := map[string]bool{} // keys: the source answers attributes without their scopes
 	seen := map[[2]float64]bool{}
 	take := func(twins bool) {
@@ -300,8 +311,8 @@ type sampledRequest struct {
 	durationNs int64
 }
 
-// sampleRequests finds requests of each side, the most recent of each of a few stretches of time.
-func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesAsked, sel selection) ([]sampledRequest, error) {
+// sampleRequests finds requests of each side, the most recent of each of a few stretches of time, and notes in s what isn't known.
+func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesAsked, sel selection, s *leftOut) ([]sampledRequest, error) {
 	type part struct {
 		from, to int64
 		side     int
@@ -350,6 +361,7 @@ func (a *analysisRoutes) sampleRequests(ctx context.Context, t *turns, q tracesA
 	var out []sampledRequest
 	seen := map[string]bool{} // the selected ones come first, so a request that has steps on both sides is one of them
 	for i, r := range found {
+		s.merge(r.Completeness)
 		for _, x := range r.Traces {
 			if !seen[x.TraceID] {
 				seen[x.TraceID] = true
@@ -406,17 +418,21 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 		answered[i] = len(chunks) == 0
 	}
 	room := make([]int, len(keys))
-	parts, crowded := 0, false
-	failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) error {
-		return a.stepsOf(ctx, q.rc, q.listWindow, chunks[i], keys, func(x *pulsusdb.StepsOf) {
+	parts, bad, crowded := 0, 0, false
+	comps := make([]pulsusdb.Completeness, len(chunks))
+	failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) (err error) {
+		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, chunks[i], keys, func(x *pulsusdb.StepsOf) {
 			n, asked := at[x.ID]
-			if !asked || len(x.Steps) == 0 {
+			if !asked {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if bad += x.Unusable; len(x.Steps) == 0 {
+				return
+			}
 			answered[n] = true
-			if x.Matched > len(x.Steps) {
+			if x.Matched > len(x.Steps)+x.Unusable {
 				parts++
 			}
 			for i := range x.Steps {
@@ -439,6 +455,7 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 				}
 			}
 		})
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -447,12 +464,14 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 	if missed == len(chunks) && missed > 0 {
 		return nil, why
 	}
+	s.merge(comps...)
 	if missed > 0 {
 		s.missing(counted(missed, "read of the requests failed or took too long, so the sample is smaller", "reads of the requests failed or took too long, so the sample is smaller"))
 	}
 	if parts > 0 {
 		s.info(counted(parts, "request has over 100 steps, of which 100 were looked at", "requests have over 100 steps each, of which 100 were looked at"))
 	}
+	s.unusable(bad)
 	if crowded {
 		s.info("an attribute has very many values, of which not all were counted")
 	}

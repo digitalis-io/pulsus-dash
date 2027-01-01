@@ -7,6 +7,61 @@
   min-width: 0;
 }
 
+/* A colour for each part (owner, 31 December 2026: "a bit more colour"): violet holds now, as the mark in the header; blue is to
+   come; teal comes again; what has ended has none. It names the part, never a state: amber stays with what ends soon. */
+.page [data-silence-card='now'] {
+  --part: var(--series-7);
+}
+
+.page [data-silence-card='planned'] {
+  --part: var(--series-1);
+}
+
+.page [data-silence-card='repeats'] {
+  --part: var(--series-5);
+}
+
+.page [data-silence-card]:not([data-silence-card='ended']) > header {
+  position: relative;
+  isolation: isolate;
+  border-top: var(--space-0-5) solid var(--part);
+}
+
+.page [data-silence-card]:not([data-silence-card='ended']) > header > span {
+  color: var(--part);
+}
+
+.page [data-silence-card]:not([data-silence-card='ended']) > header::before,
+.card::before,
+.date small::before,
+.days > span[data-on]::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--part);
+  content: '';
+  opacity: var(--opacity-area);
+}
+
+.page [data-silence-card]:not([data-silence-card='ended']) > header::before {
+  background: linear-gradient(90deg, var(--part), transparent 70%);
+}
+
+.page [data-token] > span:first-child {
+  color: var(--part, var(--text-muted));
+}
+
+.fine {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-4) var(--space-3);
+}
+
+.fine > span {
+  color: var(--state-text);
+}
+
 .viewer,
 .none,
 .quiet {
@@ -111,10 +166,25 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  position: relative;
+  isolation: isolate;
   padding: var(--space-3);
+  overflow: hidden;
+  border: var(--border-hairline) solid var(--hairline);
+  border-left: calc(var(--border-hairline) * 3) solid var(--card);
   border-radius: var(--radius-md);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--hairline);
+
+  --card: var(--part);
+}
+
+.card::before {
+  background: linear-gradient(180deg, var(--card), transparent 60%);
+  opacity: var(--opacity-threshold-area);
+}
+
+.card[data-soon] {
+  --card: var(--state-colour);
 }
 
 .left {
@@ -201,7 +271,7 @@
   width: calc(var(--share) * 100%);
   height: 100%;
   border-radius: inherit;
-  background: var(--text-muted);
+  background: var(--card);
 }
 
 .card[data-soon] .bar > span {
@@ -362,9 +432,10 @@
 }
 
 .date small {
+  position: relative;
+  isolation: isolate;
   display: block;
-  padding-top: var(--space-0-5);
-  color: var(--text-muted);
+  padding-block: var(--space-0-5);
   font-size: calc(var(--font-size-xs) - var(--border-hairline));
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-tight);
@@ -396,8 +467,11 @@
 }
 
 .days > span[data-on] {
-  background: var(--accent-fill);
-  color: var(--text-on-accent);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: var(--border-hairline) solid var(--part);
+  color: var(--text);
 }
 
 /* A narrow one: each under the other, and beside the date where there is one. */

@@ -555,7 +555,7 @@ api "$PULSUSIX/api/dash/v1/traces/splits?tenant=default" \
 ```
 
 - It is the attribute whose value changes most at calls from one place to another (`score`, from −1 to 1), found in the 200 most recent traces, 100 steps of each at most. No name is built in. When nothing has a score above 0, the name of the steps comes first.
-- The same question gets the same answer for ten minutes.
+- The same question gets the same answer for ten minutes, unless there were no traces, or a read failed, was too slow or stopped early: then the next one is worked out anew. Without traces `items` is empty.
 
 **How the values of up to three attributes do**, here against the day before:
 
@@ -571,9 +571,9 @@ jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: tr
 ```
 
 - All steps that began in the time are counted, none is a sample. `p50_ns` is what half of them took at most, `p95_ns` what 95 of 100 did.
-- `usual` is the same length of time a day before. It isn't there when that time has no such step. If it couldn't be read, `completeness` says so.
+- `usual` is the same length of time a day before. It isn't there when that time has no such step. If it couldn't be read, or not to its end, it isn't there either and `completeness` says so; the same goes for `line`.
 - With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
-- At most 500 rows come back, those with the most steps; more than 1,000 values are refused by the source.
+- **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
 - For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
 
 **What is different about some requests**: those that began in a time and took a length, against all others of the query.
@@ -590,6 +590,7 @@ jq '. + {of: "requests", selection: {from: .from, to: .to, min_ns: 1000000000, m
 
 - **The shares are of requests**, counted over all steps of up to 200 of each side, spread over the time: a request has a value when one of its steps has it. `sample` says how many there were. At most 12 values come back, the greatest difference first, none that differs by less than 5 of 100.
 - `min_ns` itself isn't in the selection, `max_ns` is. `of` says whose length counts: the whole request's (`requests`) or that of the step that the query finds (`steps`). With `steps` a request may have some on both sides; if it was sampled as selected, it is one of those.
+- **Not everything that differs is looked for.** Which attributes are counted is learnt from the steps that meet the query's conditions and filters; only `nestedSetParent < 0`, which takes the first step of each request, doesn't count there when it must hold. So with `{ nestedSetParent < 0 && resource.service.name = "made-up-edge" }` what is different on steps of other services isn't found. `infos` says so whenever there are such conditions: take them out to look at all steps.
 - `with` are the places of rows that the same requests have. `has` marks which requests of `sample` have the value, a bit each, in base64.
 
 **Who held each of up to 50 traces**, by the values of one attribute:
@@ -605,9 +606,9 @@ jq --arg id "$ID" '{from, to, trace_ids: [$id], split: {scope: "resource", key: 
  "first": [{"type": "string", "value": "made-up-edge"}, 0, 30000000]}
 ```
 
-- `strip` goes from the beginning of the trace to the end of its first step, without gaps: who held it, from and to in nanoseconds. Of more than 64 pieces the shortest are joined to the one before.
+- `strip` goes from the beginning of the trace to the end of its first step, without gaps: who held it, from and to in nanoseconds. It is empty when the first step has no length. Of more than 64 pieces the shortest are joined to the one before.
 - `most` is who held it longest, by the steps of one value and one name, as on the page of the trace. **It is `null` when nobody may be named**: no one held a quarter of it, or it can't be told whether other steps were waited for.
-- `about` is `true` when only a part of the steps was looked at: over 100 steps, and too many or too slow to read the trace whole. Then `strip`, `most` and `errors` may be others.
+- `about` is `true` when only a part of the steps was looked at: over 100 steps, or a search that stopped early, and the trace was too large or too slow to be read whole; or some of its steps can't be used. Then `strip`, `most` and `errors` may be others.
 - A trace that isn't there in this time, or no longer, is left out.
 
 **Who held the requests of a query over time**, in up to 48 slices:
@@ -657,8 +658,10 @@ jq '{traces, node: (.nodes[] | select(.value.value == "made-up-payments")), call
 For all six:
 
 - The steps are those of the query's `{ … }`. What only makes something of them, such as `| rate()` or `| select(…)`, is left out. A query that chooses its steps by more, such as `| count() > 2` or `>>`, is refused with `traces.by_hand`; one about two steps of one request with `traces.two_steps`, but for `splits`.
-- `vars` and `filters` as with the other queries, but for `held`, which has ids. The filters choose which requests are looked at; of those, `compare` counts all steps.
-- What is missing is in `completeness`. A tenant has four of these reads at once at most. Who has to wait over 7 seconds gets 429.
+- `vars` and `filters` as with the other queries, but for `held`, which has ids. The filters choose which requests are looked at. Of the requests that it takes as a sample `compare` counts all steps, but only for the attributes that it has learnt from the steps the filters let through.
+- What is missing is in `completeness`. When the source stopped one of the reads early, `truncated` is true and a warning says so. Steps without a usable id or beginning are left out, and `infos` says how many.
+- An attribute of the data whose name has a word that this server keeps for itself, such as `ALERTS`, can't be asked for: `splits` and `compare` leave it out, and `infos` says so.
+- A tenant has four of these reads at once at most. Who has to wait over 7 seconds gets 429.
 
 ## Attributes of traces and their values
 

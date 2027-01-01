@@ -113,4 +113,16 @@ log:
   level: info                   # debug, info, warn, error
   format: json                  # json, text
 
+# What the server tells of itself to a PulsusDB (docs/operations/self-profiles.md): nothing unless enabled.
+# An older release refuses these keys.
+selftelemetry:
+  url: ""                       # http or https, no credentials, no query or fragment
+  tenant: pulsus-dash-self      # "" sends no tenant
+  database: ""                  # optional
+  credentials_ref: ""           # optional: env:NAME or file:/absolute/path of user:password
+  node: ""                      # what this server is called beside the others; "" is the machine's name
+  profiles:
+    enabled: false              # true sends its CPU, memory, goroutine, lock and block profiles; needs url
+    interval: 1m                # 15s to 10m
+
 allow_inline_secrets: false     # true accepts literal secrets in *_ref keys (development only)

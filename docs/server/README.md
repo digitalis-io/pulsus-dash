@@ -217,6 +217,11 @@ its default.
 | `bootstrap.sign_in` | `true` | seed only: whether a new installation starts with [sign-in](../operations/sign-in.md) on. One that exists isn't changed by it. An older release refuses the key | — |
 | `log.level` | `info` | `debug`, `info`, `warn`, `error` | — |
 | `log.format` | `json` | `json`, `text` | — |
+| `selftelemetry.url` | `""` | the PulsusDB that takes what the server tells of itself: `http`/`https`, a host, no credentials, query or fragment ([the server's own profiles](../operations/self-profiles.md)) | `selftelemetry.profiles.enabled` |
+| `selftelemetry.tenant`, `.database`, `.node` | `pulsus-dash-self`, `""`, `""` | `^[A-Za-z0-9_.-]{1,150}$` or `""` | — |
+| `selftelemetry.credentials_ref` | `""` | secret reference to `user:password` (`must be user:password`); read only with profiles enabled | — |
+| `selftelemetry.profiles.enabled` | `false` | `true` sends the server's own profiles (`needs selftelemetry.url`) | — |
+| `selftelemetry.profiles.interval` | `1m` | 15 s to 10 m (`must be between 15s and 10m`) | — |
 | `allow_inline_secrets` | `false` | `true` or `false` | — |
 
 Errors read `config: <key>: <message>`, for example `config: postgres.pool_max: must be between 1

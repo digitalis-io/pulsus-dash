@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -440,6 +441,198 @@ func TestTraceListsHostile(t *testing.T) {
 		}
 		if _, rest, ok := strings.Cut(q, `span."a`); !ok || strings.Contains(q, "\n") || strings.HasPrefix(rest, `"`) {
 			t.Errorf("asked %s", q)
+		}
+	}
+}
+
+// altered is the made-up source, whose answers to the questions that are meant go through change first.
+func altered(t *testing.T, meant func(r *http.Request) bool, change func(body map[string]any)) *logUpstream {
+	t.Helper()
+	return proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if isWhole(r.URL.Path) || !meant(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r)
+		var body map[string]any
+		d := json.NewDecoder(rec.Body)
+		d.UseNumber()
+		if err := d.Decode(&body); err != nil {
+			t.Errorf("the made-up source: %v", err)
+		}
+		change(body)
+		b, _ := json.Marshal(body)
+		writeJSONBody(w, string(b))
+	})
+}
+
+// stop makes an answer one that the source stopped early.
+func stop(body map[string]any) {
+	body["metrics"] = map[string]any{"completedJobs": 1, "totalJobs": 3}
+}
+
+// eachFound calls f with each trace of a search and the one set of its steps.
+func eachFound(body map[string]any, f func(trace, set map[string]any)) {
+	found, _ := body["traces"].([]any)
+	for _, x := range found {
+		tr := x.(map[string]any)
+		f(tr, tr["spanSets"].([]any)[0].(map[string]any))
+	}
+}
+
+func asks(what string) func(r *http.Request) bool {
+	return func(r *http.Request) bool { return strings.Contains(r.Form.Get("q"), what) }
+}
+
+// Whichever of its reads the source stopped early, no list is shown as complete, and what would be wrong then isn't there.
+func TestTraceListsStopped(t *testing.T) {
+	groups := listBody(`{ }`, `,"by":[`+byPlace+`],"usual":true,"points":4`)
+	compare := listBody(firstSteps, `,"of":"requests",`+slowOnes)
+	now := func(r *http.Request) bool {
+		ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		return ns >= listFrom*1e6
+	}
+	isRange := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/query_range") }
+	isSearch := func(r *http.Request) bool {
+		return strings.HasSuffix(r.URL.Path, "/search") && !byIDs(r.Form.Get("q"))
+	}
+	for _, c := range []struct {
+		name, route, body string
+		meant             func(r *http.Request) bool
+		usual, line       bool // of groups: whether the day before and the lines are there
+	}{
+		{"the search", "splits", listBody(firstSteps, ""), isSearch, false, false},
+		{"the steps", "splits", listBody(firstSteps, ""), asks("{ trace:id"), false, false},
+		{"the counts", "groups", groups, func(r *http.Request) bool { return asks("count_over_time")(r) && now(r) && !isRange(r) }, true, true},
+		{"the percentiles", "groups", groups, func(r *http.Request) bool { return asks("quantile")(r) && now(r) }, true, true},
+		{"the day before", "groups", groups, func(r *http.Request) bool { return !now(r) }, false, true},
+		{"the lines", "groups", groups, isRange, true, false},
+		{"the candidates", "compare", compare, asks("}, 10, "), false, false},
+		{"the totals", "compare", compare, asks("}, 1, "), false, false},
+		{"the sample", "compare", compare, isSearch, false, false},
+		{"the steps", "compare", compare, asks("{ trace:id"), false, false},
+		{"the steps", "held", heldBody(byPlace, tracegen.ID("typical")), asks("{ trace:id"), false, false},
+	} {
+		up := altered(t, c.meant, stop)
+		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+		rec := postJSON(h, listPath(c.route, "demo"), c.body)
+		var said struct{ Completeness api.Completeness }
+		if err := json.Unmarshal(rec.Body.Bytes(), &said); err != nil || rec.Code != 200 {
+			t.Fatalf("%s, %s: %d %s", c.route, c.name, rec.Code, rec.Body.String())
+		}
+		if x := said.Completeness; !x.Truncated || !slices.ContainsFunc(x.Warnings, func(s string) bool { return strings.Contains(s, "stopped early") }) {
+			t.Errorf("%s, %s: shown as complete: %+v", c.route, c.name, x)
+		}
+		switch c.route {
+		case "splits":
+			before := len(up.requests())
+			if postJSON(h, listPath(c.route, "demo"), c.body); len(up.requests()) == before {
+				t.Errorf("splits, %s: the part is kept", c.name)
+			}
+		case "groups":
+			for _, r := range getJSON[api.TraceGroupsResponse](t, rec).Rows {
+				if (r.Usual != nil) != c.usual || (r.Line != nil) != c.line {
+					t.Errorf("groups, %s: a day before: %t, a line: %t", c.name, r.Usual != nil, r.Line != nil)
+				}
+			}
+		}
+	}
+}
+
+// Who held a trace of which the source gave a part without saying how much is missing: worked out from the whole trace, or "about".
+func TestTraceHeldStopped(t *testing.T) {
+	part := altered(t, asks("{ trace:id"), func(body map[string]any) {
+		stop(body)
+		eachFound(body, func(_, set map[string]any) { set["matched"], set["spans"] = 30, set["spans"].([]any)[:30] })
+	})
+	h, _ := queryGateway(t, part.URL, pulsusdb.Options{})
+	x := ofList[api.TraceHeldResponse](t, h, "held", heldBody(byPlace, tracegen.ID("typical")))
+	if want, _ := pathOf(t, "typical"); len(x.Traces) != 1 || x.Traces[0].About || x.Traces[0].Errors != 12 || x.Traces[0].Most.Value.Value != "made-up-fraud" || !slices.Equal(stripOf(t, x.Traces[0]), want) {
+		t.Errorf("read whole: %+v", x.Traces)
+	}
+	a := analysisServer(part.URL, pulsusdb.Options{})
+	a.wholeIn = time.Nanosecond // no trace can be read whole
+	x = getJSON[api.TraceHeldResponse](t, a.ask(context.Background(), a.serveHeld, listPath("held", "demo"), heldBody(byPlace, tracegen.ID("typical"), strings.Repeat("a", 32))))
+	if len(x.Traces) != 1 || !x.Traces[0].About {
+		t.Errorf("not read whole: %+v", x.Traces)
+	}
+	if slices.ContainsFunc(x.Completeness.Infos, func(s string) bool { return strings.Contains(s, "no longer kept") }) {
+		t.Errorf("a trace that the search didn't get to is said to be gone: %q", x.Completeness.Infos)
+	}
+}
+
+// One step that can't be used costs itself, not the up to 100 traces that were asked for with it.
+func TestTraceListsBadStep(t *testing.T) {
+	first := atomic.Bool{}
+	up := altered(t, asks("{ trace:id"), func(body map[string]any) {
+		eachFound(body, func(_, set map[string]any) {
+			steps := set["spans"].([]any)
+			if len(steps) < 100 && first.CompareAndSwap(false, true) {
+				bad := maps.Clone(steps[0].(map[string]any))
+				bad["spanID"] = "0000000000000000"
+				set["matched"], set["spans"] = len(steps)+1, append(steps, bad)
+			}
+		})
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	left := "1 step without a usable id or beginning was left out"
+	splits := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+	if splits.Traces != 200 || splits.Completeness.Truncated || !slices.Equal(splits.Completeness.Infos, []string{left}) {
+		t.Errorf("splits: %d traces, %+v", splits.Traces, splits.Completeness)
+	}
+	first.Store(false)
+	compare := ofList[api.TraceCompareResponse](t, h, "compare", listBody(firstSteps, `,"of":"requests",`+slowOnes))
+	if len(compare.Rows) == 0 || compare.Completeness.Truncated || !slices.Contains(compare.Completeness.Infos, left) {
+		t.Errorf("compare: %d rows, %+v", len(compare.Rows), compare.Completeness)
+	}
+}
+
+// A name that the server keeps for itself may stand in the data: an attribute with it can't be asked for, and the others can.
+func TestTraceListsReserved(t *testing.T) {
+	label := func(l map[string]any) map[string]any {
+		return map[string]any{"key": "resource.team.ALERTS", "value": l["value"]}
+	}
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, r)
+		text := rec.Body.String()
+		if isWhole(r.URL.Path) {
+			text = strings.ReplaceAll(text, `"cloud.region"`, `"team.ALERTS"`)
+		}
+		writeJSONBody(w, text)
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	const left = "1 attribute wasn't looked at: this server keeps a word in its name for itself"
+	splits := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+	if attributeOf(t, splits.Items[0].Attribute) != "resource.service.name" || !slices.Contains(splits.Completeness.Infos, left) {
+		t.Errorf("splits: %+v", splits)
+	}
+	up = altered(t, asks("| compare("), func(body map[string]any) {
+		for _, x := range body["series"].([]any) {
+			for i, l := range x.(map[string]any)["labels"].([]any) {
+				if l := l.(map[string]any); l["key"] == "resource.cloud.region" {
+					x.(map[string]any)["labels"].([]any)[i] = label(l)
+				}
+			}
+		}
+	})
+	h, _ = queryGateway(t, up.URL, pulsusdb.Options{})
+	compare := ofList[api.TraceCompareResponse](t, h, "compare", listBody(firstSteps, `,"of":"requests",`+slowOnes))
+	if len(compare.Rows) == 0 || !slices.Contains(compare.Completeness.Infos, left) {
+		t.Errorf("compare: %d rows, %+v", len(compare.Rows), compare.Completeness)
+	}
+}
+
+// The longest time that the made-up source takes is one for the lists that look around it as well; the comparison does so by the same
+// function, and would take long here.
+func TestTraceListsLong(t *testing.T) {
+	_, h := madeUp(t)
+	times := fmt.Sprintf(`"from":%d,"to":%d`, listTo-8*dayMs, listTo)
+	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical"))} {
+		body = strings.Replace(body, fmt.Sprintf(`"from":%d,"to":%d`, listFrom, listTo), times, 1)
+		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
+			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
 		}
 	}
 }
