@@ -296,6 +296,27 @@
 }
 
 @container (width < 320px) {
+  /* Long words of it on two lines; the number gives way while somebody is on what stands behind it. */
+  .section[data-news='some'] .sectionNews {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-block: calc(-1 * var(--space-1));
+    line-height: var(--line-height-tight);
+    white-space: normal;
+  }
+
+  .section[data-news='some'] .sectionNews > button {
+    flex: none;
+  }
+
+  .section[data-news='some'] .sectionCount {
+    flex-shrink: 1000;
+  }
+
+  .section[data-news='some'] .sectionCount:has(+ .sectionUndo:focus-within) {
+    display: none;
+  }
+
   .section[data-news] .sectionTitle {
     position: absolute;
     width: var(--border-hairline);
