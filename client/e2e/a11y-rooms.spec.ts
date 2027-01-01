@@ -157,8 +157,7 @@ test.describe('e2e:a11y-rooms axe', () => {
       await page.getByText('When the query fails', { exact: true }).first().click();
       await expect(page.getByRole('button', { name: /Tell me after two failed/ })).toBeVisible();
       expect(await seriousViolations(page)).toEqual([]);
-      expect(await smallTargets(page)).toEqual([]);
-      await page.screenshot({ path: `nd-${theme}.png`, fullPage: true }); // TMP
+      expect(await smallTargets(page, 'p')).toEqual([]);
       await note.getByRole('button', { name: 'Use 5m in A' }).click();
       await expect(query).toContainText('[5m]');
       await expect(note).toBeHidden();

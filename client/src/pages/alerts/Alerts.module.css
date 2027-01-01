@@ -546,7 +546,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-  border-left: 3px solid var(--state-colour);
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
   border-radius: var(--radius-xs);
   background: var(--surface-2);
   font-size: var(--font-size-sm);
@@ -673,6 +673,8 @@
 .opField,
 .failing > summary {
   width: fit-content;
+  min-height: var(--size-target-min);
+  line-height: var(--size-target-min);
   color: var(--text-muted);
   cursor: pointer;
   font-size: var(--font-size-sm);
