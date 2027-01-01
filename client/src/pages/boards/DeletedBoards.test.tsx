@@ -5,7 +5,7 @@ import type { BoardHistoryApi, BoardReturned, DeletedBoard } from '../../api/boa
 import { ApiError } from '../../api/types';
 import { StubApi } from '../../api/StubApi';
 import { defaultSeed } from '../../api/stubData';
-import { invalidateBoardLists } from '../../boards/queries';
+import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { api as treeApi } from '../../test/boardTree';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp, T } from '../../test/renderApp';
@@ -116,7 +116,8 @@ describe('unit:deleted-boards', () => {
     const { user, router, bringBack } = open([row({ linkTaken: true })]);
     bringBack.mockResolvedValue(back({ linkTaken: true }));
     await user.click(await press('Campaigns', 'Bring back'));
-    expect(bringBack).toHaveBeenCalledWith('d-1', {});
+    // Where the row says: if that folder was deleted since, the server says so.
+    expect(bringBack).toHaveBeenCalledWith('d-1', { folder: 'shop' });
     expect(await screen.findByText('“Campaigns” is back in Shared / Shop')).toBeVisible();
     expect(await line('Campaigns')).toHaveTextContent('New link');
     const go = await press('Campaigns', 'Open');
@@ -162,7 +163,12 @@ describe('unit:deleted-boards', () => {
       expect(bringBack).toHaveBeenCalledTimes(2);
     });
     expect(create).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith('demo', 'Ads', 'shop');
+    expect(create).toHaveBeenCalledWith(
+      'demo',
+      'Ads',
+      'shop',
+      expect.stringMatching(/^[a-z0-9]+$/),
+    );
     const made = (await create.mock.results[0]?.value) as { uid: string };
     expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: made.uid });
   });
@@ -179,7 +185,7 @@ describe('unit:deleted-boards', () => {
       expect(show()).toBeEnabled();
     });
     await user.click(show());
-    expect(bringBack).toHaveBeenCalledWith('d-1', { showPrivate: true });
+    expect(bringBack).toHaveBeenCalledWith('d-1', { folder: 'shop', showPrivate: true });
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -187,7 +193,7 @@ describe('unit:deleted-boards', () => {
     bringBack.mockRejectedValueOnce(refused('private'));
     await user.click(await press('Ads', 'Bring back'));
     dialog = await screen.findByRole('dialog', { name: 'Bring back “Ads”' });
-    expect(bringBack).toHaveBeenLastCalledWith('d-2', {});
+    expect(bringBack).toHaveBeenLastCalledWith('d-2', { folder: 'shop' });
     expect(dialog).toHaveTextContent('Everyone in the organisation will see it.');
   });
 
@@ -375,6 +381,78 @@ describe('unit:deleted-boards', () => {
     });
   });
 
+  it('a folder deleted or moved beside the page, here or in another window, has the list read again', async () => {
+    const { user, deleted, bringBack, queryClient } = open([row()]);
+    await line('Campaigns');
+    deleted.mockResolvedValue({
+      items: [row({ folder: 'root', place: [], folderGone: ['Shop'] })],
+    });
+    await invalidateBoardFolders(queryClient);
+    await user.click(await press('Campaigns', 'Bring back…'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Its folder “Shop” was deleted.');
+    expect(bringBack).not.toHaveBeenCalled();
+  });
+
+  it('a row that is older than the deletion of its folder brings nothing back elsewhere: it is read again', async () => {
+    const { user, deleted, bringBack } = open([row()]);
+    await line('Campaigns');
+    const gone = new ApiError('invalid', 'x', {
+      fields: [{ pointer: '/folder', messageKey: 'boards.folder.unknown' }],
+    });
+    bringBack.mockRejectedValueOnce(gone);
+    deleted.mockResolvedValue({
+      items: [row({ folder: 'root', place: [], folderGone: ['Shop'] })],
+    });
+    await user.click(await press('Campaigns', 'Bring back'));
+    expect(bringBack).toHaveBeenCalledWith('d-1', { folder: 'shop' });
+    expect(await screen.findByText('That folder was deleted meanwhile')).toBeVisible();
+    expect(await press('Campaigns', 'Bring back…')).toBeVisible();
+  });
+
+  it('an open dialog learns of it too, and asks where to', async () => {
+    const { user, deleted, bringBack } = open([row({ private: true })]);
+    await user.click(await press('Campaigns', 'Bring back…'));
+    const dialog = await screen.findByRole('dialog');
+    const show = (): HTMLElement =>
+      within(dialog).getByRole('button', { name: 'Bring back and show it' });
+    await waitFor(() => {
+      expect(show()).toBeEnabled();
+    });
+    bringBack.mockRejectedValueOnce(
+      new ApiError('invalid', 'x', {
+        fields: [{ pointer: '/folder', messageKey: 'boards.folder.unknown' }],
+      }),
+    );
+    deleted.mockResolvedValue({
+      items: [
+        row({ private: true, folder: 'infra', place: ['Infra'], folderGone: ['Infra', 'Shop'] }),
+      ],
+    });
+    await user.click(show());
+    expect(await within(dialog).findByRole('treeitem', { name: 'Infra' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await waitFor(() => {
+      expect(show()).toBeEnabled();
+    });
+    await user.click(show());
+    expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: 'infra', showPrivate: true });
+  });
+
+  it('a row found by its accents goes too when the board isn’t deleted any more', async () => {
+    const { user, deleted, bringBack } = open([row({ title: 'Café orders' })]);
+    await line('Café orders');
+    deleted.mockResolvedValue({ items: [] });
+    await user.type(screen.getByRole('searchbox'), 'cafe');
+    await waitFor(() => {
+      expect(deleted.mock.lastCall?.[0]).toBe('cafe');
+    });
+    bringBack.mockRejectedValue(refused('not_deleted'));
+    await user.click(await press('Café orders', 'Bring back'));
+    expect(await screen.findByText('No deleted board is called “cafe”')).toBeVisible();
+  });
+
   describe('the folder made again', () => {
     const start = async () => {
       const all = open([row({ folderGone: ['Shop', 'Ads'] })]);
@@ -386,32 +464,223 @@ describe('unit:deleted-boards', () => {
       return { ...all, dialog, go };
     };
 
-    it('goes along when another place is chosen, and is told when nothing came into it', async () => {
-      const { user, api, dialog, go, bringBack } = await start();
+    const ads = async (api: StubApi) =>
+      (await api.getBoardTree('demo')).folders.filter((f) => f.title === 'Ads');
+    /** The folder is made, or not, and the answer is lost. */
+    const loseMaking = (api: StubApi, isMade: boolean) => {
+      const create = vi.spyOn(api, 'createFolder');
+      create.mockImplementationOnce(async (...p) => {
+        if (isMade) await StubApi.prototype.createFolder.apply(api, p);
+        throw new ApiError('network', 'lost');
+      });
+      return create;
+    };
+    const choose = (at: Awaited<ReturnType<typeof start>>, name: string) =>
+      at.user.click(within(at.dialog).getByRole('treeitem', { name }));
+    const cancel = (at: Awaited<ReturnType<typeof start>>) =>
+      at.user.click(within(at.dialog).getByRole('button', { name: 'Cancel' }));
+    const unsure = (dialog: HTMLElement) =>
+      within(dialog).findByText(/^No answer came: the folder “Ads” may be made or not/);
+    const notBack = '“Campaigns” did not come back. Try again.';
+
+    it('stays where it was made when another place is chosen, and is told', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
       const move = vi.spyOn(api, 'updateFolder');
+      bringBack.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      await choose(at, 'Kafka');
+      bringBack.mockImplementationOnce((_uid, how) =>
+        Promise.resolve(back({ folder: how.folder ?? '', place: ['Infra', 'Kafka', 'Ads'] })),
+      );
+      await go();
+      expect(
+        await screen.findByText(
+          '“Campaigns” is back in Shared / Infra / Kafka / Ads. The folder “Ads” was made in Shop, and is empty',
+        ),
+      ).toBeVisible();
+      expect(move).not.toHaveBeenCalled();
+      const made = await ads(api);
+      expect(made.map((f) => f.parent).sort()).toEqual(['kafka', 'shop']);
+      expect(bringBack).toHaveBeenLastCalledWith('d-1', {
+        folder: made.find((f) => f.parent === 'kafka')?.uid,
+      });
+    });
+
+    it('somebody else’s folder of that name is never taken for it, moved or named', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      const theirs = await api.createFolder('demo', 'Ads', 'shop');
+      await api.moveBoard('demo', 'pay', theirs.uid);
+      const move = vi.spyOn(api, 'updateFolder');
+      loseMaking(api, false);
+      await go();
+      await unsure(dialog);
+      await go();
+      expect(
+        await within(dialog).findByText('A folder with this name is already here'),
+      ).toBeVisible();
+      expect(bringBack).not.toHaveBeenCalled();
+      bringBack.mockRejectedValue(new ApiError('unavailable', 'x'));
+      await choose(at, 'Kafka');
+      await go();
+      await within(dialog).findByText(notBack);
+      await cancel(at);
+      expect(
+        await screen.findByText('The folder “Ads” was made in Kafka, and is empty'),
+      ).toBeVisible();
+      expect(move).not.toHaveBeenCalled();
+      const all = await ads(api);
+      expect(all.find((f) => f.uid === theirs.uid)?.parent).toBe('shop');
+      expect(bringBack.mock.calls.map(([, how]) => how.folder)).not.toContain(theirs.uid);
+    });
+
+    it('a lost answer, then another place: what may be in the first is told', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      loseMaking(api, true);
+      await go();
+      await unsure(dialog);
+      await choose(at, 'Kafka');
       bringBack.mockRejectedValue(new ApiError('unavailable', 'x'));
       await go();
-      await within(dialog).findByText('“Campaigns” did not come back. Try again.');
-      await user.click(within(dialog).getByRole('treeitem', { name: 'Kafka' }));
+      await within(dialog).findByText(notBack);
+      await cancel(at);
+      expect(
+        await screen.findByText(
+          'The folder “Ads” was made in Shop, and is empty. The folder “Ads” was made in Kafka, and is empty',
+        ),
+      ).toBeVisible();
+    });
+
+    it('needs nothing but its uid to go on after a lost answer', async () => {
+      const { api, dialog, go, bringBack } = await start();
+      const create = loseMaking(api, true);
+      await go();
+      await unsure(dialog);
+      // No way to look for it.
+      vi.spyOn(api, 'getBoardTree').mockRejectedValue(new ApiError('network', 'x'));
+      await go();
+      await waitFor(() => {
+        expect(bringBack).toHaveBeenCalledTimes(1);
+      });
+      const uids = create.mock.calls.map((p) => p[3]);
+      expect(uids[0]).toMatch(/^[a-z0-9]+$/);
+      expect(uids).toEqual([uids[0], uids[0]]);
+      expect(bringBack).toHaveBeenCalledWith('d-1', { folder: uids[0] });
+    });
+
+    it('is made once more when somebody deleted it', async () => {
+      const { api, dialog, go, bringBack } = await start();
+      bringBack.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      const [first] = await ads(api);
+      await api.deleteFolder('demo', first?.uid ?? '');
+      bringBack.mockRejectedValueOnce(
+        new ApiError('invalid', 'x', {
+          fields: [{ pointer: '/folder', messageKey: 'boards.folder.unknown' }],
+        }),
+      );
+      await go();
+      await within(dialog).findByText('That folder was deleted meanwhile');
+      await go();
+      await waitFor(() => {
+        expect(bringBack).toHaveBeenCalledTimes(3);
+      });
+      const [second] = await ads(api);
+      expect(second?.parent).toBe('shop');
+      expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: second?.uid });
+    });
+
+    it('the first place chosen again: the board goes into the folder made there', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      bringBack.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      await choose(at, 'Kafka');
+      loseMaking(api, true);
+      await go();
+      await unsure(dialog);
+      await choose(at, 'Shop');
       await go();
       await waitFor(() => {
         expect(bringBack).toHaveBeenCalledTimes(2);
       });
-      const { folders } = await api.getBoardTree('demo');
-      const made = folders.filter((f) => f.title === 'Ads');
-      expect(made.map((f) => f.parent)).toEqual(['kafka']);
-      expect(move).toHaveBeenCalledWith('demo', made[0]?.uid, { parent: 'kafka' });
-      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      const inShop = (await ads(api)).find((f) => f.parent === 'shop');
+      expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: inShop?.uid });
+    });
+
+    it('one that somebody deleted is in no way of another place, and isn’t told', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      bringBack.mockRejectedValue(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      await api.deleteFolder('demo', (await ads(api))[0]?.uid ?? '');
+      await choose(at, 'Kafka');
+      await go();
+      await waitFor(() => {
+        expect(bringBack).toHaveBeenCalledTimes(2);
+      });
+      await cancel(at);
       expect(
         await screen.findByText('The folder “Ads” was made in Kafka, and is empty'),
       ).toBeVisible();
     });
 
+    it.each([
+      ['it can’t be seen', 'The folder “Ads” was made in Shop'],
+      ['somebody uses it', 'The folder “Ads” was made in Shop'],
+      ['it may not be made', 'The folder “Ads” may have been made in Shop'],
+    ])('says no more than is known: %s', async (what, text) => {
+      const at = await start();
+      at.bringBack.mockRejectedValue(new ApiError('unavailable', 'x'));
+      if (what === 'it may not be made') loseMaking(at.api, true);
+      await at.go();
+      await within(at.dialog).findByText(what === 'it may not be made' ? /may be made/ : notBack);
+      if (what === 'somebody uses it')
+        await at.api.moveBoard('demo', 'pay', (await ads(at.api))[0]?.uid ?? '');
+      else vi.spyOn(at.api, 'getBoardTree').mockRejectedValue(new ApiError('network', 'x'));
+      await cancel(at);
+      expect(await screen.findByText(text)).toBeVisible();
+    });
+
+    it('isn’t called empty when the board may be in it', async () => {
+      const at = await start();
+      at.bringBack.mockRejectedValue(new ApiError('network', 'x'));
+      await at.go();
+      await within(at.dialog).findByText(/“Campaigns” may be back or not/);
+      await cancel(at);
+      expect(
+        await screen.findByText('The folder “Ads” was made in Shop, and “Campaigns” may be in it'),
+      ).toBeVisible();
+    });
+
+    it('Cancel while it is being made: it is told once it is made, and the board stays', async () => {
+      const at = await start();
+      let answer = (): void => undefined;
+      vi.spyOn(at.api, 'createFolder').mockImplementationOnce(async (...p) => {
+        await new Promise<void>((r) => (answer = r));
+        return StubApi.prototype.createFolder.apply(at.api, p);
+      });
+      await at.go();
+      await cancel(at);
+      expect(screen.queryByText(/The folder “Ads”/)).toBeNull();
+      answer();
+      expect(
+        await screen.findByText('The folder “Ads” was made in Shop, and is empty'),
+      ).toBeVisible();
+      expect(at.bringBack).not.toHaveBeenCalled();
+    });
+
     it('tells a folder that may be made or not from a board that may be back, and takes it then', async () => {
       const { api, dialog, go, bringBack } = await start();
       const create = vi.spyOn(api, 'createFolder');
-      create.mockImplementationOnce(async (tenant, title, parent) => {
-        await StubApi.prototype.createFolder.call(api, tenant, title, parent);
+      create.mockImplementationOnce(async (...p) => {
+        await StubApi.prototype.createFolder.apply(api, p);
         throw new ApiError('network', 'lost');
       });
       await go();
