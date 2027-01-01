@@ -3,6 +3,7 @@ dist-http
 node_modules
 package-lock.json
 src/styles/tokens.*
+src/styles/measures.ts
 test-results
 test-results-*
 playwright-report

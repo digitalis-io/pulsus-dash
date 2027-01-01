@@ -4,15 +4,13 @@
  * import graph holds no CSS module (a CSS module's hot update needs `document`, which a worker
  * lacks). DOM code takes `StateEncoding`, which adds the class.
  */
-import type { ThemeName, ThresholdState } from '../engine/api';
-import type { MessageId } from '../i18n/t';
+import type { ThemeName } from '../engine/api';
 import { colour } from '../styles/tokens';
+import { StateSigns, type State, type StateSign } from './stateSigns';
 
-export type State = 'ok' | ThresholdState | 'unknown';
+export type { State };
 
-export interface StateColour {
-  readonly glyph: '●' | '◐' | '◉' | '■' | '○';
-  readonly label: MessageId;
+export interface StateColour extends StateSign {
   /** The state's token colour per theme, for marks (T02-004: marks read state colours only here). */
   readonly colour: Readonly<Record<ThemeName, string>>;
   /** The state's text colour per theme (#284): glyphs, names and values drawn as text. */
@@ -25,13 +23,8 @@ const tokenColour = (s: State): Readonly<Record<ThemeName, string>> =>
 const textColour = (s: State): Readonly<Record<ThemeName, string>> =>
   Object.freeze({ dark: colour.dark[`${s}-text`], light: colour.light[`${s}-text`] });
 
-const entry = (s: State, glyph: StateColour['glyph']): StateColour =>
-  Object.freeze({
-    glyph,
-    label: `state.${s}` as const,
-    colour: tokenColour(s),
-    textColour: textColour(s),
-  });
+const entry = (s: State): StateColour =>
+  Object.freeze({ ...StateSigns[s], colour: tokenColour(s), textColour: textColour(s) });
 
 /**
  * The state that a mark says by its glyph, not by its colour alone (VIZ-067, T22-023): any that isn't OK, and Unknown
@@ -48,9 +41,9 @@ export function glyphState(x: {
 }
 
 export const StateColours: Readonly<Record<State, StateColour>> = Object.freeze({
-  ok: entry('ok', '●'),
-  watch: entry('watch', '◐'),
-  degraded: entry('degraded', '◉'),
-  failing: entry('failing', '■'),
-  unknown: entry('unknown', '○'),
+  ok: entry('ok'),
+  watch: entry('watch'),
+  degraded: entry('degraded'),
+  failing: entry('failing'),
+  unknown: entry('unknown'),
 });

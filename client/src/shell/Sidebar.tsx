@@ -18,7 +18,7 @@ import { IconButton } from '../kit/IconButton';
 import { Tooltip } from '../kit/Tooltip';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
-import { motion } from '../styles/tokens';
+import { motion } from '../styles/measures';
 import type { SidebarState } from './sidebarState';
 import { BoardsNav } from './BoardsNav';
 import { DataSourceStatus } from './DataSourceStatus';

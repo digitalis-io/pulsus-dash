@@ -378,6 +378,11 @@ export const ON_DEMAND_MODULES: readonly {
     re: /\/src\/i18n\/(?:messages\.en-GB|t)\.ts$/,
     startOnly: true,
   },
+  {
+    area: 'the colours of the charts (the start reads styles/measures.ts)',
+    re: /\/src\/(?:styles\/tokens|theme\/stateColours)\.ts$/,
+    startOnly: true,
+  },
   { area: 'log stream', re: /\/src\/logs\/LogStream\.tsx$/ },
   {
     area: 'log page',

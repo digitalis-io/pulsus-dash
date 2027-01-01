@@ -147,6 +147,12 @@ from `./start`, so that it doesn't bring all the words with it.
 give that module `t` from `i18n/start`. Nothing waits longer for its words: a page's import asks for all the files it
 needs at once, and the page is drawn when they are in, as before.
 
+## The colours
+
+The DOM takes its colours from `tokens.css`; only charts read them in script. So the initial JS takes `space`, `size` and `motion` from
+`styles/measures.ts`, not from `styles/tokens.ts`, which has each colour of both themes, and the states' glyphs and labels from
+`theme/stateEncoding.ts`, which has no colours; charts take `StateColours`. `on-demand-in-route` checks that, too.
+
 ## Failed stylesheets (#769)
 
 In a build, every `import()` (a route, a dialog, an editor, a panel kind) runs `preloadChunk`
