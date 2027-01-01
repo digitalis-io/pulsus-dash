@@ -92,3 +92,25 @@
 .ghost[data-pressed] {
   background: var(--control-pressed);
 }
+
+/* `ButtonLink`: the browser tells a link's states itself. */
+.link {
+  text-decoration: none;
+}
+
+.link:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.link:hover {
+  background: var(--control-hover);
+}
+
+.link.primary:hover {
+  background: linear-gradient(180deg, var(--accent-sheen), transparent 70%), var(--accent-fill);
+}
+
+.link.ghost:hover {
+  background: var(--row-hover);
+}

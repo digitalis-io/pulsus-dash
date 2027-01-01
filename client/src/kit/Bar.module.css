@@ -49,6 +49,11 @@
   margin-inline-start: var(--space-1);
 }
 
+/* Nothing to choose: no line of its own over or under the actions. */
+.chosen:empty {
+  display: none;
+}
+
 /* What is suggested in a field hangs under the whole line. */
 .chips {
   position: relative;
