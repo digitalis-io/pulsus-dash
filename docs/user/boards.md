@@ -167,9 +167,9 @@ somebody wrote when saving stands beside it; press a long one to read it whole. 
 | Yellow arrow | The board went to another folder, or to the other area |
 | Red octagon, green house | It was deleted, and brought back |
 
-A save with a note, the first version and the live one always have a row of their own. What a row says of several saves together is what came of them: a panel that one added and another removed isn't there.
+A save with a note, the first version and the live one always have a row of their own. What a row says of several saves together is what came of them: a panel that one added and a later one removed isn't there, and "Removed CPU and added it again" is one that was taken away and made anew under its name. Where it isn't known what one of the saves changed, the row says so.
 
-- **Show older** at the end brings the next 50 versions. **Refresh** in the header looks for new ones.
+- **Show older** at the end brings the next 50 versions. **Refresh** in the header looks for new ones. If that fails, a line above the list says that what you see may be old, with **Try again**.
 - What was written while the board was in somebody's Personal area only its author sees; a line at the end says which versions those are. The one that was there when the board came to Shared everybody
   sees, as "The board as it was when it was shared".
 - "Changed the board" stands where it isn't known what a save changed, "Changed. The version before can't be read." where that one was made by a newer release or is broken.
@@ -1328,7 +1328,7 @@ toolbar becomes:
 | **Save current time range** | Checked when the board has a saved time range. Checking saves the current one with the board; unchecking removes it |
 | **Save refresh and time zone** | Checked when the board has a saved auto-refresh interval and time zone. Checking saves the current interval and zone with the board (the browser's zone is saved as "the viewer's own"); unchecking removes them |
 | **Discard** | Throws away the unsaved changes: reloads the board and returns to View mode. While it reloads, the board cannot be edited or saved |
-| **What changed? (optional)** | There once something has changed: a note for [the history](#the-history-of-a-board), at most 500 characters. **Enter** in it saves |
+| **What changed? (optional)** | There once something has changed: a note for [the history](#the-history-of-a-board), at most 500 characters. **Enter** in it saves. It waits while there is nothing to save, and goes with **Discard** |
 | **Save** (**⌘S** on macOS, **Ctrl+S** elsewhere) | Saves the changes as a new version. Disabled when there is nothing to save |
 | **Done** (or **Shift+E**) | Returns to View mode; with unsaved changes it asks first |
 

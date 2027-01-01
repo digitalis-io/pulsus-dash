@@ -153,10 +153,14 @@ widget never reaches anything on this page.
   either end.
 - **Words.** Added panels are one sentence, removed ones another, and each changed panel one, by its id: a panel whose name and kind both changed has two facts. Facts, parts and kinds that this page doesn't know don't
   break it. Numbers of moved panels of several saves are not added up, since the same panel may have moved twice.
-- **Written in Personal.** One's own are those with `private`, but for a version that was live at a move to Shared. Somebody else's are the numbers that aren't in the list; until the last page is read, only those above the
+- **Several saves** (`together`) are followed thing by thing, not id by id: an id is free again once its panel or section is removed, and the editor gives it to the next one. What one save added and a later one removed is left out;
+  what was removed and then added is told twice, or as "added again" under one name. Of query, look and the like the facts don't say whether they came back, so "Changed the query" stays. A save without facts, or with `more`, goes in as null: then
+  nothing is said to be as it was, and an id that is in use again is taken for a new thing. `unit:change-text-random` holds all this against a plain comparison.
+- **A list that can't be read again** stays, with a line above it and **Try again**, and offers no older versions meanwhile. A 404 takes the place of the list, whatever was read before.
+- **Written in Personal.** One's own are those with `private` and without `others`, by which the server says that somebody else sees the version: not every version that was live at a move to Shared has an event of it. Somebody else's are the numbers that aren't in the list; until the last page is read, only those above the
   oldest version read.
-- **The address** keeps the time and the variables of the board, so that **Open board** goes back to what was there. `BoardPlace` shows the board as the last step of the way (`below`).
-- **The note of a save** is in `BoardPage`, for the next save, and goes when nothing is left to save. In the toolbar its room is kept from the start of Edit mode, so the first change moves nothing.
+- **The address** keeps the time and the variables of the board, so that **Open board** goes back to what was there. Opened from a list, it has the link state of the list's own links, and passes it on: the board then opens at its saved time. `BoardPlace` shows the board as the last step of the way (`below`).
+- **The note of a save** is in `BoardPage`, for the next save, and goes with it, with **Discard** and with taking theirs. While there is nothing to save it is kept out of sight, and not sent. In the toolbar its room is kept from the start of Edit mode, so the first change moves nothing.
 - **The stub** notes saves, moves and deletions in a journal (`StubApi`), and has a made-up past for its first board, which is at version 14.
 - **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and the buttons at the end.
 
