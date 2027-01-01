@@ -7586,7 +7586,7 @@ export interface components {
         RetentionPut: {
             /** Format: int64 */
             class: number;
-            /** @description For a shorter class of the audit log: hint.confirm of the 409 that says what would go */
+            /** @description For a shorter class of the audit log: hint.confirm of the 409 that says what would go. Leave it out for a longer one */
             confirm?: string;
         };
         RetentionSaveResult: {
@@ -14947,7 +14947,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written */
+            /** @description A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Or a confirm for another class than it has now, which would make the time longer (hint.reason retention.audit.changed): hint.class is the class now. Nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;

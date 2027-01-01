@@ -1988,7 +1988,7 @@ periods, e.g. 84 monthly partitions for `alert_history`) regardless of org count
 created only for classes that at least one org uses.
 
 *The audit log (#992, migration 59):* an entry can't be moved, so all stay in the partitions of class 13, and a class is a floor only. A month MUST NOT be dropped before it is over for every organisation. What is hidden of one that keeps less stays on disk for that long.
-A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told, and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
+A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told (if the class has changed since, it MUST be refused, also where the new one would now be longer), and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
 function that drops can't read the policies or the log, it MUST fail and drop nothing.
 
 #### T11-010 — Expired rows are invisible before they are dropped
