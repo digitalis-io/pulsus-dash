@@ -322,3 +322,9 @@ func (c *recent) put(key string, v any) {
 	}
 	c.m[key] = kept{now, v}
 }
+
+// near is what was kept for a question about a time that ends at to, ms, or less than age away.
+func (c *recent) near(key string, to int64) (any, bool) { return nil, false }
+
+// putNear keeps the answer to it.
+func (c *recent) putNear(key string, to int64, v any) {}

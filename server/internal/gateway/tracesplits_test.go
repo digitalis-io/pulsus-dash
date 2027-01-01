@@ -72,6 +72,56 @@ func TestTraceSplits(t *testing.T) {
 	}
 }
 
+// A page that has nothing to draw yet asks for a first choice: it takes five reads, never stands for the whole one, and isn't made when that is known.
+func TestTraceSplitsFirst(t *testing.T) {
+	fake, h := madeUp(t)
+	ask := func(extra string) (api.TraceSplitsResponse, int) {
+		before := len(fake.Requests())
+		x := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, extra))
+		return x, len(fake.Requests()) - before
+	}
+	if x, n := ask(`,"traces":50`); attributeOf(t, x.Items[0].Attribute) != "resource.service.name" || x.Traces != 50 || n != 5 {
+		t.Errorf("a first choice: %q of %d traces, %d reads", attributeOf(t, x.Items[0].Attribute), x.Traces, n)
+	}
+	if _, n := ask(`,"traces":50`); n != 0 {
+		t.Errorf("the same again: %d reads", n)
+	}
+	if x, n := ask(""); x.Traces != 200 || n != 15 {
+		t.Errorf("the whole one after it: %d traces, %d reads", x.Traces, n)
+	}
+	if x, n := ask(`,"traces":50`); x.Traces != 200 || n != 0 {
+		t.Errorf("a first choice after the whole one: %d traces, %d reads", x.Traces, n)
+	}
+	for _, n := range []string{"0", "201"} {
+		if rec := postJSON(h, listPath("splits", "demo"), listBody(firstSteps, `,"traces":`+n)); rec.Code != 400 {
+			t.Errorf("%s traces: %d", n, rec.Code)
+		}
+	}
+}
+
+// What is kept for ten minutes is kept for all of them, wherever on the clock they begin, and not for a time that is further off.
+func TestKeptNearEnd(t *testing.T) {
+	now := time.UnixMilli(listTo)
+	c := recent{now: func() time.Time { return now }, age: splitsAge, most: 9}
+	edge := listTo / splitsAge.Milliseconds() * splitsAge.Milliseconds()
+	c.putNear("a", edge-1000, 1)
+	for _, x := range []struct {
+		to   int64
+		kept bool
+	}{{edge - 1000, true}, {edge, true}, {edge + 500_000, true}, {edge + 599_000, false}, {edge - 60_000, true}} {
+		if _, ok := c.near("a", x.to); ok != x.kept {
+			t.Errorf("%d s after: %t", (x.to-edge+1000)/1000, ok)
+		}
+	}
+	if _, ok := c.near("b", edge); ok {
+		t.Error("another question")
+	}
+	now = now.Add(splitsAge)
+	if _, ok := c.near("a", edge-1000); ok {
+		t.Error("ten minutes later")
+	}
+}
+
 // A trace that hangs costs its share of the time and nothing else: the split is chosen from the others.
 func TestTraceSplitsHanging(t *testing.T) {
 	var hang, wholes atomic.Int64
