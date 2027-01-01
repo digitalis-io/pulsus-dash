@@ -96,6 +96,36 @@ curl -sS -H "@$HEADERS" -X PUT "$PULSUSIX/api/dash/v1/boards/$BOARD" -H "If-Matc
 `current` is the board as it is now. Make your change on that, and save it with its `etag`. Don't
 send the old `spec` with the new mark: that is the overwriting that the mark prevents.
 
+## History
+
+Every save makes a version, and all of them stay. The list has the newest first, with who saved it, when, and what it changed:
+
+```sh
+api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions?limit=10" |
+  jq '{more, versions: [.items[] | {version, by: .author.name, message, changed: (.changes.items // [] | map({what, did, from, to}))}]}'
+```
+
+```json
+{"more": false, "versions": [{"version": 2, "by": "deploy script", "message": "New title, by a script", "changed": [{"what": "title", "did": "changed", "from": "Checkout", "to": "Checkout and payments"}]}]}
+```
+
+- When `more` is true, ask for the next page with `before=` and the last `version` you have. `limit` is at most 200.
+- `changes` is absent for the first version, and when it isn't known. Of a panel it says in `parts` what changed: `query`, `look`, `thresholds` and so on. [All facts](../server/boards-api.md#history).
+- `events` has what happened to the board between these versions: moves and deletions.
+- Somebody else's versions from their Personal area aren't there. Only the one that came to Shared is, with `private: true` and without its message and changes.
+
+Read one version, and compare two:
+
+```sh
+api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions/1" | jq .spec.title
+api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions/1/diff/2" | jq '{changes: .changes.items, patch}'
+```
+
+`patch` is a JSON Patch (RFC 6902) that leads from the first to the second. Either may be the older one. A version may have `unreadable` in place of `spec`, when a newer release wrote it (`newer`) or
+today's rules refuse it (`invalid`); comparing it is refused with 409 and the reason `version_unreadable`.
+
+The history of a deleted board is there too, for the role `editor`.
+
 ## Folders
 
 One request answers all folders, and where each board is:

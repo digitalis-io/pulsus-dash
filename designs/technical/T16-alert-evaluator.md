@@ -2878,7 +2878,8 @@ without a tenant: the organisation's first binding by slug, as the evaluator res
 **MUST** — No board or panel operation MUST delete, pause, re-own or duplicate a rule, or change its
 spec. Board and panel duplication MUST NOT create `alert_rule_links` rows. A permanently purged
 board leaves its links `unlinked · boardDeleted` until a user detaches them. So does a deleted board whose uid is given to a new one: the links that rules had
-to it MUST NOT bind to the new board until they are made anew; a link made after the deletion binds when the board comes (`board_gone`, T11 §4.3).
+to it MUST NOT bind to the new board until they are made anew; a link made after the deletion binds when the board comes (`board_gone`, T11 §4.3). A marked link keeps the `id` of the board it was made for, through saves of the rule too (`board_gone_id`), so that a board that is brought back gets
+its own links again and no others.
 
 #### T16-034 — Variables are bound, or fanned out on one label
 **MUST** — At save, every `$name` and `${name}` in the copied texts that is a board variable MUST be
@@ -3540,6 +3541,7 @@ credentials.
 | 1.49-rc | 2026-12-15 | #706 ([ADR-0082](../adr/0082-stage-1-runs-on-the-alerting-leader-once-per-input-set.md), Proposed): §4.6.2 the writer: `OnCommit` after committed visits, fold-time validation of a result's origin episode (`dash_alerting_incident_origin_obsolete_total`), the origin term only for a live origin episode at most an hour old, the clear, the recovery deleting the run records, the schema-35 roll; AI-001 cites [T15](T15-ai-rca-engine.md) and `itest:rca-stage1`; the production graph and `e2e:storyboard-f0` moved to #720 |
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
 | 1.96-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11: §4.8 what was muted when is recorded, and how long it is kept |
+| 1.97-rc | 2027-01-01 | #990: T16-033 a marked link knows the board it was made for |
 | 1.95-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): the API of silences: §4.8 who may, what is broad, the confirmed count, an end that always works, rules that cannot be judged now, masks that are no values, nothing told of rules that the caller cannot read; §5.1 the routes; the simulator's `silencedBy` |
 | 1.97-rc | 2027-01-01 | Owner decision: T16-003 a rule tells of missing data only if asked to, after its `for` and 3 evaluations; a firing alert without data is held for an hour and then gone, without a message; §4.4, T16-043 and the API schema follow; an alert that fired is over only when an evaluation saw it fine: it goes on through Error, NoData and a pause, and what it opened outside stays open until then |
 | 1.94-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.9 nothing older than what was sent, checked at the mark of every notification; T16-015 a digest needs no rule of its own |

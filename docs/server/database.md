@@ -1567,10 +1567,32 @@ rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and
 
 ## Schema (migration 55)
 
+The [history of boards](boards-api.md#history) (T11-029 to T11-031, [ADR-0104](../../designs/adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)). Additive: columns that may be null, one empty table and two
+indexes. Nothing is filled in, so for a board that was deleted before nobody is named, and older versions have no facts.
+
+| Object | What it is |
+|---|---|
+| `board_versions.changes` | What the version changed: `{"v": 1, "items": […], "more": 0}`, with `v` the number of the rules. Null for the first version, and for one written before or by an older server |
+| `board_versions.private` | Written in the Personal area of a person. Null: nobody said, before this migration or by an older server |
+| `board_versions.restored_from` | The version that a restore took. Nothing writes it yet |
+| `board_events` | One row for each `move`, `delete` and `undelete` of a board: the version and the uid it had, when, who, `private`, `live` (false for the move of a deleted board), the areas, and for a folder in Shared its id and the titles on the way to it from the top (`{}` for the top itself). `shared_version` is the board's when it left Shared. `undelete` has no writer yet |
+| `boards.delete_event` | The event of this deletion. Null for a live board, and for one that an older server or the deletion of a leaver's area deleted |
+| `alert_rule_links.board_gone_id` | The deleted board that a marked link was made for. Null when nobody knows |
+| `boards_deleted` | Index `(org_id, deleted_at DESC, id)` of the deleted boards |
+
+- `board_events` has the row-level security template, the policy `viewer` of `board_versions` ([migration 50](#schema-migration-50)) and `SELECT, INSERT` for `pulsus_app`: it is append-only. `at` is the
+  clock and not the start of the transaction, so that of two that waited for one board the later one is later.
+- `private` is worked out in the two `INSERT` statements from the board's folder, so no writer can forget it.
+- **The migration's locks** come first, as in [migration 52](#schema-migration-52): `boards` alone with a wait of 1.2 s, then `board_versions` and `alert_rule_links` only if they are free; else it lets go and tries again, 35 times.
+- A schema-54 server beside it works as before. What it saves has no facts and no mark, and what it deletes names no event; then [less may show](boards-api.md#history), never more.
+- There is no Down section; the reverse drops the table and the columns.
+
+## Schema (migration 56)
+
 Ends of alerts that nobody saw ([dispatcher](alert-dispatcher.md#ingest-events-into-episodes), T16-003). Additive: `notify_alerts.unseen`, a text that may be null, without a default.
 
 - NULL on every copy but those of an alert that fired and whose data stopped: `open` while what it opened outside waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told.
-- A schema-54 server beside it names its columns and writes such an end as any other.
+- A schema-55 server beside it names its columns and writes such an end as any other.
 - There is no Down section; the reverse drops the column.
 
 ## Row-level security
