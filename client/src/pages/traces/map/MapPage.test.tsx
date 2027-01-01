@@ -1,0 +1,389 @@
+/**
+ * `unit:map-page` (SRF-085, SRF-087, T23-047): the map of calls on the stub: what it says, a box and a line with all that is known of them
+ * and where they lead, by pointer and by keys; another attribute; over 60 boxes; the table; what is missing, old or failed.
+ */
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import '../../../test/editorDom';
+import { StubApi } from '../../../api/StubApi';
+import type { Calls, CallsRequest, TracesApi } from '../../../api/traces';
+import { ApiError } from '../../../api/types';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { madeCalls } from '../../../test/madeCalls';
+import { locationOf, renderApp } from '../../../test/renderApp';
+import { sharedStart } from './words';
+
+const BAD = 'from=2026-11-18T13:35:00.000Z&to=2026-11-18T14:35:00.000Z&refresh=off';
+const page = (more = '', time = BAD) => `/t/demo/query/traceql/map?${time}${more}`;
+
+beforeEach(() => {
+  installResizeObserver();
+  localStorage.clear();
+});
+
+const map = () => screen.findByRole('group', { name: /^Map of calls/ });
+const sentence = () => within(screen.getByRole('main')).getByRole('heading', { level: 2 });
+const box = (name: RegExp) => screen.getByRole('button', { name });
+const side = () => within(screen.getByRole('complementary', { name: 'On the map' }));
+const paramsOf = (r: Parameters<typeof locationOf>[0]) =>
+  new URLSearchParams(locationOf(r).split('?')[1]);
+/** The address moves in a transition: what follows from it comes a moment later. */
+const settled = () =>
+  act(async () => {
+    await new Promise((done) => setTimeout(done, 0));
+  });
+/** The stub with other answers. */
+function apiOf(own: Partial<TracesApi>) {
+  const api = new StubApi();
+  const all = api.traces.bind(api);
+  vi.spyOn(api, 'traces').mockImplementation(async () => ({ ...(await all()), ...own }));
+  return api;
+}
+const answers = (a: Calls | ((r: CallsRequest) => Promise<Calls>)) =>
+  apiOf({ calls: (_t, r) => (typeof a === 'function' ? a(r) : Promise.resolve(a)) });
+
+describe('unit:map-page', () => {
+  it('says who stands out and who waits for it, in words on the boxes too', async () => {
+    renderApp(page());
+    await map();
+    expect(sentence()).toHaveTextContent(
+      'made-up-fraud fails 27 % of its calls. made-up-payments waits for it, and made-up-checkout and made-up-edge wait for made-up-payments.',
+    );
+    expect(box(/^made-up-fraud, 27 % failed, 7\.4\/min$/)).toBeInTheDocument();
+    expect(box(/^made-up-payments, 9\.5 × usual, 6\/min$/)).toBeInTheDocument();
+    expect(box(/^made-up-cache, .*records nothing itself$/)).toBeInTheDocument();
+    expect(screen.getByText('counted from 361 requests')).toBeInTheDocument();
+    expect(screen.getByText('against the same time a day before')).toBeInTheDocument();
+    // One that nobody is known to call is no entry.
+    expect(screen.getByText('No caller seen')).toBeInTheDocument();
+  });
+
+  it('a usual hour: nothing stands out', async () => {
+    renderApp(page('', BAD.replaceAll('11-18', '11-17')));
+    await map();
+    expect(sentence()).toHaveTextContent('Nothing stands out.');
+  });
+
+  it('a press on a box: its numbers, its callers, whom it calls, its traces and its logs; and back', async () => {
+    const { user, router } = renderApp(page());
+    await map();
+    await user.click(box(/^made-up-fraud,/));
+    await settled();
+    expect(paramsOf(router).get('focus')).toBe('"made-up-fraud"');
+    expect(box(/^made-up-fraud, 27/)).toHaveAttribute('aria-pressed', 'true');
+    const s = side();
+    expect(s.getByRole('heading', { name: 'made-up-fraud' })).toBeInTheDocument();
+    const rows = s.getAllByRole('row').map((r) => r.textContent);
+    expect(rows).toEqual([
+      'nowusual',
+      'Calls7.4/min6/min',
+      'Failed27 %0 %',
+      '95 of 100 within599 ms33 ms',
+    ]);
+    expect(s.getByRole('button', { name: /^made-up-payments.*waited for/ })).toBeInTheDocument();
+    expect(s.getByRole('button', { name: /^made-up-cache/ })).toBeInTheDocument();
+    const q = (name: string) =>
+      new URL(s.getByRole('link', { name }).getAttribute('href') ?? '', 'http://x').searchParams;
+    expect(q('Its traces').get('q')).toBe('{ resource.service.name = "made-up-fraud" }');
+    expect(q('Its traces').get('from')).toBe('2026-11-18T13:35:00.000Z');
+    expect(q('Failed ones').get('q')).toBe(
+      '{ resource.service.name = "made-up-fraud" && status = error }',
+    );
+    // What has nothing to do with it steps back.
+    expect(box(/^made-up-media,/)).toHaveAttribute('data-dim');
+    expect(box(/^made-up-edge,/)).not.toHaveAttribute('data-dim');
+    await user.click(s.getByRole('button', { name: 'Everything on the map' }));
+    await settled();
+    expect(paramsOf(router).has('focus')).toBe(false);
+    expect(side().getByRole('textbox', { name: 'Find on the map' })).toBeInTheDocument();
+  });
+
+  it('a line: its numbers, that the caller waited, and the requests through both', async () => {
+    const { user, router } = renderApp(page('&focus="made-up-fraud"'));
+    await map();
+    await user.click(side().getByRole('button', { name: /^made-up-payments/ }));
+    await settled();
+    const s = side();
+    expect(
+      s.getByRole('heading', { name: 'made-up-payments calls made-up-fraud' }),
+    ).toBeInTheDocument();
+    expect(s.getByText('The caller waited for the answer.')).toBeInTheDocument();
+    expect(paramsOf(router).get('into')).toBe('"made-up-fraud"');
+    const href = s.getByRole('link', { name: 'Requests through both' }).getAttribute('href') ?? '';
+    expect(new URL(href, 'http://x').searchParams.get('q')).toBe(
+      '{ resource.service.name = "made-up-payments" } && { resource.service.name = "made-up-fraud" }',
+    );
+  });
+
+  it('a message is only sent: nobody is said to wait for it', async () => {
+    renderApp(page('&focus="made-up-orders"&into="made-up-events"'));
+    await map();
+    expect(side().getByText('Only sent: nobody waited for it.')).toBeInTheDocument();
+  });
+
+  it('by keys alone: along the calls, choose, back, find by name', async () => {
+    const { user, router } = renderApp(page());
+    await map();
+    act(() => {
+      box(/^made-up-fraud,/).focus();
+    });
+    await user.keyboard('{ArrowLeft}');
+    await settled();
+    expect(box(/^made-up-payments,/)).toHaveFocus();
+    expect(
+      await screen.findByText(
+        /^made-up-payments, 6\/min, 9\.5 × usual\. Called by made-up-checkout\./,
+      ),
+    ).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}{ArrowDown}{ArrowUp}{Enter}');
+    await settled();
+    expect(paramsOf(router).get('focus')).toMatch(/^"made-up-/);
+    await user.keyboard('{Escape}');
+    await settled();
+    expect(paramsOf(router).has('focus')).toBe(false);
+    await user.keyboard('/');
+    await settled();
+    const find = side().getByRole('textbox', { name: 'Find on the map' });
+    expect(find).toHaveFocus();
+    await user.type(find, 'catalogue d{Enter}');
+    await settled();
+    expect(paramsOf(router).get('focus')).toBe('"made-up-catalogue-db"');
+  });
+
+  it('only its neighbours, and the whole map again', async () => {
+    const { user, router } = renderApp(page('&focus="made-up-mail"'));
+    await map();
+    await user.click(side().getByRole('button', { name: 'Only its neighbours' }));
+    await settled();
+    expect(paramsOf(router).get('near')).toBe('1');
+    expect(screen.queryByRole('button', { name: /^made-up-media,/ })).toBeNull();
+    expect(box(/^made-up-orders,/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show the whole map' }));
+    await settled();
+    expect(box(/^made-up-media,/)).toBeInTheDocument();
+  });
+
+  it('only requests through it: the query has the condition, and a press takes it out', async () => {
+    const { user, router } = renderApp(page('&focus="made-up-cart"'));
+    await map();
+    await user.click(side().getByRole('button', { name: 'Only requests through it' }));
+    await settled();
+    expect(paramsOf(router).get('q')).toBe('{ resource.service.name = "made-up-cart" }');
+    const chips = within(await screen.findByRole('group', { name: 'Requests where' }));
+    await user.click(chips.getByRole('button', { name: 'Take out: service.name is made-up-cart' }));
+    await settled();
+    expect(paramsOf(router).has('q')).toBe(false);
+  });
+
+  it('another attribute, which is remembered; nothing says "service" of its own', async () => {
+    const { user, router } = renderApp(page());
+    await map();
+    await user.click(screen.getByRole('button', { name: /^Told apart by service\.name, 28/ }));
+    await settled();
+    const menu = within(await screen.findByRole('dialog', { name: 'Tell the steps apart by' }));
+    await user.click(await menu.findByRole('button', { name: /^cloud\.region/ }));
+    await settled();
+    expect(paramsOf(router).get('by')).toBe('resource.cloud.region');
+    expect(await screen.findByRole('button', { name: /^eu-north,/ })).toBeInTheDocument();
+    expect(localStorage.getItem('pulsus-dash.traceShown')).toBe('resource.cloud.region');
+    expect(screen.getByRole('main').textContent).not.toMatch(/service/i);
+  });
+
+  it('what records nothing can be named by another attribute', async () => {
+    const calls = vi.fn();
+    const api = new StubApi();
+    const all = api.traces.bind(api);
+    vi.spyOn(api, 'traces').mockImplementation(async () => {
+      const t = await all();
+      return {
+        ...t,
+        calls: (a, r, s) => {
+          calls(r);
+          return t.calls(a, r, s);
+        },
+      };
+    });
+    const { user, router } = renderApp(page(), { api });
+    await map();
+    await user.click(
+      screen.getByRole('button', { name: /^What records nothing is named by server\.address/ }),
+    );
+    await settled();
+    const menu = within(
+      await screen.findByRole('dialog', { name: 'Name what records nothing by' }),
+    );
+    await user.click(await menu.findByRole('button', { name: /^db\.system/ }));
+    await settled();
+    expect(paramsOf(router).get('outside')).toBe('span.db.system');
+    expect(await screen.findByRole('button', { name: /^postgresql,/ })).toBeInTheDocument();
+    expect(calls).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outside: { scope: 'span', key: 'db.system' }, traces: 1000 }),
+    );
+  });
+
+  it('the box without a name says that it isn’t known who was called', async () => {
+    const { user } = renderApp(page());
+    await map();
+    await user.click(box(/^not recorded,/));
+    await settled();
+    expect(side().getByText(/their callers don’t say who it was/)).toBeInTheDocument();
+    expect(side().queryByRole('link', { name: 'Its traces' })).toBeNull();
+    expect(
+      side().getByRole('button', { name: /^What records nothing is named by/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('264 pods: at most 60 boxes, a joined one opens, a pod is found and stands by itself', async () => {
+    const { user } = renderApp(page('&by=resource.k8s.pod.name'));
+    const m = within(await map());
+    expect(m.getAllByRole('button').length).toBeLessThanOrEqual(60);
+    expect(screen.getByText(/^262 joined in 20 boxes$/)).toBeInTheDocument();
+    expect(sentence()).toHaveTextContent('Nothing stands out, but 2 fail often in few calls.');
+    await user.click(m.getByRole('button', { name: /^made-up-identity, 14 boxes/ }));
+    await settled();
+    await user.click(side().getByRole('button', { name: /^made-up-identity-03/ }));
+    await settled();
+    expect(m.getByRole('button', { name: /^made-up-identity-03,/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(m.getByRole('button', { name: /^made-up-identity, 13 boxes/ })).toBeInTheDocument();
+  });
+
+  it('as tables: the boxes and the calls', async () => {
+    const { user, router } = renderApp(page());
+    await map();
+    await user.keyboard('{Shift>}T{/Shift}');
+    await settled();
+    // Without a layout no row is in sight: the rows are those of the export.
+    expect(screen.getByRole('grid', { name: 'Boxes' })).toHaveAttribute('aria-rowcount', '29');
+    await user.click(screen.getByRole('radio', { name: 'Calls' }));
+    await settled();
+    expect(screen.getByRole('grid', { name: 'Calls' })).toHaveAttribute('aria-rowcount', '35');
+    screen.getByRole('grid', { name: 'Calls' }).focus();
+    await user.keyboard('{Home}{Enter}');
+    await settled();
+    expect(paramsOf(router).get('into')).toBe('"made-up-stock-db"');
+    await user.keyboard('{Shift>}T{/Shift}');
+    await settled();
+    await map();
+  });
+
+  it('says what is missing, and what there is to know of the numbers', async () => {
+    renderApp(page(), {
+      api: answers({
+        ...madeCalls({ a: { sampled: true }, b: { sampled: true } }, { 'a>b': {} }),
+        completeness: {
+          truncated: true,
+          warnings: ['only the 500 most frequent boxes are here, of 620'],
+          infos: ['the numbers are those of the sample'],
+        },
+      }),
+    });
+    await map();
+    expect(screen.getByText('Not everything is on the map.').parentElement).toHaveTextContent(
+      'Only the 500 most frequent boxes are here, of 620.',
+    );
+    expect(screen.getByText('The numbers are those of the sample.')).toBeInTheDocument();
+    expect(screen.getByText('all numbers are of these requests')).toBeInTheDocument();
+  });
+
+  it('no requests, a query that can’t be counted, and a failure, each with a way on', async () => {
+    const { view } = renderApp(page(), { api: answers(madeCalls({}, {}, { traces: 0 })) });
+    expect(await screen.findByText('No requests in this time')).toBeInTheDocument();
+    view.unmount();
+    const two = renderApp(page(`&q=${encodeURIComponent('{ name = "a" } && { name = "b" }')}`));
+    expect(
+      await screen.findByText('Calls can’t be counted for a query about two steps of one request.'),
+    ).toBeInTheDocument();
+    await two.user.click(screen.getByRole('button', { name: 'Show the map of all requests' }));
+    await settled();
+    await map();
+    two.view.unmount();
+    let n = 0;
+    const api = answers((r) =>
+      n++ === 0
+        ? Promise.reject(new ApiError('timeout', 'too slow'))
+        : new StubApi().traces().then((t) => t.calls('demo', r)),
+    );
+    const failed = renderApp(page(), { api });
+    expect(await screen.findByText('The calls could not be counted')).toBeInTheDocument();
+    await failed.user.click(screen.getByRole('button', { name: 'Try again' }));
+    await settled();
+    await map();
+  });
+
+  it('a refresh waits for the answer before it, moves no box, and a failed one leaves the map', async () => {
+    let end: (() => void) | null = null;
+    let n = 0;
+    const was = madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': {}, 'a>c': {} });
+    const then = madeCalls({ a: {}, c: {} }, { 'a>c': {} });
+    const api = answers((): Promise<Calls> => {
+      n++;
+      if (n === 1) return Promise.resolve(was);
+      if (n === 2)
+        return new Promise((done) => {
+          end = () => {
+            done(then);
+          };
+        });
+      return Promise.reject(new ApiError('timeout', 'too slow'));
+    });
+    const { user } = renderApp(page(), { api });
+    await map();
+    const at = () => ['x', 'y'].map((k) => box(/^c,/).style.getPropertyValue(`--${k}`));
+    const place = at();
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await settled();
+    await waitFor(() => {
+      expect(n).toBe(2);
+    });
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await settled();
+    expect(n).toBe(2);
+    await act(async () => {
+      end?.();
+      await Promise.resolve();
+    });
+    // b isn't in the answer: it keeps its place, and says so.
+    expect(await screen.findByRole('button', { name: 'b, not seen now' })).toBeInTheDocument();
+    expect(at()).toEqual(place);
+    await waitFor(() => {
+      expect(n).toBe(3);
+    });
+    expect(
+      await screen.findByText('The map could not be read anew, so it is an older one.'),
+    ).toBeInTheDocument();
+    expect(box(/^c,/)).toBeInTheDocument();
+  });
+
+  it('the address of a box that isn’t there says so', async () => {
+    renderApp(page('&focus="made-up-nobody"'));
+    await map();
+    expect(
+      side().getByText('made-up-nobody isn’t in the requests of this time'),
+    ).toBeInTheDocument();
+  });
+
+  it('pointing at a box lights its calls and says its numbers', async () => {
+    renderApp(page());
+    const m = await map();
+    fireEvent.pointerMove(box(/^made-up-search,/), { clientX: 10, clientY: 10 });
+    expect(box(/^made-up-fraud,/)).toHaveAttribute('data-dim');
+    expect(screen.getByText('95 of 100 within')).toBeInTheDocument();
+    fireEvent.pointerLeave(m);
+    expect(box(/^made-up-fraud,/)).not.toHaveAttribute('data-dim');
+  });
+});
+
+describe('what nearly all names begin with', () => {
+  it.each([
+    [['shop-a', 'shop-b', 'shop-c', 'shop-d', 'mail'], 'shop-'],
+    [['shop.eu-a', 'shop.eu-b', 'shop.eu-c', 'shop.eu-d'], 'shop.eu-'],
+    [['shop-a', 'shop-b', 'mail', 'cart'], ''],
+    [['shop-a', 'shop-b', 'shop-c'], ''],
+    [['a-x', 'a-y', 'a-z', 'a-w'], ''],
+  ])('%j: %s', (names, start) => {
+    expect(sharedStart(names)).toBe(start);
+  });
+});
