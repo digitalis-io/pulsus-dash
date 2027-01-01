@@ -353,16 +353,22 @@ func (q *listAsk) texts(ctx context.Context, key string, long bool, matches []pu
 
 // gatherMetrics reads names, and beside them what is known about all metrics, so that it is kept. What is still not known then is missing.
 func (q *listAsk) gatherMetrics(ctx context.Context, names func(context.Context) error) (miss []api.ListMissing, late error) {
-	whole := ctx
-	ctx, cancel := context.WithTimeout(ctx, q.p.a.within*9/10) // who waits has an answer before their own time is over
-	defer cancel()
-	miss = q.beside(ctx, func(ctx context.Context) { late = names(ctx) }, []listPart{
+	miss, late = q.inTime(ctx, names, []listPart{
 		{api.ListMissingTypes, func(ctx context.Context) error { _, _, err := q.metadata(ctx); return err }},
 		{api.ListMissingSeries, func(ctx context.Context) error { _, _, err := q.seriesCounts(ctx); return err }},
 	})
 	miss = slices.DeleteFunc(miss, func(x api.ListMissing) bool {
 		return q.p.kept.has(key(q.rc, map[api.ListMissing]string{api.ListMissingTypes: aboutKey, api.ListMissingSeries: countsKey}[x]), promStartOldest)
 	})
+	return miss, late
+}
+
+// inTime is beside for who has an answer before their own time is over, whatever is late.
+func (q *listAsk) inTime(ctx context.Context, first func(context.Context) error, parts []listPart) (miss []api.ListMissing, late error) {
+	whole := ctx
+	ctx, cancel := context.WithTimeout(ctx, q.p.a.within*9/10)
+	defer cancel()
+	miss = q.beside(ctx, func(ctx context.Context) { late = first(ctx) }, parts)
 	if _, _, ok := q.whyNot(late); late != nil && !ok && ctx.Err() != nil && whole.Err() == nil {
 		late = errGoesOn
 	}

@@ -169,11 +169,12 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 	if !q.narrow {
 		within = q.p.lists.longest
 	}
-	l.miss = q.beside(ctx, func(ctx context.Context) {
-		var v any
-		if v, at, late = q.current(ctx, &q.p.kept, key, listWay{long: !q.narrow}, func(ctx context.Context) (found, error) { return q.readLabelNames(ctx, within) }); late == nil {
-			names = v.(*textList)
+	l.miss, late = q.inTime(ctx, func(ctx context.Context) error {
+		v, since, err := q.current(ctx, &q.p.kept, key, listWay{long: !q.narrow}, func(ctx context.Context) (found, error) { return q.readLabelNames(ctx, within) })
+		if err == nil {
+			names, at = v.(*textList), since
 		}
+		return err
 	}, []listPart{
 		{api.ListMissingUses, func(ctx context.Context) (err error) { uses, err = q.boardUses(ctx); return err }},
 		{api.ListMissingSeries, func(ctx context.Context) (err error) { sample, err = q.sample(ctx); return err }},
@@ -269,7 +270,9 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 	all.m = none
 	k := all.key("sample")
 	v, _, err := all.current(ctx, &q.p.tables, k, listWay{outside: true, spare: true}, func(ctx context.Context) (found, error) {
-		q.p.a.flights.stay(k) // it serves everybody
+		if q.p.a.budget() > 1 { // it serves everybody, but doesn't keep them from the only place
+			q.p.a.flights.stay(k)
+		}
 		var names []string
 		if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
 			names = v.(*textList).texts
