@@ -15,7 +15,8 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/query/steps.ts` | The queries that ran, for Undo and Redo, and which [saved query](prom-page.md#saved-queries) each is of |
 | `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
-| `explore/logs/lineItems.ts` | The rows of texts in the lines: which is which after the text has changed, and when one can run |
+| `explore/logs/lineItems.ts` | The texts in the lines: which is which after the text has changed, and when one can run |
+| `explore/logs/lineWords.ts` | What a text in the lines says as a chip, and as a row |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
@@ -26,9 +27,9 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
 | `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
-| `logs/lineParts.ts` | The parts of a line by their shape, what is lit in it, a terminal's codes, and what was found out of sight |
+| `logs/lineParts.ts` | The parts of a line by their shape, what is lit in it, and a terminal's codes |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
-| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LogFieldsRail`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
+| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LineChips`, `LogFieldsRail`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
 
 The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
 load or a board.
@@ -72,13 +73,18 @@ Query › PromQL and in the panel editor. The draft follows the address only whe
 
 ## Text in the lines
 
-`LineTexts` ([T09-029](../../designs/technical/T09-query-editors.md#t09-029--text-in-the-lines-is-a-row-that-is-changed-where-it-stands)) stands by itself: it takes the draft, a function
-that makes an edit and says whether it could, and what the source said of the query that ran. Its rows are read from the draft.
+`LineTexts` ([T09-029](../../designs/technical/T09-query-editors.md#t09-029--text-in-the-lines-is-a-chip-that-opens-as-a-row)) stands by itself: it takes the draft, a function
+that makes an edit and says whether it could, and what the source said of the query that ran. Its chips and rows are read from the draft.
+
+- **Chips and rows.** Each filter of the query is an item (`LineItem`) and a chip (`LineChips`), before the chips of the other parts, which `LineTexts` has as its children. Of the rows there is the one in place: the item that was opened (`opened`), or else the empty one. Those that can't be folded are there too (`isStuck`): not run as they stand, with a fault, or refused by the source.
+- **Folding** is nothing that is done: a row that was left (`opened.left`) is there only as long as something in it hasn't run.
+- **Pressed while something is typed:** leaving a row runs it, and its chip would move the pressed one away. So while the pointer is down on a chip that waits until the press is done (`useAfterPress`). For a press elsewhere, such as *Save*, it runs at once.
+- **Keys of the chips** are in `chipKeys.ts`, for both lists of chips together.
 
 - **What is typed in a row and hasn't run** is kept beside the row (`LineItem.draft`). When the text changes, `follow` finds each row again by its filter, so a field that is wrong keeps what was typed while another row goes.
-- **Leaving** is leaving the row: its own buttons take what was typed along, so a text and a choice are one run.
-- **A new row** has no filter yet. It stands where its filter will go, so nothing moves when it runs. There is always one (`withBlank`, `data-blank`), unless the query takes none: then the reason stands there.
-- **More than three rows** scroll in themselves from 1,000 px on (`data-many`), with the empty one and the one in use in sight.
+- **Leaving** is leaving the row: its own buttons take what was typed along, so a text and a choice are one run. A choice and *Aa* leave it open, also in the empty row, so that the focus isn't lost.
+- **A new row** has no filter yet. There is always one (`withBlank`, `data-blank`), out of sight while another is open in its place, unless the query takes none: then the reason stands there.
+- **More than three rows**, which takes several with a fault, scroll in themselves from 1,000 px on (`data-many`), with the empty one and the one in use in sight.
 - **Chosen as a pattern**, a plain text with `(?i)` reads like a text. The page remembers such a choice by what the filter means.
 - **The source's answer** stands at a row if its position is in it, or else if only one pattern or address is in the message.
 
@@ -98,7 +104,7 @@ Lines are coloured here and in the log panels of boards. `LinePartsContext` has 
 - Together the parts are the line, letter by letter. A line that goes on out of sight has parts in its first 2,000 letters and about 40 at most; one that is wrapped or printed, in 8,000 letters and about 600. Codes of a terminal count as well, 400 and 4,000 with them; the rest is one part.
 - **A person's pattern** is run in the browser only in two small shapes (`security/patternShape.ts`), as the browser's engine can take for ever over others. In the lines only those are lit that are a list of texts (`a|b\.c`, also in one group, behind `(?i)`, or between `.*`; 1,000 letters at the most); any other lights nothing, and the lines found are the source's all the same. Texts are searched in the first 20,000 letters of a line, in fewer when they are long themselves. On a label's value (the lists of the metrics page, the example of a new label) a pattern runs only if it is a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted. Each new place that runs a person's pattern MUST ask `plainTexts` or `canTry` first.
 - **A terminal's codes** (`ESC[32m`) stay in the text without any width, so a copy has them. Plain text behind one has the colour that it names.
-- **Found out of sight:** where the first hit lies beyond the letters in sight (`LineRoomContext`), a piece of its surroundings stands at the row's end.
+- **Nothing of a line is there twice.** Where the first hit lies beyond what is in sight, the line is scrolled, wrapped or opened.
 - Each row has its level's colour at its edge, and errors and warnings a tint. The fields, the volume and the lines are sections of the kit ([the skeleton](query-frame.md)), and the tools of the lines stand in their head where there is room (`LogStream`'s `toolsIn`).
 
 The page fills the window from 1,000 px on: only the fields, the lines and many rows of texts scroll.

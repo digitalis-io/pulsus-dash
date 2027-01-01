@@ -54,7 +54,7 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 
 ## Text in the lines
 
-On top of the page is an empty row to type in: write what to look for and press **Enter**. Each text that the lines are filtered by has such a row, and an empty one always follows. What is found is lit in the lines; where it is further right than you can see, the end of the row shows it with the words around it. What a pattern finds is lit only when the pattern is a plain list of texts, such as `timeout|refused`; the lines are the right ones either way.
+On top of the page is an empty row to type in: write what to look for and press **Enter**. It becomes a chip below, such as "contains timeout", and the row is empty for the next one. So the lines keep their room, however many texts you add. Click a chip to change it: it opens in the place of the empty row. What is found is lit in the lines; where it is further right than you can see, scroll, wrap the lines or open one. What a pattern finds is lit only when the pattern is a plain list of texts, such as `timeout|refused`; the lines are the right ones either way.
 
 | Choose | You get lines |
 |---|---|
@@ -62,13 +62,13 @@ On top of the page is an empty row to type in: write what to look for and press 
 | matches the pattern, doesn't match the pattern | in which a regular expression fits, or doesn't: `took \d+ms` |
 | has an IP address, has no IP address | with an address such as `10.1.2.3`, in a network such as `10.0.0.0/8` or in a range such as `10.0.0.1-10.0.0.9`; also IPv6. Every line is read for this, so choose a label or a text too |
 
-- **+ or** adds another text to a row: one of them is enough. With "contains none of" a line may have none of them. Rows all hold together.
-- **Aa** lit: capitals count, `Error` isn't `error`. Press it and they are the same. The next new row begins as you left it.
-- A row runs when you press **Enter**, leave it, choose something else in its list or press **Aa**. What you typed stays when you choose. Each run is a step for **Undo**. **Esc** brings back what ran.
-- **×** takes the row away.
-- **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before.
-- **Text that you typed in LogQL shows as rows too.** What no choice says exactly is "Written by hand" and stays as it is: for example `word("…")`, a variable, or a sign that the source doesn't know.
-- "Of the changed line": a stage before the row changes the line, and the row looks at the new one.
+- **+ or** adds another text to a row: one of them is enough. With "contains none of" a line may have none of them. All texts hold together.
+- **Aa** lit: capitals count, `Error` isn't `error`. Press it and they are the same; the chip then says "any case". The next new row begins as you left it.
+- A row runs when you press **Enter**, leave it, choose something else in its list or press **Aa**. What you typed stays when you choose. **Enter** and leaving it also fold it into its chip. Each run is a step for **Undo**. **Esc** brings back what ran, and folds it.
+- **×** on the chip or in the row takes it away.
+- **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before, and the row stays open until it is right. So does one that the source refuses, with what the source says.
+- **Text that you typed in LogQL shows as chips too.** What no choice says exactly stays as it is written, and the reason shows when you point at it or open it: for example `word("…")`, a variable, or a sign that the source doesn't know.
+- "Of the changed line", in a row: a stage before it changes the line, and the row looks at the new one. Point at a chip and it says so too.
 - A query that counts has no empty row, and the page says why.
 
 ## The query: chips and text
