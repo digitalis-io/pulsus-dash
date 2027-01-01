@@ -62,8 +62,14 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
       expect(sim, `${op} ${String(by)}`).toEqual(simulateNaive(d, r));
       const states = statesOf(sim, 0, d);
       expect(states[0], `${op} ${String(by)} holds elsewhere`).toBe('firing');
-      for (const i of [2, 3, 5, 6])
-        expect(states[i], `${op} ${String(by)} tick ${String(i)}`).not.toBe('firing');
+      // An alert that fired is held while nobody knows: no older value, or up from nothing. Up from
+      // nothing is no decrease.
+      const fine = op === 'decrease' ? [2, 3] : [];
+      states.forEach((s, i) => {
+        const at = `${op} ${String(by)} tick ${String(i)}`;
+        if (fine.includes(i)) expect(s, at).not.toBe('firing');
+        else expect(s, at).toBe('firing');
+      });
       runs++;
     }
     expect(runs).toBe(4);

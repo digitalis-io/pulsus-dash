@@ -46,7 +46,6 @@ const CASES: readonly [string, Partial<CoreRule>, string, State][] = [
   ['failed, then NaN', {}, 'beeq', 'error'],
   ['paused, then NaN', {}, 'bpq', 'firing'],
   ['NaN for its for, alert', { ...ALERT, ...FOR }, `bbbbbb${'q'.repeat(6)}`, 'nodata'],
-  ['ended unseen, NoData, failed, then no data', ALERT, 'bnnneen', 'error'],
   ['flapping and damped, paused', { damping: true }, `${FLAPPING}pnn`, 'firing'],
   ['flapping and damped, an hour', { damping: true }, `${FLAPPING}p${N.repeat(62)}`, 'normal'],
 ];

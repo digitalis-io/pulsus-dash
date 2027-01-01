@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "change",
- "about": "increase by 50 % over 1h; past 0 or unknown is false (07 Table 4.3)",
+ "about": "increase by 50 % over 1h; past 0 or unknown is false (07 Table 4.3), and says nothing of an alert that fired (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -48,6 +48,29 @@
     "kind": "value",
     "value": 20
    }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "value",
+    "value": 10,
+    "past": 8
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "value",
+    "value": 5,
+    "past": 0
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "value",
+    "value": 20
+   }
   }
  ],
  "expect": [
@@ -61,7 +84,7 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:02:00Z",
+   "t": "2026-01-01T12:04:00Z",
    "from": "firing",
    "to": "resolved",
    "flags": [],

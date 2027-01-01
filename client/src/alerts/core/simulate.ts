@@ -105,6 +105,9 @@ export interface Prepared {
   readonly change: Map<string, readonly ChangeArrays[]>;
 }
 
+/** `ok` of a tick whose change has no size and isn't met: 1 has one, 0 says nothing (`unknown` of the core). */
+const KNOWN_FALSE = 2;
+
 /** A series outside a shard has no blocks. */
 const NO_FULL = new Uint8Array(0);
 
@@ -202,6 +205,7 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
         const d = op === 'decrease' ? past - v : v - past;
         if (!percent) x = d;
         else if (past !== 0) x = (d / Math.abs(past)) * 100;
+        else if (!(d > 0)) ok[i] = KNOWN_FALSE;
       }
       if (Number.isNaN(x)) {
         allOk[b] = 0;
@@ -346,6 +350,11 @@ function condAt(tr: Track, i: number): boolean {
   return v !== null && holdsValue(tr, v[i] ?? NaN);
 }
 
+/** Whether a present tick i says nothing of the condition (the core's `unknown`): for an alert that fired it is one without data. */
+function muteAt(tr: Track, i: number): boolean {
+  return tr.change !== null && tr.change.ok[i] === 0;
+}
+
 /**
  * The condition on every tick of block b when all are present and it is the same; else null. A
  * range with low > high has no value inside.
@@ -395,7 +404,7 @@ function tickAtOrAfter(d: BacktestData, at: number, i: number): number {
 
 /** The next tick after i where the instance's data can change its step (§4.3 data events). */
 function nextData(tr: Track, i: number, n: number): number {
-  if (!presentAt(tr, i)) return i + 1;
+  if (!presentAt(tr, i) || muteAt(tr, i)) return i + 1;
   const c = condAt(tr, i);
   const v = tr.values;
   let j = i + 1;
@@ -459,7 +468,7 @@ function nextData(tr: Track, i: number, n: number): number {
         continue;
       }
     }
-    if (!presentAt(tr, j) || condAt(tr, j) !== c) return j;
+    if (!presentAt(tr, j) || muteAt(tr, j) || condAt(tr, j) !== c) return j;
     j++;
   }
   return n;

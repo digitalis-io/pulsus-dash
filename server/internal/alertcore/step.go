@@ -50,6 +50,9 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	if s.Unseen == "" && (s.State == Firing || s.State == NoData) {
 		s.Unseen = s.State
 	}
+	if s.Unseen == Firing && rule.Kind != KindAbsence && in.Result.Kind == ResultValue && unknown(rule.Cond, in.Result) {
+		in.Result = Result{Kind: ResultNoSeries} // it says nothing of an alert that fired, no more than no data does
+	}
 	from, fromFlags, fromData, fromUnseen := s.State, s.Flags, s.ToldData(), s.ToldUnseen()
 	notified, notifiedFlags, notifiedData, notifiedUnseen := s.Notified, s.NotifiedFlags, s.NotifiedData, s.NotifiedUnseen
 
@@ -137,6 +140,9 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	from, told := stateOr(prev.State), stateOr(prev.Notified)
 	s := NewInstance()
 	s.Since, s.LastEval, s.Unseen = prev.Since, max(t, prev.LastEval), prev.Unseen
+	if open := heldAs(from, told, prev.Held); open == Error && s.Unseen == NoData {
+		s.Unseen = "" // the Error was told last, and ends like any other
+	}
 	if s.Unseen == "" && (from == Firing || from == NoData) {
 		s.Unseen = from
 	}
@@ -154,6 +160,18 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 		return s, []Transition{{T: t, From: told, To: Paused, Data: DataOK, Outbox: true}}
 	}
 	return s, nil
+}
+
+// heldAs is the state that a pause of an instance in state from holds; held is what one that is paused already does. Damping may have held
+// an Error back.
+func heldAs(from, told, held State) State {
+	switch {
+	case from == Paused:
+		return held
+	case from == Error && told == NoData:
+		return NoData
+	}
+	return from
 }
 
 // ToldData is the data status as the records tell it: missing data is told of only as the state
@@ -324,6 +342,29 @@ func classify(in TickInput, rule CoreRule, s *InstanceState) outcome {
 	return outSkip
 }
 
+// unknown is whether a value says nothing of the condition: NaN, or a change from an older value that isn't known, or that has no size (Inf
+// since Inf, or by percent from 0 in the direction that is looked for). holds is false for all of them.
+func unknown(c Condition, r Result) bool {
+	if math.IsNaN(r.Value) {
+		return true
+	}
+	if c.Type != CondChange {
+		return false
+	}
+	if r.Past == nil || math.IsNaN(*r.Past) {
+		return true
+	}
+	past := *r.Past
+	d := r.Value - past
+	if c.Op == OpDecrease {
+		d = past - r.Value
+	}
+	if c.Percent && past == 0 {
+		return d > 0
+	}
+	return math.IsNaN(d) || c.Percent && math.IsNaN(d/math.Abs(past))
+}
+
 // holds is the condition on a value (product 07 Table 4.3). NaN anywhere is false; an unknown
 // past, or a past of 0 in percent mode, is false.
 func holds(c Condition, r Result) bool {
@@ -374,7 +415,7 @@ func holds(c Condition, r Result) bool {
 
 // base is §4.3: the state a tick starts from. What was open before a pause goes on after it as if there had been none. An alert that fired
 // and went into Error, NoData or a pause is Firing again when the condition holds: it is the same alert, without a new `for`. Without data
-// after an Error it stays in it, as it would in Firing; an Error that no alert was open before is over when the query works.
+// after an Error it stays in it, as it would in Firing, until it is NoData if the rule tells of that; an Error that no alert was open before is over when the query works.
 func base(cur State, out outcome, kind ResultKind, rule CoreRule, s *InstanceState) State {
 	if cur == Paused && out != outPause {
 		cur = stateOr(s.Held)
@@ -382,7 +423,7 @@ func base(cur State, out outcome, kind ResultKind, rule CoreRule, s *InstanceSta
 	switch {
 	case cur == Error && kind == ResultNoSeries && s.Unseen == NoData && rule.NoDataAlert:
 		cur = NoData
-	case cur == Error && kind == ResultNoSeries && s.OpenSince == 0:
+	case cur == Error && kind == ResultNoSeries && s.OpenSince == 0 && (s.Unseen != Firing || !rule.NoDataAlert):
 		// The rule no longer tells of missing data: only the Error was open, if it was told, and the query works.
 		if cur = Normal; s.Unseen == NoData && s.Notified != NoData {
 			s.Unseen = ""
@@ -439,9 +480,7 @@ func apply(out outcome, b State, s *InstanceState, t int64, rule CoreRule) State
 			s.OpenSince = s.ActiveAt
 		}
 		if to == Paused && (b == Firing || b == NoData || b == Error) {
-			if s.Held = b; b == Error && s.Notified == NoData {
-				s.Held = NoData // damping held the Error back
-			}
+			s.Held = heldAs(b, s.Notified, "")
 		}
 		s.ActiveAt, s.FiredAt, s.ResolvedAt, s.KeepFiringSince = 0, 0, 0, 0
 	}

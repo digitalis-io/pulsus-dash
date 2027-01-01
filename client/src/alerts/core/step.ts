@@ -77,13 +77,18 @@ type Mut = { -readonly [K in keyof InstanceState]: InstanceState[K] };
  */
 export function step(
   prev: InstanceState,
-  input: TickInput,
+  tick: TickInput,
   rule: CoreRule,
 ): [InstanceState, Transition[]] {
-  if (input.t <= prev.lastEval) return [prev, []];
+  if (tick.t <= prev.lastEval) return [prev, []];
   const s: Mut = { ...prev };
   const from = s.state;
   if (s.unseen === '' && (from === 'firing' || from === 'nodata')) s.unseen = from;
+  // A value that says nothing of an alert that fired is no more than no data.
+  const r = tick.result;
+  const mute =
+    s.unseen === 'firing' && rule.kind !== 'absence' && r.kind === 'value' && unknown(rule.cond, r);
+  const input: TickInput = mute ? { ...tick, result: { kind: 'noSeries', value: 0 } } : tick;
   const fromFlags = s.flags;
   const fromData = toldData(s);
   const fromUnseen = toldUnseen(s);
@@ -292,6 +297,22 @@ function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
 }
 
 /**
+ * Whether a value says nothing of the condition: NaN, or a change from an older value that isn't
+ * known, or that has no size (Inf since Inf, or by percent from 0 in the direction that is looked
+ * for). `holds` is false for all of them.
+ */
+export function unknown(c: Condition, r: Result): boolean {
+  const v = r.value;
+  if (Number.isNaN(v)) return true;
+  if (c.type !== 'change') return false;
+  const past = r.past ?? NaN;
+  if (Number.isNaN(past)) return true;
+  const d = c.op === 'decrease' ? past - v : v - past;
+  if (c.percent && past === 0) return d > 0;
+  return Number.isNaN(d) || (c.percent && Number.isNaN(d / Math.abs(past)));
+}
+
+/**
  * The condition on a value (product 07 Table 4.3). NaN anywhere is false; an unknown past, or a
  * past of 0 in percent mode, is false.
  */
@@ -340,7 +361,7 @@ function base(from: State, out: Outcome, kind: ResultKind, rule: CoreRule, s: Mu
   if (cur === 'error' && kind === 'noSeries') {
     if (s.unseen === 'nodata' && rule.noDataAlert) {
       cur = 'nodata';
-    } else if (s.openSince === 0) {
+    } else if (s.openSince === 0 && (s.unseen !== 'firing' || !rule.noDataAlert)) {
       cur = 'normal';
       // The rule no longer tells of missing data: only the Error was open, if it was told, and the
       // query works.

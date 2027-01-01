@@ -49,7 +49,6 @@ func TestUnseenEnd(t *testing.T) {
 		"kept firing, then NaN":                      {CoreRule{KeepFiringMs: 3 * 60_000}, []unseenStep{{'b', 1, 1}, {'q', 9, 1}}, Firing},
 		"NaN for its for, alert":                     {CoreRule{NoDataAlert: true, ForMs: 5 * 60_000}, []unseenStep{{'b', 6, 1}, {'q', 6, 1}}, NoData},
 		"NoData of an alert that fired, then NaN":    {CoreRule{NoDataAlert: true}, []unseenStep{{'b', 1, 1}, {'n', 3, 1}, {'q', 3, 1}}, NoData},
-		"ended unseen, NoData, failed, then no data": {CoreRule{NoDataAlert: true}, []unseenStep{{'b', 1, 1}, {'n', 3, 1}, {'e', 2, 1}, {'n', 1, 1}}, Error},
 		"flapping and damped, paused, without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
 			{'f', 1, 1}, {'b', 3, 1}, {'p', 1, 1}, {'n', 2, 1}}, Firing},
 		"flapping and damped, paused, an hour without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
@@ -149,6 +148,17 @@ func TestRestartAfterError(t *testing.T) {
 		}
 		if last.To != Normal || last.Unseen != "" {
 			t.Errorf("%s: %+v was told last, want the end of the Error", run, last)
+		}
+	}
+}
+
+// An alert that ended unseen, then NoData since the rule now tells of it, then Error: without data it stays in Error until it is NoData again.
+func TestUnseenErrorAfterNoData(t *testing.T) {
+	rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0}, NoDataAlert: true}
+	s := InstanceState{State: Error, Notified: Error, Unseen: Firing, Errors: 2, LastEval: 1}
+	for i, want := range []State{Error, Error, NoData} {
+		if s, _ = Step(s, TickInput{T: t1200 + int64(i)*60_000, Result: Result{Kind: ResultNoSeries}}, rule); s.State != want {
+			t.Errorf("check %d: %s, want %s", i, s.State, want)
 		}
 	}
 }
