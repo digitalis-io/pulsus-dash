@@ -11,7 +11,7 @@
       ["(made up)", 0, 500]
     ],
     "own": [300, 150],
-    "sentence": "For 450 ms of 500 ms it can’t be told whether POST /one was waited for, so nobody is named.",
+    "sentence": "For 450 ms of 500 ms it can’t be told whether steps were waited for, so nobody is named.",
     "findings": []
   }
 }

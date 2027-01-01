@@ -1003,7 +1003,7 @@ trusted-types pulsus-sanitised pulsus-engine pulsus-app-workers
 |---|---|---|
 | `pulsus-sanitised` | `src/security/trusted-types.ts` | sanitised HTML only (`createHTML`) |
 | `pulsus-engine` | `src/engine/wasm/workers.ts` | the chart engine's three worker scripts of the build (render, pool, ST render; `src/engine/wasm/workerUrls.ts`) |
-| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker, the backtest's shard worker, the dashboard importer and the reader of traces (it reads none yet) |
+| `pulsus-app-workers` | `src/workers/policy.ts` | the application worker scripts of the build (`src/workers/urls.ts`): the table view worker, the histogram worker, the backtest's shard worker, the dashboard importer and the reader of traces ([traces](traces.md)) |
 
 `new Worker` is a Trusted Types sink, so under the production CSP a worker starts only from a URL
 one of the two worker policies admits. Each worker policy has only `createScriptURL`. It resolves

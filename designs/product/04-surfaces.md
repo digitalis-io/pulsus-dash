@@ -774,7 +774,7 @@ then a line of its count over time appears, grouped by the chosen label.
 
 Mockup: [08-traces-workbench](../mockups/08-traces-workbench.svg), replaced by the four pages below (owner, 2026-12-30).
 
-> **Note (2026-12-31):** nothing of it can be used yet. The four addresses are there (IA-022) and say so; no item of the menu leads to them.
+> **Note (2026-12-31):** nothing of it can be used yet. The page of one trace opens from its address and waits for the route of the server; the other three say that they are not built. No item of the menu leads to them.
 
 **Pages**
 

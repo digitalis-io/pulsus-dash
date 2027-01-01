@@ -1,0 +1,23 @@
+{
+  "about": "Equal scores and equally many values: the shorter values, then the name.",
+  "steps": [
+    {
+      "parent": -1,
+      "kind": 3,
+      "resource": { "long": "made-up-a", "b": "x1", "a": "x1" },
+      "attrs": {}
+    },
+    {
+      "parent": 0,
+      "kind": 2,
+      "resource": { "long": "made-up-b", "b": "x2", "a": "x2" },
+      "attrs": {}
+    }
+  ],
+  "splits": [
+    { "by": { "scope": "resource", "key": "a" }, "values": 2, "score": 1 },
+    { "by": { "scope": "resource", "key": "b" }, "values": 2, "score": 1 },
+    { "by": { "scope": "resource", "key": "long" }, "values": 2, "score": 1 }
+  ],
+  "chosen": { "scope": "resource", "key": "a" }
+}

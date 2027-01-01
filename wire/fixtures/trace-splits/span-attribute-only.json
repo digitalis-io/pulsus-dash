@@ -1,0 +1,13 @@
+{
+  "about": "Nothing but an attribute of the steps themselves tells them apart.",
+  "steps": [
+    { "parent": -1, "kind": 1, "resource": {}, "attrs": { "hall": "a" } },
+    { "parent": 0, "kind": 4, "resource": {}, "attrs": { "hall": "a" } },
+    { "parent": 1, "kind": 5, "resource": {}, "attrs": { "hall": "b" } },
+    { "parent": 2, "kind": 1, "resource": {}, "attrs": { "hall": "b" } }
+  ],
+  "splits": [
+    { "by": { "scope": "span", "key": "hall" }, "values": 2, "score": 1 }
+  ],
+  "chosen": { "scope": "span", "key": "hall" }
+}
