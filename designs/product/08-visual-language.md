@@ -389,7 +389,7 @@ over the dimmed page. It is closed at every load; choosing a page, Escape, a pre
 The state and the width chosen for the sidebar of a wide window MUST NOT change by it. The header is 88 px high there, in two lines: the menu's button,
 the title and the star; then the time controls and the user menu. It has these two lines too where a wider window leaves the page as
 little room beside the sidebar: below 480 px, or 620 px for a range that isn't a quick one. Such a range shows its start and its length where its two ends have no
-room (below 768 px), and the button's name has all of it. No control of the header may be past the window's edge or over another. A board shows one panel a row there, over the whole width, in
+room (below 848 px), and the button's name has all of it. No control of the header may be past the window's edge or over another. A board shows one panel a row there, over the whole width, in
 reading order, each section's under its title, in View and Edit mode alike; each keeps its height within what suits a phone.
 That is a way of showing: the stored layout MUST NOT change by it, and moving and resizing panels is not offered.
 

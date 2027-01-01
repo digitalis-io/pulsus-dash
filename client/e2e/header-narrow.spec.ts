@@ -15,6 +15,14 @@ const SEED: TreeSeed = {
   ],
   boards: [['long', LONG, 'kafka']],
 };
+const SOON = [
+  {
+    uid: 'x',
+    scope: { rules: ['disk-full'] },
+    schedule: { from: T - 52 * 60_000, until: T + 8 * 60_000 },
+    reason: 'Disk is being replaced',
+  },
+];
 const CUSTOM = 'from=2026-11-18T23:03:00.000Z&to=2026-11-19T13:03:35.000Z&refresh=30s';
 const PAGES = [
   '/t/demo/boards',
@@ -75,14 +83,7 @@ test.describe('e2e:header-narrow', () => {
           localStorage.setItem('pulsus-dash.sidebar', m);
         }, menu);
         await seedTree(page, SEED);
-        await seedSilences(page, [
-          {
-            uid: 'x',
-            scope: { rules: ['disk-full'] },
-            schedule: { from: T - 52 * 60_000, until: T + 8 * 60_000 },
-            reason: 'Disk is being replaced',
-          },
-        ]);
+        await seedSilences(page, SOON);
         const bad: Record<string, string[]> = {};
         for (const url of PAGES.flatMap((p) => [p, custom(p)])) {
           await open(page, url);
@@ -113,6 +114,36 @@ test.describe('e2e:header-narrow', () => {
         );
         expect(wider).toBeLessThanOrEqual(0);
       });
+
+  test('the longest range, years long, leaves a board its name and its buttons', async ({
+    page,
+  }) => {
+    await seedTree(page, SEED);
+    await seedSilences(page, SOON);
+    const url =
+      '/t/demo/board/long?from=2025-09-18T22:03:00.000Z&to=2026-11-19T13:03:35.000Z&refresh=30s';
+    const bad: Record<string, string[]> = {};
+    for (const menu of ['expanded', 'collapsed']) {
+      await page.addInitScript((m) => {
+        localStorage.setItem('pulsus-dash.sidebar', m);
+      }, menu);
+      await page.setViewportSize({ width: 1024, height: 800 });
+      await open(page, url);
+      await page.getByRole('button', { name: 'Move or copy this board' }).waitFor();
+      await expect(page.locator('[data-silence-mark]')).toContainText('1 ends in 8 min');
+      await animationsDone(page);
+      // All around the limits, by the room beside the menu.
+      const from = menu === 'expanded' ? 1100 : 944;
+      for (let width = from; width >= from - 140; width -= 4) {
+        await page.setViewportSize({ width, height: 800 });
+        const found = await wrong(page);
+        const name = await page.getByRole('banner').getByRole('heading').boundingBox();
+        if ((name?.width ?? 0) < 40) found.push(`name ${String(name?.width)}`);
+        if (found.length > 0) bad[`${menu} ${String(width)}`] = found;
+      }
+    }
+    expect(bad).toEqual({});
+  });
 
   test('a range that is shown short is whole in its button’s name, and opens', async ({ page }) => {
     await page.setViewportSize({ width: 560, height: 800 });
