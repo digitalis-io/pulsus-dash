@@ -115,20 +115,20 @@ func newKeptSlices(now func() time.Time) *keptSlices {
 }
 
 // get answers a slice, or how often it was tried in vain.
-func (k *keptSlices) get(key sliceKey) (*heldSlice, int) {
+func (k *keptSlices) get(key sliceKey) (*heldSlice, sliceNote) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e := k.m[key]
 	if e == nil {
-		return nil, 0
+		return nil, sliceNote{}
 	}
 	x := e.Value.(*keptSlice)
 	if k.now().Sub(x.at) >= slicesKeptIn {
 		k.drop(e)
-		return nil, 0
+		return nil, sliceNote{}
 	}
 	k.order.MoveToFront(e)
-	return x.s, x.tries
+	return x.s, sliceNote{tries: x.tries}
 }
 
 func (k *keptSlices) put(key sliceKey, s *heldSlice) {
@@ -168,3 +168,12 @@ func (k *keptSlices) drop(e *list.Element) {
 	delete(k.m, x.key)
 	k.bytes -= x.size
 }
+
+// sliceNote is what is known of a slice that isn't kept.
+type sliceNote struct {
+	tries  int  // in vain
+	alone  bool // it failed or hung by itself, so it is read alone
+	failed bool // and it was the source that failed
+}
+
+func (k *keptSlices) note(sliceKey, sliceNote) {}

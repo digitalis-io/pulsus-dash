@@ -160,7 +160,9 @@ func (a *analysisRoutes) slicesToRead(times []timeSlice, done []*heldSlice, ques
 			done[i] = &heldSlice{} // it hasn't begun
 			continue
 		}
-		switch done[i], tries[i] = a.slices.get(sliceKey{question, times[i]}); {
+		var note sliceNote
+		done[i], note = a.slices.get(sliceKey{question, times[i]})
+		switch tries[i] = note.tries; {
 		case done[i] != nil:
 		case tries[i] > 0:
 			tried = append(tried, i)
