@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.76-rc · 2026-12-31 |
+| **Version** | 1.77-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -59,6 +59,8 @@ conventions of §4.0.
 | [IA-003](../product/02-information-architecture.md#ia-003--scenes-are-trees-of-viewports) | §4.3 versioned `spec` documents hold the viewport tree | `itest:spec-roundtrip` (viewport moved between scenes keeps its four properties) |
 | [IA-004](../product/02-information-architecture.md#ia-004--lens-templates) | §4.3 `lens_templates` + `lens_overrides` per org/team, versioned | `itest:versions-diff-restore` (team edit → new version used by that team only; restore) |
 | [IA-006](../product/02-information-architecture.md#ia-006--boards) | §4.3 `boards` in `folders`, owners, versions, variables in `spec` | `itest:versions-diff-restore`; `itest:folder-tree`, `itest:folder-delete` |
+| [SRF-023](../product/04-surfaces.md#srf-023--board-versions-and-diff) | §4.3 `board_versions.changes`, `board_events`; T11-006, T11-029 to T11-031 | `unit:board-changes`; `itest:board-version-facts`; `itest:board-events`; `itest:versions-diff-restore` |
+| [SRF-092](../product/04-surfaces.md#srf-092--deleted-boards) | §4.3 `boards.delete_event`, `alert_rule_links.board_gone_id`; T11-029, T11-031 | `itest:board-undelete`; `itest:board-events` |
 | [IA-007](../product/02-information-architecture.md#ia-007--investigations) | §4.5 `investigations`, `evidence`, `timeline_events`, `participants` | `itest:investigation-store` (time-ordered items, post-mortem export contains all) |
 | [IA-008](../product/02-information-architecture.md#ia-008--waypoints) | §4.4 `waypoints` with `visibility` personal/team | `itest:waypoint-visibility` |
 | [IA-009](../product/02-information-architecture.md#ia-009--incident-and-investigation-identifiers) | §4.5 `org_sequences`: one number for `INC-n` and `INV-n` | `itest:incident-numbering` (concurrent creation, no gaps reused, INV shares INC number) |
@@ -392,6 +394,7 @@ CREATE TABLE boards (org_id uuid, id uuid, uid text NOT NULL, folder_id uuid, ti
   incident_open_count int NOT NULL DEFAULT 0,  -- "used during incidents" ranking (04 §4.3)
   search tsvector GENERATED ALWAYS AS (to_tsvector('simple', title || ' ' || array_to_string(tags, ' '))) STORED,
   shared_version bigint,                -- the head when last moved to Shared; null: always shared
+  delete_event uuid,                    -- the event of this deletion; null: none was written, or the board is live
   deleted_at timestamptz, PRIMARY KEY (org_id, id), UNIQUE (org_id, uid));
 CREATE INDEX ON boards USING gin (search);
 CREATE TABLE board_versions (org_id uuid, board_id uuid, version int,
@@ -399,8 +402,23 @@ CREATE TABLE board_versions (org_id uuid, board_id uuid, version int,
   author_kind text, author_id uuid, message text,
   source text NOT NULL CHECK (source IN ('ui','api','git','terraform','import','ai','restore','provisioning')),
   source_ref text,                      -- commit sha / PR url / import job id
+  changes jsonb,                        -- what changed since the version before, with the number of the rules (ADR-0104)
+  restored_from bigint,                 -- of a restore
+  private boolean,                      -- written in the Personal area of a person; null: by a server that didn't say
   created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (org_id, board_id, version));
 ALTER TABLE board_versions ALTER COLUMN spec SET COMPRESSION lz4;
+-- What happens to a board without a new version (T11-029). Append-only, as the versions.
+CREATE TABLE board_events (org_id uuid, board_id uuid, id uuid,
+  kind text NOT NULL CHECK (kind IN ('move','delete','undelete')),
+  version bigint NOT NULL, uid text NOT NULL,      -- the board's at that moment
+  at timestamptz NOT NULL DEFAULT clock_timestamp(), author_kind text NOT NULL, author_id uuid,
+  private boolean NOT NULL,             -- T11-031
+  from_area text, to_area text,         -- 'shared' or 'personal'
+  shared_version bigint,                -- of a move to Personal: the board's
+  from_folder uuid, from_titles text[], to_titles text[],  -- of folders in Shared only: the way from the top
+  PRIMARY KEY (org_id, board_id, id), FOREIGN KEY (org_id, board_id) REFERENCES boards (org_id, id));
+CREATE INDEX board_events_order ON board_events (org_id, board_id, version, at);
+CREATE INDEX boards_deleted ON boards (org_id, deleted_at DESC, id) WHERE deleted_at IS NOT NULL;
 ```
 
 **Folders (#877, migration 46).** At most five levels and 500 live folders per organisation. `parent_id` is
@@ -541,16 +559,37 @@ are small, unversioned tables.
 #### T11-006 — Versions are immutable
 **MUST** — A save MUST insert version `n+1` and move `head_version` in one transaction, with an
 audit event carrying the RFC 6902 JSON Patch. No version row is ever updated or
-deleted except by the org's version-retention policy; restore MUST create a new head with
+deleted; restore MUST create a new head with
 `source='restore'`, so history is never rewritten.
 
-- Diffs are computed on demand in the BFF, never stored:
-  - a structural diff for the JSON view;
-  - a "scene diff" (added, removed or moved viewports; changed queries) for the visual
-    side-by-side ([04](../product/04-surfaces.md) §4.3).
+- What a save changed MUST be worked out by it and kept in the version's row as facts with the number of their rules ([ADR-0104](../adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)).
+- Patches aren't kept beside the version. The comparison of any two is worked out on demand: the facts between them, and the JSON Patch.
 - Unchanged saves (same `content_hash`) are no-ops.
-- Retention: all versions kept by default, or an org policy such as "keep 100 or 1 year, whichever
-  is more", pruned by the maintenance job (head and tagged versions are never pruned).
+
+#### T11-029 — Moves, deletions and returns of boards are recorded
+**MUST** — A move of a board to another folder, its deletion and its return MUST write a row of `board_events` in the transaction of the change, beside the audit event. Those end after 13 months and go by `uid`,
+which a later board can take; these are kept as long as the board and go by its `id`. So MUST a folder's move to the other area, for each board in it, with one statement, and a folder's deletion for each
+live board that goes to the folder around it. A deleted board gets one only on its way to Personal: an event of a move to Shared says that the version was live there. No event is written for a folder moved within its area, for the
+deletion of a leaver's area, or when sign-in is turned on. `boards.delete_event` names the deletion that counts; a server that writes none leaves it null. Titles of folders in a
+Personal area MUST NOT be kept. A link to a deleted board MUST say which board it was made for (`alert_rule_links.board_gone_id`).
+
+#### T11-030 — Old specs are read in one place
+**MUST** — Whatever shows, compares or restores a version MUST read its spec through one function, outside any transaction, as the source may be slow or away; the row of a version, with who, when, the note, the facts and
+the hash, MUST stay in the database wherever its spec is. So MUST the spec of the head, which every read of a board joins. A list of versions MUST NOT read a spec but for facts that are missing or of older rules: newest first, at most 4 MiB of text, and only from
+the database. What it can't work out within that is absent, and is never written back.
+
+#### T11-031 — What was written in private stays private
+**MUST** — *Private* is what is written or done in the Personal area of a person. `private` keeps it with each version and event, and the database MUST set it, not the caller. Nothing in the one area of all before sign-in is private, then or later.
+In a board that somebody may open, they MUST see of its history exactly this, and a hidden version MUST answer as a number that was never used:
+
+- *A version* that isn't private, that is their own or the local principal's. Where `private` is null, also one of a board that never was in Personal (`shared_version` is null) or above `shared_version`, and one that could be read when the board left Shared, by the event of that move.
+- *A version that was live* when the board came to Shared, `shared_version` or that of such an event, for everybody. If nothing else shows it, without its note, its source and its facts.
+- The facts of a version only if the one before shows too, and not only as one that was live: they name what was in it.
+- *An event* that isn't private, or is their own or the local principal's.
+- *A deleted board* in Shared, if the event in `delete_event` shows; without one, if its head shows by more than having been live. In one's own area the same.
+
+These conditions MUST be in the `WHERE`, before limits and counts, with the row policies behind them. When a folder goes from a person's Personal area to Shared, the deleted boards in it that not everybody would see there MUST first go to the top of that area, in the same
+transaction, without an event and without `shared_version`. Only the area of a leaver, which goes as a whole, takes them along, and nobody sees them.
 
 ### 4.4 Entities, views, layout (store for [T12](T12-entity-catalogue.md), T14 (draft))
 
@@ -2679,5 +2718,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
 | 1.76-rc | 2026-12-31 | §4.6 how long `silenced_alerts` and `silences` are kept ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11); no migration |
+| 1.77-rc | 2027-01-01 | #990 (migration 55, [ADR-0104](../adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)): §4.3 `board_events`, the facts and the mark `private` of a version, `boards.delete_event`, `alert_rule_links.board_gone_id`; T11-006 the facts are kept and there is no retention of versions; new T11-029 to T11-031; §3 SRF-023, SRF-092 |
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

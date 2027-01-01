@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.259-rc · 2027-01-01 |
+| **Version** | 1.262-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1207,6 +1207,10 @@ the merge train), nightly (release blocker).
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
 | `perf:board-tree-filter` | #877: Typing in the filter over 600 boards, first a letter that all have, and clearing it pass the same check | PR | yes |
 | `itest:board-visibility` | #879: A second user against a personal board, deleted and once shared too, a personal folder and the area's root: every board, folder, star and recent route answers byte for byte as for an unused uid, and no list, count or filter changes; every alerting route the same, for the owner too (IA-029, ALR-101) | PR | yes |
+| `unit:board-changes` | `TestChanges`, `TestChangesFirstOfTen`, `TestChangesCut`, `TestChangesPairs`, `TestChangesCoverEveryMember` (ADR-0104): each fact between two boards; the first of ten panels removed is one removal; pairs by id, then by title and kind; 50 facts and how many more; every member of a board has a part, found by walking the types | PR | yes |
+| `itest:board-version-facts` | `TestBoardVersionFacts` (T11-006, T11-031): a save, an import over a board and a rule pinned to a new panel keep their facts; private is what was written in the Personal area of a person, not in the one of all | PR | yes |
+| `itest:board-events` | `TestBoardEvents`, `TestBoardEventsOfAreas`, `TestDeletedBoardsStayBehind` (T11-029, T11-031): each move and deletion with its areas and ways, none with a name from Personal, none without its audit entry; which deleted boards stay when their folder goes to Shared | PR | yes |
+| `itest:board-history-migration` | `TestMigration55`: no row and no file changes, a release of schema 54 works beside it, and the application can't change or delete an event | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards, folders or saved queries (T11-028) names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `unit:saved-query-spec` | `TestSavedQuerySpec`, `TestSavedQueryCanonical` (SRF-083): each refusal of a saved query's spec with its pointer and key; 65,536 bytes of text pass, one more doesn't; an earlier time as the page's address reads it; one form for the same spec, whatever its order and numbers. `TestSavedQueryExamples`, `TestSavedQuerySchema` and the client's `spec.test.ts` take and refuse the same specs, `api/fixtures/saved-queries` | PR | yes |
 | `unit:saved-query-routes` | `TestSavedQueryRoutes`, `TestSavedQueryDenialCounts` (T06-030): status, headers and body of each answer of the five routes, and in which order a request is checked; 256 KiB pass, a byte more doesn't; a refusal by the service is logged and counted | PR | yes |
@@ -2357,3 +2361,4 @@ Meta-testing:
 | 1.257-rc | 2027-01-01 | §7.1 `unit:trace-rows`; `e2e:trace-page`, `golden:trace-lanes` and `bench:trace-lanes-1e5` have rows, too |
 | 1.258-rc | 2027-01-01 | §7.1 `itest:lists-metrics`, `itest:lists-time`, `itest:lists-pages`, `itest:lists-back-off`, `itest:lists-scope` |
 | 1.259-rc | 2027-01-01 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `prop:traces-box`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |
+| 1.262-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |

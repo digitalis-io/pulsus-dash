@@ -1697,8 +1697,9 @@ are in `boards/areas.go`.
 - **Limits.** Five levels, 500 folders and the tree's 2,000 boards count within one area.
 - **Size of a move.** A folder with over 10,000 boards, deleted ones too, can't change area as a whole
   (`folders.move.tooLarge`): each board takes a lock, and PostgreSQL at its defaults has room for some 12,000 in all.
-- **History.** `boards.shared_version` is the version a board had when it was last moved to Shared: a later version history must not
-  show those before it.
+- **History.** `boards.shared_version` is the version a board had when it was last moved to Shared. With the marks of [the history](#history) it tells what was written in private.
+- **Deleted boards.** Of a folder that goes from a person's Personal to Shared, the boards that were deleted there in private stay, at the top of that Personal: in Shared nobody would see them and their
+  owner would lose them. A leaver's area goes to Shared with them, and nobody sees them there.
 
 **Moving between the areas** is a normal move of a board or folder. Versions, ETags and uids stay. In the same
 transaction:
@@ -1775,8 +1776,43 @@ all can read. A release before migration 49 refuses `import` with `board.json.un
 
 ### Delete
 
-A delete is a soft delete: the board gets `deleted_at` and a new ETag, and its versions and audit
+A delete is a soft delete: the board gets `deleted_at` and a new ETag, and its versions, its [history](#history) and its audit
 events stay. A deleted board answers 404 and leaves the list, the starred list and the recent list.
+
+### History
+
+Every version stays, those of deleted boards too. Beside its spec a version keeps what it changed, and beside the versions stand the moves and deletions, which make none (migration 55, [the tables](database.md#schema-migration-55)). No route
+shows them yet.
+
+**What a save changed** (`spec.Changes`, [ADR-0104](../../designs/adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)) is a list of facts, at most 50, the most telling first, and how many `more` there are. A save, an import over a board and an alert
+rule pinned to a new panel write them; the first version has none.
+
+```json
+{"v": 1, "more": 0, "items": [
+  {"what": "panel", "did": "changed", "id": "p-3", "name": "Latency", "parts": ["query", "thresholds"]},
+  {"what": "panel", "did": "changed", "id": "p-4", "name": "CPU Usage", "parts": ["kind"], "from": "line", "to": "table"},
+  {"what": "layout", "did": "changed", "n": 4}]}
+```
+
+| `what` | Its members |
+|---|---|
+| `title` | `from`, `to` |
+| `section` | `id`, `name`; changed: `parts` of `title` (with `from`, `to`) and `open`. Without an id, `parts` `["order"]`: the sections came into another order |
+| `panel` | `id`, `name`; changed: `parts` of `title`, `query`, `kind`, `look`, `thresholds`, `fields`, `options`, `description`, `step`, `section`. `from` and `to` are the titles or the kinds; a panel whose title and kind both changed has two facts |
+| `variable` | `name`, its label or else its name. Without one, `parts` `["order"]` |
+| `time`, `refresh`, `zone` | `from`, `to`, each absent for none; of the time the two ends with a space between |
+| `tags` | `n`, how many were put on and taken off |
+| `layout` | `n`, how many panels were moved or resized within their section |
+| `other` | Nothing: something changed that none of these says |
+
+`did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Names and texts have at
+most 80 code points. `look` is the legend, the unit, the names of series, the axes and the options of drawing; `options` the other options. Facts under another `v` are worked out again by whoever reads them.
+
+**Moves and deletions** (`boards/events.go`). One event for a board that is moved or deleted; for a folder that goes to the other area one for each board in it; for a folder that is deleted one for each live board, which goes to the folder around it. There
+is none for a folder moved within its area, for the deletion of a leaver's area and for the day sign-in is turned on. A deleted board gets one when its folder goes to Personal, not when it comes to Shared. An event has no name of a folder in Personal.
+
+**Private** is what is written or done in the Personal area of a person, and nothing in the one area of all while sign-in is off. It stays marked when the board goes to Shared
+([T11-031](../../designs/technical/T11-postgres-schema.md#t11-031--what-was-written-in-private-stays-private)).
 
 ### Starred and recent boards
 
