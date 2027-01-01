@@ -1,7 +1,7 @@
 /** Made-up TraceQL for property tests: what controls ask for, queries as people write them, and any mix of tokens. */
 import type { Field } from '../traces/query/field';
 import type { Condition, Count, Measure } from '../traces/query/read';
-import type { Value } from '../traces/query/value';
+import { areAlike, type Value } from '../traces/query/value';
 
 type Random = () => number;
 export const pick = <T>(r: Random, from: readonly T[]): T =>
@@ -92,12 +92,11 @@ export function anyCondition(r: Random): Condition {
   };
   return pick<() => Condition>(r, [
     () => ({ kind: 'first' }),
-    () => ({
-      kind: 'is',
-      field: field(r),
-      not,
-      values: several(r, () => (r() < 0.2 ? null : anyValue(r))),
-    }),
+    () => {
+      const values = several(r, () => (r() < 0.2 ? null : anyValue(r)));
+      // Another one than a text and a number can't be asked for.
+      return { kind: 'is', field: field(r), not: not && areAlike(values), values };
+    },
     () => ({
       kind: 'is',
       field: { intrinsic: pick(r, ['name', 'rootName'] as const) },

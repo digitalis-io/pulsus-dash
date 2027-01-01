@@ -1,5 +1,9 @@
 /** The conditions of a trace query as chips (SRF-084): what each says, where it stands, and what a press may do to it. */
-import { tc, tracesQueryMessages } from '../../i18n/messages.tracesQuery';
+import {
+  tc,
+  tracesQueryMessages,
+  type TracesQueryMessageId,
+} from '../../i18n/messages.tracesQuery';
 import { canNegate, type onlyAs, type Place, type Refusal } from './edit';
 import { fieldText, sameField, type Field } from './field';
 import type { Bound, Condition, Item, Reading, Span } from './read';
@@ -12,6 +16,8 @@ export interface Chip extends Span {
   readonly at: Place | null;
   /** In words, such as “duration over 2s”. */
   readonly words: string;
+  /** The same in pieces; none: written by hand. */
+  readonly pieces: readonly Piece[];
   /** The field as the query writes it, with its scope; null: it is about none. */
   readonly field: string | null;
   /** Null: written by hand. */
@@ -59,30 +65,31 @@ function anyOf(values: readonly (Value | null)[]): string {
 
 const size = (b: Bound | undefined): string => (b === undefined ? '' : valueWords(b.value));
 
-/** `others`: the fields of the query, so that two of one name are told apart. */
-export function conditionWords(c: Condition, others: readonly Field[] = []): string {
-  if (c.kind === 'first') return tc('first');
+type Words = readonly [id: TracesQueryMessageId, values?: Readonly<Record<string, string>>];
+
+function wordsOf(c: Condition, others: readonly Field[]): Words {
+  if (c.kind === 'first') return ['first'];
   const field = fieldWords(c.field, others);
   switch (c.kind) {
     case 'is': {
       const [only, ...more] = c.values;
       if (more.length === 0) {
-        if (only === null) return tc(c.not ? 'has' : 'hasNot', { field });
+        if (only === null) return [c.not ? 'has' : 'hasNot', { field }];
         if ('intrinsic' in c.field && c.field.intrinsic === 'status' && only?.value === 'error')
-          return tc(c.not ? 'notFailed' : 'failed');
+          return [c.not ? 'notFailed' : 'failed'];
       }
-      return tc(c.not ? 'isNot' : 'is', { field, values: anyOf(c.values) });
+      return [c.not ? 'isNot' : 'is', { field, values: anyOf(c.values) }];
     }
     case 'contains':
-      return tc(c.not ? 'containsNot' : 'contains', { field, text: c.text });
+      return [c.not ? 'containsNot' : 'contains', { field, text: c.text }];
     case 'matches':
-      return tc(c.not ? 'matchesNot' : 'matches', { field, text: c.pattern });
+      return [c.not ? 'matchesNot' : 'matches', { field, text: c.pattern }];
     case 'range': {
       const { min, max } = c;
       const above = min?.closed === true ? 'atLeast' : 'above';
       const below = max?.closed === true ? 'atMost' : 'below';
-      if (max === undefined) return tc(above, { field, value: size(min) });
-      if (min === undefined) return tc(below, { field, value: size(max) });
+      if (max === undefined) return [above, { field, value: size(min) }];
+      if (min === undefined) return [below, { field, value: size(max) }];
       const both = min.closed
         ? max.closed
           ? 'atLeastAtMost'
@@ -90,9 +97,35 @@ export function conditionWords(c: Condition, others: readonly Field[] = []): str
         : max.closed
           ? 'aboveAtMost'
           : 'aboveBelow';
-      return tc(both, { field, min: size(min), max: size(max) });
+      return [both, { field, min: size(min), max: size(max) }];
     }
   }
+}
+
+/** `others`: the fields of the query, so that two of one name are told apart. */
+export const conditionWords = (c: Condition, others: readonly Field[] = []): string =>
+  tc(...wordsOf(c, others));
+
+export interface Piece {
+  readonly text: string;
+  /** What it asks for, rather than the words around it. */
+  readonly strong: boolean;
+}
+
+/** The same words, with what is asked for apart: its values, or all where there are none. */
+export function conditionPieces(c: Condition, others: readonly Field[] = []): readonly Piece[] {
+  const [id, values = {}] = wordsOf(c, others);
+  const words = tc(id);
+  const parts = words.split(/\{(\w+)\}/);
+  if (!parts.some((x, i) => i % 2 === 1 && x !== 'field'))
+    return [{ text: tc(id, values), strong: true }];
+  return parts.flatMap((x, i) =>
+    x === ''
+      ? []
+      : i % 2 === 0
+        ? { text: x, strong: false }
+        : { text: values[x] ?? '', strong: x !== 'field' },
+  );
 }
 
 /** What "only" will do with its value. */
@@ -107,14 +140,32 @@ const fieldOf = (i: Item): Field | null =>
 function chipOf(i: Item, at: Place, others: readonly Field[]): Chip {
   const { from, to } = i;
   if (i.kind === 'hand')
-    return { at, words: tc('hand'), field: null, condition: null, can: ['remove'], from, to };
+    return {
+      at,
+      words: tc('hand'),
+      pieces: [],
+      field: null,
+      condition: null,
+      can: ['remove'],
+      from,
+      to,
+    };
   const { condition, variable } = i;
   const field = fieldOf(i);
   const written = field === null ? null : fieldText(field);
   const can: ChipAction[] = ['remove'];
   if (canNegate(condition)) can.push('negate');
   if (!variable) can.push('replace');
-  return { at, words: conditionWords(condition, others), field: written, condition, can, from, to };
+  return {
+    at,
+    words: conditionWords(condition, others),
+    pieces: conditionPieces(condition, others),
+    field: written,
+    condition,
+    can,
+    from,
+    to,
+  };
 }
 
 /**
@@ -137,6 +188,15 @@ export function chipsOf(r: Reading): {
   const { from, to } = own;
   return {
     steps,
-    hand: { at: null, words: tc('hand'), field: null, condition: null, can, from, to },
+    hand: {
+      at: null,
+      words: tc('hand'),
+      pieces: [],
+      field: null,
+      condition: null,
+      can,
+      from,
+      to,
+    },
   };
 }

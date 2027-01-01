@@ -90,22 +90,25 @@ type groupsRead struct {
 	comps             [2]pulsusdb.Completeness
 }
 
+// stopped: one of the two counts isn't of all steps.
+func (r *groupsRead) stopped() bool { return r.comps[0].Stopped || r.comps[1].Stopped }
+
 var statusAttribute = traceplan.Attribute{Key: "status"}
 
 // readGroups are the two reads for one stretch of time: the counts by the values and the status, which tells those that failed, and the
-// percentiles.
-func (a *analysisRoutes) readGroups(q tracesAsked, by []traceplan.Attribute, from, to int64, into *groupsRead) []func(context.Context) error {
+// percentiles. asked are the steps with a stage behind them.
+func (a *analysisRoutes) readGroups(q tracesAsked, asked func(stages string) traceplan.Asked, by []traceplan.Attribute, from, to int64, into *groupsRead) []func(context.Context) error {
 	counted := by
 	if !slices.Contains(by, statusAttribute) {
 		counted = append(slices.Clone(by), statusAttribute)
 	}
 	return []func(context.Context) error{
 		func(ctx context.Context) (err error) {
-			into.counts, into.comps[0], err = a.numbers(ctx, q, q.steps.Then("| count_over_time() by ("+traceplan.Texts(counted)+")"), from, to)
+			into.counts, into.comps[0], err = a.numbers(ctx, q, asked("| count_over_time() by ("+traceplan.Texts(counted)+")"), from, to)
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			into.quantiles, into.comps[1], err = a.numbers(ctx, q, q.steps.Then("| quantile_over_time(duration, .5, .95) by ("+traceplan.Texts(by)+")"), from, to)
+			into.quantiles, into.comps[1], err = a.numbers(ctx, q, asked("| quantile_over_time(duration, .5, .95) by ("+traceplan.Texts(by)+")"), from, to)
 			return err
 		},
 	}
@@ -113,13 +116,14 @@ func (a *analysisRoutes) readGroups(q tracesAsked, by []traceplan.Attribute, fro
 
 func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, g groupsAsked) (out api.TraceGroupsResponse, err error) {
 	var now, before groupsRead
-	if err := a.all(ctx, t, a.readGroups(q, g.by, q.from, q.to, &now)...); err != nil {
+	if err := a.all(ctx, t, a.readGroups(q, q.steps.Then, g.by, q.from, q.to, &now)...); err != nil {
 		return out, err
 	}
 	s := newLeftOut(now.comps[0], now.comps[1])
 	var more []func(context.Context) error
-	if g.usual && q.from >= dayMs {
-		more = a.readGroups(q, g.by, q.from-dayMs, q.to-dayMs, &before)
+	hasUsual := g.usual && q.from >= dayMs && !now.stopped() // beside a part of now the day before would look like a fall
+	if hasUsual {
+		more = a.readGroups(q, q.steps.Then, g.by, q.from-dayMs, q.to-dayMs, &before)
 	}
 	var lines []*pulsusdb.TraceSeries
 	points := 0 // of each line
@@ -134,13 +138,15 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 	if err != nil {
 		return out, err
 	}
-	hasUsual := g.usual && q.from >= dayMs
+	if g.usual && now.stopped() {
+		s.missing("the count stopped early, so it isn't compared with the day before")
+	}
 	if hasUsual {
 		switch n, _ := counting(failed[:2]); {
 		case n > 0:
 			hasUsual = false
 			s.missing("the day before couldn't be read in time, so nothing is compared with it")
-		case before.comps[0].Stopped || before.comps[1].Stopped: // a part of it would look like growth
+		case before.stopped(): // a part of it would look like growth
 			hasUsual = false
 			s.missing("the count of the day before stopped early, so nothing is compared with it")
 		default:
@@ -192,7 +198,7 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 		keys = keys[:groupRows]
 	}
 	if names.unsure() {
-		s.info("for some attributes the source answers the text nil for steps without them; they are taken as such, and so would steps be that have this text")
+		s.info(nilsTaken)
 	}
 	out.Rows = make([]api.TraceGroup, len(keys))
 	for i, k := range keys {
@@ -213,6 +219,7 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 		}
 		out.Rows[i] = row
 	}
+	out.Stopped = now.comps[0].Stopped || now.comps[1].Stopped
 	out.Completeness = toAPI(s.c)
 	return out, nil
 }
@@ -267,6 +274,8 @@ func namesOf(by []traceplan.Attribute, reads ...[]pulsusdb.TraceNumber) *groupNa
 	}
 	return n
 }
+
+const nilsTaken = "for some attributes the source answers the text nil for steps without them; they are taken as such, and so would steps be that have this text"
 
 // saidNone is what the source writes for some attributes that a step lacks.
 var saidNone = pulsusdb.TraceValue{Type: "string", Value: "nil"}

@@ -135,6 +135,7 @@ func TestUsersRoutes(t *testing.T) {
 		e.want("null", e.send(ada, "PATCH", path, "null", "If-Match", `"1"`), 400, "")
 
 		// Demoted behind the server's back: the session in memory still says administrator, the database doesn't.
+		e.stop()
 		e.want("Ada before", e.send(ada, "GET", usersRoute, ""), 200, "")
 		storetest.Exec(t, e.tdb.SuperURL, "UPDATE users SET role = 'viewer' WHERE id = $1", e.ada.ID)
 		for _, x := range [][2]string{{"POST", usersRoute}, {"GET", usersRoute}} {

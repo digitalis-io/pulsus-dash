@@ -2777,6 +2777,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/traces/held/range": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell who held requests over time
+         * @description For each slice of the time, how long the steps of each value of one attribute held a request: medians over up to 20 of its most recent traces, worked out as on the page of one trace. Slices that are over for 5 minutes are kept, so asking again reads the newest few. What time ran out for, what the source failed for and what it stopped early is said and not kept; the next request goes on with the slices that were not tried yet. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceHeldRange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell who calls whom
+         * @description The calls between the values of one attribute among the requests of a query, counted from a sample of up to 1,000 of its traces that is spread over the time, up to 100 steps of each. The numbers of the boxes are of all steps, as the source counts them, beside those of a day before, when no condition of the query can leave out a step of its requests; else they are from the sample and say so. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceCalls"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/datasource/check": {
         parameters: {
             query?: never;
@@ -3885,6 +3925,8 @@ export interface components {
         TraceGroupsResponse: {
             /** @description The most steps first */
             rows: components["schemas"]["TraceGroup"][];
+            /** @description The source did not count to the end, so the numbers of the rows are of a part of the steps. Where only rows were left out it is false, and `completeness` says so */
+            stopped: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         TraceSelection: {
@@ -4001,6 +4043,7 @@ export interface components {
             /** @description 20000 when left out */
             timeout_ms?: number;
             split: components["schemas"]["TraceAttribute"];
+            /** @description How many slices at most. From 3 on they are whole ones of a round length, such as 5 minutes, so that the next request finds the same ones: there may be fewer, the first may begin before `from` and the last end after `to` */
             slices: number;
         };
         TraceHeldSlice: {
@@ -4009,15 +4052,23 @@ export interface components {
              * @description When it begins, ms since the epoch
              */
             at: number;
-            /** @description How many it was worked out from */
+            /**
+             * Format: int64
+             * @description When it ends, ms since the epoch
+             */
+            to?: number;
+            /** @description How many it was worked out from. Traces of which nobody can tell who held them, or whose first step has no length, are not among them */
             traces: number;
+            /** @description How many of these were worked out from a part of their steps: they have over 100, reach far beyond the time, have steps that can not be used, or the source stopped early. Not there when none was */
+            about?: number;
+            /** @description The longest first. A value that is not here held nothing in at least half of the traces */
             held: components["schemas"]["TraceHeldBy"][];
         };
         TraceHeldBy: {
             value: components["schemas"]["TraceValueOrNone"];
             /**
              * Format: int64
-             * @description The median over the traces of the slice
+             * @description The median over the traces of the slice, 0 for one that it did not hold. Medians do not add up to the median of whole requests
              */
             ns: number;
         };
@@ -4038,8 +4089,10 @@ export interface components {
             split: components["schemas"]["TraceAttribute"];
             /** @description How many traces to count from */
             traces: number;
+            /** @description The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule. Its value may be a text of at most 256 bytes, a number or a boolean */
+            outside?: components["schemas"]["TraceAttribute"];
         };
-        /** @description The same numbers of the same length of time a day before (T23-047). */
+        /** @description The same numbers of the same length of time a day before (T23-047), counted in the same way. */
         TraceCallUsual: {
             /** Format: int64 */
             count: number;
@@ -4047,36 +4100,66 @@ export interface components {
             /** Format: int64 */
             p95_ns: number | null;
         };
+        /** @description Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039). */
+        TraceCallUntold: {
+            /** Format: int64 */
+            count: number;
+            /** @description Share of them that failed */
+            failed: number;
+        };
         TraceCallNode: {
             /** @description What the calls name it by */
             id: number;
             value: components["schemas"]["TraceValueOrNone"];
             attribute?: components["schemas"]["TraceAttribute"];
-            /** @description Calls between it and an entry */
-            tier: number;
-            /** Format: int64 */
+            /** @description The most calls on a way to it from where requests begin; a ring is broken at its rarest call. null: no request of the sample went through it, so it is not known who calls it */
+            tier: number | null;
+            /**
+             * Format: int64
+             * @description How many calls its numbers are from: its steps that took a call or began a request, or for one that records nothing the steps that called it
+             */
             count: number;
-            /** @description Calls a second */
-            rate: number;
+            /** @description Calls a second. null: it could not be told */
+            rate: number | null;
             /** @description Share of its calls */
             failed: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description By its own clock, or for one that records nothing by that of the steps that called it
+             */
             p95_ns: number | null;
+            /** @description Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two */
             usual?: components["schemas"]["TraceCallUsual"];
-            /** @description false: it is only known from those that call it */
+            /** @description Calls that may have been to it, so it may look better than it is. Not there when there are none */
+            untold?: components["schemas"]["TraceCallUntold"];
+            /** @description true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet */
+            sampled?: boolean;
+            /** @description false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is */
             recorded: boolean;
         };
         TraceCall: {
             from: number;
+            /** @description The same as `from` when it calls itself */
             to: number;
-            rate: number;
+            /**
+             * Format: int64
+             * @description How many calls of the sample these are; each attempt is one, and both sides of a call together
+             */
+            count?: number;
+            /** @description Calls a second, worked out from the sample and the rate of the box they come from. null: it could not be told */
+            rate: number | null;
+            /** @description Share of the calls of which one of the sides failed */
             failed: number;
+            /** @description Share of them that the caller waited for, of those of which that can be told; 0 for messages that are only sent. Not there when it can not be told of any */
+            waited?: number;
         };
         TraceCallsResponse: {
             nodes: components["schemas"]["TraceCallNode"][];
             calls: components["schemas"]["TraceCall"][];
             /** @description How many it was counted from */
             traces: number;
+            /** @description The attributes by which what records nothing is named, in the order in which they are tried */
+            outside?: components["schemas"]["TraceAttribute"][];
             completeness: components["schemas"]["Completeness"];
         };
         ListNamesRequest: {
@@ -18272,6 +18355,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TraceHeldResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceHeldRange: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceHeldRangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The slices in the order of time */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceHeldRangeResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceCalls: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceCallsRequest"];
+            };
+        };
+        responses: {
+            /** @description Who calls whom */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceCallsResponse"];
                 };
             };
             429: components["responses"]["RateLimited"];

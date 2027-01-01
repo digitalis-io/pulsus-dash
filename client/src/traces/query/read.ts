@@ -244,8 +244,8 @@ class Reader {
 
   /** What a pattern asks for: a list, a text inside, or itself. */
   #pattern(field: Field, not: boolean, pattern: string, variable: boolean): Condition {
-    // `!~` lets no number through, but `!=` a text does, so a list that isn't wanted stays a pattern.
-    const list = variable || not ? null : listOf(pattern);
+    // `!~` leaves out numbers, as `!=` a text does.
+    const list = variable ? null : listOf(pattern);
     if (list !== null) {
       const values = list.map((value): Value => ({ type: 'string', value }));
       return { kind: 'is', field, not, values };

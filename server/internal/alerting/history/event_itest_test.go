@@ -165,6 +165,10 @@ func TestEventPastRetention(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newHEnv(t, c)
 			e.clock.Set(base)
+			// The months before the floor's too: their partitions are dropped, and here they hold rows.
+			for _, parent := range []string{"alert_transitions_r13", "alert_transition_carries_r13"} {
+				e.monthLeaves(t, parent, 14)
+			}
 			floor := e.floor(t).Truncate(time.Hour)
 			day := 24 * time.Hour
 			at := func(d time.Duration) time.Time { return floor.Add(d) }

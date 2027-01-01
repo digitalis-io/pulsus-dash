@@ -11,13 +11,19 @@ export interface MiniPath {
 
 const NOTHING: MiniPath = { line: '', area: '' };
 
-/** From the lowest value at the bottom to the highest on top; null is a gap. */
-export function miniPath(points: readonly (number | null)[]): MiniPath {
+/**
+ * From the lowest value at the bottom to the highest on top; null is a gap. `isCalm`: the height is at least the greatest
+ * value, so that small changes look small.
+ */
+export function miniPath(points: readonly (number | null)[], isCalm = false): MiniPath {
   const values = points.filter((v) => v !== null);
   if (values.length === 0) return NOTHING;
-  const low = Math.min(...values);
-  const span = Math.max(...values) - low;
   const most = Math.max(...values.map(Math.abs));
+  const [least, high] = [Math.min(...values), Math.max(...values)];
+  // As much above it as below, so that it stays in the middle.
+  const rest = isCalm ? Math.max(0, most - (high - least)) / 2 : 0;
+  const low = least - rest;
+  const span = high + rest - low;
   const isFlat = span <= FLAT * most;
   const step = SIDE / Math.max(1, points.length - 1);
   // What never changes stands in the middle, so that it isn't taken for nothing; nothing but zero is at the bottom.

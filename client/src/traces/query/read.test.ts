@@ -60,7 +60,7 @@ describe('unit:traceql-chips: reading', () => {
       'name =~ "a.*"',
       { kind: 'matches', field: { intrinsic: 'name' }, not: false, pattern: 'a.*' },
     ],
-    ['name !~ "a|b"', { kind: 'matches', field: { intrinsic: 'name' }, not: true, pattern: 'a|b' }],
+    ['name !~ "a|b"', not(is({ intrinsic: 'name' }, text('a'), text('b')))],
     [
       'duration > 1h30m',
       {

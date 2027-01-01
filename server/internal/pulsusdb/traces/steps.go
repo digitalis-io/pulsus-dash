@@ -195,6 +195,37 @@ func (s Steps) AllSteps() (Steps, bool) {
 	return s, true
 }
 
+// TookCall is the condition for steps that took a call from elsewhere or began a request, as far as a step says so itself: what
+// tracefacts.Tree.Took tells of a step that was read.
+const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
+
+// ofTrace is what a query can ask of a whole trace: each of its steps has the same.
+var ofTrace = []string{"trace:id", "trace:duration", "traceDuration", "trace:rootName", "rootName", "true"}
+
+// Whole reports whether the steps, of one `{ … }`, are all steps of their traces, whatever these hold: it has no condition, or only such as are about
+// the trace. Of any other, such as one about a resource, no reading of some traces can prove it for the rest.
+func (s Steps) Whole() bool {
+	for _, c := range conjuncts(s.inner) {
+		for i := 0; i < len(c); {
+			switch {
+			case c[i] == '"' || c[i] == '`':
+				i = skipString(c, i)
+			case isNameByte(c[i]) || c[i] == '.': // a name, a number with its unit, or an attribute
+				from := i
+				for i < len(c) && (isNameByte(c[i]) || c[i] == '.' || c[i] == ':') {
+					i++
+				}
+				if word := c[from:i]; (word[0] < '0' || word[0] > '9') && !slices.Contains(ofTrace, word) {
+					return false
+				}
+			default:
+				i++
+			}
+		}
+	}
+	return s.sets == 1
+}
+
 // conjuncts are the conditions of a `{ … }` that must all hold; a part with `||` is one of them, in its brackets.
 func conjuncts(text string) []string {
 	text = strings.TrimSpace(text)
@@ -289,6 +320,11 @@ func OfIDs(ids []string, as []Attribute) string {
 		}
 	}
 	return `{ trace:id =~ "` + strings.Join(ids, "|") + `" } | select(` + stage + ")"
+}
+
+// SendersOf asks what steps that send have, and what the others of the traces ids: for each attribute the most frequent values of both.
+func SendersOf(ids []string, values int) string {
+	return `{ trace:id =~ "` + strings.Join(ids, "|") + `" } | compare({ kind = client || kind = producer }, ` + strconv.Itoa(values) + ")"
 }
 
 // IDsPerRead is how many ids, at most most, fit in a query of OfIDs with the attributes as; 0 when not one does.

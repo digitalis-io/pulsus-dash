@@ -392,12 +392,12 @@ applies DDL by hand.
 no volume, removed on exit) gets `roles.sql`, `migrate` applies every migration, and
 `pg_dump --schema-only --no-owner --no-privileges` writes the objects, with row-level security
 (`ENABLE`, `FORCE` and the `org_isolation` policies). `schema.sql` then lists the migrations'
-grants and the migration record (the `goose_db_version` rows). It leaves out the date-dependent
-leaves, which the maintenance functions create: the monthly audit leaves
-(`audit_events_r13_YYYY_MM`, `pulsus_audit_partitions_maintain`), the monthly transition and
-delivery leaves (`alert_transitions_r13_YYYY_MM`, `notification_deliveries_r13_YYYY_MM`) and the
-daily evaluation-stats leaves (`rule_eval_stats_r30_YYYY_MM_DD`, all three
-`pulsus_alerting_partitions_maintain`); and every row. `ci:schema-sql`
+grants and the migration record (the `goose_db_version` rows). It leaves out every partition
+of a month or a day, whichever table it belongs to, so the files are the same on any date. The
+maintenance functions create them: `pulsus_audit_partitions_maintain` the audit leaves
+(`audit_events_r13_YYYY_MM`), `pulsus_alerting_partitions_maintain` the alerting leaves (such as
+`alert_transitions_r13_YYYY_MM` and `rule_eval_stats_r30_YYYY_MM_DD`). It also leaves out every
+row. `ci:schema-sql`
 (`make schema-sql-check`) fails when the committed files differ from the generated ones; run
 `make schema-sql` after adding a migration and commit the result.
 

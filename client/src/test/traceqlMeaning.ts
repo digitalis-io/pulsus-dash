@@ -451,6 +451,7 @@ function compared(field: AskedField, op: string, v: Seen): Cond {
   return (x) => {
     const own = seen(field, x);
     if (own === null) return false;
+    // One of another type is neither the same nor another one: `!= "x"` doesn't find a number.
     if ('size' in own && 'size' in v) {
       const [a, c] = [own.size, v.size];
       return (
@@ -458,6 +459,7 @@ function compared(field: AskedField, op: string, v: Seen): Cond {
         false
       );
     }
+    if (own.is !== v.is) return false;
     const same = JSON.stringify(own) === JSON.stringify(v);
     return op === '=' ? same : op === '!=' && !same;
   };
@@ -502,8 +504,18 @@ export function holds(c: Condition, x: Placed): boolean {
         if ('size' in own && 'size' in asked) return own.size === asked.size;
         return JSON.stringify(own) === JSON.stringify(asked);
       };
-      // Who hasn't got it is not said to have another one.
-      return c.not ? own !== null && !c.values.some(same) : c.values.some(same);
+      // Who hasn't got it is not said to have another one, nor who has one of another type.
+      const alike = (v: Value | null): boolean => {
+        const asked = v === null ? null : seenOf(v);
+        return (
+          asked === null ||
+          own?.is === asked.is ||
+          (own !== null && 'size' in own && 'size' in asked)
+        );
+      };
+      return c.not
+        ? own !== null && c.values.every((v) => alike(v) && !same(v))
+        : c.values.some(same);
     }
     case 'contains':
       return own?.is === 'text' && own.text.includes(c.text) !== c.not;
