@@ -146,6 +146,8 @@ type Deps struct {
 	HTTP2Limits HTTP2Limits
 	// traces are the bounds in time of one trace (T06-031); only tests set them.
 	traces traceTimes
+	// audits are the bounds in time of an export of the audit log; only tests set them.
+	audits auditTimes
 }
 
 // HTTP2Limits are the client's range requests in flight over a multiplexed connection: in total,

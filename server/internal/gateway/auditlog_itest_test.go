@@ -67,10 +67,30 @@ func (e *rolesEnv) audit(k aToken, filter string) (out []api.AuditEntry, text st
 			out = append(out, x)
 		}
 		if !l.More {
-			return out, text
+			return out, text + e.exported(k, filter, out)
 		}
 		before = "&before=" + l.Items[len(l.Items)-1].Id
 	}
+}
+
+// exported is the export of the filter, which must have the entries that were answered one by one, and nothing else.
+func (e *rolesEnv) exported(k aToken, filter string, want []api.AuditEntry) string {
+	e.t.Helper()
+	body := e.may(k, "GET", "/audit/export?format=jsonl&"+filter, "")
+	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	if end := lines[len(lines)-1]; end != fmt.Sprintf(`{"end":true,"entries":%d}`, len(want)) {
+		e.t.Errorf("the export ends with %s, want %d entries", end, len(want))
+	}
+	for i, l := range lines[:len(lines)-1] {
+		var x api.AuditEntry
+		if err := json.Unmarshal([]byte(l), &x); err != nil {
+			e.t.Fatal(err)
+		}
+		if i < len(want) && !reflect.DeepEqual(x, want[i]) {
+			e.t.Errorf("the export has\n%+v\nthe entry\n%+v", x, want[i])
+		}
+	}
+	return body + e.may(k, "GET", "/audit/export?format=csv&"+filter, "")
 }
 
 // auditSaid is an entry in short: what, the name now, and what there is about it.
@@ -92,7 +112,7 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
 		admin := e.program("reader", core.RoleAdmin, core.RoleAdmin)
 		entries, _ := e.audit(admin, "")
-		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id} {
+		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv"} {
 			for _, role := range append([]string{""}, core.Roles...) {
 				want, token := 403, "a program of a viewer's role"
 				switch role {
