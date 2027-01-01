@@ -195,6 +195,22 @@ func (s Steps) AllSteps() (Steps, bool) {
 	return s, true
 }
 
+// literal is a value without quotes: a number, maybe with a unit, or a word of the language. Any other word is a name.
+const literal = `-?[0-9.]+[a-zµ]*|nil|true|false|unset|ok|error|unspecified|internal|server|client|producer|consumer`
+
+// Without are the steps of one `{ … }` without the conditions that are about a alone, its alternatives too.
+func (s Steps) Without(a Attribute) Steps {
+	one := `(` + regexp.QuoteMeta(a.Text()) + `|` + regexp.QuoteMeta(a.Tag()) + ")\\s*[=!<>~]+\\s*(\"([^\"\\\\]|\\\\.)*\"|`[^`]*`|" + literal + ")"
+	own := regexp.MustCompile(`^[\s(]*` + one + `(\s*\|\|\s*` + one + `)*[\s)]*$`)
+	all := conjuncts(s.inner)
+	kept := slices.DeleteFunc(slices.Clone(all), own.MatchString)
+	if len(kept) < len(all) {
+		s.inner = strings.Join(kept, " && ")
+		s.text, s.made = "{ "+s.inner+" }", true
+	}
+	return s
+}
+
 // TookCall is the condition for steps that took a call from elsewhere or began a request, as far as a step says so itself: what
 // tracefacts.Tree.Took tells of a step that was read.
 const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
@@ -279,9 +295,33 @@ func (a Attribute) Text() string {
 	if plainKey.MatchString(a.Key) {
 		return SourceScope(a.Scope) + "." + a.Key
 	}
+	return SourceScope(a.Scope) + "." + quoted(a.Key)
+}
+
+// Contains is the condition for steps that have a text in the attribute, in any case. A number never meets it.
+func (a Attribute) Contains(text string) string {
+	return a.Text() + " =~ " + quoted("(?is).*"+regexp.QuoteMeta(text)+".*")
+}
+
+// bareValue is a text that may also be that of a number, or a yes or no.
+var bareValue = regexp.MustCompile(`^(true|false|-?[0-9]{1,18}(\.[0-9]{1,18})?)$`)
+
+// OneOf is the condition for steps that have one of texts in the attribute, as text or as a number.
+func (a Attribute) OneOf(texts []string) string {
+	var is []string
+	for _, t := range texts {
+		is = append(is, a.Text()+" = "+quoted(t))
+		if a.Scope != "" && bareValue.MatchString(t) {
+			is = append(is, a.Text()+" = "+t)
+		}
+	}
+	return "(" + strings.Join(is, " || ") + ")"
+}
+
+func quoted(text string) string {
 	var b strings.Builder
-	b.WriteString(SourceScope(a.Scope) + `."`)
-	writeDQ(&b, a.Key)
+	b.WriteByte('"')
+	writeDQ(&b, text)
 	b.WriteByte('"')
 	return b.String()
 }

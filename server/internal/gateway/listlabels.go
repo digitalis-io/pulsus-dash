@@ -49,7 +49,8 @@ type rowList struct {
 	at      oldest
 	least   int64 // not whole: there are so many at least
 	minFind api.ListNamesResponseMinFind
-	sampled int // metrics, where the entries are of the sample
+	sampled int  // metrics, where the entries are of the sample
+	newest  bool // the entries are of the newest steps
 	counted api.ListValuesResponseCounted
 	miss    []api.ListMissing
 	next    *string // of a list that was made for one page
@@ -75,7 +76,7 @@ func (q *listAsk) ordered(l *rowList) *rowList {
 	for i := range l.rows {
 		x := &l.rows[i]
 		_, _ = fmt.Fprintln(h, x.name, x.uses, x.n, x.checked)
-		size += listRowKept + len(x.name)
+		size += listRowKept + len(x.name) + len(x.label)
 	}
 	l.name = base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
 	q.p.lists.built.put(q.rc.Tenant.Binding.ID, q.rowsKey(l.name), found{v: l, size: size})

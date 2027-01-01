@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
+	traceplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
 )
 
 // POST lists/names and lists/values (T07-041): lists of any size, page by page. A list says whether it is whole, what it is of, and
@@ -76,14 +77,15 @@ type listAsk struct {
 	metric string
 	label  string // whose values; "": all of them
 	page   string
-	uses   bool // may see what boards use
-	unsure bool // whether they may couldn't be told
-	narrow bool // by matchers, filters or a metric
+	uses   bool          // may see what boards use
+	unsure bool          // whether they may couldn't be told
+	narrow bool          // by matchers, filters or a metric
+	traces *traceListAsk // of traces (listtraces.go)
 }
 
 // notYet refuses what the lists don't serve so far.
 func notYet(pointer string) *reqError {
-	return fieldError(pointer, "lists.not_yet", "this list isn't served yet: so far there are those of lang promql")
+	return fieldError(pointer, "lists.not_yet", "this list isn't served yet: so far there are those of lang promql and traceql")
 }
 
 // readList does first what both routes do. check has the route's own. False: the refusal is written, and nothing was read.
@@ -103,13 +105,16 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 			rangeIf(*req.From < 0, "/from", "from must be at least 0"), toBeyond(*req.To), rangeIf(*req.From >= *req.To, "/to", "to must be after from"),
 			check())
 	}
-	if e == nil && *req.Lang != "promql" {
+	if e == nil && *req.Lang == "logql" {
 		e = notYet("/lang")
 	}
 	if e == nil {
 		e = out.read(p, r, req)
 	}
-	if e == nil {
+	if e == nil && *req.Lang == "traceql" {
+		e = out.readTraces(p, r, req)
+	}
+	if e == nil && out.traces == nil {
 		ms := req.Matchers
 		if req.Metric != nil {
 			out.metric = *req.Metric
@@ -132,6 +137,10 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	rc, ok := p.a.prepared(w, r, tenant, refuse)
 	if !ok {
 		return nil, false
+	}
+	if out.traces != nil {
+		out.overTraces(p, rc)
+		return out, true
 	}
 	out.window, out.step = stretch{*req.From, *req.To}.hours()
 	out.promAsk = p.listAsking(rc, m, out.window)
@@ -168,7 +177,7 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 		return e
 	}
 	q.wait = req.Wait == nil || *req.Wait
-	if req.Query != nil {
+	if req.Query != nil && *req.Lang == "promql" {
 		return fieldError("/query", "field.unexpected", "query is for logql and traceql")
 	}
 	if req.Page != nil {
@@ -208,9 +217,16 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 		if req.What == nil {
 			return required("what", false)
 		}
+		if *req.Lang == "traceql" {
+			return req.ofTraces()
+		}
 		return rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels")
 	})
 	if !ok {
+		return
+	}
+	if q.traces != nil {
+		p.a.serveTraceNames(w, r, q)
 		return
 	}
 	ctx, cancel := p.within(r)
@@ -247,7 +263,12 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	var req listValuesRequest
 	label := ""
-	q, ok := p.readList(w, r, &req, &req.listRequest, func() *reqError {
+	var at traceplan.Attribute
+	q, ok := p.readList(w, r, &req, &req.listRequest, func() (e *reqError) {
+		if *req.Lang == "traceql" {
+			at, e = req.ofTraces(p, r)
+			return e
+		}
 		if req.Of == nil || *req.Lang != "promql" {
 			return required("of", req.Find != nil && req.Only == nil || *req.Lang != "promql")
 		}
@@ -274,6 +295,10 @@ func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), within)
 	defer cancel()
+	if q.traces != nil {
+		p.a.serveTraceValues(ctx, w, r, q, at)
+		return
+	}
 	l, e, err := q.values(ctx)
 	if e != nil {
 		writeReqError(w, e)

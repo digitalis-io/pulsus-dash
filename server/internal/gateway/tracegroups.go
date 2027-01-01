@@ -197,9 +197,6 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 		s.missing("only the 500 groups with the most steps are here, of " + strconv.Itoa(len(keys)))
 		keys = keys[:groupRows]
 	}
-	if names.unsure() {
-		s.info(nilsTaken)
-	}
 	out.Rows = make([]api.TraceGroup, len(keys))
 	for i, k := range keys {
 		n := rows[k]
@@ -275,12 +272,8 @@ func namesOf(by []traceplan.Attribute, reads ...[]pulsusdb.TraceNumber) *groupNa
 	return n
 }
 
-const nilsTaken = "for some attributes the source answers the text nil for steps without them; they are taken as such, and so would steps be that have this text"
-
 // saidNone is what the source writes for some attributes that a step lacks.
 var saidNone = pulsusdb.TraceValue{Type: "string", Value: "nil"}
-
-func (n *groupNames) unsure() bool { return slices.Contains(n.nils[:], true) }
 
 // keyOf is the group that has these labels. One with a label that isn't asked for isn't understood, and then nothing is said of it.
 func (n *groupNames) keyOf(labels []pulsusdb.TraceLabel) (k groupKey, err error) {

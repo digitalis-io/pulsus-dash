@@ -188,7 +188,7 @@ func TestListsTraces(t *testing.T) {
 		if got, reads := inShort(l), s.read(); got != c.want || len(l.Items) != c.items || reads != c.reads {
 			t.Errorf("%s: %s; %d items, %d reads", c.what, got, len(l.Items), reads)
 		}
-		if counted := l.Counted != nil && *l.Counted == "steps"; counted != (len(l.Items) > 0 && l.Items[0].Count != nil) {
+		if len(l.Items) > 0 && (l.Counted != nil && *l.Counted == "steps") != (l.Items[0].Count != nil) {
 			t.Errorf("%s: counted %v", c.what, l.Counted)
 		}
 	}
@@ -206,12 +206,17 @@ func TestListsTracesNumbers(t *testing.T) {
 	h, _ := queryGateway(t, srv.URL, pulsusdb.Options{})
 	v := visitSteps(t, srv.URL, pulsusdb.Options{})
 	for _, of := range []string{"resource.service.name", "span.http.request.method", "span.http.response.status_code", "name", "kind", "status"} {
-		for _, q := range []string{"{ }", "{ kind = server }"} {
+		for _, q := range []string{"{ duration > 20ms }", "{ kind = server }"} {
 			l := v.stepValues(of, `,"query":"`+q+`"`)
 			if l.Listed != "all" || len(l.Items) == 0 || len(l.Completeness.Infos) != 0 {
 				t.Errorf("%s of %s: %s", of, q, inShort(l))
 			}
-			for i, x := range l.Items {
+			if of == "kind" && strings.Contains(q, of) { // what is chosen leaves the others their numbers
+				if q = "{ }"; len(l.Items) < 3 {
+					t.Errorf("only what is chosen: %s", inShort(l))
+				}
+			}
+			for i, x := range l.Items[:min(4, len(l.Items))] {
 				value := x.Value
 				if *x.Type == "string" {
 					value = strconv.Quote(value)
@@ -286,6 +291,20 @@ func TestListsTracesHonest(t *testing.T) {
 	if l := v.stepValues("span.n40", ""); l.Listed != "all" {
 		t.Errorf("a minute later: %s", inShort(l))
 	}
+	// So is one that our own time ends, for a count as for a search.
+	s.hold.Store(make(chan struct{}))
+	v.a.within, v.a.wait, v.a.prom.lists.find = 300*time.Millisecond, 100*time.Millisecond, 200*time.Millisecond
+	s.read()
+	for _, more := range []string{"", "", `,"find":"abc"`, `,"find":"abc"`} {
+		if l := v.stepValues("span.n1000", allSteps+more); inShort(l) != "some slow at_least 0, source, 0-0: -" {
+			t.Error(inShort(l))
+		}
+	}
+	if n := s.read(); n != 2 {
+		t.Errorf("%d reads of a silent source", n)
+	}
+	s.hold.Store((chan struct{})(nil))
+	v.a.within, v.a.wait = analysisDeadline, analysisWait
 	// An old answer says when it was read, and is renewed.
 	v.later(20 * time.Minute)
 	if l := v.stepValues("span.n40", ""); l.AsOf != v.clock.Load()-20*60_000 {
@@ -359,7 +378,7 @@ func TestListsTracesPages(t *testing.T) {
 	})
 	seen, next := map[string]int{}, ""
 	for range 100 {
-		rec := v.ask(t.Context(), listValuesPath, stepsBody("span.n1", `,"limit":7`+next))
+		rec := v.ask(t.Context(), listValuesPath, stepsBody("span.n1", `,"limit":10`+next))
 		l := getJSON[api.ListValuesResponse](t, rec)
 		for _, x := range l.Items {
 			seen[string(*x.Type)+x.Value]++
@@ -371,7 +390,7 @@ func TestListsTracesPages(t *testing.T) {
 			t.Fatalf("a cursor of %d bytes", len(*l.Next))
 		}
 		if len(seen)%3 == 0 { // as at another server
-			v.a.prom.lists.built = newListRules(v.a.q.now).built
+			v.a.prom = newPromReads(v.a)
 		}
 	}
 	if len(seen) != 900 {

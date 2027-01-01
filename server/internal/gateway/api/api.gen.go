@@ -2698,6 +2698,7 @@ const (
 	ListValuesResponseCountedLines   ListValuesResponseCounted = "lines"
 	ListValuesResponseCountedMetrics ListValuesResponseCounted = "metrics"
 	ListValuesResponseCountedSeries  ListValuesResponseCounted = "series"
+	ListValuesResponseCountedSteps   ListValuesResponseCounted = "steps"
 )
 
 // Valid indicates whether the value is a known member of the ListValuesResponseCounted enum.
@@ -2708,6 +2709,8 @@ func (e ListValuesResponseCounted) Valid() bool {
 	case ListValuesResponseCountedMetrics:
 		return true
 	case ListValuesResponseCountedSeries:
+		return true
+	case ListValuesResponseCountedSteps:
 		return true
 	default:
 		return false
@@ -5269,16 +5272,16 @@ func (e TooltipOptionsSort) Valid() bool {
 
 // Defines values for TraceCompareRequestOf.
 const (
-	Requests TraceCompareRequestOf = "requests"
-	Steps    TraceCompareRequestOf = "steps"
+	TraceCompareRequestOfRequests TraceCompareRequestOf = "requests"
+	TraceCompareRequestOfSteps    TraceCompareRequestOf = "steps"
 )
 
 // Valid indicates whether the value is a known member of the TraceCompareRequestOf enum.
 func (e TraceCompareRequestOf) Valid() bool {
 	switch e {
-	case Requests:
+	case TraceCompareRequestOfRequests:
 		return true
-	case Steps:
+	case TraceCompareRequestOfSteps:
 		return true
 	default:
 		return false

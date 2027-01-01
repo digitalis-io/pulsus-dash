@@ -4350,7 +4350,7 @@ export interface components {
         ListValuesResponse: {
             items: components["schemas"]["ListValue"][];
             /** @enum {string} */
-            counted?: "series" | "metrics" | "lines";
+            counted?: "series" | "metrics" | "lines" | "steps";
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
             total?: components["schemas"]["ListCount"];

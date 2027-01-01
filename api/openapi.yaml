@@ -3961,7 +3961,7 @@ components:
       required: [items, listed, min_find, window, basis, as_of, missing, completeness]
       properties:
         items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListValue' } }
-        counted: { type: string, enum: [series, metrics, lines] }
+        counted: { type: string, enum: [series, metrics, lines, steps] }
         listed: { $ref: '#/components/schemas/ListListed' }
         reason: { $ref: '#/components/schemas/ListReason' }
         total: { $ref: '#/components/schemas/ListCount' }                      # of all pages

@@ -632,9 +632,6 @@ func (c *callTally) boxes(n *callNumbers, s *leftOut) (boxes []*callBox, scale f
 		if err != nil {
 			return nil, nil, err
 		}
-		if names.unsure() {
-			s.info(nilsTaken)
-		}
 	}
 	var all int64 // calls of the source
 	for _, x := range now {
