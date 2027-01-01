@@ -17,9 +17,9 @@ test.describe('e2e:service-map-http', () => {
     await open(page, `${HTTP_BFF}/t/demo/query/traceql/map?${TIME}`);
     await expect(map(page)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/^counted from 3\d\d requests$/)).toBeVisible();
-    // Payments gives up waiting; fraud itself knows nothing of that.
+    // It failed as often the day before, and needs a look all the same.
     await expect(page.locator('main').getByRole('heading', { level: 2 }).first()).toHaveText(
-      /\d+ % of the calls from made-up-payments to made-up-fraud fail\./,
+      /made-up-fraud fails \d+ % of its calls\./,
     );
     await box(page, 'made-up-orders').click();
     const side = page.getByRole('complementary', { name: 'On the map' });

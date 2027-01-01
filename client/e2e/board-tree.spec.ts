@@ -347,9 +347,7 @@ test.describe('e2e:board-tree-layout', () => {
     }
   }
 
-  test('one more entry at 1280×640: all in view, and three rows of the tree', async ({
-    page,
-  }) => {
+  test('one more entry at 1280×640: all in view, and three rows of the tree', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 640 });
     await seedTree(page, flat(300));
     // Before the menu measures itself: what one more page under Query will add.
