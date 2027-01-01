@@ -34,7 +34,17 @@ import {
 } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import { renderApp } from '../../../test/renderApp';
-import { card, keys, later, press, row, rows, search, waitText } from '../../../test/promPageKit';
+import {
+  card,
+  field,
+  keys,
+  later,
+  press,
+  row,
+  rows,
+  search,
+  waitText,
+} from '../../../test/promPageKit';
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
@@ -116,7 +126,7 @@ describe('unit:prom-several ticks', () => {
     await waitFor(() => {
       expect(p.all()).toHaveLength(2);
     });
-    expect(card('metric').querySelector('[data-tray-search]')).toHaveValue('payments');
+    expect(field('metric')).toHaveValue('payments');
   });
 
   it('goes in hand also when something was typed and not run', async () => {
@@ -263,7 +273,7 @@ describe('unit:prom-several add, copy, hide', () => {
       expect(inHand()).toBe('E');
     });
     await waitFor(() => {
-      expect(card('metric').querySelector('[data-tray-search]')).toHaveFocus();
+      expect(field('metric')).toHaveFocus();
     });
     // An empty one is enough.
     key('KeyN');

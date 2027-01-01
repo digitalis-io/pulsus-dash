@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
-import { card, openProm, press, row, waitText } from '../../../test/promPageKit';
+import { card, field, openProm, press, row, waitText } from '../../../test/promPageKit';
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 
@@ -141,7 +141,7 @@ describe('unit:query-frame keys', () => {
   it('write in a text field, and nothing else', async () => {
     const p = await openProm(Q);
     const all = screen.getByRole('textbox', { name: /^Search metrics, labels/ });
-    const own = card('metric').querySelector('[data-tray-search]') as HTMLElement;
+    const own = field('metric');
     for (const field of [all, own, await text()])
       for (const k of ['\\', '/', 'x', 'g']) key(k, field);
     expect(isFolded()).toBe(false);

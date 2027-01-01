@@ -17,7 +17,7 @@ import {
   W0,
 } from '../../../test/exploreTestKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
-import { card, later, press, said, search } from '../../../test/promPageKit';
+import { field, later, press, said, search } from '../../../test/promPageKit';
 import {
   A,
   B,
@@ -436,14 +436,14 @@ describe('unit:prom-several typed text and keys', () => {
   it('in a text field a key that writes a sign of its own is left alone', async () => {
     const p = await page(A);
     await settled(2);
-    const field = card('metric').querySelector('[data-tray-search]') as Element;
+    const own = field('metric');
     for (const [code, key] of [
       ['KeyN', 'Ń'],
       ['KeyN', '˜'],
       ['KeyN', 'Dead'],
       ['KeyD', 'Î'],
     ] as const) {
-      expect(alt(code, { key }, field)).toBe(true);
+      expect(alt(code, { key }, own)).toBe(true);
       expect(alt(code, { key }, textbox())).toBe(true);
     }
     await later(30);
