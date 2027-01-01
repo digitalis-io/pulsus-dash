@@ -3,6 +3,7 @@ package gateway
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -210,5 +211,18 @@ func TestLogBeginRetryRenewsTheShare(t *testing.T) {
 	v.once(time.Hour, `,"retry":true`)
 	if got := saidOf(v.begin("")); !strings.Contains(got, "edge 0.09") {
 		t.Error(got)
+	}
+}
+
+func TestLogBeginGoesOnByItself(t *testing.T) {
+	v := visitLogs(t, &logWorld{streams: shops(9), slow: 200 * time.Millisecond})
+	v.a.beginRead, v.a.beginIn = 2*time.Second, 5*time.Second
+	if out := v.once(time.Hour, `,"timeout_ms":200`); !out.Pending || out.Text != nil {
+		t.Errorf("%+v", out)
+	}
+	eventually(t, "there is a query", func() bool { return v.once(time.Hour, `,"timeout_ms":200`).Text != nil })
+	got := slices.Sorted(slices.Values(v.began()))
+	if n := len(got); n != len(slices.Compact(got)) {
+		t.Errorf("read again: %s", strings.Join(got, "\n"))
 	}
 }
