@@ -16,11 +16,7 @@ export interface Steps {
 }
 
 /** `about`: another question begins anew. */
-export function useSteps(
-  v: ListView<unknown>,
-  about: string,
-  enough: number,
-): Steps {
+export function useSteps(v: ListView<unknown>, about: string, enough: number): Steps {
   const { hasMore, more } = v;
   const steps = v.pages.length;
   const begin = { about, until: STEPS, rows: enough, isLate: false };
