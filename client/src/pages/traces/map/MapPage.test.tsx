@@ -119,10 +119,16 @@ describe('unit:map-page', () => {
     const api = answers(madeCalls({ shop: {}, bank: {} }, { 'shop>bank': { failed: 0.28 } }));
     const { user } = renderApp(page(), { api });
     await map();
-    expect(sentence()).toHaveTextContent('28 % of the calls from shop to bank fail.');
+    expect(sentence()).toHaveTextContent(
+      '28 % of the calls from shop to bank fail, by what shop records.',
+    );
     await user.click(box(/^bank, 28 % fail for callers, 1\/s$/));
     await settled();
-    expect(side().getByText(/^Its callers see 28 % of these calls fail/)).toBeInTheDocument();
+    const why = side().getByText(/^Its callers record 28 % of these calls as failed, it 0 %/);
+    // Why isn't known, so nobody is said to have answered too late.
+    expect(why).toHaveTextContent(/may have given up waiting, or count an answer/);
+    expect(why).not.toHaveTextContent(/too late|never/);
+    expect(screen.getByText('fails for its callers, or in few calls')).toBeInTheDocument();
   });
 
   it('a box that may be worse off than it looks says so, and what is missing is said above', async () => {
@@ -146,7 +152,7 @@ describe('unit:map-page', () => {
     const { user } = renderApp(page(), { api });
     await map();
     expect(sentence()).toHaveTextContent(
-      '90 % of the calls that nobody is known to have taken fail. They may have been to bank.',
+      '90 % of the calls that nobody is known to have taken fail. Some may have been to bank.',
     );
     expect(screen.getByText(/^300 calls have no step of who took them/)).toBeInTheDocument();
     await user.click(box(/^bank, 67 % may fail, 1\/s$/));
@@ -414,6 +420,285 @@ describe('unit:map-page', () => {
     expect(screen.getByText('95 of 100 within')).toBeInTheDocument();
     fireEvent.pointerLeave(m);
     expect(box(/^made-up-fraud,/)).not.toHaveAttribute('data-dim');
+  });
+});
+
+describe('unit:map-page, what is down, late, filtered or moves', () => {
+  const splitsOf = (items: Awaited<ReturnType<TracesApi['splits']>>['items']) => ({
+    items,
+    traces: 9,
+    completeness: { truncated: false, warnings: [], infos: [] },
+  });
+  const notice = (text: RegExp) => screen.findByText(text);
+
+  it('without what tells the steps apart there is no map by something else, but why, and ways on', async () => {
+    let isDown = true;
+    const stub = await new StubApi().traces();
+    const calls = vi.fn<TracesApi['calls']>((...a) => stub.calls(...a));
+    const api = apiOf({
+      calls,
+      splits: (...a) =>
+        isDown ? Promise.reject(new ApiError('timeout', 'too slow')) : stub.splits(...a),
+    });
+    const { user } = renderApp(page(), { api });
+    expect(
+      await screen.findByText('What tells these steps apart could not be read'),
+    ).toBeInTheDocument();
+    expect(calls).not.toHaveBeenCalled();
+    // Another attribute can be chosen all the same.
+    await user.click(screen.getByRole('button', { name: 'Choose an attribute' }));
+    await settled();
+    const menu = within(await screen.findByRole('dialog', { name: 'Tell the steps apart by' }));
+    expect(await menu.findByRole('button', { name: /^cloud\.region/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await settled();
+    isDown = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await map();
+    expect(sentence()).toHaveTextContent(/^■?made-up-fraud fails/);
+  });
+
+  it('a source that is busy is asked once more', async () => {
+    const stub = await new StubApi().traces();
+    let n = 0;
+    const api = apiOf({
+      splits: (...a) =>
+        n++ === 0 ? Promise.reject(new ApiError('busy', 'too many')) : stub.splits(...a),
+    });
+    renderApp(page(), { api });
+    await screen.findByRole('group', { name: /^Map of calls, 28/ }, { timeout: 4000 });
+    expect(n).toBe(2);
+  });
+
+  it('a filtered map: its traces are those of its requests, and what can’t be counted is off', async () => {
+    const q = encodeURIComponent('{ resource.service.name = "made-up-payments" }');
+    const { user, router } = renderApp(page(`&q=${q}&focus="made-up-fraud"`));
+    await map();
+    const text = (name: string) =>
+      new URL(
+        side().getByRole('link', { name }).getAttribute('href') ?? '',
+        'http://x',
+      ).searchParams.get('q');
+    expect(text('Its traces')).toBe(
+      '{ resource.service.name = "made-up-payments" } && { resource.service.name = "made-up-fraud" }',
+    );
+    expect(text('Failed ones')).toBe(
+      '{ resource.service.name = "made-up-payments" } && { resource.service.name = "made-up-fraud" && status = error }',
+    );
+    await user.click(side().getByRole('button', { name: 'Only requests through it' }));
+    await settled();
+    expect(paramsOf(router).get('q')).toBe('{ resource.service.name = "made-up-fraud" }');
+  });
+
+  it('a map of a region: only requests through a box would be of two steps, so it is off and says why', async () => {
+    const q = encodeURIComponent('{ resource.cloud.region = "eu-north" }');
+    renderApp(page(`&q=${q}&focus="made-up-fraud"`));
+    await map();
+    expect(
+      side().getByRole('button', { name: /^Only requests through it\. This map has conditions/ }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  /** 70 pods in a chain of two, by house; the reads beside them can fail. */
+  function podsApi() {
+    const pods = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`p${String(i)}`, {}]));
+    const lines = Object.fromEntries(
+      Array.from({ length: 35 }, (_, i) => [`p${String(i)}>p${String(i + 35)}`, {}]),
+    );
+    const down = { splits: false, groups: false };
+    const asked = { splits: 0, groups: 0 };
+    const house = { scope: 'resource', key: 'house' } as const;
+    const api = apiOf({
+      calls: () => Promise.resolve(madeCalls(pods, lines)),
+      splits: () => {
+        asked.splits++;
+        return down.splits
+          ? Promise.reject(new ApiError('timeout', 'too slow'))
+          : Promise.resolve(splitsOf([{ attribute: house, values: 4, coverage: 1, score: 1 }]));
+      },
+      groups: () => {
+        asked.groups++;
+        return down.groups
+          ? Promise.reject(new ApiError('timeout', 'too slow'))
+          : Promise.resolve({
+              rows: Object.keys(pods).map((p, i) => ({
+                values: [
+                  { type: 'string' as const, value: p },
+                  { type: 'string' as const, value: `house-${String(i % 4)}` },
+                ],
+                count: 9,
+                failed: 0,
+                p50_ns: 1,
+                p95_ns: 1,
+              })),
+              stopped: false,
+              completeness: { truncated: false, warnings: [], infos: [] },
+            });
+      },
+    });
+    return { api, down, asked };
+  }
+  const shownBoxes = (m: HTMLElement) =>
+    within(m)
+      .getAllByRole('button')
+      .map((b) => b.textContent.replace(/,.*/, ''));
+
+  it('a refresh whose other reads fail joins the boxes as before, and asks nothing twice', async () => {
+    const { api, down, asked } = podsApi();
+    const { user } = renderApp(page('&by=resource.pod'), { api });
+    const was = shownBoxes(await map());
+    expect(was).toContain('house-0');
+    const n = { ...asked };
+    down.splits = down.groups = true;
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await settled();
+    await settled();
+    expect(shownBoxes(await map())).toEqual(was);
+    expect(asked).toEqual(n);
+  });
+
+  it('what joins them fails at first: they are joined by their distance, which is said, and another try mends it', async () => {
+    const { api, down } = podsApi();
+    down.groups = true;
+    const { user } = renderApp(page('&by=resource.pod'), { api });
+    expect(shownBoxes(await map())).toContain('Entry');
+    await notice(/^For some boxes it couldn’t be read what joins them/);
+    down.groups = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/couldn’t be read what joins/)).toBeNull();
+    });
+    expect(shownBoxes(await map())).toContain('house-0');
+  });
+
+  it('the usual rate is of as long a time as was counted, also when the time ends later than now', async () => {
+    // 6 of 24 hours are over: 40 a second, then and now.
+    const count = 40 * 6 * 3600;
+    const api = answers(
+      madeCalls({ a: { count, rate: 40, usual: { count, failed: 0, p95_ns: 10e6 } } }, {}),
+    );
+    renderApp(
+      page('&focus="a"', 'from=2026-11-18T00:00:00.000Z&to=2026-11-19T00:00:00.000Z&refresh=off'),
+      { api },
+    );
+    await map();
+    expect(
+      side()
+        .getAllByRole('row')
+        .map((r) => r.textContent),
+    ).toContain('Calls40/s40/s');
+  });
+
+  it('a refresh doesn’t scroll back to what is chosen; choosing another one does', async () => {
+    const api = answers(() => Promise.resolve(madeCalls({ a: {}, b: {} }, { 'a>b': {} })));
+    const { user } = renderApp(page('&focus="b"'), { api });
+    const scroller = (await map()).parentElement;
+    if (scroller === null) throw new Error('nothing scrolls');
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 200 },
+      clientHeight: { value: 200 },
+    });
+    scroller.scrollLeft = 0;
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await settled();
+    await settled();
+    expect(scroller.scrollLeft).toBe(0);
+    await user.click(box(/^a,/));
+    await settled();
+    await user.click(side().getByRole('button', { name: 'Everything on the map' }));
+    await settled();
+    await user.click(side().getByRole('button', { name: /^b/ }));
+    await settled();
+    expect(scroller.scrollLeft).toBeGreaterThan(0);
+  });
+
+  it('an attribute isn’t offered for both, as the server refuses that; an address with one for both is read', async () => {
+    const calls = vi.fn();
+    const stub = await new StubApi().traces();
+    const api = apiOf({
+      calls: (t, r, s) => {
+        calls(r);
+        return stub.calls(t, r, s);
+      },
+    });
+    const { user } = renderApp(page('&by=resource.service.name&outside=span.service.name'), {
+      api,
+    });
+    await map();
+    expect(calls.mock.calls[0]?.[0]).not.toHaveProperty('outside');
+    await user.click(screen.getByRole('button', { name: /^What records nothing is named by/ }));
+    await settled();
+    const menu = within(
+      await screen.findByRole('dialog', { name: 'Name what records nothing by' }),
+    );
+    expect(await menu.findByRole('button', { name: /^db\.system/ })).toBeInTheDocument();
+    expect(menu.queryByRole('button', { name: /^service\.name/ })).toBeNull();
+  });
+
+  it('a box that isn’t seen now can be chosen, and says so', async () => {
+    let n = 0;
+    const api = answers(() =>
+      Promise.resolve(
+        n++ === 0 ? madeCalls({ a: {}, b: {} }, { 'a>b': {} }) : madeCalls({ a: {} }, {}),
+      ),
+    );
+    const { user } = renderApp(page(), { api });
+    await map();
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await user.click(await screen.findByRole('button', { name: 'b, not seen now' }));
+    await settled();
+    expect(side().getByText(/^It was on the map before/)).toBeInTheDocument();
+  });
+
+  it('/ finds also while something is chosen; Enter, Escape and the way back keep the place', async () => {
+    const { user, router } = renderApp(page('&focus="made-up-cart"'));
+    await map();
+    act(() => {
+      box(/^made-up-cart,/).focus();
+    });
+    await user.keyboard('/');
+    await settled();
+    const field = () => side().getByRole('textbox', { name: 'Find on the map' });
+    expect(field()).toHaveFocus();
+    expect(paramsOf(router).has('focus')).toBe(false);
+    const row = () => side().getByRole('button', { name: /^made-up-cart/ });
+    act(() => {
+      row().focus();
+    });
+    await user.keyboard('{Enter}');
+    await settled();
+    expect(side().getByRole('heading', { name: 'made-up-cart' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await settled();
+    expect(paramsOf(router).has('focus')).toBe(false);
+    expect(row()).toHaveFocus();
+  });
+
+  it('below a small map it says what is chosen, and leads to the facts', async () => {
+    const { user } = renderApp(page('&focus="made-up-payments"'));
+    await map();
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    await user.click(
+      screen.getByRole('button', { name: /^made-up-payments 7\.5 × usual.*Show all about it$/ }),
+    );
+    expect(side().getByRole('heading', { name: 'made-up-payments' })).toHaveFocus();
+  });
+
+  it('requests are said to begin where nobody calls it only if all calls are here', async () => {
+    const whole = madeCalls({ a: {} }, {});
+    const first = renderApp(page('&focus="a"'), { api: answers(whole) });
+    await map();
+    expect(side().getByText('Requests begin here')).toBeInTheDocument();
+    first.view.unmount();
+    renderApp(page('&focus="a"'), {
+      api: answers({
+        ...whole,
+        completeness: { truncated: true, warnings: ['only some calls are here'], infos: [] },
+      }),
+    });
+    await map();
+    expect(side().queryByText('Requests begin here')).toBeNull();
+    expect(side().getByText('Nobody on the map, but not all calls are here')).toBeInTheDocument();
   });
 });
 

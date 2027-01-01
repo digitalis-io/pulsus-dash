@@ -3,12 +3,12 @@
  * they stand, and what the map says of them.
  */
 import { describe, expect, it } from 'vitest';
-import type { Calls } from '../../../api/traces';
+import type { Calls, Groups, TraceAttribute } from '../../../api/traces';
 import { madeCalls } from '../../../test/madeCalls';
 import cases from '../../../../../wire/fixtures/trace-tiers/tiers.json';
 import { around, beside, mapOf, type MapBox, type MapData } from './boxes';
 import { curve, nearest, pointAt } from './curves';
-import { fold, MOST_BOXES, secondBy, secondOf } from './fold';
+import { fold, MOST_BOXES, secondBy, secondOf, type Second } from './fold';
 import { columnsOf, placed, placesOf, withGone } from './layout';
 import { saidOf } from './said';
 import { tiersOf } from './tiers';
@@ -46,29 +46,48 @@ describe('unit:map-layout', () => {
   it.each<[string, Node, MapBox['look'], boolean]>([
     ['5 % failed', { failed: 0.05 }, null, false],
     ['over 5 %', { failed: 0.051 }, 'failed', false],
-    ['under twice the usual', { failed: 0.3, usual: { ...usual, failed: 0.16 } }, null, false],
-    ['twice the usual', { failed: 0.3, usual: { ...usual, failed: 0.15 } }, 'failed', false],
+    [
+      'over 5 %, as the day before',
+      { failed: 0.3, usual: { ...usual, failed: 0.3 } },
+      'failed',
+      false,
+    ],
+    ['all fail, as the day before', { failed: 1, usual: { ...usual, failed: 1 } }, 'failed', false],
+    [
+      'all fail; the day before one of one',
+      { failed: 1, count: 5000, usual: { ...usual, failed: 1, count: 1 } },
+      'failed',
+      false,
+    ],
     ['of 99 calls', { failed: 1, count: 99 }, null, true],
     ['of 100 calls', { failed: 1, count: 100 }, 'failed', false],
     ['1.5 times the usual', { p95_ns: 15e6 }, null, false],
     ['over it', { p95_ns: 15.1e6 }, 'slow', false],
     ['the same of 99 calls', { p95_ns: 15.1e6, count: 99 }, null, false],
-    ['and a usual of 19', { p95_ns: 15.1e6, usual: { ...usual, count: 19 } }, null, false],
-    ['and one of 20', { p95_ns: 15.1e6, usual: { ...usual, count: 20 } }, 'slow', false],
+    ['and a usual of 99', { p95_ns: 15.1e6, usual: { ...usual, count: 99 } }, null, false],
+    ['and one of 100', { p95_ns: 15.1e6, usual: { ...usual, count: 100 } }, 'slow', false],
+    ['from 1 to 5.9 ms', { p95_ns: 5.9e6, usual: { ...usual, p95_ns: 1e6 } }, null, false],
+    ['from 1 to 6 ms', { p95_ns: 6e6, usual: { ...usual, p95_ns: 1e6 } }, 'slow', false],
   ])('what needs a look: %s', (_, n, look, few) => {
     expect(one(n)).toMatchObject({ look, few });
   });
 
-  it('what only the callers see fail is told: an answer that came too late is well where it was made', () => {
+  it('what only the callers see fail is told', () => {
     const calls = (failed: number, count = 200) =>
       mapOf(
         madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': { failed, count }, 'c>b': { count: 200 } }),
       ).boxes.map((x) => x.seen);
-    expect(calls(0.5)).toEqual([null, 0.25, null]);
+    expect(calls(0.5)).toEqual([null, { share: 0.25, count: 400 }, null]);
     expect(calls(0.1)).toEqual([null, null, null]);
     // Where it says so itself, that is enough.
     const own = madeCalls({ a: {}, b: { failed: 0.4 } }, { 'a>b': { failed: 0.5 } });
     expect(mapOf(own).boxes[1]).toMatchObject({ look: 'failed', seen: null });
+    // Of few calls it is told all the same: they may be all that it got.
+    const few = madeCalls({ a: {}, b: {} }, { 'a>b': { failed: 1, count: 99 } });
+    expect(mapOf(few).boxes[1]).toMatchObject({ look: null, seen: { share: 1, count: 99 } });
+    // And beside what makes it need a look.
+    const slow = madeCalls({ a: {}, b: { p95_ns: 90e6 } }, { 'a>b': { failed: 0.5 } });
+    expect(mapOf(slow).boxes[1]).toMatchObject({ look: 'slow', seen: { share: 0.5 } });
   });
 
   it('calls that may have been to it are told: a box that may be worse off than it looks', () => {
@@ -150,6 +169,44 @@ describe('unit:map-layout', () => {
     });
   });
 
+  it('a box that belongs elsewhere moves after three answers, and one that is gone goes after as many', () => {
+    const first = mapOf(madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': {}, 'a>c': {} }));
+    const next = mapOf(madeCalls({ a: {}, b: {} }, { 'a>b': {} }));
+    const far = {
+      ...next,
+      boxes: next.boxes.map((b) => (b.key === k('b') ? { ...b, tier: 2 } : b)),
+    };
+    let places = placesOf(columnsOf(first));
+    let boxes = first.boxes;
+    const seen: unknown[] = [];
+    for (let i = 0; i < 4; i++) {
+      const data = withGone(far, boxes, MOST_BOXES);
+      const columns = columnsOf(data, places);
+      // Choosing something in between is no answer.
+      places = placesOf(columns, places);
+      places = placesOf(columnsOf(data, places, false), places, false);
+      boxes = data.boxes;
+      seen.push([
+        data.boxes.length,
+        columns.find((c) => c.boxes.some((b) => b.key === k('b')))?.tier,
+      ]);
+    }
+    expect(seen).toEqual([
+      [3, 1],
+      [3, 1],
+      [2, 2],
+      [2, 2],
+    ]);
+  });
+
+  it('one that is gone stays while it is chosen', () => {
+    const first = mapOf(madeCalls({ a: {}, b: {} }, { 'a>b': {} }));
+    const now = mapOf(madeCalls({ a: {} }, {}));
+    let { boxes } = first;
+    for (let i = 0; i < 9; i++) ({ boxes } = withGone(now, boxes, MOST_BOXES, k('b')));
+    expect(names(boxes)).toEqual(['a', 'b']);
+  });
+
   it('no two boxes touch, and all are in the picture, in any room', () => {
     const many = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`s${String(i)}`, {}]));
     const lines = Object.fromEntries(
@@ -174,6 +231,12 @@ describe('unit:map-layout', () => {
   });
 });
 
+const given = (by: TraceAttribute, rows: Groups['rows']): Second => ({
+  by,
+  of: secondOf(rows),
+  failed: false,
+});
+
 describe('joined to 60', () => {
   /** 200 pods of ten services, one behind another; pods 3 and 57 fail. */
   const pods = (n = 200): Calls => {
@@ -191,8 +254,8 @@ describe('joined to 60', () => {
   const by = { scope: 'resource', key: 'pod' } as const;
   const service = { scope: 'resource', key: 'service' } as const;
   const text = (value: string) => ({ type: 'string', value }) as const;
-  const second = secondOf(
-    by,
+  const second = given(
+    service,
     Array.from({ length: 200 }, (_, i) => [
       { values: [text(`p${String(i)}`), text(`s${String(i % 10)}`)], count: 9 },
       { values: [text(`p${String(i)}`), text('other')], count: 1 },
@@ -215,6 +278,47 @@ describe('joined to 60', () => {
     expect(s3?.of).toHaveLength(19);
     expect(f.boxes.reduce((n, b) => n + Math.max(1, b.of.length), 0)).toBe(200);
     expect(f.boxes.reduce((n, b) => n + b.count, 0)).toBe(200_000);
+  });
+
+  it('a box of which it isn’t known what joins it isn’t said to have none', () => {
+    const of = new Map([...second.of].filter(([key]) => !/p7.$/.test(key)));
+    of.set('string p11', null);
+    const f = fold(mapOf(pods()), { ...second, of }, []);
+    const none = f.boxes.find((b) => b.joined?.t === 'value' && b.joined.value === null);
+    // One alone stays as it is.
+    expect(none).toBeUndefined();
+    expect(box(f, 'p11').of).toEqual([]);
+    const far = f.boxes.filter((b) => b.joined?.t === 'tier').flatMap((b) => names(b.of));
+    expect(far).toHaveLength(10);
+    expect(far.every((n) => /^p7.$/.test(n))).toBe(true);
+  });
+
+  it('how many of them fail is by how often each is called', () => {
+    const nodes: Record<string, Node> = Object.fromEntries(
+      Array.from({ length: 61 }, (_, i) => [`n${String(i)}`, { count: 10, rate: 1 }]),
+    );
+    // All calls of one were counted, and of the others a sample.
+    nodes['n0'] = { failed: 0.04, count: 1e6, rate: 1 };
+    const [all] = fold(mapOf(madeCalls(nodes, {})), null, []).boxes;
+    expect(all?.failed).toBeCloseTo(0.04 / 61);
+  });
+
+  it('whether calls were waited for is told of those of which it is known', () => {
+    const nodes = Object.fromEntries(
+      Array.from({ length: 61 }, (_, i) => [`n${String(i)}`, { tier: i === 0 ? 0 : 1 }]),
+    );
+    const f = fold(
+      mapOf(
+        madeCalls(nodes, {
+          'n0>n1': { count: 10, waited: 1 },
+          'n0>n2': { count: 90, waited: undefined as never },
+          'n0>n3': { count: 10, waited: 0 },
+        }),
+      ),
+      null,
+      [],
+    );
+    expect(f.lines).toEqual([expect.objectContaining({ count: 110, waited: 0.5 })]);
   });
 
   it('what is chosen stays single, with those beside it', () => {
@@ -240,8 +344,8 @@ describe('joined to 60', () => {
       Array.from({ length: 300 }, (_, i) => [`p${String(i)}`, { failed: 0.01 * (i % 90) }]),
     );
     const m = mapOf(madeCalls(all, {}));
-    const many = secondOf(
-      by,
+    const many = given(
+      service,
       Array.from({ length: 300 }, (_, i) => ({
         values: [text(`p${String(i)}`), text(`s${String(i % 150)}`)],
         count: 1,
@@ -264,15 +368,15 @@ describe('joined to 60', () => {
     );
     const m = mapOf(
       madeCalls(nodes, {
-        'n0>n1': { count: 30, rate: 3, failed: 0.5, waited: 1 },
-        'n0>n2': { count: 10, rate: 1, failed: 0.1, waited: 0 },
+        'n0>n1': { count: 30, rate: 3, failed: 0.04, waited: 1 },
+        'n0>n2': { count: 10, rate: 1, waited: 0 },
         'n1>n2': {},
       }),
     );
     const f = fold(m, null, []);
     expect(f.boxes.map((b) => b.of.length).sort()).toEqual([0, 60]);
     expect(f.lines).toEqual([
-      expect.objectContaining({ from: k('n0'), count: 40, rate: 4, failed: 0.4, waited: 0.75 }),
+      expect.objectContaining({ from: k('n0'), count: 40, rate: 4, failed: 0.03, waited: 0.75 }),
     ]);
   });
 
@@ -327,7 +431,9 @@ describe('unit:sentences, the map', () => {
       ? [s.box.value?.value, s.box.look, names(s.waits), s.more]
       : s.t === 'calls'
         ? [s.t, s.line.from, s.line.to, s.more]
-        : [s.t, s.compared, s.few];
+        : s.t === 'seen'
+          ? [s.t, s.box.key, s.more]
+          : [s.t, s.few, s.lines, s.maybe];
   };
   const slow = { p95_ns: 90e6 };
   const failed = { failed: 0.31 };
@@ -344,7 +450,7 @@ describe('unit:sentences, the map', () => {
           'fraud>store': {},
         },
       ),
-    ).toEqual(['fraud', 'failed', ['payments', 'checkout', 'edge'], 0]);
+    ).toEqual(['fraud', 'failed', ['payments', 'checkout', 'edge'], 1]);
   });
   it('nobody waits for a message that was only sent, nor where it isn’t known', () => {
     for (const waited of [{ waited: 0 }, { waited: undefined }])
@@ -352,7 +458,7 @@ describe('unit:sentences, the map', () => {
         'b',
         'failed',
         [],
-        0,
+        1,
       ]);
   });
   it('failed calls a second count more than a share', () => {
@@ -392,12 +498,39 @@ describe('unit:sentences, the map', () => {
     expect(said({ a: {}, b: {}, c: {} }, lines)).toEqual(['calls', k('a'), k('b'), 1]);
     expect(said({ a: {}, b: {}, c: failed }, lines).slice(0, 2)).toEqual(['c', 'failed']);
   });
-  it('nothing stands out: with a day before, without one, and with few calls', () => {
-    expect(said({ a: {} }, {})).toEqual(['nothing', true, 0]);
-    expect(said({ a: { usual: undefined as never, failed: 1, count: 9 } }, {})).toEqual([
+  it('nothing stands out, but what does in few calls is said', () => {
+    expect(said({ a: {} }, {})).toEqual(['nothing', 0, 0, 0]);
+    expect(said({ a: { failed: 1, count: 9 } }, {})).toEqual(['nothing', 1, 0, 0]);
+    // Only its callers say so.
+    expect(said({ a: {}, b: {} }, { 'a>b': { failed: 1, count: 99 } })).toEqual([
       'nothing',
-      false,
       1,
+      1,
+      0,
     ]);
+    // Of many calls to it those of one caller are few.
+    expect(
+      said({ a: {}, b: {}, c: {} }, { 'a>c': { failed: 0.9, count: 9 }, 'b>c': { count: 900 } }),
+    ).toEqual(['nothing', 0, 1, 0]);
+    expect(said({ a: { untold: { count: 9, failed: 1 } } }, {})).toEqual(['nothing', 0, 0, 1]);
+  });
+  it('the calls of no one caller are enough, but all together are', () => {
+    const some = { failed: 0.5, count: 60 };
+    expect(said({ a: {}, b: {}, c: {} }, { 'a>c': some, 'b>c': some })).toEqual([
+      'seen',
+      k('c'),
+      0,
+    ]);
+  });
+  it('all that it doesn’t name are counted', () => {
+    expect(
+      said(
+        { a: slow, c: { failed: 0.3, rate: 0.1 }, b: { failed: 0.5 } },
+        { 'a>b': {}, 'c>b': { count: 9 } },
+      ),
+    ).toEqual(['b', 'failed', ['a'], 1]);
+  });
+  it('what fails is named before what is slow, though it calls that', () => {
+    expect(said({ a: { failed: 1 }, b: slow }, { 'a>b': {} })).toEqual(['a', 'failed', [], 1]);
   });
 });
