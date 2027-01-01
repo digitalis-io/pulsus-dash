@@ -119,8 +119,6 @@ func TestTraceSteps(t *testing.T) {
 	for name, body := range map[string]string{
 		"an attribute that wasn't asked for": aTrace(1, aStep("01", none, "server", `,{"key":"b","value":{"stringValue":"x"}}`)),
 		"no kind":                            aTrace(1, `{"attributes":[{"key":"span:parentID","value":{"stringValue":"01"}}],"spanID":"02","startTimeUnixNano":"5"}`),
-		"an id that is none":                 aTrace(1, aStep("xyz", none, "server", "")),
-		"a wrong parent":                     aTrace(1, aStep("01", "xyz", "server", "")),
 		"more steps than asked for":          aTrace(101, many...),
 		"no trace id":                        `{"spanSets":[]}`,
 	} {
@@ -155,6 +153,20 @@ func TestTraceStepsUnusable(t *testing.T) {
 	}
 	if _, err := stepsOf(t, `{"traces":[`+aTrace(101, many...)+`]}`, named("a")); kindOf(err) != KindProtocol {
 		t.Errorf("more than were asked for: %v", err)
+	}
+}
+
+// An id that is none makes a step that can't be used, and a parent that is none one that wasn't received, as on the page of one trace.
+func TestTraceStepsNoIDs(t *testing.T) {
+	got, err := stepsOf(t, `{"traces":[`+aTrace(3, aStep("01", "0000000000000000", "server", ""), aStep("xyz", "01", "server", ""), aStep("02", "AAECAwQFBgc=", "server", ""))+`,`+aTrace(1, aStep("03", "01", "client", ""))+`]}`)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%d traces, %v", len(got), err)
+	}
+	if x := got[0]; x.Unusable != 1 || len(x.Steps) != 2 || x.Steps[0].Flags != 0 || x.Steps[1].ID != 2 || x.Steps[1].Parent != 0 || x.Steps[1].Flags != tracefacts.Orphan {
+		t.Errorf("%+v", x)
+	}
+	if x := got[1].Steps[0]; x.Flags != 0 || x.Parent != 1 {
+		t.Errorf("the next one: %+v", x)
 	}
 }
 

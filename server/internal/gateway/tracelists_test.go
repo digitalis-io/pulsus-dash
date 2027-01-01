@@ -508,8 +508,8 @@ func TestTraceListsStopped(t *testing.T) {
 	}{
 		{"the search", "splits", listBody(firstSteps, ""), isSearch, false, false},
 		{"the steps", "splits", listBody(firstSteps, ""), asks("{ trace:id"), false, false},
-		{"the counts", "groups", groups, func(r *http.Request) bool { return asks("count_over_time")(r) && now(r) && !isRange(r) }, true, true},
-		{"the percentiles", "groups", groups, func(r *http.Request) bool { return asks("quantile")(r) && now(r) }, true, true},
+		{"the counts", "groups", groups, func(r *http.Request) bool { return asks("count_over_time")(r) && now(r) && !isRange(r) }, false, true},
+		{"the percentiles", "groups", groups, func(r *http.Request) bool { return asks("quantile")(r) && now(r) }, false, true},
 		{"the day before", "groups", groups, func(r *http.Request) bool { return !now(r) }, false, true},
 		{"the lines", "groups", groups, isRange, true, false},
 		{"the candidates", "compare", compare, asks("}, 10, "), false, false},
@@ -633,7 +633,8 @@ func TestTraceListsReserved(t *testing.T) {
 func TestTraceListsLong(t *testing.T) {
 	_, h := madeUp(t)
 	times := fmt.Sprintf(`"from":%d,"to":%d`, listTo-8*dayMs, listTo)
-	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical"))} {
+	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical")),
+		"calls": callsBody(firstSteps, ""), "held/range": slicedBody(firstSteps, listFrom, listTo, 1, "")} {
 		body = strings.Replace(body, fmt.Sprintf(`"from":%d,"to":%d`, listFrom, listTo), times, 1)
 		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
 			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())

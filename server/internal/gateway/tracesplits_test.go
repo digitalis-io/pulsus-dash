@@ -254,6 +254,21 @@ func TestTraceSplitsAgain(t *testing.T) {
 	}
 }
 
+// The search finds traces and the reads of their steps none: that isn't kept, and it is said.
+func TestTraceSplitsUnfound(t *testing.T) {
+	var ill atomic.Bool
+	ill.Store(true)
+	up := altered(t, func(r *http.Request) bool { return ill.Load() && byIDs(r.Form.Get("q")) }, func(body map[string]any) { body["traces"] = []any{} })
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	if x := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, "")); x.Traces != 0 || !mentions(x.Completeness.Infos, "200 traces weren't found again") {
+		t.Errorf("%d traces, %+v", x.Traces, x.Completeness)
+	}
+	ill.Store(false)
+	if x := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, "")); x.Traces != 200 {
+		t.Errorf("the empty answer was kept: %d traces", x.Traces)
+	}
+}
+
 // A short time is enough for an answer also when no trace comes whole.
 func TestTraceSplitsShort(t *testing.T) {
 	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {

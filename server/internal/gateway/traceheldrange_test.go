@@ -356,7 +356,8 @@ func TestTraceHeldRangeSteps(t *testing.T) {
 	}
 	body := slicedBody(`{ }`, listFrom, listFrom+300_000, 5, "") // minutes
 	x := ask(body)
-	if got := text(x); got != "3 about 1 a 100" || len(x.Slices) != 5 || !mentions(x.Completeness.Infos, "1 trace isn't counted") || !mentions(x.Completeness.Infos, "1 trace was worked out from a part") || x.Completeness.Truncated {
+	if got := text(x); got != "3 about 1 a 100" || len(x.Slices) != 5 || !mentions(x.Completeness.Infos, "1 trace isn't counted") || !mentions(x.Completeness.Infos, "1 trace was worked out from a part") ||
+		!mentions(x.Completeness.Infos, "1 trace isn't counted, since its first step has no length") || x.Completeness.Truncated {
 		t.Errorf("%s, %+v", got, x.Completeness)
 	}
 	if n := len(up.requests()); n != 2 {
