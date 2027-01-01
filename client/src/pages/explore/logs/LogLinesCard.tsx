@@ -96,22 +96,23 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     [onParams],
   );
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
+  const said =
+    everything === null
+      ? undefined
+      : [
+          `${tl('every.head', { label: everything.label })}.`,
+          everything.others ? tl('every.others', { label: everything.label }) : tl('every.hint'),
+        ].join(' ');
   const about = (
     <span className={cx(styles['about'])} {...on}>
       {p.status !== null && (
-        <span role="status" className={cx(styles['status'])}>
+        // What it is about may have no room beside it: then it is said here on pointing.
+        <span role="status" className={cx(styles['status'])} data-tip={said}>
           {p.status}
         </span>
       )}
       {everything !== null && (
-        <span
-          className={cx(styles['status'])}
-          data-log-everything=""
-          data-tip={[
-            `${tl('every.head', { label: everything.label })}.`,
-            everything.others ? tl('every.others', { label: everything.label }) : tl('every.hint'),
-          ].join(' ')}
-        >
+        <span className={cx(styles['status'])} data-log-everything="" data-tip={said}>
           {tl('every.head', { label: everything.label })}
           {everything.others && `. ${tl('every.others', { label: everything.label })}`}
           {!everything.others && <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>}

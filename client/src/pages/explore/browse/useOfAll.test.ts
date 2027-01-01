@@ -5,9 +5,8 @@ import { useOfAll } from './useOfAll';
 
 it('unit:query-of-all: of how many, once all were seen, for the same time and source', () => {
   const all = ['a', 'b', 'c'];
-  const { result, rerender } = renderHook(useOfAll, {
-    initialProps: { of: 'x', keys: ['a'], isAll: false } as Parameters<typeof useOfAll>[0],
-  });
+  const first: Parameters<typeof useOfAll>[0] = { of: 'x', keys: ['a'], isAll: false };
+  const { result, rerender } = renderHook(useOfAll, { initialProps: first });
   const now = (of: string, keys: readonly string[] | null, isAll = false) => {
     rerender({ of, keys, isAll });
     return result.current;

@@ -332,7 +332,9 @@ test.describe('e2e:logs (fake)', () => {
   test('e2e:logs-error-on-run', async ({ page }) => {
     await open(page, logsUrl('{app="x"'));
     await expect(page.locator('.cm-lintRange-error')).not.toHaveCount(0);
-    await expect(card(page, 'Query').getByRole('alert')).toContainText("expected '}'");
+    await expect(page.getByRole('region', { name: 'Query' }).getByRole('alert')).toContainText(
+      "expected '}'",
+    );
   });
 });
 

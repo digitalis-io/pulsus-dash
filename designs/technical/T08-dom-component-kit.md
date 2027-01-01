@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.27-rc · 2026-12-31 |
+| **Version** | 1.28-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (React application: store, router, tokens, keymap, kit core, application layout) → M-UI2 (tree, viewport a11y mirror, dock host) → M-UI3 (Explorer, Atlas mirror) → M-UI5 (remapping room, presets, Board editor forms) → M-UI6 (WCAG 2.2 AA audit) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersedes ADR-0001, ADR-0002, ADR-0004), [ADR-0003](../adr/0003-wgpu-rendering.md) |
 | **Source draft** | plans/tech/T08-dom-component-kit.md (not tracked) |
@@ -698,6 +698,8 @@ design/tokens.toml ──► client/scripts/gen-tokens.ts ──┬──► tok
   VL-019; #282). The UI face is Inter, or the platform face on Apple systems via
   `html[data-platform="apple"]` and `font.family.ui-apple` ([ADR-0035](../adr/0035-platform-ui-face.md));
   canvas text stays Inter and JetBrains Mono everywhere (VL-011).
+- **Boxes and heads are the kit's.** A section, a panel, a card, the row of chips and actions and the field of a query are parts of `client/src/kit`, used by boards and by every page alike. `elevation.card`, `material.card` and the
+  numbered section hues stand in no other style sheet: `ci:token-lint` (`kit-surface`) has a list of those that drew their own before, to which none is added, and fails for one that has no need of it any more.
 - **Themes:** `dark` (default, M-UI1), `light` (M-UI5, its own token values, never an inversion) and
   `wall-high-contrast` (M-UI6), × density `compact | comfortable | wall (×1.6, M-UI6)`. Compact is
   the Engineer Perspective default (VL-013). A switch sets `data-theme`/`data-density` on `<html>`
@@ -1013,3 +1015,4 @@ shown as the restricted placeholder or omitted, never as a dead "Access denied" 
 | 1.25-rc | 2026-12-29 | #883: §4.3 the sidebar on a phone; Satisfies VL-017 adds `e2e:phone-shell` |
 | 1.26-rc | 2026-12-30 | §4.2: tooltips are a plain surface, no material |
 | 1.27-rc | 2026-12-31 | #877 parts 3 and 4: §4.3 the Boards page and the tree beside the rail |
+| 1.28-rc | 2027-01-01 | §4.7: boxes and heads of sections are drawn in the kit alone (`kit-surface`) |
