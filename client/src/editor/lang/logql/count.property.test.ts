@@ -1,8 +1,8 @@
 /** prop:logql-count (T09-027): over made-up counts and texts, judged by the numbers that made-up lines give. */
 import { describe, expect, it } from 'vitest';
-import { counted, typedCount } from '../../../test/logqlCounts';
+import { counted, errorQuery, typedCount } from '../../../test/logqlCounts';
 import { run, type MadeLine } from '../../../test/logqlMeaning';
-import { anyText, NAMES, smallQuery, soup, VALUES } from '../../../test/logqlTexts';
+import { anyText, NAMES, soup, VALUES } from '../../../test/logqlTexts';
 import { mulberry32 } from '../../../test/random';
 import { chipsOf } from './chips';
 import { editCount, type CountEdit, type CountEdited } from './countEdit';
@@ -70,7 +70,6 @@ function outside(r: Random): CountEdit {
     { do: 'ungroup', name: field.name },
     { do: 'ungroup' },
     { do: 'top', top: r() < 0.3 ? null : { which: pick(r, ['top', 'bottom'] as const), n: 4 } },
-    { do: 'protect' },
   ]);
 }
 
@@ -176,7 +175,7 @@ describe('prop:logql-count', () => {
     const r = mulberry32(3);
     let done = 0;
     for (let n = 0; n < ROUNDS; n++) {
-      const lines = smallQuery(r);
+      const lines = errorQuery(r);
       const q = editCount(lines, outside(r), options);
       if (!q.ok || readCount(q.text).kind !== 'count') continue;
       const edit = inside(r, lines);
@@ -214,7 +213,7 @@ describe('prop:logql-count', () => {
     const r = mulberry32(4);
     const seen = { lines: 0, number: 0, group: 0 };
     for (let n = 0; n < 2 * ROUNDS; n++) {
-      const text = smallQuery(r);
+      const text = errorQuery(r);
       const [q, lines] = [readQuery(text), linesOf(r)];
       const shown = lines.map((l) => run(q, l)).filter((x) => x.passes);
       const all = editCount(text, { do: 'measure', measure: { of: 'lines' } }, options);
@@ -257,10 +256,69 @@ describe('prop:logql-count', () => {
     expect(Math.min(seen.number, seen.group)).toBeGreaterThan(ROUNDS / 2);
   });
 
+  it('a press on a typed count gives the numbers that it says', () => {
+    const r = mulberry32(8);
+    const seen = { measure: 0, filter: 0 };
+    for (let n = 0; n < 4 * ROUNDS; n++) {
+      const { text, n: top } = typedCount(r);
+      const lines = linesOf(r);
+      if (top !== null || counted(text, lines) === 'refused') continue;
+      const e = { do: 'not', field: pick(r, FIELDS), values: [pick(r, ['1', '2', 'x'])] } as const;
+      const filtered = editCount(text, e, options);
+      if (filtered.ok) {
+        seen.filter++;
+        const [q, was] = [readQuery(linesIn(filtered.text)), readQuery(linesIn(text))];
+        const left = lines.filter((l) => run(q, l).passes);
+        // Only where the edit has taken lines out.
+        if (left.every((l) => run(was, l).passes)) {
+          const about = [text, filtered.text];
+          expect([...about, counted(filtered.text, lines)]).toEqual([
+            ...about,
+            counted(text, left),
+          ]);
+        }
+      }
+      const of = pick(r, MEASURES);
+      const measure = { of, field: 'a_b', as: 'number' } as const;
+      const m = editCount(text, { do: 'measure', measure, field: inLine('a_b') }, options);
+      const [p] = m.ok ? readCount(m.text).parts : [];
+      // A curve for each set of labels is what was typed.
+      if (!m.ok || p === undefined || (p.across === null && groupOf(p) === null && !p.guard?.keep))
+        continue;
+      seen.measure++;
+      const curves = new Map<string, number[]>();
+      for (const l of lines) {
+        const { passes, labels } = run(readQuery(linesIn(m.text)), l);
+        const v = labels.get('a_b') ?? '';
+        if (!passes || !/^\d+$/.test(v)) continue;
+        const key = (groupOf(p)?.names ?? [])
+          .map((name) => `${name}=${labels.get(name) ?? ''}`)
+          .join();
+        curves.set(key, [...(curves.get(key) ?? []), Number(v)]);
+      }
+      const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+      const work = {
+        avg: (v: number[]) => sum(v) / v.length,
+        sum,
+        min: (v: number[]) => Math.min(...v),
+        max: (v: number[]) => Math.max(...v),
+      }[of];
+      const got = counted(m.text, lines);
+      if (got === 'refused') expect([m.text, unreadOf(p)]).toEqual([m.text, 'refused']);
+      else
+        expect([text, m.text, got]).toEqual([
+          text,
+          m.text,
+          new Map([...curves].map(([k, v]) => [k, work(v)])),
+        ]);
+    }
+    expect(Math.min(seen.filter, seen.measure)).toBeGreaterThan(ROUNDS / 4);
+  });
+
   it('what is put round a query and taken out again leaves it as it was', () => {
     const r = mulberry32(5);
     for (let n = 0; n < ROUNDS; n++) {
-      const text = smallQuery(r);
+      const text = errorQuery(r);
       let q: CountEdited | null = null;
       const presses = Array.from({ length: 4 }, () => outside(r)).filter(
         (e) => e.do !== 'measure' || e.measure !== null,
@@ -272,7 +330,10 @@ describe('prop:logql-count', () => {
       if (q === null) continue;
       const counts = readCount(q.text).kind === 'count';
       const [p] = readCount(q.text).parts;
-      if (counts && p) expect([q.text, measureOf(p, q.text)]).not.toEqual([q.text, null]);
+      if (counts && p) {
+        expect([q.text, measureOf(p, q.text)]).not.toEqual([q.text, null]);
+        expect([q.text, unreadOf(p)]).not.toEqual([q.text, 'refused']);
+      }
       const back = editCount(q, { do: 'measure', measure: null }, options);
       expect([q.text, back.ok && back.text]).toEqual([q.text, text]);
     }
@@ -300,7 +361,12 @@ describe('prop:logql-count', () => {
       done++;
       // One space before a bracket is all that can be lost.
       const same = (t: string) => t.replace(/^(\s*(?:topk\(\s*3,\s*)?(?:sum|max)) \(/, '$1(');
-      expect([on.text, off.ok && same(off.text)]).toEqual([on.text, same(text)]);
+      // And what a count needs for the parser that came and went.
+      const harmless =
+        / \| drop __error__, __error_details__(?: \| keep [\w, ]+?)?(?=\s*(?:\[|\| (?:keep|unwrap)))/;
+      const was =
+        off.ok && (readCount(text).parts[0]?.guard ? off.text : off.text.replace(harmless, ''));
+      expect([on.text, was && same(was)]).toEqual([on.text, same(text)]);
     }
     expect(done).toBeGreaterThan(ROUNDS / 3);
   });

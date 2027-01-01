@@ -117,6 +117,16 @@ describe('unit:logql-count reading', () => {
     ['sum(rate({a="b"} | json | __error__="" [5m]))', 'Lines that can’t be read are left out.'],
     ['sum(rate({a="b"} | json | __error__!="JSONParserErr" [5m]))', null],
     [
+      'sum(rate({a="b"} | json | __error__!="" [5m]))',
+      'If a single line can’t be read, the source refuses this count.',
+    ],
+    ['sum(rate({a="b"} | json | __error__="" | c > 5 | drop __error__ [5m]))', null],
+    [
+      'avg_over_time({a="b"} | unwrap n | n > 5 [5m])',
+      'If a single line can’t be read, the source refuses this count.',
+    ],
+    ['avg_over_time({a="b"} | unwrap n | __error__!="x" [5m])', null],
+    [
       'avg_over_time({a="b"} | unwrap n [5m])',
       'If a single line can’t be read, the source refuses this count.',
     ],

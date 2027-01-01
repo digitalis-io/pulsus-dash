@@ -1,5 +1,5 @@
 /** Queries that count: as boards have them, made up as people type them, and what they give for made-up lines (T09-027). */
-import { groupOf, readCount, type CountReading } from '../editor/lang/logql/counting';
+import { readCount, type CountReading } from '../editor/lang/logql/counting';
 import { readQuery } from '../editor/lang/logql/read';
 import { run, type MadeLine } from './logqlMeaning';
 import { smallQuery } from './logqlTexts';
@@ -19,10 +19,10 @@ count rate by level,pod || sum by(level,pod)(rate({app="a"}|json[5m]))
 count rate without pod || sum without (pod) (rate({app="a"}[5m]))
 count lines by level || SUM BY (level) (COUNT_OVER_TIME({app="a"} | logfmt | level != "" [1h]))
 count rate by || sum by () (rate({app="a"}[5m]))
-count rate across max by pod || max by (pod) (rate({app="a"}[5m]))
-count lines across count || count(count_over_time({app="a"}[5m]))
-count lines across avg || avg(count_over_time({app="a"}[5m]))
-count lines across min by a || min(count_over_time({app="a"}[5m])) by (a)
+count ? across max by pod || max by (pod) (rate({app="a"}[5m]))
+count ? across count || count(count_over_time({app="a"}[5m]))
+count ? across avg || avg(count_over_time({app="a"}[5m]))
+count ? across min by a || min(count_over_time({app="a"}[5m])) by (a)
 count rate by pod top 10 || topk(10, sum by (pod) (rate({app="a"}[5m])))
 count rate by pod bottom 3 || bottomk(3, sum(rate({app="a"}[5m])) by (pod))
 count rate top 5 || topk (5,rate({app="a"}[5m]))
@@ -32,7 +32,7 @@ count ? by app || sum by (app) (bytes_rate({app="a"}[5m]))
 count ? || absent_over_time({app="a"}[5m])
 count avg took || avg_over_time({app="a"} | json | unwrap took [5m])
 count avg took by path || avg_over_time({app="a"} | json | unwrap took | __error__="" [5m]) by (path)
-count max took across max by path || max by (path) (max_over_time({app="a"} | json | unwrap took | __error__="" [5m]))
+count ? took across max by path || max by (path) (max_over_time({app="a"} | json | unwrap took | __error__="" [5m]))
 count min took || min_over_time({app="a"} | unwrap took [$w])
 count sum size bytes across sum || sum(sum_over_time({app="a"} | logfmt | unwrap bytes(size) | __error__="" [5m]))
 count avg took duration by path || avg_over_time({app="a"} | json | unwrap duration(took) [5m]) by (path)
@@ -64,6 +64,7 @@ around || sum(rate(({app="a"} | json)[5m]))
 around || sum(rate({app="a"}))
 around || quantile_over_time(.5, {app="a"} | unwrap took [5m])
 around || quantile_over_time($q, {app="a"} | unwrap took [5m])
+around || sum by (\${g:csv}) (rate({app="a"}[5m]))
 several || sum(rate({app="a"} |= "x" [5m])) / sum(rate({app="a"}[5m]))
 several || sum(rate({app="a"}[5m])) or sum(rate({app="b"}[5m]))
 several || sum by (a) (rate({app="a"}[5m])) - on (a) sum by (a) (rate({app="b"}[\${w}]))
@@ -83,6 +84,22 @@ empty ||  `
   .map((s) => s.split(' || '))
   .map(([said = '', text = '']) => ({ said, text }));
 
+/** A query of smallQuery's with stages that look at lines that can't be read, or deal with them. */
+export function errorQuery(r: Random): string {
+  const more = pick(r, [
+    '',
+    ' | drop __error__',
+    ' | drop __error__, __error_details__',
+    ' | drop __error__, __error_details__ | keep level',
+    ' | drop __error__ | keep status, level',
+    ' | __error__=""',
+    ' | __error__!=""',
+    ' | __error__="JSONParserErr"',
+    ' | __error__!="JSONParserErr"',
+  ]);
+  return `${smallQuery(r)}${more}${pick(r, ['', '', ' | status>2', ' | keep level', ' | json'])}`;
+}
+
 /** A query of smallQuery's lines with something round it, spaced as people do. Each says what it is made of. */
 export function typedCount(r: Random) {
   const lines = smallQuery(r);
@@ -96,16 +113,19 @@ export function typedCount(r: Random) {
     'max_over_time',
     'sum_over_time',
   ]);
-  const counts = fn === 'rate' || fn === 'count_over_time';
+  const counts = fn === 'count_over_time' || (fn === 'rate' && r() < 0.6);
   const unwrap = counts ? '' : `${s()}| unwrap a_b${pick(r, ['', ' | __error__=""'])}`;
   const core = `${fn}${s()}(${s()}${lines}${unwrap}${s()}[${pick(r, ['5m', '$__interval', '${w}'])}]${s()})`;
   const n = pick(r, [null, null, 3]);
   const inner =
     names.length === 0
-      ? `${pick(r, ['sum', 'max'])}${s()}(${core})`
-      : !counts && fn !== 'sum_over_time' && r() < 0.5
+      ? `${pick(r, ['sum', 'max', 'count'])}${s()}(${core})`
+      : !counts && fn !== 'sum_over_time' && fn !== 'rate' && r() < 0.5
         ? `${core}${s()}${list}`
-        : pick(r, [`sum ${list}${s()}(${core})`, `sum(${s()}${core})${s()}${list}`]);
+        : pick(r, [
+            `${pick(r, ['sum', 'max'])} ${list}${s()}(${core})`,
+            `sum(${s()}${core})${s()}${list}`,
+          ]);
   const text = `${s()}${n === null ? inner : `topk(${s()}${n},${s()}${inner}${s()})`}${s()}`;
   return { text, lines, fn, names, n };
 }
@@ -121,25 +141,43 @@ export function counted(
     throw new Error(`no count: ${text}`);
   const q = readQuery(text.slice(p.lines.selector?.from, p.range.from));
   const field = p.number?.field ?? '';
-  const group = groupOf(p);
-  const curves = new Map<string, number[]>();
-  for (const line of lines) {
-    const { passes, labels } = run(q, line);
-    if (!passes) continue;
-    if (labels.has('__error__')) return 'refused';
-    const names =
-      group?.names ??
-      (p.across === null ? [...labels.keys()].filter((k) => k !== field).sort() : []);
-    const key = names.map((name) => `${name}=${labels.get(name) ?? ''}`).join();
-    const value = p.number === null ? 1 : Number.parseFloat(labels.get(field) ?? '');
-    curves.set(key, [...(curves.get(key) ?? []), value]);
-  }
+  type Curve = { readonly labels: ReadonlyMap<string, string>; readonly values: number[] };
+  /** One curve for each set of these labels; null: of all but the number. */
+  const part = (
+    of: readonly { labels: ReadonlyMap<string, string>; value: number }[],
+    names: readonly string[] | null,
+  ): ReadonlyMap<string, Curve> => {
+    const curves = new Map<string, Curve>();
+    for (const { labels, value } of of) {
+      const own = names ?? [...labels.keys()].filter((k) => k !== field).sort();
+      const kept = new Map(own.map((name) => [name, labels.get(name) ?? '']));
+      const key = [...kept].map(([name, v]) => `${name}=${v}`).join();
+      const curve = curves.get(key) ?? { labels: kept, values: [] };
+      curve.values.push(value);
+      curves.set(key, curve);
+    }
+    return curves;
+  };
+  const passed = lines.map((line) => run(q, line)).filter((x) => x.passes);
+  if (passed.some(({ labels }) => labels.has('__error__'))) return 'refused';
+  const samples = passed.map(({ labels }) => ({
+    labels,
+    value: p.number === null ? 1 : Number.parseFloat(labels.get(field) ?? ''),
+  }));
   const sum = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
   const of: Readonly<Record<string, (v: readonly number[]) => number>> = {
-    avg_over_time: (v) => sum(v) / v.length,
-    max_over_time: (v) => Math.max(...v),
-    min_over_time: (v) => Math.min(...v),
+    avg: (v) => sum(v) / v.length,
+    max: (v) => Math.max(...v),
+    min: (v) => Math.min(...v),
+    count: (v) => v.length,
   };
-  const fn = of[p.call.fn] ?? sum;
-  return new Map([...curves].map(([k, v]) => [k, fn(v)]));
+  // Of lines each is 1, so that their sum is their number.
+  const work = of[p.call.fn.replace('_over_time', '')];
+  const inner = p.call.fn === 'count_over_time' ? sum : (work ?? sum);
+  const one = part(samples, p.call.group?.names ?? null);
+  const curves = [...one].map(([key, c]) => ({ key, labels: c.labels, value: inner(c.values) }));
+  if (p.across === null) return new Map(curves.map((c) => [c.key, c.value]));
+  const outer = of[p.across.fn] ?? sum;
+  const all = part(curves, p.across.group?.names ?? []);
+  return new Map([...all].map(([key, c]) => [key, outer(c.values)]));
 }

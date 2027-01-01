@@ -133,33 +133,27 @@ describe('unit:logql-count one stretch', () => {
     expect(r.ok && r.text).toBe(typed.replace(from, () => to));
   });
 
-  it('a field of the line brings its parser, and what a count then needs; both go with it', () => {
+  it('a field of the line brings its parser, and what a count then needs; the parser goes with it', () => {
     const text = `sum by (app) (rate(${LINES}[5m]))`;
     const only: CountEdit = { do: 'only', field: status, values: ['500'] };
     const none: CountEdit = { ...only, values: [] };
     expect(press(text, only, none)).toEqual([
       `sum by (app) (rate(${LINES} | json | status="500" ${DROP} | keep app[5m]))`,
-      text,
+      `sum by (app) (rate(${LINES} ${DROP} | keep app[5m]))`,
     ]);
     // A parser stays as long as something reads what it finds.
     expect(press(text, by(status), only, none, { do: 'ungroup', name: 'status' })).toEqual([
       `sum by (app, status) (rate(${LINES} | json ${DROP} | keep app, status[5m]))`,
       `sum by (app, status) (rate(${LINES} | json | status="500" ${DROP} | keep app, status[5m]))`,
       `sum by (app, status) (rate(${LINES} | json ${DROP} | keep app, status[5m]))`,
-      text,
+      `sum by (app) (rate(${LINES} ${DROP} | keep app[5m]))`,
     ]);
   });
 
-  it('what a person wrote stays as it is, and can be mended by a press', () => {
+  it('what a person wrote stays as it is', () => {
     const text = `sum(rate(${LINES} | json [5m]))`;
     expect(last(text, { do: 'text', values: ['x'] })).toBe(
       `sum(rate(${LINES} |= "x" | json [5m]))`,
-    );
-    expect(last(text, { do: 'protect' })).toBe(
-      `sum(rate(${LINES} | json ${DROP} | keep pulsus_dash_field [5m]))`,
-    );
-    expect(last(`avg_over_time(${LINES} | json | unwrap took [5m])`, { do: 'protect' })).toBe(
-      `avg_over_time(${LINES} | json ${DROP} | unwrap took | __error__="" [5m])`,
     );
   });
 
@@ -211,7 +205,85 @@ describe('unit:logql-count set for you', () => {
 
   it('says what it set', () => {
     const r = editCount(LINES, by(pod, true), options);
-    expect(r.ok && r.set).toEqual({ rate: true, top: 'pod' });
+    expect(r.ok && r.set).toEqual({ rate: true, top: ['pod'] });
+  });
+});
+
+describe('unit:logql-count keeps what a person typed', () => {
+  it.each([
+    '| json | drop __error__',
+    '| json | drop __error__, __error_details__ | keep pod',
+    '| json | drop __error__, __error_details__ | keep pod, level',
+  ])('%s comes back', (stages) => {
+    const text = `${LINES} ${stages}`;
+    for (const e of [count, by(pod)]) {
+      expect(last(text, e, back)).toBe(text);
+      expect(last(text, e, { do: 'text', values: ['x'] }, back)).toBe(
+        text.replace(LINES, `${LINES} |= "x"`),
+      );
+    }
+  });
+
+  it('a count that is given as a text alone keeps stages that may be a person’s', () => {
+    const text = `${LINES} | json ${DROP} | keep pod`;
+    expect(last(`sum by (pod) (rate(${text} [5m]))`, back)).toBe(text);
+    // This one is never a person's.
+    expect(last(last(`${LINES} | json`, count) ?? '', back)).toBe(`${LINES} | json`);
+  });
+
+  it('a look at the lines that can’t be read can be counted', () => {
+    expect(last(`${LINES} | json | __error__!=""`, count)).toBe(
+      `sum(count_over_time(${LINES} | json | __error__!="" ${DROP} | keep pulsus_dash_field [$__interval]))`,
+    );
+  });
+});
+
+describe('unit:logql-count what is round the function', () => {
+  it('another function is written anew where the sum round it is wrong for it', () => {
+    const text = `sum(rate(${LINES} | json | unwrap took [5m]))`;
+    const avg = `avg_over_time(${LINES} | json ${DROP} | keep took | unwrap took | __error__="" [5m])`;
+    expect(last(text, number('avg'))).toBe(avg);
+    expect(last(avg.replace('avg', 'sum(avg') + ')', number('avg'))).toBe(avg);
+    expect(last(text, number('sum'))).toBe(text.replace('rate', 'sum_over_time'));
+  });
+
+  it('a rate of a number is grouped from outside', () => {
+    const text = `rate(${LINES} | unwrap bytes(size) [5m])`;
+    expect(last(text, by(pod))).toBe(`sum by (pod) (${text})`);
+  });
+
+  it('the parser of the group stays, also when a label somewhere has the same name', () => {
+    const own: FieldRef = { name: 'level', source: 'line', parsers: ['json'] };
+    const only: CountEdit = { do: 'only', field: status, values: ['5'] };
+    expect(last(LINES, by(own), only, { ...only, values: [] })).toBe(
+      `sum by (level) (rate(${LINES} | json ${DROP} | keep level [$__interval]))`,
+    );
+  });
+
+  it('a parser whose field is read after the number stays', () => {
+    const text = `avg_over_time(${LINES} | json | unwrap dur | status="5" [5m]) by (app)`;
+    const json = { from: text.indexOf('| json'), to: text.indexOf(' | unwrap') };
+    expect(editCount(text, { do: 'remove', at: json }, { labels: ['app', 'dur'] })).toEqual({
+      ok: false,
+      reason: 'no-part',
+    });
+  });
+
+  it('the ten highest stay with the last label of many values', () => {
+    const trace: FieldRef = { name: 'trace', source: 'label', parsers: [] };
+    const both = [by(pod, true), by(trace, true)];
+    expect(
+      press(LINES, ...both, { do: 'ungroup', name: 'pod' }, { do: 'ungroup', name: 'trace' }).slice(
+        2,
+      ),
+    ).toEqual([`topk(10, sum by (trace) (rate(${LINES} [$__interval])))`, LINES]);
+    expect(last(LINES, ...both, { do: 'top', top: null })).toBe(LINES);
+  });
+
+  it('a label that stands twice goes twice', () => {
+    expect(
+      last(`sum by (pod, pod, app) (rate(${LINES}[5m]))`, { do: 'ungroup', name: 'pod' }),
+    ).toBe(`sum by (app) (rate(${LINES}[5m]))`);
   });
 });
 
@@ -230,6 +302,21 @@ describe('unit:logql-count refuses', () => {
     [`sum without (pod) (rate(${LINES}[5m]))`, by(app), 'by-hand'],
     [`max by (pod) (rate(${LINES}[5m]))`, number('avg'), 'by-hand'],
     [`rate(${LINES}[5m])`, { do: 'only', field: status, values: ['1'] }, 'ungrouped'],
+    [`rate(${LINES}[5m])`, by(status), 'ungrouped'],
+    [`count(rate(${LINES}[5m]))`, count, 'by-hand'],
+    [`count(rate(${LINES}[5m]))`, { do: 'only', field: status, values: ['1'] }, 'by-hand'],
+    [`max by (path) (max_over_time(${LINES} | unwrap took [5m]))`, number('avg'), 'by-hand'],
+    [
+      `max by (pod) (avg_over_time(${LINES} | unwrap took [5m]))`,
+      { do: 'only', field: status, values: ['1'] },
+      'by-hand',
+    ],
+    [`absent_over_time(${LINES}[5m])`, by(pod), 'by-hand'],
+    [
+      `avg_over_time(${LINES} | json | unwrap took | status="5" [5m]) by (pod)`,
+      { do: 'ungroup', name: 'pod' },
+      'by-hand',
+    ],
     [`rate(${LINES}[5m] offset 1h)`, { do: 'only', field: status, values: ['1'] }, 'by-hand'],
     [`avg_over_time(${LINES} | unwrap took | took > 5 [5m])`, back, 'by-hand'],
     [
