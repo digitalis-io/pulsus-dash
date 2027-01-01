@@ -50,6 +50,10 @@ describe('unit:matcher', () => {
     ['a(?i)b|c(?-i)d', 'aB Ab Cd cD', ['aB', 'Cd']],
     ['(?i:a)b', 'Ab AB', ['Ab']],
     ['(?i)[^a]+', 'aAxA', ['x']],
+    ['(?i)[[:^lower:]\\W]+', 'aAſ1É', ['1É']],
+    // Only where it is said.
+    ['(?i:a)é', 'aÉ Aé', ['Aé']],
+    ['(?i:é)[^é]', 'ÉÉ éé', ['ÉÉ']],
     ['(?i)[k-l]é', 'KÉ \u212aé', ['KÉ', '\u212aé']],
     // Whole letters, also those of two units.
     ['.', '😀a', ['😀', 'a']],

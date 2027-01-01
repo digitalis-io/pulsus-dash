@@ -6,7 +6,13 @@
  * `modelId`; each query after it sends only the query. `onmessage` is bound only inside a
  * dedicated worker, so the tests drive `onTableMessage` directly.
  */
-import { tableViewCore, type TableQuery, type ViewCore, type ViewModel } from './viewCore';
+import {
+  MAX_REGEX_STEPS_WORKER,
+  tableViewCore,
+  type TableQuery,
+  type ViewCore,
+  type ViewModel,
+} from './viewCore';
 
 export type TableRequest =
   | { readonly type: 'model'; readonly modelId: number; readonly model: ViewModel }
@@ -46,7 +52,7 @@ export function onTableMessage(st: TableWorkerState, m: TableRequest): TableRepl
       const model = st.models.get(m.modelId);
       if (model === undefined) return { runId: m.runId, error: 'The table worker has no model' };
       try {
-        return { runId: m.runId, ...tableViewCore(model, m.q) };
+        return { runId: m.runId, ...tableViewCore(model, m.q, MAX_REGEX_STEPS_WORKER) };
       } catch (err) {
         return { runId: m.runId, error: err instanceof Error ? err.message : String(err) };
       }

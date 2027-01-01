@@ -33,7 +33,7 @@ import {
   visibleColumns,
   type TableState,
 } from '../../vis/table/tableState';
-import { tableView, type View } from '../../vis/table/view';
+import { tableView, type TableQuery, type View } from '../../vis/table/view';
 import { MAIN_THREAD_ROWS, runTableView } from '../../vis/table/viewClient';
 import { IssueChip } from '../IssueChip';
 import { renderCell, type CellRenderer } from './cells';
@@ -81,8 +81,14 @@ function identity(m: TableModel): View {
   };
 }
 
+interface Shown {
+  readonly view: View;
+  /** The worker is still at it: these are the rows of before. */
+  readonly isPending: boolean;
+}
+
 /** The view of `m` under `state`: on this thread up to 2 000 rows, else in the worker. */
-function useView(panelId: string | null, m: TableModel, state: TableState): View {
+function useView(panelId: string | null, m: TableModel, state: TableState): Shown {
   // By value: a new state object with the same query runs no new view.
   const qKey = JSON.stringify([state.sort, state.filters, state.issuesOnly]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `qKey` holds the query's inputs
@@ -92,24 +98,43 @@ function useView(panelId: string | null, m: TableModel, state: TableState): View
   const rows = m.num;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
   const sync = useMemo(() => (small ? tableView(m, q) : null), [small, rows, q]);
-  const [async, setAsync] = useState<{ m: TableModel; v: View } | null>(null);
+  const [async, setAsync] = useState<{ m: TableModel; q: TableQuery; v: View } | null>(null);
   useEffect(() => {
     if (small) return;
     const ac = new AbortController();
     runTableView(panelId ?? 'table', m, q, ac.signal).then(
       (v) => {
-        setAsync({ m, v });
+        setAsync({ m, q, v });
       },
-      () => undefined,
+      () => {
+        if (ac.signal.aborted) return;
+        const message = t('table.filter.failed');
+        setAsync({
+          m,
+          q,
+          v: { ...identity(m), errors: q.filters.map((_, index) => ({ index, message })) },
+        });
+      },
     );
     return () => {
       ac.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
   }, [small, panelId, rows, q]);
-  if (sync !== null) return sync;
+  if (sync !== null) return { view: sync, isPending: false };
   // New names or formats over the same rows keep the order they have.
-  return async !== null && async.m.num === m.num ? async.v : identity(m);
+  return async !== null && async.m.num === m.num
+    ? { view: async.v, isPending: async.q !== q }
+    : { view: identity(m), isPending: true };
+}
+
+/** How many rows there are, and how many filters do nothing: their columns may be hidden or out of sight. */
+function caption({ shown, total, errors }: View): string {
+  const rows = t('table.shownOf', { shown: COUNT.format(shown), n: COUNT.format(total) });
+  if (errors.length === 0) return rows;
+  return errors.length === 1
+    ? t('table.unused.one', { rows })
+    : t('table.unused.many', { rows, n: errors.length });
 }
 
 /** Downloads `text` as `name`; the object URL is revoked on the next task. */
@@ -198,7 +223,8 @@ export function TablePanel({
   formatEditor,
   renderCell: render = renderCell,
 }: TablePanelProps): JSX.Element {
-  const view = useView(panelId, model, state);
+  const { view, isPending } = useView(panelId, model, state);
+  const isFiltering = isPending && state.filters.length > 0;
   // Shift+T's note (T22-011), shown in place of the caption for 2 s.
   const [ownTable, setOwnTable] = useState(false);
   useEffect(() => {
@@ -237,7 +263,9 @@ export function TablePanel({
         <p className={cx(styles['caption'])} aria-live="polite" data-table-caption="">
           {ownTable
             ? t('table.ownTable')
-            : t('table.shownOf', { shown: COUNT.format(view.shown), n: COUNT.format(view.total) })}
+            : isFiltering
+              ? t('table.filtering', { n: COUNT.format(view.total) })
+              : caption(view)}
         </p>
         <IssueChip
           counts={counts}
@@ -277,6 +305,7 @@ export function TablePanel({
         ref={gridRef}
         model={model}
         view={view}
+        isFiltering={isFiltering}
         state={state}
         onState={onState}
         title={title}

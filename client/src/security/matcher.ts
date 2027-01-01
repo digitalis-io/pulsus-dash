@@ -10,6 +10,8 @@ const MOST_STATES = 1_000;
 const MOST_LETTERS = 2_000;
 const MOST_DEEP = 100;
 const MOST_COUNT = 1_000;
+/** The last letter that there is. */
+const LAST = 0x10ffff;
 
 /** `wrong`: no pattern for the sources either. `unknown`: perhaps one, but none that is read here, or too large. */
 export type Refusal = 'wrong' | 'unknown';
@@ -24,14 +26,12 @@ const no = (why: Refusal): never => {
 };
 
 export interface How {
-  /** It is a text: no letter of it stands for anything else. */
-  readonly isText?: boolean;
   readonly anyCase?: boolean;
   /** `.` takes the end of a line too. */
   readonly dotAll?: boolean;
   /** What may stand before and after what is looked for, as in `.*timeout.*`, isn't a part of it. */
   readonly isCore?: boolean;
-  /** `.` and `\s` take the letters that they do in the browser. */
+  /** `.` and `\s` take the letters that they do in the browser, and `\u00e9` is one. */
   readonly isBrowser?: boolean;
 }
 
@@ -87,26 +87,96 @@ const cased = (c: number, to: 'toLowerCase' | 'toUpperCase'): number => {
 /** One letter for all of its cases. */
 const plain = (c: number): number => cased(cased(c, 'toUpperCase'), 'toLowerCase');
 
-/** The letters that a state takes: a table for the common ones. */
-interface Letters {
-  readonly common: Uint8Array;
-  readonly takes: (c: number) => boolean;
+/** Pairs in their order, each from and to, those that touch as one. */
+function sorted(pairs: readonly number[]): number[] {
+  const each = Array.from({ length: pairs.length / 2 }, (_, i) => [
+    pairs[2 * i] ?? 0,
+    pairs[2 * i + 1] ?? 0,
+  ]).sort(([a = 0], [b = 0]) => a - b);
+  const out: number[] = [];
+  for (const [from = 0, to = 0] of each) {
+    const end = out.at(-1);
+    if (end !== undefined && from <= end + 1) out[out.length - 1] = Math.max(end, to);
+    else out.push(from, to);
+  }
+  return out;
+}
+/** Pairs of common letters with all of their cases, two of which are beyond those. */
+function inAllCases(pairs: readonly number[]): number[] {
+  const out = [...pairs];
+  for (let i = 0; i < pairs.length; i += 2)
+    for (let c = pairs[i] ?? 0; c <= (pairs[i + 1] ?? 0); c++) {
+      const low = plain(c);
+      for (const x of [low, cased(low, 'toUpperCase'), { 107: 0x212a, 115: 0x17f }[low] ?? c])
+        out.push(x, x);
+    }
+  return out;
+}
+/** All letters but those of pairs in their order. */
+function others(pairs: readonly number[]): number[] {
+  const out: number[] = [];
+  let from = 0;
+  for (let i = 0; i < pairs.length; i += 2) {
+    if ((pairs[i] ?? 0) > from) out.push(from, (pairs[i] ?? 0) - 1);
+    from = (pairs[i + 1] ?? 0) + 1;
+  }
+  return from > LAST ? out : [...out, from, LAST];
 }
 
-function lettersOf(all: readonly Ranges[], not: boolean, anyCase: boolean): Letters {
-  const isIn = ({ of }: Ranges, c: number) => {
-    for (let i = 0; i < of.length; i += 2)
-      if (c >= (of[i] ?? 0) && c <= (of[i + 1] ?? 0)) return true;
-    return false;
-  };
-  const takes = (c: number) => {
-    const low = anyCase ? plain(c) : c;
-    const up = anyCase ? cased(low, 'toUpperCase') : c;
-    return (
-      all.some((r) => (isIn(r, c) || (anyCase && (isIn(r, low) || isIn(r, up)))) !== r.not) !== not
+/** The letters that a state takes: a table for the common ones, and looked up by halving for the others. */
+class Letters {
+  readonly common: Uint8Array;
+  /** What looking one up costs, in steps. */
+  readonly #cost: number;
+  readonly #of: readonly number[];
+  readonly #not: boolean;
+  readonly #anyCase: boolean;
+  /** The last one that was looked up: a repeat has the same letters in each of its states. */
+  #last = -1;
+  #was = false;
+
+  constructor(all: readonly Ranges[], not: boolean, anyCase: boolean) {
+    this.#of = sorted(
+      all.flatMap((r) => (r.not ? others(sorted(anyCase ? inAllCases(r.of) : r.of)) : r.of)),
     );
-  };
-  return { common: Uint8Array.from({ length: 128 }, (_, c) => Number(takes(c))), takes };
+    this.#not = not;
+    this.#anyCase = anyCase;
+    this.#cost = Math.ceil(Math.log2(this.#of.length + 1));
+    this.common = Uint8Array.from({ length: 128 }, (_, c) => {
+      const low = plain(c);
+      return Number(this.#look(c, low, cased(low, 'toUpperCase')));
+    });
+  }
+
+  /** Whether it takes a letter, which has these cases. */
+  takes(c: number, low: number, up: number, budget: Budget): boolean {
+    if (c !== this.#last) {
+      budget.left -= this.#cost;
+      this.#last = c;
+      this.#was = this.#look(c, low, up);
+    }
+    return this.#was;
+  }
+
+  #look(c: number, low: number, up: number): boolean {
+    const isIn =
+      this.#isIn(c) ||
+      (this.#anyCase && ((low !== c && this.#isIn(low)) || (up !== c && this.#isIn(up))));
+    return isIn !== this.#not;
+  }
+
+  #isIn(c: number): boolean {
+    const of = this.#of;
+    let from = 0;
+    let to = of.length / 2;
+    while (from < to) {
+      const k = (from + to) >> 1;
+      if (c < (of[2 * k] ?? 0)) to = k;
+      else if (c > (of[2 * k + 1] ?? 0)) from = k + 1;
+      else return true;
+    }
+    return false;
+  }
 }
 
 // --- the program ---
@@ -223,15 +293,29 @@ const COUNT = /\{(0|[1-9]\d*)(?:(,)(0|[1-9]\d*)?)?\}/y;
 const FLAGS = /\(\?([imsU]*)(-[imsU]+)?([:)])/y;
 const NAME = /\(\?P?<(\w+)>/y;
 const HEX = /\\x(?:([\da-f]{2})|\{([\da-f]+)\})/iy;
+/** As the browser writes a letter: by one number or two halves, or by all of it. */
+const UNITS = /\\u(?:d[89ab][\da-f]{2}\\u(d[c-f][\da-f]{2})|[\da-f]{4}|\{([\da-f]+)\})/iy;
+const hexOf = (digits: string): number => {
+  const c = parseInt(digits, 16);
+  return c > LAST ? no('wrong') : c;
+};
 const POSIX = /\[:\^?(\w{2,}):\]/y;
 const CONTROLS: Readonly<Record<string, number>> = { a: 7, t: 9, n: 10, v: 11, f: 12, r: 13 };
 
-function read(source: string, how: How): { readonly piece: Piece; readonly names: string[] } {
+interface Read {
+  readonly piece: Piece;
+  /** The names of the groups by their number; '' has none. The first is the whole. */
+  readonly names: readonly string[];
+  /** Some letters are taken in any case. */
+  readonly anyCase: boolean;
+}
+
+function read(source: string, how: How): Read {
   let at = 0;
   let deep = 0;
   let flags = { i: how.anyCase === true, s: how.dotAll === true, m: false };
-  /** By their number; '' has none. The first is the whole. */
   const names = [''];
+  let anyCase = false;
 
   const take = (r: RegExp): RegExpExecArray | null => {
     r.lastIndex = at;
@@ -244,8 +328,10 @@ function read(source: string, how: How): { readonly piece: Piece; readonly names
     at += c > 0xffff ? 2 : 1;
     return c;
   };
-  const taking = (all: readonly Ranges[], not = false, any?: Piece['any']) =>
-    one({ letters: lettersOf(all, not, flags.i) }, any);
+  const taking = (all: readonly Ranges[], not = false, any?: Piece['any']) => {
+    anyCase ||= flags.i;
+    return one({ letters: new Letters(all, not, flags.i) }, any);
+  };
   const single = (c: number): Ranges => {
     const p = flags.i ? plain(c) : c;
     return { not: false, of: [c, c, p, p] };
@@ -255,8 +341,13 @@ function read(source: string, how: How): { readonly piece: Piece; readonly names
   const escaped = (): number | Ranges => {
     const hex = take(HEX);
     if (hex !== null) {
-      const c = parseInt(hex[1] ?? hex[2] ?? '', 16);
-      return c > 0x10ffff ? no('wrong') : c;
+      return hexOf(hex[1] ?? hex[2] ?? '');
+    }
+    const own = how.isBrowser === true ? take(UNITS) : null;
+    if (own !== null) {
+      const [all, half, whole = all.slice(2)] = own;
+      if (half === undefined) return hexOf(whole);
+      return 0x10000 + ((hexOf(all.slice(2, 6)) & 0x3ff) << 10) + (hexOf(half) & 0x3ff);
     }
     at++;
     const x = source.charAt(at);
@@ -313,7 +404,6 @@ function read(source: string, how: How): { readonly piece: Piece; readonly names
     const set = take(FLAGS);
     if (set !== null) {
       const [, on = '', off = '', end] = set;
-      if (on + off === '' && end === ')') no('wrong');
       if ((on + off).includes('U')) no('unknown');
       const before = flags;
       const flag = (x: 'i' | 's' | 'm') => !off.includes(x) && (on.includes(x) || before[x]);
@@ -422,14 +512,9 @@ function read(source: string, how: How): { readonly piece: Piece; readonly names
   }
 
   if (source.length > MOST_LETTERS) no('unknown');
-  if (how.isText === true) {
-    const all: Piece[] = [];
-    while (at < source.length) all.push(taking([single(letter())]));
-    return { piece: row(all), names };
-  }
   const whole = alternatives(true);
   if (at < source.length) no('wrong');
-  return { piece: row([whole]), names };
+  return { piece: row([whole]), names, anyCase };
 }
 
 // --- matching ---
@@ -448,7 +533,18 @@ interface Ways {
   readonly trails: (Trail | null)[];
 }
 
-export class Matcher {
+/** What is looked for in a line. */
+export interface Finder {
+  /** The places that it has in the first letters of a text, without empty ones. */
+  places(
+    text: string,
+    upTo: number,
+    most: number,
+    budget: Budget,
+  ): readonly (readonly [number, number])[];
+}
+
+export class Matcher implements Finder {
   readonly #states: readonly State[];
   readonly #names: readonly string[];
   /** The common letters that a match may begin with. */
@@ -457,11 +553,16 @@ export class Matcher {
   /** When each state was last come to, so that it is gone into once at a place. */
   readonly #seen: Int32Array;
   #turn = 0;
+  readonly #mostTurns: number;
+  readonly #anyCase: boolean;
   #now: Ways;
   #next: Ways;
 
-  constructor(source: string, how: How, _mostTurns?: number) {
-    const { piece: all, names } = read(source, how);
+  /** `mostTurns`: places before what was seen is begun anew, as many as its numbers can hold. */
+  constructor(source: string, how: How, mostTurns = 2 ** 31 - 1) {
+    const { piece: all, names, anyCase } = read(source, how);
+    this.#mostTurns = mostTurns;
+    this.#anyCase = anyCase;
     const states: State[] = [];
     all.write(states);
     states.push(state({}));
@@ -489,10 +590,9 @@ export class Matcher {
 
   /** Whether it is anywhere in a text. */
   isIn(text: string, budget: Budget): boolean {
-    return this.#run(text, 0, text.length, budget) !== null;
+    return this.#run(text, 0, text.length, budget, 'any') !== null;
   }
 
-  /** The places that it has in the first letters of a text, without empty ones. */
   places(
     text: string,
     upTo: number,
@@ -516,7 +616,7 @@ export class Matcher {
 
   /** The groups of a text that it fits from begin to end, by number and by name; else null. */
   groupsOf(text: string, budget: Budget): ReadonlyMap<string, string> | null {
-    const found = this.#run(text, 0, text.length, budget, true);
+    const found = this.#run(text, 0, text.length, budget, 'whole');
     if (found === null) return null;
     const marks = new Map<number, number>();
     for (let t: Trail | null = found.trail; t !== null; t = t.before)
@@ -530,6 +630,15 @@ export class Matcher {
       if (name !== '') out.set(name, own);
     });
     return out;
+  }
+
+  /** At another place nothing is seen yet. */
+  #goOn(): void {
+    if (this.#turn >= this.#mostTurns) {
+      this.#seen.fill(0);
+      this.#turn = 0;
+    }
+    this.#turn++;
   }
 
   /** Goes on from a state to all that are reached without a letter. */
@@ -555,17 +664,18 @@ export class Matcher {
     if (s.or >= 0) this.#add(ways, s.or, text, at, trail, budget);
   }
 
-  /** The first match from a place on, in the letters before another; `isWhole`: only one of all letters. */
+  /** The first match from a place on, in the letters before another; `any`: or a worse one; `whole`: only one of all letters. */
   #run(
     text: string,
     from: number,
     to: number,
     budget: Budget,
-    isWhole = false,
+    want?: 'any' | 'whole',
   ): { readonly trail: Trail; readonly end: number } | null {
+    const isWhole = want === 'whole';
     let found: { trail: Trail; end: number } | null = null;
     this.#now.n = 0;
-    this.#turn++;
+    this.#goOn();
     for (let at = from; ;) {
       const now = this.#now;
       const c = at < to ? (text.codePointAt(at) ?? -1) : -1;
@@ -577,7 +687,14 @@ export class Matcher {
       if (budget.left < 0) return null;
       const next = this.#next;
       next.n = 0;
-      this.#turn++;
+      this.#goOn();
+      // The cases of a letter are worked out once for all states.
+      let [low, up] = [c, c];
+      if (c > 127 && this.#anyCase && now.n > 0) {
+        low = plain(c);
+        up = cased(low, 'toUpperCase');
+        budget.left -= CASE_COST;
+      }
       const then = at + (c > 0xffff ? 2 : 1);
       for (let i = 0; i < now.n; i++) {
         budget.left--;
@@ -586,13 +703,14 @@ export class Matcher {
         if (s.letters === null) {
           if (isWhole && at < to) continue;
           found = { trail, end: at };
+          if (want === 'any') return found;
           // The ways after this one are worse.
           break;
         }
         if (c < 0) {
           // A better way would go on behind the cut.
           if (to < text.length) return null;
-        } else if (c < 128 ? s.letters.common[c] === 1 : s.letters.takes(c))
+        } else if (c < 128 ? s.letters.common[c] === 1 : s.letters.takes(c, low, up, budget))
           this.#add(next, s.to, text, then, trail, budget);
       }
       if (c < 0) return found;
@@ -602,6 +720,58 @@ export class Matcher {
     }
   }
 }
+
+/** Steps for the cases of one letter. */
+const CASE_COST = 20;
+
+/** A plain text, of any length: no letter of it stands for another. It goes through a line once (Knuth, Morris and Pratt). */
+class Text implements Finder {
+  readonly #of: readonly number[];
+  /** How much of the text has begun anew within its first letters, for each number of them. */
+  readonly #again: readonly number[];
+  readonly #length: number;
+  readonly #as: (c: number) => number;
+
+  constructor(source: string, anyCase: boolean) {
+    this.#as = anyCase ? (c) => (c >= 97 && c <= 122 ? c : plain(c)) : (c) => c;
+    this.#of = Array.from(source, (x) => this.#as(x.codePointAt(0) ?? 0));
+    this.#length = source.length;
+    const again = [0, 0];
+    for (let i = 1, k = 0; i < this.#of.length; i++) {
+      while (k > 0 && this.#of[i] !== this.#of[k]) k = again[k] ?? 0;
+      if (this.#of[i] === this.#of[k]) k++;
+      again.push(k);
+    }
+    this.#again = again;
+  }
+
+  places(
+    text: string,
+    upTo: number,
+    most: number,
+    budget: Budget,
+  ): readonly (readonly [number, number])[] {
+    const out: (readonly [number, number])[] = [];
+    const to = Math.min(upTo, text.length);
+    for (let at = 0, k = 0; at < to && out.length < most && budget.left >= 0;) {
+      const unit = text.codePointAt(at) ?? 0;
+      const c = this.#as(unit);
+      at += unit > 0xffff ? 2 : 1;
+      budget.left--;
+      while (k > 0 && c !== this.#of[k]) {
+        k = this.#again[k] ?? 0;
+        budget.left--;
+      }
+      if (c === this.#of[k]) k++;
+      if (k < this.#of.length) continue;
+      k = 0;
+      // As for a pattern: what ends at the cut isn't told. All cases of a letter are of one length.
+      if (at < to || to === text.length) out.push([at - this.#length, at]);
+    }
+    return out;
+  }
+}
+export const textOf = (source: string, anyCase = false): Finder => new Text(source, anyCase);
 
 /** Patterns are asked for again with each value and each line. */
 const known = new Map<string, Matcher | Refusal>();
@@ -622,8 +792,3 @@ export function matcherOf(source: string, how: How = {}): Matcher | Refusal {
   }
   return m;
 }
-
-/** A plain text, looked for as it is. */
-export const textOf = (_source: string, _anyCase = false): Pick<Matcher, 'places'> => ({
-  places: () => [],
-});

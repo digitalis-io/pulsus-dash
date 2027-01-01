@@ -308,7 +308,11 @@ describe('unit:table-filter-state', () => {
     ...s,
     filters: [{ field: 'job', op: 'regex' as const, pattern }],
   });
-  const head = () => screen.getByRole('columnheader', { name: /^Sort by job/ });
+  const head = (): HTMLElement => {
+    const own = screen.getAllByRole('columnheader').find((h) => h.dataset['field'] === 'job');
+    if (own === undefined) throw new Error('no column');
+    return own;
+  };
 
   it('a saved filter that can’t be used says so at its column and over the table, and never "Filtered"', async () => {
     render(<Harness {...base(model())} init={by('(?=a)')} />);
@@ -322,7 +326,7 @@ describe('unit:table-filter-state', () => {
 
   it('one that worked and is too much work after a refresh says so then', () => {
     const m = model();
-    const init = by('(\\w+\\s?)+:|api');
+    const init = by('(\\w+\\s?)+(a|a)*a{50}:|^api$');
     const { rerender } = render(<Harness {...base(m)} init={init} />);
     expect(screen.getByText('20 of 40 rows')).toBeInTheDocument();
     expect(within(head()).getByText('Filtered')).toBeInTheDocument();
@@ -370,7 +374,7 @@ describe('unit:table-filter-state', () => {
     expect(screen.getByText('Filtering 2,001 rows…')).toBeInTheDocument();
     expect(within(head()).queryByText('Filtered')).toBeNull();
     await act(async () => {
-      (worker as TableWorkerLike | null)?.onerror?.(new Event('error'));
+      worker?.onerror?.(new Event('error'));
       await Promise.resolve();
     });
     expect(screen.getByText('2,001 of 2,001 rows, 1 filter isn’t used')).toBeInTheDocument();
