@@ -27,6 +27,7 @@ import { chipsOf, type Chip } from '../../../traces/query/chips';
 import { whyNot, type Edit, type Place } from '../../../traces/query/edit';
 import type { Reading } from '../../../traces/query/read';
 import { ShareButton } from '../../alerts/history/ShareButton';
+import browse from '../../explore/browse/browse.module.css';
 import { QueryActions, type Act } from '../../explore/browse/QueryActions';
 import { QueryFallback } from '../../explore/QueryFallback';
 import { FAILED } from './asks';
@@ -96,7 +97,8 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
   const { Editor } = p.modules;
   return (
     <section
-      className={cx(styles['card'], styles['query'])}
+      className={cx(browse['tray'], styles['card'], styles['query'])}
+      data-kind="function"
       aria-label={tf('query.title')}
       data-find-query=""
     >

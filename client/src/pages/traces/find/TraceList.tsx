@@ -12,6 +12,7 @@ import { useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { took } from '../../../traces/draw/took';
 import { cssVar } from '../../../explore/query/cssVar';
+import browse from '../../explore/browse/browse.module.css';
 import { startOf } from './bucketGrid';
 import { Failed, Slow } from './Reading';
 import { notesWords } from './said';
@@ -29,6 +30,9 @@ export interface TraceListProps {
   readonly slowest: Slowest | null;
 }
 
+/** So many times as long as the one in the middle is slow. */
+const SLOWER = 3;
+
 function headWords({ isCut, among }: Listed, n: number): string {
   if (isCut && among !== null) return tf('traces.sampled', { n: count(n), all: count(among) });
   if (isCut) return tf('traces.recent', { n: count(n) });
@@ -43,11 +47,13 @@ export function TraceList(p: TraceListProps): JSX.Element {
     [listed],
   );
   const longest = rows[0]?.duration_ns ?? 0;
+  const slow = SLOWER * (rows[Math.floor(rows.length / 2)]?.duration_ns ?? 0);
   const [at, setAt] = useState<string | null>(null);
   const stop = rows.some((r) => r.trace_id === at) ? at : (rows[0]?.trace_id ?? null);
   return (
     <section
-      className={cx(styles['card'], styles['traces'])}
+      className={cx(browse['tray'], styles['card'], styles['traces'])}
+      data-kind="metric"
       aria-label={tf(p.isSelected ? 'traces.title.sel' : 'traces.title')}
       data-old={state.isOld ? '' : undefined}
       data-traces=""
@@ -102,6 +108,7 @@ export function TraceList(p: TraceListProps): JSX.Element {
               <Row
                 tenant={p.tenant}
                 trace={t}
+                isSlow={t.duration_ns >= slow}
                 share={longest === 0 ? 0 : t.duration_ns / longest}
                 tab={t.trace_id === stop ? 0 : -1}
               />
@@ -118,6 +125,8 @@ function Row(p: {
   readonly trace: TraceSummary;
   /** Of the longest one. */
   readonly share: number;
+  /** Against the others of the list. */
+  readonly isSlow: boolean;
   readonly tab: 0 | -1;
 }): JSX.Element {
   const { trace: t } = p;
@@ -132,7 +141,14 @@ function Row(p: {
   return (
     <Link
       to={`/t/${p.tenant}/query/traceql/trace/${t.trace_id}${contextSearchString(search, keys)}`}
-      className={cx(styles['trace'])}
+      className={cx(
+        styles['trace'],
+        t.failed === true
+          ? StateEncoding.failing.className
+          : p.isSlow && StateEncoding.degraded.className,
+      )}
+      data-failed={t.failed === true ? '' : undefined}
+      data-slow={p.isSlow ? '' : undefined}
       data-row={t.trace_id}
       tabIndex={p.tab}
     >
@@ -143,20 +159,12 @@ function Row(p: {
       <b>{ns}</b>
       <span className={cx(styles['traceName'])}>{name}</span>
       <span className={cx(styles['long'])} aria-hidden="true">
-        <i
-          ref={cssVar('--share', String(p.share))}
-          data-failed={t.failed === true ? '' : undefined}
-        />
+        <i ref={cssVar('--share', String(p.share))} />
       </span>
       <span className={cx(styles['found'])}>
         {t.matched > 1 && tf('traces.steps', { n: count(t.matched) })}
       </span>
-      <span
-        className={cx(
-          styles['state'],
-          t.failed === true && cx(styles['bad'], StateEncoding.failing.className),
-        )}
-      >
+      <span className={cx(styles['state'], t.failed === true && styles['bad'])}>
         {t.failed === true && tf('traces.didFail')}
       </span>
     </Link>

@@ -16,6 +16,7 @@ import { chipsOf } from '../../../traces/query/chips';
 import { readQuery } from '../../../traces/query/read';
 import { sameValue, type Value } from '../../../traces/query/value';
 import { took } from '../../../traces/draw/took';
+import browse from '../../explore/browse/browse.module.css';
 import { MiniLine } from '../../explore/browse/MiniLine';
 import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
@@ -101,9 +102,11 @@ export function GroupList(p: GroupListProps): JSX.Element {
     </li>
   );
 
-  const title = (key: string, text: string) => (
+  const title = (key: string, text: string, state?: string) => (
     <li key={key}>
-      <h2>{text}</h2>
+      <h2 className={state} data-look={state === undefined ? undefined : ''}>
+        {text}
+      </h2>
     </li>
   );
   const lookWords =
@@ -113,7 +116,8 @@ export function GroupList(p: GroupListProps): JSX.Element {
 
   return (
     <section
-      className={cx(styles['card'], styles['groups'])}
+      className={cx(browse['tray'], styles['card'], styles['groups'])}
+      data-kind="label"
       aria-label={by === null ? tf('by.title') : tf('list.name', { by: words })}
       data-old={state.isOld ? '' : undefined}
       data-groups=""
@@ -161,7 +165,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
               {/* One list, so that a row that moves keeps the focus. */}
               <ul>
                 {[
-                  ...(look.length > 0 ? [title(' look', lookWords)] : []),
+                  ...(look.length > 0 ? [title(' look', lookWords, stateOf(look[0]))] : []),
                   ...topRows.map(row),
                   ...(restRows.length > 0 ? [title(' rest', restWords)] : []),
                   ...restRows.map(row),
@@ -294,6 +298,12 @@ function ByMenu({
   );
 }
 
+/** The state that a row is lit with. */
+const stateOf = (r: ListRow | undefined): string | undefined =>
+  r === undefined || r.why === null
+    ? undefined
+    : StateEncoding[r.why === 'failed' ? 'failing' : 'degraded'].className;
+
 function Row(p: {
   readonly row: ListRow;
   readonly by: string;
@@ -317,7 +327,8 @@ function Row(p: {
   return (
     <button
       type="button"
-      className={cx(styles['group'])}
+      className={cx(styles['group'], stateOf(r))}
+      data-look={r.why === null ? undefined : ''}
       data-row={r.key}
       tabIndex={p.tab}
       aria-pressed={p.isChosen}
@@ -326,14 +337,8 @@ function Row(p: {
       onClick={p.whyOff === null ? p.onPress : undefined}
     >
       <b>{name}</b>
-      <span
-        className={cx(
-          styles['spark'],
-          r.isSlow && cx(styles['slow'], StateEncoding.degraded.className),
-        )}
-        aria-hidden="true"
-      >
-        <MiniLine points={r.line} isCalm />
+      <span className={cx(styles['spark'])} aria-hidden="true">
+        <MiniLine points={r.line} isCalm filled />
       </span>
       <span className={cx(styles['num'])}>
         {r.p95 === null ? '' : <span aria-hidden="true">{took(r.p95)}</span>}

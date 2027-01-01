@@ -1,6 +1,10 @@
 /* The page that finds traces: the query, then the list by an attribute beside the picture and the traces. It fills the window;
    only what is in its cards scrolls. */
+/* Its cards are those of the metrics page (`browse.module.css`), each with the hue of what it has (VL-030). */
 .page {
+  /* The head of a card. */
+  --tray-head: calc(var(--space-10) + var(--space-0-5));
+
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-2) + var(--space-0-5));
@@ -24,9 +28,23 @@
 
 .card {
   min-width: 0;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
+}
+
+/* The tint of the head runs out into the body. */
+.card.card::before {
+  height: calc(var(--space-16) * 2);
+  max-height: 100%;
+  background: linear-gradient(180deg, var(--kind), transparent);
+}
+
+/* Its rows have tints of their own. */
+.groups.groups::before {
+  height: var(--space-16);
+}
+
+.query.query::before {
+  height: calc(var(--space-16) * 1.5);
+  border-radius: inherit;
 }
 
 .grow {
@@ -60,9 +78,13 @@
 /* --- the query --- */
 
 .query {
-  position: relative;
   flex: none;
-  padding: var(--space-2) var(--space-3);
+  /* Suggestions of the text hang out of it. */
+  overflow: visible;
+}
+
+.query:focus-within {
+  z-index: 3;
 }
 
 .top {
@@ -70,6 +92,7 @@
   flex-wrap: wrap;
   gap: calc(var(--space-1) + var(--space-0-5));
   align-items: center;
+  padding: var(--space-2) var(--space-3);
 }
 
 .chips,
@@ -91,11 +114,15 @@
   min-width: 0;
   height: var(--size-target-min);
   border-radius: var(--radius-xs);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
   isolation: isolate;
 }
 
+/* What is asked for, in the colour of values, its name in that of labels (VL-030). */
 .chip {
   position: relative;
+  /* Its words are read on a ground of its own, not on the tint of the head. */
+  background: var(--surface-1);
 }
 
 .chip::before {
@@ -103,8 +130,8 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--accent);
-  opacity: var(--opacity-tag);
+  background: var(--query-value);
+  opacity: var(--opacity-query-chip);
   content: '';
 }
 
@@ -134,11 +161,16 @@
 }
 
 .chipWords em {
-  color: var(--text-muted);
+  color: var(--query-label);
   font-style: normal;
 }
 
+.chip[data-hand] em {
+  color: var(--text-muted);
+}
+
 .chipWords b {
+  color: var(--query-value);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -153,6 +185,10 @@
   min-height: 0;
   height: 100%;
   padding: 0;
+  color: var(--query-value);
+}
+
+.chip[data-hand] .chipOut {
   color: var(--text-muted);
 }
 
@@ -194,16 +230,24 @@
   box-shadow: 0 0 0 calc(var(--border-hairline) * 2) var(--focus);
 }
 
+/* The text, sunk into the card. */
 .line {
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border-top: var(--border-hairline) solid var(--hairline);
+  background: var(--code-surface);
+  box-shadow: inset 0 var(--space-0-5) var(--space-1) var(--shadow-ambient);
+}
+
+.line:last-child {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
 .line:has([data-editor-host]:focus-within) {
-  border-radius: var(--radius-xs);
   outline: calc(var(--border-hairline) * 2) solid var(--focus);
-  outline-offset: 0;
+  outline-offset: calc(var(--border-hairline) * -2);
 }
 
 .editor {
@@ -214,7 +258,6 @@
   --syn-keyword: var(--query-function);
   --syn-label: var(--query-label);
   --syn-string: var(--query-value);
-  --syn-number: var(--text-muted);
 
   flex: 1;
   min-width: 0;
@@ -257,6 +300,11 @@
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+
+.query > .said {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
 }
 
 .said[role='alert'] {
@@ -396,6 +444,7 @@
 }
 
 .by > b {
+  color: var(--kind);
   overflow: hidden;
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
@@ -435,9 +484,13 @@
 
 .groupRows h2 {
   padding: var(--space-2) var(--space-2) var(--space-1);
-  color: var(--text-muted);
+  color: var(--kind);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
+}
+
+.groupRows h2[data-look] {
+  color: var(--state-text);
 }
 
 .groupRows ul,
@@ -455,6 +508,8 @@
 }
 
 .group {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, auto) minmax(var(--space-6), 1fr) auto;
   column-gap: calc(var(--space-1) + var(--space-0-5));
@@ -480,9 +535,31 @@
   cursor: default;
 }
 
+/* What needs a look is lit in the colour of its state, as the lines of a log are. */
+:is(.group[data-look], .trace[data-failed])::before {
+  position: absolute;
+  inset: 0 0 var(--border-hairline);
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--state-colour), transparent 180%);
+  content: '';
+  opacity: var(--opacity-chip);
+  pointer-events: none;
+}
+
+:is(.group[data-look]:not([aria-pressed='true']), .trace[data-failed]) {
+  border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: inset var(--size-log-level-bar) 0 0 var(--state-colour);
+}
+
+/* Chosen: a value of the query, in the colour of values. */
 .group[aria-pressed='true'] {
-  background: var(--accent-wash);
-  box-shadow: inset var(--size-focus-ring) 0 0 var(--accent);
+  background: var(--row-hover);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--query-value);
+}
+
+.group[aria-pressed='true'] > b {
+  color: var(--query-value);
 }
 
 .group:focus-visible {
@@ -528,10 +605,10 @@
   max-width: calc(var(--space-16) + var(--space-0-5));
   height: calc(var(--space-4) + var(--border-hairline));
   padding: var(--space-0-5) 0;
-  color: var(--text-muted);
+  color: var(--kind);
 }
 
-.slow {
+.group[data-look] > .spark {
   color: var(--state-colour);
 }
 
@@ -560,7 +637,7 @@
 
 .amount b,
 .selected b {
-  color: var(--text);
+  color: var(--kind);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -706,7 +783,7 @@
 }
 
 .listHead h2 {
-  color: var(--text);
+  color: var(--kind);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
@@ -718,6 +795,8 @@
 }
 
 .trace {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns:
     minmax(calc(var(--space-16) - var(--space-0-5)), auto)
@@ -750,7 +829,12 @@
   white-space: nowrap;
 }
 
+.trace[data-slow]:not([data-failed]) > b {
+  color: var(--state-text);
+}
+
 .when {
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -775,7 +859,11 @@
   min-width: calc(var(--border-hairline) * 2);
   height: 100%;
   border-radius: var(--radius-tag);
-  background: var(--ramp-3);
+  background: linear-gradient(90deg, transparent -60%, var(--bar, var(--kind)));
+}
+
+.trace:is([data-slow], [data-failed]) {
+  --bar: var(--state-colour);
 }
 
 .found,

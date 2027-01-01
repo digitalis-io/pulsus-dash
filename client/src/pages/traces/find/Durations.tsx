@@ -36,6 +36,7 @@ import {
   type Cell,
   type DurationGrid,
 } from './bucketGrid';
+import browse from '../../explore/browse/browse.module.css';
 import { GridTable } from './GridTable';
 import { layWords, paintGrid, Place, PLOT } from './paintGrid';
 import { Failed, Slow } from './Reading';
@@ -107,7 +108,8 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
 
   return (
     <section
-      className={cx(styles['card'], styles['picture'])}
+      className={cx(browse['tray'], styles['card'], styles['picture'])}
+      data-kind="metric"
       aria-label={tf(p.ofRequests ? 'pic.name' : 'pic.name.steps')}
       data-old={state.isOld ? '' : undefined}
       data-picture=""
