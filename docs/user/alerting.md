@@ -185,6 +185,14 @@ ago isn't known, as after an outage. An alert that didn't fire is only not met b
 fired on it is over when the lines stop, and its incident is closed; one on *too few* lines fires on. A log shipper that died looks just the same: switch on **Also tell me when the data stops**, and
 no lines are missing data again, or add a [No data condition](#rule-kinds-and-conditions). This goes for `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` of lines, with `sum`, `max` and the like around them,
 multiplied or divided by a number; not for `unwrap`, `topk` and `bottomk`, a ratio of two counts, or other arithmetic such as `100 - …`. A query that fails is never 0.
+The list of rules and the rule's page then say **No lines** in place of **No data**, unless the switch is on; boards still say **No data**.
+
+Know this of counts of log lines:
+
+- A rule on *too few* lines never fires if the lines stop at once, from many to none: an alert begins only with a count that is there. Switch on **Also tell me when the data stops**, or add a
+  No data condition.
+- A rule on too few lines with an alert for each pod or host fires on when the pod of an alert that fires is taken away: its count stays 0. Where you can, count the lines of all pods together.
+- Lines that arrive late can end an alert: the check finds none yet, and that is 0. **Keep firing for** helps: the alert ends only once the condition hasn't been met for that long.
 
 A query that answers only while something is wrong, such as `rate(errors[5m]) > 5` or `absent(up)`, finds nothing when all is fine, and that looks like missing data: its alert ends as
 **Data stopped**, and what it opened stays open. Write the query without the comparison and put the limit in the condition; for `absent`, take a [No data condition](#rule-kinds-and-conditions).
@@ -422,7 +430,7 @@ list is in [finding rules](#finding-rules).
 A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
 order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is also **no data**, instead of
 pending, resolved or normal, when the last evaluation found none, whether or not the rule [tells of that](#missing-data); a firing rule then
-says **No data now** below it. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
+says **No data now** below it. A rule that counts log lines is **no lines** instead. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
 shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
 colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
 tooltip), or **Never**. During an upgrade a server of the previous version shows the state as
