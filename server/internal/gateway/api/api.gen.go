@@ -1280,6 +1280,27 @@ func (e AnnotationKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditBreakWhy.
+const (
+	AuditBreakWhyChanged AuditBreakWhy = "changed"
+	AuditBreakWhyEnd     AuditBreakWhy = "end"
+	AuditBreakWhyGap     AuditBreakWhy = "gap"
+)
+
+// Valid indicates whether the value is a known member of the AuditBreakWhy enum.
+func (e AuditBreakWhy) Valid() bool {
+	switch e {
+	case AuditBreakWhyChanged:
+		return true
+	case AuditBreakWhyEnd:
+		return true
+	case AuditBreakWhyGap:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditChange.
 const (
 	AuditChangeAccess  AuditChange = "access"
@@ -1307,6 +1328,24 @@ func (e AuditChange) Valid() bool {
 	case AuditChangeRestore:
 		return true
 	case AuditChangeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditCheckStart.
+const (
+	AuditCheckStartContinues AuditCheckStart = "continues"
+	AuditCheckStartFirst     AuditCheckStart = "first"
+)
+
+// Valid indicates whether the value is a known member of the AuditCheckStart enum.
+func (e AuditCheckStart) Valid() bool {
+	switch e {
+	case AuditCheckStartContinues:
+		return true
+	case AuditCheckStartFirst:
 		return true
 	default:
 		return false
@@ -1483,19 +1522,19 @@ func (e AxisScaleKind) Valid() bool {
 
 // Defines values for BoardChangeDid.
 const (
-	Added   BoardChangeDid = "added"
-	Changed BoardChangeDid = "changed"
-	Removed BoardChangeDid = "removed"
+	BoardChangeDidAdded   BoardChangeDid = "added"
+	BoardChangeDidChanged BoardChangeDid = "changed"
+	BoardChangeDidRemoved BoardChangeDid = "removed"
 )
 
 // Valid indicates whether the value is a known member of the BoardChangeDid enum.
 func (e BoardChangeDid) Valid() bool {
 	switch e {
-	case Added:
+	case BoardChangeDidAdded:
 		return true
-	case Changed:
+	case BoardChangeDidChanged:
 		return true
-	case Removed:
+	case BoardChangeDidRemoved:
 		return true
 	default:
 		return false
@@ -4481,6 +4520,7 @@ func (e RestoredRuleReason) Valid() bool {
 // Defines values for RetentionPolicyDomain.
 const (
 	AlertHistory RetentionPolicyDomain = "alert_history"
+	Audit        RetentionPolicyDomain = "audit"
 	EvalHealth   RetentionPolicyDomain = "eval_health"
 )
 
@@ -4488,6 +4528,8 @@ const (
 func (e RetentionPolicyDomain) Valid() bool {
 	switch e {
 	case AlertHistory:
+		return true
+	case Audit:
 		return true
 	case EvalHealth:
 		return true
@@ -8749,8 +8791,59 @@ type AttemptPage struct {
 // AuditAction Every action that the log can have
 type AuditAction = string
 
+// AuditBreak The first fault; absent if there is none. What comes after it was not looked at
+type AuditBreak struct {
+	// After The id of the one before it; absent if it is the oldest
+	After *string `json:"after,omitempty"`
+
+	// At Its time
+	At *time.Time `json:"at,omitempty"`
+
+	// Id The entry where it shows; of end the last one that is there, absent if none is left
+	Id *string `json:"id,omitempty"`
+
+	// Why changed: the entry id is not as it was written. gap: it does not follow on from the one before it, so something between them is missing, or one of the two was put in. end: the log does not end with what was written last
+	Why AuditBreakWhy `json:"why"`
+}
+
+// AuditBreakWhy changed: the entry id is not as it was written. gap: it does not follow on from the one before it, so something between them is missing, or one of the two was put in. end: the log does not end with what was written last
+type AuditBreakWhy string
+
 // AuditChange What kind of change an action is
 type AuditChange string
+
+// AuditCheck defines model for AuditCheck.
+type AuditCheck struct {
+	// Broken The first fault; absent if there is none. What comes after it was not looked at
+	Broken *AuditBreak `json:"broken,omitempty"`
+
+	// Checked How many entries of this part are as they were written, up to the first fault
+	Checked int64 `json:"checked"`
+
+	// From The time of the first of them; absent without any
+	From *time.Time `json:"from,omitempty"`
+
+	// Hash The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew
+	Hash *string `json:"hash,omitempty"`
+
+	// Next The log goes on: send this as after. Absent when the check is done
+	Next *string `json:"next,omitempty"`
+
+	// Start Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+	Start *AuditCheckStart `json:"start,omitempty"`
+
+	// To The time of the last of them
+	To *time.Time `json:"to,omitempty"`
+}
+
+// AuditCheckStart Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+type AuditCheckStart string
+
+// AuditCheckRequest defines model for AuditCheckRequest.
+type AuditCheckRequest struct {
+	// After next of the part before; absent: from the oldest entry
+	After *string `json:"after,omitempty"`
+}
 
 // AuditEntry defines model for AuditEntry.
 type AuditEntry struct {
@@ -12772,6 +12865,9 @@ type RestoredRuleReason string
 
 // RetentionPolicy defines model for RetentionPolicy.
 type RetentionPolicy struct {
+	// BackUntil Of the audit log after a shorter class: until then nothing that it hides is deleted, and a longer class brings it back
+	BackUntil *time.Time `json:"backUntil,omitempty"`
+
 	// ChangedAt The last change; absent while the domain has its default
 	ChangedAt *time.Time `json:"changedAt,omitempty"`
 
@@ -12807,6 +12903,9 @@ type RetentionPolicyList struct {
 // RetentionPut defines model for RetentionPut.
 type RetentionPut struct {
 	Class int64 `json:"class"`
+
+	// Confirm For a shorter class of the audit log: hint.confirm of the 409 that says what would go
+	Confirm *string `json:"confirm,omitempty"`
 }
 
 // RetentionSaveResult defines model for RetentionSaveResult.

@@ -7,7 +7,8 @@
 SELECT d.domain::text AS domain, COALESCE(p.rclass, pulsus_retention_default(d.domain))::bigint AS rclass,
   p.changed_at, p.floor_min, p.converged_at, COALESCE(p.purged_rows, 0)::bigint AS purged_rows,
   COALESCE(p.moved_rows, 0)::bigint AS moved_rows,
-  pulsus_retention_floor(d.domain, COALESCE(p.rclass, pulsus_retention_default(d.domain)), p.floor_min)::timestamptz AS floor
+  pulsus_retention_floor(d.domain, COALESCE(p.rclass, pulsus_retention_default(d.domain)), p.floor_min)::timestamptz AS floor,
+  pulsus_audit_back(p.rclass, p.floor_min, p.back_until, p.back_floor)::timestamptz AS back_until
 FROM unnest(sqlc.arg(domains)::text[]) WITH ORDINALITY AS d(domain, ord)
 LEFT JOIN retention_policies p ON p.org_id = pulsus_org() AND p.domain = d.domain
 ORDER BY d.ord;
@@ -22,7 +23,8 @@ ON CONFLICT DO NOTHING;
 -- of the domain serialise on it.
 -- name: LockRetentionPolicy :one
 SELECT domain, rclass, changed_at, floor_min, converged_at, purged_rows, moved_rows,
-  pulsus_retention_floor(domain, rclass, floor_min)::timestamptz AS floor
+  pulsus_retention_floor(domain, rclass, floor_min)::timestamptz AS floor,
+  pulsus_audit_back(rclass, floor_min, back_until, back_floor)::timestamptz AS back_until
 FROM retention_policies WHERE org_id = pulsus_org() AND domain = sqlc.arg(domain)
 FOR UPDATE;
 
@@ -69,3 +71,22 @@ SELECT p.org_id, p.domain, sqlc.arg(tbl)::text, clock_timestamp(), false, p.chan
 FROM retention_policies p WHERE p.org_id = pulsus_org() AND p.domain = sqlc.arg(domain)
 ON CONFLICT (org_id, domain, tbl) DO UPDATE SET last_worked_at = EXCLUDED.last_worked_at, clean = false,
   changed_at = EXCLUDED.changed_at;
+
+-- SetAuditRetention changes the class of the audit log (#992), whose entries never move, so it is converged at once. What is hidden and what can be taken back the trigger works out
+-- (pulsus_audit_class). The caller holds the lock that the drop takes.
+-- name: SetAuditRetention :one
+UPDATE retention_policies p SET rclass = sqlc.arg(rclass), changed_at = now(), changed_by = sqlc.narg(changed_by), converged_at = now()
+WHERE p.org_id = pulsus_org() AND p.domain = 'audit'
+RETURNING p.domain, p.rclass, p.changed_at, p.floor_min, p.converged_at, p.purged_rows, p.moved_rows,
+  pulsus_retention_floor(p.domain, p.rclass, p.floor_min)::timestamptz AS floor,
+  pulsus_audit_back(p.rclass, p.floor_min, p.back_until, p.back_floor)::timestamptz AS back_until;
+
+-- LockAuditPartitions is the lock of pulsus_audit_partitions_maintain.
+-- name: LockAuditPartitions :exec
+SELECT pg_advisory_xact_lock(8103502347670585347);
+
+-- AuditEntriesGoing is the floor that another class of the audit log would have, and how many of the entries that are seen now would be below it, counted up to lim.
+-- name: AuditEntriesGoing :one
+SELECT f.floor::timestamptz AS floor, (SELECT count(*) FROM (SELECT 1 FROM audit_events e
+    WHERE e.org_id = pulsus_org() AND e.rclass = 13 AND e.at < f.floor LIMIT sqlc.arg(lim)::int) x)::bigint AS entries
+FROM (SELECT pulsus_retention_floor('audit', sqlc.arg(rclass)::bigint, p.floor_min) AS floor FROM retention_policies p WHERE p.org_id = pulsus_org() AND p.domain = 'audit') f;

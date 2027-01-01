@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.299-rc · 2027-01-01 |
+| **Version** | 1.302-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1404,6 +1404,14 @@ the merge train), nightly (release blocker).
 | `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024 and 1280 px | PR | yes |
 | `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export | PR | yes |
 | `golden:audit` | #992: The list with an entry open, what is withheld and nothing found, in both themes, wide and on a phone | PR | yes |
+| `itest:audit-retention` | #992: The audit log's class longer and shorter over 40 months and two organisations: what the 409 says, hidden at once, taken back whole and in steps, too late; a month goes only when nobody keeps it; the cut continues the chain; `itest:audit-administrators`: no token changes it | PR | yes |
+| `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
+| `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day; a dump of the data alone keeps a policy (needs `pg_dump`) | PR | yes |
+| `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning or all of it, and none else; it waits for a writer and holds others up for a moment | PR | yes |
+| `itest:audit-check` | #992: Each column of an entry changed, entries removed, put in with a right hash, or moved, at the beginning, in the middle and at the end, the head or the cut touched: the fault and its entry, in parts of any size; untouched there is none | PR | yes |
+| `itest:audit-check-old`, `itest:audit-check-beside` | #992: No fault by hidden and dropped months, by nothing new enough, by writers beside it; going on after an entry that is gone or too old | PR | yes |
+| `itest:audit-check-many`, `unit:audit-check-route` | #992: 45,000 entries and large diffs in bounded parts, time and memory; the answer, the log, what is refused, one at a time | PR | yes |
+| `itest:audit-check-command` | #992: What `audit check` says of an empty, a sound and a broken log, and its exit codes | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
 | `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
@@ -2496,14 +2504,17 @@ Meta-testing:
 | 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
-| 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.291-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
-| 1.292-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
-| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.294-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
-| 1.295-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
-| 1.296-rc | 2027-01-01 | #992: §7.1 `itest:audit-export`, `itest:audit-export-access`, `itest:audit-export-thing`, `unit:audit-export-broken`, `unit:audit-export-stopping` |
-| 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
-| 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
-| 1.299-rc | 2027-01-01 | #992: §7.1 `unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-links`, `e2e:audit`, `e2e:audit-http`, `golden:audit` |
+| 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
+| 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
+| 1.292-rc | 2027-01-01 | #992: §7.1 `itest:audit-export`, `itest:audit-export-access`, `itest:audit-export-thing`, `unit:audit-export-broken`, `unit:audit-export-stopping` |
+| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
+| 1.294-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
+| 1.295-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore`, `itest:audit-cuts-migration` |
+| 1.296-rc | 2027-01-01 | #992: §7.1 `itest:audit-check`, `itest:audit-check-old`, `itest:audit-check-beside`, `itest:audit-check-many`, `unit:audit-check-route` |
+| 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-check-command` |
+| 1.298-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.299-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.300-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
+| 1.301-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
+| 1.302-rc | 2027-01-01 | #992: §7.1 `unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-links`, `e2e:audit`, `e2e:audit-http`, `golden:audit` |

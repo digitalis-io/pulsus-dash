@@ -1364,6 +1364,20 @@ paths:
         '403': { description: 'The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: 'Another export is running on this server (hint.reason audit.export.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/audit/check:
+    post:
+      operationId: checkAuditLog
+      summary: 'Whether the audit log is as it was written'
+      tags: [audit]
+      description: 'Follows the chain of hashes through one part of the log, up to 20,000 entries or 2 s, from the oldest entry that is kept or after the one named, to the first fault (T11-017). While next is there the log goes on: ask again with it as after. Entries that are written meanwhile are no fault. It changes nothing and leaves no entry. One runs at a time on each server. Hand-written handler; excluded from server generation.'
+      x-permission: audit.read
+      requestBody: { required: false, content: { application/json: { schema: { $ref: '#/components/schemas/AuditCheckRequest' } } } }
+      responses:
+        '200': { description: 'What was found in this part', content: { application/json: { schema: { $ref: '#/components/schemas/AuditCheck' } } } }
+        '400': { description: 'Another body (audit.check.invalid), or no entry has the id after (/after audit.after.invalid): check from the beginning', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'Another check is running on this server (hint.reason audit.check.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store unavailable, or a read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/audit/{id}:
     get:
       operationId: getAuditEntry
@@ -1380,7 +1394,7 @@ paths:
   /api/dash/v1/retention:
     get:
       operationId: getRetention
-      summary: 'How long the alert history is kept'
+      summary: 'How long the alert history and the audit log are kept'
       tags: [alerting]
       description: 'The organisation''s retention class of each domain (T11-009, T11 Table 4.11a, plan #641), in a fixed order; a domain never changed reads its default class without changedAt. converging is true while rows of an earlier class are still being moved or purged. Hand-written handler; excluded from server generation.'
       x-permission: retention.write
@@ -1392,15 +1406,17 @@ paths:
       operationId: putRetention
       summary: 'Change how long one kind of history is kept'
       tags: [alerting]
-      description: 'Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation.'
+      description: 'Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. For the audit log (audit, #992) a shorter class needs confirm, else it is a 409 that says what would go; for 7 days nothing that it hides is deleted, and a longer class brings it back. No access token can change that domain. Hand-written handler; excluded from server generation.'
       x-permission: retention.write
       parameters:
         - { name: domain, in: path, required: true, schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionPut' } } } }
       responses:
         '200': { description: 'Changed, or unchanged', content: { application/json: { schema: { $ref: '#/components/schemas/RetentionSaveResult' } } } }
-        '400': { description: 'Not exactly {"class": integer} (retention.schema.invalid), or a class the domain does not offer (/class retention.class.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no text (/confirm retention.confirm.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'An access token can''t change how long the audit log is kept (hint.reason token.not_allowed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown domain (retention.domain.unknown), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the partitions could not be locked within 5 s', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
@@ -5386,6 +5402,29 @@ components:
         withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, or about a silence while the redaction policy can''t be used: no name, facts, values and diff' }
         requestId: { type: string }
         diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export' }
+    AuditCheckRequest: { type: object, additionalProperties: false, properties: { after: { type: string, description: 'next of the part before; absent: from the oldest entry' } } }
+    AuditCheck:
+      type: object
+      additionalProperties: false
+      required: [checked]
+      properties:
+        checked: { type: integer, format: int64, description: 'How many entries of this part are as they were written, up to the first fault' }
+        from: { type: string, format: date-time, description: 'The time of the first of them; absent without any' }
+        to: { type: string, format: date-time, description: 'The time of the last of them' }
+        next: { type: string, description: 'The log goes on: send this as after. Absent when the check is done' }
+        start: { type: string, enum: [first, continues], description: 'Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept' }
+        hash: { type: string, description: 'The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew' }
+        broken: { $ref: '#/components/schemas/AuditBreak' }
+    AuditBreak:
+      type: object
+      additionalProperties: false
+      required: [why]
+      description: 'The first fault; absent if there is none. What comes after it was not looked at'
+      properties:
+        why: { type: string, enum: [changed, gap, end], description: 'changed: the entry id is not as it was written. gap: it does not follow on from the one before it, so something between them is missing, or one of the two was put in. end: the log does not end with what was written last' }
+        id: { type: string, description: 'The entry where it shows; of end the last one that is there, absent if none is left' }
+        at: { type: string, format: date-time, description: 'Its time' }
+        after: { type: string, description: 'The id of the one before it; absent if it is the oldest' }
     AuditExportEnd: { type: object, additionalProperties: false, required: [end, entries], properties: { end: { type: boolean, description: 'Always true: the export is whole' }, entries: { type: integer, format: int64, description: 'How many there are before this line' } } }
     AuditList: { type: object, additionalProperties: false, required: [items, more], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }, more: { type: boolean, description: 'There are older ones: ask again with before, the id of the last' } } }
     BoardVersionInfo:
@@ -6780,7 +6819,7 @@ components:
       additionalProperties: false
       required: [domain, unit, class, default, classes, floor, converging]
       properties:
-        domain: { type: string, enum: [alert_history, eval_health] }
+        domain: { type: string, enum: [alert_history, eval_health, audit] }
         unit: { type: string, enum: [month, day], description: The grain of the classes }
         class: { type: integer, format: int64, description: 'The current class, in units' }
         default: { type: integer, format: int64 }
@@ -6788,8 +6827,9 @@ components:
         floor: { type: string, format: date-time, description: 'No row older than this is visible: now less the class, never below what had expired before a change to a longer class' }
         changedAt: { type: string, format: date-time, description: The last change; absent while the domain has its default }
         converging: { type: boolean, description: Rows of an earlier class are still being moved or purged }
+        backUntil: { type: string, format: date-time, description: 'Of the audit log after a shorter class: until then nothing that it hides is deleted, and a longer class brings it back' }
     RetentionPolicyList: { type: object, additionalProperties: false, required: [domains], properties: { domains: { type: array, items: { $ref: '#/components/schemas/RetentionPolicy' } } } }
-    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 } } }
+    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 }, confirm: { type: string, description: 'For a shorter class of the audit log: hint.confirm of the 409 that says what would go' } } }
     RetentionSaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RetentionPolicy' }, changed: { type: boolean } } }
     RedactionPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/RedactionPolicy' } } }
     PolicyMatcher:

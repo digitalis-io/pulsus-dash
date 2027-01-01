@@ -18,8 +18,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// auditClass is the default audit retention class (T11 Table 4.11a): every row is stamped 13
-// until retention_policies exists.
+// auditClass is what every row is stamped with, however long its organisation keeps the log: an entry can't be moved (T11-009).
 const auditClass = 13
 
 // auditTimeFormat is the at field of the audit hash input: UTC with microseconds, as stored.
@@ -27,9 +26,10 @@ const auditTimeFormat = "2006-01-02T15:04:05.000000Z"
 
 // PartitionReport is the result of one partition maintenance run: leaves created and dropped, the
 // audit horizon in whole months after the current one (−1 when the current month has no valid
-// leaf; 0 for the alerting run), and the alerting run's expired leaves kept because another
-// class's organisation still needs rows in them (Held) or left because they could not be locked
-// within 5 s (Busy) (#641, T11-008).
+// leaf; 0 for the alerting run), and the expired leaves that were kept (Held): of the alerting run
+// because another class's organisation still needs rows in them, of the audit log until the clock of
+// the database has run steadily for a day. Busy are the alerting run's that could not be locked
+// within 5 s (#641, T11-008).
 type PartitionReport struct{ Created, Dropped, Horizon, Held, Busy int }
 
 // UserEvent is an entry of the audit log that says what somebody else did to a user's access: a new password (Reset), another role, or whether
