@@ -1,0 +1,121 @@
+{
+ "version": 1,
+ "name": "absence-firing-error-alert",
+ "about": "As absence-firing-error through the state Error",
+ "rule": {
+  "kind": "absence",
+  "condition": {
+   "type": "noData",
+   "over": "3m"
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "error": "alert"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:01:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "error"
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:04:00Z",
+   "from": "firing",
+   "to": "firing",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "firing",
+   "to": "error",
+   "flags": [],
+   "data": "error",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "from": "error",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

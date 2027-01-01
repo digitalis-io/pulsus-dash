@@ -41,7 +41,7 @@ const FIELD_LABEL: Readonly<Record<string, AlertsMessageId>> = {
   for: 'alerts.condition.for',
   keepFiringFor: 'alerts.condition.keepFiringFor',
   severity: 'alerts.details.severity',
-  noData: 'alerts.condition.noDataPolicy',
+  noData: 'alerts.condition.tellNoData',
   error: 'alerts.condition.errorPolicy',
 };
 

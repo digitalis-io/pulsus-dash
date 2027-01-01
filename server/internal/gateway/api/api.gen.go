@@ -373,9 +373,10 @@ func (e AlertFeedServer8Type) Valid() bool {
 
 // Defines values for AlertHistorySummaryLastEvalStatus.
 const (
-	AlertHistorySummaryLastEvalStatusError  AlertHistorySummaryLastEvalStatus = "error"
-	AlertHistorySummaryLastEvalStatusNoData AlertHistorySummaryLastEvalStatus = "noData"
-	AlertHistorySummaryLastEvalStatusOk     AlertHistorySummaryLastEvalStatus = "ok"
+	AlertHistorySummaryLastEvalStatusError   AlertHistorySummaryLastEvalStatus = "error"
+	AlertHistorySummaryLastEvalStatusNoData  AlertHistorySummaryLastEvalStatus = "noData"
+	AlertHistorySummaryLastEvalStatusNoLines AlertHistorySummaryLastEvalStatus = "noLines"
+	AlertHistorySummaryLastEvalStatusOk      AlertHistorySummaryLastEvalStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the AlertHistorySummaryLastEvalStatus enum.
@@ -384,6 +385,8 @@ func (e AlertHistorySummaryLastEvalStatus) Valid() bool {
 	case AlertHistorySummaryLastEvalStatusError:
 		return true
 	case AlertHistorySummaryLastEvalStatusNoData:
+		return true
+	case AlertHistorySummaryLastEvalStatusNoLines:
 		return true
 	case AlertHistorySummaryLastEvalStatusOk:
 		return true
@@ -608,6 +611,27 @@ func (e AlertNotificationPreviewRequestRuleSeverity) Valid() bool {
 	}
 }
 
+// Defines values for AlertOpenOutsideAt.
+const (
+	AlertOpenOutsideAtIncidentio AlertOpenOutsideAt = "incidentio"
+	AlertOpenOutsideAtJira       AlertOpenOutsideAt = "jira"
+	AlertOpenOutsideAtPagerduty  AlertOpenOutsideAt = "pagerduty"
+)
+
+// Valid indicates whether the value is a known member of the AlertOpenOutsideAt enum.
+func (e AlertOpenOutsideAt) Valid() bool {
+	switch e {
+	case AlertOpenOutsideAtIncidentio:
+		return true
+	case AlertOpenOutsideAtJira:
+		return true
+	case AlertOpenOutsideAtPagerduty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertOverlayMarkKind.
 const (
 	AlertOverlayMarkKindOnset    AlertOverlayMarkKind = "onset"
@@ -701,6 +725,30 @@ func (e AlertOverlaySpanState) Valid() bool {
 	}
 }
 
+// Defines values for AlertRuleLastEvalStatus.
+const (
+	AlertRuleLastEvalStatusError   AlertRuleLastEvalStatus = "error"
+	AlertRuleLastEvalStatusNoData  AlertRuleLastEvalStatus = "noData"
+	AlertRuleLastEvalStatusNoLines AlertRuleLastEvalStatus = "noLines"
+	AlertRuleLastEvalStatusOk      AlertRuleLastEvalStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AlertRuleLastEvalStatus enum.
+func (e AlertRuleLastEvalStatus) Valid() bool {
+	switch e {
+	case AlertRuleLastEvalStatusError:
+		return true
+	case AlertRuleLastEvalStatusNoData:
+		return true
+	case AlertRuleLastEvalStatusNoLines:
+		return true
+	case AlertRuleLastEvalStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertRuleImportItemAction.
 const (
 	AlertRuleImportItemActionCreate    AlertRuleImportItemAction = "create"
@@ -778,9 +826,10 @@ func (e AlertRuleListAppliedLink) Valid() bool {
 
 // Defines values for AlertRuleListItemLastEvalStatus.
 const (
-	AlertRuleListItemLastEvalStatusError  AlertRuleListItemLastEvalStatus = "error"
-	AlertRuleListItemLastEvalStatusNoData AlertRuleListItemLastEvalStatus = "noData"
-	AlertRuleListItemLastEvalStatusOk     AlertRuleListItemLastEvalStatus = "ok"
+	AlertRuleListItemLastEvalStatusError   AlertRuleListItemLastEvalStatus = "error"
+	AlertRuleListItemLastEvalStatusNoData  AlertRuleListItemLastEvalStatus = "noData"
+	AlertRuleListItemLastEvalStatusNoLines AlertRuleListItemLastEvalStatus = "noLines"
+	AlertRuleListItemLastEvalStatusOk      AlertRuleListItemLastEvalStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleListItemLastEvalStatus enum.
@@ -789,6 +838,8 @@ func (e AlertRuleListItemLastEvalStatus) Valid() bool {
 	case AlertRuleListItemLastEvalStatusError:
 		return true
 	case AlertRuleListItemLastEvalStatusNoData:
+		return true
+	case AlertRuleListItemLastEvalStatusNoLines:
 		return true
 	case AlertRuleListItemLastEvalStatusOk:
 		return true
@@ -1054,10 +1105,8 @@ func (e AlertRuleSpecKind) Valid() bool {
 
 // Defines values for AlertRuleSpecNoData.
 const (
-	AlertRuleSpecNoDataAlert    AlertRuleSpecNoData = "alert"
-	AlertRuleSpecNoDataIgnore   AlertRuleSpecNoData = "ignore"
-	AlertRuleSpecNoDataKeepLast AlertRuleSpecNoData = "keepLast"
-	AlertRuleSpecNoDataOk       AlertRuleSpecNoData = "ok"
+	AlertRuleSpecNoDataAlert  AlertRuleSpecNoData = "alert"
+	AlertRuleSpecNoDataIgnore AlertRuleSpecNoData = "ignore"
 )
 
 // Valid indicates whether the value is a known member of the AlertRuleSpecNoData enum.
@@ -1066,10 +1115,6 @@ func (e AlertRuleSpecNoData) Valid() bool {
 	case AlertRuleSpecNoDataAlert:
 		return true
 	case AlertRuleSpecNoDataIgnore:
-		return true
-	case AlertRuleSpecNoDataKeepLast:
-		return true
-	case AlertRuleSpecNoDataOk:
 		return true
 	default:
 		return false
@@ -4630,6 +4675,7 @@ const (
 	RuleStateError    RuleState = "error"
 	RuleStateFiring   RuleState = "firing"
 	RuleStateNodata   RuleState = "nodata"
+	RuleStateNolines  RuleState = "nolines"
 	RuleStateNormal   RuleState = "normal"
 	RuleStatePaused   RuleState = "paused"
 	RuleStatePending  RuleState = "pending"
@@ -4644,6 +4690,8 @@ func (e RuleState) Valid() bool {
 	case RuleStateFiring:
 		return true
 	case RuleStateNodata:
+		return true
+	case RuleStateNolines:
 		return true
 	case RuleStateNormal:
 		return true
@@ -6991,6 +7039,14 @@ type AlertBacktestRequest struct {
 	To      int64   `json:"to"`
 }
 
+// AlertDataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+type AlertDataStopped struct {
+	Count int64 `json:"count"`
+
+	// Since Since when the first has none
+	Since EpochMs `json:"since"`
+}
+
 // AlertEvent One run of one alert instance in firing, nodata or error (#792, T16-043). at is its address: a time inside the run, its start when that is known. startsBefore: it is over and began before the kept history; start is then only the latest it can have begun.
 type AlertEvent struct {
 	// AckedAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
@@ -7006,7 +7062,7 @@ type AlertEvent struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 	EndedBy  *AlertEventEndedBy `json:"endedBy,omitempty"`
 	Instance string             `json:"instance"`
 
@@ -7038,7 +7094,7 @@ type AlertEvent struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+// AlertEventEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 type AlertEventEndedBy string
 
 // AlertEventState defines model for AlertEvent.State.
@@ -7066,7 +7122,7 @@ type AlertEventDetail struct {
 	// End Absent while it runs
 	End *EpochMs `json:"end,omitempty"`
 
-	// EndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+	// EndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 	EndedBy     *AlertEventDetailEndedBy `json:"endedBy,omitempty"`
 	For         *string                  `json:"for,omitempty"`
 	HeadVersion *int64                   `json:"headVersion,omitempty"`
@@ -7142,7 +7198,7 @@ type AlertEventDetail struct {
 	Value *string `json:"value,omitempty"`
 }
 
-// AlertEventDetailEndedBy The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+// AlertEventDetailEndedBy The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
 type AlertEventDetailEndedBy string
 
 // AlertEventDetailState defines model for AlertEventDetail.State.
@@ -7650,6 +7706,19 @@ type AlertNotificationPreviewRequest_Firing struct {
 // AlertNotificationPreviewRequestRuleSeverity defines model for AlertNotificationPreviewRequest.Rule.Severity.
 type AlertNotificationPreviewRequestRuleSeverity string
 
+// AlertOpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+type AlertOpenOutside struct {
+	// At Where, by the kinds of integration of the contact point, in the order of their names
+	At    []AlertOpenOutsideAt `json:"at"`
+	Count int64                `json:"count"`
+
+	// Since Since when the first has no data; absent when that isn't known of one
+	Since *EpochMs `json:"since,omitempty"`
+}
+
+// AlertOpenOutsideAt defines model for AlertOpenOutside.At.
+type AlertOpenOutsideAt string
+
 // AlertOverlayCounts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
 type AlertOverlayCounts struct {
 	Error       int64 `json:"error"`
@@ -7709,18 +7778,29 @@ type AlertOverlayStep struct {
 
 // AlertRule defines model for AlertRule.
 type AlertRule struct {
-	Etag string `json:"etag"`
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
+	Etag        string            `json:"etag"`
 
 	// Folder The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release
-	Folder     *string          `json:"folder,omitempty"`
-	Kind       string           `json:"kind"`
-	LinkStatus []RuleLinkStatus `json:"linkStatus"`
-	Links      struct {
+	Folder *string `json:"folder,omitempty"`
+	Kind   string  `json:"kind"`
+
+	// LastEvalAt ms since the Unix epoch, up to 9999-12-31T23:59:59.999Z
+	LastEvalAt *EpochMs `json:"lastEvalAt,omitempty"`
+
+	// LastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
+	LastEvalStatus *AlertRuleLastEvalStatus `json:"lastEvalStatus,omitempty"`
+	LinkStatus     []RuleLinkStatus         `json:"linkStatus"`
+	Links          struct {
 		Count int64 `json:"count"`
 	} `json:"links"`
 
 	// ManagedBy The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)
 	ManagedBy *string `json:"managedBy,omitempty"`
+
+	// OpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+	OpenOutside *AlertOpenOutside `json:"openOutside,omitempty"`
 
 	// Paused The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume
 	Paused        bool          `json:"paused"`
@@ -7735,6 +7815,9 @@ type AlertRule struct {
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
+
+// AlertRuleLastEvalStatus What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
+type AlertRuleLastEvalStatus string
 
 // AlertRuleBatch 1 to 8 rule specs created all or none (#527, ALR-090): each item is an AlertRuleWrite.
 type AlertRuleBatch struct {
@@ -7891,6 +7974,9 @@ type AlertRuleListItem struct {
 	// Counts The rule's instances per non-normal state
 	Counts InstanceCounts `json:"counts"`
 
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
+
 	// Etag The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too
 	Etag string `json:"etag"`
 	Kind string `json:"kind"`
@@ -7905,12 +7991,15 @@ type AlertRuleListItem struct {
 	// ManagedBy The source that manages the rule (#672): git:<repo> or terraform; absent when none
 	ManagedBy *string `json:"managedBy,omitempty"`
 
+	// OpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+	OpenOutside *AlertOpenOutside `json:"openOutside,omitempty"`
+
 	// OwnerTeam The head spec's ownerTeam (#529)
 	OwnerTeam string `json:"ownerTeam"`
 	Paused    bool   `json:"paused"`
 	Severity  string `json:"severity"`
 
-	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+	// State paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
 	State     RuleState `json:"state"`
 	Title     string    `json:"title"`
 	Uid       string    `json:"uid"`
@@ -7944,6 +8033,9 @@ type AlertRuleOverlay struct {
 	// Counts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
 	Counts AlertOverlayCounts `json:"counts"`
 
+	// DataStopped The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003).
+	DataStopped *AlertDataStopped `json:"dataStopped,omitempty"`
+
 	// For The head spec's for
 	For     string                  `json:"for"`
 	Kind    string                  `json:"kind"`
@@ -7960,7 +8052,7 @@ type AlertRuleOverlay struct {
 	Severity  AlertRuleOverlaySeverity `json:"severity"`
 	Spans     []AlertOverlaySpan       `json:"spans"`
 
-	// State Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+	// State Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
 	State AlertRuleOverlayState `json:"state"`
 	Steps []AlertOverlayStep    `json:"steps"`
 
@@ -7978,7 +8070,7 @@ type AlertRuleOverlayProblem string
 // AlertRuleOverlaySeverity defines model for AlertRuleOverlay.Severity.
 type AlertRuleOverlaySeverity string
 
-// AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+// AlertRuleOverlayState Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
 type AlertRuleOverlayState string
 
 // AlertRulePin A pin (#579): board, and either panel with refs (an existing panel) or newPanel true
@@ -8062,20 +8154,22 @@ type AlertRuleSpec struct {
 		Label string `json:"label"`
 		Value string `json:"value"`
 	} `json:"filters,omitempty"`
-	For           string                `json:"for"`
-	Interval      string                `json:"interval"`
-	KeepFiringFor *string               `json:"keepFiringFor,omitempty"`
-	Kind          AlertRuleSpecKind     `json:"kind"`
-	Labels        *map[string]string    `json:"labels,omitempty"`
-	Links         *[]RuleLink           `json:"links,omitempty"`
-	NoData        *AlertRuleSpecNoData  `json:"noData,omitempty"`
-	Notify        *bool                 `json:"notify,omitempty"`
-	OwnerTeam     string                `json:"ownerTeam"`
-	Queries       []RuleQuery           `json:"queries"`
-	Severity      AlertRuleSpecSeverity `json:"severity"`
-	SloRef        *string               `json:"sloRef,omitempty"`
-	Tenant        *string               `json:"tenant,omitempty"`
-	Title         string                `json:"title"`
+	For           string             `json:"for"`
+	Interval      string             `json:"interval"`
+	KeepFiringFor *string            `json:"keepFiringFor,omitempty"`
+	Kind          AlertRuleSpecKind  `json:"kind"`
+	Labels        *map[string]string `json:"labels,omitempty"`
+	Links         *[]RuleLink        `json:"links,omitempty"`
+
+	// NoData Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
+	NoData    *AlertRuleSpecNoData  `json:"noData,omitempty"`
+	Notify    *bool                 `json:"notify,omitempty"`
+	OwnerTeam string                `json:"ownerTeam"`
+	Queries   []RuleQuery           `json:"queries"`
+	Severity  AlertRuleSpecSeverity `json:"severity"`
+	SloRef    *string               `json:"sloRef,omitempty"`
+	Tenant    *string               `json:"tenant,omitempty"`
+	Title     string                `json:"title"`
 
 	// VarAll The All markers (#570): a name of vars whose board selection was All, and the regex the board sends for it
 	VarAll *map[string]string `json:"varAll,omitempty"`
@@ -8090,7 +8184,7 @@ type AlertRuleSpecError string
 // AlertRuleSpecKind defines model for AlertRuleSpec.Kind.
 type AlertRuleSpecKind string
 
-// AlertRuleSpecNoData defines model for AlertRuleSpec.NoData.
+// AlertRuleSpecNoData Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
 type AlertRuleSpecNoData string
 
 // AlertRuleSpecSeverity defines model for AlertRuleSpec.Severity.
@@ -12808,7 +12902,7 @@ type RuleQueryLang string
 // RuleQueryRef defines model for RuleQuery.Ref.
 type RuleQueryRef string
 
-// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+// RuleState paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
 type RuleState string
 
 // SavedQuery defines model for SavedQuery.

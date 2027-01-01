@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "resume-error-first",
- "about": "Resuming always leaves Paused for Normal: the first error after a resume is skipped under error alert, yet the instance is Normal; the second enters Error (#616)",
+ "about": "Resuming always leaves Paused: the first error after a resume is skipped under error alert, yet the instance is Firing again, as before the pause; the second enters Error (#616)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -70,7 +70,7 @@
   {
    "t": "2026-01-01T12:03:00Z",
    "from": "paused",
-   "to": "normal",
+   "to": "firing",
    "flags": [],
    "data": "error",
    "history": true,
@@ -78,7 +78,7 @@
   },
   {
    "t": "2026-01-01T12:04:00Z",
-   "from": "normal",
+   "from": "firing",
    "to": "error",
    "flags": [],
    "data": "error",

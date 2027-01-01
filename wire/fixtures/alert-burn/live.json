@@ -1052,22 +1052,6 @@
    "resolved"
   ],
   [
-   100,
-   {
-    "service": "a"
-   },
-   "normal",
-   "nodata"
-  ],
-  [
-   102,
-   {
-    "service": "a"
-   },
-   "nodata",
-   "normal"
-  ],
-  [
    102,
    {
     "service": "b"

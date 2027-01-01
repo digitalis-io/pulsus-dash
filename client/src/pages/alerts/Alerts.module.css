@@ -538,7 +538,43 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* What a rule whose data stopped has open outside. */
+.outside {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font-size: var(--font-size-sm);
+}
+
+/* What is said of a rule's missing data in the list: a line below it, in its colour. */
+.ruleTable tbody .noteRow td {
+  height: auto;
+  padding-block: 0 var(--space-2);
+  border-top: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  white-space: normal;
+}
+
 /* Queries */
+
+.shortWindow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font-size: var(--font-size-sm);
+}
+
+.shortWindow > p {
+  margin: 0;
+}
 
 .queriesCard {
   background:
@@ -652,6 +688,19 @@
 
 .refField {
   min-width: calc(var(--size-control) * 3);
+}
+
+.failing > summary {
+  width: fit-content;
+  min-height: var(--size-target-min);
+  line-height: var(--size-target-min);
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+}
+
+.failing > .policyField {
+  margin-top: var(--space-1);
 }
 
 .opField,

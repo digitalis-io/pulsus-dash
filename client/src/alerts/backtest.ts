@@ -24,6 +24,7 @@ import {
 } from '../api/types';
 import { useApi } from '../app/providers';
 import { canonicalJson } from '../boards/spec';
+import { zeroWithoutLines } from '../data/logCount';
 import { checkDraft, specFromDraft, type RuleDraft } from './draft';
 import type { Figures, FiguresContext } from './core/figures';
 import { longestTicks } from './core/burn';
@@ -382,10 +383,21 @@ export async function fetchBacktest(
     const back = q.pastMs ?? 0;
     const keep = chunks.map((c) => ({ fromMs: c.fromMs - back, toMs: c.toMs - back }));
     const answers = chunks.map((c) => held.get(c.askFromMs));
-    return joinChunks(answers, q.intervalMs, MAX_SERIES, isolated(), keep);
+    const d = joinChunks(answers, q.intervalMs, MAX_SERIES, isolated(), keep);
+    return d !== 'noData' && countsLines(q.draft, answers) ? { ...d, counts: true } : d;
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
+}
+
+/** Whether the query, as it was planned, counts log lines so that no sample is certainly 0 (T16-003). */
+function countsLines(
+  draft: PreviewDraft,
+  answers: readonly (BacktestChunk | undefined)[],
+): boolean {
+  if (!draft.queries.some((q) => q.lang === 'logql')) return false;
+  const a = answers.find(hasTicks);
+  return a !== undefined && zeroWithoutLines(a.planned.query);
 }
 
 /** The context request's series: every joined series' labels in order, then `{}`. */

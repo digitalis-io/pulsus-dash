@@ -85,7 +85,8 @@ export interface RuleDraft {
   readonly for: string;
   readonly keepFiringFor: string;
   readonly severity: Severity;
-  readonly noData: Policy;
+  /** Missing data is an alert of its own (`noData: alert`). */
+  readonly noDataAlert: boolean;
   readonly error: Policy;
   readonly notify: boolean;
   readonly damping: boolean;
@@ -181,7 +182,7 @@ export function emptyDraft(
     for: '5m',
     keepFiringFor: '0',
     severity: 'SEV3',
-    noData: 'alert',
+    noDataAlert: false,
     error: 'alert',
     notify: true,
     damping: false,
@@ -275,7 +276,7 @@ export function draftFromSpec(s: AlertRuleSpec): RuleDraft {
     for: s.for,
     keepFiringFor: s.keepFiringFor ?? '0',
     severity: isSeverity(s.severity) ? s.severity : 'SEV3',
-    noData: isPolicy(s.noData) ? s.noData : 'alert',
+    noDataAlert: s.noData === 'alert',
     error: isPolicy(s.error) ? s.error : 'alert',
     notify: s.notify ?? true,
     damping: s.damping ?? false,
@@ -473,7 +474,7 @@ export function specFromDraft(d: RuleDraft): AlertRuleSpec {
     for: d.for,
     ...(has('keepFiringFor', d.keepFiringFor === '0') ? { keepFiringFor: d.keepFiringFor } : {}),
     severity: d.severity,
-    ...(has('noData', d.noData === 'alert') ? { noData: d.noData } : {}),
+    ...(has('noData', !d.noDataAlert) ? { noData: d.noDataAlert ? 'alert' : 'ignore' } : {}),
     ...(has('error', d.error === 'alert') ? { error: d.error } : {}),
     ...(has('notify', d.notify) ? { notify: d.notify } : {}),
     ...(has('damping', !d.damping) ? { damping: d.damping } : {}),

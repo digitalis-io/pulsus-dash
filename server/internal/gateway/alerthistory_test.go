@@ -20,7 +20,7 @@ import (
 
 // TestParseQueries (#576 §3.2): every refusal of the state and history routes' query parameters
 // is its exact {pointer, message key}; the valid forms parse, and the rule list's state filter
-// takes each of the seven rule states and nothing else.
+// takes each of the eight rule states and nothing else.
 func TestParseQueries(t *testing.T) {
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	ms := func(t time.Time) string { return strconv.FormatInt(t.UnixMilli(), 10) }
@@ -132,7 +132,7 @@ func TestParseQueries(t *testing.T) {
 			t.Errorf("attempts defaults %q %d, want no cursor and 50", c, n)
 		}
 	})
-	t.Run("seven rule states", func(t *testing.T) {
+	t.Run("eight rule states", func(t *testing.T) {
 		for _, s := range core.RuleStates {
 			f, _, e := listRuleParams(httptest.NewRequest("GET", rulesRoute+"?state="+s, nil))
 			if e != nil || len(f.States) != 1 || f.States[0] != s {

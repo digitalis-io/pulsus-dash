@@ -497,7 +497,7 @@ const KINDS = [
 const UNSUPPORTED_KINDS = ['entityTemplate', 'anomaly', 'journey', 'composite'];
 const CONDITION_TYPES = ['threshold', 'range', 'change', 'noData', 'anomaly', 'sloBurn'];
 const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'];
-const NO_DATA_MODES = ['alert', 'ignore', 'keepLast', 'ok'];
+const ERROR_MODES = ['alert', 'ignore', 'keepLast', 'ok'];
 // Lookups keyed by spec input are Maps, never object literals: an input such as `constructor`
 // or `__proto__` must not reach an inherited property (Go maps have none).
 const CONDITION_OPS: ReadonlyMap<string, readonly string[]> = new Map([
@@ -802,8 +802,9 @@ function validate(r: AlertRuleSpec): FieldError[] {
     add('/keepFiringFor', 'keepFiringFor.invalid');
   }
   if (!SEVERITIES.includes(r.severity)) add('/severity', 'severity.invalid');
-  if (r.noData !== undefined && !NO_DATA_MODES.includes(r.noData)) add('/noData', 'noData.invalid');
-  if (r.error !== undefined && !NO_DATA_MODES.includes(r.error)) add('/error', 'error.invalid');
+  if (r.noData !== undefined && !['ignore', 'alert'].includes(r.noData))
+    add('/noData', 'noData.invalid');
+  if (r.error !== undefined && !ERROR_MODES.includes(r.error)) add('/error', 'error.invalid');
   validateMaps(r, add);
   validateVarAll(r, add);
   const filters = r.filters ?? [];

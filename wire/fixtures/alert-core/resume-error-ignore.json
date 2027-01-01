@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "normal-nodata-ignore",
- "about": "Normal under nodata ignore: data status recorded, health Unknown unless ok (ALR-007, T16-003)",
+ "name": "resume-error-ignore",
+ "about": "Resuming always leaves Paused, even when the first result is skipped: a firing rule resumed into a failing query under error ignore is Firing (#616)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -10,9 +10,9 @@
    "value": 0.02
   },
   "interval": "1m",
-  "for": "5m",
-  "severity": "SEV2",
-  "noData": "ignore"
+  "for": "0",
+  "severity": "SEV1",
+  "error": "ignore"
  },
  "initial": null,
  "ticks": [
@@ -20,56 +20,59 @@
    "t": "2026-01-01T12:00:00Z",
    "result": {
     "kind": "value",
-    "value": 0.01
-   },
-   "health": "ok"
+    "value": 0.03
+   }
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "paused"
+   }
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "paused"
+   }
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "error"
+   }
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
-   },
-   "health": "ok"
+    "kind": "error"
+   }
   }
  ],
  "expect": [
   {
-   "t": "2026-01-01T12:01:00Z",
+   "t": "2026-01-01T12:00:00Z",
    "from": "normal",
-   "to": "normal",
+   "to": "firing",
    "flags": [],
-   "data": "noData",
+   "data": "ok",
    "history": true,
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
-   "from": "normal",
-   "to": "normal",
+   "t": "2026-01-01T12:01:00Z",
+   "from": "firing",
+   "to": "paused",
    "flags": [],
    "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:03:00Z",
+   "from": "paused",
+   "to": "firing",
+   "flags": [],
+   "data": "error",
    "history": true,
    "outbox": true
   }

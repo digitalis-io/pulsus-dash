@@ -9,6 +9,7 @@ import {
   coreRule,
   int,
   mulberry32,
+  oneSeries,
   pick,
   randomData,
   randomRule,
@@ -19,6 +20,7 @@ import { burnData, windowOf } from '../core/burn';
 import { figures, type FiguresContext } from '../core/figures';
 import { prepare, simulate, withPresence, type BacktestData } from '../core/simulate';
 import type { CoreRule } from '../core/types';
+import { handleMessage, newWorkerState } from './backtest.worker';
 import { mergeFigures, ShardCache, simulateShard } from './shard';
 import { ShardSource } from './source';
 import type { ShardPart, ShardRange } from './types';
@@ -76,7 +78,8 @@ describe('sharded backtest (#673 §3.1)', () => {
     const rng = mulberry32(673);
     let compared = 0;
     for (let c = 0; c < 400; c++) {
-      const d = randomData(rng);
+      const some = randomData(rng);
+      const d = c % 3 === 0 ? { ...some, counts: true as const } : some;
       const r = randomRule(rng, d.stepMs);
       const ctx = randomCtx(rng, d);
       const want = figures(simulate(prepare(d), r), d, ctx);
@@ -145,6 +148,53 @@ describe('sharded backtest (#673 §3.1)', () => {
     expect(simulateShard(p, { id: 'draft', rule: at(6, 60_000) }, range, cache).simulated).toBe(
       flat.series.length,
     );
+  });
+
+  it('a count of log lines: a threshold moved past 0 steps the series with gaps again', () => {
+    const d: BacktestData = {
+      ...oneSeries([9, 9, NaN, NaN, 9]),
+      counts: true,
+    };
+    const range = { from: 0, to: 1, placeholder: true };
+    const p = prepare(d, range);
+    const cache = new ShardCache();
+    for (const value of [-1, 1, 2]) {
+      const rule = coreRule({ cond: { ...coreRule({}).cond, value } });
+      const part = simulateShard(p, { id: 'draft', rule }, range, cache);
+      sameParts(part, simulateShard(p, { id: 'draft', rule }, range, new ShardCache()));
+      expect(part.markers.length / 2, `above ${String(value)}`).toBe(value < 0 ? 1 : 2);
+    }
+  });
+
+  it('the worker knows a count of log lines', () => {
+    const d = oneSeries([9, NaN, 9]);
+    const range = { from: 0, to: 1, placeholder: true };
+    const firings = (counts: boolean): number => {
+      const s = newWorkerState();
+      const { startMs, stepMs, n } = d;
+      const values = d.series.map((x) => x.values);
+      handleMessage(s, {
+        t: 'load',
+        gen: 1,
+        range,
+        startMs,
+        stepMs,
+        n,
+        lead: 0,
+        counts,
+        values,
+        past: [null],
+      });
+      const r = handleMessage(s, {
+        t: 'run',
+        gen: 1,
+        seq: 1,
+        rules: [{ id: 'a', rule: coreRule({}) }],
+      });
+      if (r?.reply.t !== 'part') throw new Error('no part');
+      return (r.reply.parts[0]?.[1].markers.length ?? 0) / 2;
+    };
+    expect([firings(false), firings(true)]).toEqual([1, 2]);
   });
 
   it('shard burn parity (#684 §4.4)', () => {

@@ -274,6 +274,7 @@ class PoolEngine extends Base {
         stepMs: d.stepMs,
         n: d.n,
         lead: d.lead ?? 0,
+        counts: d.counts === true,
         values: series.map((x) => x.values),
         past: series.map((x) => x.past),
       });

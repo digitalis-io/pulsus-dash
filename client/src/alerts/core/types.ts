@@ -18,6 +18,14 @@ export const STATES: readonly State[] = [
   'paused',
 ];
 
+/** The alert of an end that nobody saw. */
+export type Unseen = 'firing' | 'nodata';
+
+export const UNSEEN: readonly Unseen[] = ['firing', 'nodata'];
+
+/** What a pause holds: '' nothing. */
+export type Held = Unseen | 'error' | '';
+
 /** The core's instance flags, a bit set (not acked: the API owns the ack). */
 export type Flags = number;
 
@@ -29,7 +37,7 @@ export const STALE = 8;
 /** The JSON names of the flags, in bit order. */
 export const FLAG_NAMES = ['flapping', 'maintenance', 'silenced', 'stale'] as const;
 
-/** A rule's NoData or Error policy (T16-003). */
+/** A rule's Error policy (T16-003). */
 export type Policy = 'alert' | 'ignore' | 'keepLast' | 'ok';
 
 export const POLICIES: readonly Policy[] = ['alert', 'ignore', 'keepLast', 'ok'];
@@ -79,8 +87,19 @@ export interface InstanceState {
   readonly resolvedAt: number;
   readonly keepFiringSince: number;
   readonly absentSince: number;
+  /** Any kind but absence: the first tick of the current run without data, and its ticks, saturating at 3. */
+  readonly noDataSince: number;
+  readonly missed: number;
   /** Consecutive failed evaluations, saturating at 2. */
   readonly errors: number;
+  /** Firing for an alert that fired, NoData for one of missing data, until a value says that it is over. */
+  readonly unseen: Unseen | '';
+  /** `activeAt` of the alert that fired and then went into Error, NoData or a pause; 0: none did. */
+  readonly openSince: number;
+  /** The state that a pause holds. */
+  readonly held: Held;
+  /** The state that was told before the pause that was told last, until something else is. */
+  readonly toldOpen: State | '';
   readonly flags: Flags;
   readonly data: DataStatus;
   /** The newest ≤ 16 counted state-change times, ascending. */
@@ -88,6 +107,8 @@ export interface InstanceState {
   readonly notified: State;
   readonly notifiedFlags: Flags;
   readonly notifiedData: DataStatus;
+  /** `toldUnseen` of the last outbox event. */
+  readonly notifiedUnseen: Unseen | '';
 }
 
 /** One record: `history` an alert_transitions row, `outbox` an alert_events row. */
@@ -99,6 +120,11 @@ export interface Transition {
   readonly data: DataStatus;
   readonly history: boolean;
   readonly outbox: boolean;
+  /**
+   * On a record to Normal, Pending or Resolved: the alert that was open in this state is over for the
+   * evaluator, but nobody saw it fine. So nobody may be told that it is.
+   */
+  readonly unseen?: Unseen;
 }
 
 /** The rule kinds the core evaluates. */
@@ -141,7 +167,10 @@ export interface CoreRule {
   readonly forMs: number;
   readonly keepFiringMs: number;
   readonly severity: Severity;
-  readonly noData: Policy;
+  /** Missing data is an alert of its own, NoData. */
+  readonly noDataAlert: boolean;
   readonly error: Policy;
   readonly damping: boolean;
+  /** The query counts log lines, and a series without a sample is certainly 0 (`data/logCount.ts`). */
+  readonly counts?: true;
 }

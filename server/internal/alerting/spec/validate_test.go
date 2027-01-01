@@ -493,3 +493,27 @@ func TestSchemaVersionOf(t *testing.T) {
 		}
 	}
 }
+
+// TestNoDataValues: a rule says ignore or alert about missing data, and a stored one of before that was given another policy reads as one
+// that says nothing (T16-003).
+func TestNoDataValues(t *testing.T) {
+	spec := func(v string) []byte {
+		return []byte(`{"title":"t","ownerTeam":"o","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],` +
+			`"condition":{"type":"threshold","ref":"A","op":"above","value":1},"interval":"1m","for":"0","severity":"SEV2","noData":"` + v + `"}`)
+	}
+	for _, v := range []string{"ignore", "alert"} {
+		if r, err := Parse(spec(v)); err != nil || r.NoData == nil || *r.NoData != v {
+			t.Errorf("%s: %+v, %v", v, r.NoData, err)
+		}
+	}
+	for _, v := range []string{"keepLast", "ok", "off", ""} {
+		if _, err := Parse(spec(v)); err == nil {
+			t.Errorf("%q was accepted", v)
+		}
+	}
+	for v, want := range map[string]bool{"alert": true, "ignore": true, "keepLast": false, "ok": false} {
+		if r, err := Decode(spec(v), 1); err != nil || (r.NoData != nil) != want {
+			t.Errorf("stored %s: %v, %v", v, r.NoData, err)
+		}
+	}
+}

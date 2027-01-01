@@ -1,53 +1,50 @@
 {
  "version": 1,
- "name": "nodata-ok",
- "about": "NoData ok is a false condition (ALR-007)",
+ "name": "count-gone-change",
+ "about": "A count of log lines that rose by more than 5 in 1h: without lines now it fell, and lines now after none then are a rise",
  "rule": {
   "kind": "threshold",
   "condition": {
-   "type": "threshold",
-   "op": "above",
-   "value": 0.02
+   "type": "change",
+   "op": "increase",
+   "by": 5,
+   "byMode": "absolute",
+   "over": "1h"
   },
   "interval": "1m",
   "for": "0",
-  "severity": "SEV1",
-  "noData": "ok",
-  "keepFiringFor": "0"
+  "severity": "SEV1"
  },
+ "counts": true,
  "initial": null,
  "ticks": [
   {
    "t": "2026-01-01T12:00:00Z",
    "result": {
     "kind": "value",
-    "value": 0.03
+    "value": 9,
+    "past": 1
    }
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
     "kind": "value",
-    "value": 0.03
+    "value": 8
    }
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "noSeries",
+    "past": 9
    }
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
-    "kind": "noSeries"
-   }
-  },
-  {
-   "t": "2026-01-01T12:04:00Z",
-   "result": {
     "kind": "value",
-    "value": 0.03
+    "value": 8
    }
   }
  ],
@@ -65,15 +62,6 @@
    "t": "2026-01-01T12:02:00Z",
    "from": "firing",
    "to": "resolved",
-   "flags": [],
-   "data": "noData",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:04:00Z",
-   "from": "resolved",
-   "to": "firing",
    "flags": [],
    "data": "ok",
    "history": true,

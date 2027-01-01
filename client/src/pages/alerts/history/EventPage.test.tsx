@@ -307,7 +307,7 @@ describe('the head', () => {
 
   it.each([
     [{ end: ago(10), endedBy: 'resolved' as const }, 'Resolved', '✓'],
-    [{ end: ago(10), endedBy: 'normal' as const }, 'Resolved', '✓'],
+    [{ end: ago(10), endedBy: 'normal' as const }, 'Data stopped', ''],
     [{ end: ago(10), endedBy: 'error' as const }, 'Became Error', ''],
     [{ end: ago(10), endedBy: 'paused' as const }, 'Rule paused', ''],
     [{ end: ago(10), endedBy: 'pending' as const }, 'Back to pending', ''],

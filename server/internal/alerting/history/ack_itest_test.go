@@ -206,8 +206,6 @@ func TestAckEpisodeScope(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newHEnv(t, c)
 			sp := spec("episodes")
-			ok := "ok"
-			sp.NoData = &ok // an absent series resolves, then idles in Normal
 			id, uid := e.createRule(t, sp)
 			var step atomic.Int64
 			src := &evaltest.FakeSource{Fn: func(*eval.Rule, time.Time) (eval.Answer, error) {

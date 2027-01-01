@@ -308,7 +308,7 @@ const idOf = (e: AlertEvent): string => `${e.rule.uid}/${e.instance}/${String(e.
 function stateOf(e: AlertEvent): string {
   if (e.state !== 'firing') return e.state;
   if (e.end === undefined) return 'firing';
-  return e.endedBy === 'resolved' || e.endedBy === 'normal' ? 'resolved' : 'interrupted';
+  return e.endedBy === 'resolved' ? 'resolved' : 'interrupted';
 }
 
 function matches(e: AlertEvent, q: AlertEventQuery): boolean {

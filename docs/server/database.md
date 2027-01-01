@@ -1587,6 +1587,14 @@ indexes. Nothing is filled in, so for a board that was deleted before nobody is 
 - A schema-54 server beside it works as before. What it saves has no facts and no mark, and what it deletes names no event; then [less may show](boards-api.md#history), never more.
 - There is no Down section; the reverse drops the table and the columns.
 
+## Schema (migration 56)
+
+Ends of alerts that nobody saw ([dispatcher](alert-dispatcher.md#ingest-events-into-episodes), T16-003). Additive: `notify_alerts.unseen`, a text that may be null, without a default.
+
+- NULL on every copy but those of an alert that fired and whose data stopped: `open` while what it opened outside waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told.
+- A schema-55 server beside it names its columns and writes such an end as any other.
+- There is no Down section; the reverse drops the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):

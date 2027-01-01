@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "nodata-alert",
- "about": "NoData alert enters NoData and leaves it on a value (ALR-007)",
+ "about": "With noData alert one missed tick changes nothing; the third in a row without data is NoData, and a value ends it (T16-003, ALR-007)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -21,20 +21,23 @@
    "result": {
     "kind": "value",
     "value": 0.03
-   }
+   },
+   "health": "failing"
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.03
-   }
+    "kind": "noSeries"
+   },
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
-   }
+    "kind": "value",
+    "value": 0.03
+   },
+   "health": "failing"
   },
   {
    "t": "2026-01-01T12:03:00Z",
@@ -45,9 +48,30 @@
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
     "kind": "value",
     "value": 0.03
-   }
+   },
+   "health": "failing"
   }
  ],
  "expect": [
@@ -61,7 +85,7 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:02:00Z",
+   "t": "2026-01-01T12:05:00Z",
    "from": "firing",
    "to": "nodata",
    "flags": [],
@@ -70,7 +94,7 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
+   "t": "2026-01-01T12:07:00Z",
    "from": "nodata",
    "to": "firing",
    "flags": [],

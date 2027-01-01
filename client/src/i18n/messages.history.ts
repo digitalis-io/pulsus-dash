@@ -56,6 +56,7 @@ export const historyMessages = {
   'history.to': '{what} to {time}',
   'history.end.resolved': 'Resolved',
   'history.end.normal': 'Resolved',
+  'history.end.gone': 'Data stopped',
   'history.end.pending': 'Back to pending',
   'history.end.firing': 'Became Firing',
   'history.end.nodata': 'Became No data',

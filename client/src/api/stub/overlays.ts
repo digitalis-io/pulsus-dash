@@ -24,7 +24,8 @@ export interface StubLinkedRule {
 }
 
 /** The rule list's state as the board's: Resolved shows as Normal. */
-const boardState = (s: RuleState): OverlayRuleState => (s === 'resolved' ? 'normal' : s);
+const boardState = (s: RuleState): OverlayRuleState =>
+  s === 'resolved' ? 'normal' : s === 'nolines' ? 'nodata' : s;
 
 /** The rules of `rules` (each with its links to the board read) as the board's overlays. */
 export function stubOverlays(rules: readonly StubLinkedRule[]): AlertRuleOverlay[] {

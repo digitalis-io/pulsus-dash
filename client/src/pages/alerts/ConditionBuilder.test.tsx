@@ -6,7 +6,7 @@ import type { FieldError } from '../../api/types';
 import { checkDraft, emptyDraft, specFromDraft, type RuleDraft } from '../../alerts/draft';
 import { errorTarget } from '../../alerts/fieldErrors';
 import { checkRuleSpec } from '../../alerts/spec';
-import { ConditionBuilder } from './ConditionBuilder';
+import { ConditionBuilder, noDataHint, stoppedHint } from './ConditionBuilder';
 import { errorsByTarget, focusTarget, targetKey } from './ErrorSummary';
 
 afterEach(cleanup);
@@ -52,7 +52,7 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     expect(document.activeElement).not.toBe(anomaly);
   });
 
-  it('shows the fields of each type; No data policy does not apply to No data', async () => {
+  it('shows the fields of each type; a No data condition is not asked about missing data', async () => {
     const user = userEvent.setup();
     render(<Host initial={emptyDraft('demo', 'demo', '')} />);
     expect(screen.getByRole('textbox', { name: 'Threshold value' })).toBeTruthy();
@@ -64,7 +64,50 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     expect(screen.getByRole('textbox', { name: 'Over' })).toBeTruthy();
     await user.click(screen.getByRole('radio', { name: 'No data' }));
     expect(screen.queryByRole('textbox', { name: 'Threshold value' })).toBeNull();
-    expect(screen.getByText('Does not apply')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Also tell me when the data stops' })).toBeNull();
+  });
+
+  it('tells of missing data only when asked, and says after how long', async () => {
+    const user = userEvent.setup();
+    const d = emptyDraft('demo', 'demo', '');
+    const view = render(<Host initial={d} />);
+    const box = screen.getByRole('checkbox', { name: 'Also tell me when the data stops' });
+    expect((box as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByText(/^Once it has been gone for 5m\./)).toBeTruthy();
+    await user.click(box);
+    expect((box as HTMLInputElement).checked).toBe(true);
+    view.unmount();
+    expect(noDataHint({ for: '0', interval: '1m' })).toContain(
+      'three checks in a row found none (3m)',
+    );
+    expect(noDataHint({ for: '2m', interval: '1m' })).toContain('(3m)');
+    expect(noDataHint({ for: '3m', interval: '1m' })).toContain('gone for 3m.');
+    expect(noDataHint({ for: '', interval: '1m' })).toContain('the time in For');
+    // And what becomes of an alert that fires: held for an hour, or for as long as `for` when that is longer.
+    expect(stoppedHint({ for: '5m', interval: '1m', noDataAlert: false })).toContain(
+      'after 1h without data',
+    );
+    expect(stoppedHint({ for: '0', interval: '1h', noDataAlert: false })).toContain('after 2h');
+    expect(stoppedHint({ for: '2h', interval: '1m', noDataAlert: false })).toContain(
+      'after 2h without data',
+    );
+    expect(stoppedHint({ for: '5m', interval: '1m', noDataAlert: true })).toContain(
+      'becomes No data',
+    );
+  });
+
+  it('folds away what a failing query does, unless it was changed', async () => {
+    const user = userEvent.setup();
+    const d = emptyDraft('demo', 'demo', '');
+    const view = render(<Host initial={d} />);
+    const fold = () => document.querySelector('details');
+    expect(fold()?.open).toBe(false);
+    await user.click(screen.getByText('When the query fails', { selector: 'summary' }));
+    expect(fold()?.open).toBe(true);
+    expect(screen.getByRole('button', { name: /Tell me after two failed checks/ })).toBeTruthy();
+    view.unmount();
+    render(<Host initial={{ ...d, error: 'keepLast' }} />);
+    expect(fold()?.open).toBe(true);
   });
 
   it('burn fields', async () => {

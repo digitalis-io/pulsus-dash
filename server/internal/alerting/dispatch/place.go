@@ -40,6 +40,19 @@ func FoldPlaced(eps []Placed, ev Event, place func(Episode) []Copy) []Placed {
 	return out
 }
 
+// leftCopies are the copies of an alert that ended unseen, one for each group.
+func leftCopies(eps []Placed) []Copy {
+	var out []Copy
+	for _, p := range eps {
+		for _, c := range p.Copies {
+			if p.Unseen == unseenOpen && !slices.ContainsFunc(out, func(x Copy) bool { return x.Group == c.Group }) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
 // Place re-places an open episode at a switch (§4.1 (a)): cur are its copies, to the copies the
 // new version routes it to. For each reference of to, the copies of cur in groups of that
 // reference are kept (a routed one takes the route ids of to's copy in the same group, else of

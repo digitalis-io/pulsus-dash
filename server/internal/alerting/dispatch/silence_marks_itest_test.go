@@ -113,6 +113,19 @@ func TestSilenceMarks(t *testing.T) {
 			x.pass(t, 45)
 			x.wantMarks(t, "after three states, the last not seen while it lasted,", "1:firing s 10-20, 1:nodata s 20-30")
 		}},
+		{"it ends without a message", func(t *testing.T, x *silEnv) {
+			x.podIs(t, 1, "n1", "firing", 0)
+			x.silence(t, "s", podsScope, 10, 400)
+			x.pass(t, 12)
+			x.podIs(t, 1, "n1", "nodata", 20)
+			x.pass(t, 22)
+			x.podIs(t, 1, "n1", "firing", 30)
+			x.pass(t, 32)
+			x.wantMarks(t, "firing again", "1:firing s 10-20, 1:nodata s 20-30, 1:firing s 30-")
+			x.podEndsUnseen(t, 1, "n1", "firing", "normal", 40)
+			x.pass(t, 42)
+			x.wantMarks(t, "over", "1:firing s 10-20, 1:nodata s 20-30, 1:firing s 30-40")
+		}},
 		{"two silences", func(t *testing.T, x *silEnv) {
 			x.podIs(t, 1, "n1", "firing", 0)
 			x.podIs(t, 2, "n2", "firing", 0)

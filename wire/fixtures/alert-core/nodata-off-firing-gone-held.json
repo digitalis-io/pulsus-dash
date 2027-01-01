@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "name": "nodata-off-firing-gone-held",
+ "about": "Damping holds the end of an alert that is gone back like any other, and it is told as unseen (T16-003, T16-004)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1m",
+  "for": "0",
+  "severity": "SEV1",
+  "damping": true
+ },
+ "initial": {
+  "state": "firing",
+  "since": 1767268800000,
+  "lastEval": 1767272400000,
+  "activeAt": 1767268800000,
+  "firedAt": 1767268800000,
+  "resolvedAt": 0,
+  "keepFiringSince": 0,
+  "absentSince": 0,
+  "noDataSince": 1767268860000,
+  "missed": 3,
+  "errors": 0,
+  "flags": [
+   "flapping"
+  ],
+  "data": "noData",
+  "flaps": [
+   1767267300000,
+   1767267600000,
+   1767267900000,
+   1767268200000,
+   1767268500000,
+   1767268800000
+  ],
+  "notified": "resolved",
+  "notifiedFlags": [
+   "flapping"
+  ],
+  "notifiedData": "ok"
+ },
+ "ticks": [
+  {
+   "t": "2026-01-01T13:01:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T13:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T13:01:00Z",
+   "from": "firing",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": false,
+   "unseen": "firing"
+  },
+  {
+   "t": "2026-01-01T13:02:00Z",
+   "from": "resolved",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": false,
+   "outbox": true,
+   "unseen": "firing"
+  }
+ ]
+}

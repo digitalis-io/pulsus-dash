@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "resolved-nodata-ignore",
- "about": "Resolved under nodata ignore: only real evaluations progress the hold (ALR-007, T16-003)",
+ "name": "nodata-off-firing-gone",
+ "about": "A firing alert whose data stays away is held for an hour and then ends as gone, not as resolved (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -12,7 +12,6 @@
   "interval": "1m",
   "for": "0",
   "severity": "SEV1",
-  "keepFiringFor": "0",
   "noData": "ignore"
  },
  "initial": null,
@@ -28,10 +27,9 @@
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:02:00Z",
@@ -169,162 +167,304 @@
   {
    "t": "2026-01-01T12:21:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:22:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:23:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:24:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:25:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:26:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:27:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:28:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:29:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:30:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:31:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:32:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:33:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:34:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:35:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:36:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:37:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:38:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:39:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:40:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.01
+    "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:41:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:42:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:43:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:44:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:45:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:46:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:47:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:48:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:49:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:50:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:51:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:52:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:53:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:54:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:55:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:56:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:57:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:58:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:59:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T13:01:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T13:02:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T13:03:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   },
+   "health": "failing"
   }
  ],
  "expect": [
@@ -338,36 +478,19 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:01:00Z",
+   "t": "2026-01-01T13:01:00Z",
    "from": "firing",
-   "to": "resolved",
-   "flags": [],
-   "data": "ok",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:02:00Z",
-   "from": "resolved",
-   "to": "resolved",
-   "flags": [],
-   "data": "noData",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:21:00Z",
-   "from": "resolved",
-   "to": "resolved",
-   "flags": [],
-   "data": "ok",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:35:00Z",
-   "from": "resolved",
    "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true,
+   "unseen": "firing"
+  },
+  {
+   "t": "2026-01-01T13:03:00Z",
+   "from": "normal",
+   "to": "firing",
    "flags": [],
    "data": "ok",
    "history": true,

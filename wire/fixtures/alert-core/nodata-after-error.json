@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "firing-nodata-keeplast",
- "about": "Firing under nodata keepLast stays Firing; health Unknown unless ok (T16-003, ALR-007)",
+ "name": "nodata-after-error",
+ "about": "A query that works again ends Error, and missing data counts from there (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -12,8 +12,7 @@
   "interval": "1m",
   "for": "0",
   "severity": "SEV1",
-  "keepFiringFor": "2m",
-  "noData": "keepLast"
+  "noData": "alert"
  },
  "initial": null,
  "ticks": [
@@ -21,68 +20,74 @@
    "t": "2026-01-01T12:00:00Z",
    "result": {
     "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "value": 0.01
+   }
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "kind": "error"
+   }
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "error"
+   }
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
     "kind": "noSeries"
-   },
-   "health": "unknown"
+   }
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
   }
  ],
  "expect": [
   {
-   "t": "2026-01-01T12:00:00Z",
+   "t": "2026-01-01T12:01:00Z",
    "from": "normal",
-   "to": "firing",
+   "to": "normal",
    "flags": [],
-   "data": "ok",
+   "data": "error",
    "history": true,
    "outbox": true
   },
   {
    "t": "2026-01-01T12:02:00Z",
-   "from": "firing",
-   "to": "firing",
-   "flags": [
-    "stale"
-   ],
-   "data": "noData",
+   "from": "normal",
+   "to": "error",
+   "flags": [],
+   "data": "error",
    "history": true,
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
-   "from": "firing",
-   "to": "firing",
+   "t": "2026-01-01T12:03:00Z",
+   "from": "error",
+   "to": "normal",
    "flags": [],
    "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "normal",
+   "to": "nodata",
+   "flags": [],
+   "data": "noData",
    "history": true,
    "outbox": true
   }

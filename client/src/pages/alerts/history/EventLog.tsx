@@ -42,7 +42,9 @@ function rowsOf(e: AlertEventDetail): readonly LogRow[] {
   const rows = e.log.flatMap((r): LogRow[] => {
     const text = logText(e, r);
     if (text === null) return [];
-    const over = r.at === e.end && (e.endedBy === 'resolved' || e.endedBy === 'normal');
+    const over =
+      r.at === e.end &&
+      (e.endedBy === 'resolved' || (e.endedBy === 'normal' && e.state !== 'firing'));
     const own = r.kind === 'state' && r.to === e.state && r.at !== e.end;
     const health = over ? 'ok' : own ? healthOf(e) : null;
     return [{ at: r.at, text, health, value: r.kind === 'state' ? r.value : undefined }];

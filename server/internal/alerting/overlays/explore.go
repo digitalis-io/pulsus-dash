@@ -138,7 +138,7 @@ func matches(ctx context.Context, tx *store.OrgTx, slug, defaultSlug string, wan
 				queryRefs[i] = q.Ref
 			}
 			head := store.OverlayLink{Rule: r.Rule, Panel: ExplorePanel, Refs: refs, LinkState: "inSync", UID: r.UID, Kind: r.Kind,
-				Title: r.Title, OwnerTeam: r.OwnerTeam, Paused: r.Paused, Severity: r.Severity, For: r.For, Condition: r.Condition,
+				Title: r.Title, OwnerTeam: r.OwnerTeam, Paused: r.Paused, Missing: r.Missing, Severity: r.Severity, For: r.For, Condition: r.Condition,
 				QueryRefs: queryRefs}
 			out = append(out, &linked{head: head, links: []store.OverlayLink{head}})
 		}

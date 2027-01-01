@@ -272,10 +272,8 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 	out.ownerSource = own.source
 	// A deleted (or gone) rule's open episodes end at max(start, deleted_at) (W* when gone).
 	var ended []store.EpisodeRow
+	var ran []store.EpisodeRow // those of them that were open
 	for i := range eps {
-		if eps[i].End != nil {
-			continue
-		}
 		rs, ok := snap.Rules[ruleOf(eps[i].Key)]
 		if ok && rs.DeletedAt == nil {
 			continue
@@ -284,19 +282,24 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		if ok {
 			at = rs.DeletedAt.UTC()
 		}
-		end := maxTime(at, eps[i].Start)
-		eps[i].End = &end
+		runs := eps[i].End == nil
+		if !endDeleted(&eps[i], at) {
+			continue
+		}
 		r, err := episodeRow(g.Hash, ruleOf(eps[i].Key), eps[i])
 		if err != nil {
 			return err
 		}
 		r.RouteIDs = routesOf[eps[i].Bytes()]
 		ended = append(ended, r)
+		if runs {
+			ran = append(ran, r)
+		}
 	}
 	if err := tx.UpsertEpisodes(ctx, ended); err != nil {
 		return err
 	}
-	if err := closeSources(ctx, tx, ended); err != nil {
+	if err := closeSources(ctx, tx, ran); err != nil {
 		return err
 	}
 	rt, err := decodeRoute(store.RouteSnapshot{Found: snap.Found, Receiver: snap.Receiver, Name: snap.Name, Delivery: snap.Delivery,
@@ -445,9 +448,9 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 				return err
 			}
 			g.Decided = true
-			return f.cleanup(eps, &old, eligible(prior), true, enabled)
+			return f.cleanup(eps, &old, eligible(prior), win, enabled)
 		default:
-			if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
+			if err := f.reset(old, *g.Receiver, retiredAs(win, same)); err != nil {
 				return err
 			}
 			if owner {
@@ -575,7 +578,7 @@ func (d *Dispatcher) flushRouted(ctx context.Context, tx *store.OrgTx, org core.
 		return err
 	}
 	g.Decided = true
-	return f.cleanup(eps, open, latest, len(win.Carried) > 0, enabled)
+	return f.cleanup(eps, open, latest, win, enabled)
 }
 
 // last is the lineage's latest row as a decision reads it (Found false without one).

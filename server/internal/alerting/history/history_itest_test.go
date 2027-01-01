@@ -68,16 +68,14 @@ func TestDefaultWindowPaging(t *testing.T) {
 }
 
 // TestResumeFirstEvaluation (#576 §4.7): the first evaluation after a resume is persisted from
-// paused: a true condition with for 0 fires, one with for 5m is pending, an empty answer under
-// the no-data policy alert is nodata; the rule list's state agrees.
+// paused: a true condition with for 0 fires, one with for 5m is pending, an empty answer is
+// normal; the rule list's state agrees, but for the rule without data, which it shows as that (T16-003).
 func TestResumeFirstEvaluation(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newHEnv(t, c)
 			sa, sb, sc := spec("resume-a"), spec("resume-b"), spec("resume-c")
 			sb.For = "5m"
-			alert := "alert"
-			sc.NoData = &alert
 			a, ua := e.createRule(t, sa)
 			b, ub := e.createRule(t, sb)
 			cc, uc := e.createRule(t, sc)
@@ -102,7 +100,8 @@ func TestResumeFirstEvaluation(t *testing.T) {
 			for _, it := range list.items() {
 				states[it["uid"].(string)] = fmt.Sprint(it["state"])
 			}
-			for _, w := range []struct{ uid, to string }{{ua, core.StateFiring}, {ub, core.StatePending}, {uc, core.StateNoData}} {
+			for _, w := range []struct{ uid, to, list string }{{ua, core.StateFiring, core.StateFiring}, {ub, core.StatePending, core.StatePending},
+				{uc, core.StateNormal, core.StateNoData}} {
 				r := get(t, e.h, rulesRoute+"/"+w.uid+"/history?kind=state&limit=1&from="+ms(base.Add(-time.Hour))+"&to="+ms(base.Add(3*time.Minute)))
 				items := r.items()
 				if r.status != http.StatusOK || len(items) != 1 {
@@ -111,8 +110,8 @@ func TestResumeFirstEvaluation(t *testing.T) {
 				if items[0]["from"] != core.StatePaused || items[0]["to"] != w.to {
 					t.Errorf("%s: newest row %v → %v, want paused → %s", w.uid, items[0]["from"], items[0]["to"], w.to)
 				}
-				if states[w.uid] != w.to {
-					t.Errorf("%s: rule list state %q, want %s", w.uid, states[w.uid], w.to)
+				if states[w.uid] != w.list {
+					t.Errorf("%s: rule list state %q, want %s", w.uid, states[w.uid], w.list)
 				}
 			}
 		})

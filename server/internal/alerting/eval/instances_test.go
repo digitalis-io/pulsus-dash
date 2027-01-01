@@ -48,9 +48,12 @@ func TestResultMapping(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		db := newFakeDB()
 		sc := &scripted{iv: 30 * time.Second, steps: []func() (eval.Answer, error){
-			failing, failing, answer(), answer(series(jobA, 1)), answer(series(jobA, 1), series(jobB, 1)), answer(series(jobB, 1)),
+			failing, failing, answer(), answer(), answer(), answer(series(jobA, 1)), answer(series(jobA, 1), series(jobB, 1)),
+			answer(series(jobB, 1)), answer(series(jobB, 1)), answer(series(jobB, 1)),
 		}}
-		id := db.addRule(t, uuid.UUID{}, defaultSpec())
+		spec := defaultSpec()
+		spec.NoData = ptr("alert")
+		id := db.addRule(t, uuid.UUID{}, spec)
 		db.setMark(id, before(id, 30*time.Second, time.Now()))
 		h := newHarness(t, db, &evaltest.FakeSource{Fn: sc.fn}, eval.Options{Workers: 2})
 		tick0 := grid(id, 30*time.Second, time.Now().Add(time.Millisecond))
@@ -74,27 +77,35 @@ func TestResultMapping(t *testing.T) {
 		if got := state(nil, true); got != "error" {
 			t.Errorf("tick 2 (error): placeholder %s, want error", got)
 		}
-		step(2)
-		if got := state(nil, true); got != "nodata" {
-			t.Errorf("tick 3 (no series): placeholder %s, want nodata", got)
-		}
 		step(3)
-		if got, a := state(nil, true), state(jobA, false); got != "normal" || a != "firing" {
-			t.Errorf("tick 4 {a}: placeholder %s, a %s; want normal and firing", got, a)
-		}
-		if r, _, _ := db.instance(id, nil, true); !r.Placeholder || r.IdleSince == nil {
-			t.Errorf("tick 4: placeholder row %+v: want is_placeholder and idle", r)
+		if got := state(nil, true); got != "normal" {
+			t.Errorf("tick 4 (no series for the second time): placeholder %s, want normal", got)
 		}
 		step(4)
-		if a, b := state(jobA, false), state(jobB, false); a != "firing" || b != "firing" {
-			t.Errorf("tick 5 {a,b}: a %s, b %s; want firing", a, b)
+		if got := state(nil, true); got != "nodata" {
+			t.Errorf("tick 5 (no series for the third time): placeholder %s, want nodata", got)
 		}
 		step(5)
+		if got, a := state(nil, true), state(jobA, false); got != "normal" || a != "firing" {
+			t.Errorf("tick 6 {a}: placeholder %s, a %s; want normal and firing", got, a)
+		}
+		if r, _, _ := db.instance(id, nil, true); !r.Placeholder || r.IdleSince == nil {
+			t.Errorf("tick 6: placeholder row %+v: want is_placeholder and idle", r)
+		}
+		step(6)
+		if a, b := state(jobA, false), state(jobB, false); a != "firing" || b != "firing" {
+			t.Errorf("tick 7 {a,b}: a %s, b %s; want firing", a, b)
+		}
+		step(8)
+		if a, b := state(jobA, false), state(jobB, false); a != "firing" || b != "firing" {
+			t.Errorf("tick 9 {b}: a %s, b %s; want firing still", a, b)
+		}
+		step(9)
 		if a, b := state(jobA, false), state(jobB, false); a != "nodata" || b != "firing" {
-			t.Errorf("tick 6 {b}: a %s, b %s; want nodata (kept) and firing", a, b)
+			t.Errorf("tick 10 {b}: a %s, b %s; want nodata (kept) and firing", a, b)
 		}
 		if _, _, ok := db.instance(id, nil, true); !ok {
-			t.Error("tick 6: the placeholder was dropped")
+			t.Error("tick 10: the placeholder was dropped")
 		}
 	})
 }
@@ -106,7 +117,7 @@ func TestIdleRetention(t *testing.T) {
 		const iv = time.Minute
 		db := newFakeDB()
 		spec := defaultSpec()
-		spec.Interval, spec.NoData = "1m", ptr("ok")
+		spec.Interval, spec.NoData = "1m", ptr("ignore")
 		jobC := []keyhash.Label{{Name: "job", Value: "c"}}
 		jobX := []keyhash.Label{{Name: "job", Value: "x"}}
 		id := db.addRule(t, uuid.UUID{}, spec)
@@ -162,6 +173,88 @@ func TestIdleRetention(t *testing.T) {
 			t.Error("the flapping instance x of the damping rule was deleted")
 		} else if st.Flags == 0 && st.Notified == st.State {
 			t.Errorf("x %+v: want flapping or a held change (the reason it is kept)", st)
+		}
+	})
+}
+
+// TestMissingSeries: a series that vanishes beside others is NoData after the rule's for, also when that is longer than an idle
+// instance is kept; a rule that doesn't tell of it writes no event, and its firing one goes after the hour (T16-003).
+func TestMissingSeries(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const iv, slow = time.Minute, 10 * time.Minute
+		db := newFakeDB()
+		tells := defaultSpec()
+		tells.Interval, tells.For, tells.NoData = "1m", "20m", ptr("alert")
+		quiet := defaultSpec()
+		quiet.Interval = "10m"
+		a, q := db.addRule(t, uuid.UUID{}, tells), db.addRule(t, uuid.UUID{}, quiet)
+		db.setMark(a, before(a, iv, time.Now()))
+		db.setMark(q, before(q, slow, time.Now()))
+		sa := &scripted{iv: iv, steps: []func() (eval.Answer, error){answer(series(jobA, 0), series(jobB, 0)), answer(series(jobB, 0))}}
+		sq := &scripted{iv: slow, steps: []func() (eval.Answer, error){answer(series(jobA, 1), series(jobB, 1)), answer(series(jobB, 1))}}
+		h := newHarness(t, db, &evaltest.FakeSource{Fn: func(r *eval.Rule, at time.Time) (eval.Answer, error) {
+			if r.ID == a {
+				return sa.fn(r, at)
+			}
+			return sq.fn(r, at)
+		}}, eval.Options{Workers: 2})
+		start := time.Now().Add(time.Millisecond)
+		step := func(id uuid.UUID, i int) {
+			t.Helper()
+			every := map[uuid.UUID]time.Duration{a: iv, q: slow}[id]
+			at := grid(id, every, start).Add(time.Duration(i) * every)
+			h.until(8*24*time.Hour, "tick", func() bool { return h.committed(id, at) })
+		}
+		state := func(id uuid.UUID) string {
+			_, st, ok := db.instance(id, jobA, false)
+			if !ok {
+				return "absent"
+			}
+			return string(st.State)
+		}
+		events := func(id uuid.UUID) (out []string) {
+			db.mu.Lock()
+			defer db.mu.Unlock()
+			for _, b := range db.batches {
+				for _, e := range b.Events {
+					var body struct {
+						From, To string
+						Unseen   string
+					}
+					if err := json.Unmarshal(e.Body, &body); err != nil {
+						t.Fatal(err)
+					}
+					if e.Rule == id && e.LabelsHash == hash8(keyhash.Labels(jobA)) {
+						out = append(out, body.From+">"+body.To+" "+body.Unseen)
+					}
+				}
+			}
+			return out
+		}
+		step(a, 20)
+		if got := state(a); got != "normal" {
+			t.Errorf("19 min without data: %s, want normal", got)
+		}
+		step(a, 21)
+		if got := state(a); got != "nodata" {
+			t.Errorf("20 min without data: %s, want nodata", got)
+		}
+		step(q, 6)
+		if got, ev := state(q), events(q); got != "firing" || !reflect.DeepEqual(ev, []string{"normal>firing "}) {
+			t.Errorf("50 min without data: %s, events %v; want firing and only its start", got, ev)
+		}
+		step(q, 7)
+		if got, ev := state(q), events(q); got != "normal" || !reflect.DeepEqual(ev, []string{"normal>firing ", "firing>normal firing"}) {
+			t.Errorf("60 min without data: %s, events %v; want normal by an end without a message", got, ev)
+		}
+		// It is kept for 7 days from then, and not only for the quarter of an hour of a series that is gone, to tell when it is fine.
+		step(q, 7+7*24*6-1)
+		if got := state(q); got != "normal" {
+			t.Errorf("before 7 days are over: %s, want the instance kept", got)
+		}
+		step(q, 7+7*24*6)
+		if got := state(q); got != "absent" {
+			t.Errorf("after 7 days: %s, want the instance deleted", got)
 		}
 	})
 }

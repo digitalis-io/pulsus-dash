@@ -77,6 +77,26 @@ type AlertRule struct {
 	// ManagedBy is the source that manages the rule ("git:<repo>" or "terraform", T11 §4.9; ""
 	// when it is not managed): every change but from that source is refused (T11-019).
 	ManagedBy string
+	// LastEvalAt is the last evaluation (nil before the first) and LastEvalStatus what it found: ok, error or noData.
+	LastEvalAt     *time.Time
+	LastEvalStatus string
+	Stopped        *DataStopped
+	Outside        *OpenOutside
+}
+
+// DataStopped says how many of a rule's alerts that fired and aren't over have no data any more, after three checks in a row, and since when the
+// first has none (T16-003). nil: none.
+type DataStopped struct {
+	Count int64
+	Since time.Time
+}
+
+// OpenOutside says how many of a rule's alerts ended here without anybody having seen them fine, and have an incident or a ticket open at At, the
+// kinds of the integrations; Since is when the data of the first stopped, nil when that isn't known (T16-003). nil: none.
+type OpenOutside struct {
+	Count int64
+	Since *time.Time
+	At    []string
 }
 
 // MaxExportDocs is the most rules one export answers (#672 §3.2): past it the export is refused

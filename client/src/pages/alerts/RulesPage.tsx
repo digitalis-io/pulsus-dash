@@ -13,7 +13,7 @@
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCan } from '../../app/can';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
 import {
@@ -26,6 +26,7 @@ import {
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
+import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { managedLabel } from '../../alerts/managed';
 import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
@@ -169,6 +170,7 @@ const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
   firing: 'failing',
   resolved: 'ok',
   nodata: 'unknown',
+  nolines: 'unknown',
   error: 'degraded',
   paused: 'unknown',
 };
@@ -192,13 +194,33 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
   }
   const e = StateEncoding[RULE_STATE_HEALTH[state]];
   const name = ta(`alerts.state.${state}`);
-  const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
+  const n = state === 'normal' || state === 'nolines' ? 0 : (rule.counts?.[state] ?? 0);
   return (
     <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
     </span>
   );
+}
+
+/**
+ * What is said below a rule of its missing data (T16-003), which the narrow state column has no room for: that the data of
+ * alerts that fire has stopped, or that there is none now, and what is open outside of alerts that are over here. Null: nothing.
+ */
+export function dataNote(rule: AlertRuleListItem, nowMs: number, tz: string): string | null {
+  const { state, dataStopped: stopped, openOutside } = rule;
+  const says: string[] = [];
+  if (state !== undefined && state !== 'paused') {
+    if (stopped !== undefined) {
+      const fires = (rule.counts?.firing ?? 0) + (rule.counts?.error ?? 0);
+      const s = stoppedText(stopped, fires, nowMs, tz);
+      says.push(`${s.charAt(0).toUpperCase()}${s.slice(1)}.`);
+    } else if (rule.lastEvalStatus === 'noData' && rule.kind !== 'absence' && state !== 'nodata') {
+      says.push(ta('alerts.rules.noDataNow'));
+    }
+  }
+  if (openOutside !== undefined) says.push(outsideText(openOutside, nowMs, tz));
+  return says.length === 0 ? null : says.join(' ');
 }
 
 /** The colour of a rule's row: of its state, `unknown` where it has none. */
@@ -425,6 +447,7 @@ export function RulesPage(): JSX.Element {
         <tbody>
           {items.map((r) => {
             const ms = Date.parse(r.updatedAt);
+            const note = dataNote(r, r.readAt, timeZone);
             const managed = managedLabel(r.managedBy);
             const title = (
               <Link
@@ -441,9 +464,8 @@ export function RulesPage(): JSX.Element {
                 {r.title}
               </Link>
             );
-            return (
+            const row = (
               <tr
-                key={r.uid}
                 data-rule-row={r.uid}
                 data-health={healthOf(r)}
                 className={cx(StateEncoding[healthOf(r)].className)}
@@ -507,6 +529,20 @@ export function RulesPage(): JSX.Element {
                   </td>
                 )}
               </tr>
+            );
+            return (
+              <Fragment key={r.uid}>
+                {row}
+                {note !== null && (
+                  <tr
+                    className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
+                    data-rule-note={r.uid}
+                    data-health={healthOf(r)}
+                  >
+                    <td colSpan={maySilence ? 10 : 9}>{note}</td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

@@ -145,6 +145,7 @@ func (s *Service) build(ctx context.Context, tx *store.OrgTx, pol redact.Policy,
 	for _, id := range ids {
 		counts[id] = &Counts{}
 	}
+	stopped := map[uuid.UUID]*stoppedJSON{}
 	groups, err := tx.RuleInstanceCounts(ctx, ids)
 	if err != nil {
 		return nil, err
@@ -152,6 +153,9 @@ func (s *Service) build(ctx context.Context, tx *store.OrgTx, pol redact.Policy,
 	for _, r := range groups {
 		if c, ok := counts[r.Rule]; ok {
 			AddCounts(c, CountRow{State: r.State, Flags: r.Flags, N: r.N})
+		}
+		if r.Stopped != nil {
+			stopped[r.Rule] = stopped[r.Rule].add(*r.Stopped)
 		}
 	}
 	floor, err := tx.HistoryFloor(ctx)
@@ -171,7 +175,7 @@ func (s *Service) build(ctx context.Context, tx *store.OrgTx, pol redact.Policy,
 		if err != nil {
 			return nil, errRedaction
 		}
-		out = append(out, encodeRule(r, title, *counts[id], Build(in)))
+		out = append(out, encodeRule(r, title, *counts[id], stopped[id], Build(in)))
 	}
 	return out, nil
 }
