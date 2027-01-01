@@ -121,6 +121,20 @@ panels with logs need. `logDecoder` (`api/http/logDecoder.ts`, a `chunkLoader`) 
 and on the LogQL page) covers these, and `e2e:lazy-views` in a browser. The move took 2 336 bytes out of
 the initial JS (238 431 to 236 095) and added 773 to the total; the error of its own took about 250 back.
 
+## What the start doesn't import
+
+All that `main.tsx` and the list of boards import statically is one chunk, also what only some pages use: a single import
+from there brings a module, and all that it imports, to each page. So the start has nothing of the rules of boards (`boards/spec.ts`,
+`boards/options.ts`) and of the matcher of patterns (`security/matcher.ts`), and `unit:start-imports` keeps it so:
+
+- Whether a panel is a widget is in `widgets/kinds.ts`, and the panels of a board in `boards/allPanels.ts`, apart from the modules that
+  know the rules.
+- The stub API is replaced by an empty one in the `http` build (`config/slimPackages.ts`). Its code was left out before, too, but
+  what it imports counted as imported by the start, and stayed there for the pages that share it.
+
+Together that took the initial JS from 238 464 to 215 519 bytes; the total grew by 4 024. The chunks that pages share now are imports of the pages' own
+chunks, so they are requested with them, before the page is drawn.
+
 To add an on-demand view inside a page, load it through a `chunkLoader` and `useChunk`, never `React.lazy`.
 To add an on-demand dialog, give it a module of its own that the route imports only with
 `import()` through a `dialogLoader`, start the import on intent, and render it through

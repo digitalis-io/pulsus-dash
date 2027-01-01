@@ -9,7 +9,7 @@
  */
 import createClient, { type Client } from 'openapi-fetch';
 import { RECENT_LIMIT } from '../boards/queries';
-import { isWidgetKind } from '../widgets/spec';
+import { isWidgetKind } from '../widgets/kinds';
 import type { Api } from './Api';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';

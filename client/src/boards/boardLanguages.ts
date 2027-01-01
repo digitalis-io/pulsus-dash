@@ -4,8 +4,8 @@
  */
 import type { BoardSpec } from '../api/types';
 import type { LangId } from '../editor/lang/types';
-import { isDataPanel } from '../widgets/spec';
-import { allPanels } from './editorState';
+import { isDataPanel } from '../widgets/kinds';
+import { allPanels } from './allPanels';
 import { panelQueries } from './panelQueries';
 
 /** Each language of the board's data panels' queries, once, in panel order; none for widgets. */

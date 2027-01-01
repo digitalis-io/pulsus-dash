@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.55-rc · 2027-01-01 |
+| **Version** | 1.56-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -752,9 +752,9 @@ each that runs is one step of Undo.
 
 5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
    lines keep their room: at least 20 at 1440 × 900.
-6. **What is looked for is lit** in the lines, for every text of a row that isn't a *not*, and for a pattern that is a list of texts. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. Any other pattern is lit nowhere, and finds the same lines at the source. On a label's value a person's pattern MUST run in the browser only as a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted.
+6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. A person's pattern MUST NOT be given to the browser's own engine, here or on a label's value: our own matcher goes through a text once, in counted steps, and means what the sources' engine does. A pattern that it doesn't know, or that is too large, is lit nowhere, and finds the same lines at the source.
 
-Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts`.
+Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `unit:matcher`, `prop:matcher`, `e2e:log-line-texts`.
 
 #### T09-030 — Nothing has to be chosen first
 **MUST** — The log page MUST open with the newest lines of everything (T07-042), their volume and fields, and show the query that runs. It MUST NOT ask for a service or label first as long as the source can answer without.
@@ -1095,3 +1095,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if it is a list of texts; on a label's value the browser runs one only as a flat row with two repeats at the most |
 | 1.54-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
 | 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |
+| 1.56-rc | 2027-01-01 | T09-029: patterns are lit too, matched by our own matcher in counted steps |

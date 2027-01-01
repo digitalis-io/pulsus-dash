@@ -20,7 +20,8 @@ render bench ([below](#text-browser-tests-part-3b)).
 | Module | Role |
 |---|---|
 | `src/api/types.ts` | `PanelSpec = DataPanelSpec \| WidgetPanelSpec`, `WidgetKind`, `DataVisKind`, `CodeLanguage`, `ClockZone`, `ClockCountdown` |
-| `src/widgets/spec.ts` | `WIDGET_KINDS`, `PENDING_WIDGETS`, `isWidgetKind`, `isWidgetPanel`, `isDataPanel`, `textOptions`, `clockOptions` |
+| `src/widgets/kinds.ts` | `WIDGET_KINDS`, `isWidgetKind`, `isWidgetPanel`, `isDataPanel`: apart, as [the start of the app](code-splitting.md) has them |
+| `src/widgets/spec.ts` | `PENDING_WIDGETS`, `textOptions`, `clockOptions` |
 | `src/widgets/WidgetBody.tsx` | the widget's body: a Text's `TextBody`, a Clock's `ClockBody`, a Board list's `BoardListBody`; "not available" for a pending kind (none since #199) |
 | `src/state/wallClock.ts` | `createWallClock`, `boundaryDue`, `countdownDue`, `pageWallClock`, `useWallClock`: the page's one clock scheduler (#199) |
 | `src/widgets/clock/` | `format.ts` (zone rows, the countdown and its announcements), `ClockBody.tsx`, `ClockEditorBody.tsx` (with `clockVis`) and their styles (#199) |

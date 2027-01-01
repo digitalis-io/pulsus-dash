@@ -5,7 +5,7 @@
  */
 import type { GridPos, PanelSpec } from '../api/types';
 import { size } from '../styles/tokens';
-import { isWidgetKind } from '../widgets/spec';
+import { isWidgetKind } from '../widgets/kinds';
 
 export const COLS = size['board-cols'];
 export const ROW = size['board-row'];

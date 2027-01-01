@@ -102,7 +102,8 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 
 - **Filters** combine with `and`:
   - `contains` ignores case and NFC-normalises both sides.
-  - `regex` is compiled with the `u` flag and is at most 256 code points.
+  - `regex` is matched by [our own matcher](log-page.md), never by the browser's engine, and is at most 256 code points. `.` and `\s` take what they do in the browser. One that the matcher doesn't know (look ahead and behind, `\1`, `\p{…}`), or that is too much work, filters nothing. All of a table's `regex` filters together may cost 10,000,000 steps on the page's own thread (some 100 ms); what needs more goes to the worker, also in a small table, and each may cost 500,000,000 there (some seconds).
+  - **A filter that isn't used is told**, also a saved one and one that stops at a refresh: a mark at the column's head with the reason, which opens the filter, and beside the number of rows, since the column may be hidden. While the worker filters, the number of rows says so; only a filter that is in use says "Filtered". `(?i)` at its start ignores case.
   - `cmp` (`>`, `>=`, `<`, `<=`, `=`, `!=`) and `between` (inclusive, either order) compare numbers.
     A string column is read as a number. An empty cell never matches, `!=` included.
   - `expr` is `<field> <cmp> <literal>` terms joined by `and`, `or`, `not` and parentheses, with
@@ -121,7 +122,8 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 ## Main thread or worker (`vis/table/viewClient.ts`, `table.worker.ts`)
 
 `runTableView(panelId, model, query, signal)` runs the view on the main thread up to
-`MAIN_THREAD_ROWS` (2 000) rows. Above that it runs in the panel's table worker:
+`MAIN_THREAD_ROWS` (2 000) rows. Above that, or where a `regex` filter is too much work there, it runs in the table's worker. Each
+mounted table has one of its own, as a board's table and its full screen are both there, and ends it when it goes:
 
 - The model's typed arrays are copied to the worker once per model. Each later query sends only
   the query. New names or formats over the same rows (`withFormats`) are the same model: they send, sort and
@@ -130,6 +132,10 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 - A newer run of the panel, an abort or `disposeTableView` rejects the pending run with an
   `AbortError`. Replies of an older run are dropped.
 - The worker keeps the newest two models.
+- **Work that nobody waits for is left.** A `regex` filter rests every 2,000,000 steps (some 20 ms), and the worker looks for
+  messages then. If another view was asked for, or nobody waits any more (`stop`), the one before ends without a reply.
+- **New data don't restart a run** of the same filters: the newest wait for its end, so that a filter which takes longer than a
+  refresh comes to an end, too. Meanwhile the rows shown last stay, found by their keys in the new data (`viewFor`).
 - **The worker starts through the application worker policy** (T03-026,
   [ADR-0042](../../designs/adr/0042-app-worker-policy.md)). The default environment calls
   `spawnAppWorker('table')` (`src/workers/policy.ts`), which the production CSP's

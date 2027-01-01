@@ -19,7 +19,7 @@ import {
 } from '../../alerts/links/pin';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { useApi } from '../../app/providers';
-import { allPanels } from '../../boards/editorState';
+import { allPanels } from '../../boards/allPanels';
 import { managedLabel } from '../../alerts/managed';
 import { ta } from '../../alerts/t';
 import { t } from '../../i18n/t';
@@ -29,7 +29,7 @@ import { ModalDialog } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { useBoards } from '../../shell/SidebarBoards';
-import { isDataPanel } from '../../widgets/spec';
+import { isDataPanel } from '../../widgets/kinds';
 import styles from './Alerts.module.css';
 import { ManagedBadge } from './ManagedBadge';
 

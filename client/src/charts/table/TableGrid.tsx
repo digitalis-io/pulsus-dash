@@ -40,11 +40,13 @@ import { tp } from '../../boards/t';
 import type { TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
 import { t } from '../../i18n/t';
+import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { IconButton } from '../../kit/IconButton';
 import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
+import { Tooltip } from '../../kit/Tooltip';
 import { size, space } from '../../styles/tokens';
 import { StateEncoding, stateRampClass } from '../../theme/stateEncoding';
 import { cellNumber, type TableField, type TableModel } from '../../vis/table/model';
@@ -98,6 +100,8 @@ export type ColumnEditor = (p: {
 export interface TableGridProps {
   readonly model: TableModel;
   readonly view: View;
+  /** The filters aren't in `view` yet. */
+  readonly isFiltering: boolean;
   readonly state: TableState;
   readonly onState: (s: TableState) => void;
   readonly title: string;
@@ -351,6 +355,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   {
     model,
     view,
+    isFiltering,
     state,
     onState,
     title,
@@ -638,6 +643,8 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
   };
 
   const filtered = new Set(state.filters.map((f) => f.field));
+  /** The columns whose filter does nothing, and why. */
+  const unused = new Map(view.errors.map((e) => [state.filters[e.index]?.field, e.message]));
   const primary = state.sort[0];
   const tabbable = (row: number, col: number): 0 | -1 =>
     focus.row === row && focus.col === col ? 0 : -1;
@@ -683,6 +690,8 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                   : 'descending'
                 : 'none';
             const header = s.field.header;
+            const why = unused.get(s.col.field);
+            const reason = why === undefined ? undefined : t('table.unused', { reason: why });
             return (
               <div
                 key={s.col.field}
@@ -757,13 +766,33 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
                       {state.sort.length > 1 && <span>{k + 1}</span>}
                     </span>
                   )}
-                  {filtered.has(s.col.field) && (
+                  {filtered.has(s.col.field) && reason === undefined && (
                     <span className={cx(styles['funnel'])} data-funnel="">
                       <Icon name="filter" />
-                      <span className={cx(styles['srOnly'])}>{t('table.filtered')}</span>
+                      {!isFiltering && (
+                        <span className={cx(styles['srOnly'])}>{t('table.filtered')}</span>
+                      )}
                     </span>
                   )}
                 </button>
+                {reason !== undefined && (
+                  <Tooltip label={reason} placement="bottom end" wide>
+                    <Button
+                      variant="ghost"
+                      aria-label={reason}
+                      excludeFromTabOrder
+                      className={cx(styles['unused'], StateEncoding.watch.className)}
+                      onPress={() => {
+                        setFilterCol(col);
+                      }}
+                    >
+                      <span className={cx(styles['glyph'])} aria-hidden="true">
+                        {StateEncoding.watch.glyph}
+                      </span>
+                      <Icon name="filter" />
+                    </Button>
+                  </Tooltip>
+                )}
                 <MenuTrigger
                   isOpen={menuCol === col}
                   onOpenChange={(open) => {
@@ -929,10 +958,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
           field={filterField.field}
           renamed={model.fields.filter((f) => f.header !== f.name)}
           current={state.filters.find((f) => f.field === filterField.col.field) ?? null}
-          error={
-            view.errors.find((e) => state.filters[e.index]?.field === filterField.col.field)
-              ?.message ?? null
-          }
+          error={unused.get(filterField.col.field) ?? null}
           onApply={(f) => {
             onState(setFilter(state, filterField.col.field, f));
             setFilterCol(null);
