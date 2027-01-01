@@ -209,6 +209,49 @@ describe('unit:board-history-page: reading', () => {
     });
   });
 
+  it('says above the list that it couldn’t be read again, and takes that back', async () => {
+    const down = new ApiError('unavailable', 'down');
+    const { user } = openWith(
+      answer([version(1)], { more: true }),
+      down,
+      down,
+      answer([version(2), version(1)]),
+    );
+    await list();
+    await user.click(screen.getByRole('button', { name: /^Refresh/ }));
+    const said = await screen.findByText(
+      'The history can’t be read again now. What you see may be old.',
+    );
+    expect(said.closest('[role="alert"]')).not.toBeNull();
+    expect(row(1)).toBeVisible();
+    // Older versions would only make it look as if all were well.
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/What you see may be old/)).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(row(2)).toHaveTextContent('Live');
+    });
+    expect(screen.queryByText(/What you see may be old/)).toBeNull();
+  });
+
+  it('shows nothing of a board that went, or that one may no longer see', async () => {
+    const gone = new ApiError('notFound', 'board not found');
+    const { user } = openWith(answer([version(1)]), gone);
+    await list();
+    await user.click(screen.getByRole('button', { name: /^Refresh/ }));
+    const said = await screen.findByText('This board isn’t there, or you can’t see it.');
+    expect(said.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.queryByRole('region', { name: /^Versions of the board/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open board' })).toBeNull();
+    cleanup();
+    // Found out by asking for older ones.
+    const older = openWith(answer([version(9)], { more: true }), gone);
+    await list();
+    await older.user.click(screen.getByRole('button', { name: 'Show older' }));
+    expect(await screen.findByText('This board isn’t there, or you can’t see it.')).toBeVisible();
+  });
+
   it('an address below it that isn’t there is no page', async () => {
     renderApp(`${URL_1}/nothing`);
     expect(await screen.findByRole('heading', { name: /not found/i, level: 1 })).toBeVisible();
