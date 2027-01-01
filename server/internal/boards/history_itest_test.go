@@ -80,17 +80,17 @@ func TestBoardHistory(t *testing.T) {
 		if p.More || numbers(p) != "4 3 2 1" || p.Board != (core.HistoryBoard{UID: b, Title: "Checkout", Version: 4, ETag: 4}) {
 			t.Fatalf("the history: %+v", p)
 		}
-		for i, want := range []struct{ source, note, changes string }{
-			{"ui", "for January", `{"items":[{"did":"changed","from":"Shop","to":"Checkout","what":"title"}],"more":0}`},
-			{"ui", "", `{"items":[{"did":"added","id":"p-2","name":"Panel 2","what":"panel"},{"did":"changed","id":"p-0","name":"Panel 0","parts":["query"],"what":"panel"}],"more":0}`},
-			{"ui", "first", `{"items":[{"did":"added","id":"p-0","name":"Panel 0","what":"panel"},{"did":"added","id":"p-1","name":"Panel 1","what":"panel"}],"more":0}`},
-			{"import", "", ""},
+		for i, want := range []struct{ source, note, changes, file string }{
+			{"ui", "for January", `{"items":[{"did":"changed","from":"Shop","to":"Checkout","what":"title"}],"more":0}`, ""},
+			{"ui", "", `{"items":[{"did":"added","id":"p-2","name":"Panel 2","what":"panel"},{"did":"changed","id":"p-0","name":"Panel 0","parts":["query"],"what":"panel"}],"more":0}`, ""},
+			{"ui", "first", `{"items":[{"did":"added","id":"p-0","name":"Panel 0","what":"panel"},{"did":"added","id":"p-1","name":"Panel 1","what":"panel"}],"more":0}`, ""},
+			{"import", "", "", "k.json"},
 		} {
 			v, who := p.Items[i], ada
 			if i == 1 {
 				who = ben
 			}
-			if v.Source != want.source || v.Message != want.note || string(v.Changes) != want.changes || v.Author.ID != who.Actor.ID || v.Private || v.SchemaVersion != spec.BoardSchemaVersion || v.CreatedAt.IsZero() {
+			if v.Source != want.source || v.Message != want.note || v.ImportName != want.file || string(v.Changes) != want.changes || v.Author.ID != who.Actor.ID || v.Private || v.SchemaVersion != spec.BoardSchemaVersion || v.CreatedAt.IsZero() {
 				t.Errorf("version %d: %+v\nwith %s", v.Version, v, v.Changes)
 			}
 		}
@@ -114,6 +114,10 @@ func TestBoardHistory(t *testing.T) {
 			if _, err := e.svc.DiffBoardVersions(ctx, ben, b, 1, n); !errors.Is(err, core.ErrNotFound) {
 				t.Errorf("1 with %d: %v", n, err)
 			}
+		}
+
+		if v, err := e.svc.GetBoardVersion(ctx, ben, b, 1); err != nil || v.ImportName != "k.json" {
+			t.Errorf("the import alone: %+v, %v", v, err)
 		}
 
 		// Any two, forwards and back: every fact, and a patch that leads from one to the other.

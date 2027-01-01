@@ -71,8 +71,9 @@ func (p *place) private() bool { a := p.area(); return a != nil && a.person() }
 
 type modelVersion struct {
 	by     *somebody
-	public bool // written where everybody could see it
-	live   bool // it was the head when the board came to Shared
+	file   string // it was imported from
+	public bool   // written where everybody could see it
+	live   bool   // it was the head when the board came to Shared
 }
 
 type modelEvent struct {
@@ -255,10 +256,19 @@ func (m *model) id(b *modelBoard) uuid.UUID {
 
 func (m *model) make(p *somebody) {
 	at := m.placeFor(p)
-	b, err := m.e.svc.CreateBoardIn(m.ctx(p), p.rc, m.raw(), m.uidOf(at))
+	raw, file := m.raw(), ""
+	var b core.Board
+	var err error
+	if m.r.IntN(2) == 0 {
+		i := imported(uuid.NewString(), "{}")
+		file = i.Name
+		b, err = m.e.svc.ImportBoard(m.ctx(p), p.rc, raw, m.uidOf(at), i)
+	} else {
+		b, err = m.e.svc.CreateBoardIn(m.ctx(p), p.rc, raw, m.uidOf(at))
+	}
 	m.must(err)
 	m.say("%s makes %s in %s", p.name, b.UID, m.uidOf(at))
-	m.boards = append(m.boards, &modelBoard{uid: b.UID, at: at, versions: []modelVersion{{by: p, public: !at.private()}}})
+	m.boards = append(m.boards, &modelBoard{uid: b.UID, at: at, versions: []modelVersion{{by: p, file: file, public: !at.private()}}})
 }
 
 func (m *model) save(p *somebody, older bool) {
@@ -575,14 +585,14 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 		if facts := have == "full" && prev; there && (got.Changes != nil) != facts {
 			m.fatal("%s: what changed in %s version %d is %s, want some: %v", p.name, b.uid, n, got.Changes, facts)
 		}
-		if have == "bare" && (got.Message != "" || got.Source != "" || got.RestoredFrom != 0) || have == "full" && got.Source == "" || there && got.Author.ID != v.by.rc.Actor.ID {
+		if have == "bare" && (got.Message != "" || got.Source != "" || got.RestoredFrom != 0 || got.ImportName != "") || have == "full" && got.ImportName != v.file || have == "full" && got.Source == "" || there && got.Author.ID != v.by.rc.Actor.ID {
 			m.fatal("%s: %s version %d: %+v", p.name, b.uid, n, got)
 		}
 		if !each {
 			continue
 		}
 		one, err := m.e.svc.GetBoardVersion(ctx, p.rc, b.uid, int64(n))
-		if (err == nil) != there || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (one.Bare != got.Bare || one.Message != got.Message || len(one.Spec) == 0 || (one.Changes != nil) != (got.Changes != nil)) {
+		if (err == nil) != there || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (one.Bare != got.Bare || one.Message != got.Message || one.ImportName != got.ImportName || len(one.Spec) == 0 || (one.Changes != nil) != (got.Changes != nil)) {
 			m.fatal("%s: %s version %d alone: %+v, %v; in the list %v %+v", p.name, b.uid, n, one, err, there, got)
 		}
 	}

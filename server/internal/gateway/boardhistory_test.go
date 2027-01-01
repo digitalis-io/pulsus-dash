@@ -50,7 +50,7 @@ func historyServer(f *fakeHistory, role string) http.Handler {
 func TestBoardHistoryRoutes(t *testing.T) {
 	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
 	ada := core.Actor{Kind: core.ActorUser, ID: uuid.UUID{9}, Name: "Ada"}
-	full := core.BoardVersionInfo{Version: 3, SchemaVersion: 46, CreatedAt: at, Author: ada, Source: "restore", Message: "note", RestoredFrom: 1, Changes: []byte(`{"items":[],"more":0}`)}
+	full := core.BoardVersionInfo{Version: 3, SchemaVersion: 46, CreatedAt: at, Author: ada, Source: "restore", Message: "note", ImportName: "shop.json", RestoredFrom: 1, Changes: []byte(`{"items":[],"more":0}`)}
 	bare := core.BoardVersionInfo{Version: 2, SchemaVersion: 45, CreatedAt: at, Author: core.LocalActor(), Private: true, Bare: true}
 	f := &fakeHistory{
 		page: core.BoardHistoryPage{Board: core.HistoryBoard{UID: "abc", Title: "T", Version: 3, ETag: 7, Deleted: true}, Items: []core.BoardVersionInfo{full, bare}, More: true,
@@ -60,7 +60,7 @@ func TestBoardHistoryRoutes(t *testing.T) {
 	}
 	const base = boardsPath + "/abc/versions"
 	const author = `{"id":"09000000-0000-0000-0000-000000000000","kind":"user","name":"Ada"}`
-	const v3 = `"version":3,"schemaVersion":46,"createdAt":"2027-01-01T10:00:00Z","author":` + author + `,"private":false,"source":"restore","message":"note","restoredFrom":1,"changes":{"items":[],"more":0}`
+	const v3 = `"version":3,"schemaVersion":46,"createdAt":"2027-01-01T10:00:00Z","author":` + author + `,"private":false,"source":"restore","message":"note","importName":"shop.json","restoredFrom":1,"changes":{"items":[],"more":0}`
 	h := historyServer(f, core.RoleViewer)
 	for _, x := range []struct{ path, call, want string }{
 		{base, "list abc 0 50", `{"board":{"uid":"abc","title":"T","version":3,"etag":"7","deleted":true},"more":true,"items":[{` + v3 + `},

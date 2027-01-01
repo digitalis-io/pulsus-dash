@@ -33,7 +33,8 @@ func (e *VersionUnreadableError) Error() string {
 }
 
 // BoardVersionInfo is a version as a history shows it to the caller. Bare is one that they see only because it was live when the board came to
-// Shared: without Source, Message, RestoredFrom and Changes. Changes is JSON, {"items": […], "more": n} (spec.ChangeList), nil when it isn't known or
+// Shared: without Source, Message, ImportName, RestoredFrom and Changes. ImportName is the file that an import
+// was made from, "" for none. Changes is JSON, {"items": […], "more": n} (spec.ChangeList), nil when it isn't known or
 // would name what they may not see.
 type BoardVersionInfo struct {
 	Version, SchemaVersion int64
@@ -41,6 +42,7 @@ type BoardVersionInfo struct {
 	Author                 Actor
 	Private, Bare          bool
 	Source, Message        string
+	ImportName             string
 	RestoredFrom           int64
 	Changes                []byte
 }
