@@ -192,7 +192,7 @@ What a query's conditions are and what names its calls is kept for ten minutes, 
 
 ### What they cost
 
-**What it holds**: each trace of a search is worked out and let go before the next one is read. Measured with made-up answers of the worst kind: `compare` 196 MB answered, 16 MB live; `splits` 160 MB, 10 MB; `calls` 227 MB, 21 MB; `held/range` 121 MB, 13 MB.
+**What it holds**: each trace of a search is worked out and let go before the next one is read. Measured with made-up answers of the worst kind: `compare` 196 MB answered, 16 MB live; `splits` 160 MB, 10 MB; `calls` 227 MB, 24 MB; `held/range` 121 MB, 18 MB.
 **One view of the find page** costs 25 to 35 reads the first time (splits 15, groups with day before and lines 5, held 1 to 11, and the picture, the list, tags and values) and 10 to 20 while the split is kept; a selection 14 more. With the made-up source each list takes about 0.1 s.
 **One view of the map** is 19 reads for 1,000 traces; with a source that takes 0.2 s for each, 2.5 s. **A panel** of who held the requests in a day is 61 reads and 7 s then, and 2 reads and 0.4 s from the second time on.
 
