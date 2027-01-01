@@ -24,7 +24,15 @@ import { findHref, isAll } from './asks';
 import { around, beside, type MapBox, type MapData } from './boxes';
 import { fold, MOST_BOXES, part } from './fold';
 import { Conditions, Head } from './Head';
-import { columnsOf, NO_PLACES, placesOf, withGone, type Column, type Places } from './layout';
+import {
+  columnsOf,
+  NO_PLACES,
+  orderOf,
+  placesOf,
+  withGone,
+  type Column,
+  type Places,
+} from './layout';
 import { MapTable } from './MapTable';
 import { saidOf } from './said';
 import { Side } from './Side';
@@ -61,10 +69,15 @@ function drawnOf(
   const some = isNear && chosen !== null ? part(all, around(all.lines, chosen)) : all;
   const folded = fold(some, second, own, singles);
   const isNew = before !== null && before.answer !== answer;
-  const data = isNew
-    ? withGone(folded, before.data.boxes, MOST_BOXES, chosen)
-    : { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] };
-  const places = before?.places ?? NO_PLACES;
+  // What the first one of few requests had wrong isn't kept: no column, and no box that isn't here.
+  const isFirst = isNew && before.answer.isPart && !answer.isPart;
+  const data = isFirst
+    ? folded
+    : isNew
+      ? withGone(folded, before.data.boxes, MOST_BOXES, chosen)
+      : { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] };
+  const stood = before?.places ?? NO_PLACES;
+  const places = isFirst ? orderOf(data, stood) : stood;
   const columns = columnsOf(data, places, isNew);
   return { answer, of, chosen, data, columns, places: placesOf(columns, places, isNew) };
 }
