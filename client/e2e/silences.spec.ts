@@ -104,10 +104,9 @@ test.describe('e2e:silence (fake)', () => {
     const before = await block.getAttribute('aria-valuetext');
     const box = await block.boundingBox();
     if (box === null) throw new Error('no block');
-    // Its top: late in the evening the block is a thin one, with the grip of its end below.
-    await page.mouse.move(box.x + 20, box.y + 1);
+    await page.mouse.move(box.x + 20, box.y + 4);
     await page.mouse.down();
-    await page.mouse.move(box.x + 20 + 2.2 * box.width, box.y + 1, { steps: 8 });
+    await page.mouse.move(box.x + 20 + 2.2 * box.width, box.y + 4, { steps: 8 });
     await page.mouse.up();
     await expect(block).not.toHaveAttribute('aria-valuetext', before ?? '');
     await page.getByRole('textbox', { name: 'Reason' }).fill(`Weekly ${team}`);
