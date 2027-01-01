@@ -443,25 +443,32 @@ describe('unit:prom-lists-honest with a metric chosen', () => {
   it('the list that stands aside isn’t read on: no more requests than choosing took before', async () => {
     const { api, lists } = large();
     const p = await openProm(undefined, { api });
-    await later(400);
     const calls = () => Object.values(lists).reduce((n, f) => n + f.mock.calls.length, 0);
     const further = () =>
       lists.names.mock.calls.filter((c) => c[1].what === 'metrics' && c[1].after !== undefined)
         .length;
+    /** Until nothing has been asked for half a second. */
+    const quiet = async () => {
+      for (let before = -1; before !== calls();) {
+        before = calls();
+        await later(500);
+      }
+    };
+    await quiet();
     let [n, pages] = [calls(), further()];
     await press('metric', /^http_requests_in_flight, /);
     await waitText(p, 'http_requests_in_flight');
-    await later(1_200);
+    await quiet();
     expect(further()).toBe(pages);
     expect(calls() - n).toBeLessThanOrEqual(9);
     const grid = within(card('metric')).getByRole('grid');
     expect(grid).toHaveAttribute('aria-rowcount', '2');
     await press('label', /^service,/);
     await row('value', /^service checkout/);
-    await later(400);
+    await quiet();
     [n, pages] = [calls(), further()];
     await press('value', /^service checkout/);
-    await later(1_200);
+    await quiet();
     expect(further()).toBe(pages);
     expect(calls() - n).toBeLessThanOrEqual(5);
   });
