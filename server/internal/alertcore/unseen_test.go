@@ -103,9 +103,10 @@ func TestUnknownValue(t *testing.T) {
 		"no change":                         {up, 3, p(3), false},
 		"Inf since Inf":                     {up, inf, &inf, true},
 		"down from Inf, by percent":         {downPct, 3, &inf, true},
-		"up from nothing, by percent":       {upPct, 3, p(0), true},
+		"down from Inf, looking for more":   {upPct, 5, &inf, false},
+		"up from -Inf, by percent":          {upPct, 5, p(-inf), true},
+		"up from -Inf, looking for less":    {downPct, 5, p(-inf), false},
 		"nothing since nothing":             {upPct, 0, p(0), false},
-		"down from nothing, by percent":     {downPct, -3, p(0), true},
 		"up from nothing, looking for less": {downPct, 3, p(0), false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -123,6 +124,24 @@ func TestUnknownValue(t *testing.T) {
 				t.Errorf("an alert that fires: %+v; want it resolved", s)
 			}
 		})
+	}
+}
+
+// By percent, a change from 0 in the direction that is looked for is more than any percentage: an alert that fired goes on, with data.
+func TestChangeFromNothing(t *testing.T) {
+	zero := 0.0
+	for op, v := range map[string]float64{OpIncrease: 3, OpDecrease: -3} {
+		rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondChange, Op: op, By: 50, Percent: true}, NoDataAlert: true}
+		r := Result{Kind: ResultValue, Value: v, Past: &zero}
+		if s, _ := Step(NewInstance(), TickInput{T: t1200, Result: r}, rule); s.State != Normal {
+			t.Errorf("%s: a new instance is %s", op, s.State)
+		}
+		s := InstanceState{State: Firing, FiredAt: 1, ActiveAt: 1, LastEval: 1, Notified: Firing}
+		for i := range int64(5) {
+			if s, _ = Step(s, TickInput{T: t1200 + i*60_000, Result: r}, rule); s.State != Firing || s.Data != DataOK || s.Missed != 0 {
+				t.Errorf("%s, check %d: %+v, want it firing, with data", op, i, s)
+			}
+		}
 	}
 }
 

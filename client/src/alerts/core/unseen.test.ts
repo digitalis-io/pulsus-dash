@@ -87,9 +87,10 @@ describe('a value that says nothing (T16-003)', () => {
     ['no change', up, 3, 3, false],
     ['Inf since Inf', up, Infinity, Infinity, true],
     ['down from Inf, by percent', downPct, 3, Infinity, true],
-    ['up from nothing, by percent', upPct, 3, 0, true],
+    ['down from Inf, looking for more', upPct, 5, Infinity, false],
+    ['up from -Inf, by percent', upPct, 5, -Infinity, true],
+    ['up from -Inf, looking for less', downPct, 5, -Infinity, false],
     ['nothing since nothing', upPct, 0, 0, false],
-    ['down from nothing, by percent', downPct, -3, 0, true],
     ['up from nothing, looking for less', downPct, 3, 0, false],
   ])('%s', (_name, rule, value, past, unknown) => {
     const result: Result =
@@ -102,5 +103,20 @@ describe('a value that says nothing (T16-003)', () => {
     expect([s.state, s.data, s.unseen]).toEqual(
       unknown ? ['firing', 'noData', 'firing'] : ['resolved', 'ok', ''],
     );
+  });
+
+  it.each([
+    ['increase', 3],
+    ['decrease', -3],
+  ] as const)('by percent from 0, %s: met, with data, for an alert that fired', (op, value) => {
+    const rule: CoreRule = { ...change(op, true), noDataAlert: true };
+    const result: Result = { kind: 'value', value, past: 0 };
+    const at = (t: number) => ({ t, result, silenced: false, maintenance: false });
+    expect(step(newInstance(), at(T0), rule)[0].state).toBe('normal');
+    let s: InstanceState = { ...newInstance(), state: 'firing', notified: 'firing', activeAt: 1 };
+    for (let i = 0; i < 5; i++) {
+      [s] = step(s, at(T0 + i * MIN), rule);
+      expect([s.state, s.data, s.missed]).toEqual(['firing', 'ok', 0]);
+    }
   });
 });
