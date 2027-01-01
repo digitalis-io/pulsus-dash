@@ -590,12 +590,13 @@ func (m *model) away(p *somebody) {
 	m.saveBoard(p, b, false)
 	m.removeBoard(p, b, false)
 	m.moveFolder(p, true)
-	there := m.r.IntN(2) == 0 // in Shared, where it needs a word
-	if there {
+	there := m.r.IntN(2) == 0
+	if there && !b.deletion.public {
+		// In Shared, where it needs a word. In the area of all nothing was private.
 		if m.bringBoard(p, b, false, false); !b.deleted {
 			m.fatal("%s shows what they deleted in private and isn't asked", p.name)
 		}
-	} else {
+	} else if !there {
 		m.moveFolder(p, false)
 	}
 	if m.bringBoard(p, b, false, there); b.deleted {

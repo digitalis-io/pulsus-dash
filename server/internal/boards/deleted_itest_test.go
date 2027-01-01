@@ -484,3 +484,54 @@ func TestBoardUndeleteOfOlderServer(t *testing.T) {
 		}
 	})
 }
+
+// A deletion without an event, by an older server or from before the events, and another board that got the uid: the list and the answer say so all the same.
+func TestBoardUndeleteLinkTakenWithoutEvent(t *testing.T) {
+	forClusters(t, func(t *testing.T, e *env) {
+		ctx, ada := itestCtx(t), e.someone()
+		const older = "UPDATE boards SET deleted_at = now(), etag = etag + 1 WHERE uid = $1"
+		for what, prepare := range map[string]func(b string){
+			"no event at all": func(string) {},
+			"moved before": func(b string) {
+				if err := e.svc.MoveBoard(ctx, ada, b, core.BoardMove{Folder: e.folderAs(t, ada, "F", core.RootFolder)}); err != nil {
+					t.Error(err)
+				}
+			},
+			"came back before": func(b string) {
+				e.deleteAs(t, ada, b)
+				if s := back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{})); !strings.HasSuffix(s, "changed true, taken false") {
+					t.Errorf("came back before: %s", s)
+				}
+			},
+		} {
+			b := e.boardAs(t, ada, what, core.RootFolder)
+			prepare(b)
+			storetest.Exec(t, e.db.SuperURL, older, b)
+			if d := e.deletedAs(t, ada, what)[0]; d.LinkTaken || d.LinkOpens != nil {
+				t.Errorf("%s: before: %+v", what, d)
+			}
+			if _, err := e.svc.CreateBoardAs(ctx, ada, titled(t, "Successor"), core.RootFolder, b); err != nil {
+				t.Fatal(err)
+			}
+			d := e.deletedAs(t, ada, what)[0]
+			if !d.LinkTaken || d.LinkOpens == nil || d.LinkOpens.UID != b || d.LinkOpens.Title != "Successor" {
+				t.Errorf("%s: the list: %+v", what, d)
+			}
+			for _, changed := range []bool{true, false} {
+				if r, err := e.svc.ReturnBoard(ctx, ada, d.UID, core.BoardReturn{}); err != nil || r.Changed != changed || !r.LinkTaken {
+					t.Errorf("%s: brought back: %+v, %v", what, r, err)
+				}
+			}
+			// Its new uid is its own: deleted once more without an event, nothing is taken.
+			storetest.Exec(t, e.db.SuperURL, older, d.UID)
+			if d := e.deletedAs(t, ada, what)[0]; d.LinkTaken {
+				t.Errorf("%s: deleted under its new uid: %+v", what, d)
+			}
+			for _, changed := range []bool{true, false} {
+				if r, err := e.svc.ReturnBoard(ctx, ada, d.UID, core.BoardReturn{}); err != nil || r.Changed != changed || r.LinkTaken {
+					t.Errorf("%s: brought back under its new uid: %+v, %v", what, r, err)
+				}
+			}
+		}
+	})
+}
