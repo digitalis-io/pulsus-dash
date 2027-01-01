@@ -33,11 +33,11 @@ Three kinds are evaluated today:
 |---|---|---|
 | `threshold` | `threshold`, `op` `above` or `below`, `value` | the value is above (or below) `value` |
 | `threshold` | `range`, `op` `inside` or `outside`, `low` < `high` | `low ≤ v ≤ high` (inside), or outside that range |
-| `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, is false |
+| `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, doesn't meet the condition |
 | `absence` | `noData`, `over` | the query returned no series for at least `over` |
 | `sloBurn` | `sloBurn`, `objective`, 1 to 4 `windows` (`long`, `short`, `factor`) | both windows of some pair burn the error budget faster than its factor ([SLO burn conditions](#slo-burn-conditions)) |
 
-A NaN value never makes a condition true. The other kinds of the design (entity-relative
+A NaN value never makes a condition true, and never says that an alert which fired is fine: then it counts as [missing data](#missing-data). The other kinds of the design (entity-relative
 templates, anomaly, journey, composite) are refused when a rule is saved
 (`rule.kind.unsupported`); anomaly conditions are [#525](https://github.com/digitalis-io/pulsus-dash/issues/525).
 
@@ -176,18 +176,30 @@ While a firing alert has no data, the list of rules, the rule's page and the boa
 goes for some of the rule's alerts only.
 
 **An alert that fired is over only when a check found it fine.** So nothing tells you that one which ended as **Data stopped** is resolved, and nothing closes
-what it opened:
+what it opened.
+
+**A value that says nothing counts as missing data for such an alert:** NaN, as of errors ÷ requests when the service died and gets no requests (0 ÷ 0), and a **Change** whose value of `over`
+ago isn't known, as after an outage, or is 0 when it has changed by percent in the direction you look for. An alert that didn't fire is only not met by it.
+
+A query that answers only while something is wrong, such as `rate(errors[5m]) > 5` or `absent(up)`, finds nothing when all is fine, and that looks like missing data: its alert ends as
+**Data stopped**, and what it opened stays open. Write the query without the comparison and put the limit in the condition; for `absent`, take a [No data condition](#rule-kinds-and-conditions).
+
+What happens:
 
 | What happened | In chat and email | The incident in PagerDuty or incident.io, the Jira ticket | In the history |
 |---|---|---|---|
 | The data stopped; the hour isn't over | nothing | stays open | firing |
-| The hour is over | nothing | stays open | **Data stopped**, under **Interrupted** |
+| The hour is over | nothing | stays open, and the rule says so (below) | **Data stopped**, under **Interrupted** |
 | The data is back, and the condition is met | firing, as a new alert | the same one goes on. If a person closed it meanwhile, it is a new one | a new event |
 | The data is back, and all is fine | resolved | closed | nothing more |
 | It doesn't come back within 7 days | nothing | stays open, for a person to close: the alert is forgotten here. While others of its group fire, it is remembered for longer | nothing more |
 | You pause or edit the rule, acknowledge or silence | nothing | stays open | as they are |
 | You delete the rule, or switch its notifications off | resolved, when the rule is deleted | closed, as for an alert that fires | the deletion |
-| Its group goes to another contact point | nothing | stays open. Should the alert fire again, the new contact point is told, and this one is closed | as they are |
+| Its group goes to another contact point, and no other alert of the group fires | nothing | stays open, and is closed when the data is back and fine. Should the alert fire again, the new contact point is told, and this one is closed | as they are |
+| Its group goes to another contact point while another alert of it fires | nothing of this alert | stays open at the old one for a person to close, also when the data is back and fine: the new contact point has the other alerts | as they are |
+
+After the hour the list of rules and the rule's page say what is open, for as long as it is known here: *Data stopped at 13:20. The incident at PagerDuty stays open until it is
+fine again or somebody closes it.* If somebody closed it there, it still says so, since nobody tells us. The time is left out when the rule was paused or its query failed since.
 
 An alert that fires with a query that fails, and then finds nothing, is no different: it is told as Error, and as nothing else until somebody knows more.
 
@@ -405,7 +417,7 @@ list is in [finding rules](#finding-rules).
 A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
 order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is also **no data**, instead of
 pending, resolved or normal, when the last evaluation found none, whether or not the rule [tells of that](#missing-data); a firing rule then
-says **no data now** beside it. A rule that looks for missing data is not marked. The state is
+says **no data now** beside it. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
 shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
 colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
 tooltip), or **Never**. During an upgrade a server of the previous version shows the state as

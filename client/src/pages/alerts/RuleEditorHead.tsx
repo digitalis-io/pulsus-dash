@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, type To } from 'react-router';
-import { stoppedText } from '../../alerts/dataStopped';
+import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
 import { useApi } from '../../app/providers';
@@ -28,14 +28,10 @@ import { SilenceButton } from './silences/SilenceButton';
 /** How often the rule page asks what the last evaluation found. */
 const SEEN_EVERY_MS = 30_000;
 
-/**
- * Says that the rule has no data at present, or that the data of alerts stopped which still fire; nothing of a rule that looks
- * for missing data.
- */
-function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null {
+/** The rule as the last evaluation left it. */
+function useSeen(head: AlertRule) {
   const api = useApi();
-  const { timeZone } = useTimeContext();
-  const { data: seen, dataUpdatedAt: readAt } = useQuery({
+  return useQuery({
     queryKey: ['alertRuleSeen', head.uid],
     queryFn: ({ signal }) => api.getAlertRule(head.uid, signal),
     initialData: head,
@@ -43,6 +39,27 @@ function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null 
     refetchInterval: SEEN_EVERY_MS,
     retry: false,
   });
+}
+
+/** Says what alerts whose data stopped have open outside, though they are over here (T16-003); also while the rule is paused. */
+export function OpenOutsideNote({ head }: { readonly head: AlertRule }): JSX.Element | null {
+  const { timeZone } = useTimeContext();
+  const { data: seen, dataUpdatedAt: readAt } = useSeen(head);
+  if (seen.openOutside === undefined) return null;
+  return (
+    <p className={cx(styles['outside'], StateEncoding.unknown.className)} data-open-outside="">
+      {outsideText(seen.openOutside, readAt, timeZone)}
+    </p>
+  );
+}
+
+/**
+ * Says that the rule has no data at present, or that the data of alerts stopped which still fire; nothing of a rule that looks
+ * for missing data.
+ */
+function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null {
+  const { timeZone } = useTimeContext();
+  const { data: seen, dataUpdatedAt: readAt } = useSeen(head);
   if (seen.paused) return null;
   const stopped = seen.dataStopped;
   if (stopped !== undefined) {

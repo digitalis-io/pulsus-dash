@@ -109,7 +109,7 @@ equal to its factor to no hold and one unit more to a hold, after 0, 997 and 9 9
 
 1. A tick at or before `prev.LastEval` is a re-run of a done tick (T16-007 retry): `Step` returns
    `prev` and no record.
-2. The result is classified (below). It updates the consecutive error count and the start of the current run
+2. For an alert that fired and wasn't seen fine since (`Unseen` is `firing`), a value that says nothing of the condition is read as `noSeries` ([below](#an-end-that-nobody-saw)). Then the result is classified (below). It updates the consecutive error count and the start of the current run
    without data: `AbsentSince` for the absence kind, else `NoDataSince` with its ticks in `Missed` (up to 3). Any other
    result, an error too, ends the run.
 3. The data status of the result: value and paused are ok; noSeries is noData (ok for the absence
@@ -144,7 +144,7 @@ observed continuously.
 Conditions, with NaN anywhere false: `above` v > value; `below` v < value; `inside`
 low ≤ v ≤ high; `outside` v < low or v > high; `increase` v − past > by, or in percent mode
 (v − past) / |past| × 100 > by; `decrease` the same with past − v. An unknown past, or a past of 0
-in percent mode, is false.
+in percent mode, is false. For an alert that fired, those that say nothing are no value at all ([below](#an-end-that-nobody-saw)).
 
 | Outcome | Meaning |
 |---|---|
@@ -188,7 +188,7 @@ pause start anew. For the absence kind a tick without the series holds the condi
 | normal, and until then | normal | normal |
 | resolved | resolved, normal after the 15 min | the same |
 | pending | pending; `activeAt` stays, so the time of a gap counts | the same, and normal once gone for `for` |
-| firing, and error after firing | unchanged | unchanged, and normal, unseen, once gone for the larger of 60 min (`GoneHoldMs`) and `for` |
+| firing, and error after firing (or after an unseen end, with `alert`) | unchanged | unchanged, and normal, unseen, once gone for the larger of 60 min (`GoneHoldMs`) and `for` |
 
 A move from Firing to Normal happens in no other way, which is how the history knows it. Its records pass damping by: there is nothing left to agree.
 Until NoData is entered the records don't speak of the missing data, as if the tick had been like the one before; `InstanceState.Data` does.
@@ -198,9 +198,17 @@ Until NoData is entered the records don't speak of the missing data, as if the t
 An alert that fired is over only when a value says so, or a failed query under the policy *OK*. `Unseen` is `firing` from the moment it fires until then, whatever the state is
 meanwhile, and `nodata` from NoData until a value. A record that leads to Normal, Pending or Resolved has it (`ToldUnseen`), so a reader knows that it may not tell of a
 recovery; and when the value comes while the instance is Normal, a record from Normal to Normal without it, for the outbox alone, says that the alert is fine. Damping holds it back and tells it like
-state, flags and data. `Restart` (a rule that was deleted and is back) keeps `Unseen`, and nothing else of the alert.
+state, flags and data. `Restart` (a rule that was deleted and is back) keeps `Unseen`, and nothing else of the alert; `nodata` only if NoData was told last, since an Error ends like any other.
 
-`TestUnseenRandom` holds the core to this over 20 000 random runs, with edits, pauses, gaps and restarts; the corpus has the cases `firing-error-*`, `firing-gone-*`, `firing-paused-*` and
+While `Unseen` is `firing`, a value that says nothing of the condition (`unknown`) counts as a tick without data, in every kind but absence: the alert is held, and then ends unseen or as NoData. It is
+
+- NaN, as of a ratio without requests (0 ÷ 0);
+- a `change` whose older value is unknown or NaN, or whose difference has no size (from Inf to Inf, or from Inf by percent);
+- a `change` by percent from 0 in the direction that the condition looks for: it did change, and by more than any percentage.
+
+±Inf in the other conditions is a value like any other. For every other instance all of these only don't meet the condition, so none of them makes a NoData.
+
+`TestUnseenRandom` holds the core to this over 20 000 random runs, with edits, pauses, gaps and restarts; the corpus has the cases `firing-error-*`, `firing-gone-*`, `firing-nan*`, `firing-paused-*` and
 `nodata-*`.
 
 ### Records, flapping and damping

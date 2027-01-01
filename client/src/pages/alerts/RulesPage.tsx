@@ -13,7 +13,7 @@
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCan } from '../../app/can';
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
 import {
@@ -26,7 +26,7 @@ import {
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
-import { stoppedText } from '../../alerts/dataStopped';
+import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { managedLabel } from '../../alerts/managed';
 import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
@@ -466,9 +466,8 @@ export function RulesPage(): JSX.Element {
                 {r.title}
               </Link>
             );
-            return (
+            const row = (
               <tr
-                key={r.uid}
                 data-rule-row={r.uid}
                 data-health={healthOf(r)}
                 className={cx(StateEncoding[healthOf(r)].className)}
@@ -532,6 +531,22 @@ export function RulesPage(): JSX.Element {
                   </td>
                 )}
               </tr>
+            );
+            return (
+              <Fragment key={r.uid}>
+                {row}
+                {r.openOutside !== undefined && (
+                  <tr
+                    className={cx(styles['outsideRow'], StateEncoding[healthOf(r)].className)}
+                    data-open-outside={r.uid}
+                    data-health={healthOf(r)}
+                  >
+                    <td colSpan={maySilence ? 10 : 9}>
+                      {outsideText(r.openOutside, r.readAt, timeZone)}
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

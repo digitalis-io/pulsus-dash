@@ -5,6 +5,8 @@ package dispatch
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -118,6 +120,66 @@ func TestDataGoneKeepsPage(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// itest:data-gone-nan: a ratio of a service that gets no requests any more is NaN. That says nothing of the alert that fired: its incident stays open,
+// through the hour and after it, and the rule says so until a value is fine.
+func TestNaNKeepsPage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			b := newBack(t, c, time.Second)
+			b.saveNoData("")
+			pd := b.pagerDuty()
+			outside := func() *core.OpenOutside {
+				t.Helper()
+				r, err := b.svc.GetRule(itestCtx(t), b.who, b.uid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				l, _, _, err := b.svc.ListRules(itestCtx(t), b.who, core.RuleFilter{Readable: core.RuleSet{All: true}, Limit: 10})
+				if err != nil || len(l) != 1 || !reflect.DeepEqual(l[0].Outside, r.Outside) {
+					t.Errorf("the list has %+v (%v), the rule %+v", l, err, r.Outside)
+				}
+				return r.Outside
+			}
+			b.src.set(b.rule, true)
+			b.tick()
+			waitEvents(t, pd, 1, "the trigger")
+			b.src.setNone(errNaN)
+			b.tick()
+			stopped := b.ev.Now()
+			b.settle()
+			if got := actions(pd.Events()); got != "trigger" || b.state() != "firing" {
+				t.Errorf("one check that answers NaN: PagerDuty got %s, %s; want the trigger alone, firing", got, b.state())
+			}
+			if o := outside(); o != nil {
+				t.Errorf("open outside, of an alert that fires: %+v", o)
+			}
+			b.ev.Add(time.Hour)
+			b.tick()
+			b.tick()
+			b.settle()
+			if got := actions(pd.Events()); got != "trigger" || b.state() != "normal" || b.history() != "normal>firing firing>normal" {
+				t.Errorf("after the hour: PagerDuty got %s, %s, %s; want the trigger alone, normal, and its end in the history", got, b.state(), b.history())
+			}
+			o := outside()
+			if o == nil || o.Count != 1 || o.Since == nil || o.Since.Sub(stopped).Abs() > time.Minute || !slices.Equal(o.At, []string{"pagerduty"}) {
+				t.Errorf("open outside: %+v, want one at pagerduty since about %s", o, stopped)
+			}
+			b.src.setNone(nil)
+			b.src.set(b.rule, false)
+			b.tick()
+			waitEvents(t, pd, 2, "the end")
+			waitCond(t, "the end", func() bool { return b.n64("SELECT count(*) FROM notify_groups") == 0 })
+			if got := actions(pd.Events()); got != "trigger,resolve" || len(pd.Incidents()) != 1 {
+				t.Errorf("fine: PagerDuty got %s in %d incidents, want the end of the one", got, len(pd.Incidents()))
+			}
+			if o := outside(); o != nil {
+				t.Errorf("open outside, of an alert that is fine: %+v", o)
+			}
+		})
 	}
 }
 

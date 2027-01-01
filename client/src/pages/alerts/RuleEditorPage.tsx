@@ -84,7 +84,7 @@ import {
 } from './RuleSideCards';
 import { RuleUnavailable } from './RuleUnavailable';
 import { SeriesMatcher } from './SeriesMatcher';
-import { RuleEditorFooter, RuleEditorHead } from './RuleEditorHead';
+import { OpenOutsideNote, RuleEditorFooter, RuleEditorHead } from './RuleEditorHead';
 import {
   clientChecks,
   navState,
@@ -712,6 +712,7 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
           setDeleting({ error: null });
         }}
       />
+      {head !== null && <OpenOutsideNote head={head} />}
       {managed !== null && (
         <div className={cx(styles['managedBanner'])} data-managed-banner="">
           <ManagedBadge label={managed} />

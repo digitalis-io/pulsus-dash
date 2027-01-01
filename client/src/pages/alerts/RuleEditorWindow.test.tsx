@@ -115,4 +115,19 @@ describe('a rule without data at present (T16-003)', () => {
     );
     expect(document.querySelector('[data-no-data-chip]')).toBeNull();
   });
+
+  it('says what an alert has open outside that is over here, also of a paused rule', async () => {
+    const api = new StubApi();
+    const read = api.getAlertRule.bind(api);
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => ({
+      ...(await read(uid, signal)),
+      paused: true,
+      openOutside: { count: 1, since: Date.now() - 600_000, at: ['pagerduty' as const] },
+    }));
+    await open(api, 'up');
+    await screen.findByRole('button', { name: /Save rule/ });
+    expect(document.querySelector('[data-open-outside]')?.textContent).toMatch(
+      /^Data stopped at .*\d\d:\d\d\. The incident at PagerDuty stays open until it is fine again or somebody closes it\.$/,
+    );
+  });
 });

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"math"
 	mrand "math/rand/v2"
 	"os"
 	"strconv"
@@ -19,30 +20,33 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
-// TestNobodyHearsAnUnseenEnd (itest:data-gone-random, T16-003): random runs of a rule with one or three series, whose values are bad or fine, which
+// TestNobodyHearsAnUnseenEnd (itest:data-gone-random, T16-003): random runs of a rule with one or three series, whose values are bad, fine or NaN, which
 // have no data, and whose queries fail, with checks that never ran, while the rule is paused, edited, deleted and restored, silences begin and end, the contact
 // point is edited and leaders change. The states are those of the evaluator's core, the messages those of the dispatcher. A model that knows only
 // what the checks found, and the messages, says what must be so:
 //
 //   - nobody is told that an alert is over, by a message or by the end of its incident, before a check found it fine, unless the rule was deleted;
 //   - what was told and wasn't seen fine has its incident open, and never a second one beside it;
+//   - what five checks in a row found bad fires, so no alert is lost;
 //   - a rule that doesn't tell of missing data never does;
 //   - once things stand still, each alert that runs was told as it is, and each that is fine as over;
 //   - what never comes back is forgotten here after 7 days, and nothing is closed outside; and when all is fine, nothing is left open.
 //
 // DASH_GONE_RUNS sets the runs per version of PostgreSQL (60), DASH_GONE_FIRST the first seed, a multiple of 5.
-func TestNobodyHearsAnUnseenEnd(t *testing.T) { unseenRuns(t, 0, 60) }
+func TestNobodyHearsAnUnseenEnd(t *testing.T) { unseenRuns(t, 0, 60, true) }
 
 // TestNobodyHearsAnUnseenEndFound: the runs that found a fault: an alert without data, seen fine at last, was told once more as open by a deadline between
-// the two; and an Error that people were told of was over without a word, since the rule had stopped telling of the missing data before it.
+// the two; and an Error that people were told of was over without a word, since the rule had stopped telling of the missing data before it, or had been
+// deleted and restored meanwhile. They knew no NaN.
 func TestNobodyHearsAnUnseenEndFound(t *testing.T) {
 	t.Setenv("DASH_GONE_RUNS", "")
 	t.Setenv("DASH_GONE_FIRST", "")
-	unseenRuns(t, 145, 5)
-	unseenRuns(t, 230, 5)
+	unseenRuns(t, 145, 5, false)
+	unseenRuns(t, 230, 5, false)
+	unseenRuns(t, 7040, 5, false)
 }
 
-func unseenRuns(t *testing.T, from, runs int) {
+func unseenRuns(t *testing.T, from, runs int, nan bool) {
 	for name, v := range map[string]*int{"DASH_GONE_RUNS": &runs, "DASH_GONE_FIRST": &from} {
 		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
 			*v = n
@@ -53,7 +57,7 @@ func unseenRuns(t *testing.T, from, runs int) {
 		for first := from; first < from+runs; first += perEnv {
 			t.Run(fmt.Sprintf("%s/%d", c.Name, first), func(t *testing.T) {
 				t.Parallel()
-				m := &goneModel{silEnv: newSilEnv(t, c, silOptions{interim: first/perEnv%2 == 0, env: []func(*envOptions){noWorker}}), sils: map[string]time.Time{}}
+				m := &goneModel{silEnv: newSilEnv(t, c, silOptions{interim: first/perEnv%2 == 0, env: []func(*envOptions){noWorker}}), sils: map[string]time.Time{}, nan: nan}
 				for seed := first; seed < min(first+perEnv, from+runs); seed++ {
 					m.run(t, uint64(seed)) //nolint:gosec // small
 				}
@@ -65,8 +69,11 @@ func unseenRuns(t *testing.T, from, runs int) {
 // gonePod is a series as the model knows it.
 type gonePod struct {
 	st alertcore.InstanceState
-	// now is what its next check finds: b a bad value, f a fine one, n none.
+	// now is what its next check finds: b a bad value, f a fine one, q NaN, n none.
 	now byte
+	bad int // the checks in a row that found it bad
+	// unfine: it fired, and no check found it fine since, whether the rule was deleted or not: then NaN is like no data.
+	unfine bool
 	// burns: it fired, and no check found it fine since. lost: NoData was entered, and no check found a value since.
 	burns, lost bool
 	told        bool      // while it burns, somebody was told
@@ -80,6 +87,7 @@ type goneModel struct {
 	rule            alertcore.CoreRule
 	pods            []*gonePod
 	failing, paused bool
+	nan             bool // now and then a series answers NaN in place of no data
 	deleted         bool // until the next check
 	sils            map[string]time.Time
 	count           int
@@ -138,7 +146,8 @@ func (m *goneModel) check(t *testing.T) {
 	m.deleted = false
 	what, settled := "", true
 	for i, p := range m.pods {
-		r := map[byte]alertcore.Result{'b': {Kind: alertcore.ResultValue, Value: 1}, 'f': {Kind: alertcore.ResultValue}, 'n': {Kind: alertcore.ResultNoSeries}}[p.now]
+		r := map[byte]alertcore.Result{'b': {Kind: alertcore.ResultValue, Value: 1}, 'f': {Kind: alertcore.ResultValue},
+			'q': {Kind: alertcore.ResultValue, Value: math.NaN()}, 'n': {Kind: alertcore.ResultNoSeries}}[p.now]
 		switch {
 		case m.paused:
 			r = alertcore.Result{Kind: alertcore.ResultPaused}
@@ -153,11 +162,17 @@ func (m *goneModel) check(t *testing.T) {
 				m.emit(t, i, rec)
 			}
 		}
-		if r.Kind == alertcore.ResultValue {
+		if r.Kind == alertcore.ResultValue && !(p.now == 'q' && p.unfine) {
 			p.lost = false
 			if p.now == 'f' {
-				p.burns, p.told = false, false
+				p.burns, p.told, p.unfine = false, false, false
 			}
+		}
+		if p.bad++; r.Kind != alertcore.ResultValue || p.now != 'b' {
+			p.bad = 0
+		}
+		if p.unfine = p.unfine || p.st.State == alertcore.Firing; p.bad >= 5 && p.st.State != alertcore.Firing {
+			m.fail(t, "pod %d was bad in %d checks, and is %s", i+1, p.bad, p.st.State)
 		}
 		if !p.burns && p.st.State == alertcore.Firing {
 			p.burns, p.told = true, false
@@ -318,7 +333,8 @@ func (m *goneModel) still(t *testing.T) {
 
 func (m *goneModel) run(t *testing.T, seed uint64) {
 	t.Helper()
-	r := mrand.New(mrand.NewPCG(seed, 16)) //nolint:gosec // reproducible scenarios, not a secret
+	r := mrand.New(mrand.NewPCG(seed, 16))    //nolint:gosec // reproducible scenarios, not a secret
+	nans := mrand.New(mrand.NewPCG(seed, 17)) //nolint:gosec // as above; of its own, so that the runs that were found stay as they are
 	m.seed, m.trace, m.pods, m.pages = seed, nil, nil, map[string]map[int]bool{}
 	m.rule = alertcore.CoreRule{Kind: alertcore.KindThreshold, Cond: alertcore.Condition{Type: alertcore.CondThreshold, Op: alertcore.OpAbove}, IntervalMs: 60_000,
 		ForMs: []int64{0, 0, 3 * 60_000}[r.IntN(3)], NoDataAlert: r.IntN(3) == 0, Damping: r.IntN(3) == 0, Error: alertcore.PolicyAlert}
@@ -391,7 +407,7 @@ func (m *goneModel) run(t *testing.T, seed uint64) {
 				if p.lost && !p.burns {
 					p.says = "" // without data after the deletion, it is over without a word
 				}
-				p.burns, p.told, p.lost = false, false, false
+				p.burns, p.told, p.lost, p.bad = false, false, false, 0
 			}
 			if r.IntN(2) == 0 {
 				m.wait(t, time.Minute)
@@ -411,6 +427,11 @@ func (m *goneModel) run(t *testing.T, seed uint64) {
 			m.clock.Add(time.Second)
 		default:
 			m.still(t)
+		}
+		for _, p := range m.pods {
+			if m.nan && p.now == 'n' && nans.IntN(6) == 0 {
+				p.now = 'q'
+			}
 		}
 		m.check(t)
 		m.wait(t, time.Duration([]int{1, 1, 1, 1, 1, 1, 1, 1, 25, 65}[r.IntN(10)])*time.Minute)

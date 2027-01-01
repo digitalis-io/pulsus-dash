@@ -646,14 +646,16 @@ evaluations in a row found none and x has passed since the first; evaluations th
   shows it as its own end (T16-043).
 - A single failed evaluation between those without data is left out of the count, with its time; the second in a row starts it again.
 
-**An alert that fired is over only when an evaluation saw it fine** (owner, 2027-01-01): a value that doesn't meet the condition, or a failed evaluation under the error policy *OK*. Until then
+**An alert that fired is over only when an evaluation saw it fine** (owner, 2027-01-01): a value that doesn't meet the condition, or a failed evaluation under the error policy *OK*. A value that says nothing of the condition (NaN, a `change` whose older value is unknown, or that has
+no size) MUST count as an evaluation without data for such an alert, and for no other instance. Until then
 
 - it MUST go on through Error, NoData and a pause: an Error without data after it is held as Firing is, and when the condition holds again the alert is Firing at once, with its activation of before;
   after a pause it is what it was before, NoData and Error included, until an evaluation says otherwise;
 - no transition that leaves it MUST be told as a recovery: the record and the event have `unseen` (`firing`, or `nodata` for an open NoData whose rule no longer tells of it), also when damping
   held them back, and the value that sees it fine later is told too;
 - nothing that it opened outside MUST be closed by itself. Its episodes keep that they ended unseen (`notify_alerts.unseen`), and the lineage stays open: it is used again when the alert fires, so the
-  incident or ticket is the same one, and resolved when it is seen fine. After 7 days with nothing else in the group both are forgotten here, and a person closes what is open. Deleting the rule or
+  incident or ticket is the same one, and resolved when it is seen fine. After 7 days with nothing else in the group both are forgotten here, and a person closes what is open. Until
+  then the list of rules and the rule's page MUST say what is open, where, and since when the data is gone. Deleting the rule or
   switching its notifications off closes it as it does for an alert that fires (§4.8).
 
 An open NoData of a rule that no longer tells of missing data ends at the next evaluation without a message; a group left empty closes its lineage (§4.8).

@@ -177,7 +177,8 @@ NoData and Error MUST be states of their own. Whether a rule tells of **missing 
 chosen (owner, 2027-01-01). Off, missing data MUST NOT make an alert, a notification, an incident or a line of history. On, NoData is entered and
 notified as its own kind once the data has been gone for the rule's `for`, and for 3 evaluations in a row at least: one missed evaluation MUST
 never alert. A firing alert whose data stops MUST NOT be told as resolved for that, nor fire for ever, and MUST NOT close
-the incident or ticket that it opened: that stays open until the data is back and fine, or a person closes it. Wherever such an alert shows as firing, its data MUST be said to have stopped, and since when. **Errors** have a per-rule policy: *alert* (enter the state and notify
+the incident or ticket that it opened: that stays open until the data is back and fine, or a person closes it. Wherever such an alert shows as firing, its data MUST be said to have stopped, and since when; once it is over here, the rule MUST say
+what is still open outside. **Errors** have a per-rule policy: *alert* (enter the state and notify
 as its own kind), *ignore*, *keep last state*, or *OK*. Neither missing data nor an error MUST ever be shown as Normal or
 healthy, whatever is told of it, unless the error policy is explicitly *OK*; in all spatial views they MUST render as
 Unknown (hatched), consistent with "missing data is never shown as healthy"

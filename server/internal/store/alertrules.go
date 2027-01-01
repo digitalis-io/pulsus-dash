@@ -162,6 +162,19 @@ func dataStopped(n, since int64) *core.DataStopped {
 	return &core.DataStopped{Count: n, Since: time.UnixMilli(since).UTC()}
 }
 
+// OpenOutside is, by rule, what those of the given rules have open at a contact point for alerts that nobody saw fine.
+func (t *OrgTx) OpenOutside(ctx context.Context, rules []uuid.UUID) (map[uuid.UUID]*core.OpenOutside, error) {
+	rows, err := t.q.OpenOutside(ctx, dbgen.OpenOutsideParams{OrgID: pgUUID(t.org), RuleIds: pgUUIDs(rules)})
+	if err != nil {
+		return nil, fmt.Errorf("store: open outside: %w", err)
+	}
+	out := make(map[uuid.UUID]*core.OpenOutside, len(rows))
+	for _, r := range rows {
+		out[uuid.UUID(r.RuleID.Bytes)] = &core.OpenOutside{Count: r.N, Since: tsPtr(r.Since), At: r.Kinds}
+	}
+	return out, nil
+}
+
 // namedActor is a version's author with its stored name (#530 §3.7; NULL is "").
 func namedActor(kind string, id pgtype.UUID, name pgtype.Text) core.Actor {
 	a := actorOf(kind, id)

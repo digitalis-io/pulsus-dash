@@ -538,6 +538,26 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* What a rule whose data stopped has open outside. */
+.outside {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  font-size: var(--font-size-sm);
+}
+
+/* The same in the list: a line below its rule, in the rule's colour. */
+.ruleTable tbody .outsideRow td {
+  height: auto;
+  padding-block: 0 var(--space-2);
+  border-top: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  white-space: normal;
+}
+
 /* Queries */
 
 .shortWindow {

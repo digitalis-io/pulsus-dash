@@ -549,6 +549,7 @@ export type AlertRuleListItem = Omit<AlertRuleSummary, 'links'> &
       | 'lastEvalAt'
       | 'lastEvalStatus'
       | 'dataStopped'
+      | 'openOutside'
       | 'ownerTeam'
       | 'managedBy'
       | 'etag'

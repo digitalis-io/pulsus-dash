@@ -5886,6 +5886,7 @@ export interface components {
              */
             lastEvalStatus?: "ok" | "error" | "noData";
             dataStopped?: components["schemas"]["AlertDataStopped"];
+            openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
             managedBy?: string;
         };
@@ -5934,6 +5935,7 @@ export interface components {
             /** @enum {string} */
             lastEvalStatus?: "ok" | "error" | "noData";
             dataStopped?: components["schemas"]["AlertDataStopped"];
+            openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
             /** @description The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too */
@@ -6591,6 +6593,15 @@ export interface components {
             count: number;
             /** @description Since when the first has none */
             since: components["schemas"]["EpochMs"];
+        };
+        /** @description The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here. */
+        AlertOpenOutside: {
+            /** Format: int64 */
+            count: number;
+            /** @description Since when the first has no data; absent when that isn't known of one */
+            since?: components["schemas"]["EpochMs"];
+            /** @description Where, by the kinds of integration of the contact point, in the order of their names */
+            at: ("incidentio" | "jira" | "pagerduty")[];
         };
         AlertOverlayPanel: {
             panel: string;

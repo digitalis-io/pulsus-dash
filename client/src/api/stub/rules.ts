@@ -74,6 +74,7 @@ export interface StubRuleState {
   readonly lastEvalAt?: number;
   readonly lastEvalStatus?: 'ok' | 'error' | 'noData';
   readonly dataStopped?: NonNullable<AlertRuleListItem['dataStopped']>;
+  readonly openOutside?: NonNullable<AlertRuleListItem['openOutside']>;
 }
 
 const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
@@ -363,6 +364,7 @@ export class StubRules {
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
       ...(st?.lastEvalStatus === undefined ? {} : { lastEvalStatus: st.lastEvalStatus }),
       ...(st?.dataStopped === undefined ? {} : { dataStopped: st.dataStopped }),
+      ...(st?.openOutside === undefined ? {} : { openOutside: st.openOutside }),
     };
   }
 

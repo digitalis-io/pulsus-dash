@@ -271,7 +271,7 @@ rule tells of missing data or not. `counts` holds the number of its instances in
 `firing`, `resolved`, `nodata`, `error`, `paused`); `lastEvalAt` (ms since the epoch) and
 `lastEvalStatus` (`ok`, `error`, `noData`) are the rule's last evaluation, absent when it was never
 evaluated; the rule's own read has the two as well. So it has `dataStopped` (`{count, since}`), and the overlays too: the alerts of the rule that fired, weren't seen
-fine since and have had no data for three checks or more, and since when the first; absent when there is none. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
+fine since and have had no data for three checks or more, and since when the first; absent when there is none. `openOutside` (`{count, since, at}`) of a list item and of the rule's own read are the alerts that ended here unseen (T16-003) and whose incident or ticket is still open, `at` the kinds of integration that keep one (`incidentio`, `jira`, `pagerduty`) and `since` when the first has no data (absent when that isn't known of one, as after a pause); it is read from the dispatcher's `notify_alerts.unseen` and the latest message of the open lineage, so it is gone after 7 days, and an incident that somebody closed there is still in it. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
 otherwise); the facets ignore it. Because the items carry instance counts, the list needs a
 full-tenant data scope (`403 scope_denied`, `hint.reason` `scope.restricted` otherwise). The
 page, its facets and the redaction policy are read in one `READ ONLY` snapshot with a 5 s

@@ -1040,6 +1040,63 @@ func (q *Queries) NotifyRules(ctx context.Context, arg NotifyRulesParams) error 
 	return err
 }
 
+const openOutside = `-- name: OpenOutside :many
+SELECT r.id::uuid AS rule_id, count(DISTINCT a.alert_key)::bigint AS n, array_agg(DISTINCT k.kind ORDER BY k.kind)::text[] AS kinds,
+       (CASE WHEN bool_and(i.since IS NOT NULL) THEN min(i.since) END)::timestamptz AS since
+FROM unnest($1::uuid[]) AS r(id)
+JOIN notify_alerts a ON a.org_id = $2 AND a.alert_key >= uuid_send(r.id) AND a.alert_key < uuid_send(r.id) || '\xffffffffffffffffff'::bytea
+  AND a.unseen = 'open'
+JOIN nflog_lineages l ON l.org_id = a.org_id AND l.group_hash = a.group_hash AND l.closed_at IS NULL
+JOIN nflog s ON s.org_id = l.org_id AND s.lineage_id = l.id AND s.seq = l.last_seq
+  AND (s.firing || s.carried) @> jsonb_build_array(jsonb_build_object('k', encode(a.alert_key, 'hex')))
+JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
+CROSS JOIN LATERAL (SELECT e->>'kind' AS kind FROM jsonb_array_elements(p.integrations) e
+  WHERE e->>'kind' IN ('pagerduty', 'incidentio', 'jira') AND e->'disabled' IS DISTINCT FROM 'true'::jsonb) k
+LEFT JOIN LATERAL (SELECT to_timestamp(nullif(x.eval_state->>'noDataSince', '0')::bigint / 1000.0) AS since FROM alert_instances x
+  WHERE x.org_id = a.org_id AND x.rule_id = r.id AND x.labels_hash = substr(a.alert_key, 17)) i ON i.since < a.ends_at
+GROUP BY r.id
+`
+
+type OpenOutsideParams struct {
+	RuleIds []pgtype.UUID
+	OrgID   pgtype.UUID
+}
+
+type OpenOutsideRow struct {
+	RuleID pgtype.UUID
+	N      int64
+	Kinds  []string
+	Since  pgtype.Timestamptz
+}
+
+// OpenOutside: of each of the rules that has any, the alerts that ended unseen (T16-003) and were told at a contact point which keeps an incident or
+// a ticket open until they are seen fine: how many, of what kinds, and since when the first has no data. since is null when that isn't known of one
+// of them, as after a pause. The alerts of a rule are found by their key, which begins with its id.
+func (q *Queries) OpenOutside(ctx context.Context, arg OpenOutsideParams) ([]OpenOutsideRow, error) {
+	rows, err := q.db.Query(ctx, openOutside, arg.RuleIds, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenOutsideRow
+	for rows.Next() {
+		var i OpenOutsideRow
+		if err := rows.Scan(
+			&i.RuleID,
+			&i.N,
+			&i.Kinds,
+			&i.Since,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const openPauseSpan = `-- name: OpenPauseSpan :exec
 INSERT INTO rule_pause_spans (org_id, rule_id, span_id, paused_at) VALUES ($1, $2, $3, now())
 `

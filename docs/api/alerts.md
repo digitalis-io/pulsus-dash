@@ -45,6 +45,8 @@ api "$PULSUSIX/api/dash/v1/alerting/rules?state=firing" | jq '.items[] | {uid, t
   `error` mean that the rule could not be judged: don't leave them out of a check.
 - A rule in the list is also `nodata` when its last evaluation found no data, though no alert says so: people are told of missing data only
   by a rule with `"noData": "alert"` ([missing data](../user/alerting.md#missing-data)).
+- `openOutside` in a rule and in the list says how many of its alerts are over here since their data stopped, and have an incident or a ticket open at `at` until they
+  are fine again or somebody closes it there.
 - `dataStopped` in a rule and in the list says how many of its firing alerts have no data any more, and since when. An alert whose `endedBy` is `normal` ended so: what it
   opened in PagerDuty, incident.io or Jira is still open.
 - Narrow it with `labels=job=api`, `labels=env!=test` or `rule=…`, each several times if you like.

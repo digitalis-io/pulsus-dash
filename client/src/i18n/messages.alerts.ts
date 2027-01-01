@@ -39,6 +39,21 @@ export const alertsMessages = {
   'alerts.rules.noDataNow': '· no data now',
   'alerts.dataStopped.all': 'data stopped since {since}',
   'alerts.dataStopped.some': 'data of {n} in {of} stopped since {since}',
+  'alerts.outside.stopped': 'Its data stopped.',
+  'alerts.outside.stoppedSince': 'Data stopped at {since}.',
+  'alerts.outside.stoppedMore': 'The data of {n} alerts stopped.',
+  'alerts.outside.stoppedMoreSince': 'The data of {n} alerts stopped, the first at {since}.',
+  'alerts.outside.incident':
+    'The incident at {at} stays open until it is fine again or somebody closes it.',
+  'alerts.outside.ticket':
+    'The ticket in {at} stays open until it is fine again or somebody closes it.',
+  'alerts.outside.open':
+    'What it opened at {at} stays open until it is fine again or somebody closes it.',
+  'alerts.outside.openMore':
+    'What they opened at {at} stays open until they are fine again or somebody closes it.',
+  'alerts.outside.pagerduty': 'PagerDuty',
+  'alerts.outside.incidentio': 'incident.io',
+  'alerts.outside.jira': 'Jira',
   'alerts.rules.stateCount': '{name} · {n}',
   'alerts.rules.stateOption.all': 'All states',
   'alerts.rules.stateOption.normal': 'Normal',

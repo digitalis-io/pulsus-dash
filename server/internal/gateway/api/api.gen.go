@@ -608,6 +608,27 @@ func (e AlertNotificationPreviewRequestRuleSeverity) Valid() bool {
 	}
 }
 
+// Defines values for AlertOpenOutsideAt.
+const (
+	AlertOpenOutsideAtIncidentio AlertOpenOutsideAt = "incidentio"
+	AlertOpenOutsideAtJira       AlertOpenOutsideAt = "jira"
+	AlertOpenOutsideAtPagerduty  AlertOpenOutsideAt = "pagerduty"
+)
+
+// Valid indicates whether the value is a known member of the AlertOpenOutsideAt enum.
+func (e AlertOpenOutsideAt) Valid() bool {
+	switch e {
+	case AlertOpenOutsideAtIncidentio:
+		return true
+	case AlertOpenOutsideAtJira:
+		return true
+	case AlertOpenOutsideAtPagerduty:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AlertOverlayMarkKind.
 const (
 	AlertOverlayMarkKindOnset    AlertOverlayMarkKind = "onset"
@@ -7292,6 +7313,19 @@ type AlertNotificationPreviewRequest_Firing struct {
 // AlertNotificationPreviewRequestRuleSeverity defines model for AlertNotificationPreviewRequest.Rule.Severity.
 type AlertNotificationPreviewRequestRuleSeverity string
 
+// AlertOpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+type AlertOpenOutside struct {
+	// At Where, by the kinds of integration of the contact point, in the order of their names
+	At    []AlertOpenOutsideAt `json:"at"`
+	Count int64                `json:"count"`
+
+	// Since Since when the first has no data; absent when that isn't known of one
+	Since *EpochMs `json:"since,omitempty"`
+}
+
+// AlertOpenOutsideAt defines model for AlertOpenOutside.At.
+type AlertOpenOutsideAt string
+
 // AlertOverlayCounts Live instances: in total; firing neither silenced nor in maintenance; firing silenced; firing in maintenance; pending, nodata and error
 type AlertOverlayCounts struct {
 	Error       int64 `json:"error"`
@@ -7371,6 +7405,9 @@ type AlertRule struct {
 
 	// ManagedBy The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019)
 	ManagedBy *string `json:"managedBy,omitempty"`
+
+	// OpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+	OpenOutside *AlertOpenOutside `json:"openOutside,omitempty"`
 
 	// Paused The rule is paused (#616): no query runs and no notification is sent; set by POST …/pause and …/resume
 	Paused        bool          `json:"paused"`
@@ -7560,6 +7597,9 @@ type AlertRuleListItem struct {
 
 	// ManagedBy The source that manages the rule (#672): git:<repo> or terraform; absent when none
 	ManagedBy *string `json:"managedBy,omitempty"`
+
+	// OpenOutside The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here.
+	OpenOutside *AlertOpenOutside `json:"openOutside,omitempty"`
 
 	// OwnerTeam The head spec's ownerTeam (#529)
 	OwnerTeam string `json:"ownerTeam"`
