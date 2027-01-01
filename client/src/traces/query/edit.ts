@@ -18,7 +18,7 @@ import {
   type Reading,
   type Span,
 } from './read';
-import { decimal, literalOf, sameValue, valueOf, type Value } from './value';
+import { areAlike, decimal, literalOf, sameValue, valueOf, type Value } from './value';
 
 /** Which condition of which `{ … }`. */
 export interface Place {
@@ -83,7 +83,8 @@ function checked(c: Condition): Condition | null {
         if ((v !== null && own === null) || !takes(c.field, own)) return null;
         if (!values.some((x) => sameValue(x, own))) values.push(own);
       }
-      return values.length === 0 ? null : { ...c, values };
+      // "Another one" is one of the same type, so nothing is another one than a text and a number.
+      return values.length === 0 || (c.not && !areAlike(values)) ? null : { ...c, values };
     }
     case 'contains':
       return c.text !== '' && takesText(c.field) && valueOf('string', c.text) !== null ? c : null;
@@ -320,12 +321,6 @@ class Editor {
         if (own.kind === 'hand') return refused('by-hand');
         if (!canNegate(own.condition)) return refused('nothing-there');
         const text = r.text.slice(own.from, own.to);
-        // `!~` would leave out numbers, which are not one of these texts either.
-        if (
-          own.condition.kind === 'is' &&
-          lexTraceQL(text).some((t) => text.slice(t.from, t.to) === '=~')
-        )
-          return this.#put(own, conditionText({ ...own.condition, not: true }) ?? text);
         const turned = lexTraceQL(text).map((t) => {
           const word = text.slice(t.from, t.to);
           return t.kind === 'op' ? (OPPOSITE[word] ?? word) : word;
@@ -371,7 +366,8 @@ class Editor {
 }
 
 /** Whether there is an opposite of it that is one condition again. */
-export const canNegate = (c: Condition): boolean => c.kind !== 'range' && c.kind !== 'first';
+export const canNegate = (c: Condition): boolean =>
+  c.kind !== 'range' && c.kind !== 'first' && (c.kind !== 'is' || c.not || areAlike(c.values));
 
 /** The `{ … }` that is about the first step; -1 for none. */
 const firstOf = (r: Reading): number =>
