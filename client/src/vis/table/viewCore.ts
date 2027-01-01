@@ -85,12 +85,11 @@ export const NO_QUERY: TableQuery = Object.freeze({
 
 export const MAX_SORT_KEYS = 3;
 export const MAX_REGEX = 256;
-/** What a pattern may cost on a column: so much for each letter of its texts, and never more than `most` of it all. */
-const REGEX_STEPS_PER_LETTER = 20;
-const REGEX_STEPS_AT_LEAST = 1_000_000;
-/** Some 100 ms on the page's own thread, and some seconds in the worker. */
+/** Steps of a pattern over all cells of a column: some 100 ms on the page's own thread, and some seconds in the worker. */
 const MAX_REGEX_STEPS = 10_000_000;
 export const MAX_REGEX_STEPS_WORKER = 500_000_000;
+/** Steps between two looks at whether the answer is still wanted: some 20 ms. */
+const REGEX_STEPS_A_TURN = 2_000_000;
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'variant' });
 
@@ -149,8 +148,19 @@ type Test = (row: number) => boolean;
 
 type Issue = Omit<FilterIssue, 'index'>;
 
+/** Work that rests now and then, so that whoever does it can look around, and leave it. */
+export type Work<T> = Generator<undefined, T>;
+
+/** Does it in one go. */
+export function atOnce<T>(work: Work<T>): T {
+  for (;;) {
+    const turn = work.next();
+    if (turn.done === true) return turn.value;
+  }
+}
+
 /** The row test of filter `f`, or why it is invalid. */
-function compile(m: ViewModel, f: ColumnFilter, mostSteps: number): Test | Issue {
+function* compile(m: ViewModel, f: ColumnFilter, mostSteps: number): Work<Test | Issue> {
   if (f.op === 'expr') {
     const p = parseExpr(f.expr);
     if (!p.ok) return { id: 'table.filter.expr', values: { reason: p.message } };
@@ -179,17 +189,17 @@ function compile(m: ViewModel, f: ColumnFilter, mostSteps: number): Test | Issue
       const pattern = matcherOf(f.pattern, { isBrowser: true, isCore: true });
       if (typeof pattern === 'string') return { id: 'table.filter.regexInvalid', values: {} };
       const fits = new Map<string, boolean>();
-      let letters = 0;
+      const budget = { left: mostSteps };
+      let rest = mostSteps - REGEX_STEPS_A_TURN;
       for (let row = 0; row < m.n; row++) {
         const cell = text(m, f.field, row);
-        if (!fits.has(cell)) letters += cell.length;
-        fits.set(cell, false);
-      }
-      const wanted = REGEX_STEPS_AT_LEAST + REGEX_STEPS_PER_LETTER * letters;
-      const budget = { left: Math.min(mostSteps, wanted) };
-      for (const cell of fits.keys()) {
+        if (fits.has(cell)) continue;
         fits.set(cell, pattern.isIn(cell, budget));
         if (budget.left < 0) return { id: 'table.filter.regexWork', values: {} };
+        if (budget.left < rest) {
+          yield;
+          rest = budget.left - REGEX_STEPS_A_TURN;
+        }
       }
       return (row) => fits.get(text(m, f.field, row)) === true;
     }
@@ -294,18 +304,18 @@ function groupRows(
 }
 
 /** The view of `m` under `q`: filter → sort → group, with each invalid filter's issue. */
-export function tableViewCore(
-  m: ViewModel,
-  q: TableQuery,
-  mostRegexSteps = MAX_REGEX_STEPS,
-): ViewCore {
+export const tableViewCore = (m: ViewModel, q: TableQuery): ViewCore =>
+  atOnce(tableViewWork(m, q, MAX_REGEX_STEPS));
+
+/** The same with rests in between, as a large table may take seconds. */
+export function* tableViewWork(m: ViewModel, q: TableQuery, mostSteps: number): Work<ViewCore> {
   const issues: FilterIssue[] = [];
   const tests: Test[] = [];
-  q.filters.forEach((f, index) => {
-    const c = compile(m, f, mostRegexSteps);
+  for (const [index, f] of q.filters.entries()) {
+    const c = yield* compile(m, f, mostSteps);
     if (typeof c === 'function') tests.push(c);
     else issues.push({ index, ...c });
-  });
+  }
   if (q.issuesOnly) {
     tests.push((row) => {
       const w = rowWorst(m, row);
@@ -324,4 +334,3 @@ export function tableViewCore(
   }
   return { order: Uint32Array.from(order), total: m.n, shown: order.length, groups, issues };
 }
-export const atOnce = <T,>(x: T): T => x;

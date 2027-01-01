@@ -145,7 +145,7 @@ describe('unit:table-view-perf', () => {
   it('the worker looks for a newer question between rows, and leaves the old one', async () => {
     const m = tableModel(manyHosts(5_000), null, DEFAULT_TABLE_OPTIONS, CTX);
     const st: TableWorkerState = { models: new Map([[1, m]]) };
-    const filters = [{ field: 'host', op: 'regex', pattern: '(\\w+-?)+(a|a)*a{200}:' }] as const;
+    const filters = [{ field: 'host', op: 'regex', pattern: '(?:\\w?){400}:' }] as const;
     const ask = (runId: number, q: TableQuery) =>
       onTableMessage(st, { type: 'view', runId, modelId: 1, q });
     const old = ask(1, { ...NO_QUERY, filters });

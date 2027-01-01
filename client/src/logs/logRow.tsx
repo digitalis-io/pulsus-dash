@@ -218,10 +218,13 @@ export function LogRowContent(props: {
   const text = props.text ?? row.line;
   const lineRef = useRef<HTMLSpanElement>(null);
   const { lit } = useContext(LinePartsContext);
+  const room = useContext(LineRoomContext);
   const [turn, again] = useReducer((n: number) => n + 1, 0);
+  // Each time that the line is drawn: it may not have had its time then either.
   useEffect(
     () => (lineRef.current === null ? undefined : lit?.later(text, lineRef.current, again)),
-    [lit, text, again],
+
+    [lit, text, turn, room, again],
   );
   return (
     <>

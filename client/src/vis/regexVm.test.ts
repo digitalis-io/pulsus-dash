@@ -122,7 +122,9 @@ describe('capture', () => {
     const p = '(((|a){16}){16}){8}';
     const program = compileRegex(p);
     expect(program !== null && fullMatch(program, 'aaa')).toBe(true);
-    expect(first(p, 'aaa')).not.toBeNull();
+    expect(first('(((|a){16}){16}){4}', 'aaa')).not.toBeNull();
+    // A group costs two states more, and then it is too large.
+    expect(compileCapture(p)).toBeNull();
   });
 
   it('is linear on a pattern that makes a backtracking matcher explode', () => {

@@ -9,6 +9,9 @@ import { tableViewCore, type TableQuery, type ViewCore, type ViewModel } from '.
 
 export * from './viewCore';
 
+/** The most rows a view sorts and filters on the main thread (T22 §4.7.10: ≤ 16 ms). */
+export const MAIN_THREAD_ROWS = 2000;
+
 /** An invalid filter: its index in `filters` and the inline message. */
 export interface FilterError {
   readonly index: number;
@@ -33,4 +36,15 @@ export function resolveView(core: ViewCore): View {
 export function tableView(m: ViewModel, q: TableQuery): View {
   return resolveView(tableViewCore(m, q));
 }
-export const tableViewHere = tableView;
+
+/** What was too much for this thread: it isn't tried again with each refresh. */
+const large = new WeakSet<TableQuery>();
+
+/** The view of `m` under `q` if this thread can have it soon; null: it is for the worker. */
+export function tableViewHere(m: ViewModel, q: TableQuery): View | null {
+  if (m.n > MAIN_THREAD_ROWS || large.has(q)) return null;
+  const core = tableViewCore(m, q);
+  if (!core.issues.some((i) => i.id === 'table.filter.regexWork')) return resolveView(core);
+  large.add(q);
+  return null;
+}

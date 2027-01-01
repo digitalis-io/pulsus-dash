@@ -236,7 +236,6 @@ export function TablePanelBody({
         state={state}
         onState={onState}
         title={title}
-        panelId={panel.id}
         timeZone={timeZone}
         selection={inspectorSource ? selection : null}
         window={tableWindow}

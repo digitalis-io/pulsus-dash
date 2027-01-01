@@ -58,6 +58,8 @@ export type Forced = ReadonlyMap<string, Force>;
 
 const ALL = '$__all';
 const MAX_VALUES = 200;
+/** Of a pattern that keeps a part of each value: it isn't stored, so the rules of stored ones don't bound it. */
+const MAX_PART_PATTERN = 1_000;
 /** A pattern that takes any text, the empty one too. */
 const EMPTY_TOO = /^(\.\*|[()])*$/;
 const MAX_RUNES = 200;
@@ -158,7 +160,8 @@ function filterOf(source: string): Filter | null {
     (pattern.match(/\(\?<[A-Za-z]\w*>/g)?.length ?? 0) === 1
       ? pattern.replace(/\(\?<[A-Za-z]\w*>/, '(')
       : pattern;
-  const c = flags.replace(/[gu]/g, '') === '' ? compileCapture(plain) : null;
+  const isShort = plain.length <= MAX_PART_PATTERN;
+  const c = isShort && flags.replace(/[gu]/g, '') === '' ? compileCapture(plain) : null;
   if (c === null || c.groups === 0) return { pattern: portable(source.trim()), part: null };
   return { pattern: null, part: (v) => (v.length > 1024 ? null : capture(c.program, v)) };
 }

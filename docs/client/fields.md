@@ -120,9 +120,9 @@ matches. A stored pattern the rules refuse or that does not compile (an older or
 matches nothing in every engine: the browser compiles only the subset, and the engine's
 `dash-fieldcfg` checks R1 to R6 (and the nested repeats R7 refuses) before its `regex` compile.
 
-The browser never builds a `RegExp` from a pattern. `regexVm.ts` refuses what isn't in the
-subset and gives the rest to [the matcher of all patterns that people write](log-page.md)
-(`security/matcher.ts`), here with up to 10 000 states (`{n,m}` written out, at most about 9 600 for the
+The browser never builds a `RegExp` from a pattern. `regexVm.ts` has it read by [the
+matcher of all patterns that people write](log-page.md) (`security/matcher.ts`), which refuses what isn't in
+the subset (`isPortable`), here with up to 10 000 states (`{n,m}` written out, at most about 9 600 for the
 longest valid pattern). It goes through the code points of a name once, each state at most once per
 position, so a match costs at most states × name length steps. Programs are compiled once per field
 configuration object.

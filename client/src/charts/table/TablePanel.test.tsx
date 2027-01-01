@@ -101,7 +101,6 @@ function Harness(
 const base = (m: TableModel) => ({
   model: m,
   title: 'Hosts',
-  panelId: 'p-1',
   timeZone: 'UTC',
   selection: null,
 });
@@ -344,7 +343,7 @@ describe('unit:table-filter-state', () => {
           await act(async () => {
             w.onmessage?.({
               data: { runId, groups: null, issues: [], ...r },
-            } as MessageEvent<TableReply>);
+            } as unknown as MessageEvent<TableReply>);
             await Promise.resolve();
           });
         };

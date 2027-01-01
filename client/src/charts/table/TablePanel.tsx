@@ -10,7 +10,7 @@
  * renderer are this component's only inputs of data: the GPU grid (#419) and the 3D column field
  * (#420) take the same model, state and view.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, useId } from 'react';
 import { DialogTrigger, MenuTrigger } from 'react-aria-components';
 import type { ThresholdState, TimeWindow } from '../../engine/api';
 import type { Selection } from '../../inspector/types';
@@ -33,8 +33,8 @@ import {
   visibleColumns,
   type TableState,
 } from '../../vis/table/tableState';
-import { tableView, type TableQuery, type View } from '../../vis/table/view';
-import { MAIN_THREAD_ROWS, runTableView } from '../../vis/table/viewClient';
+import { tableViewHere, type TableQuery, type View } from '../../vis/table/view';
+import { disposeTableView, runTableView } from '../../vis/table/viewClient';
 import { IssueChip } from '../IssueChip';
 import { renderCell, type CellRenderer } from './cells';
 import { TableGrid, type ColumnEditor, type TableGridHandle } from './TableGrid';
@@ -46,8 +46,6 @@ export interface TablePanelProps {
   readonly onState: (s: TableState) => void;
   /** The grid's accessible name: the panel title. */
   readonly title: string;
-  /** The panel (its worker slot); null outside a board. */
-  readonly panelId: string | null;
   /** The board's zone, for time cells. */
   readonly timeZone: string;
   /** The page selection: matching rows are highlighted (T22-026). */
@@ -88,26 +86,29 @@ interface Shown {
 }
 
 /** The view of `m` under `state`: on this thread up to 2 000 rows, else in the worker. */
-function useView(panelId: string | null, m: TableModel, state: TableState): Shown {
+function useView(m: TableModel, state: TableState): Shown {
+  // A board's table and its full screen are both there: each has its own.
+  const id = useId();
   // By value: a new state object with the same query runs no new view.
   const qKey = JSON.stringify([state.sort, state.filters, state.issuesOnly]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `qKey` holds the query's inputs
   const q = useMemo(() => queryOf(state), [qKey]);
-  const small = m.n <= MAIN_THREAD_ROWS;
   // By the rows: a column's new name or format sorts and filters nothing again.
   const rows = m.num;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
-  const sync = useMemo(() => (small ? tableView(m, q) : null), [small, rows, q]);
+  const sync = useMemo(() => tableViewHere(m, q), [rows, q]);
+  const isHere = sync !== null;
   const [async, setAsync] = useState<{ m: TableModel; q: TableQuery; v: View } | null>(null);
   useEffect(() => {
-    if (small) return;
+    if (isHere) return;
     const ac = new AbortController();
-    runTableView(panelId ?? 'table', m, q, ac.signal).then(
+    runTableView(id, m, q, ac.signal).then(
       (v) => {
         setAsync({ m, q, v });
       },
-      () => {
-        if (ac.signal.aborted) return;
+      (e: unknown) => {
+        // Another run has taken its place.
+        if (e instanceof Error && e.name === 'AbortError') return;
         const message = t('table.filter.failed');
         setAsync({
           m,
@@ -120,7 +121,13 @@ function useView(panelId: string | null, m: TableModel, state: TableState): Show
       ac.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `rows` stands for the model
-  }, [small, panelId, rows, q]);
+  }, [isHere, id, rows, q]);
+  useEffect(
+    () => () => {
+      disposeTableView(id);
+    },
+    [id],
+  );
   if (sync !== null) return { view: sync, isPending: false };
   // New names or formats over the same rows keep the order they have.
   return async !== null && async.m.num === m.num
@@ -213,7 +220,6 @@ export function TablePanel({
   state,
   onState,
   title,
-  panelId,
   timeZone,
   selection,
   window = null,
@@ -223,7 +229,7 @@ export function TablePanel({
   formatEditor,
   renderCell: render = renderCell,
 }: TablePanelProps): JSX.Element {
-  const { view, isPending } = useView(panelId, model, state);
+  const { view, isPending } = useView(model, state);
   const isFiltering = isPending && state.filters.length > 0;
   // Shift+T's note (T22-011), shown in place of the caption for 2 s.
   const [ownTable, setOwnTable] = useState(false);

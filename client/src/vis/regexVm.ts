@@ -1,16 +1,12 @@
 /**
  * The stored patterns of boards (#421; T28-002, T28 §7): those of the portable subset, which mean the same in the server, the
  * browser and the engine. They are matched by `security/matcher.ts`, as any pattern of a person is, never by the platform
- * `RegExp`. Here is only what the subset has: what the matcher takes beyond it is null, as the server refuses it.
- *
- * A letter; `\d \D \w \W \t \f \v` and escaped signs; a class, where `\D` and `\W` aren't known, nor `[:alpha:]`; a group with or
- * without `?:`; a repeat of up to 16 (R5). The rest of the rules is in `portableRegex.ts`.
+ * `RegExp`, and the matcher's own reader refuses what the subset doesn't have (`isPortable`), as the server does. The rest of
+ * the rules, about a pattern as a whole, is in `portableRegex.ts`.
  */
 import { compiled, type Matcher } from '../security/matcher';
 
-const SUBSET =
-  /^(?:[^\\[\]{}(]|\((?!\?(?!:))|\\(?:[dDwWtfv]|[^A-Za-z0-9])|\{(?:\d|1[0-6])(?:,(?:\d|1[0-6])?)?\}|\[\^?(?=(\]?))\1(?:(?!\[:\^?\w+:\])[^\\\]]|\\(?:[dwtfv]|[^A-Za-z0-9]))*\])*$/u;
-/** The longest pattern stays under it (R1, R5). */
+/** The longest pattern by those rules stays under it (R1, R5). */
 const MOST_STATES = 10_000;
 /** A subject is short, and a match linear in it. */
 const FREE = { left: Infinity };
@@ -18,8 +14,7 @@ const FREE = { left: Infinity };
 export type Program = Matcher;
 
 function compile(p: string, isGroupless: boolean): Matcher | null {
-  if (!SUBSET.test(p)) return null;
-  const how = { dotAll: true, isGroupless, mostStates: MOST_STATES };
+  const how = { dotAll: true, isPortable: true, isGroupless, mostStates: MOST_STATES };
   const m = compiled(p, how);
   return typeof m === 'string' ? null : m;
 }

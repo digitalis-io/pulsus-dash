@@ -10,6 +10,7 @@ const MOST_STATES = 1_000;
 const MOST_LETTERS = 2_000;
 const MOST_DEEP = 100;
 const MOST_COUNT = 1_000;
+const MOST_COUNT_PORTABLE = 16;
 /** The last letter that there is. */
 const LAST = 0x10ffff;
 
@@ -35,6 +36,8 @@ export interface How {
   readonly isBrowser?: boolean;
   /** Groups only hold together: nobody asks what is in them. */
   readonly isGroupless?: boolean;
+  /** Only what the server and the engine read alike (T28-002, R3 and R5): what the stored patterns of boards may have. */
+  readonly isPortable?: boolean;
   /** States once counted repeats are written out, 1,000 if nothing is said. */
   readonly mostStates?: number;
 }
@@ -116,6 +119,19 @@ function inAllCases(pairs: readonly number[]): number[] {
     }
   return out;
 }
+/** The letters with a third case, as the sign of a micrometre has: it is neither the small nor the large one of its letter. */
+let third: readonly number[] | null = null;
+const thirds = (): readonly number[] =>
+  (third ??= Array.from({ length: 0x2200 }, (_, c) => c).filter(
+    (c) => c > 127 && plain(c) !== c && cased(plain(c), 'toUpperCase') !== c,
+  ));
+/** Pairs with the letters whose third case is in them. */
+const withThirds = (pairs: readonly number[]): readonly number[] => {
+  const isIn = (c: number) =>
+    pairs.some((from, i) => i % 2 === 0 && from <= c && c <= (pairs[i + 1] ?? 0));
+  const more = pairs.some((c) => c > 127) ? thirds().filter(isIn) : [];
+  return [...pairs, ...more.flatMap((c) => [plain(c), plain(c)])];
+};
 /** All letters but those of pairs in their order. */
 function others(pairs: readonly number[]): number[] {
   const out: number[] = [];
@@ -141,7 +157,10 @@ class Letters {
 
   constructor(all: readonly Ranges[], not: boolean, anyCase: boolean) {
     this.#of = sorted(
-      all.flatMap((r) => (r.not ? others(sorted(anyCase ? inAllCases(r.of) : r.of)) : r.of)),
+      all.flatMap((r) => {
+        if (!anyCase) return r.not ? others(sorted(r.of)) : r.of;
+        return r.not ? others(sorted(inAllCases(r.of))) : withThirds(r.of);
+      }),
     );
     this.#not = not;
     this.#anyCase = anyCase;
@@ -318,6 +337,7 @@ interface Read {
 
 function read(source: string, how: How): Read {
   mostStates = how.mostStates ?? MOST_STATES;
+  const isPortable = how.isPortable === true;
   let at = 0;
   let deep = 0;
   let flags = { i: how.anyCase === true, s: how.dotAll === true, m: false };
@@ -345,7 +365,12 @@ function read(source: string, how: How): Read {
   };
 
   /** What stands behind a `\`: a letter, or a kind of letters. */
-  const escaped = (): number | Ranges => {
+  const escaped = (isInClass = false): number | Ranges => {
+    if (
+      isPortable &&
+      !(isInClass ? /^\\[dwtfv\W_]/ : /^\\[dwDWtfv\W_]/).test(source.slice(at, at + 2))
+    )
+      no('wrong');
     const hex = take(HEX);
     if (hex !== null) {
       return hexOf(hex[1] ?? hex[2] ?? '');
@@ -377,10 +402,11 @@ function read(source: string, how: How): Read {
     // An empty one for the browser.
     if (how.isBrowser === true && source[at] === ']') no('unknown');
     const all: Ranges[] = [];
-    const next = () => (source[at] === '\\' ? escaped() : letter());
+    const next = () => (source[at] === '\\' ? escaped(true) : letter());
     for (let isFirst = true; isFirst || source[at] !== ']'; isFirst = false) {
       const named = take(POSIX);
       if (named !== null) {
+        if (isPortable) no('wrong');
         all.push(rangesOf(SETS.get(named[1] ?? '') ?? no('wrong'), named[0][2] === '^'));
         continue;
       }
@@ -410,7 +436,8 @@ function read(source: string, how: How): Read {
   const group = (): Piece | null => {
     const set = take(FLAGS);
     if (set !== null) {
-      const [, on = '', off = '', end] = set;
+      const [all, on = '', off = '', end] = set;
+      if (isPortable && all !== '(?:') no('wrong');
       if ((on + off).includes('U')) no('unknown');
       const before = flags;
       const flag = (x: 'i' | 's' | 'm') => !off.includes(x) && (on.includes(x) || before[x]);
@@ -421,6 +448,7 @@ function read(source: string, how: How): Read {
       return p;
     }
     const name = take(NAME)?.[1] ?? '';
+    if (isPortable && name !== '') no('wrong');
     if (name === '') at++;
     if (name === '' && source[at] === '?') no('wrong');
     // Some sources take a name twice.
@@ -435,6 +463,7 @@ function read(source: string, how: How): Read {
     const two = source.slice(at, at + 2);
     const check = { '\\b': atEdge, '\\A': atBegin, '\\z': atEnd }[two];
     if (check !== undefined || two === '\\B') {
+      if (isPortable) no('wrong');
       at += 2;
       return one({ check: check ?? ((text, i) => !atEdge(text, i)) });
     }
@@ -465,6 +494,7 @@ function read(source: string, how: How): Read {
       case '?':
         return no('wrong');
       default:
+        if (isPortable && /[{}\]]/.test(two[0] ?? '')) no('wrong');
         return take(COUNT) === null ? taking([single(letter())]) : no('wrong');
     }
   };
@@ -474,7 +504,8 @@ function read(source: string, how: How): Read {
     if (counted !== null) {
       const min = Number(counted[1]);
       const max = counted[2] === undefined ? min : Number(counted[3] ?? Infinity);
-      const isRight = min <= MOST_COUNT && min <= max && (max <= MOST_COUNT || max === Infinity);
+      const most = isPortable ? MOST_COUNT_PORTABLE : MOST_COUNT;
+      const isRight = min <= most && min <= max && (max <= most || max === Infinity);
       return isRight ? [min, max] : no('wrong');
     }
     const x = source[at];
@@ -570,6 +601,8 @@ export class Matcher implements Finder {
   readonly #anyCase: boolean;
   #now: Ways;
   #next: Ways;
+  /** Those to go on from later, at one place. */
+  readonly #later: Ways;
 
   /** `mostTurns`: places before what was seen is begun anew, as many as its numbers can hold. */
   constructor(source: string, how: How, mostTurns = 2 ** 31 - 1) {
@@ -585,16 +618,15 @@ export class Matcher implements Finder {
     const ways = () => ({ n: 0, states: new Int32Array(states.length), trails: [] });
     this.#now = ways();
     this.#next = ways();
-    const seen = new Set<number>();
-    const go = (k: number): void => {
+    this.#later = ways();
+    const reached = new Set([0]);
+    for (const k of reached) {
       const s = states[k];
-      if (s === undefined || seen.has(k)) return;
-      seen.add(k);
-      s.letters?.common.forEach((x, c) => (this.#first[c] ||= x));
+      s?.letters?.common.forEach((x, c) => (this.#first[c] ||= x));
+      if (s?.letters !== null) continue;
       if (s.to < 0) this.#mayBeEmpty = true;
-      else if (s.letters === null) for (const x of [s.to, s.or]) go(x);
-    };
-    go(0);
+      for (const x of [s.to, s.or]) if (x >= 0) reached.add(x);
+    }
   }
 
   get size(): number {
@@ -672,27 +704,34 @@ export class Matcher implements Finder {
     this.#turn++;
   }
 
-  /** Goes on from a state to all that are reached without a letter. */
-  #add(ways: Ways, k: number, text: string, at: number, trail: Trail, budget: Budget): void {
-    budget.left--;
-    if (this.#seen[k] === this.#turn) return;
-    this.#seen[k] = this.#turn;
-    const s = this.#states[k] as State;
-    if (s.letters !== null || s.to < 0) {
-      ways.states[ways.n] = k;
-      ways.trails[ways.n++] = trail;
-      return;
+  /** Goes on from a state to all that are reached without a letter, the better way first. */
+  #add(ways: Ways, from: number, text: string, at: number, begin: Trail, budget: Budget): void {
+    const { states, trails } = this.#later;
+    let n = 0;
+    let k = from;
+    let trail = begin;
+    for (;;) {
+      budget.left--;
+      if (this.#seen[k] !== this.#turn) {
+        this.#seen[k] = this.#turn;
+        const s = this.#states[k] as State;
+        if (s.letters !== null || s.to < 0) {
+          ways.states[ways.n] = k;
+          ways.trails[ways.n++] = trail;
+        } else if (s.check === null || s.check(text, at)) {
+          if (s.or >= 0) {
+            states[n] = s.or;
+            trails[n++] = trail;
+          }
+          if (s.mark >= 0) trail = { mark: s.mark, at, before: trail };
+          k = s.to;
+          continue;
+        }
+      }
+      if (n === 0) return;
+      k = states[--n] as number;
+      trail = trails[n] as Trail;
     }
-    if (s.check?.(text, at) === false) return;
-    this.#add(
-      ways,
-      s.to,
-      text,
-      at,
-      s.mark < 0 ? trail : { mark: s.mark, at, before: trail },
-      budget,
-    );
-    if (s.or >= 0) this.#add(ways, s.or, text, at, trail, budget);
   }
 
   /** The first match from a place on, in the letters before another; `any`: or a worse one; `whole`: only one of all letters. */

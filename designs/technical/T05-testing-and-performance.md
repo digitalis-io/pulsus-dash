@@ -1944,8 +1944,8 @@ The existing gates `bench:rooms-long-tasks` (the "histogram 2·10⁶ values" sce
 | `e2e:pie-table-view` | T22-013, VIZ-066: `Shift+T` on `pie-small` shows `shown as` (own names, then `other (4)`); `Export CSV` has `name,value,percent,state,drawn,shown as`, 6 rows and `other (4)` on 4 of them | PR |
 | `unit:table-model` | T22-024, VIZ-100 (#155): series, reducer and time rows; joins by label with blank cells and conflicts; `Query` rows; `labels: 'name'`; row keys; each column's header, unit, decimals and rate (#888), its id unchanged | PR |
 | `unit:table-view` | T22-024, T22-026: stable multi-sort with nulls last; contains, regex, comparison, between and expression filters; issues only; groups worst first | PR |
-| `unit:table-filter-state` | §4.7.2 of T22: a filter that isn't used, a saved one, one that stops at a refresh and one whose worker failed, is told at its column and over the table, and nothing says "Filtered" then, nor while the worker is at it | PR |
-| `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker | PR |
+| `unit:table-filter-state` | §4.7.2 of T22: a filter that isn't used, a saved one, one that stops at a refresh and one whose worker failed, is told at its column and over the table, and nothing says "Filtered" then, nor while the worker is at it; what is too much for the page goes to the worker; a table and its full screen have a worker each | PR |
+| `unit:table-view-perf` | T22-024: 2 000-row sort on main ≤ 16 ms; larger views go through the worker, which leaves a view once another is asked for | PR |
 | `unit:table-cells` | T22-025, VIZ-040: every cell type; refused `javascript:` links; images blocked by policy; Markdown sanitised; the delta's σ; dates in the zone and no-value texts (#888) | PR |
 | `unit:table-keys` | T22-026: grid keys, row pick and range, header menu, resize separator (from the width on screen), shared and user-set widths, frozen offsets, column move | PR |
 | `unit:board-spec-table` | §4.7.8: the table version's fixtures in TS and Go with the same hash; the `table-` invalid rows; the previous version upcasts unchanged | PR |

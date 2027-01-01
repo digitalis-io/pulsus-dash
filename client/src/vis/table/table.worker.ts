@@ -8,10 +8,11 @@
  */
 import {
   MAX_REGEX_STEPS_WORKER,
-  tableViewCore,
+  tableViewWork,
   type TableQuery,
   type ViewCore,
   type ViewModel,
+  type Work,
 } from './viewCore';
 
 export type TableRequest =
@@ -29,13 +30,15 @@ export type TableReply =
 
 export interface TableWorkerState {
   readonly models: Map<number, ViewModel>;
+  /** The run that was asked for last: nobody waits for the ones before. */
+  wanted?: number;
 }
 
 /** The most models a worker keeps: the newest one and the one before it. */
 const KEEP = 2;
 
-/** Applies one request; a `view` replies with the view, or `{error}`. */
-export function onTableMessage(st: TableWorkerState, m: TableRequest): TableReply | null {
+/** Applies one request; a `view` replies with the view, or `{error}`, or with nothing once another is asked for. */
+export function* onTableMessage(st: TableWorkerState, m: TableRequest): Work<TableReply | null> {
   switch (m.type) {
     case 'model':
       st.models.set(m.modelId, m.model);
@@ -49,16 +52,50 @@ export function onTableMessage(st: TableWorkerState, m: TableRequest): TableRepl
       st.models.delete(m.modelId);
       return null;
     case 'view': {
+      st.wanted = m.runId;
       const model = st.models.get(m.modelId);
       if (model === undefined) return { runId: m.runId, error: 'The table worker has no model' };
       try {
-        return { runId: m.runId, ...tableViewCore(model, m.q, MAX_REGEX_STEPS_WORKER) };
+        const work = tableViewWork(model, m.q, MAX_REGEX_STEPS_WORKER);
+        for (;;) {
+          const turn = work.next();
+          if (turn.done === true) return { runId: m.runId, ...turn.value };
+          yield;
+          if (st.wanted !== m.runId) return null;
+        }
       } catch (err) {
         return { runId: m.runId, error: err instanceof Error ? err.message : String(err) };
       }
     }
   }
 }
+
+/** Lets the messages in that have come meanwhile; a timer would wait 4 ms each time. */
+function othersFirst(): Promise<void> {
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
+}
+
+/** What the script does with each message. */
+export const answering =
+  (st: TableWorkerState, post: (reply: TableReply) => void) =>
+  async (m: TableRequest): Promise<void> => {
+    const work = onTableMessage(st, m);
+    for (;;) {
+      const turn = work.next();
+      if (turn.done === true) {
+        if (turn.value !== null) post(turn.value);
+        return;
+      }
+      await othersFirst();
+    }
+  };
 
 interface WorkerScope {
   onmessage: ((e: MessageEvent<TableRequest>) => void) | null;
@@ -73,11 +110,8 @@ function inDedicatedWorker(): boolean {
 
 if (inDedicatedWorker()) {
   const scope = globalThis as unknown as WorkerScope;
-  const state: TableWorkerState = { models: new Map() };
-  scope.onmessage = (e) => {
-    const reply = onTableMessage(state, e.data);
-    if (reply === null) return;
+  const answer = answering({ models: new Map() }, (reply) => {
     scope.postMessage(reply, 'order' in reply ? [reply.order.buffer] : []);
-  };
+  });
+  scope.onmessage = (e) => void answer(e.data);
 }
-export const answering = (st: TableWorkerState, post: (r: TableReply) => void) => (m: TableRequest) => { const r = onTableMessage(st, m); if (r !== null) post(r); return Promise.resolve(); };

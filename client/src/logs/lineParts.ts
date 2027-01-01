@@ -113,6 +113,7 @@ export function litOf(asks: readonly LitAsk[]): Lit | null {
   const known = new Map<string, Places>();
   /** Those for which there was no time. */
   const open = new Set<string>();
+  let isAsked = false;
   const waiting = new Map<() => void, { readonly line: string; readonly el: InSight }>();
 
   const placesIn = (line: string): Places => {
@@ -134,13 +135,22 @@ export function litOf(asks: readonly LitAsk[]): Lit | null {
       return places;
     }
     open.delete(line);
-    if (known.size >= MOST_KNOWN) known.clear();
+    if (known.size >= 2 * MOST_KNOWN) known.clear();
     known.set(line, places);
     return places;
   };
 
+  const ask = (): void => {
+    if (isAsked) return;
+    isAsked = true;
+    requestAnimationFrame(next);
+  };
   const next = (): void => {
+    isAsked = false;
     left = MOST_STEPS_DRAWN;
+    // What is found now is kept until it is drawn.
+    known.clear();
+    let found = 0;
     const isSeen = ({ el }: { readonly el: InSight }) => {
       const { top, bottom } = el.getBoundingClientRect();
       return bottom > 0 && top < window.innerHeight;
@@ -149,19 +159,19 @@ export function litOf(asks: readonly LitAsk[]): Lit | null {
     for (const { w } of all.sort((a, b) => b.seen - a.seen)) {
       const [again, { line }] = w;
       placesIn(line);
-      if (open.has(line)) break;
+      if (open.has(line) || ++found > MOST_KNOWN) break;
       waiting.delete(again);
       again();
     }
-    if (waiting.size > 0) requestAnimationFrame(next);
+    if (waiting.size > 0) ask();
   };
 
   return {
     placesIn,
     later: (line, el, again) => {
       if (!open.has(line)) return undefined;
-      if (waiting.size === 0) requestAnimationFrame(next);
       waiting.set(again, { line, el });
+      ask();
       return () => {
         waiting.delete(again);
       };

@@ -139,7 +139,7 @@ describe('unit:line-parts', () => {
     vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
     const el = { getBoundingClientRect: () => ({ top: 0, bottom: 20 }) };
     const lit = litOf([pattern('\\w+k')]);
-    const costly = `${'a '.repeat(9_000)}`;
+    const costly = 'a '.repeat(9_000);
     // All of a drawing's work is done.
     for (let i = 0; i < 40; i++) linePartsOf(`${costly}${String(i)}`, lit);
     const line = (i: number) => `x${String(i)}k`;

@@ -960,10 +960,7 @@ export const TableGrid = forwardRef<TableGridHandle, TableGridProps>(function Ta
           field={filterField.field}
           renamed={model.fields.filter((f) => f.header !== f.name)}
           current={state.filters.find((f) => f.field === filterField.col.field) ?? null}
-          error={
-            view.errors.find((e) => state.filters[e.index]?.field === filterField.col.field)
-              ?.message ?? null
-          }
+          error={unused.get(filterField.col.field) ?? null}
           onApply={(f) => {
             onState(setFilter(state, filterField.col.field, f));
             setFilterCol(null);

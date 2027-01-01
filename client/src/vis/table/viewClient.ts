@@ -1,6 +1,6 @@
 /**
- * Where a table view runs (T22 §4.7.2): up to `MAIN_THREAD_ROWS` rows on the main thread, above
- * in the panel's table worker (`table.worker.ts`), whose reply transfers `order`. A model is
+ * Where a table view runs (T22 §4.7.2): up to `MAIN_THREAD_ROWS` rows on the main thread, above, or
+ * where a pattern is too much work for that one, in the worker of each mounted table (`table.worker.ts`), whose reply transfers `order`. A model is
  * copied to the worker once; later queries on it send only the query. A newer run of the panel,
  * an abort or `disposeTableView` rejects the pending run with an `AbortError`; the replies of an
  * older run are dropped. The worker starts through the application worker policy
@@ -13,10 +13,16 @@ import { spawnAppWorker } from '../../workers/policy';
 import { abortError } from '../transforms/slice';
 import type { TableModel } from './model';
 import type { TableReply, TableRequest } from './table.worker';
-import { resolveView, tableView, type TableQuery, type View, type ViewModel } from './view';
+import {
+  MAIN_THREAD_ROWS,
+  resolveView,
+  tableViewHere,
+  type TableQuery,
+  type View,
+  type ViewModel,
+} from './view';
 
-/** The most rows a view sorts and filters on the main thread (T22 §4.7.10: ≤ 16 ms). */
-export const MAIN_THREAD_ROWS = 2000;
+export { MAIN_THREAD_ROWS };
 
 export interface TableWorkerLike {
   postMessage(m: TableRequest, transfer: Transferable[]): void;
@@ -149,8 +155,8 @@ function viewModel(m: TableModel): ViewModel {
 }
 
 /**
- * The view of `m` under `q` for panel `panelId`: on the main thread up to `MAIN_THREAD_ROWS`
- * rows, else in the panel's worker. Not cancel-safe by dropping the promise: abort `signal`.
+ * The view of `m` under `q` for the table `panelId`: on the main thread up to `MAIN_THREAD_ROWS`
+ * rows, unless a filter is too much work there, else in the table's worker. Not cancel-safe by dropping the promise: abort `signal`.
  */
 export function runTableView(
   panelId: string,
@@ -167,7 +173,8 @@ export function runTableView(
   slot.runId += 1;
   const runId = slot.runId;
   if (signal.aborted) return Promise.reject(abortError());
-  if (m.n <= MAIN_THREAD_ROWS) return Promise.resolve(tableView(m, q));
+  const here = tableViewHere(m, q);
+  if (here !== null) return Promise.resolve(here);
   const own = slot;
   let worker: TableWorkerLike;
   try {
