@@ -386,7 +386,6 @@ function Box(p: {
       data-kind={b.gone ? 'gone' : b.of.length > 0 ? 'joined' : b.recorded ? undefined : 'outside'}
       data-dim={p.isDim ? '' : undefined}
       aria-pressed={p.isChosen}
-      aria-label={`${name}, ${sub}${b.recorded || b.of.length > 0 ? '' : `, ${tm('key.outside')}`}`}
       tabIndex={p.tab}
       onFocus={() => {
         p.onFocus(b.key);
@@ -395,7 +394,10 @@ function Box(p: {
         p.onPress(b.key);
       }}
     >
-      {/* The same words as the label's, which has the whole name. */}
+      <span
+        className={cx(styles['srOnly'])}
+      >{`${name}, ${sub}${b.recorded || b.of.length > 0 ? '' : `, ${tm('key.outside')}`}`}</span>
+      {/* The same with a name that fits. */}
       <b aria-hidden="true">
         {(state !== null || isMaybe(b)) && (
           <i>{state === null || b.look === 'untold' ? MAYBE : StateEncoding[state].glyph}</i>
