@@ -171,7 +171,7 @@ export async function promqlLoop(s: Script): Promise<void> {
       ['value', 'Values'],
     ]) {
       await s.on(`button "Find a ${name ?? ''}"`);
-      await expect.poll(() => h.focusName()).toBe(`textbox "Find a ${name ?? ''}"`);
+      await expect.poll(() => h.focusName()).toBe(`searchbox "Find a ${name ?? ''}"`);
       await press('ArrowDown');
       await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
     }
@@ -191,7 +191,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Take rate out"');
     await expect.poll(() => s.search()['rate']).toBe('off');
     await s.on('button "Function"');
-    await s.on('button "Find a function"');
+    await expect.poll(() => h.focusName()).toBe('searchbox "Find a function"');
     await press('ArrowDown');
     await expect.poll(() => h.focusName()).toBe('grid "Functions"');
     await press('Space');
@@ -210,7 +210,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await press('End');
     await press('Space');
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeFocused();
     await s.on('button "Run"');
     await s.on('button "Undo"');
     await expect.poll(() => s.search()['q']).toBe('http_requests_total');
@@ -427,11 +427,11 @@ export async function promqlLoop(s: Script): Promise<void> {
     // Before a metric: the tiles, each a query, and back. Then Clear.
     await s.goto('/t/demo/query/promql');
     const tiles = page.locator('main ul button[data-type]');
-    await expect(tiles).toHaveCount(8);
-    for (let i = 0; i < 8; i++) {
-      await expect(tiles).toHaveCount(8);
-      const name = await tiles.nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
-      await s.on(new RegExp(`^button "${name.slice(0, name.indexOf('_') + 12)}`));
+    const N = 24;
+    for (let i = 0; i < N; i++) {
+      await expect(tiles).toHaveCount(N);
+      const name = (await tiles.nth(i).getAttribute('aria-label')) ?? '';
+      await s.on(`button "${name}"`);
       await expect(tiles).toHaveCount(0);
       // What no query before had: the steps of a percentile and an average, and the rows of its answer.
       await expect(page.getByRole('table')).toBeVisible();
@@ -462,18 +462,19 @@ export async function logqlLoop(s: Script): Promise<void> {
 
     await s.focus('textbox "LogQL query"');
     await press('End');
-    await press('Shift+Enter');
+    await press('Enter');
+    await expect(rows).toHaveCount(30);
     // Nothing else is written than what shows, so Run is pale, and the button before it has the focus.
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
     await s.focus('textbox "LogQL query"');
     await press('End');
     await press('Space');
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeFocused();
     await s.on('button "Run"');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
 
     await s.on('slider "Crosshair: Log volume"', 'ArrowRight');
 

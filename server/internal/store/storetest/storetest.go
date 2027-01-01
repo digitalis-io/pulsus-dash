@@ -143,8 +143,14 @@ func newDB(t testing.TB, c Cluster, options string) *TestDB {
 			return
 		}
 		defer func() { _ = dc.Close(context.Background()) }()
-		if _, err := dc.Exec(cctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
-			t.Errorf("%s: drop %s: %v", c.Name, name, err)
+		// In a defer, since the check ends this function if it can't read the database.
+		defer func() {
+			if _, err := dc.Exec(cctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+				t.Errorf("%s: drop %s: %v", c.Name, name, err)
+			}
+		}()
+		if got := unlistedActions(t, withUserDB(t, c.SuperURL, "", name)); got != nil {
+			t.Errorf("%s: actions in the audit log that core.AuditActions doesn't have: %v", c.Name, got)
 		}
 	})
 	return &TestDB{

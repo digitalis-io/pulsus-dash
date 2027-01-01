@@ -1,0 +1,180 @@
+# Audit log
+
+Every change that somebody makes leaves one entry in `audit_events`: who, what, when, and what was changed (ENT-017, T11-017). This page is for whoever
+adds an action or changes how entries are written. The table's partitions are on [the database page](database.md#audit-partitions); what an operator needs
+is in [the operator's page](../operations/audit-log.md).
+
+## Writing an entry
+
+`store.OrgTx.AppendAudit` is the only way. It runs in the transaction of the change, so the two are saved together or not at all. In this order it:
+
+1. masks the e-mail addresses in the diff ([below](#the-mask));
+2. takes the organisation's audit lock. Every other change of the organisation waits for it from here to the commit, so write the entry last;
+3. sets `at`, strictly after the entry before;
+4. works out the hash and writes the entry and the new head of the chain.
+
+An entry needs a diff that is valid JSON, as the column does. Nothing else about an entry can refuse a change.
+
+## What an entry has
+
+| Column | Content |
+|---|---|
+| `actor_kind`, `actor_id`, `token_id` | Who, and the access token it was done with. `nobody` for [refusals](#refused-attempts) of a password or a token |
+| `ip` | The client's address ([below](#the-address)) |
+| `action` | One of `core.AuditActions` |
+| `resource_kind`, `resource_id` | What it is about, by uid, or by id for a kind without one |
+| `subject_id` | The thing's own id, for **boards, folders, contact points and saved queries**. Their uid can go to another thing after they are deleted; the id can't. `*.uid.free` has the id of the one that gave the uid up. Null for every other kind, and in entries from before [migration 57](database.md#schema-migration-57) |
+| `subject_version` | The version of a board that the change made: `board.create`, `.update` and `.restore`. Null for any other action |
+| `diff` | A JSON Patch, or for some actions an object. None for what is in a Personal area |
+| `request_id` | The request |
+| `prev_hash`, `hash` | The chain |
+| `reason`, `on_behalf_of` | Nothing writes them |
+
+## The address
+
+`core.Actor.Address` is the address that the sign-in counts too: the peer's, or behind a proxy of [`server.trusted_proxies`](../operations/sign-in.md#servertrusted_proxies) the last one of `X-Forwarded-For` that isn't such a proxy
+(`auth.Proxies.Known`). What a client writes into that header itself is never taken. The gateway sets it once, where it makes the `RequestCtx`, and the sign-in service for the actors that it makes itself, so a service passes on `rc.Actor` and does nothing else for it.
+
+There is none while the setting isn't there, since the peer may then be a proxy that all clients share; for commands; for the server's own work; and in entries from before.
+
+## Refused attempts
+
+A wrong password, a token that isn't good and a role that isn't enough are in the log, but never one by one: an entry takes the one lock of the organisation, which whoever has no right to anything must not hold. So `auditlog.Gatherer` counts them in
+memory (`Note`: a mutex and a map, no request waits for more) and writes a few entries every 5 minutes, and when the server stops. Each server writes its own. The lines in the server's log stay as they are.
+
+| Action | Counted | `resource_id` | Actor |
+|---|---|---|---|
+| `sign_in.refused` | `failed` and `throttled`, also for the own password beside a change | the user's id; none if nobody has the e-mail | `nobody` |
+| `token.refused` | `token.invalid`, `.malformed`, `.misplaced`, `.expired`, `.revoked`, `.throttled` and `bearer.unknown`; not `token.busy` and the like | the token's id, if it is known | `nobody` |
+| `access.refused` | what is logged as `permission_denied`: the missing permission, or `token.not_allowed` for a route closed to tokens | the organisation's | who, with their token |
+
+- **Nothing that was typed or sent is kept.** An e-mail or a token that nobody has counts with all others as unknown.
+- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most. `throttled` and `token.throttled` count only between those with equally many others: they are answered from memory, so anybody can send enough of them to hide somebody. The unknown count as one of them.
+- **`diff`** is `count`, `from` and `to` (epoch ms), `reasons` with how many of each, `addresses`, `moreAddresses` and `others`, which is how many people or tokens the entry is of when it is of all others. `ip` is set if everything came from one address.
+- **Addresses:** 32 are kept for each person or token, by the "space saving" count: each with more than 1/32 of their refusals is among them, an IPv6 one as its `/64`. The entry has the ten with the highest `atLeast`, which is how many came from
+  each for certain. So however many addresses somebody uses, the memory stays small, and it is bounded by the people and tokens that there are.
+- **An attempt that is refused from memory** doesn't ask the database who it was for. It counts for the user if an attempt on this server has found them since it started, else as unknown.
+- **If writing fails** the counts are in the next write. Before that the gatherer looks, under the log's lock, whether the entries are there after all, since the answer to the commit may have been lost: so none is there twice. A crash loses up to 5 minutes.
+- **When the server stops** it writes at once, beside the requests that still run, and once more after them, both within `server.shutdown_grace` and 5 seconds each. If that fails, the log says `audit_refusals_not_written`.
+
+## The chain
+
+`hash` is the SHA-256 of `prev_hash` and the entry in canonical JSON (`store.AuditHash`). `token_id`, `subject_id`, `subject_version` and `ip` are part of it
+**only when they are set**. So entries from before those columns keep their hash, and a server of the release before, which doesn't know them, writes on in the
+same chain. A new column must do the same.
+
+`storetest.BrokenAudit` checks a chain in a test.
+
+## The mask
+
+`core.MaskAuditDiff` masks, as `[redacted-email]` unless it says otherwise,
+
+- every string at or below `to`, `cc`, `from`, `email` and `username` in the `settings` of a **contact point's** integration, whatever it looks like: `"Ada Lovelace" <…>`,
+  `root@mailhost` and a plain account name too. It goes by the place, which is the patch's `path` and the way inside its `value` together;
+- what a contact point's password or token is bound to, as `[redacted-hash]`: `auth.relay` of e-mail and `binding` of Jira are hashes over the account, so whoever
+  guesses it could confirm it. The `binding` of a webhook is over its token URL and certificates; it is masked too, since a patch doesn't always say which kind it is about. That one changed still shows, since its place stays in the patch;
+- everything that looks like an e-mail address in **any** diff, also in a name or a path. The pattern is that of [redaction](redaction.md).
+
+**In free text only what fits that pattern is masked.** In the name of a contact point, the value of a webhook's header or a board's text, `ada@example.test` is, but `root@mailhost` and
+`ops@bücher.example.test` stay.
+
+Queries such as `rate(x[5m] @ end())` and numbers stay as they were written. The contact point itself keeps its addresses. So do entries from before this was
+there, since an entry can't be changed: whatever answers with a diff masks it again.
+
+A contact point's setting that holds an address under another name, or a hash over one, must be added to `maskAt`.
+
+## Reading it
+
+`store.OrgTx.AuditEntries(ctx, filter, limit)` gives a page, the newest entry first, and whether there are more; `AuditEntry(ctx, at)` gives one entry with its diff. Of a page only the actions of `core.AuditValues`
+have their diff, which are small ones; the others say whether there is one (`HasDiff`). Nothing is masked or withheld here: whoever answers a person does that.
+
+- **Paging.** An entry's time is its place, since each is strictly after the one before in its organisation. `Before` is the time of the last entry of the page before.
+- **Filters** (`core.AuditFilter`) all hold together. `Changes` and `Kinds` become a set of actions; an action outside `core.AuditActions` is found only without them, or with every kind of change.
+- **`Subject`** is by the thing's own id. **`Resource`** is by kind and uid, and for boards, folders, contact points and saved queries it means the thing **in Shared** that has the uid now,
+  deleted or not: the entries with its id, and of those without an id the ones since it was made, but no `*.uid.free`, which is about the thing before. Without such a thing nothing is found.
+- **The same for everybody** who asks: a Personal area isn't looked into, not even one's own.
+- **After 5 s** a read ends; `store.IsTimeout` tells it.
+
+| Filter | Index, read from its end |
+|---|---|
+| none, or a time | the primary key |
+| change, kind | `audit_events_action`, for each action by itself: a rare one isn't looked for through all others |
+| person, token | `audit_events_actor`, `audit_events_token`; with a change or a kind `audit_events_actor_action`, `audit_events_token_action` for each action |
+| subject, resource | `audit_events_subject`, `audit_events_resource` |
+
+Other filters are checked on the rows found. So with any one filter, or a person or token with changes and kinds, a page costs with the months that are kept and the actions asked for, not with the number of
+entries. **Two filters that seldom meet cost more**, such as `Resource` a user who signs in often with somebody else as the person: all entries about that user are looked through, up to the 5 s. Measured with 3 million entries on PostgreSQL 16,
+a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the first read of a new connection took 23 ms and 103 ms. Of 13 months a page reads at most 1,500 blocks (`TestAuditPageCost`;
+`DASH_AUDIT_ROWS` sets the number of entries).
+
+## Answering
+
+`auditlog.Service` turns stored entries into answers, for `GET /api/dash/v1/audit` and `GET /api/dash/v1/audit/{id}` (`gateway/auditlog.go`, permission `audit.read`; [for programs](../api/audit-log.md)).
+Everything goes through `views`, the one place that decides what may be said, the export too.
+
+- **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
+  Of an `*.uid.free` without one nobody can tell.
+- **`exists`** is left out for annotations, secrets, data keys and instances of alerts: no statement looks them up, so nobody can say. A new kind needs its place in `AuditThings` or there (`names.name`).
+- **Withheld** is an entry about a board, folder or saved query that `AuditThings` doesn't give: it isn't in Shared now, or nobody can tell which it was. Then there is no name, `facts`, `values` and
+  diff, and `hasDiff` is false. It is the same **for everybody, the owner too**: no statement asks who is reading.
+- **Deleted things.** When the area of somebody who left is shared, what was deleted in it comes along into Shared. So a deleted board has a name only if everybody could see its deletion
+  (`everybodys` in `HistoryBoard`, T11-031), and a deleted folder only if its `folder.delete` has a diff, as in Shared alone. A folder deleted before migration 57 has no subject there and is withheld. A deleted saved query
+  leaves no row, so it always is.
+- **Facts** are those of the board's history (`board_versions.changes`), if that version and the one before were written in Shared.
+- **Values** are the members of the diff that `core.AuditValues` lists for the action.
+- **Every diff is masked again** (`core.MaskAuditDiff`), for entries from before the mask.
+- **Labels are masked as the API of their own thing masks them**, by the organisation's [redaction policy](redaction.md) of now, for everybody and in old entries too (`auditlog/mask.go`): the conditions in the scope
+  of a silence by `silences.Scope.Masked`, which the silences use as well, and the names of alert rules and incidents. An alert that a silence names is stored as a hash over its labels, which a guess could confirm: it always reads `[redacted-hash]`.
+  What their own API shows as it is stays so here: the spec of a rule, the routes of the notification policy with their quiet hours, templates, annotations and the reason of a silence; of contact points see [the mask](#the-mask).
+- **If the policy can't be used**, as a newer release wrote it, every entry about a silence is withheld, and rules and incidents have no name. The rest of the log is answered: it says who changed the policy. If the database
+  fails to give the policy, the whole answer is a 503. Nothing is ever shown unmasked instead.
+- Tokens have a name until 90 days after their end.
+
+## The export
+
+`GET /api/dash/v1/audit/export` (`gateway/auditexport.go`, `auditlog/export.go`) writes the entries of a filter as a file.
+
+1. It writes `audit.export` and commits it. Only then it reads, so nobody reads the log unseen, and it reads what is older than that entry.
+2. It reads the first page before the answer begins, so that what is wrong then is still a 503.
+3. `AuditPages` gives page after page through `views`, each in a transaction of its own, so a slow reader holds no connection to the database, and names are those of the moment the page is read. A page has 500 entries at most and ends
+   sooner when its diffs take 1 MB as they are stored, which is compressed (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB, which hardly compress: at most 6 MB in memory. Diffs that
+   compress to a tenth take more: with 300 of 340 KB a page held 9 MB and the process less than 30 MB.
+4. The thing that a filter by `resource` means is looked up once, with the first page (`AuditSubjectOf`). Later pages go by its id, so none of its entries is lost when it leaves Shared or its uid goes to another thing; what may be told is decided
+   anew at each page.
+5. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
+6. Before each page that follows, `stillMay` (`gateway/recheck.go`, which the live feed of alerts uses too) asks again for the session or the token, the organisation and `audit.read`, as for a new request. If the answer is no, or nobody can say, the export is cut. What
+   another server changed is noticed within 2 s, as everywhere; while the database doesn't answer, what it said in the last minute holds.
+
+**An export that can't go on is cut.** The answer has begun by then, so no status could say it. Either way its place is free at once; one runs at a time for each server.
+
+- The file says it by itself: both forms end with a line that has the number of entries, and a cut one lacks it.
+- The handler ends the connection (`http.ErrAbortHandler`). To HTTP/1.0, which some proxies speak to the server, that is how any answer ends, so there the connection is reset (`cutOff`).
+- The log says `audit_export_cut` with a `reason`: `stopped_reading`, `server_stopping`, or `failed` with the error. It says nothing when whoever asked went away.
+- **A server that stops cuts a running export at once** (`Deps.Stopping`, `zipped.endWith`), also one that waits for its caller, so it holds no roll up. The caller goes on with `before`.
+
+A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check for other sites lets every GET pass, and this one writes. `none` may ask, as for writes: somebody typed the address or kept it. Programs don't send the header.
+
+## A new action
+
+1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
+   that begin with `test` are for tests.
+2. Add it to `AuditAction` in `api/openapi.yaml`, a new kind to `AuditKind`; `TestAuditEnums` compares them.
+3. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
+4. Put no secret into the diff, and only what may be read by every administrator. Labels of alerts are masked by the redaction policy wherever they are shown: if the diff has some, `auditlog/mask.go` must mask them.
+
+| Kind of change | For |
+|---|---|
+| `create`, `change`, `delete`, `restore` | what people make |
+| `alert` | silences, acknowledgements, incidents, test messages |
+| `access` | sign-in, sessions, refusals, exports |
+| `system` | keys and retention |
+
+
+## Tests
+
+`TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+
+## Designs
+
+ENT-017 and ENT-018 in [11](../../designs/product/11-enterprise.md); §4.7, T11-013 and T11-017 in [T11](../../designs/technical/T11-postgres-schema.md).

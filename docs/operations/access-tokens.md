@@ -149,7 +149,7 @@ So neither a program in a loop nor somebody who guesses keeps people from their 
 | What | Where |
 |---|---|
 | Each request with a known token | `msg=http` has its `token_id` |
-| A refused one | `token_refused` with `reason`, `address` and, when it is known, `token_id`; at most once a minute for each address and reason |
+| A refused one | `token_refused` with `reason`, `address` and, when it is known, `token_id`; at most once a minute for each address and reason. [The audit log](audit-log.md#refused-attempts) counts all of them |
 | Something that the role or the token doesn't allow | `permission_denied` with `token_id`; the permission `x-token` is a route closed to tokens |
 | All of them | `dash_token_requests_total{result}`: `ok`, or the reason |
 

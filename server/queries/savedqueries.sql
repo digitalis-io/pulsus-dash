@@ -29,8 +29,8 @@ FROM saved_queries WHERE org_id = sqlc.arg(org_id) AND (sqlc.arg(lang)::text = '
 
 -- name: UpdateSavedQuery :execrows
 -- audience: viewer
--- Who made it stays, whoever changes it and whatever area it goes to.
-UPDATE saved_queries SET title = sqlc.arg(title), owner_id = sqlc.narg(owner_id), spec = sqlc.arg(spec), etag = etag + 1, updated_at = now(),
+-- Who made it stays, whoever changes it and whatever area it goes to. Without a spec the stored one stays as it is, with what a later release has put there.
+UPDATE saved_queries SET title = sqlc.arg(title), owner_id = sqlc.narg(owner_id), spec = coalesce(sqlc.narg(spec), spec), etag = etag + 1, updated_at = now(),
   updated_by_kind = sqlc.arg(by_kind), updated_by = sqlc.narg(by_id)
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND (owner_id IS NULL OR owner_id = sqlc.arg(viewer)::uuid);
 

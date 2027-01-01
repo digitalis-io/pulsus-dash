@@ -90,6 +90,7 @@ export const boardTreeMessages = {
   'folder.rename': 'Rename folder',
   'folder.delete': 'Delete folder',
   'folder.left': '“{title}” is no longer in {area}',
+  'delete.anyway': 'Delete anyway',
   'move.title': 'Move “{title}”',
   'move.to': 'Move to',
   'move.go': 'Move',
@@ -180,6 +181,7 @@ export const boardTreeMessages = {
   'folders.delete.nameTaken':
     '“{to}” already has a folder “{title}”. Rename or move one of the two first.',
   'boards.folder.unknown': 'That folder was deleted meanwhile',
+  'boards.folder.area': 'That folder is in the other area by now',
 } as const;
 
 export type BoardTreeMessageId = keyof typeof boardTreeMessages;

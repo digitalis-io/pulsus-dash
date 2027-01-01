@@ -118,8 +118,8 @@ func (g *guard) wrap(method, pattern string, h http.Handler) http.Handler {
 }
 
 // authorise answers a caller who may not call the route before anything of the request is read. The refusal is the
-// same whatever the request names, so it tells nothing about what exists. It goes to the log and a counter, not to
-// the audit chain, whose lock a caller without permission must not hold.
+// same whatever the request names, so it tells nothing about what exists. It goes to the log and a counter. The audit
+// log gets a sum of them now and then (Deps.Refused): a caller without permission must not hold its lock.
 func (g *guard) authorise(route string, a access, h http.Handler) http.Handler {
 	if a.public {
 		return h
@@ -185,6 +185,13 @@ func (g *guard) noteDenied(next api.StrictHandlerFunc, _ string) api.StrictHandl
 func (g *guard) log(r *http.Request, route, lacks string) {
 	rc := rcFrom(r.Context())
 	g.refused.WithLabelValues(lacks).Inc()
+	if g.d.Refused != nil {
+		why := lacks
+		if why == "x-token" {
+			why = "token.not_allowed" // as the answer has it
+		}
+		g.d.Refused(core.Refusal{Action: "access.refused", Reason: why, Actor: rc.Actor, Address: rc.Actor.Address})
+	}
 	kv := []any{"user_id", rc.Principal.ID, "role", rc.Principal.Role, "permission", lacks, "route", route, "address", clientAddress(g.d, r), "request_id", rc.RequestID}
 	if rc.Actor.Token != uuid.Nil {
 		kv = append(kv, "token_id", rc.Actor.Token.String())

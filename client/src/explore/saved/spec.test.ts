@@ -17,10 +17,12 @@ import { EXPLORE_KEYS, readExploreParams } from '../../state/exploreParams';
 import { LOGS_KEYS, readLogsParams } from '../../state/logsParams';
 import { agoMs, LETTERS, PROM_KEYS, readPromAsks } from '../../state/promParams';
 import { readSaved } from '../../state/savedParam';
+import { FIND_KEYS, readFind, writeFind } from '../../state/tracesParams';
+import { START } from '../../pages/traces/find/asks';
 import { mulberry32 } from '../../test/random';
 import { T } from '../../test/renderApp';
 import type { SavedQuerySpec } from '../../api/savedQueries';
-import { addressOf, isAsSaved, logSpecOf, promSpecOf } from './spec';
+import { addressOf, isAsSaved, logSpecOf, promSpecOf, specOf, traceSpecOf } from './spec';
 
 type Pairs = readonly SearchParamPair[];
 type Rnd = () => number;
@@ -29,7 +31,6 @@ type Lang = SavedQuerySpec['lang'];
 const ENV = { nowMs: T, timeZone: 'UTC' };
 const NOW: ContextSearch = { from: 'now-3h', to: 'now', refresh: '30s' };
 const read = (search: string) => readContextSearch(new URLSearchParams(search), ENV);
-const specOf = { promql: promSpecOf, logql: logSpecOf } as const;
 const VIS = ['line', 'bars', 'heatmap', 'stat', 'barchart', 'pie', 'stateTimeline'];
 
 const some = <X>(rnd: Rnd, of: readonly X[]): X => {
@@ -113,13 +114,28 @@ const VALUES: Readonly<Record<string, (rnd: Rnd) => string>> = {
   dedupe: (rnd) => some(rnd, [...DEDUPE_MODES, 'x']),
   view: (rnd) => some(rnd, [...LOG_MODES, 'x']),
   baseline: (rnd) => some(rnd, [...PATTERN_BASELINES, 'x']),
+  by: (rnd) =>
+    some(rnd, [
+      ...['name', 'kind', 'status', 'duration', 'span:name', '', 'x y', '.a', 'scope.name'],
+      ...[
+        'resource.service.name',
+        'span."a b"',
+        'span."a"',
+        'span."$x"',
+        'span."\\x24x"',
+        'event.é',
+      ],
+    ]),
+  sel: (rnd) => some(rnd, ['1,2,3,4', '2,1,3,4', 'x', '']),
+  show: (rnd) => some(rnd, ['rate', '']),
 };
 const KEYS = {
   promql: [...new Set([...PROM_KEYS, ...EXPLORE_KEYS, FILTER_PARAM])],
   logql: [...LOGS_KEYS, FILTER_PARAM],
+  traceql: FIND_KEYS,
 } as const;
-/** How one likes to read lines stays with the reader. */
-const NOT_SAVED = ['wrap', 'pretty', 'minimap'];
+/** How one likes to read lines, or to see a picture, stays with the reader; a selection is of its time range. */
+const NOT_SAVED = { logql: ['wrap', 'pretty', 'minimap'], traceql: ['sel', 'show', 'view'] };
 
 /** An address of the page, any of its keys there or not, some twice, with keys that aren't its own. */
 function address(rnd: Rnd, lang: Lang): Pairs {
@@ -151,6 +167,10 @@ const NUL = '\u0000';
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** All that the page shows of what can be saved, by its own readers. */
 function view(lang: Lang, rest: Pairs): unknown {
+  if (lang === 'traceql') {
+    const { q, by } = readFind(rest);
+    return { q: q.trim() === '' ? START : q, by };
+  }
   const { filters } = readBoardParams(rest);
   if (lang === 'logql') {
     const { q, dir, dedupe, mode, patternBaseline } = readLogsParams(rest);
@@ -165,8 +185,13 @@ function view(lang: Lang, rest: Pairs): unknown {
 /** What isn't saved: keys that aren't the page's, and how one likes to read lines. */
 function others(lang: Lang, rest: Pairs): unknown {
   const { wrap, prettify, minimap } = readLogsParams(rest);
+  const { show, stands } = readFind(rest);
   const pairs = rest.filter(([k]) => k !== 'saved' && !KEYS[lang].includes(k));
-  return { pairs, ...(lang === 'logql' ? { wrap, prettify, minimap } : {}) };
+  return {
+    pairs,
+    ...(lang === 'logql' ? { wrap, prettify, minimap } : {}),
+    ...(lang === 'traceql' ? { show, stands } : {}),
+  };
 }
 
 /** The server's check of a spec (`server/internal/spec/savedquery.go`); the examples below are tested on both sides. */
@@ -192,7 +217,21 @@ function faults(s: SavedQuerySpec): string[] {
     must(/^[A-Za-z_][A-Za-z0-9_.]{0,99}$/.test(f.name), 'name');
     must(f.value !== '' && Array.from(f.value).length <= 200 && !f.value.includes(NUL), 'value');
   }
-  must(isProm ? s.lines === undefined : s.chart === undefined, 'the other language');
+  must(isProm || s.chart === undefined, 'chart');
+  must(s.lang === 'logql' || s.lines === undefined, 'lines');
+  must(s.lang === 'traceql' ? s.filters === undefined : s.traces === undefined, 'traces');
+  must(
+    Object.keys(s.traces ?? {}).every((k) => k === 'by'),
+    'a member of traces',
+  );
+  const { by } = s.traces ?? {};
+  must(
+    by === undefined ||
+      /^(name|kind|status|(resource|span|event|instrumentation)\.([a-z_][\w.\-/]*|".+"))$/i.test(
+        by,
+      ),
+    'by',
+  );
   of(s.chart?.vis, VIS, 'vis');
   of(s.chart?.rankBy, ['mean', 'max', 'p95', 'last', 'step'], 'rankBy');
   const { compare } = s.chart ?? {};
@@ -210,7 +249,7 @@ const saved = (spec: SavedQuerySpec) => ({ uid: 'q-1', etag: '42', spec });
 const stored = (spec: SavedQuerySpec) => JSON.parse(JSON.stringify(spec)) as SavedQuerySpec;
 
 describe('an address, its spec and the address again (prop:saved-address)', () => {
-  it.each(['promql', 'logql'] as const)(
+  it.each(['promql', 'logql', 'traceql'] as const)(
     '%s: gives the same view, whatever page it is opened on',
     (lang) => {
       const rnd = mulberry32(83);
@@ -222,7 +261,7 @@ describe('an address, its spec and the address again (prop:saved-address)', () =
         const spec = specOf[lang](from);
         if (spec === null) {
           const texts = from.filter(([k]) => k === 'q').map(([, v]) => v);
-          expect(texts.slice(0, lang === 'logql' ? 1 : 6).every(blank), said).toBe(true);
+          expect(texts.slice(0, lang === 'promql' ? 6 : 1).every(blank), said).toBe(true);
           continue;
         }
         asked++;
@@ -274,6 +313,16 @@ describe('an address, its spec and the address again (prop:saved-address)', () =
       queries: [{ ref: 'A', text: '{a="b"}' }],
       lines: { order: 'oldest', dedupe: 'numbers', view: 'patterns', baseline: 'prev' },
     });
+    expect(
+      traceSpecOf(
+        read('?q=%7B+status+%3D+error+%7D&by=resource.service.name&sel=1,2,3,4&show=rate&view=3d')
+          .rest,
+      ),
+    ).toEqual({
+      lang: 'traceql',
+      queries: [{ ref: 'A', text: '{ status = error }' }],
+      traces: { by: 'resource.service.name' },
+    });
   });
 
   it('says nothing of what is as usual, and nothing at all of a page without a query', () => {
@@ -286,6 +335,34 @@ describe('an address, its spec and the address again (prop:saved-address)', () =
       expect(promSpecOf(rest)).toBeNull();
       expect(logSpecOf(rest)).toBeNull();
     }
+  });
+
+  it('of traces: no text is all requests, which is saved as it stands there', () => {
+    const spec = {
+      lang: 'traceql',
+      queries: [{ ref: 'A', text: START }],
+    } as const satisfies SavedQuerySpec;
+    for (const rest of [[], [['q', ' ']], [['q', START]], [['by', 'duration']]] as Pairs[])
+      expect(traceSpecOf(rest)).toEqual(spec);
+    // As the page writes it: the beginning isn't in the address.
+    expect(read(addressOf(saved(spec), { search: NOW, rest: [['q', '{ }']] })).rest).toEqual([
+      ['saved', 'q-1.42'],
+    ]);
+  });
+
+  it('of traces: a selection goes with its query, and the picture stays', () => {
+    const rest = read('?q=a&by=name&sel=1,2,3,4&show=rate&view=3d&f=a%3Db&saved=x.1').rest;
+    const spec: SavedQuerySpec = { lang: 'traceql', queries: [{ ref: 'A', text: '{ }' }] };
+    const there = read(addressOf(saved(spec), { search: NOW, rest })).rest;
+    expect(there).toEqual([
+      ['f', 'a=b'],
+      ['q', '{ }'],
+      ['saved', 'q-1.42'],
+      ['show', 'rate'],
+      ['view', '3d'],
+    ]);
+    // The page writes the same.
+    expect(writeFind(there, readFind(there))).toEqual(there);
   });
 
   it('keeps what the server refuses, so that it is said', () => {
@@ -370,6 +447,7 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
     '?from=now-1h&to=now&refresh=off&cmp=1d&f=a%3Db&hide=C&letters=AC&line=9&q=up&q=c&rank=max&rateOff=C&vis=bars';
   const logs =
     '?from=now-1h&to=now&refresh=off&baseline=1d&dedupe=exact&dir=forward&f=a%3Db&q=x&view=patterns';
+  const traces = '?from=now-1h&to=now&refresh=off&by=name&q=%7B+status+%3D+error+%7D';
   /** A search with another value for `key`; null: without it. */
   const other = (search: string, key: string, value: string | null): Pairs => {
     const p = new URLSearchParams(search);
@@ -402,6 +480,19 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
       ['minimap', 'off'],
     ] as const)
       expect(asSaved('logql', logs, other(logs, key, value)), key).toBe(true);
+  });
+
+  it('of traces neither is a selection, nor how the picture stands', () => {
+    for (const [key, value] of [
+      ['from', 'now-7d'],
+      ['saved', 'a.1'],
+      ['sel', '1,2,3,4'],
+      ['show', 'rate'],
+      ['view', '3d'],
+    ] as const)
+      expect(asSaved('traceql', traces, other(traces, key, value)), key).toBe(true);
+    // Another way to write the same attribute.
+    expect(asSaved('traceql', traces, other(traces, 'by', 'span:name'))).toBe(true);
   });
 
   it('nor is a value as usual that is written out, in the address or by a program', () => {
@@ -458,6 +549,12 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
         ['view', 'lines'],
       ] as const
     ).map(([key, value]) => ['logql', key, value, logs] as const),
+    ...(
+      [
+        ['by', 'kind'],
+        ['q', '{ }'],
+      ] as const
+    ).map(([key, value]) => ['traceql', key, value, traces] as const),
   ])('%s: another %s is a change (%s)', (lang, key, value, search) => {
     expect(asSaved(lang, search, other(search, key, value))).toBe(false);
     if (key !== 'rate') expect(asSaved(lang, search, other(search, key, null))).toBe(false);
@@ -468,8 +565,11 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
     expect(new Set([...tried(prom), 'rate'])).toEqual(
       new Set([...KEYS.promql, 'from', 'to', 'refresh']),
     );
-    expect(new Set([...tried(logs), ...NOT_SAVED])).toEqual(
+    expect(new Set([...tried(logs), ...NOT_SAVED.logql])).toEqual(
       new Set([...KEYS.logql, 'from', 'to', 'refresh']),
+    );
+    expect(new Set([...tried(traces), ...NOT_SAVED.traceql])).toEqual(
+      new Set([...KEYS.traceql, 'from', 'to', 'refresh']),
     );
   });
 

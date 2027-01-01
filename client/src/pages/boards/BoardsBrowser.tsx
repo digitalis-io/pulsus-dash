@@ -23,7 +23,6 @@ import { useCan } from '../../app/can';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { PERSONAL_FOLDER } from '../../api/types';
-import { formatDate, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -36,7 +35,7 @@ import { BOARD_LINK_STATE, useBoards, useBoardTree } from '../../shell/SidebarBo
 import type { TreeAsk } from '../../shell/tree/asks';
 import { preloadTreeDialogs } from '../../shell/tree/dialogs';
 import { FilterField } from '../../shell/tree/FilterField';
-import { fold, matchIn } from '../../shell/tree/filter';
+import { fold } from '../../shell/tree/filter';
 import { focusLost } from '../../shell/tree/focusLost';
 import { AreaGlyph, FolderGlyph } from '../../shell/tree/FolderGlyph';
 import {
@@ -59,22 +58,10 @@ import { cutQuery, folderSearch, useBoardsParams } from '../../state/useBoardsPa
 import { useTimeContext } from '../../state/useTimeContext';
 import { isWindowKeyPathExcluded, windowKeyAction } from '../../state/useWindowKeys';
 import pages from '../pages.module.css';
+import { BoardTable, Line, Name, PlaceWords, When } from './BoardTable';
 import { flatRows, rowsFound, rowsIn, type PageRow } from './boardRows';
 import styles from './BoardsBrowser.module.css';
 import { useSearchText } from './useSearchText';
-
-/** A name with the part that was searched for. */
-function Name({ title, query }: { title: string; query: string }) {
-  const at = matchIn(title, query);
-  if (at === null) return title;
-  return (
-    <>
-      {title.slice(0, at[0])}
-      <mark className={cx(styles['hit'])}>{title.slice(...at)}</mark>
-      {title.slice(at[1])}
-    </>
-  );
-}
 
 interface RowProps {
   readonly row: PageRow;
@@ -146,17 +133,10 @@ const Row = memo(function Row(p: RowProps) {
               title={placeText(node.parent)}
               aria-label={placeText(node.parent)}
             >
-              <AreaGlyph personal={personal} />
-              {/* A long one is cut in the middle: the area and the folder itself say most. */}
-              {node.parent.kind === 'folder' && (
-                <span
-                  className={cx(
-                    styles['lead'],
-                    node.parent.parent.kind === 'area' && styles['area'],
-                  )}
-                >{`${placeText(node.parent.parent)} / `}</span>
-              )}
-              <span className={cx(styles['last'])}>{node.parent.title}</span>
+              <PlaceWords
+                personal={personal}
+                way={[...around(node.parent), node.parent].map((n) => n.title)}
+              />
             </Link>
           ) : (
             '—'
@@ -164,12 +144,7 @@ const Row = memo(function Row(p: RowProps) {
         </td>
       )}
       <td className={cx(styles['date'])}>
-        {row.kind === 'board' && row.ms !== null && (
-          <>
-            {formatDate(row.ms, p.timeZone)}
-            <span className={cx(styles['time'])}>, {formatTime(row.ms, p.timeZone)}</span>
-          </>
-        )}
+        {row.kind === 'board' && row.ms !== null && <When ms={row.ms} timeZone={p.timeZone} />}
       </td>
       <td className={cx(styles['by'])}>{row.kind === 'board' && row.by}</td>
       <td className={cx(styles['actions'])}>
@@ -201,20 +176,6 @@ function More({ title, onPress }: { title: string; onPress: (more: Element) => v
     >
       <Icon name="ellipsis" />
     </button>
-  );
-}
-
-/** What isn't as it should be, and perhaps a way to try again. */
-function Line({ text, retry }: { text: string; retry?: () => void }) {
-  return (
-    <p className={cx(styles['line'])} role={retry === undefined ? undefined : 'alert'}>
-      {text}
-      {retry !== undefined && (
-        <Button variant="ghost" className={cx(styles['retry'])} onPress={retry}>
-          {t('lazy.retry')}
-        </Button>
-      )}
-    </p>
   );
 }
 
@@ -519,54 +480,35 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
     );
   else
     body = (
-      <table
-        className={cx(styles['table'])}
-        aria-label={
+      <BoardTable
+        label={
           query !== ''
             ? tt('page.found')
             : noTree
               ? t('boards.list')
               : tt('page.in', { title: at.title })
         }
-        data-found={query === '' ? undefined : ''}
+        kind={query === '' ? undefined : 'found'}
+        heads={{
+          place: query === '' ? null : tt('folder'),
+          date: t('boards.col.updated'),
+          by: t('boards.col.updatedBy'),
+        }}
       >
-        <thead>
-          <tr>
-            <th scope="col" className={cx(styles['name'])}>
-              {t('boards.col.name')}
-            </th>
-            {query !== '' && (
-              <th scope="col" className={cx(styles['place'])}>
-                {tt('folder')}
-              </th>
-            )}
-            <th scope="col" className={cx(styles['date'])}>
-              {t('boards.col.updated')}
-            </th>
-            <th scope="col" className={cx(styles['by'])}>
-              {t('boards.col.updatedBy')}
-            </th>
-            <th scope="col" className={cx(styles['actions'])}>
-              <span className={cx(styles['hidden'])}>{t('boards.col.actions')}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <Row
-              key={row.node.key}
-              row={row}
-              index={i}
-              query={query}
-              tenant={tenant}
-              search={search}
-              timeZone={timeZone}
-              mayWrite={mayWrite}
-              onMenu={openMenu}
-            />
-          ))}
-        </tbody>
-      </table>
+        {rows.map((row, i) => (
+          <Row
+            key={row.node.key}
+            row={row}
+            index={i}
+            query={query}
+            tenant={tenant}
+            search={search}
+            timeZone={timeZone}
+            mayWrite={mayWrite}
+            onMenu={openMenu}
+          />
+        ))}
+      </BoardTable>
     );
 
   const area = areaOf(at);
@@ -619,6 +561,20 @@ export function BoardsBrowser({ tenant }: { readonly tenant: string }) {
         )}
         {mayWrite && (
           <div className={cx(styles['adders'])}>
+            <Button
+              onHoverStart={() => {
+                preloadRoute('deletedBoards');
+              }}
+              onPress={() => {
+                void navigate({
+                  pathname: `/t/${tenant}/deleted-boards`,
+                  search: contextSearchString(search),
+                });
+              }}
+            >
+              <Icon name="trash-2" />
+              {t('boards.deleted')}
+            </Button>
             <Button
               {...adder('newFolder')}
               isDisabled={there === undefined || there.level >= FOLDER_DEPTH_MAX || noTree}

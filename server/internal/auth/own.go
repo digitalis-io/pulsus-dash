@@ -59,14 +59,14 @@ func (s *Service) proven(ctx context.Context, by core.Actor, own *OwnPassword, f
 func (s *Service) prove(ctx context.Context, own *OwnPassword) (*proof, error) {
 	a, err := s.begin(ctx, own.Session.Email, own.Address, own.Device)
 	if err != nil {
-		return nil, s.refused(ctx, err, "", own.Address, own.RequestID)
+		return nil, s.refused(ctx, err, own.Session.User, "", own.Address, own.RequestID)
 	}
 	ok, err := s.check(ctx, a, own.Password)
 	if err == nil && (!ok || a.pw.User != own.Session.User || a.pw.TemporaryUntil != nil) {
 		err = ErrWrongPassword
 	}
 	if err != nil {
-		return nil, s.refused(ctx, err, a.reason, own.Address, own.RequestID)
+		return nil, s.refused(ctx, err, own.Session.User, a.reason, own.Address, own.RequestID)
 	}
 	// In a transaction of its own: the change may take the counters of somebody else, and two sets at once could end in a deadlock.
 	s.takeBack(ctx, a, true)

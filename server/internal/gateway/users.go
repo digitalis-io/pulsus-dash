@@ -115,7 +115,7 @@ func (a *userRoutes) caller(w http.ResponseWriter, r *http.Request) (core.Actor,
 		writeReqError(w, errSignedOut)
 		return core.Actor{}, false
 	}
-	return c.session.Actor(), true
+	return rcFrom(r.Context()).Actor, true // the session's, with the address
 }
 
 // own is the password that the caller gave beside a change, nil for none.

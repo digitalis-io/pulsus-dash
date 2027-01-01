@@ -5,7 +5,7 @@
  * its words, then all but the bell and its number (`useRoom`), or the time when one is about to end, with a "?" for what isn't known; a
  * screen reader has the words all the same.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import { useActs } from '../../../alerts/silences/acts';
@@ -22,6 +22,7 @@ import { Tooltip } from '../../../kit/Tooltip';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
 import { useTimeZone } from '../../../state/timeZone';
+import { useStep } from '../../../state/useStep';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import styles from './Mark.module.css';
@@ -39,20 +40,7 @@ const ROOM_TIME = 460;
 
 /** What of the mark fits beside the name. The part's width doesn't go by what is in it. */
 function useRoom(mark: HTMLElement | null): Room {
-  const part = mark?.parentElement ?? null;
-  const follow = useCallback(
-    (changed: () => void) => {
-      if (part === null || typeof ResizeObserver === 'undefined') return () => undefined;
-      const sizes = new ResizeObserver(changed);
-      sizes.observe(part);
-      return () => {
-        sizes.disconnect();
-      };
-    },
-    [part],
-  );
-  return useSyncExternalStore(follow, () => {
-    const width = part?.clientWidth ?? 0;
+  return useStep(mark?.parentElement ?? null, (width) => {
     // 0: nothing is laid out.
     if (width === 0 || width >= ROOM_ALL) return 'all';
     return width >= ROOM_TIME ? 'time' : 'bell';

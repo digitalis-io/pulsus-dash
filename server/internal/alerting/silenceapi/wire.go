@@ -244,7 +244,10 @@ func parse(r store.SilenceRow) stored {
 
 // shown is the scope as the API has it: its alerts by their ids, and nothing that is masked.
 func (c stored) shown(v *history.View, pol redact.Policy) (silences.Scope, error) {
-	s := c.scope
+	s, err := c.scope.Masked(pol)
+	if err != nil {
+		return s, err
+	}
 	s.Alerts = nil
 	for i, k := range keysOf(c.AlertKeys) {
 		if i >= len(c.scope.Alerts) {
@@ -253,20 +256,6 @@ func (c stored) shown(v *history.View, pol redact.Policy) (silences.Scope, error
 		var lh [8]byte
 		copy(lh[:], k[16:])
 		s.Alerts = append(s.Alerts, silences.AlertRef{Rule: c.scope.Alerts[i].Rule, Instance: v.InstanceID(uuid.UUID(k[:16]), lh)})
-	}
-	s.Conditions = nil
-	for _, c := range c.scope.Conditions {
-		label, err := pol.Apply("", c.Label)
-		if err != nil {
-			return s, err
-		}
-		values := make([]string, len(c.Values))
-		for i, v := range c.Values {
-			if values[i], err = pol.Apply(c.Label, v); err != nil {
-				return s, err
-			}
-		}
-		s.Conditions = append(s.Conditions, silences.Condition{Label: label, Op: c.Op, Values: values})
 	}
 	return s, nil
 }

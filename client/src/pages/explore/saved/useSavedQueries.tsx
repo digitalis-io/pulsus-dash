@@ -21,7 +21,7 @@ import { useCan } from '../../../app/can';
 import { useApi } from '../../../app/providers';
 import type { StepNames } from '../../../explore/query/useTextQuery';
 import type { Own } from '../../../explore/saved/own';
-import { addressOf, isAsSaved, logSpecOf, promSpecOf } from '../../../explore/saved/spec';
+import { addressOf, isAsSaved, specOf } from '../../../explore/saved/spec';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { t } from '../../../i18n/t';
 import { usePoliteAnnouncer } from '../../../kit/announce';
@@ -72,6 +72,8 @@ export interface SavedInput {
   readonly pairsOf: (whole: string) => readonly SearchParamPair[];
   /** The name that is offered. */
   readonly nameOf: (spec: SavedQuerySpec) => string;
+  /** Said before a query is saved: what the page shows and isn't saved, where one could think it is. */
+  readonly leftOut?: string | null;
   /** Before another one opens. */
   readonly onOpen: () => void;
 }
@@ -134,7 +136,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     retry: (n, e) => n < 1 && !isApiError(e, 'notFound'),
     queryFn: async ({ signal }) => (await api.savedQueries()).get(uid ?? '', signal),
   });
-  // One of the other language isn't what this page shows.
+  // One of another language isn't what this page shows.
   const open = uid !== null && read.data?.spec.lang === lang ? read.data : null;
   const [told, setTold] = useState<Told | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,7 +155,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
   );
   const specNow = (): SavedQuerySpec | null => {
     const { names, pairsOf } = latest.current;
-    return (lang === 'promql' ? promSpecOf : logSpecOf)(pairsOf(names.typed()));
+    return specOf[lang](pairsOf(names.typed()));
   };
 
   /** Remembers where the page is and what it asks for; says later whether it is there still. */
@@ -196,6 +198,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
       what: {
         spec,
         name: p.nameOf(spec),
+        leftOut: p.leftOut ?? null,
         // Which one is changed, and from which state, is as the dialog opened.
         open: open !== null && now?.uid === open.uid ? { ...open, etag: now.etag } : null,
         isNew,

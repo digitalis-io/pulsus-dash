@@ -93,7 +93,8 @@ function RailBoards({
   const load = (): void => {
     boardTreeLoader.load().catch(nothing);
   };
-  const here = !marked && ['boards', 'board', 'boardHistory'].includes(routeId ?? '');
+  const here =
+    !marked && ['boards', 'board', 'boardHistory', 'deletedBoards'].includes(routeId ?? '');
   return (
     <li>
       <DialogTrigger isOpen={open} onOpenChange={setOpen}>

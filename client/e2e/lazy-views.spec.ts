@@ -117,7 +117,7 @@ test.describe('e2e:lazy-views', () => {
       await expect(drawer).toBeVisible();
       await expectStyled(
         drawer,
-        ['NotificationPreviewDrawer', 'SeriesMatcher', 'condition'],
+        ['NotificationPreviewDrawer', 'SeriesMatcher', 'Alerts'],
         ['NotificationPreviewDrawer'],
       );
       await expectFocusIn(drawer);

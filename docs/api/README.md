@@ -16,6 +16,7 @@ New here? Read [Start here](start-here.md), then [Access](access.md), then the p
 | [Alerts and alert rules](alerts.md) | What fires, acknowledging, rules as YAML, history, incidents |
 | [Silences](silences.md) | Tell nobody about alerts for a while: now, planned or every week |
 | [Contact points](contact-points.md) | Where alert messages go, and test messages |
+| [The audit log](audit-log.md) | Who changed what, and when |
 | [All operations](reference.md) | Every operation with its role and its schema |
 
 **Two things to know first:**

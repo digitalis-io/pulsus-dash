@@ -2,7 +2,7 @@
  * The values (T09 §4.9): of the label in hand, those ticked on top, each with its series; without one the first of each
  * label. Typing finds any value, however many there are.
  */
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useContext, useEffect, useMemo, useState, type JSX } from 'react';
 import type { ListCount, ListedValue } from '../../../api/lists';
 import type { FacetValues } from '../../../api/promBrowse';
 import type { Refusal } from '../../../editor/lang/promql/edit';
@@ -27,6 +27,7 @@ import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
+import { afterGone, TraysContext } from '../browse/traysContext';
 import { useEnter } from '../browse/useEnter';
 import { atOf, hasMetric, type Browsing } from './browsing';
 import { PatternForm } from './fields/PatternForm';
@@ -114,7 +115,7 @@ function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | 
 
 /** About as many letters of a name stand beside the title, and of its end. */
 const ROOM = 16;
-const END = 10;
+const END = 9;
 
 /** Of what the values are: of the label in hand; else of the metric, or of those that have what is chosen. */
 function Within({
@@ -155,6 +156,7 @@ function Within({
 }
 
 export function ValuesTray(p: ValuesTrayProps): JSX.Element {
+  const trays = useContext(TraysContext);
   const { b, own, hand, labels, values, examples, numbers, ofMetric, onSight, failedGroups } = p;
   const h = usePhone() ? 38 : 28;
   // A search over everything looks in every label.
@@ -619,6 +621,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
             data-tip={tq('values.all')}
             onClick={() => {
               p.onHand(null);
+              afterGone(() => trays.into('value'));
             }}
           />
         )

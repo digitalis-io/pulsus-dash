@@ -5,6 +5,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -133,6 +135,26 @@ type refusals struct {
 }
 
 type refusal struct{ until, ask time.Time }
+
+// accounts are the users whose e-mail an attempt was for, by accountKey, so that an attempt that is refused without asking the database is said to be for them. An e-mail that
+// nobody has isn't kept, so there are no more than users. An e-mail never goes to another user.
+type accounts struct {
+	mu sync.Mutex
+	m  map[[32]byte]uuid.UUID
+}
+
+func (a *accounts) found(email string, user uuid.UUID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.m[accountKey(email)] = user
+}
+
+// of is uuid.Nil for an e-mail that nobody has, or that no attempt here has looked up.
+func (a *accounts) of(email string) uuid.UUID {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.m[accountKey(email)]
+}
 
 // add notes that the counter lets nothing pass for wait.
 func (r *refusals) add(key [32]byte, wait time.Duration) {

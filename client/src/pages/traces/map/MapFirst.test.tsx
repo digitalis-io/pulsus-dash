@@ -339,6 +339,10 @@ describe('unit:map-first, what it is told apart by', () => {
     await before.calls.answer(0, FIRST);
     await before.calls.answer(1, SAME);
     await before.splits.answer(1, splits(HOUSE, SHOP));
+    // It is kept once the page has drawn the answer, which may be a moment after it came.
+    await waitFor(() => {
+      expect(localStorage.getItem('pulsus-dash.mapSplits')).toContain('house');
+    });
     before.view.unmount();
     const { calls, splits: s } = await opened('');
     await calls.answer(0, FIRST);

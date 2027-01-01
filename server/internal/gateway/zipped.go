@@ -62,6 +62,21 @@ func (z *zipped) begin() error {
 	return nil
 }
 
+// endWith ends the answer as soon as ctx ends, also while it waits for the caller. cancel must end the context of z. The handler must call the func that it gives before it returns.
+func (z *zipped) endWith(ctx context.Context, cancel context.CancelFunc) func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
+		cancel()
+		_ = z.rc.SetWriteDeadline(time.Now())
+	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
+}
+
 // write writes a line, or what is left of one, adds its '\n' and hands it on. It stops when ctx has ended.
 func (z *zipped) write(line []byte) error {
 	if err := z.part(append(line, '\n')); err != nil {
@@ -74,10 +89,10 @@ func (z *zipped) write(line []byte) error {
 // part writes a part of a line, so that a long one needn't be held whole.
 func (z *zipped) part(line []byte) error {
 	for len(line) > 0 {
-		if err := z.ctx.Err(); err != nil {
+		if err := z.begin(); err != nil {
 			return err
 		}
-		if err := z.begin(); err != nil {
+		if err := z.ctx.Err(); err != nil { // after begin, or it could undo what endWith did
 			return err
 		}
 		n := min(len(line), pieceBytes)

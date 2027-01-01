@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -62,14 +63,31 @@ func (t *OrgTx) UserEvents(ctx context.Context) ([]UserEvent, error) {
 	return out, nil
 }
 
+// LockAudit takes the organisation's audit lock until the transaction ends, as AppendAudit does: an entry that another transaction was about to write is there
+// from then on, or never will be.
+func (t *OrgTx) LockAudit(ctx context.Context) error {
+	t.auditLocked = true
+	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: audit lock: %w", err)
+	}
+	return nil
+}
+
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
-// (T11-017): it takes the organisation's audit lock (AuditLocked reports it from then on),
+// (T11-017): it masks the e-mail addresses in the diff (core.MaskAuditDiff), takes the organisation's audit lock (AuditLocked reports it from then on),
 // reads the chain head, stamps at strictly after the previous event, inserts the row and moves
 // the head. A rollback undoes both. It returns the event as stored.
 func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.AuditEvent, error) {
-	t.auditLocked = true
-	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
-		return ev, fmt.Errorf("store: audit lock: %w", err)
+	// What needs no lock comes before it: every other change of the organisation waits for that.
+	diff, err := core.MaskAuditDiff(ev.ResourceKind, ev.Diff)
+	if err != nil {
+		return ev, fmt.Errorf("store: %w", err)
+	}
+	ev.Diff = diff
+	// As inet keeps it, or the hash wouldn't be that of what is stored.
+	ev.Actor.Address = ev.Actor.Address.Unmap().WithZone("")
+	if err := t.LockAudit(ctx); err != nil {
+		return ev, err
 	}
 	var prev []byte
 	var prevAt time.Time
@@ -95,6 +113,7 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 		ActorKind: string(ev.Actor.Kind), Action: ev.Action, Hash: hash[:], ActorID: nullUUID(ev.Actor.ID),
 		ResourceKind: nullText(ev.ResourceKind), ResourceID: nullText(ev.ResourceID), Diff: ev.Diff,
 		RequestID: nullText(ev.RequestID), TokenID: nullUUID(ev.Actor.Token), PrevHash: prev,
+		SubjectID: nullUUID(ev.Subject), SubjectVersion: pgtype.Int8{Int64: ev.Version, Valid: ev.Version != 0}, Ip: nullAddr(ev.Actor.Address),
 	})
 	if err != nil {
 		return ev, fmt.Errorf("store: insert audit event: %w", err)
@@ -109,8 +128,9 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 
 // AuditHash is sha256(prev ‖ Canonical(event)) over the fields action, actor_id, actor_kind, at,
 // diff, id, org_id, request_id, resource_id and resource_kind; at is UTC with microseconds, and an
-// absent actor_id, request_id or diff is JSON null (T11-017). token_id is a field only when it is set, so the hashes of
-// before migration 51 hold.
+// absent actor_id, request_id or diff is JSON null (T11-017). token_id, subject_id,
+// subject_version and ip are fields only when they are set, so the hashes of before migrations 51 and 57 hold, and those of a server that
+// doesn't know them.
 func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
 	var actorID, requestID any
 	if ev.Actor.ID != uuid.Nil {
@@ -131,6 +151,15 @@ func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error
 	if ev.Actor.Token != uuid.Nil {
 		fields["token_id"] = ev.Actor.Token.String()
 	}
+	if ev.Subject != uuid.Nil {
+		fields["subject_id"] = ev.Subject.String()
+	}
+	if ev.Version != 0 {
+		fields["subject_version"] = ev.Version
+	}
+	if ev.Actor.Address.IsValid() {
+		fields["ip"] = ev.Actor.Address.String()
+	}
 	canon, err := spec.Canonical(fields)
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("store: audit hash: %w", err)
@@ -141,4 +170,12 @@ func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
 	return out, nil
+}
+
+// nullAddr is the address, NULL for the zero Addr.
+func nullAddr(a netip.Addr) *netip.Addr {
+	if !a.IsValid() {
+		return nil
+	}
+	return &a
 }

@@ -36,11 +36,11 @@
     grid-template-columns: minmax(0, 1fr);
     transition: none;
   }
+}
 
-  /* The header's two lines; what sticks under it goes by the same height. */
-  .column {
-    --size-header: calc(var(--space-16) + var(--space-6));
-  }
+/* The header's two lines; what sticks under it goes by the same height. */
+.column[data-header='lines'] {
+  --size-header: calc(var(--space-16) + var(--space-6));
 }
 
 .main {
