@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -523,5 +524,31 @@ func TestTraceHeldStopped(t *testing.T) {
 	}
 	if slices.ContainsFunc(x.Completeness.Infos, func(s string) bool { return strings.Contains(s, "no longer kept") }) {
 		t.Errorf("a trace that the search didn't get to is said to be gone: %q", x.Completeness.Infos)
+	}
+}
+
+// One step that can't be used costs itself, not the up to 100 traces that were asked for with it.
+func TestTraceListsBadStep(t *testing.T) {
+	first := atomic.Bool{}
+	up := altered(t, asks("{ trace:id"), func(body map[string]any) {
+		eachFound(body, func(_, set map[string]any) {
+			steps := set["spans"].([]any)
+			if len(steps) < 100 && first.CompareAndSwap(false, true) {
+				bad := maps.Clone(steps[0].(map[string]any))
+				bad["spanID"] = "0000000000000000"
+				set["matched"], set["spans"] = len(steps)+1, append(steps, bad)
+			}
+		})
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+	left := "1 step without a usable id or beginning was left out"
+	splits := ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+	if splits.Traces != 200 || splits.Completeness.Truncated || !slices.Equal(splits.Completeness.Infos, []string{left}) {
+		t.Errorf("splits: %d traces, %+v", splits.Traces, splits.Completeness)
+	}
+	first.Store(false)
+	compare := ofList[api.TraceCompareResponse](t, h, "compare", listBody(firstSteps, `,"of":"requests",`+slowOnes))
+	if len(compare.Rows) == 0 || compare.Completeness.Truncated || !slices.Contains(compare.Completeness.Infos, left) {
+		t.Errorf("compare: %d rows, %+v", len(compare.Rows), compare.Completeness)
 	}
 }
