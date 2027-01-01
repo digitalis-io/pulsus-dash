@@ -4,7 +4,6 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type JSX, type ReactNode } from 'react';
-import { STATE_GLYPH } from '../../../alerts/stateMarks';
 import type {
   BoardRestorePreview,
   BoardVersionInfo,
@@ -20,6 +19,7 @@ import { LoadFailed } from '../../../kit/LoadFailed';
 import { TextField } from '../../../kit/TextField';
 import { ChangeDialog, Failure } from '../../../shell/tree/ChangeDialog';
 import dialog from '../../../shell/tree/TreeDialogs.module.css';
+import { RuleStateMark } from '../../alerts/RuleStateMark';
 import { NOTE_MAX } from '../noteMax';
 import type { When } from './changeText';
 import styles from './History.module.css';
@@ -42,6 +42,8 @@ export interface RestoreDialogProps {
   readonly self: string;
   readonly when: When;
   readonly onClose: () => void;
+  /** No answer came: it may be restored. */
+  readonly onUnsure: () => void;
   /** `before`: the version that was live. */
   readonly onDone: (r: SaveResult, before: number) => void;
 }
@@ -80,9 +82,7 @@ function Rules({ items, hidden }: BoardRestorePreview['rules']): JSX.Element | n
       <ul className={cx(styles['list'])} aria-label={what}>
         {[...items].sort(lostFirst).map((r) => (
           <li key={`${r.uid} ${r.panel}`} className={cx(styles['fact'])}>
-            <span aria-hidden="true">
-              {STATE_GLYPH[r.state === 'resolved' ? 'normal' : r.state]}
-            </span>
+            <RuleStateMark state={r.state} />
             <span className={cx(styles['text'])}>{text(r)}</span>
           </li>
         ))}
@@ -102,6 +102,8 @@ export function RestoreDialog(p: RestoreDialogProps) {
   const [head, setHead] = useState(p.head);
   /** Who saved since the dialog opened. */
   const [clash, setClash] = useState<string | null>(null);
+  /** It was refused as others would see it: what the dialog said is not what a restore does now. */
+  const [isOther, setOther] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const preview = useQuery({
@@ -111,7 +113,8 @@ export function RestoreDialog(p: RestoreDialogProps) {
     staleTime: Infinity,
     gcTime: 0,
   });
-  const { data } = preview;
+  // What was read before is not what a restore would change now, if that can't be read.
+  const data = preview.isError ? undefined : preview.data;
   const impossible = preview.isError ? whyNot(preview.error) : null;
 
   const send = async (): Promise<void> => {
@@ -134,12 +137,18 @@ export function RestoreDialog(p: RestoreDialogProps) {
         const { version, etag, updatedBy } = e.current;
         setClash(tbh('restore.clash', { who: updatedBy, n: version }));
         setHead({ version, etag });
-      } else if (isApiError(e, 'conflict') && e.detail.hint?.['reason'] === 'private')
+      } else if (isApiError(e, 'conflict') && e.detail.hint?.['reason'] === 'private') {
         // The board came to Shared meanwhile: now the preview says who will see it.
+        setOther(true);
         void preview.refetch();
-      else if (isApiError(e, 'invalid') && e.fields[0] !== undefined)
+      } else if (isApiError(e, 'invalid') && e.fields[0] !== undefined)
         setError(tbh('restore.refused', { why: fieldMessage(e.fields[0].messageKey) }));
-      else setError(whyNot(e) ?? tbh('restore.failed'));
+      else if (isApiError(e, 'unavailable') || whyNot(e) !== null)
+        setError(whyNot(e) ?? tbh('restore.failed'));
+      else {
+        setError(tbh('restore.unsure'));
+        p.onUnsure();
+      }
       throw e;
     }
   };
@@ -169,22 +178,30 @@ export function RestoreDialog(p: RestoreDialogProps) {
       <Rules {...data.rules} />
     </>
   );
+  const isShown = data?.private === true && !data.same;
+  const asks = [
+    ...(clash === null ? [] : [clash]),
+    ...(isShown ? [tbh('restore.private')] : []),
+    // It is as private as before, and yet was refused.
+    ...(isOther && data !== undefined && !isShown ? [tbh('restore.other')] : []),
+  ];
+  const primary = isShown
+    ? tbh('restore.show')
+    : clash !== null
+      ? tbh('restore.over', { n: head.version })
+      : tbh('restore.go');
   return (
     <ChangeDialog
       title={tbh('restore.title', { n: v.version })}
       icon="history"
-      primary={tbh('restore.go')}
+      primary={primary}
+      question={asks.length === 0 ? null : asks.join(' ')}
       disabled={data === undefined || data.same || preview.isFetching}
       send={send}
       {...(body === false ? {} : { body: { label: tbh('restore.what'), content: body } })}
       onSent={p.onClose}
       onClose={p.onClose}
     >
-      {clash !== null && (
-        <p className={cx(dialog['body'])} role="status">
-          {clash}
-        </p>
-      )}
       {data === undefined ? (
         impossible !== null ? (
           <Failure text={impossible} />
@@ -206,20 +223,13 @@ export function RestoreDialog(p: RestoreDialogProps) {
       ) : data.same ? (
         <Say>{tbh('restore.same', { n: v.version })}</Say>
       ) : (
-        <>
-          {data.private && (
-            <Say>
-              <strong>{tbh('restore.private')}</strong>
-            </Say>
-          )}
-          <TextField
-            label={tbh('restore.why')}
-            value={note}
-            onChange={setNote}
-            maxLength={NOTE_MAX}
-            autoComplete="off"
-          />
-        </>
+        <TextField
+          label={tbh('restore.why')}
+          value={note}
+          onChange={setNote}
+          maxLength={NOTE_MAX}
+          autoComplete="off"
+        />
       )}
       <Failure text={error} />
     </ChangeDialog>

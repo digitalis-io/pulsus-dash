@@ -6,6 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { deleteRules, RULES_API } from './alertAuthoring.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
+import { animationsDone } from './helpers.ts';
 import { BOARDS_API, createBoard, deleteBoard, panelSpec } from './boardApi.ts';
 
 const list = (page: Page) =>
@@ -188,11 +189,26 @@ test.describe('e2e:board-history-http', () => {
 
       await save(request, uid, 2, { title: second, panels: [cpu, errors], tags: ['new'] });
       const go = dialog.getByRole('button', { name: 'Restore' });
-      await go.click();
+      await expect(go).toBeEnabled();
+      await animationsDone(page);
+      const at = await go.boundingBox();
+      if (at === null) throw new Error('the button has no place');
+      const click = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      await click();
+      const over = dialog.getByRole('button', { name: 'Restore over version 3' });
+      await expect(over).toBeVisible();
       await expect(dialog).toContainText(/saved version 3 meanwhile/);
+      // The second click of a double click, and a key that is held, aren't for what came since.
+      await click();
+      await page.keyboard.down('Enter');
+      await expect(over).toBeEnabled();
+      for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
+      await dialog.getByLabel('Why? (optional)').focus();
+      for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
       await expect(dialog).toContainText('The board gets its earlier tags back');
-      await expect(row(page, 4)).toHaveCount(0);
-      await go.click();
+      expect((await request.get(`${BOARDS_API}/${uid}`)).headers()['etag']).toBe('"3"');
+      await over.click();
       await expect(row(page, 4)).toContainText('Restored version 1');
       expect(await link()).toBe('unlinked');
       await page.getByRole('button', { name: 'Undo' }).click();

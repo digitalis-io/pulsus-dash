@@ -69,6 +69,11 @@ export const boardHistoryMessages = {
   'restore.it': 'Restore version {n}…',
   'restore.title': 'Restore version {n}?',
   'restore.go': 'Restore',
+  'restore.over': 'Restore over version {n}',
+  'restore.show': 'Restore and show it',
+  'restore.other': 'The board changed meanwhile. This is what a restore changes now.',
+  'restore.unsure':
+    'No answer came: the version may be restored or not. The list shows it. You can also press again: it is restored once at most.',
   'restore.body':
     'The board becomes as {who} saved it on {day} at {time}. That is a new version: the ones since then stay in the history.',
   'restore.you': 'you',
@@ -107,6 +112,7 @@ export const boardHistoryMessages = {
   'rule.drifted': '{rule}: {panel} will ask something else',
 
   // What a restore changes: the same facts, before they happen. Names come first, so none is changed.
+  'back.section.untitled': 'A section without a title',
   'back.untitled': 'A panel without a title',
   'back.panel.removed': '{name} goes away',
   'back.panel.added': '{name} comes back',
@@ -114,6 +120,7 @@ export const boardHistoryMessages = {
   'back.panels.added': '{names} come back',
   'back.panel': '{name} {what}',
   'back.title': 'is called {to} again',
+  'back.title.none': 'has no title again',
   'back.title.some': 'gets its earlier name back',
   'back.kind': 'is {kind} again',
   'back.parts': 'gets its earlier {parts} back',

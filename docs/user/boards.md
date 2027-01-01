@@ -182,8 +182,9 @@ anything happens: which panels go away or come back, which get an earlier query 
 - **Alert rules** that were made from a panel that goes away, or whose panel gets another query, are named with it. They go on checking with their own queries. Rules that you can't see are mentioned without names.
 - **Why? (optional)** is the note of the new version in the history.
 - **Restore** saves the board as it was then, as a new version: nothing is taken out of the history. The line at the foot of the page then offers **Undo**, which makes the version before live again and links the alert rules to their panels again. Later you can restore that version from the list.
-- If somebody saves the board while the window is open, nothing is restored yet: the window says who it was and shows what would change now. **Restore** then goes over that too.
-- A version written in your Personal area, on a board that is in Shared now: the window says that everyone who can open the board will see it.
+- If somebody saves the board while the window is open, nothing is restored yet: the window says who it was and shows what would change now. The button then reads **Restore over version 15** and takes a press of its own, a moment later: a second click that was meant for the first question does nothing.
+- A version written in your Personal area, on a board that is in Shared now: the window says that everyone who can open the board will see it, and the button reads **Restore and show it**.
+- If no answer comes, the window says that it isn't known whether the version was restored; the list behind it is read again and shows it. Pressing again never restores it twice.
 - A version that was made by a newer release, or that breaks today's rules for boards, can't be restored; the window says which it is.
 
 ## Viewing a board

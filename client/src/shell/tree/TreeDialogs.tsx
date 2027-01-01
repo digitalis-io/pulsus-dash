@@ -27,7 +27,7 @@ import { NotPrivate } from '../NotPrivate';
 import { BOARD_LINK_STATE, NEW_BOARD_STATE } from '../SidebarBoards';
 import { useShellRoute } from '../useShellRoute';
 import type { TreeAsk } from './asks';
-import { ChangeDialog, Failure } from './ChangeDialog';
+import { ANSWER_MS, ChangeDialog, Failure } from './ChangeDialog';
 import { FolderPicker } from './FolderPicker';
 import {
   areaOf,
@@ -221,9 +221,6 @@ function DeleteFolderDialog({ node, p }: { node: FolderNode; p: TreeDialogsProps
     </ChangeDialog>
   );
 }
-
-/** The server's question can't be answered at once: the second press of a double click is not for it. */
-const ANSWER_MS = 400;
 
 /** What others lose by the move, once the server has asked. It takes the focus: a second Enter sends nothing. */
 function Question({ texts }: { texts: readonly string[] }) {

@@ -1,5 +1,5 @@
 /** `unit:board-restore` (SRF-023): restoring a version: what is said before, somebody who saved meanwhile, refusals, and Undo. */
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHistoryApi, BoardRestorePreview } from '../../../api/boardHistory';
 import { StubApi } from '../../../api/StubApi';
@@ -54,11 +54,18 @@ async function ask(api = new Restoring(), n = 13) {
   });
   await all.user.click(button);
   const dialog = await screen.findByRole('dialog', { name: `Restore version ${String(n)}?` });
-  return { ...all, api, dialog, go: () => within(dialog).getByRole('button', { name: 'Restore' }) };
+  return {
+    ...all,
+    api,
+    dialog,
+    go: (name = 'Restore') => within(dialog).getByRole('button', { name }),
+  };
 }
-const ready = (go: () => HTMLElement) =>
+/** So long the dialog takes no answer to a new question. */
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const ready = (go: (name?: string) => HTMLElement, name?: string) =>
   waitFor(() => {
-    expect(go()).toBeEnabled();
+    expect(go(name)).toBeEnabled();
   });
 
 describe('unit:board-restore', () => {
@@ -132,7 +139,7 @@ describe('unit:board-restore', () => {
     expect(dialog).toHaveTextContent(
       '1 alert rule loses its panel. 1 alert rule will differ from its panel. There are others that you can’t see. They go on checking',
     );
-    expect(dialog).toHaveTextContent('Queue is long: Queue goes away');
+    expect(dialog).toHaveTextContent('firingQueue is long: Queue goes away');
     expect(dialog).toHaveTextContent('Busy: a panel without a title will ask something else');
   });
 
@@ -165,8 +172,8 @@ describe('unit:board-restore', () => {
       board: { ...head, version: 16, etag: '8' },
       changed: true,
     });
-    await ready(go);
-    await user.click(go());
+    await ready(go, 'Restore over version 15');
+    await user.click(go('Restore over version 15'));
     await screen.findByText('Version 16 is live. It is as version 13 was.');
     expect(api.restore).toHaveBeenLastCalledWith('b-1', 13, '7', {});
   });
@@ -186,12 +193,110 @@ describe('unit:board-restore', () => {
       expect(dialog).toHaveTextContent(say);
     });
     api.restore.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
-    await ready(go);
-    await user.click(go());
+    await ready(go, 'Restore and show it');
+    await user.click(go('Restore and show it'));
     expect(api.restore).toHaveBeenLastCalledWith('b-1', 13, '1', { showPrivate: true });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'The version could not be restored. Try again.',
     );
+  });
+
+  const refusals = async (api: StubApi) => {
+    const head = await api.getBoard('demo', 'b-1');
+    return [
+      [
+        'Restore over version 15',
+        new BoardConflictError({ ...head, version: 15, etag: '7', updatedBy: 'Ben' }),
+      ],
+      [
+        'Restore and show it',
+        new ApiError('conflict', 'x', { detail: { hint: { reason: 'private' } } }),
+      ],
+    ] as const;
+  };
+  it.each([0, 1])(
+    'after refusal %i a second click, a held Enter and a held button confirm nothing',
+    async (i) => {
+      const api = new Restoring();
+      const all = await refusals(api);
+      const [name, refusal] = i === 0 ? all[0] : all[1];
+      api.preview.mockResolvedValueOnce(preview()).mockResolvedValue(preview({ private: i === 1 }));
+      api.restore.mockRejectedValueOnce(refusal);
+      const { user, dialog, go } = await ask(api);
+      await ready(go);
+      const first = go();
+      await user.click(first);
+      const next = await within(dialog).findByRole('button', { name });
+      // What is asked has the focus, not its answer.
+      expect(within(dialog).getByText(/^(Ben saved|This version was)/).parentElement).toHaveFocus();
+      // The second click of a double click, on what is there now.
+      await user.click(next);
+      await wait(150);
+      await user.click(next);
+      // A press that began before the question, and ends once it may be answered.
+      await user.pointer({ keys: '[MouseLeft>]', target: next });
+      await ready(go, name);
+      await user.pointer({ keys: '[/MouseLeft]', target: go(name) });
+      // A key that is held sends nothing anywhere in the dialog.
+      const why = within(dialog).getByLabelText('Why? (optional)');
+      expect(fireEvent.keyDown(why, { key: 'Enter', repeat: true })).toBe(false);
+      expect(api.restore).toHaveBeenCalledTimes(1);
+      api.restore.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await user.type(why, 'x{Enter}');
+      expect(api.restore).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('a board that came to Shared, and whose changes can’t be read again, can’t be restored yet', async () => {
+    const api = new Restoring();
+    api.preview
+      .mockResolvedValueOnce(preview())
+      .mockRejectedValueOnce(new ApiError('unavailable', 'x'))
+      .mockResolvedValue(preview({ private: true }));
+    api.restore.mockRejectedValueOnce(
+      new ApiError('conflict', 'x', { detail: { hint: { reason: 'private' } } }),
+    );
+    const { user, dialog, go } = await ask(api);
+    await ready(go);
+    await user.click(go());
+    expect(await within(dialog).findByText(/^What a restore would change can’t/)).toBeVisible();
+    expect(go()).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await ready(go, 'Restore and show it');
+  });
+
+  it('says that it isn’t known when the answer was lost, and reads the list again', async () => {
+    const api = new Restoring();
+    const { user, dialog, go } = await ask(api);
+    await ready(go);
+    api.restore.mockImplementationOnce(async () => {
+      const b = await api.getBoard('demo', 'b-1');
+      await api.saveBoard('demo', 'b-1', b.etag, { ...b.spec, title: 'Restored' });
+      throw new ApiError('network', 'lost');
+    });
+    await user.click(go());
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'No answer came: the version may be restored or not. The list shows it. You can also press again: it is restored once at most.',
+    );
+    expect(await row(15)).toHaveTextContent('Live');
+  });
+
+  it('gives the focus to the list when the restored row goes into a fold', async () => {
+    const api = new StubApi();
+    const b = await api.getBoard('demo', 'b-2');
+    for (const [i, title] of ['One', 'Two'].entries())
+      await api.saveBoard('demo', 'b-2', String(i + 1), { ...b.spec, title });
+    const { user } = renderApp('/t/demo/board/b-2/history', { api });
+    await user.click(within(await row(2)).getByRole('button', { name: 'Restore version 2…' }));
+    const dialog = await screen.findByRole('dialog');
+    const go = within(dialog).getByRole('button', { name: 'Restore' });
+    await ready(() => go);
+    await user.click(go);
+    await row(4);
+    expect(document.querySelector('[data-version="2"]')).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: /^Versions of the board/ })).toHaveFocus();
+    });
   });
 
   it.each([

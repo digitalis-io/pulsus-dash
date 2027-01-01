@@ -18,6 +18,7 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { LoadFailed } from '../../../kit/LoadFailed';
 import { usePageTitle } from '../../../shell/PageTitle';
+import { focusLost, useAfterDialog } from '../../../shell/tree/focusLost';
 import { PageNote } from '../../../shell/tree/PageNote';
 import { NO_NOTE, type Note } from '../../../shell/tree/TreeNote';
 import { AreaGlyph } from '../../../shell/tree/FolderGlyph';
@@ -181,8 +182,18 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   const restore = useRestore(tenant, uid, () => {
     card.current?.focus();
   });
+  /** A version was restored from its row, which may go into a fold once the list is read again. */
+  const hasRestored = useRef(false);
+  const afterDialog = useAfterDialog();
 
   const read = q.data?.pages;
+  useEffect(() => {
+    if (!hasRestored.current) return;
+    hasRestored.current = false;
+    afterDialog(() => {
+      if (focusLost()) card.current?.focus();
+    });
+  }, [read, afterDialog]);
   const now = Math.max(clock.now(), anchorMs);
   const shown = useMemo(() => {
     const head = read?.[0]?.board;
@@ -354,7 +365,9 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
           onClose={() => {
             restore.setAsked(null);
           }}
+          onUnsure={() => void refetch()}
           onDone={(r, before) => {
+            hasRestored.current = true;
             restore.done(r, asked.version.version, before);
           }}
         />

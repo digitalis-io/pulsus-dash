@@ -90,6 +90,7 @@ export const boardTreeMessages = {
   'folder.rename': 'Rename folder',
   'folder.delete': 'Delete folder',
   'folder.left': '“{title}” is no longer in {area}',
+  'delete.anyway': 'Delete anyway',
   'move.title': 'Move “{title}”',
   'move.to': 'Move to',
   'move.go': 'Move',

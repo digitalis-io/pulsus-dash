@@ -22,7 +22,14 @@ const named = (name: string | undefined): string =>
 const inside = (name: string | undefined): string =>
   name === undefined || name === '' ? tbh('untitled') : name;
 const title = (c: BoardChange): string =>
-  isUnsure(c) ? tbh('back.title.some') : tbh('back.title', { to: inside(c.to) });
+  isUnsure(c)
+    ? tbh('back.title.some')
+    : (c.to ?? '') === ''
+      ? tbh('back.title.none')
+      : tbh('back.title', { to: inside(c.to) });
+/** What it is called now: of a new name the end that is empty is left out, and `name` is the one that it gets. */
+const nameNow = (c: BoardChange | undefined): string | undefined =>
+  c !== undefined && has(c, 'title') && !has(c, 'kind') && !isUnsure(c) ? c.from : c?.name;
 const thing = (name: string, what: string): string => tbh('back.panel', { name, what });
 
 /** All facts of one panel, under the name that it has now. */
@@ -37,7 +44,7 @@ function panelSentence(facts: readonly BoardChange[]): Sentence {
     ...(renamed === undefined ? [] : [title(renamed)]),
     ...(parts.includes('section') ? [tbh('back.place')] : []),
   ];
-  const name = named(renamed?.from ?? facts[0]?.name);
+  const name = named(nameNow(renamed ?? facts[0]));
   return {
     part: OF_PANEL[parts[0] ?? ''] ?? 'settings',
     text: thing(name, what.length === 0 ? tbh('back.other') : listed(what)),
@@ -46,7 +53,11 @@ function panelSentence(facts: readonly BoardChange[]): Sentence {
 
 function thingSentence(c: BoardChange, of: 'section' | 'variable'): Sentence {
   if (has(c, 'order')) return { part: of, text: tbh(`back.${of}.order`) };
-  const name = tbh(`back.${of}`, { name: (has(c, 'title') ? c.from : undefined) ?? c.name ?? '' });
+  const now = nameNow(c) ?? '';
+  const name =
+    of === 'section' && now === ''
+      ? tbh('back.section.untitled')
+      : tbh(`back.${of}`, { name: now });
   if (c.did !== 'changed')
     return { part: of === 'section' ? c.did : of, text: tbh(`back.thing.${c.did}`, { name }) };
   const what = [

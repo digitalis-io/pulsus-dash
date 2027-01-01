@@ -46,6 +46,18 @@ describe('unit:restore-text', () => {
       'Load is a line chart again, is called CPU usage again and goes back to its earlier section',
     ]);
     expect(say(panel({}))).toEqual(['CPU usage is as it was']);
+    // The server leaves out an end that is empty.
+    expect(say(panel({ parts: ['title'], to: 'CPU usage' }))).toEqual([
+      'A panel without a title is called CPU usage again',
+    ]);
+    expect(say(panel({ parts: ['title'], from: 'Load', name: '' }))).toEqual([
+      'Load has no title again',
+    ]);
+    expect(
+      say({ what: 'section', did: 'changed', name: 'Hosts', to: 'Hosts', parts: ['title'] }),
+    ).toEqual(['A section without a title is called Hosts again']);
+    // Both names were too long to tell.
+    expect(say(panel({ parts: ['title'] }))).toEqual(['CPU usage gets its earlier name back']);
     // It only has another id.
     expect(say(panel({ was: 'o' }))).toEqual([]);
   });
