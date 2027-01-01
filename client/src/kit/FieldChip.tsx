@@ -6,6 +6,10 @@ import { Icon } from './Icon';
 import styles from './FieldChip.module.css';
 
 /** The chip's edge and ground, around fields of its own. */
+export const chip = cx(styles['chip']);
+/** The muted name in it. */
+export const chipLabel = cx(styles['chipLabel']);
+/** … with room for presses of their own. */
 export const chipOf = cx(styles['chip'], styles['set']);
 
 interface Words {
