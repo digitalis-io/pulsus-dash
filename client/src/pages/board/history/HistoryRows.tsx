@@ -13,6 +13,8 @@ import styles from './History.module.css';
 import { Mark, Tile, type RowKind } from './Mark';
 import { tbh } from './text';
 
+type ChangeList = NonNullable<BoardVersionInfo['changes']>;
+
 export interface RowContext {
   /** The id of who looks. */
   readonly self: string;
@@ -272,6 +274,10 @@ export function VersionRow({
   );
 }
 
+/** The version before couldn't be read: nothing is known of what was changed. */
+const isUnknown = ({ items }: ChangeList): boolean =>
+  items.some((c) => c.what === 'other' && c.name === 'unreadable');
+
 export function SavesRow({
   saves,
   context,
@@ -292,14 +298,14 @@ export function SavesRow({
   const facts = [...saves]
     .reverse()
     .flatMap(({ changes: c }) =>
-      c === undefined ? [null] : c.more > 0 ? [c.items, null] : [c.items],
+      c === undefined || isUnknown(c) ? [null] : c.more > 0 ? [c.items, null] : [c.items],
     );
   const all = sentences(together(facts), context);
   const [first] = all;
   const left = all.length - 1;
   // That it is as it was is only known if every save tells all that it changed.
   const isBack = !facts.includes(null) && facts.some((f) => f !== null && f.length > 0);
-  const dark = saves.filter((v) => v.changes === undefined).length;
+  const dark = saves.filter(({ changes: c }) => c === undefined || isUnknown(c)).length;
   const which = saves.some((v) => (v.changes?.more ?? 0) > 0)
     ? tbh('fold.some', { saves: n })
     : left > 0

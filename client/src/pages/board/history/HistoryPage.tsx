@@ -102,7 +102,9 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   usePageTitle(tbh('title'));
   const q = useHistory(tenant, uid);
   const { refetch } = q;
-  const isOld: boolean = q.isRefetchError;
+  // While it reads, the library doesn't tell which way the last failed read went.
+  const [isOld, setOld] = useState(false);
+  if (!q.isFetching && isOld !== q.isRefetchError) setOld(q.isRefetchError);
   const { search, timeZone, manualEpoch, anchorMs } = useTimeContext();
   const clock = useClock();
   const navigate = useNavigate();

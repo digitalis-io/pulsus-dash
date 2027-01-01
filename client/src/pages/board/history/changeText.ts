@@ -228,6 +228,8 @@ interface Thing {
   id: string;
   /** What it is called by now. */
   name: string;
+  /** What it was called before the first save that says something of it. */
+  readonly first: string;
   /** The name that it was added under; null: the first board has it. */
   bornAs: string | null;
   isGone: boolean;
@@ -293,8 +295,9 @@ const named = ({ what, id, name }: Pick<Thing, 'what' | 'id' | 'name'>) => ({
   id,
   ...(name === '' ? {} : { name }),
 });
-/** The name that it has in the first board. */
-const firstName = (x: Thing): string => x.title?.from ?? x.name;
+
+/** The name that it has in the first board. The facts don't tell what label a variable had: it goes by its last. */
+const firstName = (x: Thing): string => (x.what === 'variable' ? x.name : x.first);
 
 function changedFacts(x: Thing, isWhole: boolean): readonly Folded[] {
   const title = x.title && across(x.title.from, x.title.to);
@@ -336,10 +339,11 @@ export function together(saves: readonly (readonly BoardChange[] | null)[]): rea
   /** The last save that nothing is known of. */
   let dark = -1;
   const key = (c: BoardChange, id = c.id ?? c.name ?? ''): string => `${c.what} ${id}`;
-  const thing = (c: BoardChange, bornAs: string | null): Thing => ({
+  const thing = (c: BoardChange, bornAs: string | null, title = c): Thing => ({
     what: c.what,
     id: c.id ?? c.name ?? '',
     name: c.name ?? '',
+    first: (has(title, 'title') && !isUnsure(title) ? title.from : c.name) ?? '',
     bornAs,
     isGone: false,
     parts: [],
@@ -360,7 +364,14 @@ export function together(saves: readonly (readonly BoardChange[] | null)[]): rea
     const before = new Map<string, Thing>();
     for (const c of facts.filter((f) => isThing(f) && f.did !== 'added')) {
       const old = key(c, c.was);
-      const x = before.get(old) ?? living.get(old) ?? thing(c, null);
+      const x =
+        before.get(old) ??
+        living.get(old) ??
+        thing(
+          c,
+          null,
+          facts.find((f) => isThing(f) && has(f, 'title') && key(f, f.was) === old),
+        );
       // Its id was free: it was added in a save that nothing is known of.
       if (!living.has(old) && dark > (free.get(old) ?? Infinity)) x.bornAs ??= c.from ?? x.name;
       before.set(old, x);

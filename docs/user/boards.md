@@ -167,7 +167,7 @@ somebody wrote when saving stands beside it; press a long one to read it whole. 
 | Yellow arrow | The board went to another folder, or to the other area |
 | Red octagon, green house | It was deleted, and brought back |
 
-A save with a note, the first version and the live one always have a row of their own. What a row says of several saves together is what came of them: a panel that one added and a later one removed isn't there, and "Removed CPU and added it again" is one that was taken away and made anew under its name. Where it isn't known what one of the saves changed, the row says so.
+A save with a note, the first version and the live one always have a row of their own. What a row says of several saves together is what came of them: a panel that one added and a later one removed isn't there, and "Removed CPU and added it again" is one that was taken away and made anew under its name. A query, a look or the tags that were changed and changed back still count as changed. Where it isn't known what one of the saves changed, the row says so.
 
 - **Show older** at the end brings the next 50 versions. **Refresh** in the header looks for new ones. If that fails, a line above the list says that what you see may be old, with **Try again**.
 - What was written while the board was in somebody's Personal area only its author sees; a line at the end says which versions those are. The one that was there when the board came to Shared everybody
