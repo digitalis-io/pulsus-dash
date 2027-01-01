@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type JSX } from 'react';
 import type { AuditKept } from '../../../api/audit';
 import { isUnanswered } from '../../../api/boardHistory';
-import { isApiError } from '../../../api/types';
+import { ApiError, isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
 import { cx } from '../../../kit/cx';
@@ -25,6 +25,12 @@ interface Ask {
   readonly confirm: string;
   readonly text: string;
 }
+
+/** The class that a refusal names. */
+const classOf = (e: unknown): number | undefined => {
+  const n = e instanceof ApiError ? e.detail.hint?.['class'] : undefined;
+  return typeof n === 'number' ? n : undefined;
+};
 
 export function KeepDialog({
   timeZone,
@@ -93,12 +99,16 @@ export function KeepDialog({
         onDone(is);
         return;
       }
-      const was = is?.class ?? now;
+      const was = is?.class ?? classOf(e) ?? now;
       const next = months < was ? askOf(e, was) : null;
       const isLost = isUnanswered(e);
       if (next !== null) setAsk(next);
       else if (isApiError(e, 'forbidden')) setError(tau('keep.forbidden'));
-      else if (asked === null || asked.was === was)
+      else if (reasonOf(e) === 'retention.audit.changed') {
+        // It would be longer now than it is: nothing was done.
+        setAsk(null);
+        setError(tau('keep.changed', { n: was }));
+      } else if (asked === null || asked.was === was)
         setError(tau(isLost ? 'keep.unsure' : 'keep.failed'));
       onNotDone(isLost);
       throw e;

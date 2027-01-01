@@ -156,7 +156,7 @@ describe('unit:audit-keep: a shorter time', () => {
     ['and the page knows', true],
     ['and only the server knows', false],
   ])('hides and brings back nothing when somebody made it shorter still, %s', async (_, isRead) => {
-    const { user, keep, store } = await open();
+    const { user, keep, kept, store } = await open();
     await begin(user, 25);
     await press(user, 'Keep for 25 months');
     await within(dialog()).findByText(/^All entries from before 19 Oct 2024/);
@@ -166,7 +166,11 @@ describe('unit:audit-keep: a shorter time', () => {
       act(() => {
         window.dispatchEvent(new Event('visibilitychange'));
       });
-    else await press(user, 'Hide these entries');
+    else {
+      // Nor can it be read: the refusal names the class.
+      kept.mockRejectedValueOnce(lost());
+      await press(user, 'Hide these entries');
+    }
     expect(
       await within(dialog()).findByText('It has changed meanwhile: it is kept for 13 months now.'),
     ).toBeInTheDocument();
