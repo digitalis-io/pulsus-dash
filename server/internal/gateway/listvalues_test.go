@@ -515,6 +515,56 @@ func TestListsEverywhere(t *testing.T) {
 	}
 }
 
+// A text in all labels is looked for first where a person looks: in the labels that boards use, then in the widest spread, and last in those
+// with very many values. Each label has its turn, also when the order changes between two steps, which the answer then doesn't hide.
+func TestListsEverywhereByUse(t *testing.T) {
+	two := func(b []byte, n int) []byte { return append(append(b, "api-"...), "ab"[n]) }
+	spec := listgen.Spec{Metrics: 300, Series: 9000, Labels: []listgen.Label{{Name: "crowd", Values: 4000}}}
+	for i := range 40 {
+		spec.Labels = append(spec.Labels, listgen.Label{Name: fmt.Sprintf("l%02d", i), Values: 2, Text: two})
+	}
+	spec.Labels = append(spec.Labels, listgen.Label{Name: "workload", Values: 2, Text: two})
+	v := unhurried(t, listgen.New(spec), listgen.Options{})
+	uses := core.BoardQuery{Text: `up{workload="x",crowd="y"}`, Uses: 5}
+	v.a.q.d.BoardQueries = boardQueries(uses)
+	v.values("crowd", "") // now it is known to have too many
+	l := v.values("", `,"find":"api","limit":200`)
+	if len(l.Items) == 0 || *l.Items[0].Label != "workload" {
+		t.Fatalf("%s %+v", stateOf(l), l.Items)
+	}
+	seen := map[string]int{}
+	for step := 0; ; step++ {
+		for _, x := range l.Items {
+			seen[*x.Label]++
+		}
+		if l.Next == nil {
+			break
+		}
+		if step > 20 {
+			t.Fatal("no end")
+		}
+		l = v.values("", fmt.Sprintf(`,"find":"api","limit":200,"after":%q`, *l.Next))
+	}
+	for i := range 40 {
+		if n := seen[fmt.Sprintf("l%02d", i)]; n != 2 {
+			t.Errorf("l%02d: %d values", i, n)
+		}
+	}
+	if l.Listed != "all" {
+		t.Errorf("the end: %s", stateOf(l))
+	}
+
+	l = v.values("", `,"find":"api","limit":200`)
+	other := unhurried(t, listgen.New(spec), listgen.Options{})
+	other.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `up{l39="x"}`, Uses: 9})
+	for l.Next != nil {
+		l = other.values("", fmt.Sprintf(`,"find":"api","limit":200,"after":%q`, *l.Next))
+	}
+	if l.Listed != "some" {
+		t.Errorf("another order: %s", stateOf(l))
+	}
+}
+
 // The labels and values of one metric are counted in its table.
 func TestListsOfAMetric(t *testing.T) {
 	w := listgen.Small()
