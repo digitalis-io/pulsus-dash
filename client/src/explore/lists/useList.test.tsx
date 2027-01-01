@@ -4,6 +4,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListedName, ListPage, ListsApi, NamesRequest } from '../../api/lists';
 import { ApiError } from '../../api/types';
+import { metricOf } from '../prom/metrics';
+import { useFits, type PromScope } from '../prom/reads';
 import { REST_MS } from './rest';
 import { useList, type ListAsk, type ListScope } from './useList';
 import { useLooked } from './useLooked';
@@ -50,7 +52,17 @@ function at(names: Names) {
     });
   const numbers = (wanted: readonly string[]) =>
     renderHook(() => useNumbers(s, LABELS, wanted), { wrapper });
-  return { spy, list, looked, numbers, asks: () => spy.mock.calls.map((c) => c[0]) };
+  const fits = (ask: ListAsk | null, names: readonly string[]) =>
+    renderHook(
+      () =>
+        useFits(
+          s as PromScope,
+          ask,
+          names.map((n) => metricOf(entry(n))),
+        ),
+      { wrapper },
+    );
+  return { fits, spy, list, looked, numbers, asks: () => spy.mock.calls.map((c) => c[0]) };
 }
 /** In steps, since what a time-out changes is drawn only after each. */
 async function rest(ms: number): Promise<void> {
@@ -304,5 +316,32 @@ describe('unit:use-list numbers', () => {
     const n = asks().length;
     await rest(10_000);
     expect(asks()).toHaveLength(n);
+  });
+});
+
+describe('unit:use-list those that don’t fit, where too many do to list them', () => {
+  it('are told by name, twenty a request, and nobody is asked where the list tells', async () => {
+    const names = Array.from({ length: 45 }, (_, i) => `m${String(i)}`);
+    const isEven = (n: string) => Number(n.slice(1)) % 2 === 0;
+    const { fits, asks } = at((a) => Promise.resolve(page((a.only ?? []).filter(isEven))));
+    const none = fits(null, names);
+    await rest(50);
+    expect([none.result.current.size, asks().length]).toEqual([0, 0]);
+    const matchers = [{ label: 'x', op: '=' as const, value: '1' }];
+    const h = fits({ kind: 'metrics', matchers, filters: [] }, names);
+    await rest(50);
+    expect(asks().map((a) => [a.only?.length, a.matchers])).toEqual([
+      [20, matchers],
+      [20, matchers],
+      [5, matchers],
+    ]);
+    expect(names.map((n) => h.result.current.get(n))).toEqual(names.map(isEven));
+  });
+
+  it('a source that is late tells nothing of those that it leaves out', async () => {
+    const { fits } = at(() => Promise.resolve(page(['a'], { listed: 'some', reason: 'slow' })));
+    const h = fits({ kind: 'metrics', matchers: [], filters: [] }, ['a', 'b']);
+    await rest(50);
+    expect([...h.result.current]).toEqual([['a', true]]);
   });
 });
