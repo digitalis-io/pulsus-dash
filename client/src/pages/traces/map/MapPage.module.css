@@ -877,6 +877,8 @@
 
   .stage {
     order: -1;
+    /* So that the line at its foot stays in sight while the map is. */
+    overflow: clip;
     flex: none;
     height: calc(100dvh - var(--space-16) * 3);
     min-height: calc(var(--space-16) * 5);
@@ -889,6 +891,9 @@
   }
 
   .foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
     display: flex;
     flex: none;
     gap: var(--space-3);
