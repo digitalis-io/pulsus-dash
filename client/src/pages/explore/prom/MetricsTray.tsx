@@ -106,6 +106,9 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
     /** The filters, where each of the rest has to be looked up by them first. */
     check: mustCheck ? ask : null,
     isWaiting: isWaiting && !isKept,
+    isKept,
+    /** Nothing fits that could be told, as the types are missing. */
+    isUntyped: under.base.rows.length === 0 && under.base.missing.includes('types'),
     need,
     narrowed: (narrows && !isLost) || isSearch,
     /** How many fit, how many don't, and how many there are; null: nobody knows. */
@@ -177,10 +180,10 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
   const [open, setOpen] = useState(false);
   const hasRest = (shown.rest?.n ?? 0) > 0;
   const fits = useFits(b.scope, open ? shown.check : null, list.rest);
-  const isChecked = shown.check === null || fits.size >= list.rest.length;
+  const isChecked = shown.check === null || fits.of.size >= list.rest.length;
   const items = useMemo(() => {
     const rest =
-      shown.check === null ? list.rest : list.rest.filter((m) => fits.get(m.name) === false);
+      shown.check === null ? list.rest : list.rest.filter((m) => fits.of.get(m.name) === false);
     return itemsOf({ ...list, rest }, hasRest, open, h);
   }, [list, hasRest, open, h, shown.check, fits]);
   const pinned = useMemo(
@@ -327,7 +330,9 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
     }
   };
 
-  const best = list.good[0] ?? list.rest[0];
+  // As they stand: those that nobody has looked up are below the others.
+  const first = items.find((x) => x.what === 'metric');
+  const best = first?.what === 'metric' ? first.m : undefined;
   const onEnter = useEnter(words, view.isAnswered, () => {
     if (best !== undefined) choose(best);
   });
@@ -346,17 +351,20 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
       {words === '' ? tq('metrics.none.all') : tq('metrics.none', { words })}
     </p>
   );
-  const isPart = useListNote(view);
+  const isPart = useListNote(shown.isKept ? { ...view, rows: list.good } : view);
   // Of use only while a metric is still looked for.
   const isIdle = refused === 'broad' && list.chosen.length > 0 && words === '';
-  const about =
-    refused !== null
+  const about = shown.isUntyped
+    ? { text: tq('metrics.types'), onRetry: shown.retry }
+    : refused !== null
       ? refused === 'broad'
         ? { text: tq('metrics.broad') }
         : { text: tq('metrics.names'), onRetry: shown.retry }
       : view.missing.includes('types')
         ? { text: tq('metrics.types'), onRetry: shown.retry }
-        : isPart;
+        : open && fits.failed
+          ? { text: tq('metrics.fits'), onRetry: fits.retry }
+          : isPart;
   const note = isIdle || about === null ? null : <Note {...about} />;
   const n = shown.fit === null ? null : countWords(shown.fit);
   const all = total === null ? null : countWords(total);

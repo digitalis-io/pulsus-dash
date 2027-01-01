@@ -111,5 +111,5 @@ export function queryError(
     case 504:
       return new ApiError('timeout', message, { detail: detail() });
   }
-  return new ApiError('unknown', message, { detail: detail() });
+  return new ApiError('unknown', message, { fields: named, detail: detail() });
 }

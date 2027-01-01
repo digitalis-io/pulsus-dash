@@ -6,7 +6,7 @@ import type { ListedName } from '../../api/lists';
 import { metricKind, type MetricKind } from '../metricKind';
 import type { Named } from './names';
 
-const PART = /_(?:bucket|sum|count)$/;
+export const PART = /_(?:bucket|sum|count)$/;
 
 export interface Metric extends Named {
   readonly name: string;
@@ -57,6 +57,8 @@ export interface Metrics {
 export function metricsOf(
   byName: ReadonlyMap<string, Metric>,
   asked: ReadonlySet<string> = new Set(),
+  /** Those whose types nobody could read. */
+  untyped: ReadonlySet<string> = new Set(),
 ): Metrics {
   const listed = (name: string) => {
     const base = byName.get(name.replace(PART, ''));
@@ -73,7 +75,10 @@ export function metricsOf(
   };
   return {
     byName,
-    knows: (name) => listed(name) !== null || asked.has(name),
+    knows: (name) => {
+      const m = listed(name);
+      return (m !== null && !untyped.has(m.name)) || asked.has(name);
+    },
     listed,
     typeOf,
     // Those of a histogram are its buckets'.
@@ -89,6 +94,7 @@ const MOST = 10_000;
 export class MetricBook {
   #byName: ReadonlyMap<string, Metric> = new Map();
   #asked: ReadonlySet<string> = new Set();
+  #untyped: ReadonlySet<string> = new Set();
   #now = metricsOf(this.#byName);
   readonly #listeners = new Set<() => void>();
 
@@ -100,11 +106,26 @@ export class MetricBook {
     };
   };
 
-  /** `asked`: names that the source was asked for, whether it has them or not. */
-  put(items: readonly ListedName[], asked: readonly string[] = []): void {
-    const news = items.map(metricOf).filter((m) => !isSame(this.#byName.get(m.name), m));
+  /**
+   * `asked`: names that the source was asked for and has answered, whether it has them or not. `isTyped`: the types were
+   * read; else what was known of them stays, and nothing counts as known by this.
+   */
+  put(items: readonly ListedName[], asked: readonly string[] = [], isTyped = true): void {
+    const news = items
+      .map((x) => over(this.#byName.get(x.name), metricOf(x)))
+      .filter((m) => !isSame(this.#byName.get(m.name), m));
     const names = asked.filter((n) => !this.#asked.has(n));
-    if (news.length + names.length === 0) return;
+    const isKnown = (m: string) => this.#byName.has(m) && !this.#untyped.has(m);
+    const isNew = (x: ListedName) =>
+      isTyped ? this.#untyped.has(x.name) : !isKnown(x.name) && !this.#untyped.has(x.name);
+    const turned = items.filter(isNew).map((x) => x.name);
+    if (news.length + names.length + turned.length === 0) return;
+    const untyped = new Set(this.#untyped);
+    for (const n of turned) {
+      if (isTyped) untyped.delete(n);
+      else untyped.add(n);
+    }
+    this.#untyped = untyped;
     const byName = new Map(this.#byName);
     for (const m of news) {
       const old = byName.get(m.name);
@@ -119,10 +140,21 @@ export class MetricBook {
     }
     this.#byName = byName;
     this.#asked = new Set([...this.#asked, ...names]);
-    this.#now = metricsOf(byName, this.#asked);
+    this.#now = metricsOf(byName, this.#asked, untyped);
     for (const l of this.#listeners) l();
   }
 }
+
+/** What an answer leaves open doesn't take the place of what is known. */
+const over = (old: Metric | undefined, m: Metric): Metric =>
+  old === undefined
+    ? m
+    : {
+        ...m,
+        type: m.type === 'unknown' ? old.type : m.type,
+        unit: m.unit === '' ? old.unit : m.unit,
+        ...(m.help === '' ? { help: old.help, about: old.help } : {}),
+      };
 
 const isSame = (a: Metric | undefined, b: Metric): boolean =>
   a !== undefined &&

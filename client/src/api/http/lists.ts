@@ -73,6 +73,7 @@ function pageOf<T extends object>(b: Obj, good: (x: Obj & Partial<T>) => boolean
       total: total as ListPage<T>['total'],
       next: isText(next) ? next : undefined,
       retryAt: isCount(retryAt) ? retryAt : undefined,
+      changed: b['changed'] === true ? true : undefined,
     }),
   };
 }

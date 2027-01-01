@@ -10,10 +10,15 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 
 - **`useList(scope, ask, { find, enabled })`** gives the rows so far, `more()` for the next hundred, and `state`: `all`, `none`, `some`, `many` (over 1,000 values, these are examples), `reading`, `slow`, `refused`, `busy`, `failed`. At most 1,000 rows; then `some`. `isHere`: everything there is stands in `rows`. With `enabled: false`, as for a folded column or a phone's other tabs, it reads nothing.
 - Each question has a key of its own, so an old answer never shows on a new one. A further page is asked for with the times of the first.
+- **A further page that fails is asked for by a person alone** (`retry`). One that says `changed` is of another list than the page before, so the list no longer counts as whole, and a name that isn't in it is asked for at the source. `isListed` says whether the source has all of it at hand, however far it was scrolled.
+- An entry that was looked up takes the place of the same one that wasn't (`checked`), in a list and in a search.
+- **Of a long text** the source takes 256 bytes; the rows are tried by all of it.
+- A list that is late, or still being read, is asked for again at its `retry_at`, as long as nobody has scrolled on; then *Try again* does it.
 - A list that takes over 300 ms is asked for once more with `wait: false`: what is known shows meanwhile. One that was late is asked for again at `retry_at`, a busy one after 3 s, a search only by hand.
 - **`useLooked`** adds the search. At each key the rows in hand are narrowed; the source is asked after 300 ms of rest, and not at all when the list is whole here or the text is too short (`minFind`). Further pages only add rows at the end. *Enter* waits for the answer (`useEnter`).
 - **`useNumbers`** has the numbers of the rows in sight. One that the source is too slow for stays away.
 - `pages/explore/browse/listWords.ts` has the words for each state. Rows with `checked: false` stand under *Not looked up in this time range*.
+- **`useEnter`:** an *Enter* that waits for the answer is dropped by any press, or a key elsewhere. **`useFilled`** reads on for a picker without a scroll of its own, until enough rows have the words.
 - **Metrics:** the source looks for the longest word, and for other words with the same meaning, 200 rows each, where its list is whole. That all words are there is seen to in the browser. Those that don't fit a filter are all metrics without those that do; where these are more than 1,000 the page asks for each that it shows (`only`).
 - **An edit** that meets a metric that no list has shown asks for it by name first (`FactNeed` `metric`).
 
@@ -180,7 +185,7 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 - A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), the lists too.
 - **Two sides are read by two reads, which end at different times.** The stub answers about each metric at a time of its own, so that tests see it.
 - A source with more than 10,000 metrics is asked by the longest word of a search, and the page looks for the others in the answer.
-- **Filters that the source can't look up** (`refused`, late or failed, and not a row): all metrics show, and the page says so. It then claims no number of those that fit.
+- **Filters that the source can't look up** (`refused`, late or failed, and not a row): all metrics show, and the page says so. All labels do as well, and are searched, where the filters are refused. Where the types are missing (`missing: types`), that is what it says. It then claims no number of those that fit.
 
 ### Small charts
 

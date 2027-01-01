@@ -215,6 +215,30 @@ describe('unit:prom-lists-honest values', () => {
   });
 });
 
+describe('unit:prom-lists-honest the pickers of labels', () => {
+  it('without a metric they search all labels, also those that no list has shown', async () => {
+    const { api } = withNames((a) =>
+      a.what !== 'labels' || a.only !== undefined
+        ? null
+        : Promise.resolve(
+            a.find === undefined
+              ? page(
+                  Array.from({ length: 10 }, (_, i) => entry(`label_${String(i)}`)),
+                  { next: 'n', total: { n: 557, is: 'exact' } },
+                )
+              : page([entry('zone_far')]),
+          ),
+    );
+    await openProm('sum by (label_1) ({x="1"})', { api });
+    fireEvent.click(await screen.findByRole('button', { name: /^Labels of sum/ }));
+    const find = await within(await screen.findByRole('dialog')).findByRole('searchbox');
+    fireEvent.change(find, { target: { value: 'zone' } });
+    expect(
+      await screen.findByRole('option', { name: 'zone_far' }, { timeout: 2_000 }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('unit:prom-lists-honest the second of two metrics', () => {
   it('is found by two words, also far down; histograms lend nothing by their bare name', async () => {
     const { api } = withNames((a) => {
@@ -237,6 +261,7 @@ describe('unit:prom-lists-honest the second of two metrics', () => {
       };
     };
     await openProm('up', { api });
+    search('function', 'divided');
     await press('function', /^\/, divided by another/);
     const find = await screen
       .findByRole('textbox', { name: 'Find the other metric' })

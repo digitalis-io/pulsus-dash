@@ -64,6 +64,8 @@ export interface ListView<T> {
   readonly state: ListState;
   /** Everything there is stands in `rows`. */
   readonly isHere: boolean;
+  /** The source has all of it at hand, however far it was scrolled: a search costs it nothing. */
+  readonly isListed: boolean;
   /** Its answer has come, or won't: until then `rows` are what was known without a read. */
   readonly isAnswered: boolean;
   readonly total: ListCount | null;
@@ -86,8 +88,17 @@ export const MOST_ROWS = 1_000;
 export const FIRST_MS = 300;
 /** A busy source, or a list that is still being read, is asked again after this. */
 const AGAIN_MS = 3_000;
-/** Of what is typed the source looks for so much; the rows have to have all of it. */
-const MOST_FIND = 64;
+/** Of what is typed the source takes so many bytes; the rows have to have all of it. */
+const MOST_FIND = 256;
+const { encode, decode } = { encode: new TextEncoder(), decode: new TextDecoder() };
+/** As much of a text as the source takes, in whole letters. */
+function findOf(text: string): string {
+  const bytes = encode.encode(text);
+  if (bytes.length <= MOST_FIND) return text;
+  let end = MOST_FIND;
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return decode.decode(bytes.subarray(0, end));
+}
 
 interface Next {
   readonly after: string;
@@ -129,10 +140,13 @@ const sizeOf = (pages: readonly ListPage<unknown>[]) =>
 /** When a list that isn't whole is asked for again by itself: one that was late at its own time, and a search only by hand. */
 function againIn(last: ListPage<unknown> | undefined, error: unknown, isSearch: boolean) {
   if (last === undefined) return isApiError(error, 'busy') ? AGAIN_MS : false;
-  if (last.reason === 'reading') return AGAIN_MS;
+  if (last.reason === 'reading') return soonest(last.retryAt);
   if (last.reason !== 'slow' || last.retryAt === undefined || isSearch) return false;
-  return Math.max(AGAIN_MS, last.retryAt - Date.now());
+  return soonest(last.retryAt);
 }
+/** From now until the source wants to be asked again, but not at once. */
+export const soonest = (retryAt: number | undefined): number =>
+  Math.max(AGAIN_MS, (retryAt ?? 0) - Date.now());
 
 function stateOf(
   pages: readonly ListPage<unknown>[] | undefined,
@@ -145,22 +159,40 @@ function stateOf(
     if (isApiError(error, 'busy')) return 'busy';
     if (isApiError(error, 'tooBroad')) return 'refused';
     // Names that are the product's own are in no list.
-    if (isApiError(error, 'queryInvalid') && find !== '') return 'none';
-    return isShort(error, find) ? 'some' : 'failed';
+    if (find !== '' && (isApiError(error, 'queryInvalid') || isRefused(error, RESERVED)))
+      return 'none';
+    return isRefused(error, SHORT) ? 'some' : 'failed';
   }
   if (last.listed === 'some') return last.reason ?? 'some';
+  if (isPatched(pages)) return 'some';
   if (last.next !== undefined && sizeOf(pages ?? []) >= MOST_ROWS) return 'some';
   return pages?.every((p) => p.items.length === 0) === true && last.next === undefined
     ? 'none'
     : 'all';
 }
+/** Its pages are of two lists, so what fell between them is missing. */
+const isPatched = (pages: readonly ListPage<unknown>[] | undefined) =>
+  pages?.some((p) => p.changed === true) === true;
 /** There are too many to look for so few letters. */
-const isShort = (error: unknown, find: string) =>
-  isApiError(error, 'unknown') && find !== '' && Array.from(find).length < 3;
+const SHORT = 'lists.find_short';
+const RESERVED = 'query.reserved';
+const isRefused = (error: unknown, why: string) =>
+  isApiError(error) && error.fields.some((f) => f.pointer === '/find' && f.messageKey === why);
 
 /** Of an entry, as no other of its list has it. */
 export const nameOf = (x: ListedName | ListedValue) =>
   'name' in x ? x.name : `${x.label ?? ''}\n${x.value}`;
+
+/** The entry to show for each name: the first, unless only a later one has been looked up. */
+export function bestOf<T extends ListedName | ListedValue>(all: readonly T[]): Map<string, T> {
+  const best = new Map<string, T>();
+  for (const x of all) {
+    const name = nameOf(x);
+    const old = best.get(name);
+    if (old === undefined || (!old.checked && x.checked)) best.set(name, x);
+  }
+  return best;
+}
 
 export function useList<K extends ListAsk['kind']>(
   s: ListScope,
@@ -169,7 +201,9 @@ export function useList<K extends ListAsk['kind']>(
 ): ListView<Listed[K]> {
   type T = Listed[K];
   const enabled = useVisible() && o.enabled;
-  const find = (o.find ?? '').slice(0, MOST_FIND);
+  const text = o.find ?? '';
+  const find = findOf(text);
+  const isCut = find !== text;
   const [page] = useState(() => Math.random().toString(36).slice(2));
   const isAgain = useRef(false);
   const key = keyOf(s, 'list', ask, find);
@@ -207,10 +241,12 @@ export function useList<K extends ListAsk['kind']>(
   const { data, error, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q;
   const { refetch } = q;
   const first = data === undefined ? known.data : undefined;
-  const more = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
   const isStuck = isFetchNextPageError;
+  // One that failed is asked for by a person alone.
+  const more = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage && !isStuck)
+      void fetchNextPage({ cancelRefetch: false });
+  }, [hasNextPage, isFetchingNextPage, isStuck, fetchNextPage]);
   const retry = useCallback(() => {
     if (isStuck) {
       void fetchNextPage();
@@ -220,21 +256,29 @@ export function useList<K extends ListAsk['kind']>(
     void refetch();
   }, [isStuck, fetchNextPage, refetch]);
   return useMemo(() => {
-    const seen = new Set<string>();
-    const isNew = (x: T) => {
-      const name = nameOf(x);
-      return !seen.has(name) && seen.add(name).size > 0;
-    };
     const got = data?.pages ?? (first === undefined ? [] : [first]);
-    const pages = got.map((p) => p.items.filter(isNew));
+    const best = bestOf(got.flatMap((p) => p.items));
+    const whole = text.toLowerCase();
+    const pages = got.map((p) =>
+      p.items.flatMap((x) => {
+        const name = nameOf(x);
+        const mine = best.get(name);
+        best.delete(name);
+        const own = 'name' in x ? x.name : x.value;
+        return mine === undefined || (isCut && !own.toLowerCase().includes(whole)) ? [] : [mine];
+      }),
+    );
     const own = data === undefined ? stateOf(undefined, error, find) : null;
     const state = own ?? (isStuck ? 'failed' : stateOf(data?.pages, null, find));
-    const isShortNow = data === undefined && isShort(error, find);
+    const isShortNow = data === undefined && isRefused(error, SHORT);
+    const last = data?.pages.at(-1);
+    const isListed = last?.listed === 'all' && !isPatched(data?.pages);
     return {
       pages,
       rows: pages.flat(),
       state,
-      isHere: data?.pages.at(-1)?.listed === 'all' && data.pages.at(-1)?.next === undefined,
+      isHere: isListed && last.next === undefined,
+      isListed,
       isAnswered: data !== undefined || error !== null,
       total: got[0]?.total ?? null,
       minFind: isShortNow ? 3 : (got.at(-1)?.minFind ?? 1),
@@ -243,5 +287,5 @@ export function useList<K extends ListAsk['kind']>(
       more,
       retry,
     };
-  }, [data, first, error, find, isStuck, hasNextPage, more, retry]);
+  }, [data, first, error, find, text, isCut, isStuck, hasNextPage, more, retry]);
 }

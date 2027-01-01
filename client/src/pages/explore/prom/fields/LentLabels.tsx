@@ -3,6 +3,7 @@ import { useMemo, useState, type JSX } from 'react';
 import type { Pairing, PromMatcher } from '../../../../api/promBrowse';
 import type { PromEdit } from '../../../../editor/lang/promql/edit';
 import { matchersOf } from '../../../../explore/prom/asked';
+import { useFilled } from '../../../../explore/lists/useLooked';
 import { lentBy, lentLabels, type Lent } from '../../../../explore/prom/lent';
 import { findNames, wordsOf } from '../../../../explore/prom/names';
 import { useAnyMetric, useLenders, usePairing } from '../../../../explore/prom/reads';
@@ -54,6 +55,7 @@ export function LentLabels(p: {
     words,
     isOne && metric === null && wordsOf(words).length > 0,
   );
+  useFilled(listed, METRICS);
   if (!isOne) return <p className={cx(styles['note'])}>{whyNot('oneSide')}</p>;
   if (metric !== null)
     return (
@@ -67,7 +69,9 @@ export function LentLabels(p: {
         }}
       />
     );
-  const isLooking = wordsOf(words).length > 0 && !listed.isAnswered;
+  const isFailed = listed.state === 'failed';
+  const isLooking =
+    wordsOf(words).length > 0 && !isFailed && (!listed.isAnswered || listed.hasMore);
   const found = findNames(
     offers.map((l) => ({ name: l.label, about: l.from.metric.replaceAll('_', ' '), l })),
     words,
@@ -76,7 +80,8 @@ export function LentLabels(p: {
     wordsOf(words).length === 0
       ? []
       : listed.rows
-          .filter((m) => m.name !== first.metric && m.parts.length === 0)
+          // A histogram has no series by its bare name.
+          .filter((m) => m.name !== first.metric && m.parts.length === 0 && m.type !== 'histogram')
           .slice(0, METRICS);
   const isEmpty = found.length + metrics.length === 0;
   return (
@@ -89,7 +94,13 @@ export function LentLabels(p: {
             <Waiting rows={4} />
           ) : (
             <p className={cx(styles['note'])}>
-              {ts(lenders.isError ? 'second.failed' : words === '' ? 'lent.none' : 'lent.nothing')}
+              {ts(
+                lenders.isError || isFailed
+                  ? 'second.failed'
+                  : words === ''
+                    ? 'lent.none'
+                    : 'lent.nothing',
+              )}
             </p>
           )
         }

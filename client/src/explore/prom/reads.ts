@@ -10,12 +10,12 @@ import type { PromBrowseApi } from '../../api/promBrowse';
 import type { LabelFilter } from '../../api/types';
 import { whenFree } from '../../data/whenFree';
 import { useVisible } from '../lists/rest';
-import { askList, KEEP, keyOf, type ListAsk, type ListScope } from '../lists/useList';
+import { askList, KEEP, keyOf, soonest, type ListAsk, type ListScope } from '../lists/useList';
 import { useLooked } from '../lists/useLooked';
 import { withOwn, type ReadGate } from '../query/readGate';
 import { canon, type FactNeed, type FactStore, type FacetsNeed, type PairingNeed } from './facts';
 import { bookOf, metricOf, type Metric, type Metrics } from './metrics';
-import { pickMetrics } from './lists';
+import { pickLabels, pickMetrics } from './lists';
 import { alikeOf, familyOf, longestOf } from './names';
 import type { Previews } from './usePreviews';
 
@@ -102,8 +102,19 @@ export const listsOf =
     return {
       names: async (tenant, ask, signal) => {
         const page = await p.names(tenant, ask, signal);
-        // Of one that the source is late with nobody knows more for now, as of one that it hasn't got.
-        if (ask.what === 'metrics') bookOf(about).put(page.items, ask.only);
+        if (ask.what === 'metrics') {
+          const book = bookOf(about);
+          // A type that is missing, or wasn't waited for, isn't one that nobody knows.
+          const isOpen = (x: ListedName) =>
+            page.missing.includes('types') || (ask.wait === false && x.type === 'unknown');
+          book.put(page.items.filter(isOpen), [], false);
+          const isAnswered =
+            ask.wait !== false && page.listed === 'all' && !page.missing.includes('types');
+          book.put(
+            page.items.filter((x) => !isOpen(x)),
+            isAnswered ? ask.only : [],
+          );
+        }
         return page;
       },
       values: (tenant, ask, signal) => p.values(tenant, ask, signal),
@@ -122,8 +133,10 @@ const metricQuery = (s: PromScope, name: string) =>
         { only: [name] },
         signal,
       );
-      return r.items.length;
+      return { isOpen: r.listed === 'some' || r.missing.includes('types'), retryAt: r.retryAt };
     },
+    refetchInterval: ({ state: { data } }) =>
+      data?.isOpen === true && data.retryAt !== undefined ? soonest(data.retryAt) : false,
   });
 
 export function facetsQuery(s: PromScope, ask: FacetsNeed) {
@@ -166,7 +179,8 @@ export function pairingQuery(s: PromScope, ask: PairingNeed) {
 export async function readNeeds(s: PromScope, needs: readonly FactNeed[]): Promise<boolean> {
   const read = (n: FactNeed): Promise<unknown> =>
     n.kind === 'metric'
-      ? s.queryClient.query(metricQuery(s, n.name))
+      ? // The book doesn't have it, whatever was answered before.
+        s.queryClient.query({ ...metricQuery(s, n.name), staleTime: 0 })
       : n.kind === 'facets'
         ? // The store had none, or an old one, whatever is kept here.
           s.queryClient.query({ ...facetsQuery(s, n.ask), staleTime: 0 })
@@ -204,6 +218,11 @@ export const useAnyMetric = (s: ListScope, words: string, enabled: boolean) =>
     ...{ term: longestOf, alike: alikeOf },
   });
 
+export const EVERY_LABEL = { kind: 'labels', matchers: [], filters: [] } as const;
+/** The same of labels. */
+export const useAnyLabel = (s: ListScope, words: string, enabled: boolean) =>
+  useLooked(s, EVERY_LABEL, { words, enabled, pick: pickLabels, term: longestOf });
+
 /** The metrics with names like one, which the server tells from what it has at hand. */
 export function useFamily(s: PromScope, ask: ListAsk, name: string | null): readonly Metric[] {
   const visible = useVisible();
@@ -238,12 +257,14 @@ export function useFamily(s: PromScope, ask: ListAsk, name: string | null): read
 }
 /** Names of one request. */
 const MOST_ONLY = 20;
+export interface Fits {
+  readonly of: ReadonlyMap<string, boolean>;
+  /** Some couldn't be looked up, and won't be by themselves. */
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
 /** Whether each of these metrics fits `ask`, which the server tells from the list that it has; null: nobody is asked. */
-export function useFits(
-  s: PromScope,
-  ask: ListAsk | null,
-  of: readonly Metric[],
-): ReadonlyMap<string, boolean> {
+export function useFits(s: PromScope, ask: ListAsk | null, of: readonly Metric[]): Fits {
   const visible = useVisible();
   const names = ask === null ? [] : of.map((m) => m.name);
   const parts = Array.from({ length: Math.ceil(names.length / MOST_ONLY) }, (_, i) =>
@@ -262,17 +283,45 @@ export function useFits(
           signal,
         );
         const has = new Set((r.items as readonly ListedName[]).map((x) => x.name));
-        return only.flatMap((n) =>
-          r.listed === 'all' || has.has(n) ? [[n, has.has(n)] as const] : [],
-        );
+        const isWhole = r.listed === 'all';
+        const again = r.retryAt ?? (r.reason === 'reading' ? 0 : null);
+        return {
+          of: only.flatMap((n) => (isWhole || has.has(n) ? [[n, has.has(n)] as const] : [])),
+          again: isWhole ? null : again,
+          isLost: !isWhole && again === null,
+        };
       },
+      refetchInterval: ({
+        state: { data },
+      }: {
+        readonly state: { readonly data: Told | undefined };
+      }) => (data?.again == null ? (false as const) : soonest(data.again)),
     })),
     combine: allFits,
   });
 }
+interface Told {
+  readonly of: readonly (readonly [string, boolean])[];
+  /** When the source wants to be asked again; null: it doesn't say. */
+  readonly again: number | null;
+  readonly isLost: boolean;
+}
 const allFits = (
-  all: readonly { readonly data: readonly (readonly [string, boolean])[] | undefined }[],
-): ReadonlyMap<string, boolean> => new Map(all.flatMap((q) => q.data ?? []));
+  all: readonly {
+    readonly data: Told | undefined;
+    readonly isError: boolean;
+    readonly refetch: () => unknown;
+  }[],
+): Fits => {
+  const isLost = (q: (typeof all)[number]) => q.isError || q.data?.isLost === true;
+  return {
+    of: new Map(all.flatMap((q) => q.data?.of ?? [])),
+    failed: all.some(isLost),
+    retry: () => {
+      for (const q of all) if (isLost(q)) void q.refetch();
+    },
+  };
+};
 
 const NO_KIN: readonly Metric[] = Object.freeze([]);
 

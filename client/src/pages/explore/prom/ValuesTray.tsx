@@ -260,7 +260,9 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     const unsure = listed.filter((v) => v.isUnsure === true);
     if (unsure.length > 0) list.push({ ...note(tq('list.unchecked')), key: ' unsure' });
     list.push(...unsure.map((v) => item(v)));
-    if (isLoading && got.length === 0)
+    // Also while the source looks for what nothing at hand has.
+    const isLooking = !isMetric && look.state === 'reading' && list.length === 0;
+    if ((isLoading && got.length === 0) || isLooking)
       list.push({ key: ' waits', height: 5 * h, still: true, what: 'waits' });
     const shown = isMetric ? (values?.found ?? 0) : 0;
     // Whatever has these words in it, also what comes later.
@@ -542,7 +544,9 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   );
 
   const part = useListNote(look);
-  const said = isListed ? part : null;
+  const ofAny = useListNote(found);
+  const isOpen = ['many', 'refused', 'busy', 'reading'].includes(found.state);
+  const said = isListed ? part : isAnywhere && isOpen ? ofAny : null;
   const onEnter = useEnter(words, !isListed || look.isAnswered, () => {
     const v = items.find((x) => x.what === 'value');
     if (v?.what === 'value') tick(v.v, false);

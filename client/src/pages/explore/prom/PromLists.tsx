@@ -9,7 +9,6 @@ import type { Facets, FacetValues } from '../../../api/promBrowse';
 import type { MetricKind, PromEdit } from '../../../editor/lang/promql/edit';
 import { functionOf, type FnId } from '../../../editor/lang/promql/functions';
 import { useRested } from '../../../explore/lists/rest';
-import { useList } from '../../../explore/lists/useList';
 import { useLooked } from '../../../explore/lists/useLooked';
 import { useExamples, useNumbers } from '../../../explore/lists/useNumbers';
 import {
@@ -25,10 +24,18 @@ import { chosenWords, rowName } from '../../../explore/prom/chosenWords';
 import { carried } from '../../../explore/prom/carry';
 import { pairingNeed } from '../../../explore/prom/facts';
 import { lentLabels, type Lent } from '../../../explore/prom/lent';
-import { GROUP_VALUES, labelsOfMetric, type LabelNumbers } from '../../../explore/prom/lists';
-import type { Metric } from '../../../explore/prom/metrics';
-import { findNames, longestOf } from '../../../explore/prom/names';
 import {
+  GROUP_VALUES,
+  isLabel,
+  labelsOfMetric,
+  pickLabels,
+  type LabelNumbers,
+} from '../../../explore/prom/lists';
+import type { Metric } from '../../../explore/prom/metrics';
+import { longestOf } from '../../../explore/prom/names';
+import {
+  EVERY_LABEL,
+  useAnyLabel,
   useFacets,
   useLenders,
   useMetricsNow,
@@ -60,11 +67,6 @@ const MOST_GROUPS = 8;
 const MOST_SIDES = 6;
 const NO_NAMES: ReadonlySet<string> = new Set();
 const NO_LABELS: readonly LabelNumbers[] = Object.freeze([]);
-const EVERY_LABEL = { kind: 'labels', matchers: [], filters: [] } as const;
-/** Of the product's own use: the name is a list of its own, and the limits are read by the percentile. */
-const isLabel = (l: { readonly name: string }) => l.name !== '__name__' && l.name !== 'le';
-const pickLabels = (rows: readonly ListedName[], words: string): readonly ListedName[] =>
-  findNames(rows.filter(isLabel), words);
 
 /** How many of a list there are without `own`, which are in it or not, as far as is known. */
 function without(
@@ -243,12 +245,16 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const looked = useLooked(scope, labelAsk, {
     ...{ words: labelWords, enabled: looksAtLabels, pick: pickLabels, term: longestOf },
   });
-  const every = useList(scope, EVERY_LABEL, {
-    enabled: looksAtLabels && narrows && looked.base.isAnswered,
-  });
-  const isBroad = narrows && looked.base.state === 'refused';
-  const ofAll = narrows ? every : looked.base;
-  const shownLabels = isBroad && looked.base.rows.length === 0 ? every : looked.base;
+  // Filters that nobody can look up: then all labels stand there, and are searched.
+  const isBroad = narrows && looked.base.state === 'refused' && looked.base.rows.length === 0;
+  const every = useAnyLabel(
+    scope,
+    isBroad ? labelWords : '',
+    looksAtLabels && narrows && looked.base.isAnswered,
+  );
+  const ofAll = narrows ? every.base : looked.base;
+  const seenLabels = isBroad ? every : looked;
+  const shownLabels = seenLabels.base;
   const uses = useMemo(() => new Map(ofAll.rows.map((l) => [l.name, l.uses])), [ofAll.rows]);
   const answers = facets.map((f) => f.data);
   // The labels of a metric stay while its numbers are counted anew, for another label in hand or another filter.
@@ -319,17 +325,19 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const labels = useMemo(() => {
     if (isMetric) return ofMetric;
     const isThere = shownLabels.isAnswered || shownLabels.rows.length > 0;
-    return isThere && shownLabels.state !== 'failed'
+    return isThere && (shownLabels.state !== 'failed' || shownLabels.rows.length > 0)
       ? shownLabels.rows.filter(isLabel).map(labelOf)
       : null;
   }, [isMetric, ofMetric, shownLabels, labelOf]);
   const isSearch = labelWords.trim() !== '';
-  const isPart = useListNote(looked);
+  const isPart = useListNote(seenLabels);
   // While those of a metric are read the last ones stay, without their numbers: a row that goes from under the pointer
   // between its down and its up takes the press with it. What the metric hasn't is refused when that is known.
   const [stood, setStood] = useState<readonly LabelNumbers[] | null>(null);
   if (labels !== null && labels !== stood) setStood(labels);
-  const isFailed = isMetric ? facets[0]?.isError === true : shownLabels.state === 'failed';
+  const isFailed = isMetric
+    ? facets[0]?.isError === true
+    : shownLabels.state === 'failed' && shownLabels.rows.length === 0;
   const inSight = useMemo(
     () => labels ?? (isFailed ? null : (stood?.map((l) => ({ ...l, distinct: null })) ?? null)),
     [labels, isFailed, stood],
@@ -341,8 +349,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
     return rows.map((l) => ({ name: l.name, distinct: null, isUnsure: !l.checked }));
   }, [isMetric, ofMetric, looked.rows, ownNames]);
   const listedLabels = useMemo(
-    () => (isSearch && !isMetric && inSight !== null ? looked.rows.map(labelOf) : inSight),
-    [isSearch, isMetric, inSight, looked.rows, labelOf],
+    () => (isSearch && !isMetric && inSight !== null ? seenLabels.rows.map(labelOf) : inSight),
+    [isSearch, isMetric, inSight, seenLabels.rows, labelOf],
   );
 
   // What another metric could lend: about the text that has rested, and only while there is one metric.
@@ -627,10 +635,16 @@ export function PromLists(p: PromListsProps): JSX.Element {
               kept={labels === null}
               others={others}
               nOthers={isMetric ? without(looked.base, ownNames) : null}
-              onMore={looked.more}
-              nMore={isMetric && !isSearch ? 0 : leftOf(looked)}
-              note={isMetric && !isSearch ? null : isBroad ? null : isPart}
-              isLooking={isSearch && !looked.isAnswered}
+              onMore={seenLabels.more}
+              nMore={isMetric && !isSearch ? 0 : leftOf(seenLabels)}
+              note={
+                isMetric && !isSearch
+                  ? null
+                  : isBroad && !isSearch
+                    ? { text: tq('labels.names') }
+                    : isPart
+              }
+              isLooking={isSearch && !seenLabels.isAnswered}
               lent={lent}
               onPattern={(label) => {
                 onHand(label);
@@ -640,7 +654,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
                 isMetric
                   ? { n: inSight?.length ?? 0, is: 'exact' }
                   : isSearch
-                    ? { n: looked.rows.length, is: looked.isHere ? 'exact' : 'at_least' }
+                    ? { n: seenLabels.rows.length, is: seenLabels.isHere ? 'exact' : 'at_least' }
                     : without(shownLabels, NO_NAMES)
               }
               total={isMetric || !(narrows || isSearch) ? null : without(ofAll, NO_NAMES)}

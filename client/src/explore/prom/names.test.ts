@@ -67,7 +67,7 @@ describe('unit:prom-lists names', () => {
 
 describe('unit:prom-lists a histogram whose parts nobody has told', () => {
   it('is found by the full name of each', () => {
-    const far = [entry('far_seconds', 'histogram', { series: undefined })];
+    const far = [entry('far_seconds', 'histogram')];
     expect(pickMetrics(far, 'far_seconds_bucket').map((m) => m.name)).toEqual([
       'far_seconds_bucket',
     ]);

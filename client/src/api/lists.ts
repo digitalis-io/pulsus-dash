@@ -42,6 +42,8 @@ export interface ListPage<T> {
   /** Of all pages. */
   readonly total?: ListCount;
   readonly next?: string;
+  /** This page is of another list than the one before, so entries may be missing. */
+  readonly changed?: boolean;
   /** The fewest letters to look for. */
   readonly minFind: 1 | 3;
   readonly retryAt?: number;

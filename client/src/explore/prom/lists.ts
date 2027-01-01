@@ -12,7 +12,7 @@ import {
   type FnId,
 } from '../../editor/lang/promql/functions';
 import type { ListedName } from '../../api/lists';
-import { metricOf, type Metric, type Metrics } from './metrics';
+import { metricOf, PART, type Metric, type Metrics } from './metrics';
 import { findNames, type Named } from './names';
 
 export interface MetricsList {
@@ -34,11 +34,17 @@ function candidatesOf(x: ListedName): readonly Candidate[] {
   let c = candidates.get(x);
   if (c === undefined) {
     const m = metricOf(x);
-    c = [m, ...m.parts.map((name) => ({ ...partOf(m, name), of: m.name }))];
+    c = [m, ...partsOf(m).map((name) => ({ ...partOf(m, name), of: m.name }))];
     candidates.set(x, c);
   }
   return c;
 }
+
+/** Where nobody has told its names they are made from its own. */
+const partsOf = (m: Metric): readonly string[] =>
+  m.type === 'histogram' && m.parts.length === 0 && !PART.test(m.name)
+    ? ['_bucket', '_count', '_sum'].map((end) => m.name + end)
+    : m.parts;
 
 /** Its buckets are the histogram; the others only go up, and nobody has counted their series. */
 const partOf = (m: Metric, name: string): Metric => ({
@@ -98,6 +104,12 @@ export interface LabelNumbers {
   /** Nobody has looked it up in this time range. */
   readonly isUnsure?: boolean;
 }
+
+/** Of the product's own use: the name is a list of its own, and the limits are read by the percentile. */
+export const isLabel = (l: { readonly name: string }): boolean =>
+  l.name !== '__name__' && l.name !== 'le';
+export const pickLabels = (rows: readonly ListedName[], words: string): readonly ListedName[] =>
+  findNames(rows.filter(isLabel), words);
 
 /** The labels of a metric: those with one value last, else the most used on boards, then the fewest values. */
 export function labelsOfMetric(

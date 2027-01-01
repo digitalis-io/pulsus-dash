@@ -9,6 +9,7 @@ import { functionOf, type FnId } from '../../../../editor/lang/promql/functions'
 import { uncounted } from '../../../../editor/lang/promql/labels';
 import { conditionWords } from '../../../../explore/prom/words';
 import { listOf } from '../../../../editor/lang/strings';
+import { useFilled } from '../../../../explore/lists/useLooked';
 import { findNames } from '../../../../explore/prom/names';
 import {
   EVERY_METRIC,
@@ -63,6 +64,8 @@ export function SecondMetric(p: SecondMetricProps): JSX.Element {
   const mine = first?.metric ?? '';
   const name = b.metrics.listed(mine)?.name ?? mine;
   const listed = useAnyMetric(b.scope, words, chosen === null);
+  useFilled(listed, SHOWN);
+  const isRead = listed.isAnswered && !listed.hasMore;
   const kin = useFamily(b.scope, EVERY_METRIC, listed.base.isAnswered ? name : null);
   const all = useMemo(() => seconds(listed.rows, kin, mine), [listed.rows, kin, mine]);
   if (chosen !== null)
@@ -87,8 +90,14 @@ export function SecondMetric(p: SecondMetricProps): JSX.Element {
           aria-label={ts('second.find')}
           className={cx(styles['list'], styles['wide'])}
           renderEmptyState={() =>
-            listed.isAnswered ? (
-              <p className={cx(styles['note'])}>{ts('second.none')}</p>
+            isRead || listed.state === 'failed' ? (
+              <p className={cx(styles['note'])}>
+                {listed.state === 'failed'
+                  ? tq('metrics.failed')
+                  : listed.isHere
+                    ? ts('second.none')
+                    : null}
+              </p>
             ) : (
               <Waiting rows={4} />
             )

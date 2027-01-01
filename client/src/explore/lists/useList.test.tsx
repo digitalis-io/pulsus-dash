@@ -365,6 +365,8 @@ describe('unit:use-list further pages', () => {
 describe('unit:use-list Enter that waits', () => {
   const entered = () => {
     const act_ = vi.fn();
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
     const h = renderHook(
       (p: { words: string; isDone: boolean }) => useEnter(p.words, p.isDone, act_),
       {
