@@ -59,6 +59,8 @@ export function placeNames(
     if (outside) continue;
     const over = (top: number): Rect | undefined =>
       taken.find((t) => x < t[2] && x + n.w > t[0] && top < t[3] && top + n.h > t[1]);
+    // The name of a floor stands inside the picture as long as its corner does.
+    if (n.side === 'end' && p[0] > 0) x = Math.max(INSET, x);
     if (n.keep) {
       x = Math.max(INSET, Math.min(wide - n.w - INSET, x));
       y = Math.max(INSET, Math.min(high - n.h - INSET, y));
@@ -71,4 +73,21 @@ export function placeNames(
     out[i] = [x, y];
   }
   return out;
+}
+
+/** Nearer than that a name is seen to be that of its box, px. */
+const NEAR = 10;
+
+/** The line from a name to its box, from the name's corner; no height: none is needed. */
+export function stemOf(
+  n: NameBox,
+  [left, top]: readonly [x: number, y: number],
+  [x, y]: readonly [x: number, y: number, ...rest: number[]],
+): { readonly x: number; readonly y: number; readonly h: number } {
+  const [above, below] = [y - (top + n.h), top - y];
+  // Moved to a side it can't stand over its box: the line goes down from the end that is next to it.
+  const at = Math.max(1, Math.min(n.w - 1, x - left));
+  if (above > NEAR) return { x: at, y: n.h, h: above };
+  if (below > NEAR) return { x: at, y: -below, h: below };
+  return { x: at, y: 0, h: 0 };
 }

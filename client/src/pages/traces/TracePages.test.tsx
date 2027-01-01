@@ -1,4 +1,4 @@
-/** unit:trace-routes (IA-022): the four pages of `query/traceql` by their addresses, and the first of them in the menu. */
+/** unit:trace-routes (IA-022): the four pages of `query/traceql` by their addresses, and two of them in the menu. */
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import '../../test/editorDom';
@@ -20,8 +20,6 @@ describe('unit:trace-routes', () => {
 
   it.each([
     ['/compare', 'Two traces'],
-    ['/map', 'Map of calls'],
-    ['/map/', 'Map of calls'],
     ['/compare/', 'Two traces'],
   ])('query/traceql%s is the page %s, which says that it is not built', async (path, title) => {
     renderApp(`/t/demo/query/traceql${path}`);
@@ -57,5 +55,17 @@ describe('unit:trace-routes', () => {
     const link = menu.getByRole('link', { name: 'TraceQL traces' });
     expect(link).toHaveAttribute('aria-current', 'page');
     expect(link).toHaveAttribute('href', '/t/demo/query/traceql?from=now-6h&to=now&refresh=off');
+  });
+
+  it('Service map in the menu leads to the map, and only there it is the current page', async () => {
+    const { user, router } = renderApp(`/t/demo/query/traceql/trace/${ID}?from=now-6h&to=now`);
+    const menu = within(await screen.findByRole('navigation', { name: 'Main' }));
+    const link = menu.getByRole('link', { name: 'Service map' });
+    expect(link).not.toHaveAttribute('aria-current');
+    await user.click(link);
+    expect(locationOf(router)).toBe('/t/demo/query/traceql/map?from=now-6h&to=now&refresh=off');
+    expect(await screen.findByRole('group', { name: /^Map of calls/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Service map' })).toBeInTheDocument();
+    expect(menu.getByRole('link', { name: 'Service map' })).toHaveAttribute('aria-current', 'page');
   });
 });
