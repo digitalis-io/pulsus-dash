@@ -106,6 +106,38 @@ describe('unit:prom-lists-honest metrics', () => {
   });
 });
 
+describe('unit:prom-lists-honest the metrics with the words', () => {
+  it('Enter takes the one that is there, though it doesn’t fit the filter', async () => {
+    const p = await openProm('{device="sda"}');
+    await row('metric', /^node_disk/);
+    search('metric', 'http_requests_in_flight');
+    await row('metric', /without these$/);
+    enter('metric');
+    await waitText(p, 'http_requests_in_flight');
+  });
+
+  it('types that couldn’t be read: Try again asks for the list and for the search', async () => {
+    let isDown = true;
+    const { api } = withNames((a) =>
+      isDown && a.what === 'metrics' && a.types !== undefined
+        ? Promise.resolve(page([], { listed: 'some', reason: 'slow', missing: ['types'] }))
+        : null,
+    );
+    await openProm('rate({service="checkout"}[5m])', { api });
+    await row('metric', 'Try again');
+    search('metric', 'http');
+    await later(REST_MS + 100);
+    isDown = false;
+    await press('metric', 'Try again');
+    await waitFor(() => {
+      expect(card('metric')).not.toHaveTextContent('Types couldn’t be read.');
+    });
+    search('metric', '');
+    await later(50);
+    expect(card('metric')).not.toHaveTextContent('Types couldn’t be read.');
+  });
+});
+
 describe('unit:prom-lists-honest labels', () => {
   it('a further page that fails leaves those that stand there', async () => {
     const { api } = withNames((a) =>
@@ -215,6 +247,28 @@ describe('unit:prom-lists-honest values', () => {
   });
 });
 
+describe('unit:prom-lists-honest a label of another metric', () => {
+  it('is offered behind a page of histograms, which can lend none', async () => {
+    const { api } = withNames((a) => {
+      if (a.what !== 'metrics' || a.only !== undefined || a.types !== undefined) return null;
+      const all = Array.from({ length: 100 }, (_, i) =>
+        entry(`x${String(i)}_seconds`, { type: 'histogram' }),
+      );
+      return Promise.resolve(
+        a.after === undefined ? page(all, { next: 'n' }) : page([entry('plain_seconds_total')]),
+      );
+    });
+    await openProm('up', { api });
+    search('function', 'another metric');
+    await press('function', /^group_left, /);
+    const find = await within(await screen.findByRole('dialog')).findByRole('searchbox');
+    fireEvent.change(find, { target: { value: 'seconds' } });
+    expect(
+      await screen.findByRole('option', { name: /plain_seconds_total/ }, { timeout: 2_000 }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('unit:prom-lists-honest the pickers of labels', () => {
   it('without a metric they search all labels, also those that no list has shown', async () => {
     const { api } = withNames((a) =>
@@ -236,6 +290,80 @@ describe('unit:prom-lists-honest the pickers of labels', () => {
     expect(
       await screen.findByRole('option', { name: 'zone_far' }, { timeout: 2_000 }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('unit:prom-lists-honest a search in all labels', () => {
+  const step = (
+    items: readonly string[],
+    more: Partial<Awaited<ReturnType<PromBrowseApi['values']>>>,
+  ) => ({
+    items: items.map((value) => ({ label: 'job', value, uses: 0, checked: true })),
+    ...{ listed: 'some' as const, minFind: 1 as const, missing: [] },
+    ...more,
+  });
+  /** Steps of a search, each answered by `at`. */
+  const steps = (at: (n: number) => ReturnType<typeof step>, ms = 0) => {
+    const { api, lists } = listApi({
+      values: async (t, a, s) => {
+        if (a.of !== undefined || a.find === undefined) return stubPromBrowse.values(t, a, s);
+        await new Promise((r) => setTimeout(r, ms));
+        return at(Number(a.after ?? 0));
+      },
+    });
+    const reads = () => lists.values.mock.calls.filter((c) => c[1].of === undefined).length;
+    return { api, reads };
+  };
+
+  it('goes on by itself, and shows what it finds as it comes', async () => {
+    const { api, reads } = steps(
+      (n) =>
+        n === 1
+          ? step(['api'], { next: '2' })
+          : step([], n === 3 ? { listed: 'all' } : { next: String(n + 1) }),
+      150,
+    );
+    await openProm(undefined, { api });
+    search('value', 'api');
+    await row('value', /^job api/);
+    expect(card('value').querySelector('[data-waiting]')).not.toBeNull();
+    expect(card('value')).not.toHaveTextContent('Look further');
+    await waitFor(() => {
+      expect(card('value').querySelector('[data-waiting]')).toBeNull();
+    });
+    expect(reads()).toBe(4);
+    expect(card('value')).not.toHaveTextContent('Not all labels have been looked in.');
+  });
+
+  it('five steps at most, then on a press five further; “no value” only at the end', async () => {
+    const { api, reads } = steps((n) =>
+      step([], n === 7 ? { listed: 'all' } : { next: String(n + 1) }),
+    );
+    await openProm(undefined, { api });
+    search('value', 'api');
+    await row('value', 'Look further');
+    expect(reads()).toBe(5);
+    expect(card('value')).toHaveTextContent('Not all labels have been looked in.');
+    expect(card('value')).not.toHaveTextContent('No value has');
+    await press('value', 'Look further');
+    await waitFor(() => {
+      expect(card('value')).toHaveTextContent('No value has “api” in it.');
+    });
+    expect(reads()).toBe(8);
+  });
+
+  it('stops once a card is full of hits, and when it takes its time', async () => {
+    const full = steps((n) =>
+      step(
+        Array.from({ length: 30 }, (_, i) => `api-${String(n)}-${String(i)}`),
+        { next: String(n + 1) },
+      ),
+    );
+    await openProm(undefined, { api: full.api });
+    search('value', 'api');
+    await row('value', /^job api-0-0/);
+    await later(200);
+    expect(full.reads()).toBe(1);
   });
 });
 
