@@ -133,8 +133,57 @@
   background: var(--surface-hover);
 }
 
+/* A rule in its state's colour (owner, 31 December 2026: "a bit dull"): a rail, and its light on the row, as in the history;
+   strongest where it fires, faint where all is well. */
+.ruleTable tbody td:first-child {
+  position: relative;
+  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
+}
+
+.ruleTable tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--radius-md);
+}
+
+.ruleTable tbody td:first-child::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--state-colour), transparent);
+  content: '';
+  opacity: var(--opacity-section-tint);
+  pointer-events: none;
+}
+
+.ruleTable tbody tr:not([data-health='ok'], [data-health='unknown']) td:first-child::after {
+  opacity: var(--opacity-threshold-area);
+}
+
+.kindTag {
+  --kind: var(--series-1);
+
+  display: inline-flex;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  font-size: var(--font-size-sm);
+}
+
+.kindTag[data-kind='absence'] {
+  --kind: var(--series-7);
+}
+
+.kindTag::before {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-tag);
+  background: var(--kind);
+  content: '';
+}
+
 .colTitle {
-  width: 28%;
+  width: 25%;
+}
+
+.ruleTable .colState {
+  width: calc(var(--space-16) * 2);
 }
 
 .ruleTable .colKind {
@@ -163,6 +212,33 @@
 .mono {
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+}
+
+.sevTag,
+.stateTag {
+  position: relative;
+  isolation: isolate;
+  min-height: var(--space-5);
+  padding: 0 var(--space-2);
+}
+
+.sevTag::before,
+.stateTag::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-tag);
+  background: var(--state-colour);
+  content: '';
+  opacity: var(--opacity-threshold-area);
+}
+
+.stateTag:is(
+    [data-rule-state='firing'],
+    [data-rule-state='pending'],
+    [data-rule-state='error']
+  )::before {
+  opacity: var(--opacity-area);
 }
 
 .sevTag {
