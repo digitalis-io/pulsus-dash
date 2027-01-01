@@ -168,6 +168,13 @@ func TestNaNKeepsPage(t *testing.T) {
 			if o == nil || o.Count != 1 || o.Since == nil || o.Since.Sub(stopped).Abs() > time.Minute || !slices.Equal(o.At, []string{"pagerduty"}) {
 				t.Errorf("open outside: %+v, want one at pagerduty since about %s", o, stopped)
 			}
+			// The jobs are pruned after a day, and a kind that is added now was never told.
+			storetest.Exec(t, b.tdb.SuperURL, "DELETE FROM delivery_jobs")
+			storetest.Exec(t, b.tdb.SuperURL, `UPDATE contact_points SET integrations = integrations || '[{"uid":"later","kind":"jira"}]' WHERE uid = 'pd'`)
+			if later := outside(); !reflect.DeepEqual(later, o) {
+				t.Errorf("open outside, a day later: %+v, want %+v as before", later, o)
+			}
+			storetest.Exec(t, b.tdb.SuperURL, "UPDATE contact_points SET integrations = integrations - 1 WHERE uid = 'pd'")
 			b.src.setNone(nil)
 			b.src.set(b.rule, false)
 			b.tick()
