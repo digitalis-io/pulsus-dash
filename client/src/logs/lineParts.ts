@@ -3,7 +3,7 @@
  * shape alone, whatever wrote the line (logfmt, JSON, an access log). The parts join back to the line.
  */
 import { createContext } from 'react';
-import { patternCost, searchable } from '../security/patternCost';
+import { plainTexts } from '../security/patternShape';
 
 export type PartKind = 'key' | 'value' | 'number' | 'time' | 'bad' | null;
 /** The colours that a program gives its text in a terminal, by their number there: red is 1, cyan 6. */
@@ -20,8 +20,11 @@ export interface LinePart {
   readonly ink?: Ink;
 }
 
-/** What is looked for, each in so many letters of a line. */
-export type Lit = readonly { readonly find: RegExp; readonly upTo: number }[];
+/** What is looked for, in so many letters of a line. */
+export interface Lit {
+  readonly finds: readonly RegExp[];
+  readonly upTo: number;
+}
 
 /** What to light in the lines: what a page's query looks for. */
 export const LinePartsContext = createContext<{ readonly lit: Lit | null }>({ lit: null });
@@ -41,9 +44,10 @@ const IN_SIGHT: Most = { text: 2_000, parts: 40, all: 400 };
 /** Of one that is wrapped or printed, so that all of it shows. */
 const WHOLE: Most = { text: 8_000, parts: 600, all: 4_000 };
 const MOST_MARKS = 40;
-/** What is looked for is found in more of it: a text, and a pattern that has repeats. */
+/** What is looked for is found in more of it. */
 const MOST_SEARCHED = 20_000;
-const MOST_TRIED = 2_000;
+/** In fewer where it has many letters itself: at each place all of them may be compared. */
+const MOST_COMPARED = 2_000_000;
 
 const KINDS = ['time', 'key', 'bad', 'value', 'value', 'bad', 'number'] as const;
 // No part may be tried again from each letter of a long run: names have an end, and a quoted text begins at no quote inside one.
@@ -77,32 +81,27 @@ export interface LitAsk {
 }
 
 /**
- * What to look for; null when there is nothing. The source's engine can't explode, the browser's can: a pattern whose work
- * isn't bounded by its shape is left out, and so is one that isn't understood here.
+ * What to look for; null when there is nothing. Of the patterns only those that are a list of texts: the source's engine can't
+ * explode, the browser's can.
  */
 export function litOf(asks: readonly LitAsk[]): Lit | null {
   const all = asks.flatMap((a) =>
     a.texts.flatMap((x) => {
-      // What may stand before and after it isn't what is looked for.
-      const source = a.isPattern
-        ? x.replace(/^(?:\.\*)+|(?<!\\)(?:\.\*)+$/g, '')
-        : x.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-      const upTo = a.isPattern ? patternUpTo(source) : MOST_SEARCHED;
-      if (source === '' || upTo === 0) return [];
-      try {
-        return [{ find: new RegExp(source, a.anyCase ? 'gi' : 'g'), upTo }];
-      } catch {
-        return [];
-      }
+      if (!a.isPattern)
+        return x === ''
+          ? []
+          : [{ source: x.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'), anyCase: a.anyCase }];
+      const texts = plainTexts(x);
+      return texts === null ? [] : [{ ...texts, anyCase: a.anyCase || texts.anyCase }];
     }),
   );
-  return all.length === 0 ? null : all;
+  if (all.length === 0) return null;
+  const letters = all.reduce((n, { source }) => n + source.length, 0);
+  return {
+    finds: all.map(({ source, anyCase }) => new RegExp(source, anyCase ? 'gi' : 'g')),
+    upTo: Math.min(MOST_SEARCHED, Math.floor(MOST_COMPARED / letters)),
+  };
 }
-/** One without repeats is as quick as a text. */
-const patternUpTo = (source: string): number =>
-  patternCost(source)?.power === 0
-    ? searchable(source, MOST_SEARCHED)
-    : searchable(source, MOST_TRIED);
 
 interface Stretch {
   readonly from: number;
@@ -188,10 +187,14 @@ export function linePartsOf(
   isWhole = false,
 ): readonly LinePart[] {
   const marks: (readonly [number, number])[] = [];
-  for (const { find, upTo } of lit ?? []) {
+  const searched = line.slice(0, lit?.upTo);
+  for (const find of lit?.finds ?? []) {
     let n = 0;
-    for (const m of line.slice(0, upTo).matchAll(find)) {
-      if (m[0] !== '') marks.push([m.index, m.index + m[0].length]);
+    for (const m of searched.matchAll(find)) {
+      const end = m.index + m[0].length;
+      // At the cut nobody knows how it goes on.
+      if (end === searched.length && end < line.length) break;
+      marks.push([m.index, end]);
       if (++n >= MOST_MARKS) break;
     }
   }

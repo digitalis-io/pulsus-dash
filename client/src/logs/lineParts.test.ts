@@ -59,8 +59,8 @@ describe('unit:line-parts', () => {
   });
 
   it('texts and patterns are lit, each with its capitals; one that isn’t understood is not', () => {
-    const lit = litOf([text('a.b'), { isPattern: true, anyCase: true, texts: ['x+'] }]);
-    expect(said('A.B a.b aXx', lit)).toEqual(['lit:a.b', 'lit:Xx']);
+    const lit = litOf([text('a.b'), { isPattern: true, anyCase: true, texts: ['x|y\\.'] }]);
+    expect(said('A.B a.b aXxY. y', lit)).toEqual(['lit:a.b', 'lit:X', 'lit:x', 'lit:Y.']);
     expect(litOf([{ isPattern: true, anyCase: false, texts: ['('] }])).toBeNull();
     expect(litOf([text('')])).toBeNull();
     // Across parts.
@@ -74,24 +74,44 @@ describe('unit:line-parts', () => {
   });
 
   const pattern = (...texts: string[]): LitAsk => ({ isPattern: true, anyCase: false, texts });
-  it('a pattern that the browser could take for ever over lights nothing, nor keeps the others from it', () => {
-    for (const x of ['(a+)+$', '(\\w+\\s?)+:', '(a|aa)+$', '.*a.*b.*c'])
+  it('a pattern that is more than texts lights nothing, nor keeps the others from it', () => {
+    for (const x of ['(a+)+$', '[^e]*E[^e]*Ex', '\\w+\\w{900}:', '((a){10}){10}', 'k\\d+', '\\d*'])
       expect(litOf([pattern(x)])).toBeNull();
     expect(said(`${'a'.repeat(40)}! b`, litOf([pattern('(a+)+$'), text('b')]))).toEqual(['lit:b']);
   });
 
-  it('a pattern is looked for as far as its work is bounded, a text further', () => {
-    const at = (n: number) => `${'.'.repeat(n)}k1`;
-    const isLit = (line: string, lit: Lit | null) => linePartsOf(line, lit).some((p) => p.lit);
-    expect(isLit(at(1_900), litOf([pattern('k\\d+')]))).toBe(true);
-    expect(isLit(at(2_100), litOf([pattern('k\\d+')]))).toBe(false);
-    expect(isLit(at(2_100), litOf([text('k1')]))).toBe(true);
-    expect(isLit(at(20_100), litOf([text('k1')]))).toBe(false);
-    // What may stand before and after it isn't what is looked for.
-    expect(said('an error 1', litOf([pattern('.*error.*')]))).toEqual([
-      'bad+lit:error',
-      'number:1',
-    ]);
+  it('a pattern that is a list of texts lights each, with or without what may stand around', () => {
+    for (const x of [
+      '.*(failed|a\\.b).*',
+      '(?:a\\.b|failed)',
+      'failed|a\\.b',
+      '(?i)(FAILED|A\\.B)',
+    ])
+      expect(said('x a.b aXb failed', litOf([pattern(x)]))).toEqual(['lit:a.b', 'bad+lit:failed']);
+  });
+
+  it('a line is searched up to a cut, and what reaches it isn’t lit', () => {
+    const isLit = (n: number, lit: Lit | null, end = '') =>
+      linePartsOf(`${'.'.repeat(n)}k1${end}`, lit).some((p) => p.lit);
+    for (const lit of [litOf([text('k1')]), litOf([pattern('k1|k12')])]) {
+      expect(isLit(19_990, lit, '2')).toBe(true);
+      expect(isLit(19_998, lit, '2')).toBe(false);
+      expect(isLit(19_998, lit)).toBe(true);
+      expect(isLit(20_100, lit)).toBe(false);
+    }
+  });
+
+  it('many long texts are looked for in less of a line, so that one is done soon', () => {
+    const near = (n: number) => `${'a'.repeat(n)}b`;
+    const lit = litOf([pattern(Array.from({ length: 9 }, (_, i) => near(100 + i)).join('|'))]);
+    expect(lit?.upTo).toBeLessThan(2_500);
+    const all = litOf(Array.from({ length: 50 }, () => text(near(900))));
+    const from = performance.now();
+    for (let i = 0; i < 20; i++) {
+      linePartsOf('a'.repeat(50_000), lit);
+      linePartsOf('A'.repeat(50_000), all);
+    }
+    expect(performance.now() - from).toBeLessThan(1_000);
   });
 
   it('a run without a gap isn’t gone through again from each of its letters', () => {

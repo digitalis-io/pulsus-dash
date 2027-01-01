@@ -2,7 +2,7 @@
  * Whether lines still come through a query once a label is filtered (T09 §4.9): the filters of every side count, also of
  * those that a press doesn't write.
  */
-import { canTry } from '../../../security/patternCost';
+import { canTry } from '../../../security/patternShape';
 import { hasLabel, type Facts, type Shared } from './facts';
 import { outputs, pairedBy, selectorsIn } from './labels';
 import {

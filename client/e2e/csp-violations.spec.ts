@@ -53,7 +53,7 @@ test.describe('e2e:csp-violations', () => {
       expect(await page.evaluate(() => window.__cspViolations), url).toEqual([]);
     }
 
-    // The PromQL page: the editor, its completion popup, a hint, a press on a list and a card made wider.
+    // The PromQL page: the editor, its completion popup, a hint, a press on a list and the sidebar made wider.
     await open(page, EXPLORE_RESULT);
     await expect(page.getByRole('table').getByRole('row')).toHaveCount(4);
     await page.getByRole('textbox', { name: 'PromQL query' }).click();
@@ -63,7 +63,7 @@ test.describe('e2e:csp-violations', () => {
     await page.keyboard.press('Escape');
     await page.locator('[data-tray="metric"] [data-type]').first().hover();
     await page.getByRole('tooltip').waitFor();
-    await page.getByRole('separator', { name: 'Width of Metrics, beside Labels' }).focus();
+    await page.getByRole('separator', { name: 'Sidebar width' }).focus();
     await page.keyboard.press('ArrowRight');
     await page.getByRole('button', { name: /^max, / }).click();
     await expect.poll(() => page.url()).toContain('max');

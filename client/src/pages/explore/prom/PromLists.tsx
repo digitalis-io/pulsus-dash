@@ -139,17 +139,17 @@ export interface PromListsProps {
 }
 
 export interface PromFit {
-  /** The best first. */
-  readonly metrics: readonly Metric[];
+  /** To start from, the best first, and how many there are of what was chosen; null: nothing was. */
+  readonly tiles: { readonly metrics: readonly Metric[]; readonly n: number | null };
   readonly n: number;
   readonly total: number;
   /** Whether `n` counts the filters too. */
   readonly isKnown: boolean;
   /** The filter that leaves nothing of the metric's series; null: there are some, or nobody knows. */
   readonly empties: { readonly label: string; readonly words: string; readonly n: number } | null;
-  /** Something was chosen that they fit. */
-  readonly narrowed: boolean;
 }
+
+export const NO_TILES: PromFit['tiles'] = { metrics: [], n: null };
 
 /** Keeps a list of names in the state only when it has changed. */
 function useSeen(): readonly [readonly string[], (names: readonly string[]) => void] {
@@ -572,16 +572,16 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const total = shown.total?.n ?? 0;
   const fits = shown.fit?.n ?? 0;
   /** To start from. Once a metric is chosen they stay as they are until its chart is there: nothing is read for them any more. */
-  const tiles = useRef<readonly Metric[]>([]);
+  const tiles = useRef<PromFit['tiles']>(NO_TILES);
   useEffect(() => {
-    if (list.chosen.length === 0) tiles.current = list.good.slice(0, TILES);
+    if (list.chosen.length === 0)
+      tiles.current = { metrics: list.good.slice(0, TILES), n: shown.narrowed ? fits : null };
     onFit({
-      metrics: tiles.current,
+      tiles: tiles.current,
       n: fits,
       total,
       isKnown: shown.isKnown,
       empties,
-      narrowed: shown.narrowed,
     });
   }, [onFit, list, total, fits, shown.narrowed, shown.isKnown, empties]);
 
