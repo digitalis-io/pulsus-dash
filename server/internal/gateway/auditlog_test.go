@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -16,6 +18,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -124,9 +128,13 @@ func (s auditStub) AuditExport(_ context.Context, _ *core.RequestCtx, f core.Aud
 }
 
 // auditServer serves the routes over a real connection with the bounds given.
-func auditServer(t *testing.T, times auditTimes, pages func(f core.AuditFilter, format string) core.AuditPages) *httptest.Server {
+func auditServer(t *testing.T, times auditTimes, pages func(f core.AuditFilter, format string) core.AuditPages, with ...func(*Deps)) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewUnstartedServer(New(Deps{AuditLog: auditStub{pages: pages}, Org: core.OrgID(uuid.New()), audits: times}))
+	d := Deps{AuditLog: auditStub{pages: pages}, Org: core.OrgID(uuid.New()), audits: times}
+	for _, f := range with {
+		f(&d)
+	}
+	srv := httptest.NewUnstartedServer(New(d))
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.Start()
 	t.Cleanup(srv.Close)
@@ -157,11 +165,11 @@ func getExport(t *testing.T, srv *httptest.Server, query string, kv ...string) (
 	return res, string(b), err
 }
 
-// The two forms: a table whose cells no spreadsheet takes for a formula, and lines of JSON, each the entry as GET /audit/{id} has it, with a last one that says that it is whole.
+// The two forms: a table whose cells no spreadsheet takes for a formula, also one that splits at semicolons, and lines of JSON, each the entry as GET /audit/{id} has it. Both end with a line that says that the file is whole, and how many entries it has.
 func TestAuditExportForms(t *testing.T) {
 	v := auditView(7)
-	v.Name, v.Version, v.ResourceID, v.RequestID, v.Diff = "=1+1", 3, "-2", "@cmd", []byte(`{"text": "a \"quote\",\n<b>"}`)
-	v.Actor = core.Actor{Kind: core.ActorUser, ID: uuid.UUID{1}, Name: "+49 \"Ada\",\nLovelace", Token: uuid.UUID{2}, TokenName: "\tt", Address: netip.MustParseAddr("192.0.2.7")}
+	v.Name, v.Version, v.ResourceID, v.RequestID, v.Diff = "=1+1;b;=2;\"-3", 3, "-2", "@cmd", []byte(`{"text": "a \"quote\",\n<b>"}`)
+	v.Actor = core.Actor{Kind: core.ActorUser, ID: uuid.UUID{1}, Name: "+49 \"Ada\",\n@Lovelace\n\"=1", Token: uuid.UUID{2}, TokenName: "\tt", Address: netip.MustParseAddr("192.0.2.7")}
 	plain := auditView(6)
 	plain.Name = "a=b"
 	var filter core.AuditFilter
@@ -182,9 +190,10 @@ func TestAuditExportForms(t *testing.T) {
 		t.Errorf("the filter %+v, want %+v", filter, want)
 	}
 	rows, err := csv.NewReader(strings.NewReader(body)).ReadAll()
-	want := [][]string{{"time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "version", "request_id", "diff"},
-		{"1970-01-01T00:00:00.000007Z", "user", uuid.UUID{1}.String(), "'+49 \"Ada\",\nLovelace", uuid.UUID{2}.String(), "'\tt", "192.0.2.7", "secret.set", "create", "secret", "'-2", "", "'=1+1", "3", "'@cmd", `{"text": "a \"quote\",\n<b>"}`},
-		{"1970-01-01T00:00:00.000006Z", "system", "", "System", "", "", "", "secret.set", "create", "secret", "s", "", "a=b", "", "", `{"n": 1}`}}
+	want := [][]string{{"id", "time", "actor_kind", "actor_id", "actor", "token_id", "token", "address", "action", "change", "resource_kind", "resource_id", "subject", "resource", "version", "request_id", "diff"},
+		{"7", "1970-01-01T00:00:00.000007Z", "user", uuid.UUID{1}.String(), "'+49 \"Ada\",\n'@Lovelace\n'\"=1", uuid.UUID{2}.String(), "'\tt", "192.0.2.7", "secret.set", "create", "secret", "'-2", "", "'=1+1;b;'=2;'\"-3", "3", "'@cmd", `{"text": "a \"quote\",\n<b>"}`},
+		{"6", "1970-01-01T00:00:00.000006Z", "system", "", "System", "", "", "", "secret.set", "create", "secret", "s", "", "a=b", "", "", `{"n": 1}`},
+		append([]string{"end", "2"}, make([]string, 15)...)}
 	if err != nil || !reflect.DeepEqual(rows, want) {
 		t.Errorf("csv:\n%q\nwant\n%q, %v", rows, want, err)
 	}
@@ -205,9 +214,11 @@ func TestAuditExportRefused(t *testing.T) {
 			t.Errorf("%q: %d %s, want %s", q, res.StatusCode, body, want)
 		}
 	}
-	// Another site's page can't make a browser write entries and read the whole log.
-	if res, body, _ := getExport(t, srv, "format=csv", "Sec-Fetch-Site", "cross-site"); res.StatusCode != 403 || !strings.Contains(body, "cross_origin") {
-		t.Errorf("from another site: %d %s", res.StatusCode, body)
+	// The page of another site, or of another host of ours, can't make a browser write entries and read the whole log.
+	for _, site := range []string{"cross-site", "same-site", "none"} {
+		if res, body, _ := getExport(t, srv, "format=csv", "Sec-Fetch-Site", site); res.StatusCode != 403 || !strings.Contains(body, "cross_origin") {
+			t.Errorf("%s: %d %s", site, res.StatusCode, body)
+		}
 	}
 	// Until the first byte is out it can say what is wrong.
 	for range 2 {
@@ -244,18 +255,23 @@ func TestAuditExportBrokenOff(t *testing.T) {
 			})
 			for _, q := range []string{"format=jsonl", "format=csv"} {
 				for _, coding := range []string{"gzip", "identity"} {
-					if res, body, err := getExport(t, srv, q, "Accept-Encoding", coding); res.StatusCode != 200 || err == nil || body == "" || strings.Contains(body, `"end"`) {
+					if res, body, err := getExport(t, srv, q, "Accept-Encoding", coding); res.StatusCode != 200 || err == nil || body == "" || strings.Contains(body, `"end"`) || strings.Contains(body, "\nend,") {
 						t.Errorf("%s, %s: %d, %d bytes, %v; want it cut off", q, coding, res.StatusCode, len(body), err)
 					}
+				}
+				// To HTTP/1.0 the end of the connection is the end of the file.
+				if head, _, err := exportHTTP10(t, srv, q); !strings.HasPrefix(head, "HTTP/1.0 200") || !errors.Is(err, syscall.ECONNRESET) {
+					t.Errorf("%s over HTTP/1.0: %q, %v; want the connection reset", q, head, err)
 				}
 			}
 		})
 	}
+	said := &logged{}
 	srv := auditServer(t, auditTimes{piece: 200 * time.Millisecond}, func(core.AuditFilter, string) core.AuditPages {
 		return func(ctx context.Context) ([]core.AuditView, bool, error) {
 			return []core.AuditView{big}, true, ctx.Err()
 		}
-	})
+	}, func(d *Deps) { d.Logger = slog.New(slog.NewTextHandler(said, nil)) })
 	begin := func() (*http.Response, context.CancelFunc) {
 		ctx, cancel := context.WithCancel(t.Context())
 		r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+auditRoute+"/export?format=jsonl", nil)
@@ -280,6 +296,9 @@ func TestAuditExportBrokenOff(t *testing.T) {
 		defer cancel()
 	}
 	res, cancel := begin()
+	if n := strings.Count(said.String(), "msg=audit_export_cut reason=stopped_reading"); n != 2 {
+		t.Errorf("%d of the two that read nothing are in the log:\n%s", n, said)
+	}
 	stop := make(chan struct{})
 	go func() { _, _ = io.Copy(io.Discard, res.Body); close(stop) }()
 	if res, body, _ := getExport(t, srv, "format=csv"); res.StatusCode != 429 || !strings.Contains(body, "audit.export.busy") || res.Header.Get("Retry-After") == "" {
@@ -290,4 +309,106 @@ func TestAuditExportBrokenOff(t *testing.T) {
 	res, cancel = begin()
 	cancel()
 	_ = res.Body.Close()
+	if n := strings.Count(said.String(), "audit_export_cut"); n != 2 {
+		t.Errorf("who went away is in the log too:\n%s", said)
+	}
+}
+
+// logged is a log that is written while it is read.
+type logged struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logged) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logged) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// exportHTTP10 asks for an export as a proxy does that speaks HTTP/1.0 to the server.
+func exportHTTP10(t *testing.T, srv *httptest.Server, query string) (head, body string, err error) {
+	t.Helper()
+	c, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if _, err := io.WriteString(c, "GET "+auditRoute+"/export?"+query+" HTTP/1.0\r\nHost: dash.test\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(c)
+	head, body, _ = strings.Cut(string(b), "\r\n\r\n")
+	return head, body, err
+}
+
+// A whole export over HTTP/1.0 ends as any answer does.
+func TestAuditExportHTTP10(t *testing.T) {
+	srv := auditServer(t, auditTimes{}, func(core.AuditFilter, string) core.AuditPages {
+		n := 0
+		return func(context.Context) ([]core.AuditView, bool, error) { n++; return []core.AuditView{auditView(n)}, n < 3, nil }
+	})
+	if head, body, err := exportHTTP10(t, srv, "format=csv"); err != nil || !strings.HasPrefix(head, "HTTP/1.0 200") || !strings.HasSuffix(body, "\nend,3,,,,,,,,,,,,,,,\n") {
+		t.Errorf("%q, %v\n%s", head, err, body)
+	}
+}
+
+// unit:audit-export-stopping: a server that stops cuts a running export at once, also one whose caller reads nothing, so that it holds no roll up, and says so in its log.
+func TestAuditExportStopping(t *testing.T) {
+	big := auditView(1)
+	big.Diff = []byte(`"` + strings.Repeat("0123456789abcdef", 1<<16) + `"`)
+	for _, reads := range []bool{true, false} {
+		said, out := &logged{}, make(chan struct{}, 1)
+		stopping, stop := context.WithCancel(t.Context())
+		defer stop()
+		srv := auditServer(t, auditTimes{}, func(core.AuditFilter, string) core.AuditPages {
+			return func(ctx context.Context) ([]core.AuditView, bool, error) {
+				select {
+				case out <- struct{}{}:
+				default:
+				}
+				return []core.AuditView{big}, true, ctx.Err()
+			}
+		}, func(d *Deps) { d.Logger, d.Stopping = slog.New(slog.NewTextHandler(said, nil)), stopping })
+		r, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+auditRoute+"/export?format=jsonl", nil)
+		r.Header.Set("Accept-Encoding", "identity")
+		res, err := srv.Client().Do(r)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatal(res, err)
+		}
+		end := make(chan error, 1)
+		if reads {
+			go func() { _, err := io.Copy(io.Discard, res.Body); end <- err }()
+		}
+		for idle := false; !idle; { // until it waits for the caller, or for a moment while the caller reads
+			select {
+			case <-out:
+				idle = reads
+			case <-time.After(500 * time.Millisecond):
+				idle = true
+			}
+		}
+		stop()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := srv.Config.Shutdown(ctx); err != nil {
+			_ = res.Body.Close()
+			t.Fatalf("reads %t: the server doesn't stop: %v", reads, err)
+		}
+		if reads {
+			if err := <-end; err == nil {
+				t.Error("the file looks whole")
+			}
+		}
+		_ = res.Body.Close()
+		if !strings.Contains(said.String(), "msg=audit_export_cut reason=server_stopping") {
+			t.Errorf("reads %t: not in the log: %s", reads, said)
+		}
+	}
 }

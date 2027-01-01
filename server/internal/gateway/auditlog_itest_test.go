@@ -17,9 +17,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auditlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
-	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -446,6 +448,83 @@ func TestAuditExportAccess(t *testing.T) {
 			srv.Close()
 			if whole := strings.Contains(body, `"end":true`); res.StatusCode != 200 || (err != nil) != c.cut || whole == c.cut || c.cut && read != 2 {
 				t.Errorf("%s: %d, %d pages read, whole %t, %v", c.what, res.StatusCode, read, whole, err)
+			}
+		}
+	})
+}
+
+// itest:audit-export-thing (ENT-018): an export of one thing stays with that thing, whatever becomes of it or of its uid between two pages. No entry is lost, and each is as it is to be told at that moment.
+func TestAuditExportThing(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		ada := e.own(e.ada, core.RoleAdmin)
+		db, err := store.Open(t.Context(), e.tdb.AppURL, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		pol, err := redact.NewLoader(redact.LoaderOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, rc := auditlog.New(db, pol), &core.RequestCtx{Org: e.org, Actor: core.LocalActor()}
+		board := func(uid, title string) {
+			e.may(ada, "POST", "/boards", `{"uid":"`+uid+`","folder":"root","spec":`+auditSpec(title)+`}`)
+		}
+		query := func(uid, title string) {
+			e.may(ada, "POST", "/saved-queries", `{"uid":"`+uid+`","title":"`+title+`","area":"shared","spec":{"lang":"promql","queries":[{"ref":"A","text":"up"}]}}`)
+		}
+		dropQuery := func(uid string) {
+			e.may(ada, "DELETE", "/saved-queries/"+uid, "", "If-Match", `"`+storetest.QueryString(t, e.tdb.SuperURL, "SELECT etag::text FROM saved_queries WHERE uid = '"+uid+"'")+`"`)
+		}
+		for _, c := range []struct {
+			what, kind, uid string
+			make            func(uid, title string)
+			change          func(uid string)
+			told            int // of those after the change, how many aren't withheld; they say a subject
+		}{
+			{"moved to Personal", "board", "moved", board, func(uid string) { e.may(ada, "PUT", "/boards/"+uid+"/folder", `{"folder":"personal","confirm":true}`) }, 0},
+			{"deleted", "saved_query", "gone", query, dropQuery, 0},
+			{"its uid taken by another", "saved_query", "taken", query, func(uid string) { dropQuery(uid); query(uid, "New") }, 0},
+			{"its uid taken by another", "board", "taken", board, func(uid string) {
+				e.may(ada, "DELETE", "/boards/"+uid, "", "If-Match", `"1"`)
+				board(uid, "New")
+			}, 451},
+		} {
+			c.make(c.uid, "Old")
+			id := storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM "+map[string]string{"board": "boards", "saved_query": "saved_queries"}[c.kind]+" WHERE uid = '"+c.uid+"'")
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, resource_kind, resource_id, subject_id, hash)
+				SELECT $1, 13, now() + g * interval '1 microsecond', gen_random_uuid(), 'local', $2 || '.update', $2, $3, CASE WHEN g % 2 = 0 THEN $4::uuid END, sha256('x') FROM generate_series(1, 1400) g`, uuid.UUID(e.org), c.kind, c.uid, id)
+			time.Sleep(20 * time.Millisecond) // all of them are before the export
+			next, err := log.AuditExport(t.Context(), rc, core.AuditFilter{Resource: &core.AuditResource{Kind: c.kind, ID: c.uid}}, "csv")
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, told, more := 0, 0, true
+			for pages := 1; more; pages++ {
+				var page []core.AuditView
+				if page, more, err = next(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				for i, v := range page {
+					switch {
+					case pages == 1 && (v.Withheld || v.Name != "Old"), v.Name == "New", v.Withheld && v.Name != "":
+						t.Fatalf("%s %s, page %d: %+v", c.kind, c.what, pages, v)
+					case pages > 1 && !v.Withheld:
+						told++
+					}
+					if i%100 == 0 {
+						one, err := log.AuditEntry(t.Context(), rc, v.At)
+						if err != nil || one.Withheld != v.Withheld || one.Name != v.Name || !reflect.DeepEqual(one.Exists, v.Exists) {
+							t.Errorf("%s %s: the export has %+v, the entry %+v, %v", c.kind, c.what, v, one, err)
+						}
+					}
+				}
+				if entries += len(page); pages == 1 {
+					c.change(c.uid)
+				}
+			}
+			if entries != 1401 || told != c.told {
+				t.Errorf("%s %s: %d entries, want 1401; %d told after the change, want %d", c.kind, c.what, entries, told, c.told)
 			}
 		}
 	})
