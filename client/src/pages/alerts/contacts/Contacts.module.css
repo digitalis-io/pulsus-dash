@@ -668,13 +668,17 @@
 }
 
 /* Beside the open menu in a small window: the words alone, whole. */
-@container (width < 270px) {
+@container (width < 300px) {
   .table tr > :is(th, td) {
     padding-inline: var(--space-1) 0;
   }
 
   .table tr > :first-child {
     padding-inline-start: 0;
+  }
+
+  .table tbody td {
+    overflow-wrap: anywhere;
   }
 
   .kind > [aria-hidden='true'] {
