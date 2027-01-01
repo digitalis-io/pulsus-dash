@@ -89,9 +89,13 @@ test.describe('e2e:table-panel (fake)', () => {
       {
         id: 'p-1',
         title: 'Hosts',
-        text: 'table_cpu',
+        text: '',
         grid: [0, 0, 8, 10],
-        vis: { kind: 'table', options: { filters } },
+        queries: [
+          { ref: 'A', lang: 'promql', text: 'table_cpu' },
+          { ref: 'B', lang: 'promql', text: 'table_mem' },
+        ],
+        vis: { kind: 'table', options: { joinBy: ['instance'], filters } },
       },
     ]);
     await page.goto(boardUrl(uid));
