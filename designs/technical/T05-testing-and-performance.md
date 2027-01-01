@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.313-rc · 2027-01-01 |
+| **Version** | 1.314-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1317,7 +1317,7 @@ the merge train), nightly (release blocker).
 | `unit:hash-gate` | #60: 200 at once: never over 2 running, one place for known devices, 28 strangers wait and 4 known devices more | PR | yes |
 | `unit:cross-origin` | #60: Every writing route refuses another site; without `Sec-Fetch-Site`, `Origin` against `Host` refuses only while sign-in is on and is logged with both hosts; the development proxy's shape passes | PR | yes |
 | `itest:sign-in-same-answer` | #60: Unknown, disabled, wrong and expired: one answer after one hash run and one question for the device each | PR | yes |
-| `itest:sign-in-throttle` | #60: Each limit with a set clock over two servers; 50 guesses at once count as 50; a known browser goes on; what is taken back; 300 failures of one client behind a trusted proxy keep out nobody else | PR | yes |
+| `itest:sign-in-throttle` | #60: Each limit with a set clock over two servers; the third wrong password holds an account and address back for 15 minutes, the right one too, and nobody's e-mail alike; a second while three are undecided; `users unlock`; `TestSignInAtOnce`: eight at once on two servers, beside an unlock, without a deadlock; 50 guesses at once count as 50; a known browser goes on; what is taken back; 300 failures of one client behind a trusted proxy keep out nobody else | PR | yes |
 | `itest:session-lifecycle` | #60: No session under an id the browser brought; both expiries; what ends a session holds on another server within 2 s; 50 rounds of a change between the check and the session | PR | yes |
 | `itest:session-db-away` | #60: Without the database a session is served for 60 s, then 503, never 401, and the switch stays | PR | yes |
 | `itest:sessions-definer` | #60: `pulsus_app` reaches no hash and no session but through the functions, and not those of another organisation | PR | yes |
@@ -2532,3 +2532,4 @@ Meta-testing:
 | 1.311-rc | 2027-01-01 | #992: §7.1 `itest:audit-check-command` |
 | 1.312-rc | 2027-01-01 | #992: §7.1 `unit:audit-check-page`, `unit:audit-check-text`; `unit:audit-api`, `e2e:audit`, `e2e:audit-http` and `golden:audit` have the check of the log |
 | 1.313-rc | 2027-01-01 | §7.1 `unit:matcher`, `prop:matcher` in place of `unit:pattern-shape`; `unit:line-parts`; `unit:table-filter-state`; `unit:start-imports` |
+| 1.314-rc | 2027-01-01 | #60: §7.1 `itest:sign-in-throttle`: the third wrong password, `users unlock` |

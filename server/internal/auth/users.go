@@ -470,6 +470,17 @@ func (s *Service) SetPassword(ctx context.Context, by core.Actor, u core.User, p
 	return err
 }
 
+// Unlock forgets every wrong password for the account, so that the user needn't wait any more. What was counted of an address
+// stays, since it may be for others.
+func (s *Service) Unlock(ctx context.Context, by core.Actor, u core.User, requestID string) error {
+	return s.changing(ctx, by, nil, func(ctx context.Context, tx *store.OrgTx) error {
+		if err := tx.ClearAccountFailures(ctx, accountKey(u.Email)); err != nil {
+			return err
+		}
+		return audit(ctx, tx, by, "user.unlock", u.ID, requestID, nil)
+	})
+}
+
 // ResetPassword gives a user a random temporary password, valid 72 h, and returns it, this once. It ends their
 // sessions and clears every counter of the account. The last administrator with a password of their own can't
 // be reset (core.ErrLastAdmin): they would have 72 h left; SetPassword is for them.

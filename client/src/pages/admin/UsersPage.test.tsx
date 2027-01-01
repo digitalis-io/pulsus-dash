@@ -474,6 +474,12 @@ describe('unit:users-page', () => {
       );
     expect(refusalOf(e('sign_in.busy'), null, true).text).toMatch(/^Not done: the server is busy/);
     expect(refusalOf(e('sign_in.throttled'), null, true).text).toMatch(/^Not done: too many wrong/);
+    const held = new ApiError('unknown', 'x', {
+      detail: { hint: { reason: 'sign_in.throttled', retryAfter: '840' } },
+    });
+    expect(refusalOf(held, null, true).text).toBe(
+      'Not done: too many wrong passwords. Try again in 14 minutes.',
+    );
     expect(refusalOf(e(), null, true).text).toMatch(
       /may or may not have been done, and a password/,
     );

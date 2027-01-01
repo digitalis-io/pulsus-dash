@@ -6,9 +6,9 @@ import { ApiError } from '../types';
 import { UserChangedError } from '../users';
 import { HttpUsers } from './users';
 
-function api(status: number, body: unknown) {
+function api(status: number, body: unknown, headers = {}) {
   const fetch = vi.fn<(r: Request) => Promise<Response>>(() =>
-    Promise.resolve(Response.json(body, { status })),
+    Promise.resolve(Response.json(body, { status, headers })),
   );
   return { fetch, users: new HttpUsers(createClient<paths>({ baseUrl: 'http://x.test', fetch })) };
 }
@@ -51,4 +51,12 @@ it('a stale etag brings the user as they are now; any other conflict its reason'
   const e: unknown = await last.edit('u-ben', '1', {}).catch((x: unknown) => x);
   expect(e).toBeInstanceOf(ApiError);
   expect(e).toMatchObject({ kind: 'conflict', detail: { hint: { reason: 'users.last_admin' } } });
+});
+
+it('too many wrong passwords bring how long to wait', async () => {
+  const error = { code: 'unavailable', message: 'x', hint: { reason: 'sign_in.throttled' } };
+  const { users } = api(429, { error }, { 'Retry-After': '900' });
+  await expect(users.reset('u-ben', '1', 'mine')).rejects.toMatchObject({
+    detail: { hint: { reason: 'sign_in.throttled', retryAfter: '900' } },
+  });
 });
