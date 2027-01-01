@@ -5,7 +5,6 @@
  */
 import { useCallback, useState, type JSX } from 'react';
 import { useParams } from 'react-router';
-import type { TraceAttribute } from '../../../api/traces';
 import { isApiError } from '../../../api/types';
 import { errorView } from '../../../explore/statusText';
 import { to } from '../../../i18n/messages.tracesOne';
@@ -15,6 +14,7 @@ import { cx } from '../../../kit/cx';
 import { EmptyState } from '../../../kit/EmptyState';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useOneTraceParams } from '../../../state/useOneTraceParams';
+import type { TraceSplit } from '../../../traces/read/protocol';
 import { TraceTrouble } from '../../../traces/read/store';
 import { likedSplit, likeSplit } from './liked';
 import { Reading } from './Reading';
@@ -70,7 +70,7 @@ function One({ tenant, id }: { tenant: string; id: string }): JSX.Element {
   usePageTitle(cols === null || cols.n === 0 ? tr('title.one') : stepName({ cols }, 0));
 
   const onSplit = useCallback(
-    (by: TraceAttribute) => {
+    (by: TraceSplit) => {
       likeSplit(by);
       set({ split: by }, { replace: false });
     },

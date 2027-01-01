@@ -18,6 +18,7 @@ import {
   rowsOf,
   TOP,
   trackBox,
+  type LaneColour,
   type Rows,
   type Scene,
   type Sight,
@@ -65,16 +66,18 @@ export interface Painted {
 }
 
 const FAMILY = font.family.ui;
-const fontOf = (px: number, weight: number): string =>
+export const fontOf = (px: number, weight: number): string =>
   `${String(weight)} ${String(px)}px ${FAMILY}`;
 
-interface Canvas {
+export interface Canvas {
   readonly g: CanvasRenderingContext2D;
   readonly w: number;
   readonly h: number;
+  /** Where the names end. */
+  readonly names: number;
 }
 
-function round(
+export function round(
   g: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -87,7 +90,7 @@ function round(
 }
 
 /** Hatching over a box: its parent wasn't received, or it is one of many side by side. */
-function hatch(
+export function hatch(
   g: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -112,7 +115,7 @@ function hatch(
   g.restore();
 }
 
-interface Colours {
+export interface Colours {
   readonly text: string;
   readonly muted: string;
   readonly grid: string;
@@ -124,7 +127,7 @@ interface Colours {
   readonly ground: string;
 }
 
-const coloursOf = (theme: ThemeName): Colours => {
+export const coloursOf = (theme: ThemeName): Colours => {
   const c = colour[theme];
   return {
     text: c.text,
@@ -146,7 +149,7 @@ export function paint(
   v: Sight,
   m: Marks,
 ): Painted {
-  const c: Canvas = { g, w, h };
+  const c: Canvas = { g, w, h, names: NAMES_W };
   const ink = coloursOf(s.theme);
   const rows = rowsOf(s, h);
   g.textBaseline = 'middle';
@@ -184,18 +187,64 @@ function ground({ g, w }: Canvas, s: Scene, r: Rows, ink: Colours): void {
   });
 }
 
-function axis({ g, w, h }: Canvas, v: Sight, ink: Colours): void {
+export function axis({ g, w, h, names }: Canvas, v: Sight, ink: Colours): void {
   g.font = fontOf(11.5, 450);
   const { at, step } = ticks(v.from, v.to, w > 1000 ? 9 : 5);
   for (const ns of at) {
-    const x = pxOf(ns, v, w);
+    const x = pxOf(ns, v, w, names);
     g.fillStyle = ink.grid;
     g.fillRect(Math.round(x), TOP, 1, h);
     g.fillStyle = ink.muted;
-    g.textAlign = x < NAMES_W + 8 ? 'left' : 'center';
+    g.textAlign = x < names + 8 ? 'left' : 'center';
     if (x < w - 20) g.fillText(moment(ns, step), x, 16);
   }
   g.textAlign = 'left';
+}
+
+export interface StepPlace {
+  /** What is in sight of it, and where it ends. */
+  readonly from: number;
+  readonly wide: number;
+  readonly to: number;
+  readonly y: number;
+  readonly h: number;
+}
+
+/** A step with what is odd about it: hatched, a bar where it failed, an open end. Returns how many shapes it took. */
+export function stepBox(
+  g: CanvasRenderingContext2D,
+  s: Scene,
+  i: number,
+  { from, wide, to, y, h }: StepPlace,
+  { fill }: LaneColour['held'],
+  strong: string,
+  ink: Colours,
+  hatched = false,
+): number {
+  let shapes = 1;
+  g.fillStyle = fill;
+  g.fillRect(from, y, wide, h);
+  const flags = s.cols.flags[i] ?? 0;
+  if (hatched || (flags & (FLAG.orphan | FLAG.ring)) !== 0) {
+    hatch(g, from, y, wide, h, strong);
+    shapes++;
+  }
+  if (s.cols.status[i] === FAILED && to - from > 3) {
+    g.fillStyle = ink.failing;
+    g.fillRect(to - 2.5, y, 2, h);
+    shapes++;
+  }
+  if ((flags & FLAG.running) !== 0) {
+    // Its end isn't known: it fades out.
+    g.fillStyle = fill;
+    for (const k of [0, 1, 2]) {
+      g.globalAlpha = 0.7 - 0.25 * k;
+      g.fillRect(to + 1 + 4 * k, y, 3, h);
+    }
+    g.globalAlpha = 1;
+    shapes += 3;
+  }
+  return shapes;
 }
 
 /** All steps, one by one or as how many work at once. */
@@ -239,29 +288,16 @@ function tracks(
       const from = Math.max(x, NAMES_W - 1);
       const wide = Math.max(Math.min(to, w + 1) - from - 0.5, 1);
       const step = s.waits[i] === 1 || (facts.held[i] ?? 0) > 0 ? col.waits : col.works;
-      g.fillStyle = step.fill;
-      g.fillRect(from, y, wide, h);
-      count.shapes++;
-      const flags = cols.flags[i] ?? 0;
-      if ((flags & (FLAG.orphan | FLAG.ring)) !== 0 || level === LEVELS) {
-        hatch(g, from, y, wide, h, col.held.fill);
-        count.shapes++;
-      }
-      if (cols.status[i] === FAILED && to - x > 3) {
-        g.fillStyle = ink.failing;
-        g.fillRect(to - 2.5, y, 2, h);
-        count.shapes++;
-      }
-      if ((flags & FLAG.running) !== 0) {
-        // Its end isn't known: it fades out.
-        g.fillStyle = step.fill;
-        for (const k of [0, 1, 2]) {
-          g.globalAlpha = 0.7 - 0.25 * k;
-          g.fillRect(to + 1 + 4 * k, y, 3, h);
-        }
-        g.globalAlpha = 1;
-        count.shapes += 3;
-      }
+      count.shapes += stepBox(
+        g,
+        s,
+        i,
+        { from, wide, to, y, h },
+        step,
+        col.held.fill,
+        ink,
+        level === LEVELS,
+      );
     }
   });
   return { ...count, heaped };
@@ -317,7 +353,7 @@ function silhouette(
   g.fill();
 }
 
-interface Hold {
+export interface Hold {
   readonly lane: number;
   /** The step that held most of it, and its stretch, ns. */
   i: number;
@@ -329,9 +365,15 @@ interface Hold {
   readonly cell: number;
 }
 
-/** The path in sight: neighbours in a lane that share `grid` px are one. */
-function holds(s: Scene, v: Sight, w: number, grid: number): Hold[] {
-  const { path, laneOf } = s.facts;
+/** The path in sight: neighbours in a lane, or in a row (`placeOf`), that share `grid` px are one. */
+export function holds(
+  s: Scene,
+  v: Sight,
+  { w, names }: Pick<Canvas, 'w' | 'names'>,
+  grid: number,
+  placeOf: (i: number) => number,
+): Hold[] {
+  const { path } = s.facts;
   const out: Hold[] = [];
   if (path === null) return out;
   const lastOf = new Map<number, Hold>();
@@ -341,8 +383,8 @@ function holds(s: Scene, v: Sight, w: number, grid: number): Hold[] {
     if (from > v.to) break;
     const until = path.to[k] ?? 0;
     const i = path.span[k] ?? 0;
-    const lane = laneOf[i] ?? 0;
-    const [x, to] = [pxOf(from, v, w), pxOf(until, v, w)];
+    const lane = placeOf(i);
+    const [x, to] = [pxOf(from, v, w, names), pxOf(until, v, w, names)];
     const last = lastOf.get(lane);
     if (last !== undefined && to - x < grid && Math.floor(x / grid) === last.cell) {
       last.to = Math.max(last.to, to);
@@ -366,9 +408,11 @@ function baton(
   ink: Colours,
   room: number,
 ): number {
-  let of = holds(s, v, w, 1);
+  const laneOf = (i: number): number => s.facts.laneOf[i] ?? 0;
+  let of = holds(s, v, { w, names: NAMES_W }, 1, laneOf);
   // Two shapes for each at most: the box, and its end where it failed.
-  for (let grid = 2; of.length * 2 > room; grid *= 2) of = holds(s, v, w, grid);
+  for (let grid = 2; of.length * 2 > room; grid *= 2)
+    of = holds(s, v, { w, names: NAMES_W }, grid, laneOf);
   // Many lines side by side would be a grey wall.
   const crowded = of.length > MANY;
   const faint = Math.min(0.16, 60 / of.length);
@@ -470,10 +514,10 @@ function write(
   if (!put(long, plain, 8, true)) put(brief, plain, 8, true);
 }
 
-function answered({ g, w, h }: Canvas, s: Scene, v: Sight, ink: Colours): void {
+export function answered({ g, w, h, names }: Canvas, s: Scene, v: Sight, ink: Colours): void {
   const { answeredAt } = s.facts;
   if (answeredAt >= s.cols.length || answeredAt < v.from || answeredAt > v.to) return;
-  const x = Math.round(pxOf(answeredAt, v, w)) + 0.5;
+  const x = Math.round(pxOf(answeredAt, v, w, names)) + 0.5;
   g.save();
   g.setLineDash([3, 3]);
   g.strokeStyle = ink.muted;
@@ -486,10 +530,16 @@ function answered({ g, w, h }: Canvas, s: Scene, v: Sight, ink: Colours): void {
 }
 
 /** At the foot, over whatever is drawn there. */
-function answeredWord({ g, w, h }: Canvas, s: Scene, v: Sight, word: string, ink: Colours): void {
+export function answeredWord(
+  { g, w, h, names }: Canvas,
+  s: Scene,
+  v: Sight,
+  word: string,
+  ink: Colours,
+): void {
   const { answeredAt } = s.facts;
   if (answeredAt >= s.cols.length || answeredAt < v.from || answeredAt > v.to) return;
-  const x = Math.round(pxOf(answeredAt, v, w));
+  const x = Math.round(pxOf(answeredAt, v, w, names));
   g.font = fontOf(11, 500);
   const wide = Math.ceil(g.measureText(word).width);
   const left = x + wide + 12 > w ? x - wide - 11 : x + 3;
@@ -513,15 +563,15 @@ function chosen({ g, w }: Canvas, s: Scene, r: Rows, v: Sight, i: number, ink: C
   g.stroke();
 }
 
-function cursor({ g, w, h }: Canvas, v: Sight, ns: number, ink: Colours): void {
-  const x = pxOf(ns, v, w);
-  if (x < NAMES_W - 40 || x > w + 40) return;
+export function cursor({ g, w, h, names }: Canvas, v: Sight, ns: number, ink: Colours): void {
+  const x = pxOf(ns, v, w, names);
+  if (x < names - 40 || x > w + 40) return;
   g.fillStyle = ink.accent;
   g.fillRect(Math.round(x) - 0.5, TOP - 6, 1.5, h);
   const word = moment(ns, (v.to - v.from) / CURSOR_STEPS);
   g.font = fontOf(11.5, 600);
   const wide = g.measureText(word).width + 12;
-  const at = Math.max(NAMES_W + wide / 2, Math.min(w - wide / 2, x));
+  const at = Math.max(names + wide / 2, Math.min(w - wide / 2, x));
   g.fillStyle = ink.accentFill;
   round(g, at - wide / 2, 5, wide, 19, 4);
   g.fill();

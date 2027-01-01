@@ -15,14 +15,15 @@ import {
 } from 'react';
 import { useBoxCanvas } from '../../../charts/useBoxCanvas';
 import { usePanZoom } from '../../../charts/usePanZoom';
-import { to } from '../../../i18n/messages.tracesOne';
+import { count, to } from '../../../i18n/messages.tracesOne';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { Tooltip } from '../../../kit/Tooltip';
+import { allRows } from '../../../traces/draw/rows';
 import { leastHeight, type Sight } from '../../../traces/draw/scene';
-import { FEEL, LanesView, type LanesTold } from './lanesView';
-import { StepTip } from './StepTip';
+import { FEEL, LanesView, type LanesTold, type Pointed } from './lanesView';
+import { RunTip, StepTip } from './StepTip';
 import { attributeWords } from './words';
 import styles from './OnePage.module.css';
 
@@ -32,7 +33,7 @@ export interface LanesHandle {
 }
 
 interface Tip {
-  readonly i: number;
+  readonly at: Pointed;
   readonly x: number;
   readonly y: number;
 }
@@ -45,12 +46,14 @@ export function Lanes({
   readonly ref?: Ref<LanesHandle>;
   readonly onTable: () => void;
 }): JSX.Element {
-  const { scene } = p;
-  const { lanes, by } = scene.facts;
+  const { scene, shown } = p;
+  const { lanes, by, rows } = scene.facts;
+  const steps = scene.cols.n - (scene.cols.madeUp ? 1 : 0);
   const [tip, setTip] = useState<Tip | null>(null);
   const [whole, setWhole] = useState(true);
   const thumb = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const [view] = useState(
     () =>
       new LanesView(setWhole, () => {
@@ -68,11 +71,15 @@ export function Lanes({
     onDouble: view.double,
   });
   useLayoutEffect(() => {
-    view.take(p, box, zoom, thumb.current);
+    view.take(p, box, zoom, thumb.current, scroll.current);
   });
   useEffect(() => {
-    stage.current?.style.setProperty('--least', String(leastHeight(lanes.length)));
-  }, [lanes.length]);
+    const el = stage.current;
+    el?.style.setProperty('--least', String(shown === null ? leastHeight(lanes.length) : 0));
+    // It is no higher than its rows.
+    if (shown === null) el?.style.removeProperty('--most');
+    else el?.style.setProperty('--most', String(allRows(shown)));
+  }, [lanes.length, shown]);
   useImperativeHandle(
     ref,
     () => ({
@@ -88,30 +95,60 @@ export function Lanes({
     if (view.key(e.key, e.shiftKey)) e.preventDefault();
   };
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>): void => {
-    if (e.buttons !== 0 || e.pointerType === 'touch') return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const i = view.point(e.clientX - r.left, e.clientY - r.top);
-    setTip(i < 0 ? null : { i, x: e.clientX, y: e.clientY });
+    if (e.pointerType === 'touch') return;
+    const [x, y] = placeOf(e);
+    if (e.buttons !== 0) {
+      view.drag(x, y);
+      return;
+    }
+    const at = view.point(x, y);
+    setTip(at === null ? null : { at, x: e.clientX, y: e.clientY });
   };
 
   return (
     <div ref={stage} className={cx(styles['stage'])} data-trace-lanes="">
-      <canvas
-        ref={canvas}
-        className={cx(styles['lanes'])}
-        tabIndex={0}
-        // It has keys of its own, and says what they lead to.
-        // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
-        role="application"
-        aria-roledescription={to('lanes.role')}
-        aria-label={to('lanes.label', { n: lanes.length, by: attributeWords(by) })}
-        data-whole={whole ? '' : undefined}
-        onKeyDown={onKeyDown}
-        onPointerMove={onPointerMove}
-        onPointerLeave={() => {
-          setTip(null);
+      {/* Rows scroll in here, and the canvas stays in sight: it draws those that are. */}
+      <div
+        ref={scroll}
+        className={cx(styles['scroll'], rows !== null && styles['rows'])}
+        onScroll={view.scrolled}
+        onWheelCapture={(e) => {
+          // Over the names the wheel is the browser's: it scrolls.
+          const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
+          if (!e.ctrlKey && !e.metaKey && !e.shiftKey && view.onNames(x)) e.stopPropagation();
         }}
-      />
+      >
+        <canvas
+          ref={canvas}
+          className={cx(styles['lanes'])}
+          tabIndex={0}
+          // It has keys of its own, and says what they lead to.
+          // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
+          role="application"
+          aria-roledescription={to('lanes.role')}
+          aria-label={
+            rows === null
+              ? to('lanes.label', { n: lanes.length, by: attributeWords(by) })
+              : to('rows.label', { n: count(steps) })
+          }
+          data-whole={whole && rows === null ? '' : undefined}
+          onKeyDown={onKeyDown}
+          onPointerMove={onPointerMove}
+          onPointerDown={(e) => {
+            if (e.pointerType !== 'touch' && e.button === 0) view.grab(...placeOf(e));
+          }}
+          onPointerUp={() => {
+            view.letGo();
+          }}
+          onPointerCancel={() => {
+            view.letGo();
+          }}
+          onPointerLeave={() => {
+            setTip(null);
+            view.leave();
+          }}
+        />
+      </div>
       <div className={cx(styles['zoom'])}>
         <Button
           className={cx(styles['small'])}
@@ -159,9 +196,20 @@ export function Lanes({
           view.drop();
         }}
       />
-      {tip !== null && <StepTip scene={scene} usual={p.usual(tip.i)} {...tip} />}
+      {tip !== null &&
+        ('i' in tip.at ? (
+          <StepTip scene={scene} i={tip.at.i} usual={p.usual(tip.at.i)} x={tip.x} y={tip.y} />
+        ) : (
+          <RunTip scene={scene} run={tip.at.run} x={tip.x} y={tip.y} />
+        ))}
     </div>
   );
+}
+
+/** Where the pointer is on the canvas. */
+function placeOf(e: PointerEvent<HTMLCanvasElement>): [x: number, y: number] {
+  const r = e.currentTarget.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
 }
 
 /** Where the view stands in the whole, for the pointer; with the keys Shift and an arrow move. Beside the thumb a press brings it there. */
