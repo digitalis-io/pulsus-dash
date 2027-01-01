@@ -10,7 +10,7 @@ import type { BoardVersionInfo, BoardVersionList } from '../../../api/boardHisto
 import { isApiError } from '../../../api/types';
 import { preloadRoute } from '../../../app/routeModules';
 import { useApi, useSession } from '../../../app/providers';
-import { formatDate, formatDayMonth } from '../../../i18n/format';
+import { formatDate } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
@@ -21,22 +21,16 @@ import { contextSearchString } from '../../../state/contextSearch';
 import { useClock, useTimeContext } from '../../../state/useTimeContext';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
-import { rowsOf, timeOf, writtenInPersonal, type Row, type Span } from './fold';
+import { byDay, dayNames } from '../../shared/history/days';
+import { Older } from '../../shared/history/Parts';
+import rows from '../../shared/history/Rows.module.css';
+import { listed, tbh } from '../../shared/history/text';
+import { rowsOf, timeOf, writtenInPersonal, type Span } from './fold';
 import styles from './History.module.css';
 import { EventRow, SavesRow, VersionRow, type RowContext } from './HistoryRows';
-import { listed, tbh } from './text';
 
 /** So many gaps are named; of more it says "some versions". */
 const SPANS_MAX = 4;
-const HOUR = 3_600_000;
-
-/** The day before the one of `now`: a day has 23 to 25 hours. */
-function dayBefore(now: number, dayOf: (ms: number) => string): string {
-  const today = dayOf(now);
-  for (let h = 1; h < 26; h++) if (dayOf(now - h * HOUR) !== today) return dayOf(now - h * HOUR);
-  return '';
-}
-
 /** "Versions 1 and 2", "Versions 1 to 5 and 7". */
 function which(all: readonly Span[]): string {
   const [first] = all;
@@ -60,28 +54,13 @@ function InPersonal({ mine, hidden }: ReturnType<typeof writtenInPersonal>): JSX
   return (
     <>
       {lines.map(([whose, all]) => (
-        <p key={whose} className={cx(styles['end'])}>
+        <p key={whose} className={cx(rows['end'])}>
           <AreaGlyph personal />
           {tbh(isOne(all) ? `private.${whose}.one` : `private.${whose}`, { which: which(all) })}
         </p>
       ))}
     </>
   );
-}
-
-interface Day {
-  readonly day: string;
-  readonly rows: readonly Row[];
-}
-function byDay(rows: readonly Row[], dayOf: (ms: number) => string): readonly Day[] {
-  const out: { day: string; rows: Row[] }[] = [];
-  for (const r of rows) {
-    const day = dayOf(timeOf(r));
-    const last = out.at(-1);
-    if (last?.day === day) last.rows.push(r);
-    else out.push({ day, rows: [r] });
-  }
-  return out;
 }
 
 function useHistory(tenant: string, uid: string) {
@@ -146,7 +125,7 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     const more = read.at(-1)?.more === true;
     return {
       head,
-      days: byDay(rowsOf(versions, events, head.version, dayOf), dayOf),
+      days: byDay(rowsOf(versions, events, head.version, dayOf), timeOf, dayOf),
       personal: writtenInPersonal(versions, head.version, more),
     };
   }, [read, timeZone]);
@@ -187,16 +166,7 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   }
 
   const { head, days, personal } = shown;
-  const dayOf = (ms: number): string => formatDate(ms, timeZone);
-  const today = dayOf(now);
-  const yesterday = dayBefore(now, dayOf);
-  const dayName = ({ day, rows: [first] }: Day): string => {
-    if (day === today) return tbh('today');
-    if (day === yesterday) return tbh('yesterday');
-    return first !== undefined && day.slice(-4) === today.slice(-4)
-      ? formatDayMonth(timeOf(first), timeZone)
-      : day;
-  };
+  const dayName = dayNames(now, timeZone);
   const row: RowContext = {
     self,
     live: head.deleted ? null : head.version,
@@ -217,7 +187,7 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     },
   };
   return (
-    <div className={cx(pages['page'], styles['page'])}>
+    <div className={cx(pages['page'], rows['room'], styles['page'])}>
       <div className={cx(styles['bar'])}>
         <p className={cx(styles['say'])}>{tbh(head.deleted ? 'deleted' : 'about')}</p>
         {!head.deleted && (
@@ -252,13 +222,18 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
           </Button>
         </div>
       )}
-      <section ref={card} tabIndex={-1} className={cx(styles['card'])} aria-label={tbh('list')}>
+      <section
+        ref={card}
+        tabIndex={-1}
+        className={cx(styles['card'], rows['days'])}
+        aria-label={tbh('list')}
+      >
         {days.map((d, i) => (
           <div key={d.day} role="group" aria-labelledby={`${heading}${String(i)}`}>
-            <h2 id={`${heading}${String(i)}`} className={cx(styles['day'])}>
-              {dayName(d)}
+            <h2 id={`${heading}${String(i)}`} className={cx(rows['day'])}>
+              {dayName(d.day, timeOf(d.rows[0]))}
             </h2>
-            <ol className={cx(styles['rows'])}>
+            <ol className={cx(rows['rows'])}>
               {d.rows.map((r) =>
                 r.kind === 'event' ? (
                   <EventRow key={`e${r.event.at}${r.event.kind}`} event={r.event} context={row} />
@@ -273,19 +248,13 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
         ))}
         {/* Older ones would only seem to mend a list that is old. */}
         {q.hasNextPage && !isOld && (
-          <div className={cx(styles['older'])}>
-            <Button
-              isPending={q.isFetchingNextPage}
-              onPress={() => {
-                void q.fetchNextPage();
-              }}
-            >
-              {tbh(
-                q.isFetchingNextPage ? 'older.loading' : q.isFetchNextPageError ? 'again' : 'older',
-              )}
-            </Button>
-            <span role="status">{q.isFetchNextPageError ? tbh('older.failed') : ''}</span>
-          </div>
+          <Older
+            isLoading={q.isFetchingNextPage}
+            failed={q.isFetchNextPageError ? tbh('older.failed') : ''}
+            onPress={() => {
+              void q.fetchNextPage();
+            }}
+          />
         )}
         <InPersonal {...personal} />
       </section>

@@ -1,17 +1,16 @@
 /** The rows of a board's history: a version, the saves of one person in one row, and a move, a deletion or a return. */
 import { Fragment, useId, type JSX, type ReactNode } from 'react';
 import type { BoardHistoryEvent, BoardVersionInfo } from '../../../api/boardHistory';
-import { formatDate, formatHourMinute, formatTime } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { AreaGlyph, FolderGlyph } from '../../../shell/tree/FolderGlyph';
-import { initials } from '../../../shell/UserMenu';
 import { boardHistoryMessages } from '../../../i18n/messages.boardHistory';
-import { sentences, together, type Sentence } from './changeText';
-import styles from './History.module.css';
-import { Mark, Tile, type RowKind } from './Mark';
-import { tbh } from './text';
+import { sentences, together, type Sentence } from '../../shared/history/changeText';
+import { Mark, type RowKind } from '../../shared/history/Mark';
+import { At, Fact, More, Who } from '../../shared/history/Parts';
+import styles from '../../shared/history/Rows.module.css';
+import { tbh } from '../../shared/history/text';
 
 type ChangeList = NonNullable<BoardVersionInfo['changes']>;
 
@@ -31,60 +30,6 @@ export interface RowContext {
 
 /** A longer note opens with the row. */
 const NOTE_LONG = 60;
-const HUES = 6;
-/** A person has one of the hues, everywhere the same. */
-function hueOf({ id, name }: BoardVersionInfo['author']): string {
-  let h = 0;
-  for (const c of id ?? name) h = (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
-  return String((h % HUES) + 1);
-}
-
-function Who({ author, context }: Pick<BoardVersionInfo, 'author'> & { context: RowContext }) {
-  const isMine = author.id !== undefined && author.id === context.self;
-  return (
-    <span className={cx(styles['who'])} title={author.name}>
-      <span className={cx(styles['person'])} data-hue={hueOf(author)} aria-hidden="true">
-        {author.kind === 'service_account' ? (
-          <Icon name="key" />
-        ) : author.kind === 'system' ? (
-          <Icon name="server" />
-        ) : (
-          initials(author.name)
-        )}
-      </span>
-      <span className={cx(styles['name'])}>{isMine ? tbh('you') : author.name}</span>
-    </span>
-  );
-}
-
-function At({ from, to, context }: { from?: string; to: string; context: RowContext }) {
-  const { timeZone: tz } = context;
-  const time = (iso: string): string => formatHourMinute(Date.parse(iso), tz);
-  const full = (iso: string): string =>
-    `${formatDate(Date.parse(iso), tz)}, ${formatTime(Date.parse(iso), tz)}`;
-  const isSpan = from !== undefined && time(from) !== time(to);
-  return (
-    <time
-      className={cx(styles['at'])}
-      dateTime={to}
-      title={from === undefined ? full(to) : `${full(from)} – ${full(to)}`}
-    >
-      {isSpan ? `${time(from)} – ${time(to)}` : time(to)}
-    </time>
-  );
-}
-
-function Fact({ s, main = false }: { readonly s: Sentence; readonly main?: boolean }) {
-  return (
-    <span className={cx(styles['fact'], main && styles['main'])}>
-      <Tile part={s.part} />
-      <span className={cx(styles['text'])} title={s.text}>
-        {s.text}
-      </span>
-    </span>
-  );
-}
-
 /** What a version says first, and the sentences that are left to open. */
 function saying(
   v: BoardVersionInfo,
@@ -140,36 +85,6 @@ function Filled({
         <Fragment key={i}>{i % 2 === 0 ? s : parts[s]}</Fragment>
       ))}
     </>
-  );
-}
-
-/** "and 3 more", or what a restore and an import changed: a button that shows them. */
-function More({
-  label,
-  isOpen,
-  controls,
-  onPress,
-  isSecond = false,
-}: {
-  readonly label: string;
-  readonly isOpen: boolean;
-  readonly controls: string;
-  readonly onPress: () => void;
-  /** The row's first button does the same: this one is for the pointer. */
-  readonly isSecond?: boolean;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      excludeFromTabOrder={isSecond}
-      className={cx(styles['more'])}
-      aria-expanded={isOpen}
-      {...(isOpen ? { 'aria-controls': controls } : {})}
-      onPress={onPress}
-    >
-      {label}
-      <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} />
-    </Button>
   );
 }
 
