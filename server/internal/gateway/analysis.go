@@ -19,7 +19,8 @@ import (
 
 // The routes that look at data to help with a query: the fields of log lines and what differs between
 // two stretches of them (logfields.go, T07-033), how many series there are (cardinality.go, T07-034), how
-// many lines the services have (places.go, T07-035), and the reads of the PromQL page (promreads.go, T07-036 to T07-038). What they share is here, and is there to
+// many lines the services have (places.go, T07-035), the reads of the PromQL page (promreads.go, T07-036 to T07-038), and the
+// lists of traces (tracelists.go, T07-039). What they share is here, and is there to
 // keep them from taking the database from the boards: their own few places in the tenant's budget, one run for identical requests, and a deadline.
 
 const (
@@ -38,10 +39,13 @@ type analysisRoutes struct {
 	recent  recent
 	known   placesMemory
 	prom    *promReads
+	splits  recent        // of the traces of a query
+	wholeIn time.Duration // for a trace that is read whole for a list
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
-	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now}, known: placesMemory{now: q.now}}
+	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now, age: cardinalityAge, most: cardinalityKept}, known: placesMemory{now: q.now},
+		splits: recent{now: q.now, age: splitsAge, most: splitsKept}, wholeIn: wholeWait}
 	a.prom = newPromReads(a)
 	return a
 }
@@ -60,6 +64,10 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/prom/facets", a.prom.serveFacets)
 	r.Post("/api/dash/v1/prom/joins", a.prom.serveJoins)
 	r.Post("/api/dash/v1/prom/previews", a.prom.servePreviews)
+	r.Post("/api/dash/v1/traces/splits", a.serveSplits)
+	r.Post("/api/dash/v1/traces/groups", a.serveGroups)
+	r.Post("/api/dash/v1/traces/compare", a.serveTraceCompare)
+	r.Post("/api/dash/v1/traces/held", a.serveHeld)
 }
 
 // budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.
@@ -217,11 +225,14 @@ func (g *flights) forget(key string, f *flight) {
 	}
 }
 
-// recent keeps a few answers for a minute: names and numbers of metrics, never anything of a log line.
+// recent keeps the most recent answers, a few and for a while: names and numbers, never anything of a log line or a value of an
+// attribute.
 type recent struct {
-	now func() time.Time
-	mu  sync.Mutex
-	m   map[string]kept
+	now  func() time.Time
+	age  time.Duration
+	most int
+	mu   sync.Mutex
+	m    map[string]kept
 }
 
 type kept struct {
@@ -233,7 +244,7 @@ func (c *recent) get(key string) (any, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	k, ok := c.m[key]
-	return k.v, ok && c.now().Sub(k.at) < cardinalityAge
+	return k.v, ok && c.now().Sub(k.at) < c.age
 }
 
 func (c *recent) put(key string, v any) {
@@ -245,13 +256,13 @@ func (c *recent) put(key string, v any) {
 	now := c.now()
 	oldest := ""
 	for k, x := range c.m {
-		if now.Sub(x.at) >= cardinalityAge {
+		if now.Sub(x.at) >= c.age {
 			delete(c.m, k)
 		} else if oldest == "" || x.at.Before(c.m[oldest].at) {
 			oldest = k
 		}
 	}
-	if len(c.m) >= cardinalityKept {
+	if len(c.m) >= c.most {
 		delete(c.m, oldest)
 	}
 	c.m[key] = kept{now, v}

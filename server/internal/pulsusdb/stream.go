@@ -40,7 +40,10 @@ type Series struct {
 
 // Completeness is the completeness block of a response (PRF-031).
 type Completeness struct {
-	Truncated          bool
+	Truncated bool
+	// Stopped: PulsusDB planned more jobs of a search or count over traces than it did, so what it found or counted is a part. Truncated
+	// is set as well, but may have other reasons.
+	Stopped            bool
 	Warnings, Infos    []string // redacted and cleaned, in order, ≤ MaxMessages each; never nil
 	QueryID            string   // X-Pulsus-Query-Id when accepted (§4.9), else ""
 	ReadCache          string   // hit | miss | bypass | other | "" (absent)

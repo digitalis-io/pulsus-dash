@@ -537,6 +537,88 @@ jq -s '(map(select(.t == "head"))[0].names) as $names
 - **404** (`trace.not_found`): there is no such trace, or it is no longer kept. **422**: it is longer than 104 days, or none of its steps can be used.
 - **429**: too many traces are being read, by you or by others. A tenant reads one large trace at a time, and two may wait. Wait for `Retry-After` seconds. An answer must be taken steadily: who takes nothing for 10 seconds is cut off. After 120 seconds every answer ends, with the piece that is being written then.
 
+## Lists of traces
+
+Four routes answer what a list of traces can't: what tells the steps apart, how the values of an attribute do, what is different about some requests, and who held each of them. All take a time as `from` and `to`, answer within 20 seconds (or `timeout_ms`, if that is less),
+and name an attribute as `{"scope": "resource", "key": "…"}`, with the scopes of [the attributes](#attributes-of-traces-and-their-values), or as `{"intrinsic": "name"}`, `"kind"` or `"status"`. A value comes with its type; `null` stands for steps without the attribute.
+
+**Which attribute tells the steps of a query's traces apart**, the one to take first:
+
+```sh
+echo '{"query": "{ nestedSetParent < 0 }", "from": '$HOUR_AGO', "to": '$NOW'}' > steps.json
+api "$PULSUSIX/api/dash/v1/traces/splits?tenant=default" \
+  -H 'Content-Type: application/json' --data-binary @steps.json | jq '{first: .items[0], traces}'
+```
+
+```json
+{"first": {"attribute": {"scope": "resource", "key": "service.name"}, "values": 8, "coverage": 1, "score": 0.87}, "traces": 200}
+```
+
+- It is the attribute whose value changes most at calls from one place to another (`score`, from −1 to 1), found in the 200 most recent traces, 100 steps of each at most. No name is built in. When nothing has a score above 0, the name of the steps comes first.
+- The same question gets the same answer for ten minutes, unless there were no traces, or a read failed, was too slow or stopped early: then the next one is worked out anew. Without traces `items` is empty.
+
+**How the values of up to three attributes do**, here against the day before:
+
+```sh
+jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: true}' steps.json |
+  api "$PULSUSIX/api/dash/v1/traces/groups?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '.rows[0]'
+```
+
+```json
+{"values": [{"type": "string", "value": "made-up-inventory"}], "count": 4641, "failed": 0, "p50_ns": 13300000, "p95_ns": 14195000,
+ "usual": {"count": 4410, "failed": 0, "p50_ns": 13290000, "p95_ns": 14190000}}
+```
+
+- All steps that began in the time are counted, none is a sample. `p50_ns` is what half of them took at most, `p95_ns` what 95 of 100 did.
+- `usual` is the same length of time a day before. It isn't there when that time has no such step. If it couldn't be read, or not to its end, it isn't there either and `completeness` says so; the same goes for `line`.
+- With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
+- **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
+- For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
+
+**What is different about some requests**: those that began in a time and took a length, against all others of the query.
+
+```sh
+jq '. + {of: "requests", selection: {from: .from, to: .to, min_ns: 1000000000, max_ns: 10000000000}}' steps.json |
+  api "$PULSUSIX/api/dash/v1/traces/compare?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{selected, others, first: (.rows[0] | {attribute, value, selected, others})}'
+```
+
+```json
+{"selected": 21, "others": 339, "first": {"attribute": {"intrinsic": "name"}, "value": {"type": "string", "value": "decide by fixed rules"}, "selected": 1, "others": 0}}
+```
+
+- **The shares are of requests**, counted over all steps of up to 200 of each side, spread over the time: a request has a value when one of its steps has it. `sample` says how many there were. At most 12 values come back, the greatest difference first, none that differs by less than 5 of 100.
+- `min_ns` itself isn't in the selection, `max_ns` is. `of` says whose length counts: the whole request's (`requests`) or that of the step that the query finds (`steps`). With `steps` a request may have some on both sides; if it was sampled as selected, it is one of those.
+- **Not everything that differs is looked for.** Which attributes are counted is learnt from the steps that meet the query's conditions and filters; only `nestedSetParent < 0`, which takes the first step of each request, doesn't count there when it must hold. So with `{ nestedSetParent < 0 && resource.service.name = "made-up-edge" }` what is different on steps of other services isn't found. `infos` says so whenever there are such conditions: take them out to look at all steps.
+- `with` are the places of rows that the same requests have. `has` marks which requests of `sample` have the value, a bit each, in base64.
+
+**Who held each of up to 50 traces**, by the values of one attribute:
+
+```sh
+jq --arg id "$ID" '{from, to, trace_ids: [$id], split: {scope: "resource", key: "service.name"}}' steps.json |
+  api "$PULSUSIX/api/dash/v1/traces/held?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '.traces[0] | {errors, about, most, first: .strip[0]}'
+```
+
+```json
+{"errors": 0, "about": false, "most": {"value": {"type": "string", "value": "made-up-inventory"}, "share": 0.29},
+ "first": [{"type": "string", "value": "made-up-edge"}, 0, 30000000]}
+```
+
+- `strip` goes from the beginning of the trace to the end of its first step, without gaps: who held it, from and to in nanoseconds. It is empty when the first step has no length. Of more than 64 pieces the shortest are joined to the one before.
+- `most` is who held it longest, by the steps of one value and one name, as on the page of the trace. **It is `null` when nobody may be named**: no one held a quarter of it, or it can't be told whether other steps were waited for.
+- `about` is `true` when only a part of the steps was looked at: over 100 steps, or a search that stopped early, and the trace was too large or too slow to be read whole; or some of its steps can't be used. Then `strip`, `most` and `errors` may be others.
+- A trace that isn't there in this time, or no longer, is left out.
+
+For all four:
+
+- The steps are those of the query's `{ … }`. What only makes something of them, such as `| rate()` or `| select(…)`, is left out. A query that chooses its steps by more, such as `| count() > 2` or `>>`, is refused with `traces.by_hand`; one about two steps of one request with `traces.two_steps`, but for `splits`.
+- `vars` and `filters` as with the other queries, but for `held`, which has ids. The filters choose which requests are looked at. Of the requests that it takes as a sample `compare` counts all steps, but only for the attributes that it has learnt from the steps the filters let through.
+- What is missing is in `completeness`. When the source stopped one of the reads early, `truncated` is true and a warning says so. Steps without a usable id or beginning are left out, and `infos` says how many.
+- An attribute of the data whose name has a word that this server keeps for itself, such as `ALERTS`, can't be asked for: `splits` and `compare` leave it out, and `infos` says so.
+- A tenant has four of these reads at once at most. Who has to wait over 7 seconds gets 429.
+
 ## Attributes of traces and their values
 
 ```sh
@@ -553,6 +635,7 @@ api "$PULSUSIX/api/dash/v1/traces/tag/span.attempt/values?tenant=default&from=$H
 - What every step has isn't listed, but `name`, `kind` and `status` have values here, too.
 - A key with a space or another odd character is written in quotes: `span."a b"`, in the address `span.%22a%20b%22`.
 - **`type`** is `string`, `int`, `float`, `bool`, `duration` or `keyword`. Only a `string` stands in quotes in a query.
+- **`!=` finds steps with another value of the same type only.** `span.attempt != "1"` doesn't find a step whose attempt is the number 1, nor one without the attribute (seen on one attribute of a real source).
 - `query` asks only for values of the steps that it finds. That can take seconds. It may be 7,168 bytes long once URL-encoded, together with the attribute, or the answer is 413.
 - At most 1,000 values come back, or up to 10,000 with `limit`. A value of over 4,096 bytes is left out, since a cut one would find nothing; `truncated` and a warning say so.
 - These two answer within 10 seconds, or with 504.

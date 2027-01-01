@@ -55,6 +55,7 @@ type Trace struct {
 	ID           string // 32 lowercase hex
 	Cut          string // "" when it was read to its end
 	Completeness Completeness
+	Unusable     int // steps without a usable id or beginning, which were left out
 
 	rows      []*[rowsPiece]traceRow
 	n         int
@@ -218,7 +219,7 @@ func (c *Client) Trace(ctx context.Context, rc *core.RequestCtx, q TraceQuery) (
 	case r.t.n == 0:
 		return nil, &Error{Kind: KindTooBroad, Message: "not one step of the trace could be read whole"}
 	}
-	r.t.Completeness = comp
+	r.t.Completeness, r.t.Unusable = comp, r.unusable
 	return r.t, nil
 }
 
