@@ -1,7 +1,7 @@
 # The routes of traces
 
 How the server finds traces, counts their steps and reads one of them ([T06-031](../../designs/technical/T06-bff-architecture.md), T07-039, T04-020). How to use the routes is in
-[the API guide](../api/queries.md#find-traces). What is worked out from many traces has no routes yet.
+[the API guide](../api/queries.md#find-traces). Who held requests over time and who calls whom have no routes yet.
 
 | Route | Answers | Deadline |
 |---|---|---|
@@ -9,6 +9,7 @@ How the server finds traces, counts their steps and reads one of them ([T06-031]
 | `GET /api/dash/v1/traces/tags?tenant=&scope=` | the attributes there are | 10 s |
 | `GET /api/dash/v1/traces/tag/{tag}/values?tenant=&from=&to=&query=&limit=` | an attribute's values with their types | 10 s |
 | `GET /api/dash/v1/traces/trace/{id}?tenant=&at=` | [one trace](#one-trace) as JSON lines | 120 s; 30 s to the source's first byte, 90 s to read |
+| `POST /api/dash/v1/traces/{splits,groups,compare,held}?tenant=` | [lists](#lists) | `timeout_ms`, 200 to 20,000 ms; 20 s without it |
 
 All need `query.read` and take access tokens. The tenant comes from its binding, which decides the source, its headers and its credentials. A restricted data scope is refused
 before anything is asked. An answer is written after the source's body was read to its end and the tenant's place given back, so a slow browser holds none of the tenant's calls. One trace has [places of its own](#places-for-large-reads).
@@ -50,6 +51,13 @@ added at the end to the end.
 - A slice of time without steps has a sample without `value`, for a percentile as for a count. So the plan says which it is: for `min`, `max`, `avg` and `quantile_over_time` the answer is
   `null`, for all else 0. Whether it leaves out a least value that is 0, too, isn't known: no attribute with a 0 was found to ask with. So `null` means "no step, or 0", and unless a duration is measured, an info
   in `completeness` says so. A 0 that is written is answered as 0.
+- `!=` doesn't find a value of another type: `!= "x"` finds no step whose value is a number (asked for one attribute). The made-up source still finds it, as the client's tests do.
+- Escapes such as `\x6d` are taken in a name in quotes.
+- `/metrics/query` answers one number a group for just `[start, end)`: 211 steps in 97 s, as a search found. `/metrics/query_range` counts whole steps of its grid, also beyond the time that was asked for. Both take `compare()`; its selection's time is exact, too.
+- For some attributes, such as the method of a request, it doesn't leave out the label of a step without one but writes the text `nil`. A search leaves it out.
+- `select` answers attributes without their scopes, in the order asked, what every step has always; a step without a parent has sixteen zeros as its parent. A step says when it began and how long it took, so one that still runs can't be told from one without a length.
+- Four attributes in one `by` are taken, and lengths in `us` and `ns`.
+- A first read of a time can take 6 to 11 s, however short that is; the same one takes 0.1 to 1 s afterwards.
 - It has no comments: `//` is refused with its place. A `"…"` with a line feed is refused, too. `limit=1001` is taken.
 - Durations over time are counted in doublings. Whether a percentile is worked out within one isn't known: the least median of steps over 12 ms was 12.03 ms.
 - The length of a trace comes in whole milliseconds. If a step that was found is longer than that, its length is taken, which is exact.
@@ -116,17 +124,40 @@ Nobody knows how large a trace is before it is read, so `BigReads` (`internal/ga
 | Guard | Number | Who waits, how long | Then |
 |---|---|---|---|
 | Traces being read | 16 a server; a tenant half of `pulsusdb.tenant_concurrency`, 1 to 8; all access tokens of a tenant together half of that, at least 1 | before the source is asked, 5 s | 429, `hint.reason: read_places`, `Retry-After: 5` |
-| Large places: needed to keep more than 8 MB | 2 a server, 1 a tenant, its access tokens included | at most 4, of a tenant 2, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; at once if no seat to wait on is free |
+| Large places: needed to keep more than 8 MB | 2 a server, 1 a tenant, its access tokens included | 2 of a tenant, 10 s each. Such a read stands still with what it has, at most 8 MB, and its call at the source | 429, `large_read_places`, `Retry-After: 10`; at once if no seat to wait on is free |
 | The source | 30 s to its first byte, 90 s in all | – | 504, and the call is cancelled |
 | A caller that doesn't take a piece (1 MB at most) | 10 s | – | the connection is closed; the log says `trace_reader_stopped` with the tenant, without the trace |
 
-A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and two seats, and another tenant's large trace still finds a place.
+A place is given back when the last line is written, and on every error, cancel and panic. A read asks for a large place once and for no other place after it, so no two can wait for each other. So one tenant can hold one large place and have two reads wait, and those wait for their own tenant: however many tenants do so, another one's large trace is next for a place of the server's. All that wait have a small place, so there are never more than 14.
+**Known and accepted:** seven tenants that each read two or three large traces at the same moment can hold all 16 small places for up to 10 s, and another tenant's trace, small or large, then gets 429 (`read_places`) after 5 s. A bound on all that wait, across the server, would let two tenants shut a third out of waiting, which is worse and needs fewer of them. Who sees this often (`dash_big_reads_refused_total{kind="read"}`) needs another server.
 
 **Memory.** At most 16 × 8 + 2 × 96 = 320 MB are kept of traces. Beside that each read has room to work, up to 8 MB: the step that is being read, a very deep trace while its path is worked out, the parts of a line, and the zip writer (0.8 MB). So all together take at most 450 MB; the process may use more until the next garbage collection.
 `TestTraceGuardHostile` measures what is live for traces made to break this: the most is 99 MB, for one that is as deep and as full as it may be.
 A tenant's traces never take more than half of its calls, so its boards go on.
 
 `dash_big_reads_taken`, `dash_big_reads_waiting` and `dash_big_reads_refused_total`, each with `kind` `read` or `large`, are on the [admin listener](alerting-status.md#the-admin-listener).
+
+## Lists
+
+`internal/gateway/tracelists.go` has what the four share, `trace{splits,groups,compare,held}.go` each one. The steps of a query are its `{ … }` as planned, with filters (`traces.StepsOf`); each read is made from that text, and a fault's place is mapped back to what was written.
+The reads go through [the lane of the helper routes](pulsusdb.md): a quarter of the tenant's calls, 4 by default, half of that for one request; 7 s of waiting, then 429. Identical requests are one run, which ends with the last who waits. No list takes a [place for large reads](#places-for-large-reads).
+Each read tells whether the source did fewer jobs than it planned (`Completeness.Stopped`), and every list passes that on as `truncated` with a warning. A step without a usable id or beginning is left out and counted, as on the page of one trace; an answer of another form is an error.
+
+| Route | Reads of the source | At most |
+|---|---|---|
+| `splits` | a search of 200 traces; 10 traces whole, spread over them, 3 s each and 9 s together, for which attributes there are; the steps of all, 50 ids a read, 60 attributes a read | 15; 19 when there are more attributes than fit, or two with one key. None for ten minutes afterwards |
+| `groups` | counts by the attributes and the status; percentiles; the same a day before; the lines | 2, 4 with `usual`, and 1 for `points` |
+| `compare` | the source's comparison of all steps for the candidates, and of the query's steps for the totals; 4 searches for the selected and 4 for the others; their steps, 100 ids a read | 14 |
+| `held` | the steps of all by one search; up to 10 traces whole, 3 s each | 11 |
+
+- **`splits`** counts as the page of one trace does (`tracefacts.Splits`; both against `wire/fixtures/trace-splits`), over the calls of all traces together. When there are traces, the name of the steps is always among the items. An answer is kept if it would be the same when asked again: not when there were no traces, nor when a read failed, was too slow or was stopped early by the source. That a trace is too large to be read whole doesn't keep an answer from being kept, unless all were. 64 are kept a server, by tenant, query and length of time. The whole traces take at most half of the time that is left, so a short `timeout_ms` still gets an answer.
+- **`groups`** tells labels apart by key and type. A label that nobody asked for is 502, not a wrong row. The text `nil` is taken for "none" when no label of that attribute is left out. A day before or lines that can't be read, or that the source stopped early, are left out, with a warning: a part of them would look like growth or a fall. The counts are by the values and the status at once, so the source's limit of 1,000 series is reached by 500 values with two states each, or 334 with three; then the answer is 422. Counting the failures in a read of their own would cost one or two reads more a request, and wouldn't help if the source counts both percentiles as series, which hasn't been asked.
+- **`compare`**: the source counts steps, so what it says only orders the candidates: a value's steps divided by the requests of its side, at most 1. Attributes with the same numbers on both sides, such as a host and its address, are taken one of each first. A condition for the first step of a request is left out for the candidates, since what is different may be on any step. Other conditions, a board's filters among them, stay: the candidates come from the steps that meet them alone, and `infos` says so.
+  Then a value's share is of the requests of the sample that were read. Each attribute holds at most 512 KB of values; one that comes later is never listed, and that is said. `at_ms` and `duration_ns` are of the step that the query found, so a request stands in the sample where it stands in the picture.
+- **`held`** gives the steps of a search to the same tree and path as a trace that is read whole. Read whole are, first, traces with over 100 steps or that reach beyond an hour around the time asked for, then those with a step without a length, which may still run. When the source stopped the search early, every trace of it may lack steps without a sign, so all are "about" unless they are read whole. A trace of over 5,000 steps, or one that would keep over 8 MB, isn't; it is "about".
+
+**What it holds**: each trace of a search is worked out and let go before the next one is read. Measured with made-up answers of the worst kind: `compare` 196 MB answered, 16 MB live; `splits` 160 MB, 10 MB.
+**One view of the find page** costs 25 to 35 reads the first time (splits 15, groups with day before and lines 5, held 1 to 11, and the picture, the list, tags and values) and 10 to 20 while the split is kept; a selection 14 more. With the made-up source each list takes about 0.1 s.
 
 ## Errors
 
@@ -135,7 +166,9 @@ Those of [the other query routes](pulsusdb.md#errors-t06-52), with `planned` on 
 ## Tests
 
 `unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters` (texts with odd brackets, quotes and variables find nothing beside a filter that nothing meets), and `itest:traceql`: five small reads of a real source, when
-`DASH_CONTRACT_PULSUSDB_URL` is set; and four more for one trace.
+`DASH_CONTRACT_PULSUSDB_URL` is set; four more for one trace, and three for the lists.
+
+Of the lists: `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`, `unit:held-parity`.
 
 Of one trace: `unit:trace-decode`, `unit:trace-over`, `unit:trace-cut`, `unit:trace-lines`, `unit:held-parity`, `prop:path-covers`, `unit:big-reads`, `itest:trace-guards` (a real server, connections that stop reading, a panic, sixteen traces at once; without a database, so it runs with the unit tests)
 and `bench:trace-server-1e5` (`REFERENCE_LAB=1 make bench-bff`).

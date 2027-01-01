@@ -175,7 +175,7 @@ made, parents first.
 **What is read of TraceQL:** one `{ … }`, or several joined by `&&` in a search; comparisons of attributes and of `name`, `kind`, `status`, `statusMessage`, `duration`,
 `trace:duration`, `trace:id`, `span:id`, `span:parentID`, `rootName` and the sign of `nestedSetParent`; `select`; `rate`, `count_over_time`, `sum`, `avg`, `min`, `max`, `quantile` and
 `histogram_over_time` with `by`, `topk` and `bottomk`; `compare`. The form of the answers is that of a development PulsusDB on 2026-12-31. Anything else, such as `>>`, is refused with
-400 and a text that says so, and so are a time of over 8 days, one that ends before it begins, negative numbers, more than 11,000 points a line, the scope `link`, `scope.x` (the source writes `instrumentation.x`, which no made-up step has),
+400 and a text that says so, and so are a time of over 8 days (and an hour on both sides, for who looks around it), one that ends before it begins, negative numbers, more than 11,000 points a line, the scope `link`, `scope.x` (the source writes `instrumentation.x`, which no made-up step has),
 and a value of another type than the field's (`status = "error"`). As at the source, a step without an attribute of `by` has no label for it, so labels are read by their keys.
 
 `wire/fixtures/trace-lines/*.ndjson` are four of these traces as our own API sends them (`TraceLine`,

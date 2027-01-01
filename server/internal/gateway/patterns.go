@@ -112,7 +112,7 @@ func mergeCompleteness(cs ...pulsusdb.Completeness) pulsusdb.Completeness {
 		if i == 0 {
 			out.QueryID, out.ReadCache, out.ReadCacheThroughMs = c.QueryID, c.ReadCache, c.ReadCacheThroughMs
 		}
-		out.Truncated = out.Truncated || c.Truncated
+		out.Truncated, out.Stopped = out.Truncated || c.Truncated, out.Stopped || c.Stopped
 		out.Warnings = add(out.Warnings, c.Warnings)
 		out.Infos = add(out.Infos, c.Infos)
 	}

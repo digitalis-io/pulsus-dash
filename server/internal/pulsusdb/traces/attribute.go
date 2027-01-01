@@ -64,12 +64,30 @@ func ParseAttribute(text string) (Attribute, bool) {
 	return Attribute{Scope: scope, Key: key}, true
 }
 
+// ParseLabel reads an attribute as the source names it in an answer: without quotes, whatever its key is.
+func ParseLabel(label string) (Attribute, bool) {
+	scope, key, ok := strings.Cut(label, ".")
+	if !ok || strings.HasPrefix(key, `"`) {
+		return ParseAttribute(label)
+	}
+	if scope, ok = ScopeOf(scope); !ok || key == "" || len(key) > MaxKeyBytes {
+		return Attribute{}, false
+	}
+	return Attribute{Scope: scope, Key: key}, true
+}
+
 // Tag is the attribute as the source's route of tags takes it: its key is never in quotes there.
 func (a Attribute) Tag() string {
 	if a.Scope == "" {
 		return a.Key
 	}
 	return SourceScope(a.Scope) + "." + a.Key
+}
+
+// Answered reports whether key is how a search calls the attribute, which is without its scope. What every step has is no
+// attribute there.
+func (a Attribute) Answered(key string) bool {
+	return a.Scope != "" && (key == a.Key || a.Named(key))
 }
 
 // Keyword reports whether the attribute's values are keywords, written without quotes.

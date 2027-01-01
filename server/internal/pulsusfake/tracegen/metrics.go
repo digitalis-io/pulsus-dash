@@ -3,6 +3,7 @@ package tracegen
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -36,12 +37,34 @@ type series struct {
 type grid struct{ first, step, n int64 }
 
 func (a ask) grid() grid {
+	if a.whole {
+		return grid{a.to, a.to - a.from, 1}
+	}
 	first := a.from / a.step
 	last := (a.to + a.step - 1) / a.step
 	return grid{first * a.step, a.step, last - first + 1}
 }
 
 func (g grid) at(t int64) int64 { return (t - g.first + g.step - 1) / g.step }
+
+// numbers answers one number a group: over [from, to) as a whole, and nothing beside it (asked on 2026-12-31).
+func numbers(a ask) (any, error) {
+	if a.whole = true; a.to <= a.from {
+		return nil, fmt.Errorf("start is not before end")
+	}
+	made, err := metrics(a)
+	if err != nil {
+		return nil, err
+	}
+	out := made.(object)
+	for _, s := range out["series"].([]object) {
+		if v, ok := s["samples"].([]object)[0]["value"]; ok {
+			s["value"] = v
+		}
+		delete(s, "samples")
+	}
+	return out, nil
+}
 
 func metrics(a ask) (any, error) {
 	switch a.q.fn {
@@ -63,10 +86,17 @@ func metrics(a ask) (any, error) {
 		}
 		return s
 	}
-	for steps := range a.traces(g.first-g.step+1, g.first+(g.n-1)*g.step+1) {
+	first, last := g.first-g.step+1, g.first+(g.n-1)*g.step+1
+	if a.whole {
+		first, last = a.from, a.to
+	}
+	for steps := range a.traces(first, last) {
 		for _, s := range steps {
 			i := g.at(s.Start)
-			if i < 0 || i >= g.n || !a.q.sets[0](s) {
+			if a.whole {
+				i = 0
+			}
+			if a.whole && (s.Start < a.from || s.Start >= a.to) || i < 0 || i >= g.n || !a.q.sets[0](s) {
 				continue
 			}
 			v := 1.0
@@ -101,6 +131,10 @@ func metrics(a ask) (any, error) {
 	return object{"series": a.lines(g, all), "metrics": jobsDone()}, nil
 }
 
+// saidNil are attributes that the source has a place of its own for. When a step lacks one, its label isn't left out but the
+// text "nil" (asked on 2026-12-31).
+var saidNil = []string{"http.request.method", "http.response.status_code"}
+
 // group is the labels of the line a step belongs to. The label of an attribute that it doesn't have is left out, as
 // the source does (asked on 2026-12-31), so labels are read by their keys and never by their places.
 func (a ask) group(s *step) ([]object, string) {
@@ -108,6 +142,9 @@ func (a ask) group(s *step) ([]object, string) {
 	key := ""
 	for i, f := range a.q.by {
 		v := f.of(s)
+		if v == nil && slices.Contains(saidNil, f.key) {
+			v = "nil"
+		}
 		if v == nil {
 			continue
 		}
@@ -225,7 +262,10 @@ func (a ask) compare() (any, error) {
 	for steps := range a.traces(a.from, a.to) {
 		for _, s := range steps {
 			i := g.at(s.Start)
-			if i < 0 || i >= g.n || !a.q.sets[0](s) {
+			if a.whole {
+				i = 0
+			}
+			if s.Start < a.from || s.Start >= a.to || i < 0 || i >= g.n || !a.q.sets[0](s) {
 				continue
 			}
 			meta := "baseline"
@@ -244,6 +284,11 @@ func (a ask) compare() (any, error) {
 			}
 			for _, at := range s.Attrs {
 				one(field{"span", at.Key}, at.Value)
+			}
+			for _, key := range saidNil {
+				if find(s.Attrs, key) == nil {
+					one(field{"span", key}, "nil")
+				}
 			}
 		}
 		if int64(len(count))*g.n > maxCells {

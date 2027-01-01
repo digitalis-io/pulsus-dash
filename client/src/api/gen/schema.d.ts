@@ -2657,6 +2657,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/traces/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find what tells the steps of traces apart
+         * @description The attributes by whose values the steps of the traces of a query can be told apart, the one to take first: the one whose value changes most at calls from one place to another, and least inside. Looked at are the 200 most recent traces, and for which attributes there are, up to ten of them that are read whole. The query may have several `{ … }`. An answer is kept for ten minutes for the same query and length of time, unless there were no traces, or a read failed, was too slow or stopped early. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceSplits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count steps by attributes
+         * @description How many steps of a query have each value of one to three attributes, how many of them failed, and how long half of them and 95 of 100 took at most. All steps in the time are counted. With `usual` the same for the time a day before, with `points` how many steps there were in equal slices of the time. The source gives at most 1,000 numbers a read, one for each group and status of its steps, and refuses more with 422: so some hundreds of groups are the most, not always 500. A query about two steps of one request is refused with `traces.two_steps`. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceGroups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find what is different about a part of the requests
+         * @description What the requests with steps in a part of the picture, by when they began and how long they took, have that the others do not: the values whose shares of the requests differ most, counted over up to 200 requests of each side with all their steps. A request has a value when one of its steps has it. Which attributes are counted is learnt from the steps that meet the query and its filters, but for the condition that takes only first steps; with other conditions `completeness.infos` says that more may be different. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceCompare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell who held traces
+         * @description Who held each of up to 50 traces, from its beginning to its end: a strip of the values of one attribute, and who held it longest. It is worked out as on the page of one trace, from the up to 100 steps that a search gives of each; up to ten traces that this does not answer as they are, of at most 5,000 steps, are read whole. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceHeld"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/datasource/check": {
         parameters: {
             query?: never;
@@ -3714,9 +3794,9 @@ export interface components {
             score: number;
         };
         TraceSplitsResponse: {
-            /** @description The best first */
+            /** @description The one to take first. When traces were looked at, the name of the steps is always among them: first when no attribute has a score above 0, else last. Empty when there were no traces */
             items: components["schemas"]["TraceSplit"][];
-            /** @description How many traces were looked at */
+            /** @description How many traces were looked at, up to 100 steps of each */
             traces: number;
             completeness: components["schemas"]["Completeness"];
         };
@@ -3757,10 +3837,13 @@ export interface components {
             p50_ns: number | null;
             /** Format: int64 */
             p95_ns: number | null;
+            /** @description A day before. Not there when that time has no such step, was not asked for, or could not be read or counted to the end; `completeness` says the last */
             usual?: components["schemas"]["TraceGroupNumbers"];
+            /** @description Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for. Not there when they could not be read or counted to the end, which `completeness` says */
             line?: number[];
         };
         TraceGroupsResponse: {
+            /** @description The most steps first */
             rows: components["schemas"]["TraceGroup"][];
             completeness: components["schemas"]["Completeness"];
         };
@@ -3797,8 +3880,9 @@ export interface components {
         TraceCompareSample: {
             selected: number;
             others: number;
-            /** @description The selected ones first */
+            /** @description When the step of each request that the query found began; the selected ones first */
             at_ms: number[];
+            /** @description How long that step took: where it stands in the picture */
             duration_ns: number[];
         };
         TraceCompareRow: {
@@ -3813,13 +3897,19 @@ export interface components {
             has: string;
         };
         TraceCompareResponse: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many steps of the query are in the selection; for a query about first steps, requests
+             */
             selected: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many are not
+             */
             others: number;
             sample: components["schemas"]["TraceCompareSample"];
             rows: components["schemas"]["TraceCompareRow"][];
-            /** @description How many values differ too little to be listed */
+            /** @description How many values differ by less than 5 of 100 requests, though at least that many have them */
             same: number;
             completeness: components["schemas"]["Completeness"];
         };
@@ -3833,7 +3923,7 @@ export interface components {
             /** @description 20000 when left out */
             timeout_ms?: number;
         };
-        /** @description A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began. */
+        /** @description A stretch of a trace: who held it (null: a step without the attribute, or nobody, between several beginnings), from and to in ns after the trace began. */
         TraceHeldStretch: [
             components["schemas"]["TraceValueOrNone"],
             number,
@@ -3848,9 +3938,11 @@ export interface components {
             /** Format: int64 */
             duration_ns: number;
             errors: number;
-            /** @description Worked out from a part of its steps */
+            /** @description Worked out from a part of its steps, so `strip`, `most` and `errors` may be others: it has more than were read, the search stopped early, or steps without a usable id or beginning were left out */
             about: boolean;
+            /** @description Without gaps, until the first step ended; empty when that has no length. Of more than 64 stretches the shortest are joined to the one before */
             strip: components["schemas"]["TraceHeldStretch"][];
+            /** @description Who held it longest, by the steps of one value and name. null: nobody may be named, since no one held a quarter of it, or it can not be told whether other steps were waited for */
             most: components["schemas"]["TraceHeldMost"] | null;
         };
         TraceHeldResponse: {
@@ -17695,6 +17787,150 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             /** @description Error (400, 403, 404, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceSplits: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceSplitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Attributes, the best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceSplitsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceGroups: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceGroupsRequest"];
+            };
+        };
+        responses: {
+            /** @description Groups, those with the most steps first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceGroupsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceCompare: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Values, the greatest difference first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceCompareResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceHeld: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceHeldRequest"];
+            };
+        };
+        responses: {
+            /** @description Traces in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceHeldResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

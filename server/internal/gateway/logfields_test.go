@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strconv"
 	"strings"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -125,33 +123,6 @@ func getJSON[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 		t.Fatal(err)
 	}
 	return v
-}
-
-func apiSchema(t *testing.T, name string) *jsonschema.Schema {
-	t.Helper()
-	b, err := os.ReadFile("../../../api/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc any
-	if err := yaml.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	j, _ := json.Marshal(doc)
-	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := jsonschema.NewCompiler()
-	c.DefaultDraft(jsonschema.Draft2020)
-	if err := c.AddResource("api.json", inst); err != nil {
-		t.Fatal(err)
-	}
-	s, err := c.Compile("api.json#/components/schemas/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }
 
 func fieldNamed(fs []api.LogField, name string) api.LogField {
