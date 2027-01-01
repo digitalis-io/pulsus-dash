@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -653,7 +654,7 @@ func mergeRows(ps []pulsusdb.Pattern, from, to int64) (rows []patternRow, satura
 		if !ok {
 			i = len(rows)
 			at[pt.Template] = i
-			rows = append(rows, patternRow{template: pt.Template})
+			rows = append(rows, patternRow{template: strings.Clone(pt.Template)})
 		}
 		row := &rows[i]
 		lines := int64(0)
