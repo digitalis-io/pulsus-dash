@@ -705,7 +705,7 @@ func (s *Service) change(ctx context.Context, a *attempt, in Change) (SignedIn, 
 }
 
 // SignOut ends the session, or with everywhere every session of its user. There may be none: then nothing is done.
-func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, requestID string) error {
+func (s *Service) SignOut(ctx context.Context, t Token, everywhere bool, from netip.Addr, requestID string) error {
 	if !t.ok {
 		return nil
 	}
