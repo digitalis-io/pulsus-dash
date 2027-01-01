@@ -444,11 +444,11 @@ to search, then every bound viewport shows search.
 Every save MUST create a version. A board MUST have a page of its history, newest first: who, when, the note if there is one, and in words **what changed**,
 which panel and what of it, and never only a place in a file. What happened to the board without a save, a move, a deletion, a return, MUST stand between
 the versions. One person's saves in a row MUST be one row that opens, but for those with a note, an import, a restore and the live version. Each version MUST open as the board it was,
-with data of today and without editing. Two versions MUST be comparable as boards, whole side by side or the changed panels in pairs, with what differs marked and
+with data of today and without editing. Two versions MUST be comparable by their changed panels in pairs, drawn side by side with what differs marked and
 what only moved counted, and as JSON, side by side with the changed lines marked. Any version MUST be restorable, as a new version. Before a restore the page MUST say what will change, and which alert rules lose their
 panel or will differ from it, without naming those that the person may not see; after it, it MUST offer Undo. A version that can't be read MUST keep its row and say why.
 
-*Acceptance:* Given three saves, when the user diffs v1 and v3, then both are shown as boards with what differs marked,
+*Acceptance:* Given three saves, when the user diffs v1 and v3, then each changed panel is shown as it was in both, with what differs marked,
 and the JSON diff highlights the changes; restoring v1 creates v4 equal to v1.
 
 #### SRF-024 — Board schema, Git sync and Terraform
@@ -1413,4 +1413,4 @@ release and in the team channel.
 | 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
 | 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
 | 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |
-| 1.35-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, whole boards or pairs of panels, what a restore does to alert rules; new SRF-092, deleted boards |
+| 1.35-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, the changed panels in pairs, what a restore does to alert rules; new SRF-092, deleted boards |
