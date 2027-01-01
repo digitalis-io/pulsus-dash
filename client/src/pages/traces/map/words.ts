@@ -172,7 +172,11 @@ export function saidWords(s: Said, by: TraceAttribute): string {
       : s.more === 1
         ? [tm('said.more.one')]
         : [tm('said.more', { n: count(s.more) })];
-  return [first, ...waits, ...more].join(' ');
+  const lost =
+    s.lost === null
+      ? []
+      : [tm('said.seen', { who: nameOf(s.lost, by), n: percent(s.lost.seen?.share ?? 0) })];
+  return [first, ...waits, ...lost, ...more].join(' ');
 }
 
 /** Whether the caller waited, for a row; blank where it isn't known. */

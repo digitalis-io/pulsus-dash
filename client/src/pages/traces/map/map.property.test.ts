@@ -95,11 +95,11 @@ function truthOf(a: Calls, n: Node) {
     now !== null &&
     was !== null &&
     now > 1.5 * was &&
-    now - was >= 5e6;
+    (now >= 3 * was || now - was >= 5e6);
   const callers = all === 0 ? 0 : lost / all;
   const forCallers = callers > 0.05 && callers >= 2 * n.failed;
   const may = u.count > 0 && u.failed > 0;
-  const most = all + u.count === 0 ? 0 : (lost + u.count * u.failed) / (all + u.count);
+  const most = all + u.count === 0 ? 0 : (u.count * u.failed) / (all + u.count);
   const surely = fails && n.count >= 100;
   return {
     fails,

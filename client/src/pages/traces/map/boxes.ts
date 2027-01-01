@@ -174,7 +174,8 @@ function withSeen(b: MapBox, own: Taken): MapBox {
 function withUntold(b: MapBox, own: Taken, u: Taken | undefined): MapBox {
   if (u === undefined || u.count === 0) return b;
   const count = own.count + u.count;
-  const most = (own.failed + u.count * u.failed) / count;
+  // By these calls alone: what its callers record of the others is `seen`.
+  const most = (u.count * u.failed) / count;
   const isHigh = count >= LEAST && u.failed > 0 && isOften(most);
   return { ...b, untold: { ...u, most }, look: b.look ?? (isHigh ? 'untold' : null) };
 }

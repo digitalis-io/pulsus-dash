@@ -311,9 +311,9 @@ function Row(p: {
   const times =
     r.times === null
       ? ''
-      : r.isSlow
-        ? tf('row.times', { n: r.times >= 10 ? count(Math.round(r.times)) : r.times.toFixed(1) })
-        : tf('row.usual');
+      : r.isUsual
+        ? tf('row.usual')
+        : tf('row.times', { n: r.times >= 10 ? count(Math.round(r.times)) : r.times.toFixed(1) });
   return (
     <button
       type="button"

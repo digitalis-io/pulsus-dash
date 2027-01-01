@@ -11,7 +11,9 @@ import { curve, nearest, pointAt } from './curves';
 import { fold, MOST_BOXES, secondBy, secondOf, type Second } from './fold';
 import { columnsOf, placed, placesOf, withGone } from './layout';
 import { saidOf } from './said';
+import { needOf } from '../needs';
 import { tiersOf } from './tiers';
+import { saidWords } from './words';
 
 const k = (name: string): string => `= string ${name}`;
 const box = (m: MapData, name: string): MapBox => {
@@ -66,7 +68,7 @@ describe('unit:map-layout', () => {
     ['the same of 99 calls', { p95_ns: 15.1e6, count: 99 }, null, false],
     ['and a usual of 99', { p95_ns: 15.1e6, usual: { ...usual, count: 99 } }, null, false],
     ['and one of 100', { p95_ns: 15.1e6, usual: { ...usual, count: 100 } }, 'slow', false],
-    ['from 1 to 5.9 ms', { p95_ns: 5.9e6, usual: { ...usual, p95_ns: 1e6 } }, null, false],
+    ['from 3 to 7.9 ms', { p95_ns: 7.9e6, usual: { ...usual, p95_ns: 3e6 } }, null, false],
     ['from 1 to 6 ms', { p95_ns: 6e6, usual: { ...usual, p95_ns: 1e6 } }, 'slow', false],
   ])('what needs a look: %s', (_, n, look, few) => {
     expect(one(n)).toMatchObject({ look, few });
@@ -468,6 +470,35 @@ describe('unit:sentences, the map', () => {
   });
   it('only slow ones: the one called most', () => {
     expect(said({ a: slow, b: { ...slow, rate: 9 } }, {})).toEqual(['b', 'slow', [], 1]);
+  });
+  // By hand, with the wanted words: the random test has the rule's own limits.
+  const words = (nodes: Record<string, Node>, lines: Parameters<typeof madeCalls>[1]) =>
+    saidWords(saidOf(mapOf(madeCalls(nodes, lines))), { scope: 'resource', key: 'service.name' });
+  it('one call of which it isn’t known who was called accuses nobody of what callers record of others', () => {
+    const of = (untold?: Node['untold']) =>
+      words(
+        { a: {}, b: { failed: 0, ...(untold === undefined ? {} : { untold }) } },
+        { 'a>b': { count: 400, failed: 0.12 } },
+      );
+    expect(of()).toBe('12 % of the calls from a to b fail, by what a records.');
+    expect(of({ count: 1, failed: 1 })).toBe(of());
+    expect(of({ count: 100, failed: 1 })).toMatch(/^Up to 20 % of the calls to b fail/);
+  });
+  it('what is a little slow doesn’t silence what is lost for its callers', () => {
+    const m = words(
+      { a: {}, cart: { p95_ns: 30e6, usual: { count: 500, failed: 0, p95_ns: 18e6 } }, fraud: {} },
+      { 'a>cart': {}, 'a>fraud': { count: 300, failed: 1 } },
+    );
+    expect(m).toBe(
+      'cart takes 30 ms, 1.7 × usual. 100 % of the calls to fraud fail, by what its callers record.',
+    );
+  });
+  it('13 times as long needs a look, however short; a little longer of next to nothing doesn’t', () => {
+    const at = (now: number, was: number) =>
+      needOf({ count: 500, failed: 0, p95: now }, { count: 500, failed: 0, p95: was });
+    expect(at(5.2e6, 0.4e6)).toMatchObject({ isSlow: true, isUsual: false });
+    expect(at(1.6e6, 1e6)).toMatchObject({ isSlow: false, isUsual: false });
+    expect(at(1.4e6, 1e6)).toMatchObject({ isSlow: false, isUsual: true });
   });
   it('a ring of them has a first, too', () => {
     expect(said({ a: failed, b: slow }, { 'a>b': {}, 'b>a': {} })).toEqual([

@@ -7,8 +7,9 @@
 export const LEAST = 100;
 const FAILED = 0.05;
 const SLOWER = 1.5;
-/** From 1.0 to 1.6 ms is no more than how clocks and machines differ, ns. */
+/** From 1.0 to 1.6 ms is no more than how clocks and machines differ, ns; `MUCH` times as long says something all the same. */
 const LONGER = 5e6;
+const MUCH = 3;
 
 export interface Tally {
   readonly count: number;
@@ -25,6 +26,8 @@ export interface Need {
   readonly times: number | null;
   /** So much longer that it says something. */
   readonly isSlow: boolean;
+  /** About as long as the day before; neither this nor slow: longer, but by next to nothing. */
+  readonly isUsual: boolean;
 }
 
 export const isOften = (failed: number): boolean => failed > FAILED;
@@ -34,12 +37,14 @@ export function needOf(now: Tally, usual: Tally | null): Need {
   const enough = now.count >= LEAST;
   const was = (usual?.count ?? 0) >= LEAST ? (usual?.p95 ?? 0) : 0;
   const times = enough && now.p95 !== null && was > 0 ? now.p95 / was : null;
-  const isSlow = times !== null && times > SLOWER && (now.p95 ?? 0) - was >= LONGER;
+  const isSlow =
+    times !== null && times > SLOWER && (times >= MUCH || (now.p95 ?? 0) - was >= LONGER);
   const fails = isOften(now.failed);
   return {
     why: enough && fails ? 'failed' : isSlow ? 'slow' : null,
     few: !enough && fails,
     times,
     isSlow,
+    isUsual: times !== null && times <= SLOWER,
   };
 }
