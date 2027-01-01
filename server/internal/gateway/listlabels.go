@@ -249,9 +249,7 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 		return nil, err
 	}
 	var names []string
-	whole := *q
-	whole.m = none
-	if v, _, ok := q.p.kept.get(whole.namesKey(""), promStartOldest); ok {
+	if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
 		names = v.(*textList).texts
 	}
 	some := sampleOf(names, counts, len(counts) < pulsusdb.MaxMetricCounts && !of.is)
@@ -590,7 +588,10 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 	h := q.head(l)
 	out := api.ListNamesResponse{Listed: h.Listed, Reason: h.Reason, Total: h.Total, MinFind: l.minFind, RetryAt: h.RetryAt, Window: h.Window, Basis: h.Basis,
 		AsOf: h.AsOf, Missing: h.Missing, Completeness: h.Completeness, Changed: q.changed(l.name)}
-	guessed, _ := q.sampleKept()
+	var guessed *listSample
+	if !q.narrow { // under a filter it may have few
+		guessed, _ = q.sampleKept()
+	}
 	out.Items, out.Next = pageOf(q, l.name, l.rows, q.place, func(x listRow) api.ListName {
 		y := api.ListName{Name: x.name, Uses: x.uses, Checked: x.checked, Values: x.count, Many: x.many}
 		if q.metric == "" && x.count == nil {
