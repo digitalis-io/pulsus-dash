@@ -3,11 +3,13 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -410,7 +412,31 @@ type looked struct {
 	err     error
 }
 
-// everywhere looks for a text in the values of all labels, by name, twelve reads a step, until the source gets slow. Then the way on is to press a label.
+// labelsToLook are the labels in the order in which a person meets them: the most used first, then those on the most metrics, and behind all
+// others those with very many values, which cost the most. id is that of the order.
+func (q *listAsk) labelsToLook(ctx context.Context, all *rowList) (labels []listPlace, id string) {
+	hand := *q
+	hand.wait = false
+	sample, _ := hand.sample(ctx) // it is there when the labels are
+	for _, x := range all.rows {
+		if pulsusdb.CheckReserved("", x.name) != nil {
+			continue
+		}
+		p := listPlace{Uses: x.uses, Series: x.n, Name: x.name}
+		if many, _ := q.knownMany(x.name); many || sample != nil && sample.many[x.name] {
+			p.Inside = 1
+		}
+		labels = append(labels, p)
+	}
+	slices.SortFunc(labels, listPlace.compare)
+	h := sha256.New()
+	for _, p := range slices.SortedFunc(slices.Values(labels), func(a, b listPlace) int { return cmp.Compare(a.Name, b.Name) }) {
+		_, _ = fmt.Fprintln(h, p.Uses, p.Series, p.Name) // who turns out to have very many is only looked at twice
+	}
+	return labels, base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
+}
+
+// everywhere looks for a text in the values of all labels, twelve reads a step, until the source gets slow. Then the way on is to press a label.
 func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	base := *q
 	base.find, base.after = "", nil
@@ -418,23 +444,17 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var names []string
-	for _, x := range all.rows {
-		if pulsusdb.CheckReserved("", x.name) == nil {
-			names = append(names, x.name)
-		}
-	}
-	slices.Sort(names)
+	labels, order := base.labelsToLook(ctx, all)
 	left := !all.whole
 	if q.after != nil {
-		i, ok := slices.BinarySearch(names, q.after.Name)
+		i, ok := slices.BinarySearchFunc(labels, q.after.listPlace, listPlace.compare)
 		if ok {
 			i++
 		}
-		names, left = names[i:], left || q.after.Left
+		labels, left = labels[i:], left || q.after.Left || q.after.List != order // in another order one may have been missed
 	}
 	uses, usesErr := q.boardUses(ctx)
-	k := q.key("everywhere", q.find, strings.Join(names[:min(1, len(names))], ""), strconv.Itoa(q.limit), strconv.FormatBool(left), strconv.FormatBool(q.uses), strconv.FormatBool(q.wait), q.m.Key())
+	k := q.key("everywhere", q.find, order, strconv.Itoa(len(labels)), strconv.Itoa(q.limit), strconv.FormatBool(left), strconv.FormatBool(q.uses), strconv.FormatBool(q.wait), q.m.Key())
 	if q.wait {
 		give, err := q.turn(ctx, k)
 		if err != nil {
@@ -443,7 +463,7 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 		defer give()
 	}
 	v, err := q.p.a.run(ctx, k, func(ctx context.Context) (any, error) {
-		return q.lookStep(ctx, names[:min(len(names), stepLabels)], len(names) > stepLabels, left, uses)
+		return q.lookStep(ctx, labels[:min(len(labels), stepLabels)], len(labels) > stepLabels, left, order, uses)
 	})
 	if err != nil {
 		return nil, nil, tooLateOr(ctx, err)
@@ -457,12 +477,12 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	return &l, nil, nil
 }
 
-func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool, uses *boardUses) (*rowList, error) {
+func (q *listAsk) lookStep(ctx context.Context, labels []listPlace, more, left bool, order string, uses *boardUses) (*rowList, error) {
 	seen := make([]looked, len(labels))
 	var reads atomic.Int32
 	may := func() bool { return q.wait && reads.Add(1) <= stepReads }
 	q.each(ctx, len(labels), func(ctx context.Context, i int) (stop bool) {
-		if seen[i] = q.lookInto(ctx, labels[i], may); seen[i].known && q.after == nil {
+		if seen[i] = q.lookInto(ctx, labels[i].Name, may); seen[i].known && q.after == nil {
 			reads.Add(1) // the first step is short, so that each text that somebody types doesn't read twelve further labels
 		}
 		return !seen[i].done
@@ -498,7 +518,7 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 				n = room
 			}
 			for _, v := range texts[:n] {
-				l.rows = append(l.rows, listRow{name: v, label: labels[done], n: -1, checked: true, uses: uses.of(labels[done], v)})
+				l.rows = append(l.rows, listRow{name: v, label: labels[done].Name, n: -1, checked: true, uses: uses.of(labels[done].Name, v)})
 			}
 			at.add(x.at)
 			left = left || n < len(texts) || !x.list.whole()
@@ -513,7 +533,7 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 		case done == len(labels) && !more:
 			l.whole = !left
 		case done > 0:
-			l.next = listCursor{List: "labels", listPlace: listPlace{Name: labels[done-1]}, Left: left}.text()
+			l.next = listCursor{List: order, listPlace: labels[done-1], Left: left}.text()
 		default:
 			l.why = api.ListReasonReading
 		}

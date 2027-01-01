@@ -554,9 +554,13 @@ func TestListsEverywhereByUse(t *testing.T) {
 		t.Errorf("the end: %s", stateOf(l))
 	}
 
-	l = v.values("", `,"find":"api","limit":200`)
+	first := unhurried(t, listgen.New(spec), listgen.Options{})
+	l = first.values("", `,"find":"api","limit":200`)
 	other := unhurried(t, listgen.New(spec), listgen.Options{})
 	other.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `up{l39="x"}`, Uses: 9})
+	if l.Next == nil {
+		t.Fatal("one step was enough")
+	}
 	for l.Next != nil {
 		l = other.values("", fmt.Sprintf(`,"find":"api","limit":200,"after":%q`, *l.Next))
 	}

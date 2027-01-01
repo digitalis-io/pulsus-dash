@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.47-rc · 2027-01-01 |
+| **Version** | 1.48-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1282,7 +1282,7 @@ Times of metrics MUST go out to whole hours, over 7 days to whole days. A list i
 Only a read that was too slow for its time, or that the source called too broad, makes a pause: 1 minute for the same question, then twice as long up to an hour. A good read ends it, and a person MAY end it once a minute for everybody. A lost connection,
 a busy source or a read that nobody waited for MUST NOT make one, and the last whole list stays.
 The names of all metrics or labels MAY go on by themselves for up to a minute once they took 10 s, one such read at a time for a tenant, metrics first, and not while a person's search waits or where there is one place for long reads; who waits is told. A search among the values of a label MAY take 20 s and runs to its end. Together these long reads have at most half of the places of T07-036, at least one.
-One `page` of a person or token has one such search at a time, or one step of a search through all labels, and only its newest text waits; nobody else's is ever replaced. Two texts that were too slow MUST close their label to further ones for a while, as a pause does. Every other read but that of the sample ends with the last who waits for it. One who leaves, is late or asks for something else MUST NOT change what others get.
+One `page` of a person or token has one such search at a time, or one step of a search through all labels, and only its newest text waits; nobody else's is ever replaced. Two texts that were too slow MUST close their label to further ones for a while, as a pause does. A search through all labels goes through those first that shared boards use, and last through those with very many values. Every other read but that of the sample ends with the last who waits for it. One who leaves, is late or asks for something else MUST NOT change what others get.
 
 A label is read for up to 1,000 values. One that has more MUST be said to have too many, and isn't read again for 6 hours for the same filters, but in a time range that may differ it is. Where a list isn't whole, examples come from a sample of series that fit the filters, and MUST be told from values of boards. A sample that was made before the names of all metrics were read, and needed them, MUST be made anew once they are there. A number that nobody asked for isn't read: numbers come one after the other, and stop when one took over a second; a slow label rests by itself, and all only after a second one. `as_of` MUST be that of the oldest part, and what is older than five minutes is read anew when it is asked for. All of it goes the way of T07-036.
 
@@ -1634,3 +1634,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.45-rc | 2027-01-01 | T07-041: labels and values, long searches by page and label ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)) |
 | 1.46-rc | 2027-01-01 | T07-041: metrics of some types; the sample is made anew once the names are there |
 | 1.47-rc | 2027-01-01 | T07-041: attributes of traces and their values; T07-039: an answer needn't say that the text `nil` was taken for a missing attribute |
+| 1.48-rc | 2027-01-01 | T07-041: the order of a search through all labels |

@@ -10390,7 +10390,7 @@ type ListValue struct {
 	Value string          `json:"value"`
 }
 
-// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it.
+// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, the most used first, and `next` goes on. With logql `source` is required, as the lists of names give it.
 type ListValuesOf struct {
 	Name string `json:"name"`
 
@@ -10421,7 +10421,7 @@ type ListValuesRequest struct {
 	// Metric promql: of the series of this metric only
 	Metric *string `json:"metric,omitempty"`
 
-	// Of The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it.
+	// Of The label. Left out, with promql: `find` in the labels one after the other, the most used first, and `next` goes on. With logql `source` is required, as the lists of names give it.
 	Of *ListValuesOf `json:"of,omitempty"`
 
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
