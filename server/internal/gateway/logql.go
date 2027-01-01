@@ -268,7 +268,7 @@ func (q *dataRoutes) serveLogsVolume(w http.ResponseWriter, r *http.Request) {
 	b = append(b, '}')
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- JSON the service encoded, served as application/json
 }
 
 // dataRequestCtx is the request context of a data call for the resolved tenant.
