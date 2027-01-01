@@ -288,6 +288,7 @@ type keptRead struct {
 	key   string
 	size  int
 	brief bool
+	came  time.Time
 	lasts time.Duration // it is as good as new for so long, where that is longer than whoever asks for it thinks
 }
 
@@ -301,7 +302,7 @@ func (k *keptReads) get(key string, age time.Duration) (any, time.Time, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	r := k.m[key]
-	if r == nil || k.now().Sub(r.at) >= max(age, r.lasts) || r.brief && k.now().Sub(r.at) >= promPartialAge {
+	if r == nil || k.now().Sub(r.at) >= max(age, r.lasts) || r.brief && k.now().Sub(r.came) >= promPartialAge {
 		return nil, time.Time{}, false
 	}
 	return r.v, r.at, true
@@ -310,16 +311,6 @@ func (k *keptReads) get(key string, age time.Duration) (any, time.Time, bool) {
 func (k *keptReads) has(key string, age time.Duration) bool {
 	_, _, ok := k.get(key, age)
 	return ok
-}
-
-// lastsOf is for how long the read under key is as good as new, if it said so.
-func (k *keptReads) lastsOf(key string) time.Duration {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if r := k.m[key]; r != nil {
-		return r.lasts
-	}
-	return 0
 }
 
 func (k *keptReads) put(binding uuid.UUID, key string, x found) { k.putAt(binding, key, x, k.now(), 0) }
@@ -343,7 +334,7 @@ func (k *keptReads) putAt(binding uuid.UUID, key string, x found, at time.Time, 
 		o = &keptOf{}
 		k.of[binding] = o
 	}
-	r := &keptRead{timed{x.v, at}, strings.Clone(key), size, x.brief, lasts}
+	r := &keptRead{timed{x.v, at}, strings.Clone(key), size, x.brief, k.now(), lasts}
 	k.m[r.key] = r
 	o.reads = append(o.reads, r)
 	o.bytes += size

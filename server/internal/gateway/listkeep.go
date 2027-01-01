@@ -30,12 +30,14 @@ const (
 type listRules struct {
 	slow, longest, dear time.Duration
 	pauses              keptReads
-	long                sync.Map // binding ID → chan struct{}, for the one read that goes on by itself
+	built               keptReads // the newest lists, for who goes through their pages; what they are made from is kept with the other reads
+	long                sync.Map  // binding ID → chan struct{}, for the one read that goes on by itself
 }
 
 func newListRules(now func() time.Time) listRules {
 	return listRules{slow: listSlow, longest: listLongest, dear: listDear,
-		pauses: keptReads{now: now, one: keptOfTenant, all: keptOfAll, most: pausesKept, oldest: 3 * pauseLast}}
+		pauses: keptReads{now: now, one: keptOfTenant, all: keptOfAll, most: pausesKept, oldest: 3 * pauseLast},
+		built:  keptReads{now: now, one: keptOfTenant, all: 2 * keptOfTenant, most: keptMost}}
 }
 
 // hours is a time range as the lists read it: the source knows of a metric the hours in which it had samples, and nothing finer. So
@@ -54,9 +56,16 @@ type paused struct {
 	until time.Time
 	times int
 	tried time.Time
+	err   error // of the source
 }
 
 func (p *paused) Error() string { return "the source was " + string(p.why) }
+
+// Unwrap is for the routes that share a read with the lists, and don't know of pauses.
+func (p *paused) Unwrap() error { return p.err }
+
+// errNotRead: it would take a read, and the one who asks doesn't wait for one.
+var errNotRead = errors.New("not read yet")
 
 // errNoLongPlace: a read took long, and another one is going on by itself already.
 var errNoLongPlace = errors.New("no place for another long read")
@@ -75,12 +84,32 @@ func (q *promAsk) pause(key string) error {
 	return p
 }
 
+// begins is pause for a read that is about to be sent. One that a person tries during a pause counts from now, whether they wait for it or not.
+func (q *promAsk) begins(key string) error {
+	r := &q.p.lists
+	q.p.mu.Lock()
+	defer q.p.mu.Unlock()
+	if err := q.pause(key); err != nil {
+		return err
+	}
+	if v, _, ok := r.pauses.get(key, r.pauses.oldest); ok && r.pauses.now().Before(v.(*paused).until) {
+		trying := *v.(*paused)
+		trying.tried = r.pauses.now()
+		r.pauses.put(q.rc.Tenant.Binding.ID, key, found{v: &trying})
+	}
+	return nil
+}
+
 // learn remembers how a read ended, and gives the pause that it makes in place of its error. Only what the source itself was too
 // slow for, or called too broad, makes one: never a lost connection, a source that is busy, or a read that nobody waited for.
 func (q *promAsk) learn(ctx context.Context, key string, err error) error {
+	var before *paused
+	if errors.As(err, &before) { // it wasn't sent
+		return err
+	}
 	r := &q.p.lists
 	now := r.pauses.now()
-	p := paused{times: 1, tried: now}
+	p := paused{times: 1, tried: now, err: err}
 	if v, _, ok := r.pauses.get(key, r.pauses.oldest); ok {
 		before := v.(*paused).times
 		if err == nil && before > 0 {
@@ -92,7 +121,7 @@ func (q *promAsk) learn(ctx context.Context, key string, err error) error {
 	case err == nil, ctx.Err() != nil:
 		return err
 	case errors.Is(err, errNoLongPlace): // not the source's fault, so that it isn't put off further
-		p.why, p.times = api.ListReasonSlow, max(1, p.times-1)
+		p.why, p.times, p.err = api.ListReasonSlow, max(1, p.times-1), pulsusdb.NewError(pulsusdb.KindTimeout)
 		p.until = now.Add(pauseFirst)
 	case kindOf(err) == pulsusdb.KindTimeout:
 		p.why = api.ListReasonSlow
@@ -129,7 +158,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		var x found
 		var lasts time.Duration
 		read := func(ctx context.Context) (err error) {
-			if err := q.pause(key); err != nil { // it began while this one waited for its place
+			if err := q.begins(key); err != nil { // it began while this one waited for its place
 				return err
 			}
 			out.at = k.now()
@@ -205,6 +234,8 @@ func (q *promAsk) whyNot(err error) (why api.ListReason, again time.Time, ok boo
 	switch {
 	case errors.As(err, &p):
 		return p.why, p.until, true
+	case errors.Is(err, errNotRead):
+		return api.ListReasonReading, time.Time{}, true
 	case errors.Is(err, errGoesOn):
 		return api.ListReasonSlow, q.p.a.q.now().Add(goesOnLater), true
 	}

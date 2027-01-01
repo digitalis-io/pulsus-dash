@@ -9768,11 +9768,11 @@ type ListName struct {
 	Many bool   `json:"many"`
 	Name string `json:"name"`
 
-	// Parts A histogram is one entry; these are the names that the source has for it
+	// Parts A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known
 	Parts *[]string   `json:"parts,omitempty"`
 	Scope *TraceScope `json:"scope,omitempty"`
 
-	// Series A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Series Of the whole metric, now: `matchers`, `filters` and the time range do not count
 	Series *ListCount      `json:"series,omitempty"`
 	Type   *ListMetricType `json:"type,omitempty"`
 	Unit   *string         `json:"unit,omitempty"`
@@ -9786,7 +9786,7 @@ type ListName struct {
 
 // ListNamesRequest defines model for ListNamesRequest.
 type ListNamesRequest struct {
-	// After `next` of the answer before, for the same list
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again
 	After *string `json:"after,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
@@ -9807,7 +9807,7 @@ type ListNamesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks. Of searches with the same one only the newest waits for its turn. Never logged
+	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
@@ -9832,7 +9832,7 @@ type ListNamesRequestWhat string
 
 // ListNamesResponse defines model for ListNamesResponse.
 type ListNamesResponse struct {
-	// AsOf When it was read; ms since the epoch
+	// AsOf When the oldest part of it was read; ms since the epoch
 	AsOf         int64        `json:"as_of"`
 	Basis        ListBasis    `json:"basis"`
 	Completeness Completeness `json:"completeness"`
@@ -9895,7 +9895,7 @@ type ListValuesOfSource string
 
 // ListValuesRequest defines model for ListValuesRequest.
 type ListValuesRequest struct {
-	// After `next` of the answer before, for the same list
+	// After `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again
 	After *string `json:"after,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
@@ -9919,7 +9919,7 @@ type ListValuesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks. Of searches with the same one only the newest waits for its turn. Never logged
+	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
@@ -9938,7 +9938,7 @@ type ListValuesRequestLang string
 
 // ListValuesResponse defines model for ListValuesResponse.
 type ListValuesResponse struct {
-	// AsOf When it was read; ms since the epoch
+	// AsOf When the oldest part of it was read; ms since the epoch
 	AsOf         int64                      `json:"as_of"`
 	Basis        ListBasis                  `json:"basis"`
 	Completeness Completeness               `json:"completeness"`

@@ -69,7 +69,7 @@ type listAsk struct {
 	step   int64 // of the window, in ms
 	find   string
 	only   []string
-	after  *listPlace
+	after  *listCursor
 	limit  int
 	wait   bool
 	uses   bool // may see what boards use
@@ -176,7 +176,7 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 		}
 	}
 	if req.After != nil {
-		if q.after = placeOf(*req.After); q.after == nil {
+		if q.after = cursorOf(*req.After); q.after == nil {
 			return fieldError("/after", "field.range", "after must be the next of an answer")
 		}
 	}
@@ -220,47 +220,67 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 // serveValuesOf checks a request for values. They aren't served yet.
 func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	var req listValuesRequest
-	if _, ok := p.readList(w, r, &req, &req.listRequest, func() *reqError {
-		if req.Of == nil {
-			return nil
-		}
-		return firstError(required("of/name", req.Of.Name != nil), notYet(""))
-	}); ok {
-		writeReqError(w, notYet(""))
-	}
+	_, _ = p.readList(w, r, &req, &req.listRequest, func() *reqError {
+		return firstError(required("of/name", req.Of == nil || req.Of.Name != nil), notYet(""))
+	})
 }
 
-// listPlace is the place of an entry in the order of its list, so that a page goes on behind it also in a list that was read anew:
-// first what begins with the text that is looked for, then the most used, the largest, and by name.
+// listPlace is the place of an entry in the order of its list: first what begins with the text that is looked for, then the most used,
+// the largest, and by name.
 type listPlace struct {
-	At     int64  `json:"t,omitempty"` // ms: when the list was read
-	Inside int    `json:"i,omitempty"` // 1: the text is inside the name
-	Uses   int64  `json:"u,omitempty"`
-	Series int64  `json:"s,omitempty"`
-	Name   string `json:"n"`
+	inside       int // 1: the text is inside the name
+	uses, series int64
+	name         string
 }
 
 func (p listPlace) compare(o listPlace) int {
-	return cmp.Or(cmp.Compare(p.Inside, o.Inside), cmp.Compare(o.Uses, p.Uses), cmp.Compare(o.Series, p.Series), cmp.Compare(p.Name, o.Name))
+	return cmp.Or(cmp.Compare(p.inside, o.inside), cmp.Compare(o.uses, p.uses), cmp.Compare(o.series, p.series), cmp.Compare(p.name, o.name))
 }
 
-func (p listPlace) text() *string {
-	b, _ := json.Marshal(p) // numbers and a text
+// listCursor says where the next page begins: behind so many entries of a list that is kept under a name made from all that is in it. So the
+// pages are of one list, though it was read anew meanwhile.
+type listCursor struct {
+	List string `json:"l"`
+	At   int    `json:"n"`
+}
+
+func (c listCursor) text() *string {
+	b, _ := json.Marshal(c) // a number and a text
 	s := base64.RawURLEncoding.EncodeToString(b)
 	return &s
 }
 
-// placeOf reads a place; nil: it isn't one.
-func placeOf(text string) *listPlace {
+// cursorOf reads a cursor; nil: it isn't one.
+func cursorOf(text string) *listCursor {
 	b, err := base64.RawURLEncoding.DecodeString(text)
-	if len(text) > afterBytes || err != nil {
+	var c listCursor
+	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || c.At < 0 {
 		return nil
 	}
-	var p listPlace
-	if json.Unmarshal(b, &p) != nil || p.Name == "" {
-		return nil
+	return &c
+}
+
+func listGone() *reqError {
+	return fieldError("/after", "lists.gone", "the list that this page is of isn't kept any more: begin with the first page again")
+}
+
+// pageOf is the page of items that q asks for, of the list with this name, and where the next one begins.
+func pageOf[T, W any](q *listAsk, list string, items []T, wire func(*T) W) (out []W, next *string) {
+	out = []W{}
+	from := 0
+	if q.after != nil {
+		from = min(q.after.At, len(items))
 	}
-	return &p
+	size := 0
+	for i := from; i < len(items); i++ {
+		x := wire(&items[i])
+		b, _ := json.Marshal(x) // texts and numbers
+		if size += len(b) + 1; len(out) == q.limit || size > listBytes && len(out) > 0 {
+			return out, listCursor{list, i}.text()
+		}
+		out = append(out, x)
+	}
+	return out, nil
 }
 
 func countOf(n int64, is api.ListCountIs) *api.ListCount { return &api.ListCount{N: n, Is: is} }

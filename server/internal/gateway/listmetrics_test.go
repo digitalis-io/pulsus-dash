@@ -217,7 +217,7 @@ func TestListsFindHistograms(t *testing.T) {
 		}
 	}
 	for _, x := range v.metrics(`,"find":"bucket","limit":200`).Items {
-		if x.Checked && (x.Parts == nil || len(*x.Parts) != 3) {
+		if x.Parts != nil && len(*x.Parts) != 3 {
 			t.Fatalf("%+v", x)
 		}
 	}

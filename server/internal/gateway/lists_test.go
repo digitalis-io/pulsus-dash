@@ -409,7 +409,7 @@ func TestListsAreKeptByTheirCost(t *testing.T) {
 		for range 5 {
 			v.metrics("")
 		}
-		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf == v.clock.Load() })
+		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf >= v.clock.Load()-1000 }) // its numbers may be of a second ago
 		v.wantReads(name+" renewed", "names", 1)
 	}
 }

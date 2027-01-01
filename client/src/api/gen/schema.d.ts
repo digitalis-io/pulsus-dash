@@ -4101,7 +4101,7 @@ export interface components {
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
-            /** @description `next` of the answer before, for the same list */
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again */
             after?: string;
             /** @default 100 */
             limit: number;
@@ -4115,7 +4115,7 @@ export interface components {
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page or program that asks. Of searches with the same one only the newest waits for its turn. Never logged */
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
             page?: string;
         };
         ListValuesRequest: {
@@ -4136,7 +4136,7 @@ export interface components {
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
-            /** @description `next` of the answer before, for the same list */
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile. 400 `lists.gone`: it is not kept any more, so begin again */
             after?: string;
             /** @default 100 */
             limit: number;
@@ -4150,7 +4150,7 @@ export interface components {
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page or program that asks. Of searches with the same one only the newest waits for its turn. Never logged */
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
             page?: string;
         };
         /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
@@ -4216,8 +4216,9 @@ export interface components {
             /** @description At most 300 bytes; left out when not known */
             help?: string;
             unit?: string;
+            /** @description Of the whole metric, now: `matchers`, `filters` and the time range do not count */
             series?: components["schemas"]["ListCount"];
-            /** @description A histogram is one entry; these are the names that the source has for it */
+            /** @description A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known */
             parts?: string[];
         };
         ListNamesResponse: {
@@ -4242,7 +4243,7 @@ export interface components {
             basis: components["schemas"]["ListBasis"];
             /**
              * Format: int64
-             * @description When it was read; ms since the epoch
+             * @description When the oldest part of it was read; ms since the epoch
              */
             as_of: number;
             /** @description What could not be read about the entries */
@@ -4283,7 +4284,7 @@ export interface components {
             basis: components["schemas"]["ListBasis"];
             /**
              * Format: int64
-             * @description When it was read; ms since the epoch
+             * @description When the oldest part of it was read; ms since the epoch
              */
             as_of: number;
             /** @description What could not be read about the entries */
