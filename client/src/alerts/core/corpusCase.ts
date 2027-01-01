@@ -13,15 +13,18 @@ import {
   HEALTHS,
   RESULT_KINDS,
   STATES,
+  UNSEEN,
   type CoreRule,
   type DataStatus,
   type Flags,
+  type Held,
   type Health,
   type InstanceState,
   type Result,
   type State,
   type TickInput,
   type Transition,
+  type Unseen,
 } from './types';
 
 export interface CorpusCase {
@@ -86,6 +89,8 @@ const INSTANCE_KEYS = [
   'resolvedAt',
   'keepFiringSince',
   'absentSince',
+  'noDataSince',
+  'missed',
   'errors',
   'flags',
   'data',
@@ -233,7 +238,7 @@ function checkRule(v: unknown): void {
   matching(r['for'], DURATION, '/rule/for');
   if ('keepFiringFor' in r) matching(r['keepFiringFor'], DURATION, '/rule/keepFiringFor');
   oneOf(r['severity'], SEVERITIES, '/rule/severity');
-  if ('noData' in r) oneOf(r['noData'], POLICIES, '/rule/noData');
+  if ('noData' in r) oneOf(r['noData'], ['ignore', 'alert'], '/rule/noData');
   if ('error' in r) oneOf(r['error'], POLICIES, '/rule/error');
   if ('damping' in r) bool(r['damping'], '/rule/damping');
 }
@@ -241,12 +246,17 @@ function checkRule(v: unknown): void {
 function initialOf(v: unknown): InstanceState {
   if (v === null) return newInstance();
   const o = object(v, '/initial');
-  keysWithin(o, INSTANCE_KEYS, INSTANCE_KEYS, '/initial');
+  const more = ['unseen', 'openSince', 'held', 'toldOpen', 'notifiedUnseen'];
+  keysWithin(o, [...INSTANCE_KEYS, ...more], INSTANCE_KEYS, '/initial');
   const flaps = array(o['flaps'], '/initial/flaps');
   if (flaps.length > 16) fail('/initial/flaps', 'more than 16 flaps');
   const errors = o['errors'];
   if (typeof errors !== 'number' || !Number.isInteger(errors) || errors < 0 || errors > 2) {
     fail('/initial/errors', 'not an integer in [0, 2]');
+  }
+  const missed = o['missed'];
+  if (typeof missed !== 'number' || !Number.isInteger(missed) || missed < 0 || missed > 3) {
+    fail('/initial/missed', 'not an integer in [0, 3]');
   }
   return {
     state: oneOf<State>(o['state'], STATES, '/initial/state'),
@@ -257,10 +267,21 @@ function initialOf(v: unknown): InstanceState {
     resolvedAt: ms(o['resolvedAt'], '/initial/resolvedAt'),
     keepFiringSince: ms(o['keepFiringSince'], '/initial/keepFiringSince'),
     absentSince: ms(o['absentSince'], '/initial/absentSince'),
+    noDataSince: ms(o['noDataSince'], '/initial/noDataSince'),
+    missed,
     errors,
     flags: flags(o['flags'], '/initial/flags', false),
     data: oneOf<DataStatus>(o['data'], DATA_STATUSES, '/initial/data'),
     flaps: flaps.map((f, i) => ms(f, `/initial/flaps/${String(i)}`)),
+    unseen: oneOf<Unseen | ''>(o['unseen'] ?? '', ['', ...UNSEEN], '/initial/unseen'),
+    openSince: ms(o['openSince'] ?? 0, '/initial/openSince'),
+    held: oneOf<Held>(o['held'] ?? '', ['', ...UNSEEN, 'error'], '/initial/held'),
+    toldOpen: oneOf<State | ''>(o['toldOpen'] ?? '', ['', ...STATES], '/initial/toldOpen'),
+    notifiedUnseen: oneOf<Unseen | ''>(
+      o['notifiedUnseen'] ?? '',
+      ['', ...UNSEEN],
+      '/initial/notifiedUnseen',
+    ),
     notified: oneOf<State>(o['notified'], STATES, '/initial/notified'),
     notifiedFlags: flags(o['notifiedFlags'], '/initial/notifiedFlags', false),
     notifiedData: oneOf<DataStatus>(o['notifiedData'], DATA_STATUSES, '/initial/notifiedData'),
@@ -271,7 +292,10 @@ function resultOf(v: unknown, path: string): Result {
   const r = object(v, path);
   keysWithin(r, ['kind', 'value', 'past'], ['kind'], path);
   const kind = oneOf(r['kind'], RESULT_KINDS, `${path}/kind`);
-  if ((kind === 'value') !== 'value' in r || (kind !== 'value' && 'past' in r)) {
+  if (
+    (kind === 'value') !== 'value' in r ||
+    (kind !== 'value' && kind !== 'noSeries' && 'past' in r)
+  ) {
     fail(path, 'value and past only for kind value, value required');
   }
   const value = 'value' in r ? corpusNumber(r['value'], `${path}/value`) : 0;
@@ -286,14 +310,16 @@ function resultOf(v: unknown, path: string): Result {
 export function decodeCase(file: string, raw: string): CorpusCase {
   const doc = object(JSON.parse(raw) as unknown, '');
   const top = ['version', 'name', 'about', 'rule', 'initial', 'ticks', 'expect'];
-  keysWithin(doc, top, top, '');
+  keysWithin(doc, [...top, 'counts'], top, '');
+  if ('counts' in doc && doc['counts'] !== true) fail('/counts', 'not true');
   if (doc['version'] !== 1) fail('/version', 'not 1');
   const name = matching(doc['name'], NAME, '/name');
   if (`${name}.json` !== file.slice(file.lastIndexOf('/') + 1))
     fail('/name', 'does not match the file');
   if (str(doc['about'], '/about') === '') fail('/about', 'empty');
   checkRule(doc['rule']);
-  const rule = fromSpec(doc['rule'] as Parameters<typeof fromSpec>[0]);
+  const read = fromSpec(doc['rule'] as Parameters<typeof fromSpec>[0]);
+  const rule = 'counts' in doc ? { ...read, counts: true as const } : read;
   const initial = initialOf(doc['initial']);
   const ticksRaw = array(doc['ticks'], '/ticks');
   if (ticksRaw.length === 0) fail('/ticks', 'no ticks');
@@ -320,7 +346,7 @@ export function decodeCase(file: string, raw: string): CorpusCase {
   const expect = array(doc['expect'], '/expect').map((v, i): Transition => {
     const path = `/expect/${String(i)}`;
     const e = object(v, path);
-    keysWithin(e, TRANSITION_KEYS, TRANSITION_KEYS, path);
+    keysWithin(e, [...TRANSITION_KEYS, 'unseen'], TRANSITION_KEYS, path);
     return {
       t: time(e['t'], `${path}/t`),
       from: oneOf<State>(e['from'], STATES, `${path}/from`),
@@ -329,6 +355,7 @@ export function decodeCase(file: string, raw: string): CorpusCase {
       data: oneOf<DataStatus>(e['data'], DATA_STATUSES, `${path}/data`),
       history: bool(e['history'], `${path}/history`),
       outbox: bool(e['outbox'], `${path}/outbox`),
+      ...('unseen' in e ? { unseen: oneOf<Unseen>(e['unseen'], UNSEEN, `${path}/unseen`) } : {}),
     };
   });
   return { name, rule, initial, ticks, health, expect };

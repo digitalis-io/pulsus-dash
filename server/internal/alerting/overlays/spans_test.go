@@ -86,7 +86,7 @@ func TestCap(t *testing.T) {
 		var rs []Row
 		for i := range n {
 			t0 := at(12, 0).Add(time.Duration(i) * 5 * time.Second)
-			rs = append(rs, row(1, t0, "normal", "firing"), row(1, t0.Add(2*time.Second), "firing", "normal"))
+			rs = append(rs, row(1, t0, "normal", "firing"), row(1, t0.Add(2*time.Second), "firing", "resolved"))
 		}
 		return window(newestFirst(rs...), nil)
 	}

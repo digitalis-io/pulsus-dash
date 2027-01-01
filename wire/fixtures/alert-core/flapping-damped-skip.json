@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "flapping-damped-skip",
- "about": "A skipped tick (NoData ignore, the first error under Error alert) is not an agreeing evaluation: no net event until a real one (T16-004)",
+ "about": "A skipped tick (the first error under error alert) is not an agreeing evaluation; one without data that changes nothing is (T16-004, T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -14,7 +14,6 @@
   "severity": "SEV1",
   "keepFiringFor": "0",
   "damping": true,
-  "noData": "ignore",
   "error": "alert"
  },
  "initial": null,
@@ -309,13 +308,13 @@
   {
    "t": "2026-01-01T12:41:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "error"
    }
   },
   {
    "t": "2026-01-01T12:42:00Z",
    "result": {
-    "kind": "error"
+    "kind": "noSeries"
    }
   },
   {
@@ -404,7 +403,7 @@
    "flags": [
     "flapping"
    ],
-   "data": "noData",
+   "data": "error",
    "history": true,
    "outbox": false
   },
@@ -415,23 +414,12 @@
    "flags": [
     "flapping"
    ],
-   "data": "error",
-   "history": true,
-   "outbox": false
-  },
-  {
-   "t": "2026-01-01T12:43:00Z",
-   "from": "resolved",
-   "to": "resolved",
-   "flags": [
-    "flapping"
-   ],
    "data": "ok",
    "history": true,
    "outbox": false
   },
   {
-   "t": "2026-01-01T12:43:00Z",
+   "t": "2026-01-01T12:42:00Z",
    "from": "firing",
    "to": "resolved",
    "flags": [

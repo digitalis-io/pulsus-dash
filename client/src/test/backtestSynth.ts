@@ -43,7 +43,7 @@ export function randomRule(rng: Rng, intervalMs: number): CoreRule {
     forMs: pick(rng, [0, 0, 60_000, 120_000, 300_000, 600_000]),
     keepFiringMs: pick(rng, [0, 0, 60_000, 180_000]),
     severity: pick(rng, SEVERITIES),
-    noData: pick(rng, POLICIES),
+    noDataAlert: rng() < 0.5,
     error: pick(rng, POLICIES),
     damping: rng() < 0.4,
   };
@@ -174,7 +174,7 @@ export function synthBacktest(seed: number, series: number, n: number, noise = 0
 const MIN = 60_000;
 const NONE = { value: 0, low: 0, high: 0, by: 0, percent: false, overMs: 0 };
 
-/** A rule with defaults (threshold above 5, 1 m, for 0, alert policies, SEV2) and `over`. */
+/** A rule with defaults (threshold above 5, 1 m, for 0, missing data told of by nothing, error policy alert, SEV2) and `over`. */
 export function coreRule(over: Partial<CoreRule>): CoreRule {
   return {
     kind: 'threshold',
@@ -183,7 +183,7 @@ export function coreRule(over: Partial<CoreRule>): CoreRule {
     forMs: 0,
     keepFiringMs: 0,
     severity: 'SEV2',
-    noData: 'alert',
+    noDataAlert: false,
     error: 'alert',
     damping: false,
     ...over,
@@ -239,7 +239,7 @@ export function burnRule(rng: Rng): CoreRule {
     cond: { ...none, type: 'sloBurn', op: '', budgetQ: pick(rng, [100_000, 1_000_000]), windows },
     forMs: pick(rng, [0, 0, 2 * MIN, 5 * MIN]),
     keepFiringMs: pick(rng, [0, 0, 3 * MIN]),
-    noData: pick(rng, ['alert', 'ignore', 'keepLast', 'ok'] as const),
+    noDataAlert: rng() < 0.5,
     damping: rng() < 0.3,
   });
 }

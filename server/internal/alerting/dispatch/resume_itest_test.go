@@ -31,7 +31,7 @@ func TestResumeToldAtOnce(t *testing.T) {
 		"for the interval, paused":  {forDur: "30s", before: ok, after: firing, pausedTick: true, told: 1, history: "normal>paused paused>pending pending>firing"},
 		"for two intervals":         {forDur: "1m", before: ok, after: firing, told: 2, history: "normal>pending pending>firing"},
 		"for two intervals, paused": {forDur: "1m", before: ok, after: firing, pausedTick: true, told: 2, history: "normal>paused paused>pending pending>firing"},
-		"no data":                   {forDur: "1m", before: ok, after: noData, history: "normal>nodata"},
+		"no data":                   {forDur: "1m", before: ok, after: noData, told: 2, history: "normal>nodata"},
 		"the second error":          {forDur: "1m", before: fails, after: fails, history: "normal>normal normal>error"},
 		"resolved":                  {forDur: "30s", before: firing, after: ok, history: "normal>pending pending>firing firing>resolved"},
 		"resolved, paused":          {forDur: "30s", before: firing, after: ok, pausedTick: true, history: "normal>pending pending>firing firing>paused paused>normal"},

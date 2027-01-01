@@ -6119,8 +6119,11 @@ export interface components {
             keepFiringFor?: string;
             /** @enum {string} */
             severity: "SEV1" | "SEV2" | "SEV3" | "SEV4";
-            /** @enum {string} */
-            noData?: "alert" | "ignore" | "keepLast" | "ok";
+            /**
+             * @description Whether missing data is an alert of its own. ignore, the default: no, nobody is told and nothing is recorded, and lists show the rule as without data. alert: yes, once the data of a series has been gone for the time in for, and for three evaluations in a row at least, until it is back. Not for kind absence
+             * @enum {string}
+             */
+            noData?: "ignore" | "alert";
             /** @enum {string} */
             error?: "alert" | "ignore" | "keepLast" | "ok";
             notify?: boolean;
@@ -6338,6 +6341,14 @@ export interface components {
             linkStatus: components["schemas"]["RuleLinkStatus"][];
             /** @description The uid of the rule's folder (#672): its YAML document's metadata.folder. Absent from an Idempotency-Key replay stored by an earlier release */
             folder?: string;
+            lastEvalAt?: components["schemas"]["EpochMs"];
+            /**
+             * @description What the last evaluation found, whatever the rule tells of it; noData: its query returned nothing; noLines: nor did a count of log lines, which is 0
+             * @enum {string}
+             */
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
+            dataStopped?: components["schemas"]["AlertDataStopped"];
+            openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (T11 §4.9, #672): git:<repo> or terraform; absent when none. Every write of a managed rule is refused with 409 conflict, hint reason managed (T11-019) */
             managedBy?: string;
         };
@@ -6384,7 +6395,9 @@ export interface components {
             counts: components["schemas"]["InstanceCounts"];
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
-            lastEvalStatus?: "ok" | "error" | "noData";
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
+            dataStopped?: components["schemas"]["AlertDataStopped"];
+            openOutside?: components["schemas"]["AlertOpenOutside"];
             /** @description The source that manages the rule (#672): git:<repo> or terraform; absent when none */
             managedBy?: string;
             /** @description The mark that a write of the rule takes as If-Match, as the rule's own read answers it. It isn't the version: a pause moves it too */
@@ -6465,10 +6478,10 @@ export interface components {
             next?: string;
         };
         /**
-         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal
+         * @description paused when the rule is paused, else the worst instance state (firing > error > nodata > pending > resolved), else normal. nodata also when the last evaluation found no data, unless the rule looks for that; nolines in its place when the query counts log lines and the rule tells of no missing data; counts has the alerts alone
          * @enum {string}
          */
-        RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "error" | "paused";
+        RuleState: "normal" | "pending" | "firing" | "resolved" | "nodata" | "nolines" | "error" | "paused";
         /**
          * @description The instance states of T16 Table 3.2
          * @enum {string}
@@ -6514,7 +6527,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -6555,7 +6568,7 @@ export interface components {
             /** @description Absent while it runs */
             end?: components["schemas"]["EpochMs"];
             /**
-             * @description The state that followed, or the deletion of the rule; only resolved and normal are recoveries
+             * @description The state that followed, or the deletion of the rule. A firing alert has recovered only with resolved; normal says that its data was gone too long, and that nobody knows: what it opened outside stays open until the data is back and fine, or a person closes it
              * @enum {string}
              */
             endedBy?: "resolved" | "normal" | "pending" | "firing" | "nodata" | "error" | "paused" | "ruleDeleted";
@@ -6985,7 +6998,7 @@ export interface components {
             mttaMs?: number;
             lastEvalAt?: components["schemas"]["EpochMs"];
             /** @enum {string} */
-            lastEvalStatus?: "ok" | "error" | "noData";
+            lastEvalStatus?: "ok" | "error" | "noData" | "noLines";
         };
         /** @description One board's alert overlays in [from, to) (T16-035, #526): every readable linked rule once, in uid order, no cap. */
         BoardAlertOverlays: {
@@ -7020,11 +7033,12 @@ export interface components {
             queryRefs: string[];
             panels: components["schemas"]["AlertOverlayPanel"][];
             /**
-             * @description Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal
+             * @description Paused when paused, else the first of firing, error, nodata, pending, silenced and maintenance with a live count, else normal. nodata instead of pending or normal when the last evaluation found no data, unless the rule looks for that
              * @enum {string}
              */
             state: "firing" | "error" | "nodata" | "pending" | "silenced" | "maintenance" | "paused" | "normal";
             counts: components["schemas"]["AlertOverlayCounts"];
+            dataStopped?: components["schemas"]["AlertDataStopped"];
             /** @enum {string} */
             problem: "exact" | "unknown";
             /** @description The raw series keys (labels hash) with a proven firing, silenced or maintenance segment; no cap */
@@ -7034,6 +7048,22 @@ export interface components {
             marks: components["schemas"]["AlertOverlayMark"][];
             /** @description A cap was hit: the window or boundary scan (5 000 rows), or the span, step or mark cap */
             truncated: boolean;
+        };
+        /** @description The alerts of the rule that fired, weren't seen fine since, and have no data any more, after three checks in a row that found none; absent when there is none. Such an alert is held for an hour, then it ends here as gone, and what it opened outside stays open (T16-003). */
+        AlertDataStopped: {
+            /** Format: int64 */
+            count: number;
+            /** @description Since when the first has none */
+            since: components["schemas"]["EpochMs"];
+        };
+        /** @description The alerts of the rule that ended here since their data stopped, without anybody having seen them fine, and whose incident or ticket stays open until the data is back and fine, or somebody closes it there (T16-003); absent when there is none, and after 7 days. That somebody closed it isn't known here. */
+        AlertOpenOutside: {
+            /** Format: int64 */
+            count: number;
+            /** @description Since when the first has no data; absent when that isn't known of one */
+            since?: components["schemas"]["EpochMs"];
+            /** @description Where, by the kinds of integration of the contact point, in the order of their names */
+            at: ("incidentio" | "jira" | "pagerduty")[];
         };
         AlertOverlayPanel: {
             panel: string;

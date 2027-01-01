@@ -1078,6 +1078,9 @@ CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT
   PRIMARY KEY (org_id, lineage_id, seq), UNIQUE (org_id, idem_key));
 ```
 
+**Ends that nobody saw** (migration 56, [T16](T16-alert-evaluator.md) T16-003): `notify_alerts.unseen text`, NULL but on a copy that ended since its alert's data stopped: `open` while what it opened outside
+waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told. Expand only, metadata only.
+
 **Silences** (migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the three tables above, under the RLS template.
 Windows are exact instants, so "active" is `starts_at <= t AND ends_at > t` on the database's clock. The statements never rewrite or delete a
 window with a `planned_end`. A save takes the advisory lock `pulsus.silences:<org>` alone, a deadline shares it. Also `notify_alerts.muted_by` and
@@ -2723,3 +2726,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.77-rc | 2027-01-01 | #990 (migration 55, [ADR-0104](../adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)): §4.3 `board_events`, the facts and the mark `private` of a version, `boards.delete_event`, `alert_rule_links.board_gone_id`; T11-006 the facts are kept and there is no retention of versions; new T11-029 to T11-031; §3 SRF-023, SRF-092 |
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
+| 1.78-rc | 2027-01-01 | Migration 56: §4.6 `notify_alerts.unseen` (T16-003) |

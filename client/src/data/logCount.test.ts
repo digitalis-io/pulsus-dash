@@ -3,7 +3,8 @@ import { resolveStyle, stackedOf } from '../vis/style';
 import { zeroNulls } from '../vis/interpolation';
 import { decodeLogs } from '../api/http/logs';
 import type { SeriesFrame } from './frames';
-import { isLogCountQuery, onGrid } from './logCount';
+import cases from '../../../wire/fixtures/logql/line-counts.json?raw';
+import { isLogCountQuery, onGrid, zeroWithoutLines } from './logCount';
 
 describe('unit:logql-count-detect (T27-002, owner decision 2026-12-01)', () => {
   const counts = [
@@ -46,6 +47,17 @@ describe('unit:logql-count-detect (T27-002, owner decision 2026-12-01)', () => {
   ];
   it.each(others)('not a count of log lines: %s', (q) => {
     expect(isLogCountQuery(q)).toBe(false);
+  });
+});
+
+describe('unit:log-counts (T16-003): the cases that the server reads too', () => {
+  it('count, and zero without lines', () => {
+    const fx = JSON.parse(cases) as { cases: { query: string; count: boolean; zero: boolean }[] };
+    expect(fx.cases.length).toBeGreaterThan(400);
+    for (const c of fx.cases) {
+      const got = [isLogCountQuery(c.query), zeroWithoutLines(c.query)];
+      expect(got, c.query).toEqual([c.count, c.zero]);
+    }
   });
 });
 

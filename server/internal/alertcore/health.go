@@ -15,19 +15,12 @@ func HealthOf(s Severity) Health {
 }
 
 // InstanceHealth is an instance's health in the alert-set feed (T16-003, T16-005), first match:
-// data missing (noData) or failing (error) under a policy other than ok is unknown, whatever the
-// state, Firing included; state nodata or error is unknown; firing is its severity's health;
-// any other state is ok.
+// data missing is unknown, whatever the state (Firing included) and whatever the rule tells of it;
+// failing under an Error policy other than ok is unknown; state nodata or error is unknown; firing
+// is its severity's health; any other state is ok.
 func InstanceHealth(st InstanceState, rule CoreRule) Health {
-	switch st.Data {
-	case DataNoData:
-		if policyOf(rule.NoData) != PolicyOK {
-			return HealthUnknown
-		}
-	case DataError:
-		if policyOf(rule.Error) != PolicyOK {
-			return HealthUnknown
-		}
+	if st.Data == DataNoData || (st.Data == DataError && policyOf(rule.Error) != PolicyOK) {
+		return HealthUnknown
 	}
 	switch st.State {
 	case NoData, Error:

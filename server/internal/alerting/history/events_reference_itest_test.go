@@ -101,9 +101,9 @@ func (ev refEvent) in(state string) bool {
 	case core.EventFiring:
 		return ev.state == core.StateFiring && ev.end == nil
 	case core.EventResolved:
-		return ev.state == core.StateFiring && ev.end != nil && (ev.endedBy == core.StateResolved || ev.endedBy == core.StateNormal)
+		return ev.state == core.StateFiring && ev.end != nil && ev.endedBy == core.StateResolved
 	case core.EventInterrupted:
-		return ev.state == core.StateFiring && ev.end != nil && ev.endedBy != core.StateResolved && ev.endedBy != core.StateNormal
+		return ev.state == core.StateFiring && ev.end != nil && ev.endedBy != core.StateResolved
 	}
 	return ev.state == state
 }

@@ -33,13 +33,13 @@ func TestFromSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0.02},
-		IntervalMs: 60_000, ForMs: 300_000, Severity: SEV2, NoData: PolicyAlert, Error: PolicyAlert}
+		IntervalMs: 60_000, ForMs: 300_000, Severity: SEV2, Error: PolicyAlert}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("standalone: %+v, want %+v", got, want)
 	}
 
 	r2 := r
-	r2.KeepFiringFor, r2.NoData, r2.Error, r2.Damping = ptr("2m"), ptr("keepLast"), ptr("ok"), ptr(true)
+	r2.KeepFiringFor, r2.NoData, r2.Error, r2.Damping = ptr("2m"), ptr("alert"), ptr("ok"), ptr(true)
 	r2.Condition = rulespec.Condition{Type: "change", Ref: ptr("C"), Op: ptr("decrease"), By: ptr(50.0),
 		ByMode: ptr("percent"), Over: ptr("1h")}
 	got, err = FromSpec(&r2)
@@ -47,7 +47,7 @@ func TestFromSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondChange, Op: OpDecrease, By: 50, Percent: true, OverMs: 3_600_000},
-		IntervalMs: 60_000, ForMs: 300_000, KeepFiringMs: 120_000, Severity: SEV2, NoData: PolicyKeepLast,
+		IntervalMs: 60_000, ForMs: 300_000, KeepFiringMs: 120_000, Severity: SEV2, NoDataAlert: true,
 		Error: PolicyOK, Damping: true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("change: %+v, want %+v", got, want)

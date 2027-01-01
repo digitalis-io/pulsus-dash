@@ -33,11 +33,11 @@ Three kinds are evaluated today:
 |---|---|---|
 | `threshold` | `threshold`, `op` `above` or `below`, `value` | the value is above (or below) `value` |
 | `threshold` | `range`, `op` `inside` or `outside`, `low` < `high` | `low ≤ v ≤ high` (inside), or outside that range |
-| `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, is false |
+| `threshold` | `change`, `op` `increase` or `decrease`, `by` > 0, `byMode` `absolute` or `percent`, `over` | the value moved by more than `by` since `over` ago. Percent mode divides by the old value; an old value of 0, or none, doesn't meet the condition |
 | `absence` | `noData`, `over` | the query returned no series for at least `over` |
 | `sloBurn` | `sloBurn`, `objective`, 1 to 4 `windows` (`long`, `short`, `factor`) | both windows of some pair burn the error budget faster than its factor ([SLO burn conditions](#slo-burn-conditions)) |
 
-A NaN value never makes a condition true. The other kinds of the design (entity-relative
+A NaN value never makes a condition true, and never says that an alert which fired is fine: then it counts as [missing data](#missing-data). The other kinds of the design (entity-relative
 templates, anomaly, journey, composite) are refused when a rule is saved
 (`rule.kind.unsupported`); anomaly conditions are [#525](https://github.com/digitalis-io/pulsus-dash/issues/525).
 
@@ -79,7 +79,7 @@ Rules of the windows:
   10 000 intervals (`7d` at `1m` is too long; use `2m`). The short window is shorter than the long.
 - The ratio is the unweighted mean of the per-tick ratios in the window, each clamped to 0–1;
   a tick with no point, NaN or ±Inf is no data and left out. A tick with no point at the tick's
-  own time is no data for the instance ([NoData policy](#nodata-and-error-policies)).
+  own time is no data for the instance ([missing data](#missing-data)).
 - A factor that even a ratio of 1 cannot pass on the budget (`factor × budget ≥ 1`) is refused
   when the rule is saved (`rule.condition.windows.factor.unreachable`).
 - Late samples: the evaluator re-reads the last 5 minutes every tick, and the whole longest window
@@ -116,8 +116,8 @@ Every instance is in exactly one state:
 | Pending | the condition is true | it held for `for`: Firing; it turned false: Normal |
 | Firing | the condition held for `for` | it has been false for `keepFiringFor`: Resolved. A true tick restarts the keep-firing clock |
 | Resolved | Firing ended | 15 minutes pass: Normal; the condition is true again: Pending |
-| NoData | the query returned no series and the rule's `noData` policy is `alert` | data returns |
-| Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds |
+| NoData | the rule [tells of missing data](#missing-data), and its data has been gone for long enough | data returns |
+| Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds: an alert that was firing is Firing again if the condition is still met, without a new `for` |
 | Paused | the rule is paused: no query runs | the rule is resumed |
 
 ### Pausing a rule
@@ -148,31 +148,110 @@ While a rule is paused:
   when you paused it, and a notification already queued or being retried waits (it is sent after
   the resume, unless a newer message of the group arrived meanwhile or its delivery lifetime ends first).
 
-When you resume it, the next tick runs the query again and every alert starts again from Normal.
-With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
-Firing and is the same alert to your receivers: it is **not** sent again. With a `for`, the alert
-must hold for `for` again: it passes through Pending, so it is sent as resolved at the next group
-interval and as firing again once it has held. An alert that stopped firing is sent as resolved, and
-a new or changed alert is sent as usual
-([when a notification is sent](#when-a-notification-is-sent)).
+When you resume it, the next tick runs the query again, and every alert goes on from where it was:
 
-### NoData and Error policies
+- one that was firing and still meets the condition is Firing, without waiting for `for` again. It is the same alert to your receivers, and is **not** sent again;
+- one that stopped firing is sent as resolved;
+- while the query fails, or finds [no data](#missing-data), nobody knows, and the alert stays as it was before the pause;
+- one that was Pending starts anew, and a new or changed alert is sent as usual ([when a notification is sent](#when-a-notification-is-sent)).
 
-`noData` and `error` each take one of four policies (default `alert`):
+### Missing data
 
-| Policy | No series (`noData`) | Query failed (`error`) |
+A rule tells you when its condition is met. Its data stopping is another matter, and the rule tells of that only if you ask for it:
+**Also tell me when the data stops** in the editor, `noData: alert` in the YAML and the API. A rule that says nothing of it
+(or `noData: ignore`) doesn't.
+
+**When it is off**, which is how a rule starts, missing data makes no alert, no message, no incident and no line in the history.
+The rule is never shown as healthy meanwhile: when no alert of it fires or failed, the list of rules, its page and the boards it is linked to say **No data** for as long as the
+last check found none. What its alerts do:
+
+| The alert is | While the data is missing |
+|---|---|
+| Normal or Resolved | nothing; Resolved becomes Normal after its 15 minutes |
+| Pending | its time goes on, so a gap doesn't hold it up: it fires when a check finds the condition met and `for` has passed since the first. Once the data has been gone for `for` itself, and for three checks at least, it goes back to Normal |
+| Firing | it goes on firing. If the data is back within the hour, the alert goes on as if nothing had been, or is resolved by what the data says. After **an hour** (longer if `for` is, and three checks at least) it ends here as **Data stopped** |
+| Error, after it was firing | the same: it stays in Error for the hour |
+
+While a firing alert has no data, the list of rules, the rule's page and the boards say **data stopped** and since when, from the third check on, also when that
+goes for some of the rule's alerts only.
+
+**An alert that fired is over only when a check found it fine.** So nothing tells you that one which ended as **Data stopped** is resolved, and nothing closes
+what it opened.
+
+**A value that says nothing counts as missing data for such an alert:** NaN, as of errors ÷ requests when the service died and gets no requests (0 ÷ 0), and a **Change** whose value of `over`
+ago isn't known, as after an outage. An alert that didn't fire is only not met by it. A change by percent from 0 has no percentage, so no alert begins with it; one that fired goes on.
+
+**A count of log lines is the exception:** a query such as `count_over_time({app="shop"} |= "error" [5m])` finds nothing when there are no lines, and that is 0, as its chart shows. So an alert that
+fired on it is over when the lines stop, and its incident is closed; one on *too few* lines fires on. A log shipper that died looks just the same: switch on **Also tell me when the data stops**, and
+no lines are missing data again, or add a [No data condition](#rule-kinds-and-conditions). This goes for `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` of lines, with `sum`, `max` and the like around them,
+multiplied or divided by a number; not for `unwrap`, `topk` and `bottomk`, a ratio of two counts, or other arithmetic such as `100 - …`. A query that fails is never 0.
+The list of rules and the rule's page then say **No lines** in place of **No data**, unless the switch is on; boards still say **No data**.
+
+Know this of counts of log lines:
+
+- A rule on *too few* lines never fires if the lines stop at once, from many to none: an alert begins only with a count that is there. Switch on **Also tell me when the data stops**, or add a
+  No data condition.
+- A rule on too few lines with an alert for each pod or host fires on when the pod of an alert that fires is taken away: its count stays 0. Where you can, count the lines of all pods together.
+- Lines that arrive late can end an alert: the check finds none yet, and that is 0. **Keep firing for** helps: the alert ends only once the condition hasn't been met for that long.
+
+A query that answers only while something is wrong, such as `rate(errors[5m]) > 5` or `absent(up)`, finds nothing when all is fine, and that looks like missing data: its alert ends as
+**Data stopped**, and what it opened stays open. Write the query without the comparison and put the limit in the condition; for `absent`, take a [No data condition](#rule-kinds-and-conditions).
+
+What happens:
+
+| What happened | In chat and email | The incident in PagerDuty or incident.io, the Jira ticket | In the history |
+|---|---|---|---|
+| The data stopped; the hour isn't over | nothing | stays open | firing |
+| The hour is over | nothing | stays open, and the rule says so (below) | **Data stopped**, under **Interrupted** |
+| The data is back, and the condition is met | firing, as a new alert | the same one goes on. If a person closed it meanwhile, it is a new one | a new event |
+| The data is back, and all is fine | resolved | closed | nothing more |
+| It doesn't come back within 7 days | nothing | stays open, for a person to close: the alert is forgotten here. While others of its group fire, it is remembered for longer | nothing more |
+| You pause or edit the rule, acknowledge or silence | nothing | stays open | as they are |
+| You delete the rule, or switch its notifications off | resolved, when the rule is deleted | closed, as for an alert that fires | the deletion |
+| Its group goes to another contact point, and no other alert of the group fires | nothing | stays open, and is closed when the data is back and fine. Should the alert fire again, the new contact point is told, and this one is closed | as they are |
+| Its group goes to another contact point while another alert of it fires | nothing of this alert | stays open at the old one for a person to close, also when the data is back and fine: the new contact point has the other alerts | as they are |
+
+After the hour the list of rules and the rule's page say what is open, for as long as it is known here: *Data stopped at 13:20. The incident at PagerDuty stays open until it is
+fine again or somebody closes it.* If somebody closed it there, it still says so, since nobody tells us. The time is left out when the rule was paused or its query failed since.
+
+An alert that fires with a query that fails, and then finds nothing, is no different: it is told as Error, and as nothing else until somebody knows more.
+
+**When it is on**, an alert whose data is gone becomes **NoData** after the rule's own waiting time, `for`, and after three checks in a row at
+least, and you are told like of any alert. One or two missed checks never do that. A single query that fails between them neither counts nor starts the count again; two in
+a row do. NoData ends when the data is back. A series that is gone for good, such as that of a server you took away, keeps its NoData until you switch this off or take
+the series out of the query.
+
+When you switch it off, alerts that are open in NoData end at the next check without a message. What they opened outside is closed, unless the alert was firing before:
+then it stays open as above.
+
+A [No data condition](#rule-kinds-and-conditions) is the other way to hear of missing data: the whole rule is then about that, with a time of its own. This
+setting doesn't apply to it.
+
+### A window that is too short
+
+A rate needs two samples, so `rate(…[1m])` of data that is recorded every 30 seconds often finds only one, and then the rule has no data at that check. By a query
+with such a window the editor says so, and **Use 5m** makes the window hold at least four samples. Nothing is changed unless
+you press it; with several such windows in a query the button is **Use longer windows**, and changes them all. A rule made on a panel gets the longer window alone: the chart keeps its own query, and the link then says that
+the two [differ](#link-states).
+
+How often the data is recorded is counted from its last ten minutes. Of series that began or went on the way nothing is said. Only windows written as a time, under ten minutes, in PromQL functions such as
+`rate` and `increase` are looked at; for the built-in intervals there is the [data interval](#data-interval).
+
+### When the query fails
+
+`error` says what a query that fails does (**When the query fails** in the editor, folded away):
+
+| Policy | In the editor | What happens |
 |---|---|---|
-| `alert` | the instance goes NoData | the first failure is skipped; the second in a row goes Error |
-| `ignore` | the tick is skipped: no state change, and the `for` and keep-firing clocks freeze | the same, from the first failure |
-| `keepLast` | the state is kept as it is and marked **stale** | the same |
-| `ok` | treated as "condition false" | the same |
+| `alert` (the default) | Tell me after two failed checks | the first failure is skipped; the second in a row goes Error |
+| `ignore` | Wait until it works again | the check is skipped: no state change, and the `for` and keep-firing clocks freeze |
+| `keepLast` | Keep the state, marked as stale | the state is kept as it is and marked **stale** |
+| `ok` | Take the condition as not met | treated as "condition false" |
 
-NoData and Error are never shown as healthy unless the policy is `ok`. For an `absence` rule, no
-series is the condition itself, so the `noData` policy does not apply to it; a failed query
-restarts its `over` clock, because absence must be observed without a gap.
+Error is never shown as healthy unless the policy is `ok`. For an `absence` rule a failed query restarts its `over` clock, because absence must be observed without a gap. That never ends an alert that fires: it does so when the series is there again.
 
-**Which instance gets the state.** When a query fails or returns no series, every instance the
-rule already has gets that result. A rule with no instance yet gets one rule-level instance (the
+**Which alert gets the state.** When a query fails or returns no series, every instance the
+rule already has gets that result. When only some of its series are missing, those are without data. A rule with no instance yet gets one rule-level instance (the
 **placeholder**, carrying only the rule's labels) so that the error or the absence is visible. When
 series come back, the placeholder returns to Normal and is removed after 15 minutes idle.
 
@@ -183,7 +262,7 @@ Flags sit beside the state, so an alert can be Firing and flapping at once:
 | Flag | Set when |
 |---|---|
 | flapping | 6 or more state changes fall in the last 60 minutes. It clears when the count drops below 6 |
-| stale | the last tick kept the state under a `keepLast` policy |
+| stale | the last tick kept the state since the query failed and `error` is `keepLast` |
 | acked | someone acknowledged the alert in its current episode ([acknowledging](#acknowledging-an-alert)) |
 | silenced, maintenance | never yet: a [silence](#silences) doesn't show here so far. Planned work is a silence too, so `maintenance` goes away |
 
@@ -200,7 +279,7 @@ sends nothing.
 | `SEV2`, `SEV3` | Degraded |
 | `SEV4` | Watch |
 
-NoData and Error (under any policy but `ok`) read as Unknown health. Every other state is healthy.
+NoData and Error, and any state while the data is missing, read as Unknown health (a failing query under `error: ok` doesn't). Every other state is healthy.
 
 ### `notify`
 
@@ -349,7 +428,9 @@ and when it was saved. `/` focuses the search. **New rule** opens the editor. Ho
 list is in [finding rules](#finding-rules).
 
 A rule's state is **paused** when it is paused, otherwise the worst state of its alerts, in the
-order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is
+order **firing**, **error**, **no data**, **pending**, **resolved**, otherwise **normal**. It is also **no data**, instead of
+pending, resolved or normal, when the last evaluation found none, whether or not the rule [tells of that](#missing-data); a firing rule then
+says **No data now** below it. A rule that counts log lines is **no lines** instead. A rule that looks for missing data is not marked. Below a rule stands what its alerts have [open outside](#missing-data) since their data stopped. The state is
 shown as a glyph and its name, with the number of alerts in that state (`■ firing · 3`): never by
 colour alone. **Last evaluated** is the age of the rule's last evaluation (the exact time in its
 tooltip), or **Never**. During an upgrade a server of the previous version shows the state as
@@ -404,7 +485,7 @@ nothing is downloaded. **Import**, after it, reads such a file back ([importing 
 | Card | What it holds |
 |---|---|
 | Queries | The tenant the rule queries (the default is the organisation's first; a rule without one stays portable), the data language (PromQL or LogQL) and refs A to D: queries in the same editors as under Query, and expressions over them such as `A / B`. A query runs on Run, Mod+Enter, Shift+Enter or when you leave it; an expression on Enter or when you leave it. **Rate off** sends a bare counter as written. A query with a **Data interval** shows it with **Remove**: how often its data arrives, so its rates span at least four of it ([data interval](#data-interval)) |
-| Condition | **Threshold**, **Range**, **Change**, **No data** or **SLO burn** (Anomaly is shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). The No data and Error policies (No data does not apply to a No data condition) and **Hold while flapping**. The strip across the top is the severity's colour |
+| Condition | **Threshold**, **Range**, **Change**, **No data** or **SLO burn** (Anomaly is shown, disabled, with why). When ‹query› ‹comparison› ‹value› (the query is A until you choose another; removing it falls back to the first query), then **For**, **Keep firing for** and **Interval** (at least 30 s). **Also tell me when the data stops**, off by default, with after how long ([missing data](#missing-data); not for a No data condition), **Hold while flapping** and, folded away, **When the query fails**. The strip across the top is the severity's colour |
 | Details | Title, owner team (remembered in this browser) and severity SEV1 to SEV4 |
 | Labels & annotations | Labels route and group notifications; the Summary, Description and Runbook URL annotations, and any of your own. Empty rows are not saved |
 | Notifications | **Send notifications**, and where they go: the default contact point by name, or that there is none ("these alerts will not notify"), that it could not be determined or that contact points could not be read |
@@ -879,7 +960,7 @@ was sent (`notificationReason`):
 | `repeat` | nothing changed for the repeat interval |
 | `unmuted` | a silence that covered an alert of the group is over, and the alert, which you were told of before, still fires |
 
-**NoData and Error notify too.** An alert in NoData or Error is sent like a firing one, with the
+**NoData and Error notify too** (NoData only if the rule [tells of missing data](#missing-data)). An alert in NoData or Error is sent like a firing one, with the
 label `pulsus_state` set to `firing`, `nodata` or `error`; when it changes from one to another,
 the new state arrives as `new_alerts` and the old one as resolved. Every alert also carries
 `alertname` (the rule's title), `pulsus_rule_uid`, `alertstate=firing` and the rule's `severity`
@@ -2041,7 +2122,7 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 |---|---|
 | **● Firing**, **⊘ No data**, **✖ Error**, lit | it is so now; the colour is the severity's, strongest at SEV1 |
 | **✓ Resolved 12:11** | it ended by itself. Nothing else is called resolved |
-| **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted** |
+| **Data stopped**, **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted**. **Data stopped** is a firing alert whose data was gone [for an hour](#missing-data): what it opened outside is still open |
 | **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
 
@@ -2210,7 +2291,7 @@ lines, the firing tint and the problem series ([on the chart](#on-the-chart)).
   firing rule's severity (SEV1 failing, SEV2 and SEV3 degraded, SEV4 watch); Error and NoData are
   grey; the other states are muted. **≠** means a link's query has changed since the rule was
   linked. The states, worst first: Firing, Error, NoData, Pending, Firing·Silenced, In maintenance,
-  Paused, Normal.
+  Paused, Normal. A rule whose last evaluation found no data shows NoData instead of Pending or Normal.
 - **The list.** Press the badge, or choose **Alerts (n)** in the panel menu, to list every rule
   linked to the panel: its state, title, severity, condition (`⚠ SEV2 > 1.5 s · 5m`: above 1.5
   seconds for 5 minutes, in the panel's unit) and its link (**In sync**, **Not checked**, or what
@@ -2604,7 +2685,7 @@ here.
 |---|---|
 | Rule store and API: create, read, save with versions, delete, list and search, links stored | available ([alert rules API](../server/alert-rules-api.md)) |
 | Evaluation of `threshold` and `absence` rules on PromQL and LogQL, on one fenced leader with failover | available |
-| States, NoData and Error policies, `for`, keep-firing, the Resolved hold, flapping and damping | available |
+| States, [missing data](#missing-data) and failing queries, `for`, keep-firing, the Resolved hold, flapping and damping | available |
 | Delivery engine and the generic webhook, with retries, idempotency keys, signing and redaction | available |
 | Notifications: firing, NoData and Error alerts sent to the default contact point, one group per rule, 10 s / 5 min / 4 h, resolved notifications, no duplicate across failover | available ([when a notification is sent](#when-a-notification-is-sent)) |
 | Notification policy tree: routing to contact points, label grouping, per-route timings, Try it | available, in the app and through the API ([where an alert goes](#where-an-alert-goes)) |

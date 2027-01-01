@@ -93,7 +93,7 @@ func (t *OrgTx) EpisodesByAlertKeys(ctx context.Context, keys [][24]byte) ([]Epi
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs, e.Ref, e.MutedBy = routeIDs(r.RouteIds), r.Ref, r.MutedBy
+		e.RouteIDs, e.Ref, e.MutedBy, e.Unseen = routeIDs(r.RouteIds), r.Ref, r.MutedBy, r.Unseen
 		out = append(out, e)
 	}
 	return out, nil

@@ -22,6 +22,8 @@ export interface Badge {
   readonly health: BadgeHealth;
   /** Firing and Firing·Silenced are filled. */
   readonly filled: boolean;
+  /** The data of an alert that fires has stopped: the badge shows ⊘ after its text. */
+  readonly stopped: boolean;
   /** Any link has drifted: the badge shows ≠. */
   readonly drifted: boolean;
   /** "Alerts: Firing, 2 rules[, query changed]". */
@@ -85,16 +87,19 @@ export function panelBadge(rules: readonly PanelRule[]): Badge | null {
     health = 'unknown';
   }
   const drifted = rules.some((r) => r.panel.link.state === 'drifted');
+  const stopped = rules.some((r) => r.rule.dataStopped !== undefined && r.rule.state !== 'paused');
   const count = n === 1 ? ta('alerts.overlay.rulesOne') : ta('alerts.overlay.rules', { n });
+  const label = ta(drifted ? 'alerts.overlay.badgeDrifted' : 'alerts.overlay.badge', {
+    state: name,
+    count,
+  });
   return {
     state,
-    text: `${glyph} ${name}${n > 1 ? ` ${String(n)}` : ''}`,
+    text: `${glyph} ${name}${n > 1 ? ` ${String(n)}` : ''}${stopped ? ' ⊘' : ''}`,
+    stopped,
     health,
     filled: state === 'firing' || state === 'silenced',
     drifted,
-    label: ta(drifted ? 'alerts.overlay.badgeDrifted' : 'alerts.overlay.badge', {
-      state: name,
-      count,
-    }),
+    label: stopped ? ta('alerts.overlay.badgeStopped', { label }) : label,
   };
 }

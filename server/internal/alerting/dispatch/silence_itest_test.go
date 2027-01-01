@@ -194,6 +194,45 @@ func TestSilenceDecisions(t *testing.T) {
 				t.Errorf("incidents %s, want the one", got)
 			}
 		}},
+		{"turns NoData and Firing again in the silence", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.podIs(t, 1, "n1", "nodata", 20)
+			x.pass(t, 61)
+			x.podIs(t, 1, "n1", "firing", 70)
+			x.pass(t, 121, 181, 241)
+			x.heard(t, "in the silence", "trigger", first1)
+			x.pass(t, 252)
+			x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:firing|shop-1:firing]")
+			if got := x.incidents(); got != "open" {
+				t.Errorf("incidents %s, want the one", got)
+			}
+		}},
+		{"turns NoData in the silence and ends without a message", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.podIs(t, 1, "n1", "nodata", 20)
+			x.pass(t, 61)
+			x.podEndsUnseen(t, 1, "n1", "nodata", "normal", 70)
+			x.pass(t, 121, 181, 252)
+			x.heard(t, "after it", "trigger,resolve", first1)
+			x.idle(t)
+		}},
+		{"is Firing without data in the silence and ends without a message", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.pass(t, 61)
+			x.podEndsUnseen(t, 1, "n1", "firing", "normal", 70)
+			x.pass(t, 121, 181, 252)
+			x.heard(t, "after it", "trigger", first1)
+			if got := x.incidents(); got != "open" {
+				t.Errorf("incidents %s, want it open", got)
+			}
+			x.podIs(t, 1, "n1", "normal", 260)
+			x.pass(t, 301)
+			x.heard(t, "seen fine", "trigger,resolve", first1, "all_resolved[|shop-1:firing]")
+			x.idle(t)
+		}},
 		{"a silence of the firing state only", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
 			x.silence(t, "s", `{"conditions":[{"label":"pulsus_state","op":"is","values":["firing"]}]}`, 10, 1000)

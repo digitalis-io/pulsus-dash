@@ -190,7 +190,7 @@ pub struct Rule {
     kind: RuleKind, interval: Dur,            // default 1m, minimum 30s
     pending_for: Dur, keep_firing_for: Dur,
     severity: Severity, labels: Labels, annotations: Templates,
-    nodata: StatePolicy, error: StatePolicy,  // Alert | Ignore | KeepLast | Ok
+    nodata_alert: bool, error: StatePolicy,  // Alert | Ignore | KeepLast | Ok
     notify: bool,                             // false: component of a composite, never pages on its own
     damping: bool,                            // ALR-008
     route_hint: Option<RouteHint>,            // e.g. "owner of origin entity"
@@ -586,12 +586,14 @@ States as [07](../product/07-alerting.md) Table 3.2.
 ```
  per tick, per instance:
    result = Value(v) | NoSeries | QueryError(e)
-   NoSeries   → apply rule.nodata  (Alert → NoData, notifies as kind NoData; Ignore → tick not evaluated;
-                                    KeepLast → last state + Stale flag; Ok → condition false)
+   NoSeries   → T16-003: nothing until the data is gone for pending_for and 3 ticks; then NoData if the rule tells of it,
+                else Pending → Normal, and Firing → Normal after 60 min, unseen; Error after Firing as Firing
    QueryError → apply rule.error   (Alert → Error after 2 consecutive errors, the first not evaluated;
-                                    Ignore, KeepLast, Ok as for NoSeries, from the first error)
+                                    Ignore → tick not evaluated; KeepLast → last state + Stale flag;
+                                    Ok → condition false; these from the first error)
    cond(v) true : Normal→Pending(active_at=t), or →Firing when pending_for = 0
                   · Pending→Firing if t−active_at ≥ pending_for · Resolved→Pending (or →Firing)
+                  · Error, NoData or Paused → Firing at once if the alert fired before (T16-003)
    cond(v) false: Pending→Normal · Firing→ (false for keep_firing_for ? Resolved : Firing)
    Resolved → Normal after 15 min unless re-triggered
    flags: Acked (user), Flapping (below); Silenced and InMaintenance are never set (ADR-0098: silences are the dispatcher's)
@@ -605,7 +607,7 @@ Clarifications of the machine above (#567; the Go core is
    Resolved, not straight to Normal.
 2. *Ignore*, *keep last* and *OK* act from the first failed evaluation; only *alert* waits for the
    second (T16-003).
-3. An absent `noData` or `error` in the rule spec is *alert*.
+3. An absent `error` in the rule spec is *alert*; an absent `noData` is `ignore`: missing data is not told of.
 4. Damping acts while the instance is flapping and until a held change has been flushed. It holds
    every outbox event of the instance, flag changes included, and emits one net event, from the
    last notified state, flags and data status to the current ones, on the first evaluation that
@@ -616,8 +618,8 @@ Clarifications of the machine above (#567; the Go core is
    (stale) until a real evaluation.
 7. Acked is rendered from the ack columns the API owns (T16-007), not by the state machine.
 8. Every instance carries a data status (ok, noData, error), set from each result whatever the
-   policy and recorded like a flag. Its health is Unknown while data is missing or failing, in
-   every state including Firing, unless that policy is *OK* (T16-003, the §4.15 feed).
+   policy. An error is recorded like a flag, missing data only as the state NoData. Its health is Unknown while data is missing or failing, in
+   every state including Firing, unless it fails under the error policy *OK* (T16-003, the §4.15 feed).
 9. A tick that is not evaluated freezes only the lifecycle timers; flags and the data status still
    update, and the flapping window still moves.
 
@@ -634,9 +636,35 @@ of Resolved before Normal. Every API response, template context (`.Status`, `.St
 MUST use the Table 3.2 names and glyphs above.
 
 #### T16-003 — NoData and Error are states, never healthy
-**MUST** — NoData and Error MUST have per-rule policies *alert*, *ignore*, *keep last* or *OK*.
-Error under *alert* MUST be entered after 2 consecutive failed evaluations. Neither MUST map to
-Normal or healthy unless the policy is *OK*; in the feed (§4.15) they MUST map to health Unknown,
+**MUST** — A rule MUST tell of missing data only when its `noData` is `alert`; absent, it is `ignore`. Data is **gone for x** when at least 3
+evaluations in a row found none and x has passed since the first; evaluations that never ran don't count, and a failed one starts the count again.
+
+- **`alert`:** an instance MUST enter NoData once its data is gone for `for`, and not before, and leave it when data returns.
+- **`ignore`:** missing data MUST NOT be recorded: no transition, no outbox event, no incident. An instance in NoData (the rule was changed) MUST leave it at the next tick.
+- **Pending** keeps its clock through a gap and is given up once the data is gone for `for`.
+- **Firing** under `ignore` MUST stay as it is until the data is gone for the larger of 60 min and `for`, and then go to Normal *unseen*. No other transition goes from Firing to Normal, and the history
+  shows it as its own end (T16-043).
+- A single failed evaluation between those without data is left out of the count, with its time; the second in a row starts it again.
+
+**An alert that fired is over only when an evaluation saw it fine** (owner, 2027-01-01): a value that doesn't meet the condition, or a failed evaluation under the error policy *OK*. A value that says nothing of the condition (NaN, a `change` whose older value is unknown, or that has
+no size) MUST count as an evaluation without data for such an alert, and for no other instance. Where the
+query certainly counts log lines (T27-002), and the rule isn't `noData: alert`, an evaluation that found no sample MUST count as the value 0 for such an alert, and for no other instance; a failed one never. Until then
+
+- it MUST go on through Error, NoData and a pause: an Error without data after it is held as Firing is, and when the condition holds again the alert is Firing at once, with its activation of before;
+  after a pause it is what it was before, NoData and Error included, until an evaluation says otherwise;
+- no transition that leaves it MUST be told as a recovery: the record and the event have `unseen` (`firing`, or `nodata` for an open NoData whose rule no longer tells of it), also when damping
+  held them back, and the value that sees it fine later is told too;
+- nothing that it opened outside MUST be closed by itself. Its episodes keep that they ended unseen (`notify_alerts.unseen`), and the lineage stays open: it is used again when the alert fires, so the
+  incident or ticket is the same one, and resolved when it is seen fine. After 7 days with nothing else in the group both are forgotten here, and a person closes what is open. Until
+  then the list of rules and the rule's page MUST say what is open, where, and since when the data is gone. Deleting the rule or
+  switching its notifications off closes it as it does for an alert that fires (§4.8).
+
+An open NoData of a rule that no longer tells of missing data ends at the next evaluation without a message; a group left empty closes its lineage (§4.8).
+
+Error MUST have the per-rule policies *alert*, *ignore*, *keep last* or *OK*, and under *alert*
+MUST be entered after 2 consecutive failed evaluations. Neither missing data nor an error MUST map to
+Normal or healthy unless the error policy is *OK*; a rule whose last evaluation found no data MUST show as NoData in place of Pending, Resolved or Normal
+in lists and on boards, unless its kind is `absence` (a count of log lines without a line, of a rule that doesn't tell of missing data: as No lines in the list and on its page); in the feed (§4.15) they MUST map to health Unknown,
 and *keep last* MUST set the `stale` flag so views can show "(stale)".
 
 #### T16-004 — Flapping
@@ -1172,7 +1200,7 @@ series use the BFF join within its documented limits (T07).
 
 | Selector | Labels | Value |
 |---|---|---|
-| `ALERTS` | `alertname` (rule name), `alertstate` ∈ {`pending`, `firing`}, `severity` (`SEV1`…`SEV4`), `pulsus_rule_uid`, `pulsus_state` ∈ {`pending`, `firing`, `nodata`, `error`}, `entity_id` (if any), the rule's labels, the instance's labels | `1` at every step inside a Pending or Firing interval (NoData and Error under policy *alert* count as `alertstate="firing"`, distinguished by `pulsus_state`) |
+| `ALERTS` | `alertname` (rule name), `alertstate` ∈ {`pending`, `firing`}, `severity` (`SEV1`…`SEV4`), `pulsus_rule_uid`, `pulsus_state` ∈ {`pending`, `firing`, `nodata`, `error`}, `entity_id` (if any), the rule's labels, the instance's labels | `1` at every step inside a Pending or Firing interval (NoData and Error count as `alertstate="firing"`, distinguished by `pulsus_state`) |
 | `ALERTS_FOR_STATE` | As `ALERTS` without `alertstate` | `active_at` in Unix seconds, while Pending or Firing (Prometheus semantics) |
 | `{source="pulsus-dash", kind="alert_transition"}` | Stream labels `source`, `kind`, `severity`, `pulsus_rule_uid`; structured fields `from`, `to`, `flags`, `value`, `threshold`, `entity_id`, `incident`, `actor`, `labels.*` | One line per `alert_transitions` row |
 | `{source="pulsus-dash", kind="notification_attempt"}` | Stream labels `source`, `kind`, `integration`, `status`; fields `contact_point`, `route`, `attempt`, `code`, `latency_ms`, `incident`, `reason` | One line per `notification_deliveries` row |
@@ -1198,8 +1226,8 @@ acknowledgement belongs to one of them (T16-026). No table of events is kept.
   answer, `searchedTo` included.
 - **Identity.** An event is addressed by its rule, its opaque instance id and a time inside the run
   (`at`): its start when that is known, else the last millisecond before its end.
-- **The end** names what followed. Only `resolved` and `normal` are recoveries (`resolved` in the
-  filter); any other end of a firing event is `interrupted`.
+- **The end** names what followed. A firing event has recovered only with `resolved` (`resolved` in the
+  filter); any other end is `interrupted`, `normal` too: its data was gone (T16-003).
 - **Severity, value, threshold and version** are those of the start. **The ack** is the last human
   row whose `from_since` is the run's start, whatever its own time: a tick commits after its nominal
   time, so an ack can be written on a run after the run's end.
@@ -2584,7 +2612,7 @@ counter, the NOC wall and the mobile PWA render **one feed**: the live alert set
   labels`, plus one row per incident: `incident, number, severity, origin_entity, care_score,
   unowned_since, alert_count, entity_ids`.
 - **Derived fields:** `health` per T16-005 and T16-003 (NoData/Error → Unknown); `stale_for` is the
-  age of the last sample for NoData and keep-last instances (ALR-024 "stale 6 min");
+  age of the last sample for instances without data and keep-last ones (ALR-024 "stale 6 min");
   `target_entity` is the workload for workload-targeted rules, which the view expands to pods via
   [T12](T12-entity-catalogue.md) (ALR-031); `notify_status` is the latest status per integration from
   `notification_deliveries`; `care_score` follows [01a](../product/01a-audiences-and-perspectives.md)
@@ -3064,7 +3092,7 @@ components:
         for: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
         keepFiringFor: { type: string, pattern: '^(0|[1-9][0-9]{0,4}[smh])$' }
         severity: { type: string, enum: [SEV1, SEV2, SEV3, SEV4] }
-        noData: { type: string, enum: [alert, ignore, keepLast, ok] }
+        noData: { type: string, enum: [ignore, alert] }   # absent: ignore (T16-003)
         error: { type: string, enum: [alert, ignore, keepLast, ok] }
         notify: { type: boolean }
         damping: { type: boolean }
@@ -3517,6 +3545,7 @@ credentials.
 | 1.97-rc | 2027-01-01 | #990: T16-033 a marked link knows the board it was made for |
 | 1.98-rc | 2027-01-01 | #990: T16-033 a marked link of which nobody knows the board |
 | 1.95-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): the API of silences: §4.8 who may, what is broad, the confirmed count, an end that always works, rules that cannot be judged now, masks that are no values, nothing told of rules that the caller cannot read; §5.1 the routes; the simulator's `silencedBy` |
+| 1.98-rc | 2027-01-01 | Owner decision: T16-003 a rule tells of missing data only if asked to, after its `for` and 3 evaluations; a firing alert without data is held for an hour and then gone, without a message; §4.4, T16-043 and the API schema follow; an alert that fired is over only when an evaluation saw it fine: it goes on through Error, NoData and a pause, and what it opened outside stays open until then |
 | 1.94-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.9 nothing older than what was sent, checked at the mark of every notification; T16-015 a digest needs no rule of its own |
 | 1.93-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4 built: T16-015 half of each limit and a digest of their own for messages after a silence; §4.8 what a ticket hears at its end |
 | 1.92-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §1 to §3 built: §4.8 silences read at each deadline and look, `unmuted`, looks beside the regular deadlines; an edited contact point hears the ends of what it was told; §4.9 a silence never ends an episode |

@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // The board overlay statements (#526 part A, T16-035): the reads of one overlay request, each in
@@ -24,6 +26,7 @@ type OverlayLink struct {
 	UID, Kind, Title string
 	OwnerTeam        string // the head spec's ownerTeam, in the read's snapshot (#530)
 	Paused           bool
+	Missing          bool // the last evaluation found no data, and that is not what the rule looks for
 	Severity, For    string
 	Condition        []byte
 	QueryRefs        []string
@@ -40,7 +43,7 @@ func (t *OrgTx) BoardLinkBatch(ctx context.Context, board string, afterRule uuid
 	out := make([]OverlayLink, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, OverlayLink{Rule: uuid.UUID(r.RuleID.Bytes), Panel: r.PanelID, Refs: r.Refs, LinkState: r.LinkState, Drift: r.Drift,
-			UID: r.Uid, Kind: r.Kind, Title: r.Title, OwnerTeam: r.OwnerTeam, Paused: r.Paused, Severity: r.Severity, For: r.ForDur, Condition: []byte(r.Condition),
+			UID: r.Uid, Kind: r.Kind, Title: r.Title, OwnerTeam: r.OwnerTeam, Paused: r.Paused, Missing: r.Missing, Severity: r.Severity, For: r.ForDur, Condition: []byte(r.Condition),
 			QueryRefs: r.QueryRefs})
 	}
 	return out, nil
@@ -53,7 +56,7 @@ type RuleQueries struct {
 	Rule                        uuid.UUID
 	UID, Kind, Title, OwnerTeam string
 	Severity, For, Tenant       string
-	Paused                      bool
+	Paused, Missing             bool
 	Condition, Queries          []byte
 }
 
@@ -67,7 +70,7 @@ func (t *OrgTx) LiveRuleQueryBatch(ctx context.Context, after uuid.UUID, limit i
 	out := make([]RuleQueries, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, RuleQueries{Rule: uuid.UUID(r.RuleID.Bytes), UID: r.Uid, Kind: r.Kind, Title: r.Title, OwnerTeam: r.OwnerTeam,
-			Severity: r.Severity, For: r.ForDur, Tenant: r.Tenant, Paused: r.Paused, Condition: []byte(r.Condition), Queries: []byte(r.Queries)})
+			Severity: r.Severity, For: r.ForDur, Tenant: r.Tenant, Paused: r.Paused, Missing: r.Missing, Condition: []byte(r.Condition), Queries: []byte(r.Queries)})
 	}
 	return out, nil
 }
@@ -78,6 +81,8 @@ type InstanceCount struct {
 	State string
 	Flags int16
 	N     int64
+	// Stopped are those of them whose data stopped (core.DataStopped), nil: none.
+	Stopped *core.DataStopped
 }
 
 // RuleInstanceCounts counts the given rules' live instances by state and flags & 6.
@@ -88,7 +93,7 @@ func (t *OrgTx) RuleInstanceCounts(ctx context.Context, rules []uuid.UUID) ([]In
 	}
 	out := make([]InstanceCount, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, InstanceCount{Rule: uuid.UUID(r.RuleID.Bytes), State: r.State, Flags: r.Flags, N: r.N})
+		out = append(out, InstanceCount{Rule: uuid.UUID(r.RuleID.Bytes), State: r.State, Flags: r.Flags, N: r.N, Stopped: dataStopped(r.Stopped, r.StoppedSince)})
 	}
 	return out, nil
 }

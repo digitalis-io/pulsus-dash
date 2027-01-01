@@ -50,6 +50,10 @@ export interface Entry {
   readonly severity?: string;
 }
 
+/** Those that have an alert before those without: one that only has no data at present is no help in a list of six. */
+export const alertsFirst = (items: readonly Entry[]): Entry[] =>
+  [true, false].flatMap((has) => items.filter((i) => (i.alerts ?? 0) > 0 === has));
+
 function useRules(q: string) {
   const api = useApi();
   return useQuery({
@@ -67,7 +71,7 @@ function useRules(q: string) {
         const alerts = c === undefined ? null : c.firing + c.nodata + c.error;
         items.set(r.uid, { value: r.uid, text: r.title, alerts, severity: r.severity });
       }
-      return { more: page.nextCursor !== null, items: [...items.values()] };
+      return { more: page.nextCursor !== null, items: alertsFirst([...items.values()]) };
     },
     placeholderData: keepPreviousData,
     ...FRESH,

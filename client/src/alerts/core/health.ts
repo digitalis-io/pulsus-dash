@@ -18,12 +18,12 @@ export function healthOf(s: Severity): Health {
 }
 
 /**
- * An instance's health in the alert-set feed, first match: data missing (noData) or failing
- * (error) under a policy other than ok is unknown, whatever the state; state nodata or error is
- * unknown; firing is its severity's health; any other state is ok.
+ * An instance's health in the alert-set feed, first match: data missing is unknown, whatever the
+ * state and whatever the rule tells of it; failing under an Error policy other than ok is unknown;
+ * state nodata or error is unknown; firing is its severity's health; any other state is ok.
  */
 export function instanceHealth(s: InstanceState, r: CoreRule): Health {
-  if (s.data === 'noData' && policyOf(r.noData) !== 'ok') return 'unknown';
+  if (s.data === 'noData') return 'unknown';
   if (s.data === 'error' && policyOf(r.error) !== 'ok') return 'unknown';
   switch (s.state) {
     case 'nodata':

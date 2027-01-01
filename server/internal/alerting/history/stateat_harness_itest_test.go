@@ -71,11 +71,10 @@ func (e *henv) stepAt(t *testing.T, at time.Time, iv time.Duration, ids ...uuid.
 }
 
 // ruleSpec is a threshold rule on query A above 0 with its interval, rule labels and severity; the
-// absent series of a non-empty answer go Normal (noData ok).
+// absent series of a non-empty answer go Normal unless they fire.
 func ruleSpec(title, interval, severity, team string, labels map[string]string) rulespec.Rule {
 	s := spec(title)
-	ok := "ok"
-	s.Interval, s.Severity, s.Labels, s.NoData = interval, severity, labels, &ok
+	s.Interval, s.Severity, s.Labels = interval, severity, labels
 	if team != "" {
 		s.OwnerTeam = team
 	}

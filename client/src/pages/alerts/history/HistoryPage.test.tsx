@@ -92,7 +92,7 @@ describe('the page', () => {
       ((await row(n)).querySelector('[data-state]')?.textContent ?? '').trim();
     expect(await state(1)).toBe('●Firing');
     expect(await state(2)).toBe('✓Resolved 12:53');
-    expect(await state(3)).toBe('✓Resolved 12:53');
+    expect(await state(3)).toBe('Data stopped 12:53');
     expect(await state(4)).toBe('Became No data 12:53');
     expect(await state(5)).toBe('Became Error 12:53');
     expect(await state(6)).toBe('Rule paused 12:53');
@@ -101,7 +101,7 @@ describe('the page', () => {
     expect(await state(9)).toBe('⊘No data');
     expect(await state(10)).toBe('⊘No data to 12:53');
     expect(await state(11)).toMatch(/^✖Error to 12:53.*Rule paused/);
-    for (const n of [4, 5, 6, 7, 8]) expect((await row(n)).textContent).not.toContain('✓');
+    for (const n of [3, 4, 5, 6, 7, 8]) expect((await row(n)).textContent).not.toContain('✓');
   });
 
   it('shows the time, the length, the severity, the labels that differ first, and the ack', async () => {

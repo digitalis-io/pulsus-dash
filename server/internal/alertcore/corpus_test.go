@@ -28,24 +28,26 @@ var corpusCaseNames = func() []string {
 	names := []string{
 		"threshold-for-keep", "threshold-short-crossing", "for-zero", "keep-firing-retrigger",
 		"resolved-retrigger-and-hold", "restore-pending", "rerun-same-tick", "nodata-alert",
-		"nodata-keeplast", "nodata-ignore", "nodata-ok", "ignore-freezes-for",
+		"nodata-alert-for", "nodata-alert-missed-ticks", "nodata-alert-error-between", "resolved-nodata-alert",
+		"nodata-off-gaps", "nodata-off-pending", "nodata-off-pending-gone", "nodata-off-firing-gone", "nodata-off-firing-back",
+		"nodata-off-firing-gone-slow", "nodata-off-firing-gone-long-for", "nodata-off-firing-gone-held", "normal-nodata-off",
+		"resolved-nodata-off", "nodata-turned-off", "nodata-turned-off-error", "nodata-after-error", "ignore-freezes-for",
 		"firing-marks-fired-count", "ignore-flap-window-expires", "ignore-silence-maintenance",
 		"error-alert", "error-keeplast", "error-ok", "absence", "range", "change",
-		"flags-silence-maintenance", "paused", "pause-resume-window", "resume-nodata-ignore", "resume-error-first", "flapping-8m",
+		"flags-silence-maintenance", "paused", "pause-resume-window", "resume-nodata-off", "resume-error-ignore", "resume-error-first", "flapping-8m",
 		"flapping-8m-damped", "flapping-1m-damped", "flapping-damped-flip-back", "flapping-damped-skip",
 		"flapping-clears", "slo-burn",
+		"firing-error-nodata", "firing-error-nodata-alert", "firing-error-nodata-for", "firing-error-gone", "firing-gone-back-bad",
+		"firing-gone-error", "firing-gone-pending-nodata", "firing-paused-nodata", "firing-paused-for", "firing-damped-paused-nodata",
+		"nodata-paused-nodata", "nodata-alert-single-failures", "nodata-alert-failure-in-for", "absence-firing-error", "absence-firing-error-alert",
 	}
 	for _, at := range []string{"normal", "firing"} {
-		for _, what := range []string{"nodata", "error"} {
-			for _, p := range []string{"ignore", "keeplast", "ok"} {
-				names = append(names, at+"-"+what+"-"+p)
-			}
+		for _, p := range []string{"ignore", "keeplast", "ok"} {
+			names = append(names, at+"-error-"+p)
 		}
 	}
-	for _, what := range []string{"nodata", "error"} {
-		for _, p := range []string{"alert", "ignore", "keeplast", "ok"} {
-			names = append(names, "resolved-"+what+"-"+p)
-		}
+	for _, p := range []string{"alert", "ignore", "keeplast", "ok"} {
+		names = append(names, "resolved-error-"+p)
 	}
 	for _, p := range []string{"alert", "keeplast", "ok", "ignore"} {
 		names = append(names, "absence-errors-"+p)
@@ -101,6 +103,7 @@ type fxTransition struct {
 	Data    string   `json:"data"`
 	History bool     `json:"history"`
 	Outbox  bool     `json:"outbox"`
+	Unseen  string   `json:"unseen"`
 }
 
 type fxCase struct {
@@ -108,6 +111,7 @@ type fxCase struct {
 	Name    string          `json:"name"`
 	About   string          `json:"about"`
 	Rule    json.RawMessage `json:"rule"`
+	Counts  bool            `json:"counts"`
 	Initial json.RawMessage `json:"initial"`
 	Ticks   []fxTick        `json:"ticks"`
 	Expect  []fxTransition  `json:"expect"`
@@ -128,7 +132,7 @@ var (
 	ruleKeys      = []string{"kind", "condition", "interval", "for", "keepFiringFor", "severity", "noData", "error", "damping"}
 	conditionKeys = []string{"type", "ref", "op", "value", "low", "high", "by", "byMode", "over", "minScore", "objective", "windows"}
 	instanceKeys  = []string{"state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince",
-		"absentSince", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"}
+		"absentSince", "noDataSince", "missed", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"}
 	states      = []State{Normal, Pending, Firing, Resolved, NoData, Error, Paused}
 	dataStates  = []DataStatus{DataOK, DataNoData, DataError}
 	healthNames = []Health{HealthOK, HealthWatch, HealthDegraded, HealthFailing, HealthUnknown}
@@ -214,7 +218,7 @@ var (
 	condTypes       = []string{"threshold", "range", "change", "noData", "anomaly", "sloBurn"}
 	condOpNames     = []string{OpAbove, OpBelow, OpInside, OpOutside, OpIncrease, OpDecrease}
 	byModes         = []string{"absolute", "percent"}
-	instanceTimes   = []string{"since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince"}
+	instanceTimes   = []string{"since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince", "noDataSince"}
 )
 
 // maxMs is the largest instance time, 2^53 − 1 (a JSON number the TS twin reads exactly).
@@ -299,6 +303,9 @@ func checkBounds(fx fxCase) error {
 	if n, err := strconv.Atoi(string(in["errors"])); err != nil || n < 0 || n > errorsToEnter {
 		return fmt.Errorf("initial errors %s is not in [0, 2]", in["errors"])
 	}
+	if n, err := strconv.Atoi(string(in["missed"])); err != nil || n < 0 || n > missesToAct {
+		return fmt.Errorf("initial missed %s is not in [0, 3]", in["missed"])
+	}
 	var flaps []json.RawMessage
 	if err := json.Unmarshal(in["flaps"], &flaps); err != nil || len(flaps) > flapCap {
 		return fmt.Errorf("initial flaps: more than %d or not an array", flapCap)
@@ -317,7 +324,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		return c, err
 	}
 	fx := c.fx
-	if err := keysWithin(raw, []string{"version", "name", "about", "rule", "initial", "ticks", "expect"},
+	if err := keysWithin(raw, []string{"version", "name", "about", "rule", "counts", "initial", "ticks", "expect"},
 		[]string{"version", "name", "about", "rule", "initial", "ticks", "expect"}); err != nil {
 		return c, err
 	}
@@ -353,10 +360,11 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	if err != nil {
 		return c, fmt.Errorf("rule: %w", err)
 	}
+	rule.Counts = fx.Counts
 	c.rule = rule
 	c.initial = NewInstance()
 	if !bytes.Equal(bytes.TrimSpace(fx.Initial), []byte("null")) {
-		if err := keysWithin(fx.Initial, instanceKeys, instanceKeys); err != nil {
+		if err := keysWithin(fx.Initial, append(slices.Clone(instanceKeys), "unseen", "openSince", "held", "notifiedUnseen"), instanceKeys); err != nil {
 			return c, fmt.Errorf("initial: %w", err)
 		}
 		if err := strictDecode(fx.Initial, &c.initial); err != nil {
@@ -384,7 +392,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		if !slices.Contains(resultKinds, kind) {
 			return c, fmt.Errorf("tick %d: result kind %q", i, tk.Result.Kind)
 		}
-		if (kind == ResultValue) != (tk.Result.Value != nil) || (kind != ResultValue && tk.Result.Past != nil) {
+		if (kind == ResultValue) != (tk.Result.Value != nil) || (kind != ResultValue && kind != ResultNoSeries && tk.Result.Past != nil) {
 			return c, fmt.Errorf("tick %d: value and past only for kind value, value required", i)
 		}
 		in := TickInput{T: t, Silenced: tk.Silenced, Maintenance: tk.Maintenance, Result: Result{Kind: kind}}
@@ -413,7 +421,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	}
 	for i, e := range rawExpect.Expect {
 		all := []string{"t", "from", "to", "flags", "data", "history", "outbox"}
-		if err := keysWithin(e, all, all); err != nil {
+		if err := keysWithin(e, append(all, "unseen"), all); err != nil {
 			return c, fmt.Errorf("expect %d: %w", i, err)
 		}
 	}
@@ -430,7 +438,10 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		if !slices.Contains(states, from) || !slices.Contains(states, to) || !slices.Contains(dataStates, data) {
 			return c, fmt.Errorf("expect %d: unknown state or data status", i)
 		}
-		c.expect = append(c.expect, Transition{T: t, From: from, To: to, Flags: f, Data: data, History: e.History, Outbox: e.Outbox})
+		if u := State(e.Unseen); u != "" && u != Firing && u != NoData {
+			return c, fmt.Errorf("expect %d: unseen %q", i, u)
+		}
+		c.expect = append(c.expect, Transition{T: t, From: from, To: to, Flags: f, Data: data, History: e.History, Outbox: e.Outbox, Unseen: State(e.Unseen)})
 	}
 	return c, nil
 }
@@ -463,7 +474,7 @@ func fmtMs(ms int64) string { return time.UnixMilli(ms).UTC().Format("15:04") }
 
 func fmtTransition(tr Transition) string {
 	f, _ := json.Marshal(tr.Flags)
-	return fmt.Sprintf("%s %s→%s %s data=%s H=%t O=%t", fmtMs(tr.T), tr.From, tr.To, f, tr.Data, tr.History, tr.Outbox)
+	return fmt.Sprintf("%s %s→%s %s data=%s H=%t O=%t unseen=%s", fmtMs(tr.T), tr.From, tr.To, f, tr.Data, tr.History, tr.Outbox, tr.Unseen)
 }
 
 func fmtTransitions(trs []Transition) string {
@@ -531,7 +542,7 @@ func TestCorpusStrict(t *testing.T) {
 		if !slices.Contains([]Kind{KindThreshold, KindAbsence, KindSloBurn}, r.Kind) ||
 			!slices.Contains([]CondType{CondThreshold, CondRange, CondChange, CondNoData, CondSloBurn}, r.Cond.Type) ||
 			!slices.Contains([]Severity{SEV1, SEV2, SEV3, SEV4}, r.Severity) ||
-			!slices.Contains(policies, r.NoData) || !slices.Contains(policies, r.Error) {
+			!slices.Contains(policies, r.Error) {
 			t.Errorf("%s: rule mapped to an unknown kind, condition, severity or policy: %+v", c.fx.Name, r)
 		}
 	}
@@ -565,8 +576,8 @@ const invalidDir = "../../../wire/fixtures/alert-core-invalid"
 
 var (
 	invalidSchemaNames = []string{"interval-zero", "interval-days", "for-bad-unit", "keep-6-digits", "over-zero", "ms-negative",
-		"ms-over-2-53", "errors-3", "flaps-17", "name-upper", "value-string", "minscore-2", "bymode-other", "health-other",
-		"past-on-noseries", "about-empty"}
+		"ms-over-2-53", "errors-3", "missed-4", "nodata-keeplast", "flaps-17", "name-upper", "value-string", "minscore-2", "bymode-other", "health-other",
+		"past-on-error", "about-empty"}
 	invalidCoreNames = []string{"slo-burn-no-windows", "absence-with-threshold", "threshold-no-op", "range-no-high", "change-no-over",
 		"time-not-increasing", "flags-out-of-order"}
 )

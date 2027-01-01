@@ -29,13 +29,17 @@ export const healthOf = (e: AlertEvent): State =>
 
 /** Whether it ended by itself: nothing else is called resolved. */
 export const recovered = (e: AlertEvent): boolean =>
-  e.state === 'firing' && (e.endedBy === 'resolved' || e.endedBy === 'normal');
+  e.state === 'firing' && e.endedBy === 'resolved';
+
+/** What ended it. A firing alert becomes normal at once only when its data was gone too long (T16-003). */
+export const endText = (e: AlertEvent, by: NonNullable<AlertEvent['endedBy']>): string =>
+  th(e.state === 'firing' && by === 'normal' ? 'history.end.gone' : `history.end.${by}`);
 
 /** The event's state in a word: what it is, or what ended a firing one. */
 export function stateWord(e: AlertEvent): { readonly glyph: string | null; readonly text: string } {
   const own = { glyph: STATE_GLYPH[e.state], text: th(`history.state.${e.state}`) };
   if (e.end === undefined || e.state !== 'firing' || e.endedBy === undefined) return own;
-  return { glyph: recovered(e) ? '✓' : null, text: th(`history.end.${e.endedBy}`) };
+  return { glyph: recovered(e) ? '✓' : null, text: endText(e, e.endedBy) };
 }
 
 /** What cut no data or an error short: they have no recovery to claim, but a pause or a deletion is named. */
@@ -69,7 +73,7 @@ const FLAGS = ['acked', 'silenced', 'maintenance', 'flapping', 'stale'] as const
 /** What a row of the run says, or null when only its data changed. */
 export function logText(e: AlertEventDetail, r: LogRow): string | null {
   if (r.kind === 'state') {
-    if (r.at === e.end && e.endedBy !== undefined) return th(`history.end.${e.endedBy}`);
+    if (r.at === e.end && e.endedBy !== undefined) return endText(e, e.endedBy);
     if (r.to === 'pending') return th('event.log.pending');
     return r.to === e.state ? th(`history.state.${e.state}`) : null;
   }

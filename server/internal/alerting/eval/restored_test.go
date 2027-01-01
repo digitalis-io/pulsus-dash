@@ -86,7 +86,7 @@ func TestFirstTickAfterRestore(t *testing.T) {
 func TestTickAfterResume(t *testing.T) {
 	const iv = 30 * time.Second
 	id := uuid.MustParse("11111111-2222-4333-8444-555555555555")
-	// run is what eight ticks write, and when each settles the pause, after the time that the first was due.
+	// run is what ten ticks write, and when each settles the pause, after the time that the first was due.
 	run := func(t *testing.T, forDur string, resumed time.Duration) (string, []time.Duration) {
 		var wrote string
 		var settled []time.Duration
@@ -95,7 +95,7 @@ func TestTickAfterResume(t *testing.T) {
 			due := grid(id, iv, time.Now().Add(iv))
 			time.Sleep(time.Until(due.Add(3 * time.Second)))
 			spec := defaultSpec()
-			spec.For = forDur
+			spec.For, spec.NoData = forDur, ptr("alert")
 			db.addRule(t, id, spec)
 			db.setMark(id, due.Add(-iv))
 			if resumed != 0 {
@@ -105,15 +105,15 @@ func TestTickAfterResume(t *testing.T) {
 			h := newHarness(t, db, &evaltest.FakeSource{Fn: func(r *eval.Rule, at time.Time) (eval.Answer, error) {
 				n++
 				switch n {
-				case 5:
+				case 4, 5, 6:
 					return eval.Answer{}, nil
-				case 6, 7:
+				case 7, 8:
 					return eval.Answer{}, errors.New("the query failed")
 				}
 				return valueA(r, at)
 			}}, eval.Options{Workers: 1})
-			for len(h.commitsOf(id)) < 8 {
-				if time.Since(due) > 10*iv {
+			for len(h.commitsOf(id)) < 10 {
+				if time.Since(due) > 12*iv {
 					t.Fatalf("commits %v", h.commitsOf(id))
 				}
 				_ = h.pass()
@@ -138,7 +138,7 @@ func TestTickAfterResume(t *testing.T) {
 	}
 	for _, forDur := range []string{"0", "30s", "1m"} {
 		want, ticks := run(t, forDur, 0)
-		if len(ticks) != 8 || !strings.Contains(want, `"firing"`) || !strings.Contains(want, `"nodata"`) || !strings.Contains(want, `"error"`) {
+		if len(ticks) != 10 || !strings.Contains(want, `"firing"`) || !strings.Contains(want, `"nodata"`) || !strings.Contains(want, `"error"`) {
 			t.Fatalf("for %s: never paused: %v\n%s", forDur, ticks, want)
 		}
 		for name, resumed := range map[string]time.Duration{"before it was due": -10 * time.Second, "just after": 300 * time.Microsecond, "while it waited": 2 * time.Second,

@@ -49,6 +49,7 @@ import { closure } from '../../alerts/links/hash';
 import { linkStateTexts } from '../../alerts/links/text';
 import type { AlertSeed } from '../../alerts/seed';
 import { checkRuleSpec, type AlertRuleSpec } from '../../alerts/spec';
+import { lengthened, useShortWindows } from '../../alerts/shortWindows';
 import { severityHealth } from '../../alerts/states';
 import { useSubmission, type Clocks } from '../../alerts/submission';
 import { ta } from '../../alerts/t';
@@ -71,6 +72,7 @@ import { ModalDialog } from '../../kit/Dialog';
 import { useUnsaved } from '../../state/unsaved';
 import { StateEncoding } from '../../theme/stateEncoding';
 import { ConditionBuilder } from '../alerts/ConditionBuilder';
+import { ShortWindowNote } from '../alerts/ShortWindowNote';
 import { ErrorSummary, errorsByTarget, focusTarget } from '../alerts/ErrorSummary';
 import { ConflictDialog } from '../alerts/RuleConflict';
 import { BacktestChart } from './BacktestChart';
@@ -326,6 +328,12 @@ function AlertWindow(
     [frozen],
   );
 
+  const queryTexts = useMemo(
+    () => Object.fromEntries(draft.queries.map((q) => [q.ref, q.text])),
+    [draft.queries],
+  );
+  const short = useShortWindows(draft, queryTexts, !frozen);
+
   const submit = (d: RuleDraft): void => {
     if (clientChecks(d, specOf).length > 0) {
       setSubmitted(true);
@@ -541,6 +549,18 @@ function AlertWindow(
           inert={frozen || phase === 'savedHidden'}
           aria-busy={frozen}
         >
+          {draft.queries.map((q) => (
+            <ShortWindowNote
+              key={q.ref}
+              short={short.get(q.ref) ?? []}
+              note={ta('alerts.short.chart')}
+              onUse={() => {
+                const text = lengthened(q, short.get(q.ref) ?? []);
+                if (text === null) return;
+                update({ queries: draft.queries.map((x) => (x === q ? { ...x, text } : x)) });
+              }}
+            />
+          ))}
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
           <section className={cx(styles['section'])} data-alert-vars="">
             <h3 className={cx(styles['sectionTitle'])}>{ta('alerts.drawer.vars')}</h3>

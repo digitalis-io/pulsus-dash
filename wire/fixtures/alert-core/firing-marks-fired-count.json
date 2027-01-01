@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "firing-marks-fired-count",
- "about": "Flag and data rows on a Firing instance are not entries into Firing (T16 \u00a74.16)",
+ "about": "Flag and data rows on a Firing instance are not entries into Firing (T16 §4.16)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -12,7 +12,7 @@
   "interval": "1m",
   "for": "0",
   "severity": "SEV1",
-  "noData": "keepLast"
+  "error": "keepLast"
  },
  "initial": null,
  "ticks": [
@@ -34,7 +34,7 @@
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "error"
    },
    "silenced": true
   },
@@ -83,7 +83,7 @@
     "silenced",
     "stale"
    ],
-   "data": "noData",
+   "data": "error",
    "history": true,
    "outbox": true
   },

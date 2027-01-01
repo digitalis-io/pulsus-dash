@@ -57,6 +57,8 @@ type EpisodeRow struct {
 	// a message tells its alert again; UnmutedAt when one did last.
 	MutedBy   string
 	UnmutedAt *time.Time
+	// Unseen says of an ended copy that nobody saw its alert fine: "open" while its page outside waits for that, "back" once the alert fires again, "fine" once it was (T16-003).
+	Unseen string
 }
 
 // NotifyGroupRow is a notify_groups row. Cutoff, Receiver and the revisions are nil until set.
@@ -322,7 +324,7 @@ func (t *OrgTx) Episodes(ctx context.Context, keys []EpisodeKey) ([]EpisodeRow, 
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.MutedBy = r.MutedBy
+		e.MutedBy, e.Unseen = r.MutedBy, r.Unseen
 		out = append(out, e)
 	}
 	return out, nil
@@ -337,7 +339,7 @@ func (t *OrgTx) GroupEpisodes(ctx context.Context, group [32]byte) ([]EpisodeRow
 	out := make([]EpisodeRow, 0, len(rows))
 	for _, r := range rows {
 		e := episodeOf(r.GroupHash, r.AlertKey, r.StartsAt, r.State, r.RuleID, r.Labels, r.EndsAt, r.EventID, r.Origin)
-		e.RouteIDs, e.InhibitedBy, e.MutedBy, e.UnmutedAt = routeIDs(r.RouteIds), r.InhibitedBy, r.MutedBy, stampPtr(r.UnmutedAt)
+		e.RouteIDs, e.InhibitedBy, e.MutedBy, e.UnmutedAt, e.Unseen = routeIDs(r.RouteIds), r.InhibitedBy, r.MutedBy, stampPtr(r.UnmutedAt), r.Unseen
 		out = append(out, e)
 	}
 	return out, nil
@@ -363,6 +365,7 @@ func (t *OrgTx) UpsertEpisodes(ctx context.Context, eps []EpisodeRow) error {
 		p.Origins = append(p.Origins, stamp(e.Origin))
 		p.RouteIds = append(p.RouteIds, strings.Join(e.RouteIDs, ","))
 		p.MutedBys = append(p.MutedBys, e.MutedBy)
+		p.Unseens = append(p.Unseens, e.Unseen)
 	}
 	if err := t.q.UpsertEpisodes(ctx, p); err != nil {
 		return fmt.Errorf("store: upsert episodes: %w", err)
@@ -873,4 +876,16 @@ func carriedJSON(b []byte) []byte {
 		return []byte("[]")
 	}
 	return b
+}
+
+// GroupKeyOf is the group's key, "" when there is no such group.
+func (t *OrgTx) GroupKeyOf(ctx context.Context, group [32]byte) (string, error) {
+	rows, err := t.q.GroupKeyOf(ctx, dbgen.GroupKeyOfParams{OrgID: pgUUID(t.org), GroupHash: group[:]})
+	if err != nil {
+		return "", fmt.Errorf("store: group key: %w", err)
+	}
+	if len(rows) == 0 {
+		return "", nil
+	}
+	return rows[0], nil
 }

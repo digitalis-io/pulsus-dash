@@ -22,6 +22,8 @@
   "resolvedAt": 0,
   "keepFiringSince": 0,
   "absentSince": 0,
+  "noDataSince": 0,
+  "missed": 0,
   "errors": 0,
   "flags": [],
   "data": "ok",

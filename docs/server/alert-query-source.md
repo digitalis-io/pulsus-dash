@@ -87,7 +87,7 @@ function arguments and the top level. Evaluation reads only the spec, never the 
 | PulsusDB answer | Answer to the evaluator |
 |---|---|
 | vector of n ≥ 1 | one series per element, labels sorted (`__name__` kept), the value as given (NaN and ±Inf kept); series sorted by label set |
-| empty vector | no series: NoData per the rule's policy |
+| empty vector | no series: [missing data](alert-core.md#missing-data) |
 | scalar | one series without labels |
 | matrix, string, log streams | error `ErrResultType` |
 | truncated (by PulsusDB or the client's points cut) | error `ErrTruncated`: missing instances would otherwise read as gone |

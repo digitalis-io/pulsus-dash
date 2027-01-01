@@ -133,6 +133,29 @@ describe('panel alerts', () => {
     expect(within(second).getByRole('button', { name: 'Re-sync…' })).toBeInTheDocument();
   });
 
+  it('says on a firing rule that the data of some of its alerts has stopped, and since when', async () => {
+    const t = openBoard([panel('p-1', 'Latency', 'up', 'line')]);
+    const counts = { ...FIRING.counts, firing: 2, silenced: 1 };
+    const dataStopped = { count: 1, since: Date.UTC(2026, 10, 19, 12, 5) };
+    vi.spyOn(t.api, 'getBoardAlertOverlays').mockResolvedValue(
+      boardOverlays([{ ...FIRING, counts, dataStopped }]),
+    );
+    await ready('Latency');
+    const badge = await waitFor(() => {
+      const b = badgeOf('Latency');
+      if (b === null) throw new Error('no badge');
+      return b;
+    });
+    expect(badge).toHaveTextContent('● Firing ⊘');
+    await t.user.click(badge);
+    const row = within(await screen.findByRole('dialog', { name: 'Alerts: Latency' })).getByRole(
+      'listitem',
+    );
+    expect(row.querySelector('[data-data-stopped]')?.textContent).toMatch(
+      /^⊘ data of 1 in 3 stopped since .*\d\d:05$/,
+    );
+  });
+
   it('the badge opens the list; chips of change and no-data rules', async () => {
     const t = open();
     await ready('Latency', 'Traffic');

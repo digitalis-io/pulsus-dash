@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "firing-nodata-ignore",
- "about": "Firing under nodata ignore stays Firing; health Unknown unless ok (T16-003, ALR-007)",
+ "name": "firing-paused-for",
+ "about": "A pause doesn't start the `for` of a firing alert again",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -10,10 +10,8 @@
    "value": 0.02
   },
   "interval": "1m",
-  "for": "0",
-  "severity": "SEV1",
-  "keepFiringFor": "2m",
-  "noData": "ignore"
+  "for": "2m",
+  "severity": "SEV1"
  },
  "initial": null,
  "ticks": [
@@ -21,46 +19,55 @@
    "t": "2026-01-01T12:00:00Z",
    "result": {
     "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "value": 1
+   }
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
     "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "value": 1
+   }
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "value",
+    "value": 1
+   }
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "paused"
+   }
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
+    "kind": "paused"
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
     "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "value": 1
+   }
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   }
   }
  ],
  "expect": [
   {
    "t": "2026-01-01T12:00:00Z",
    "from": "normal",
-   "to": "firing",
+   "to": "pending",
    "flags": [],
    "data": "ok",
    "history": true,
@@ -68,17 +75,35 @@
   },
   {
    "t": "2026-01-01T12:02:00Z",
-   "from": "firing",
+   "from": "pending",
    "to": "firing",
    "flags": [],
-   "data": "noData",
+   "data": "ok",
    "history": true,
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
+   "t": "2026-01-01T12:03:00Z",
    "from": "firing",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "from": "paused",
    "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "from": "firing",
+   "to": "resolved",
    "flags": [],
    "data": "ok",
    "history": true,

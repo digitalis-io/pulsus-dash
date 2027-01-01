@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "resume-nodata-ignore",
- "about": "Resuming always leaves Paused for Normal, even when the first result is skipped: a firing rule resumed into no series under noData ignore (#616)",
+ "name": "nodata-off-gaps",
+ "about": "Without noData a firing alert goes on through gaps with no record; only a value ends it. Its health is Unknown meanwhile (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -11,8 +11,7 @@
   },
   "interval": "1m",
   "for": "0",
-  "severity": "SEV1",
-  "noData": "ignore"
+  "severity": "SEV1"
  },
  "initial": null,
  "ticks": [
@@ -21,31 +20,38 @@
    "result": {
     "kind": "value",
     "value": 0.03
-   }
+   },
+   "health": "failing"
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "paused"
-   }
+    "kind": "noSeries"
+   },
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "paused"
-   }
+    "kind": "value",
+    "value": 0.03
+   },
+   "health": "failing"
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
     "kind": "noSeries"
-   }
+   },
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
-    "kind": "noSeries"
-   }
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
   }
  ],
  "expect": [
@@ -59,20 +65,11 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:01:00Z",
+   "t": "2026-01-01T12:04:00Z",
    "from": "firing",
-   "to": "paused",
+   "to": "resolved",
    "flags": [],
    "data": "ok",
-   "history": true,
-   "outbox": true
-  },
-  {
-   "t": "2026-01-01T12:03:00Z",
-   "from": "paused",
-   "to": "normal",
-   "flags": [],
-   "data": "noData",
    "history": true,
    "outbox": true
   }

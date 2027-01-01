@@ -142,7 +142,7 @@ func (w *walker) count() *int {
 
 // Episodes are the proven onsets and resolutions of p's groups (§4.2 Marks): an onset where a
 // proven 0 becomes a proven ≥ 1, a resolution where a proven ≥ 1 becomes a proven 0 and every row
-// of the group that leaves firing goes to resolved or normal. The count before the first group is
+// of the group that leaves firing goes to resolved. The count before the first group is
 // the proven one at the start; after a split cut the cut's own rows are never applied, so nothing
 // at c makes a mark. Flags, clipping and caps never make marks.
 func Episodes(p Proof) []Mark {
@@ -166,11 +166,11 @@ func Episodes(p Proof) []Mark {
 	return out
 }
 
-// cleanResolution: every row of g that leaves firing goes to resolved or normal (to error, nodata
-// or paused is no ✓).
+// cleanResolution: every row of g that leaves firing goes to resolved (to error, nodata, paused or,
+// with its data gone, normal is no ✓).
 func cleanResolution(g Group) bool {
 	for _, r := range g.Rows {
-		if r.From != nil && *r.From == "firing" && r.To != "firing" && r.To != "resolved" && r.To != "normal" {
+		if r.From != nil && *r.From == "firing" && r.To != "firing" && r.To != "resolved" {
 			return false
 		}
 	}

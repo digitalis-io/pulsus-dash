@@ -7,7 +7,8 @@
 -- query refs are the head spec's queries' refs in spec order.
 -- name: BoardLinkBatch :many
 SELECT l.rule_id, l.panel_id, l.refs, l.link_state, coalesce(l.drift, '')::text AS drift,
-       r.uid, r.kind, r.title, r.paused, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
+       r.uid, r.kind, r.title, r.paused,
+       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') IN ('noData', 'noLines'))::boolean AS missing, coalesce(v.spec->>'ownerTeam', '')::text AS owner_team,
        coalesce(v.spec->>'severity', '')::text AS severity, coalesce(v.spec->>'for', '0')::text AS for_dur,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition,
        coalesce(ARRAY(SELECT q.value->>'ref' FROM jsonb_array_elements(coalesce(v.spec->'queries', '[]'::jsonb)) WITH ORDINALITY AS q(value, n)
@@ -21,9 +22,12 @@ ORDER BY l.rule_id, l.panel_id
 LIMIT sqlc.arg(lim);
 
 -- RuleInstanceCounts counts the live instances of the given rules by state and the silenced and
--- maintenance bits (flags & 6).
+-- maintenance bits (flags & 6), and of each how many of those that fire have no data any more, since when the first (as ListRules does).
 -- name: RuleInstanceCounts :many
-SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n
+SELECT i.rule_id, i.state, (i.flags & 6)::smallint AS flags, count(*)::bigint AS n,
+       count(*) FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0'))::bigint AS stopped,
+       coalesce(min((i.eval_state->>'noDataSince')::bigint)
+         FILTER (WHERE i.state IN ('firing', 'error') AND i.eval_state->>'missed' = '3' AND (i.state = 'firing' OR coalesce(i.eval_state->>'openSince', '0') <> '0')), 0)::bigint AS stopped_since
 FROM alert_instances i
 WHERE i.org_id = sqlc.arg(org_id) AND i.rule_id = ANY(sqlc.arg(rule_ids)::uuid[])
 GROUP BY i.rule_id, i.state, (i.flags & 6);
@@ -73,10 +77,11 @@ SELECT pulsus_floor('alert_history')::timestamptz AS floor;
 -- each statement reads the head specs of its own rules only.
 -- name: LiveRuleQueryBatch :many
 SELECT r.id AS rule_id, r.uid, r.kind, r.title, r.paused,
+       (r.kind <> 'absence' AND coalesce(r.last_eval_status, '') IN ('noData', 'noLines'))::boolean AS missing,
        coalesce(v.spec->>'ownerTeam', '')::text AS owner_team, coalesce(v.spec->>'severity', '')::text AS severity,
        coalesce(v.spec->>'for', '0')::text AS for_dur, coalesce(v.spec->>'tenant', '')::text AS tenant,
        coalesce(v.spec->'condition', '{}'::jsonb)::text AS condition, coalesce(v.spec->'queries', '[]'::jsonb)::text AS queries
-FROM (SELECT x.org_id, x.id, x.uid, x.kind, x.title, x.paused, x.head_version
+FROM (SELECT x.org_id, x.id, x.uid, x.kind, x.title, x.paused, x.last_eval_status, x.head_version
       FROM alert_rules x
       WHERE x.org_id = sqlc.arg(org_id) AND x.deleted_at IS NULL AND x.id > sqlc.arg(after_rule)::uuid
       ORDER BY x.id

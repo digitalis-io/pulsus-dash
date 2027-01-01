@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "ignore-freezes-for",
- "about": "Skipped ticks do not count toward for (\u00a74.2 skip)",
+ "about": "Skipped ticks do not count toward for (§4.2 skip)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -12,7 +12,7 @@
   "interval": "1m",
   "for": "5m",
   "severity": "SEV1",
-  "noData": "ignore"
+  "error": "ignore"
  },
  "initial": null,
  "ticks": [
@@ -40,19 +40,19 @@
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "error"
    }
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "error"
    }
   },
   {
    "t": "2026-01-01T12:05:00Z",
    "result": {
-    "kind": "noSeries"
+    "kind": "error"
    }
   },
   {
@@ -92,7 +92,7 @@
    "from": "pending",
    "to": "pending",
    "flags": [],
-   "data": "noData",
+   "data": "error",
    "history": true,
    "outbox": true
   },

@@ -22,8 +22,8 @@ var condOps = map[CondType][]string{
 }
 
 // FromSpec reads a spec that rulespec.Parse accepted. Links, queries, labels, annotations,
-// notify, vars, filters and fanOut are not read (ADR-0069 §6, T16-030). An absent noData or
-// error policy is alert, an absent keepFiringFor 0 and an absent damping false. A kind or
+// notify, vars, filters and fanOut are not read (ADR-0069 §6, T16-030). An absent noData is ignore, an
+// absent error policy alert, an absent keepFiringFor 0 and an absent damping false. A kind or
 // condition the core does not evaluate is ErrUnsupported; any other unusable rule is
 // ErrInvalidRule.
 func FromSpec(r *rulespec.Rule) (CoreRule, error) {
@@ -58,10 +58,14 @@ func FromSpec(r *rulespec.Rule) (CoreRule, error) {
 	if !slices.Contains([]Severity{SEV1, SEV2, SEV3, SEV4}, out.Severity) {
 		return CoreRule{}, fmt.Errorf("%w: severity %q", ErrInvalidRule, r.Severity)
 	}
-	if out.NoData, err = policy("noData", r.NoData); err != nil {
-		return CoreRule{}, err
+	switch {
+	case r.NoData == nil || *r.NoData == rulespec.NoDataIgnore:
+	case *r.NoData == rulespec.NoDataAlert:
+		out.NoDataAlert = true
+	default:
+		return CoreRule{}, fmt.Errorf("%w: noData %q", ErrInvalidRule, *r.NoData)
 	}
-	if out.Error, err = policy("error", r.Error); err != nil {
+	if out.Error, err = policy(r.Error); err != nil {
 		return CoreRule{}, err
 	}
 	out.Damping = r.Damping != nil && *r.Damping
@@ -158,8 +162,8 @@ func durationMs(field string, d *string) (int64, error) {
 	return rulespec.DurationSeconds(*d) * 1000, nil
 }
 
-// policy maps an optional NoData or Error policy; absent is alert.
-func policy(field string, p *string) (Policy, error) {
+// policy maps an optional Error policy; absent is alert.
+func policy(p *string) (Policy, error) {
 	if p == nil {
 		return PolicyAlert, nil
 	}
@@ -167,5 +171,5 @@ func policy(field string, p *string) (Policy, error) {
 	case PolicyAlert, PolicyIgnore, PolicyKeepLast, PolicyOK:
 		return v, nil
 	}
-	return "", fmt.Errorf("%w: %s policy %q", ErrInvalidRule, field, *p)
+	return "", fmt.Errorf("%w: error policy %q", ErrInvalidRule, *p)
 }

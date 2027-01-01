@@ -10,7 +10,7 @@ import (
 // error, read from the transitions as stored. Nothing is said that the stored rows do not prove.
 
 // The states of the event list's filter: a firing event is firing while it runs, resolved when it
-// ended by itself and interrupted when anything else ended it; nodata and error are the events in
+// ended by itself and interrupted when anything else ended it, its data being gone (normal) too; nodata and error are the events in
 // that state, running or over. Together they are every event, each once.
 const (
 	EventFiring      = "firing"
