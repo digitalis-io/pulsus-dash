@@ -85,6 +85,9 @@ func (s *Service) returnBoard(ctx context.Context, tx *store.OrgTx, rc *core.Req
 		return none, err
 	case personal != b.Personal:
 		return none, refuse("/folder", core.BoardFolderArea)
+	case b.Private && !r.ShowPrivate:
+		// As a move to Shared: it would show to everybody what somebody deleted in private.
+		return none, core.ErrVersionPrivate
 	}
 	err = tx.LockDeletedBoard(ctx, b.ID)
 	if err == nil {

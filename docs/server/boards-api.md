@@ -1516,7 +1516,7 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | `GET /api/dash/v1/boards/{uid}/versions/{n}/restore` | needs `board.write` | 200 `BoardRestorePreview` ([restoring](#restoring-a-version)) | 404, 409, 503 |
 | `POST /api/dash/v1/boards/{uid}/versions/{n}/restore` | `If-Match`; `{"message":"…","showPrivate":true}`, both optional | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `GET /api/dash/v1/deleted-boards?q=…&limit=…&cursor=…` | needs `board.write`; `limit` 1–200, default 50 | 200 `{"items":[DeletedBoard…],"nextCursor":"…"}` ([deleted boards](#deleted-boards)) | 400, 503 |
-| `POST /api/dash/v1/deleted-boards/{uid}/restore` | `{"folder":"…"}`, optional | 200 `BoardReturned` | 400, 404, 409, 413, 503 |
+| `POST /api/dash/v1/deleted-boards/{uid}/restore` | `{"folder":"…","showPrivate":true}`, both optional | 200 `BoardReturned` | 400, 404, 409, 413, 503 |
 | `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
 | `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
@@ -1878,13 +1878,17 @@ rules that the caller may not read only `hidden` is told.
 |---|---|
 | `folder`, `place`, `area` | where the board would come back to: the folder's uid and the titles on the way to it |
 | `folderGone` | the way to the folder it was deleted in, if that is deleted too. The board is in the folder around that one by now |
+| `private` | it was deleted in somebody's Personal area and came to Shared with its folder: a leaver's area, or a folder that an older server shared. Only that person finds it, and everybody sees it once it is back |
 | `linkTaken`, `linkOpens` | another board [got its uid](#ids-of-the-callers-choice), so it has another one; and which board its old link opens, if the caller may see that |
 | `deletedBy` | absent for a board deleted before migration 55, by an older server, or with the area of a leaver |
 
 `uid` is the one that the board has now. `nextCursor` goes into `cursor` for the next page.
 
 `POST /deleted-boards/{uid}/restore` brings it back: the same board with its versions, its stars and its new ETag. Its version stays. Without `folder` it goes where it is, at the top of its area if that folder is deleted. `folder` has to be
-in the same area (400 `boards.folder.area`), since only a move, which asks, changes who sees a board.
+in the same area (400 `boards.folder.area`), since a return doesn't change the area.
+
+- **Who sees it.** A board whose row has `private` true needs `showPrivate` true, as everybody who can open boards sees it afterwards. Without it the answer is 409 with the reason `private`, and nothing is written. So a board that was private
+  never shows to others without somebody saying so, here as with a move to Shared and a restore.
 
 - **Locks.** It holds the folder, then the board's row, and then asks for the board again. If the board got another folder, uid or area meanwhile it starts again, three times at most, and answers 503 after that. So a board never comes back
   into a folder that is being deleted.

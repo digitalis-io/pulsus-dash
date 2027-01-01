@@ -54,20 +54,26 @@ RETURNING b.id;
 -- audience: viewer
 -- The board whose history is asked for: a live one that the viewer may see, or a deleted one for those who may edit boards, when its deletion shows. Of a deletion without an
 -- event the head decides: it must be everybody's or the viewer's own, by more than having been live.
--- folder is where it is, or comes back to: the top of its area when its folder is deleted. link_taken: it got another uid since it was deleted.
+-- folder is where it is, or comes back to: the top of its area when its folder is deleted. private: it is deleted and in Shared, but its deletion isn't everybody's: d tells
+-- that from the viewer's own. link_taken: it got another uid since it was deleted.
 SELECT b.id, b.uid, b.title, b.head_version, b.etag, b.folder_id, (b.deleted_at IS NOT NULL)::boolean AS deleted, (f.owner_id IS NOT NULL)::boolean AS personal,
   (CASE WHEN f.owner_id IS NOT NULL AND (f.parent_id IS NULL OR f.deleted_at IS NOT NULL) THEN 'personal' WHEN f.deleted_at IS NOT NULL THEN 'root' ELSE f.uid END)::text AS folder,
+  (b.deleted_at IS NOT NULL AND f.owner_id IS NULL AND NOT d.everybodys)::boolean AS private,
   coalesce((SELECT e.uid <> b.uid FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event), false)::boolean AS link_taken
 FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
-WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
-  AND (b.deleted_at IS NULL OR sqlc.arg(edits)::boolean AND CASE WHEN b.delete_event IS NOT NULL THEN
-      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event
-        AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = sqlc.arg(viewer)::uuid))
+CROSS JOIN LATERAL (SELECT
+  CASE WHEN b.delete_event IS NOT NULL THEN
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND (NOT e.private OR e.author_kind = 'local'))
     ELSE b.shared_version IS NULL OR b.shared_version < b.head_version
       OR EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-        AND (v.author_id = sqlc.arg(viewer)::uuid OR v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
+        AND (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
           SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
-            AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END);
+            AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END AS everybodys,
+  CASE WHEN b.delete_event IS NOT NULL THEN
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND e.author_id = sqlc.arg(viewer)::uuid)
+    ELSE EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version AND v.author_id = sqlc.arg(viewer)::uuid) END AS mine) d
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
+  AND (b.deleted_at IS NULL OR sqlc.arg(edits)::boolean AND (d.everybodys OR d.mine));
 
 -- name: BoardVersions :many
 -- audience: viewer
@@ -117,24 +123,28 @@ WHERE v.org_id = sqlc.arg(org_id) AND v.board_id = sqlc.arg(board) AND v.version
 -- audience: viewer
 -- The deleted boards that show to the viewer, who may edit boards, the last deleted first, after a cursor; q is a part of the title, as in ListBoards. place is the way to
 -- the folder that a board would come back into, folder_gone the one to the folder it was deleted in, when that is deleted too, and opens the live board that has the
--- uid it had, if the viewer may see that one. Whatever a row needs beside itself is looked up for a page that is made first.
+-- uid it had, if the viewer may see that one. private is as in HistoryBoard. Whatever a row needs beside itself is looked up for a page that is made first.
 WITH page AS MATERIALIZED (
-  SELECT b.id, b.uid, b.title, b.deleted_at, b.delete_event, f.path, (f.owner_id IS NOT NULL) AS personal, (f.deleted_at IS NOT NULL) AS homeless,
+  SELECT b.id, b.uid, b.title, b.deleted_at, b.delete_event, f.path, (f.owner_id IS NOT NULL) AS personal, (f.deleted_at IS NOT NULL) AS homeless, (f.owner_id IS NULL AND NOT d.everybodys) AS private,
     CASE WHEN f.owner_id IS NOT NULL AND (f.parent_id IS NULL OR f.deleted_at IS NOT NULL) THEN 'personal' WHEN f.deleted_at IS NOT NULL THEN 'root' ELSE f.uid END AS folder
   FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
-  WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NOT NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
-    AND CASE WHEN b.delete_event IS NOT NULL THEN
-        EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event
-          AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = sqlc.arg(viewer)::uuid))
+  CROSS JOIN LATERAL (SELECT
+    CASE WHEN b.delete_event IS NOT NULL THEN
+        EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND (NOT e.private OR e.author_kind = 'local'))
       ELSE b.shared_version IS NULL OR b.shared_version < b.head_version
         OR EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
-          AND (v.author_id = sqlc.arg(viewer)::uuid OR v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
+          AND (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
             SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
-              AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END
+              AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END AS everybodys,
+    CASE WHEN b.delete_event IS NOT NULL THEN
+        EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND e.author_id = sqlc.arg(viewer)::uuid)
+      ELSE EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version AND v.author_id = sqlc.arg(viewer)::uuid) END AS mine) d
+  WHERE b.org_id = sqlc.arg(org_id) AND b.deleted_at IS NOT NULL AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
+    AND (d.everybodys OR d.mine)
     AND (sqlc.arg(q)::text = '' OR strpos(lower(b.title COLLATE "C"), lower(sqlc.arg(q)::text COLLATE "C")) > 0)
     AND (sqlc.narg(after_at)::timestamptz IS NULL OR b.deleted_at < sqlc.narg(after_at)::timestamptz OR b.deleted_at = sqlc.narg(after_at)::timestamptz AND b.id > sqlc.arg(after_id)::uuid)
   ORDER BY b.deleted_at DESC, b.id LIMIT sqlc.arg(lim)::int)
-SELECT g.id, g.uid, g.title, g.deleted_at, g.personal::boolean AS personal, g.folder::text AS folder,
+SELECT g.id, g.uid, g.title, g.deleted_at, g.personal::boolean AS personal, g.folder::text AS folder, g.private::boolean AS private,
   (CASE WHEN g.homeless THEN '{}' ELSE coalesce((SELECT array_agg(a.title ORDER BY char_length(a.path)) FROM folders a WHERE a.org_id = sqlc.arg(org_id) AND starts_with(g.path, a.path)
     AND a.deleted_at IS NULL AND a.uid <> 'root' AND NOT (a.parent_id IS NULL AND a.owner_id IS NOT NULL) AND (a.owner_id IS NULL OR a.owner_id = sqlc.arg(viewer)::uuid)), '{}') END)::text[] AS place,
   (CASE WHEN EXISTS (SELECT 1 FROM folders x WHERE x.org_id = sqlc.arg(org_id) AND x.id = e.from_folder AND x.deleted_at IS NOT NULL

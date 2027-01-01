@@ -253,7 +253,8 @@ api "$PULSUSIX/api/dash/v1/deleted-boards/$BOARD/restore" -H 'Content-Type: appl
 - `"folder": "…"` puts it into another folder of the same area. `root` and `personal` are the tops of the two.
 - **Sent again** it answers with `"changed": false`. A board that isn't deleted is refused: 409 with the reason `not_deleted`.
 - When another board has its `uid` by now, `linkTaken` is `true`, and the board has a new `uid`, by which the list has it and by which you bring it back.
-- What somebody deleted in their Personal area only they can find.
+- What somebody deleted in their Personal area only they can find. If its folder came to Shared meanwhile, the list has `"private": true`: everyone would see the board, so bringing it back is refused with 409 and the reason
+  `private` until you send `"showPrivate": true`.
 
 ## Import dashboard files
 

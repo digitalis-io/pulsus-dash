@@ -34,8 +34,9 @@ func (e *VersionUnreadableError) Error() string {
 	return fmt.Sprintf("version %d can't be read", e.Version)
 }
 
-// ErrVersionPrivate is a restore of a version that was written in private into a board that others can open, without a word that they may see it.
-var ErrVersionPrivate = errors.New("this version was written in a Personal area, and everyone who can open the board would see it")
+// ErrVersionPrivate is a restore of a version that was written in private into a board that others can open, or the return into Shared of a board that
+// was deleted in private, without a word that they may see it.
+var ErrVersionPrivate = errors.New("this was written in a Personal area, and everyone who can open the board would see it")
 
 // ErrBoardNotDeleted is a live board where a deleted one was asked for.
 var ErrBoardNotDeleted = errors.New("the board isn't deleted")

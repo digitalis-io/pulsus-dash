@@ -81,12 +81,14 @@ func (t *OrgTx) KeepPrivateDeleted(ctx context.Context, boards []uuid.UUID, top 
 }
 
 // HistoryBoard is a board whose history is asked for. Folder is where it is, or would come back to, by the uid: core.RootFolder or core.PersonalFolder at
-// the top of an area. LinkTaken: it got another uid since it was deleted.
+// the top of an area. LinkTaken: it got another uid since it was deleted. Private: it is deleted
+// and in Shared, but its deletion isn't everybody's.
 type HistoryBoard struct {
 	core.HistoryBoard
 	ID, FolderID        uuid.UUID
 	Folder              string
 	Personal, LinkTaken bool
+	Private             bool
 }
 
 // HistoryBoard is the board with the uid, or core.ErrNotFound when there is none whose history the viewer may see (T11-031). edits says that they may
@@ -96,7 +98,7 @@ func (t *OrgTx) HistoryBoard(ctx context.Context, viewer uuid.UUID, uid string, 
 	if err != nil {
 		return HistoryBoard{}, notFound("history board", err)
 	}
-	return HistoryBoard{ID: uuid.UUID(r.ID.Bytes), FolderID: uuid.UUID(r.FolderID.Bytes), Folder: r.Folder, Personal: r.Personal, LinkTaken: r.LinkTaken, HistoryBoard: core.HistoryBoard{UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag, Deleted: r.Deleted}}, nil
+	return HistoryBoard{ID: uuid.UUID(r.ID.Bytes), FolderID: uuid.UUID(r.FolderID.Bytes), Folder: r.Folder, Personal: r.Personal, LinkTaken: r.LinkTaken, Private: r.Private, HistoryBoard: core.HistoryBoard{UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag, Deleted: r.Deleted}}, nil
 }
 
 // ShownVersion is a version that shows to the viewer. Changes is as it is stored (spec.DecodeChanges). AfterShown says that the version before shows too, without which nobody is
@@ -205,7 +207,7 @@ func (t *OrgTx) DeletedBoards(ctx context.Context, viewer uuid.UUID, f core.Dele
 	var who []*core.Actor
 	for _, r := range rows {
 		b := core.DeletedBoard{UID: r.Uid, Title: r.Title, BoardPlace: core.BoardPlace{Folder: r.Folder, Titles: r.Place, Personal: r.Personal},
-			FolderGone: r.FolderGone, LinkTaken: r.LinkTaken, DeletedAt: r.DeletedAt.Time}
+			FolderGone: r.FolderGone, Private: r.Private, LinkTaken: r.LinkTaken, DeletedAt: r.DeletedAt.Time}
 		if r.OpensUid != "" {
 			b.LinkOpens = &core.BoardRef{UID: r.OpensUid, Title: r.OpensTitle}
 		}
