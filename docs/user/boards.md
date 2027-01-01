@@ -132,6 +132,9 @@ Nothing is lost and every link holds. Move what is yours from there to your own 
 Stars and recent boards start empty.
 
 - Move a board or a folder between the areas at any time with **Move to…** or by dragging. Its link and its versions stay.
+- What you saved while a board was in your Personal area stays yours when you move it to Shared: others can't read those versions, only the one that was there when you
+  moved it, without your note. What was saved in Shared stays everyone's, also after the board was in somebody's Personal area.
+- A board that you deleted in your Personal area stays in Personal when you move its folder to Shared.
 - A small person after a board's name marks a personal board in Starred, Recent and board list panels.
 - Alerts link to shared boards only. When you move a board to Personal, alert rules on it go on firing but lose their
   link; it returns when you move the board back. Alert rules kept in a folder you move go to the top level of Shared, and stay
