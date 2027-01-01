@@ -94,7 +94,7 @@ test.describe('e2e:audit-http', () => {
     await expect(page).toHaveURL(/token=/);
     await expect(rows(page)).toHaveText([new RegExp(`Changed ${board}.*${robot}`)]);
 
-    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
     const saved = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'As a table (CSV)' }).click();
     const lines = readFileSync(await (await saved).path(), 'utf8')

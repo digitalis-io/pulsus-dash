@@ -22,6 +22,7 @@
       "src/pages/traces/map/MapPage.tsx",
       "src/pages/admin/AdminPage.tsx",
       "src/pages/admin/UsersPage.tsx",
+      "src/pages/admin/audit/AuditPage.tsx",
       "src/signin/veil.ts",
       "src/shell/ChangePasswordDialog.tsx",
       "src/shell/TimeRangeDialog.tsx",

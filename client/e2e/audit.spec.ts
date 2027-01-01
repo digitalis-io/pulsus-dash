@@ -54,14 +54,14 @@ test.describe('e2e:audit', () => {
 
   test('the export is saved, with its last line', async ({ page }) => {
     await open(page, `${PAGE}&kind=user`);
-    await page.getByRole('button', { name: 'Export' }).focus();
+    await page.getByRole('button', { name: 'Export', exact: true }).focus();
     await page.keyboard.press('Enter');
     const saved = page.waitForEvent('download');
     await page.getByRole('menuitem', { name: 'As lines of JSON' }).press('Enter');
     const file = await saved;
     expect(file.suggestedFilename()).toBe('audit-log.jsonl');
     await expect(page.getByRole('status').filter({ hasText: 'Saved as' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Export' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeFocused();
     expect(
       readFileSync(await file.path(), 'utf8')
         .trimEnd()
@@ -90,7 +90,7 @@ test.describe('e2e:audit', () => {
         .click();
       await expect(page.getByText('Severity: from SEV3 to SEV2')).toBeVisible();
       await check();
-      await page.getByRole('button', { name: 'Export' }).click();
+      await page.getByRole('button', { name: 'Export', exact: true }).click();
       await expect(page.getByRole('menu')).toBeVisible();
       await check();
       await page.keyboard.press('Escape');

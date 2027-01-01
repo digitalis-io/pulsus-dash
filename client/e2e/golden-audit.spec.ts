@@ -6,7 +6,7 @@ for (const theme of ['dark', 'light'] as const)
   for (const size of ['wide', 'phone'] as const)
     test(`golden:audit ${size} ${theme}`, async ({ page }) => {
       await page.setViewportSize(
-        size === 'phone' ? { width: 390, height: 2100 } : { width: 1440, height: 1200 },
+        size === 'phone' ? { width: 390, height: 1400 } : { width: 1440, height: 1000 },
       );
       await page.addInitScript((t) => {
         localStorage.setItem('pulsus-dash.theme', t);
@@ -15,7 +15,11 @@ for (const theme of ['dark', 'light'] as const)
         await page.mouse.move(0, 0);
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
         await animationsDone(page);
-        await expect(page.getByRole('main')).toHaveScreenshot(`${name}-${size}-${theme}.png`);
+        // What is in sight, with the filters on top: the whole list would hide them under the header.
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+        });
+        await expect(page).toHaveScreenshot(`${name}-${size}-${theme}.png`);
       };
       await open(page, '/t/demo/admin/audit?from=now-30d&to=now');
       await page
