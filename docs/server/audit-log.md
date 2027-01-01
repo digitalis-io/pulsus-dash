@@ -110,13 +110,22 @@ Everything goes through `views`, the one place that decides what may be said, th
 1. It writes `audit.export` and commits it. Only then it reads, so nobody reads the log unseen, and it reads what is older than that entry.
 2. It reads the first page before the answer begins, so that what is wrong then is still a 503.
 3. `AuditPages` gives page after page through `views`, each in a transaction of its own, so a slow reader holds no connection to the database, and names are those of the moment the page is read. A page has 500 entries at most and ends
-   sooner when its diffs take 1 MB as they are stored (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB: at most 6 MB in memory.
-4. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
-5. Before each page that follows, `stillMay` (`gateway/recheck.go`, which the live feed of alerts uses too) asks again for the session or the token, the organisation and `audit.read`, as for a new request. If the answer is no, or nobody can say, the export is cut. What
+   sooner when its diffs take 1 MB as they are stored, which is compressed (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB, which hardly compress: at most 6 MB in memory. Diffs that
+   compress to a tenth take more: with 300 of 340 KB a page held 9 MB and the process less than 30 MB.
+4. The thing that a filter by `resource` means is looked up once, with the first page (`AuditSubjectOf`). Later pages go by its id, so none of its entries is lost when it leaves Shared or its uid goes to another thing; what may be told is decided
+   anew at each page.
+5. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
+6. Before each page that follows, `stillMay` (`gateway/recheck.go`, which the live feed of alerts uses too) asks again for the session or the token, the organisation and `audit.read`, as for a new request. If the answer is no, or nobody can say, the export is cut. What
    another server changed is noticed within 2 s, as everywhere; while the database doesn't answer, what it said in the last minute holds.
 
-**An export that can't go on is cut**: the handler ends the connection (`http.ErrAbortHandler`) and logs `audit_export_cut`, unless whoever asked went away. The answer has begun by then, so no status could say it. Either way its place is free at once.
-One runs at a time for each server. `Sec-Fetch-Site: cross-site` is refused, since the check for other sites lets every GET pass, and this one writes.
+**An export that can't go on is cut.** The answer has begun by then, so no status could say it. Either way its place is free at once; one runs at a time for each server.
+
+- The file says it by itself: both forms end with a line that has the number of entries, and a cut one lacks it.
+- The handler ends the connection (`http.ErrAbortHandler`). To HTTP/1.0, which some proxies speak to the server, that is how any answer ends, so there the connection is reset (`cutOff`).
+- The log says `audit_export_cut` with a `reason`: `stopped_reading`, `server_stopping`, or `failed` with the error. It says nothing when whoever asked went away.
+- **A server that stops cuts a running export at once** (`Deps.Stopping`, `zipped.endWith`), also one that waits for its caller, so it holds no roll up. The caller goes on with `before`.
+
+A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check for other sites lets every GET pass, and this one writes. `none` may ask, as for writes: somebody typed the address or kept it. Programs don't send the header.
 
 ## A new action
 
@@ -138,7 +147,7 @@ One runs at a time for each server. `Sec-Fetch-Site: cross-site` is refused, sin
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`, `TestAuditExportAccess`, `TestAuditExportForms`, `TestAuditExportRefused` and `TestAuditExportBrokenOff` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` in `cmd/pulsus-dash`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

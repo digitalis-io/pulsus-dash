@@ -171,7 +171,7 @@ type AuditLog interface {
 	AuditEntries(ctx context.Context, rc *RequestCtx, f AuditFilter, limit int) ([]AuditView, bool, error)
 	// AuditEntry is the entry of a time with its diff, or ErrNotFound.
 	AuditEntry(ctx context.Context, rc *RequestCtx, at time.Time) (AuditView, error)
-	// AuditExport writes the entry audit.export, with the format and the filter, and gives all entries before it that f leaves.
+	// AuditExport writes the entry audit.export, with the format and the filter, and gives all entries before it that f leaves. Resource is the thing that it means when the first page is read, whatever becomes of it.
 	AuditExport(ctx context.Context, rc *RequestCtx, f AuditFilter, format string) (AuditPages, error)
 }
 

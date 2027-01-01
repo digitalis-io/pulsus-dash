@@ -1295,7 +1295,7 @@ export interface paths {
         };
         /**
          * The entries of the audit log as a file
-         * @description All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can't be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.
+         * @description All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The last line of csv is end and the number of entries. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can't be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.
          */
         get: operations["exportAuditEntries"];
         put?: never;
@@ -14789,7 +14789,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The page of another site asked (hint.reason cross_origin) */
+            /** @description The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin) */
             403: {
                 headers: {
                     [name: string]: unknown;
