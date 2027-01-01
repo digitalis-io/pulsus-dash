@@ -157,7 +157,7 @@ export const oneTraceMessages = {
   'logs.no': 'The logs have no label for any attribute of where this step ran.',
   'logs.wait': 'Looking for the labels of the logs…',
   'logs.failed': 'The labels of the logs couldn’t be read.',
-  'callers.lost': 'Who called the first of these wasn’t received',
+  'callers.lost': 'Who called the first of these isn’t known',
   'callers.more': '{n} more',
   'callers.more.label': 'Show the {n} steps between',
   'callers.rest': '{n} more steps between aren’t listed',

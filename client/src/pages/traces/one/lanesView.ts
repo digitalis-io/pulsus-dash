@@ -70,9 +70,9 @@ export interface LanesTold {
   readonly onView: (v: Range) => void;
   readonly onCounts: (c: Counts) => void;
   readonly onCloser: (from: number, to: number) => void;
-  /** A press on a step, or beside any (-1), at a moment. */
   /** The details of a step are open. */
   readonly opened: boolean;
+  /** A press on a step, or beside any (-1), at a moment. */
   readonly onPress: (i: number, ns: number) => void;
   /** The pointer is at a moment. */
   readonly onHover: (ns: number) => void;
