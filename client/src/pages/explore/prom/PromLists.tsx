@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type JSX,
   type ReactNode,
@@ -68,6 +69,7 @@ import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
 import { leftOf, useListNote } from '../browse/listWords';
 import { Stack, type Folds, type Stacked, type StackHandle } from '../browse/Stack';
 import { Tip, useTip } from '../browse/Tip';
+import { toSearch, TraysContext, type TraysControl } from '../browse/traysContext';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
 import { FunctionsTray, hasFunction } from './FunctionsTray';
@@ -816,6 +818,35 @@ export function PromLists(p: PromListsProps): JSX.Element {
 const In = (p: { readonly at: HTMLElement; readonly children: ReactNode }) =>
   createPortal(p.children, p.at);
 
+/** A list by itself: the keys go from its search into it and back, and nowhere else. */
+function OneList({ children }: { readonly children: ReactNode }): JSX.Element {
+  const root = useRef<HTMLDivElement>(null);
+  const enter = useRef<(() => boolean) | null>(null);
+  const control = useMemo<TraysControl>(
+    () => ({
+      enter: (_id, focus) => {
+        enter.current = focus;
+        return () => {
+          if (enter.current === focus) enter.current = null;
+        };
+      },
+      cross: () => false,
+      into: () => enter.current?.() === true,
+      search: (id) => {
+        toSearch(root.current, id);
+      },
+    }),
+    [],
+  );
+  return (
+    <TraysContext.Provider value={control}>
+      <div ref={root} className={cx(styles['oneList'])}>
+        {children}
+      </div>
+    </TraysContext.Provider>
+  );
+}
+
 /** Over the page: the functions of the query, and the button that opens the list of all. */
 function Above(p: {
   readonly at: HTMLElement;
@@ -835,7 +866,7 @@ function Above(p: {
         </Button>
         <Popover placement="bottom start">
           <Dialog aria-label={tq('functions')} className={cx(styles['functionsBox'])}>
-            {p.list}
+            <OneList>{p.list}</OneList>
           </Dialog>
         </Popover>
       </DialogTrigger>

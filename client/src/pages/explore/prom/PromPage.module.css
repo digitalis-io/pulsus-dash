@@ -24,8 +24,15 @@
   outline: none;
 }
 
-.functionsBox > * {
+.functionsBox > *,
+.oneList > * {
   flex: 1;
+  min-height: 0;
+}
+
+.oneList {
+  display: flex;
+  flex-direction: column;
 }
 
 .steps > .step {

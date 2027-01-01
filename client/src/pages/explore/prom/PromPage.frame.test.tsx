@@ -137,6 +137,17 @@ describe('unit:query-frame what stands where', () => {
     expect(steps()).toHaveTextContent('max');
   });
 
+  it('by keys: from the search of the functions into their list, and back', async () => {
+    await openProm('up');
+    const find = field('function');
+    fireEvent.change(find, { target: { value: 'highest' } });
+    key('ArrowDown', find);
+    const list = card('function');
+    expect(list.querySelector('[data-key="max"] [data-main]')).toHaveFocus();
+    key('ArrowUp', document.activeElement as Element);
+    expect(find).toHaveFocus();
+  });
+
   it('a board’s filters stand over the query, also folded', async () => {
     await openProm(Q, { extra: '&f=env%3Dprod' });
     const filters = screen.getByRole('list', { name: 'Label filters' });
