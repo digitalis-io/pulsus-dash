@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -299,38 +300,55 @@ func TestCompareRows(t *testing.T) {
 	}
 }
 
-// heldWhile is the most heap that f kept live, looked at every 20 ms.
-func heldWhile(f func()) int64 {
-	// The least of three looks: what is made while the collector runs counts as live, which on a busy machine is much, and what is held is there
-	// each time.
-	live := func() int64 {
-		least := uint64(math.MaxInt64)
-		for range 3 {
-			var m runtime.MemStats
-			runtime.GC()
-			runtime.ReadMemStats(&m)
-			least = min(least, m.HeapAlloc)
+// liveMeter tells how much heap is live while a made-up source answers, at moments when nothing happens: whoever writes an answer calls look now and then, and
+// while one looks all others wait. So neither what the source throws away nor how busy the machine is counts, but only what is held.
+type liveMeter struct {
+	mu           sync.Mutex
+	n            int
+	every        int // one of so many calls looks
+	before, most int64
+}
+
+func newLiveMeter(every int) *liveMeter {
+	m := &liveMeter{every: every}
+	m.before = m.still()
+	return m
+}
+
+// still is the live heap once it changes no more: who reads the answers has then read all that was written.
+func (m *liveMeter) still() int64 {
+	last := int64(math.MaxInt64)
+	for range 50 {
+		var s runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&s)
+		now := int64(s.HeapAlloc) //nolint:gosec // far smaller
+		if d := now - last; d > -64<<10 && d < 64<<10 {
+			return min(now, last)
 		}
-		return int64(least) //nolint:gosec // far smaller
+		last = now
+		time.Sleep(time.Millisecond)
 	}
-	before := live()
-	var most atomic.Int64
-	stop, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(20 * time.Millisecond):
-				most.Store(max(most.Load(), live()))
-			}
-		}
-	}()
-	f()
-	close(stop)
-	<-stopped
-	return most.Load() - before
+	return last
+}
+
+func (m *liveMeter) look() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.n++; m.n%m.every == 0 {
+		m.most = max(m.most, m.still()-m.before)
+	}
+}
+
+// held is the most that was live in a look; it fails a test in which nobody looked often enough to tell.
+func (m *liveMeter) held(t *testing.T) int64 {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.n/m.every < 10 {
+		t.Errorf("only %d looks at what is held", m.n/m.every)
+	}
+	return m.most
 }
 
 // Requests whose steps have long values, none like another: the answers are large, what is held isn't.
@@ -340,6 +358,7 @@ func TestTraceCompareMemory(t *testing.T) {
 	}
 	long := strings.Repeat("v", 1000)
 	var sent, n atomic.Int64
+	meter := newLiveMeter(25)
 	up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		q := r.Form.Get("q")
 		if strings.Contains(q, "| compare(") {
@@ -365,6 +384,9 @@ func TestTraceCompareMemory(t *testing.T) {
 		for i, id := range ids {
 			_, _ = fmt.Fprintf(w, `%s{"traceID":%q,"startTimeUnixNano":"1767268800000000000","durationMs":5,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps) //nolint:gosec // made-up numbers of a test
 			for s := range steps {
+				if s == steps/2 {
+					meter.look()
+				}
 				var own []string
 				for k := range 12 * min(1, steps-1) {
 					own = append(own, lbl(fmt.Sprintf("key%02d", k), "stringValue", strconv.FormatInt(n.Add(1), 10)+long))
@@ -377,10 +399,8 @@ func TestTraceCompareMemory(t *testing.T) {
 		_, _ = w.Write([]byte(`]}`))
 	})
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-	var x api.TraceCompareResponse
-	held := heldWhile(func() {
-		x = ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
-	})
+	x := ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
+	held := meter.held(t)
 	t.Logf("%d MB answered by the source, at most %.1f MB live", sent.Load()>>20, float64(held)/(1<<20))
 	if sent.Load() < 90<<20 || held > 30<<20 {
 		t.Errorf("%d bytes answered, %d live", sent.Load(), held)

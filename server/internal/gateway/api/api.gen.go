@@ -13031,42 +13031,71 @@ type TraceAttribute struct {
 
 // TraceCall defines model for TraceCall.
 type TraceCall struct {
+	// Count How many calls of the sample these are; each attempt is one, and both sides of a call together
+	Count *int64 `json:"count,omitempty"`
+
+	// Failed Share of the calls of which one of the sides failed
 	Failed float32 `json:"failed"`
 	From   int     `json:"from"`
-	Rate   float32 `json:"rate"`
-	To     int     `json:"to"`
+
+	// Rate Calls a second, worked out from the sample and the rate of the box they come from. null: it could not be told
+	Rate *float32 `json:"rate"`
+
+	// To The same as `from` when it calls itself
+	To int `json:"to"`
+
+	// Waited Share of them that the caller waited for, of those of which that can be told; 0 for messages that are only sent. Not there when it can not be told of any
+	Waited *float32 `json:"waited,omitempty"`
 }
 
 // TraceCallNode defines model for TraceCallNode.
 type TraceCallNode struct {
 	// Attribute Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Attribute *TraceAttribute `json:"attribute,omitempty"`
-	Count     int64           `json:"count"`
+
+	// Count How many calls its numbers are from: its steps that took a call or began a request, or for one that records nothing the steps that called it
+	Count int64 `json:"count"`
 
 	// Failed Share of its calls
 	Failed float32 `json:"failed"`
 
 	// Id What the calls name it by
-	Id    int    `json:"id"`
+	Id int `json:"id"`
+
+	// P95Ns By its own clock, or for one that records nothing by that of the steps that called it
 	P95Ns *int64 `json:"p95_ns"`
 
-	// Rate Calls a second
-	Rate float32 `json:"rate"`
+	// Rate Calls a second. null: it could not be told
+	Rate *float32 `json:"rate"`
 
-	// Recorded false: it is only known from those that call it
+	// Recorded false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is
 	Recorded bool `json:"recorded"`
 
-	// Tier Calls between it and an entry
-	Tier int `json:"tier"`
+	// Sampled true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet
+	Sampled *bool `json:"sampled,omitempty"`
 
-	// Usual The same numbers of the same length of time a day before (T23-047).
+	// Tier The most calls on a way to it from where requests begin; a ring is broken at its rarest call. null: no request of the sample went through it, so it is not known who calls it
+	Tier *int `json:"tier"`
+
+	// Untold Calls that may have been to it, so it may look better than it is. Not there when there are none
+	Untold *TraceCallUntold `json:"untold,omitempty"`
+
+	// Usual Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two
 	Usual *TraceCallUsual `json:"usual,omitempty"`
 
 	// Value null: steps without the attribute
 	Value *TraceValueOrNone `json:"value"`
 }
 
-// TraceCallUsual The same numbers of the same length of time a day before (T23-047).
+// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039).
+type TraceCallUntold struct {
+	Count int64 `json:"count"`
+
+	// Failed Share of them that failed
+	Failed float32 `json:"failed"`
+}
+
+// TraceCallUsual The same numbers of the same length of time a day before (T23-047), counted in the same way.
 type TraceCallUsual struct {
 	Count  int64   `json:"count"`
 	Failed float32 `json:"failed"`
@@ -13078,7 +13107,10 @@ type TraceCallsRequest struct {
 	// Filters The filters of a board, each added to every `{ … }` of the query as `.name = "value"`: the attribute of just this name, on the step or on its resource, with the value as text. A number or boolean is not met by it; a name is never translated.
 	Filters *TraceFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
-	Query   string        `json:"query"`
+
+	// Outside The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule. Its value may be a text of at most 256 bytes, a number or a boolean
+	Outside *TraceAttribute `json:"outside,omitempty"`
+	Query   string          `json:"query"`
 
 	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Split TraceAttribute `json:"split"`
@@ -13099,6 +13131,9 @@ type TraceCallsResponse struct {
 	Calls        []TraceCall     `json:"calls"`
 	Completeness Completeness    `json:"completeness"`
 	Nodes        []TraceCallNode `json:"nodes"`
+
+	// Outside The attributes by which what records nothing is named, in the order in which they are tried
+	Outside *[]TraceAttribute `json:"outside,omitempty"`
 
 	// Traces How many it was counted from
 	Traces int `json:"traces"`
@@ -13294,7 +13329,7 @@ type TraceHeld struct {
 
 // TraceHeldBy defines model for TraceHeldBy.
 type TraceHeldBy struct {
-	// Ns The median over the traces of the slice
+	// Ns The median over the traces of the slice, 0 for one that it did not hold. Medians do not add up to the median of whole requests
 	Ns int64 `json:"ns"`
 
 	// Value null: steps without the attribute
@@ -13315,7 +13350,9 @@ type TraceHeldRangeRequest struct {
 	Filters *TraceFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
 	Query   string        `json:"query"`
-	Slices  int           `json:"slices"`
+
+	// Slices How many slices at most. From 3 on they are whole ones of a round length, such as 5 minutes, so that the next request finds the same ones: there may be fewer, the first may begin before `from` and the last end after `to`
+	Slices int `json:"slices"`
 
 	// Split Something steps are told apart by: an attribute with its scope, or what every step has by definition.
 	Split TraceAttribute `json:"split"`
@@ -13357,11 +13394,19 @@ type TraceHeldResponse struct {
 
 // TraceHeldSlice defines model for TraceHeldSlice.
 type TraceHeldSlice struct {
+	// About How many of these were worked out from a part of their steps: they have over 100, reach far beyond the time, have steps that can not be used, or the source stopped early. Not there when none was
+	About *int `json:"about,omitempty"`
+
 	// At When it begins, ms since the epoch
-	At   int64         `json:"at"`
+	At int64 `json:"at"`
+
+	// Held The longest first. A value that is not here held nothing in at least half of the traces
 	Held []TraceHeldBy `json:"held"`
 
-	// Traces How many it was worked out from
+	// To When it ends, ms since the epoch
+	To *int64 `json:"to,omitempty"`
+
+	// Traces How many it was worked out from. Traces of which nobody can tell who held them, or whose first step has no length, are not among them
 	Traces int `json:"traces"`
 }
 

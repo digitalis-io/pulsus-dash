@@ -22,7 +22,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/tracegen"
 )
 
-// What the four lists of traces share (T06-031, T07-039): what is refused, whose data it is, errors, places and ends.
+// What the six lists of traces share (T06-031, T07-039): what is refused, whose data it is, errors, places and ends.
 
 const (
 	listFrom = int64(1767268800000) // 2026-01-01 12:00
@@ -47,11 +47,16 @@ func heldBody(split string, ids ...string) string {
 
 // listRoutes is a request of each route, about an attribute and a value that nothing else has.
 var listRoutes = map[string]string{
-	"splits":  listBody(`{ .a = "private-value" }`, `,"timeout_ms":300`),
-	"groups":  listBody(`{ .a = "private-value" }`, `,"timeout_ms":300,"by":[{"scope":"span","key":"private.key"}],"usual":true,"points":4`),
-	"compare": listBody(`{ .a = "private-value" }`, `,"timeout_ms":300,"of":"requests",`+slowOnes),
-	"held":    strings.TrimSuffix(heldBody(`{"scope":"span","key":"private.key"}`, "0af7651916cd43dd8448eb211c80319c"), "}") + `,"timeout_ms":300}`,
+	"splits":     listBody(`{ .a = "private-value" }`, `,"timeout_ms":300`),
+	"groups":     listBody(`{ .a = "private-value" }`, `,"timeout_ms":300,"by":[{"scope":"span","key":"private.key"}],"usual":true,"points":4`),
+	"compare":    listBody(`{ .a = "private-value" }`, `,"timeout_ms":300,"of":"requests",`+slowOnes),
+	"held":       strings.TrimSuffix(heldBody(`{"scope":"span","key":"private.key"}`, "0af7651916cd43dd8448eb211c80319c"), "}") + `,"timeout_ms":300}`,
+	"held/range": slicedBody(`{ .a = "private-value" }`, longAgo, longAgo+3_600_000, 6, `,"timeout_ms":300`),
+	"calls":      listBody(`{ .a = "private-value" }`, `,"timeout_ms":300,"traces":100,"split":{"scope":"span","key":"private.key"},"outside":{"scope":"span","key":"private.name"}`),
 }
+
+// longAgo is a time that is over for every clock of these tests.
+var longAgo = goldenNow.UnixMilli()/3_600_000*3_600_000 - 24*3_600_000
 
 // ofList is a 200 answer of a route, held against the API's schema.
 func ofList[T any](t *testing.T, h http.Handler, route, body string) T {
@@ -129,6 +134,20 @@ func TestTraceListsRefused(t *testing.T) {
 		{"51 ids", "held", heldBody(byPlace, slices.Repeat([]string{typical}, 51)...), 400, "/trace_ids", "field.range"},
 		{"a wrong id", "held", heldBody(byPlace, typical, `x" || true || "`), 400, "/trace_ids/1", "field.pattern"},
 		{"capitals", "held", heldBody(byPlace, strings.ToUpper(tracegen.ID("typical"))), 400, "/trace_ids/0", "field.pattern"},
+		{"two steps", "held/range", listBody("{ } && { }", `,"slices":6,"split":`+byPlace), 400, "/query", "traces.two_steps"},
+		{"by hand", "held/range", listBody("{ } >> { }", `,"slices":6,"split":`+byPlace), 400, "/query", "traces.by_hand"},
+		{"no split", "held/range", listBody("{ }", `,"slices":6`), 400, "/split", "field.required"},
+		{"no slices", "held/range", listBody("{ }", `,"split":`+byPlace), 400, "/slices", "field.required"},
+		{"49 slices", "held/range", listBody("{ }", `,"slices":49,"split":`+byPlace), 400, "/slices", "field.range"},
+		{"none", "held/range", listBody("{ }", `,"slices":0,"split":`+byPlace), 400, "/slices", "field.range"},
+		{"two steps", "calls", listBody("{ } && { }", `,"traces":6,"split":`+byPlace), 400, "/query", "traces.two_steps"},
+		{"by hand", "calls", listBody("{ } ~ { }", `,"traces":6,"split":`+byPlace), 400, "/query", "traces.by_hand"},
+		{"no split", "calls", listBody("{ }", `,"traces":6`), 400, "/split", "field.required"},
+		{"no traces", "calls", listBody("{ }", `,"split":`+byPlace), 400, "/traces", "field.required"},
+		{"1,001 traces", "calls", listBody("{ }", `,"traces":1001,"split":`+byPlace), 400, "/traces", "field.range"},
+		{"by an event's", "calls", listBody("{ }", `,"traces":6,"split":{"scope":"event","key":"a"}`), 400, "/split/scope", "traces.no_split"},
+		{"a name of a resource", "calls", callsBody("{ }", `,"outside":{"scope":"resource","key":"a"}`), 400, "/outside/scope", "field.range"},
+		{"a name with the key of the split", "calls", callsBody("{ }", `,"outside":{"scope":"span","key":"service.name"}`), 400, "/outside/key", "field.unique"},
 		{"by an event's", "held", heldBody(`{"scope":"event","key":"a"}`, typical), 400, "/split/scope", "traces.no_split"},
 	} {
 		rec := postJSON(h, listPath(c.route, "demo"), c.body)
@@ -158,6 +177,13 @@ func TestTraceListsFiltered(t *testing.T) {
 		}
 	}
 	ofList[api.TraceSplitsResponse](t, h, "splits", listBody(`{ kind = server } && { kind = client || true }`, filters))
+	for _, query := range []string{`{ kind = server || true }`, `{ nestedSetParent < 0 && name =~ "GET.*" || name = "nothing" }`} {
+		calls := ofList[api.TraceCallsResponse](t, h, "calls", callsBody(query, filters))
+		if len(calls.Nodes) == 0 {
+			t.Errorf("%s: nobody calls", query)
+		}
+	}
+	ofList[api.TraceHeldRangeResponse](t, h, "held/range", slicedBody(`{ kind = server || true }`, longAgo, longAgo+3_600_000, 6, filters))
 	asked := 0
 	for _, r := range fake.Requests() {
 		q := r.Form.Get("q")
@@ -169,7 +195,7 @@ func TestTraceListsFiltered(t *testing.T) {
 			t.Errorf("without the filter: %s", q)
 		}
 	}
-	if asked < 12 {
+	if asked < 35 {
 		t.Errorf("%d reads", asked)
 	}
 }
@@ -204,7 +230,7 @@ func TestTraceListsTenants(t *testing.T) {
 		}
 	}
 	a := analysisServer("http://127.0.0.1:1", pulsusdb.Options{})
-	for route, serve := range map[string]http.HandlerFunc{"splits": a.serveSplits, "groups": a.serveGroups, "compare": a.serveTraceCompare, "held": a.serveHeld} {
+	for route, serve := range map[string]http.HandlerFunc{"splits": a.serveSplits, "groups": a.serveGroups, "compare": a.serveTraceCompare, "held": a.serveHeld, "held/range": a.serveHeldRange, "calls": a.serveCalls} {
 		rc := &core.RequestCtx{Principal: core.LocalPrincipal, Scope: core.ScopedTenant()}
 		w := httptest.NewRecorder()
 		serve(w, httptest.NewRequest("POST", listPath(route, "demo"), strings.NewReader(listRoutes[route])).WithContext(context.WithValue(context.Background(), requestCtxKey{}, rc)))
@@ -262,8 +288,12 @@ func TestTraceListsErrorPosition(t *testing.T) {
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 	const query = `  { kind = server || .bad = "$v" } | rate()`
 	want := strings.Index(query, ".bad")
-	for route, extra := range map[string]string{"splits": "", "groups": `,"by":[` + byPlace + `]`, "compare": `,"of":"steps",` + slowOnes} {
-		rec := postJSON(h, listPath(route, "demo"), listBody(query, extra+`,"vars":{"v":"a value"},"filters":[{"name":"env","value":"x"}]`))
+	for route, extra := range map[string]string{"splits": "", "groups": `,"by":[` + byPlace + `]`, "compare": `,"of":"steps",` + slowOnes, "calls": `,"traces":100,"split":` + byPlace, "held/range": `,"slices":1,"split":` + byPlace} {
+		body := listBody(query, extra+`,"vars":{"v":"a value"},"filters":[{"name":"env","value":"x"}]`)
+		if route == "held/range" {
+			body = strings.NewReplacer(fmt.Sprint(listFrom), fmt.Sprint(longAgo), fmt.Sprint(listTo), fmt.Sprint(longAgo+3_600_000)).Replace(body)
+		}
+		rec := postJSON(h, listPath(route, "demo"), body)
 		e := wantError(t, route, rec, 400, "invalid", "-", "")
 		if p, _ := e.Error.Hint["position"].(map[string]any); p["offset"] != float64(want) || e.Error.Message != "unknown thing at byte "+strconv.Itoa(want) {
 			t.Errorf("%s: %s", route, rec.Body.String())
@@ -289,12 +319,13 @@ func countingSource(t *testing.T, wait time.Duration) (up *logUpstream, most *at
 func TestTraceListsLane(t *testing.T) {
 	up, most := countingSource(t, 20*time.Millisecond)
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-	fine := []int{200, 200, 200, 200}
+	fine := []int{200, 200, 200, 200, 200, 200}
 	view := func(query, id string) []int {
 		var wg sync.WaitGroup
-		codes := make([]int, 4)
+		codes := make([]int, 6)
 		for i, c := range [][2]string{{"splits", listBody(query, "")}, {"groups", listBody(query, `,"by":[`+byPlace+`],"usual":true,"points":24`)},
-			{"compare", listBody(query, `,"of":"requests",`+slowOnes)}, {"held", heldBody(byPlace, tracegen.ID("typical"), tracegen.ID(id))}} {
+			{"compare", listBody(query, `,"of":"requests",`+slowOnes)}, {"held", heldBody(byPlace, tracegen.ID("typical"), tracegen.ID(id))},
+			{"calls", callsBody(query, "")}, {"held/range", slicedBody(query, longAgo, longAgo+3_600_000, 6, "")}} {
 			wg.Go(func() { codes[i] = postJSON(h, listPath(c[0], "demo"), c[1]).Code })
 		}
 		wg.Wait()
@@ -333,7 +364,7 @@ func TestTraceListsLane(t *testing.T) {
 // One request has at most two reads at once, whatever it asks.
 func TestTraceListsTwoAtOnce(t *testing.T) {
 	for route, body := range map[string]string{"splits": listBody(`{ }`, ""), "groups": listBody(`{ }`, `,"by":[`+byPlace+`],"usual":true,"points":24`), "compare": listBody(`{ }`, `,"of":"steps",`+slowOnes),
-		"held": heldBody(byPlace, tracegen.ID("deep"), tracegen.ID("broken"), tracegen.ID("typical"))} {
+		"held": heldBody(byPlace, tracegen.ID("deep"), tracegen.ID("broken"), tracegen.ID("typical")), "calls": callsBody(`{ }`, ""), "held/range": slicedBody(`{ }`, longAgo, longAgo+3_600_000, 24, "")} {
 		up, most := countingSource(t, 20*time.Millisecond)
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 || most.Load() != 2 {
@@ -397,13 +428,17 @@ func TestTraceListsHostile(t *testing.T) {
 	fake, h := madeUp(t)
 	key, _ := json.Marshal("a\"b\\c}) || { true\n$v`")
 	at := `{"scope":"span","key":` + string(key) + `}`
-	for route, body := range map[string]string{"groups": listBody(`{ .x = "a\"} && {b" }`, `,"by":[`+at+`]`), "held": heldBody(at, tracegen.ID("typical"))} {
+	for route, body := range map[string]string{"groups": listBody(`{ .x = "a\"} && {b" }`, `,"by":[`+at+`]`), "held": heldBody(at, tracegen.ID("typical")),
+		"calls": listBody(firstSteps, `,"traces":10,"split":`+at+`,"outside":{"scope":"span","key":"a\"}x"}`), "held/range": strings.Replace(slicedBody(firstSteps, longAgo, longAgo+3_600_000, 1, ""), byPlace, at, 1)} {
 		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
 			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
 		}
 	}
 	for _, r := range fake.Requests() {
 		q := r.Form.Get("q")
+		if q == firstSteps || strings.Trim(q, "{ }") == "" || byIDs(q) && strings.Contains(q, "| compare(") { // these have no attribute
+			continue
+		}
 		if _, rest, ok := strings.Cut(q, `span."a`); !ok || strings.Contains(q, "\n") || strings.HasPrefix(rest, `"`) {
 			t.Errorf("asked %s", q)
 		}
@@ -446,6 +481,13 @@ func eachFound(body map[string]any, f func(trace, set map[string]any)) {
 	}
 }
 
+// saidBy is what a source answers.
+func saidBy(source http.HandlerFunc, r *http.Request) string {
+	rec := httptest.NewRecorder()
+	source(rec, r)
+	return rec.Body.String()
+}
+
 func asks(what string) func(r *http.Request) bool {
 	return func(r *http.Request) bool { return strings.Contains(r.Form.Get("q"), what) }
 }
@@ -459,9 +501,6 @@ func TestTraceListsStopped(t *testing.T) {
 		return ns >= listFrom*1e6
 	}
 	isRange := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/query_range") }
-	isSearch := func(r *http.Request) bool {
-		return strings.HasSuffix(r.URL.Path, "/search") && !byIDs(r.Form.Get("q"))
-	}
 	for _, c := range []struct {
 		name, route, body string
 		meant             func(r *http.Request) bool
@@ -469,8 +508,8 @@ func TestTraceListsStopped(t *testing.T) {
 	}{
 		{"the search", "splits", listBody(firstSteps, ""), isSearch, false, false},
 		{"the steps", "splits", listBody(firstSteps, ""), asks("{ trace:id"), false, false},
-		{"the counts", "groups", groups, func(r *http.Request) bool { return asks("count_over_time")(r) && now(r) && !isRange(r) }, true, true},
-		{"the percentiles", "groups", groups, func(r *http.Request) bool { return asks("quantile")(r) && now(r) }, true, true},
+		{"the counts", "groups", groups, func(r *http.Request) bool { return asks("count_over_time")(r) && now(r) && !isRange(r) }, false, true},
+		{"the percentiles", "groups", groups, func(r *http.Request) bool { return asks("quantile")(r) && now(r) }, false, true},
 		{"the day before", "groups", groups, func(r *http.Request) bool { return !now(r) }, false, true},
 		{"the lines", "groups", groups, isRange, true, false},
 		{"the candidates", "compare", compare, asks("}, 10, "), false, false},
@@ -592,9 +631,20 @@ func TestTraceListsReserved(t *testing.T) {
 // The longest time that the made-up source takes is one for the lists that look around it as well; the comparison does so by the same
 // function, and would take long here.
 func TestTraceListsLong(t *testing.T) {
-	_, h := madeUp(t)
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if q := r.Form.Get("q"); strings.Contains(q, "kind = consumer") || byIDs(q) && strings.Contains(q, "| compare(") { // the counts of the calls, over the same time as those of the groups: slow
+			writeJSONBody(w, `{"series":[]}`)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 	times := fmt.Sprintf(`"from":%d,"to":%d`, listTo-8*dayMs, listTo)
-	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical"))} {
+	for route, body := range map[string]string{"splits": listBody(firstSteps, ""), "groups": listBody(firstSteps, `,"by":[`+byPlace+`]`), "held": heldBody(byPlace, tracegen.ID("typical")),
+		"calls": callsBody(firstSteps, ""), "held/range": slicedBody(firstSteps, listFrom, listTo, 1, "")} {
+		if route == "calls" && raceOn { // the made-up source makes all steps of 8 days four times, for which 20 s may be too short then
+			continue
+		}
 		body = strings.Replace(body, fmt.Sprintf(`"from":%d,"to":%d`, listFrom, listTo), times, 1)
 		if rec := postJSON(h, listPath(route, "demo"), body); rec.Code != 200 {
 			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
