@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.288-rc · 2027-01-01 |
+| **Version** | 1.289-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1257,9 +1257,11 @@ the merge train), nightly (release blocker).
 | `unit:change-text-random` | #990, SRF-023: 4000 random runs of saves on a small board, whose ids come again: what the page says of all of them is what a comparison of the first board and the last says; the same with a save that nothing is known of, for what that save didn't touch | PR | yes |
 | `unit:version-fold` | #990, SRF-023: the saves that are one row, at 5:00 and 5:01 and at the hour; never a note, an import, a restore, the live version, or over a move, a day or a hidden version; 200 random histories, every version in exactly one row, and a second page changes the last row at most; which versions were written in Personal | PR | yes |
 | `unit:board-history-page` | #990, SRF-023: the rows by day, what opens, a long note; older versions, after a failure too; a list that can't be read again, and a board that isn't there, also once its list was; after a rename and a deletion from a list; from the board and back with its address; the note of a save, kept over a failure and gone with a discard; `unit:board-history-http`, `unit:stub-board-history` | PR | yes |
-| `e2e:board-history` | #990, SRF-023: to the history from the board and from a board's menu; the saves of one person by the keyboard; a save with a note, which moves nothing in the toolbar; axe and nothing wider at 1440 and 390 px in both themes | PR | yes |
-| `e2e:board-history-http` | #990, SRF-023: through the BFF and PostgreSQL: what three saves changed, a note and a move, in words; 60 versions in two pages | PR | yes |
-| `golden:board-history` | #990: Both themes, 1440 and 390 px: a row of every kind, with the saves of one person open | PR | yes |
+| `unit:restore-text` | #990, SRF-023: what a restore will change, in words: panels that go and come back, a changed one under its name of now, sections, variables and settings | PR | yes |
+| `unit:board-restore` | #990, SRF-023, T16-032: what is said before a restore, with the alert rules that lose their panel; a save meanwhile is told before anything goes over it; what was written in Personal; refusals; who may; Undo, also too late. `unit:dialog-body`: what scrolls in a dialog | PR | yes |
+| `e2e:board-history` | #990, SRF-023: to the history from the board and from a board's menu; the saves of one person by the keyboard; a save with a note, which moves nothing in the toolbar; a restore and its Undo by the keyboard; axe and nothing wider at 1440 and 390 px in both themes | PR | yes |
+| `e2e:board-history-http` | #990, SRF-023: through the BFF and PostgreSQL: what three saves changed, a note and a move, in words; a restore that takes the panel of an alert rule, over a save made meanwhile, and its Undo, which links the rule again; 50 changes with the buttons in sight; 60 versions in two pages | PR | yes |
+| `golden:board-history` | #990: Both themes, 1440 and 390 px: a row of every kind, with the saves of one person open; the dialog of a restore | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards, folders or saved queries (T11-028) names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `unit:saved-query-spec` | `TestSavedQuerySpec`, `TestSavedQueryCanonical` (SRF-083): each refusal of a saved query's spec with its pointer and key; 65,536 bytes of text pass, one more doesn't; an earlier time as the page's address reads it; one form for the same spec, whatever its order and numbers. `TestSavedQueryExamples`, `TestSavedQuerySchema` and the client's `spec.test.ts` take and refuse the same specs, `api/fixtures/saved-queries` | PR | yes |
 | `unit:saved-query-routes` | `TestSavedQueryRoutes`, `TestSavedQueryDenialCounts` (T06-030): status, headers and body of each answer of the five routes, and in which order a request is checked; 256 KiB pass, a byte more doesn't; a refusal by the service is logged and counted | PR | yes |
@@ -2445,3 +2447,4 @@ Meta-testing:
 | 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.289-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |

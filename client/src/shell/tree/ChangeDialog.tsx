@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
+import { DialogBody, ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import { tt } from './text';
 import styles from './TreeDialogs.module.css';
 
@@ -16,6 +16,7 @@ export function ChangeDialog({
   send,
   onSent,
   onClose,
+  body,
   children,
 }: {
   title: string;
@@ -25,6 +26,8 @@ export function ChangeDialog({
   send: () => Promise<void>;
   onSent: () => void;
   onClose: () => void;
+  /** What may be long: it scrolls, over the children. */
+  body?: { readonly label: string; readonly content: ReactNode };
   children: ReactNode;
 }) {
   const change = useMutation({ mutationFn: send });
@@ -46,6 +49,7 @@ export function ChangeDialog({
       title={title}
       icon={icon}
       isOpen
+      scrolls={body !== undefined}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -57,6 +61,7 @@ export function ChangeDialog({
           go();
         }}
       >
+        {body !== undefined && <DialogBody label={body.label}>{body.content}</DialogBody>}
         {children}
         <div className={cx(styles['actions'])}>
           <Button onPress={onClose}>{tt('cancel')}</Button>

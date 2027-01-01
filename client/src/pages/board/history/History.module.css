@@ -538,12 +538,6 @@ button.note {
   list-style: none;
 }
 
-/* A dialog doesn't scroll: a list in it does, so that its buttons stay in sight. */
-.within {
-  max-height: 30vh;
-  overflow-y: auto;
-}
-
 .rest {
   padding-inline-start: calc(var(--space-5) + var(--space-2));
   color: var(--text-muted);

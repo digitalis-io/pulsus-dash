@@ -166,7 +166,7 @@ widget never reaches anything on this page.
 - **A restore goes over one board only:** the one whose `etag` the page had when the dialog opened, and the preview is read after that, so that it is never older. On `BoardConflictError` the dialog takes the version and the `etag` of `current`, says who saved, and reads the
   preview again before **Restore** works. `showPrivate` is sent if, and only if, the preview has said `private`, as the dialog then does too. A 409 without `current` is told by `hint.reason`.
 - **Undo** is a restore of the version that was live before, with the `etag` of the answer: if somebody has saved since, it changes nothing and says so.
-- **Shared parts.** The dialog is the board tree's `ChangeDialog`, the line with **Undo** its `PageNote` (`shell/tree/`), as on the Boards page.
+- **Shared parts.** The dialog is the board tree's `ChangeDialog`, whose `body` scrolls (`ModalDialog` with `scrolls`, and `DialogBody` in it) while the note and the buttons stay in sight, the line with **Undo** its `PageNote` (`shell/tree/`), as on the Boards page.
 - **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and more buttons at the end.
 
 ## What a panel sends (ADR-0021)

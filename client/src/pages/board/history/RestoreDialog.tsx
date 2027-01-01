@@ -77,7 +77,7 @@ function Rules({ items, hidden }: BoardRestorePreview['rules']): JSX.Element | n
       <Say>
         <strong>{hidden ? tbh('rules.more', { what }) : `${what}.`}</strong> {tbh('rules.go')}
       </Say>
-      <List label={what} n={items.length}>
+      <ul className={cx(styles['list'])} aria-label={what}>
         {[...items].sort(lostFirst).map((r) => (
           <li key={`${r.uid} ${r.panel}`} className={cx(styles['fact'])}>
             <span aria-hidden="true">
@@ -86,23 +86,8 @@ function Rules({ items, hidden }: BoardRestorePreview['rules']): JSX.Element | n
             <span className={cx(styles['text'])}>{text(r)}</span>
           </li>
         ))}
-      </List>
+      </ul>
     </>
-  );
-}
-
-/** More rows than this may scroll, so that the keyboard has to get there. */
-const GLANCE = 6;
-
-function List(p: { readonly label: string; readonly n: number; readonly children: ReactNode }) {
-  return (
-    <ul
-      className={cx(styles['list'], styles['within'])}
-      aria-label={p.label}
-      {...(p.n > GLANCE ? { tabIndex: 0 } : {})}
-    >
-      {p.children}
-    </ul>
   );
 }
 
@@ -162,6 +147,28 @@ export function RestoreDialog(p: RestoreDialogProps) {
   const at = Date.parse(v.createdAt);
   const isMine = v.author.id !== undefined && v.author.id === p.self;
   const facts = data === undefined ? [] : restoreSentences(data.changes.items, when);
+  const body = data !== undefined && !data.same && (
+    <>
+      <Say>
+        {tbh('restore.body', {
+          who: isMine ? tbh('restore.you') : v.author.name,
+          day: formatDate(at, when.timeZone),
+          time: formatHourMinute(at, when.timeZone),
+        })}
+      </Say>
+      <ul className={cx(styles['list'])} aria-label={tbh('restore.changes')}>
+        {facts.map((s, i) => (
+          <li key={i}>
+            <Fact s={s} />
+          </li>
+        ))}
+        {data.changes.more > 0 && (
+          <li className={cx(styles['rest'])}>{tbh('more', { n: data.changes.more })}</li>
+        )}
+      </ul>
+      <Rules {...data.rules} />
+    </>
+  );
   return (
     <ChangeDialog
       title={tbh('restore.title', { n: v.version })}
@@ -169,6 +176,7 @@ export function RestoreDialog(p: RestoreDialogProps) {
       primary={tbh('restore.go')}
       disabled={data === undefined || data.same || preview.isFetching}
       send={send}
+      {...(body === false ? {} : { body: { label: tbh('restore.what'), content: body } })}
       onSent={p.onClose}
       onClose={p.onClose}
     >
@@ -199,24 +207,6 @@ export function RestoreDialog(p: RestoreDialogProps) {
         <Say>{tbh('restore.same', { n: v.version })}</Say>
       ) : (
         <>
-          <Say>
-            {tbh('restore.body', {
-              who: isMine ? tbh('restore.you') : v.author.name,
-              day: formatDate(at, when.timeZone),
-              time: formatHourMinute(at, when.timeZone),
-            })}
-          </Say>
-          <List label={tbh('restore.changes')} n={facts.length}>
-            {facts.map((s, i) => (
-              <li key={i}>
-                <Fact s={s} />
-              </li>
-            ))}
-            {data.changes.more > 0 && (
-              <li className={cx(styles['rest'])}>{tbh('more', { n: data.changes.more })}</li>
-            )}
-          </List>
-          <Rules {...data.rules} />
           {data.private && (
             <Say>
               <strong>{tbh('restore.private')}</strong>

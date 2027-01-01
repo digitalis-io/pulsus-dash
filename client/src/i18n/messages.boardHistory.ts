@@ -72,6 +72,7 @@ export const boardHistoryMessages = {
   'restore.body':
     'The board becomes as {who} saved it on {day} at {time}. That is a new version: the ones since then stay in the history.',
   'restore.you': 'you',
+  'restore.what': 'What the restore does',
   'restore.changes': 'What changes on the board',
   'restore.loading': 'Looking at what changes…',
   'restore.same': 'The board already is as version {n}. There is nothing to restore.',

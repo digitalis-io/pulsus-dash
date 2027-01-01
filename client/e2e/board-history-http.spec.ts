@@ -4,6 +4,7 @@
  */
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { deleteRules, RULES_API } from './alertAuthoring.ts';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard, panelSpec } from './boardApi.ts';
 
@@ -125,6 +126,122 @@ test.describe('e2e:board-history-http', () => {
     await expect(page.getByText('This board isn’t there, or you can’t see it.')).toBeVisible();
     await expect(list(page)).toHaveCount(0);
     uid = null;
+  });
+
+  test('a restore: the rules that lose their panel, a save meanwhile, and Undo', async ({
+    page,
+    request,
+  }) => {
+    const id = crypto.randomUUID().slice(0, 8);
+    const [first, second] = [`Shop ${id}`, `Checkout ${id}`];
+    const errors = panelSpec({
+      id: 'p1',
+      title: 'Errors',
+      text: 'histogram_quantile(0.99, x)',
+      grid: [0, 8, 6, 8],
+      vis: { kind: 'line' },
+    });
+    uid = await createBoard(request, first, []);
+    await save(request, uid, 1, { title: second, panels: [cpu, errors] });
+    const made = await request.post(RULES_API, {
+      data: {
+        spec: {
+          title: `Errors are high ${id}`,
+          ownerTeam: 'payments',
+          kind: 'threshold',
+          queries: [{ ref: 'A', lang: 'promql', text: 'histogram_quantile(0.99, x)' }],
+          condition: { type: 'threshold', ref: 'A', op: 'above', value: 1.5 },
+          interval: '1m',
+          for: '5m',
+          severity: 'SEV2',
+          links: [
+            {
+              board: uid,
+              panel: 'p1',
+              refs: ['A'],
+              origin: true,
+              source: {
+                boardVersion: 2,
+                queryHash:
+                  'sha256:daea66874651991c3fd869ce3536ff3d16d4e9629f9620c4bc077783e8f8b1a1',
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(made.status()).toBe(201);
+    const rule = ((await made.json()) as { uid: string }).uid;
+    const link = async (): Promise<string | undefined> => {
+      const r = await request.get(`${RULES_API}/${rule}`);
+      return ((await r.json()) as { linkStatus: { state: string }[] }).linkStatus[0]?.state;
+    };
+    try {
+      expect(await link()).toBe('inSync');
+      await page.goto(`/t/demo/board/${uid}/history`);
+      await row(page, 1).getByRole('button', { name: 'Restore version 1…' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Restore version 1?' });
+      await expect(dialog).toContainText(`The board is called ${first} again`);
+      await expect(dialog).toContainText('CPU usage and Errors go away');
+      await expect(dialog).toContainText('1 alert rule loses its panel.');
+      await expect(dialog).toContainText(`Errors are high ${id}: Errors goes away`);
+
+      await save(request, uid, 2, { title: second, panels: [cpu, errors], tags: ['new'] });
+      const go = dialog.getByRole('button', { name: 'Restore' });
+      await go.click();
+      await expect(dialog).toContainText(/saved version 3 meanwhile/);
+      await expect(dialog).toContainText('The board gets its earlier tags back');
+      await expect(row(page, 4)).toHaveCount(0);
+      await go.click();
+      await expect(row(page, 4)).toContainText('Restored version 1');
+      expect(await link()).toBe('unlinked');
+      await page.getByRole('button', { name: 'Undo' }).click();
+      await expect(row(page, 5)).toContainText('Restored version 3');
+      expect(await link()).toBe('inSync');
+    } finally {
+      await deleteRules(request, [rule]);
+    }
+  });
+
+  test('the buttons of a restore stay in sight, however much it changes', async ({
+    page,
+    request,
+  }) => {
+    uid = await createBoard(request, 'Much', []);
+    await save(request, uid, 1, { title: 'More', panels: [cpu] });
+    const items = Array.from({ length: 50 }, (_, i) => ({
+      what: 'variable',
+      did: 'removed',
+      name: `v${String(i)}`,
+    }));
+    await page.route(`**/versions/1/restore`, (r) =>
+      r.fulfill({
+        json: {
+          version: 1,
+          same: false,
+          private: false,
+          changes: { items, more: 3 },
+          rules: { items: [], hidden: false },
+        },
+      }),
+    );
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 600 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto(`/t/demo/board/${uid}/history`);
+      await row(page, 1).getByRole('button', { name: 'Restore version 1…' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Restore version 1?' });
+      await expect(dialog.getByRole('button', { name: 'Restore' })).toBeInViewport({ ratio: 1 });
+      const body = dialog.getByRole('group', { name: 'What the restore does' });
+      await body.focus();
+      await page.keyboard.press('End');
+      await expect(body.getByText('and 3 more')).toBeInViewport();
+      const r = await new AxeBuilder({ page }).include('[role=dialog]').analyze();
+      expect(r.violations.map((v) => v.id)).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`long-${String(size.width)}.png`) });
+    }
   });
 
   test('older versions come a page at a time', async ({ page, request }) => {
