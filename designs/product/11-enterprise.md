@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.11-rc · 2027-01-01 |
+| **Version** | 1.12-rc · 2027-01-01 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -263,7 +263,7 @@ including Admin, to modify or delete an entry fails.
 
 Admins MUST have an audit viewer with filters (actor, access token, kind of change, kind of resource, one resource, time), newest first and by day. An entry MUST say in words who did what, and when it is
 opened what changed exactly. If that isn't shown the viewer MUST say why. A board's history, an alert rule, a user, a service account and an access token MUST lead to their entries. The entries that the filters leave MUST be exportable as a file,
-and the viewer MUST NOT pass a file off as whole that isn't. It MUST say how long the log is kept to who may change that, and before a shorter time holds what goes and for how long it can be brought back.
+and the viewer MUST NOT pass a file off as whole that isn't. It MUST say how long the log is kept to who may change that, and before a shorter time holds what goes and for how long it can be brought back. It MUST be able to check whether the log is as it was written, and say where it isn't.
 
 *Acceptance:* Given 10 000 audit events, when an admin filters actor=sam and action=silence, then
 only Sam's silences are listed.
@@ -473,6 +473,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.9-rc | 2027-01-01 | #992: ENT-017 refused sign-ins, tokens and permissions, as sums |
 | 1.10-rc | 2027-01-01 | #992: ENT-018 the viewer as built: its filters, the exact change, the ways in, the export |
 | 1.11-rc | 2027-01-01 | #992: ENT-018 how long the log is kept |
+| 1.12-rc | 2027-01-01 | #992: ENT-018 the check of the log |
 
 ## Resolved during formalisation
 

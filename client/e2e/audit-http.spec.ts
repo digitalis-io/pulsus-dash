@@ -162,4 +162,30 @@ test.describe('e2e:audit-http', () => {
     await expect(other.getByText(/are hidden/)).toHaveCount(0);
     await other.context().close();
   });
+
+  test('the log is checked, and a hash that was noted is found after more was written', async ({
+    page,
+  }) => {
+    await signIn(page, ADA, '/t/demo/admin/audit');
+    const section = page.getByRole('region', { name: 'Is the log as it was written?' });
+    const check = page.getByRole('button', { name: 'Check', exact: true });
+    await check.click();
+    await expect(
+      section.getByText(/^Unbroken from .* It begins with the very first/),
+    ).toBeVisible();
+    const last = section.getByText(/^Last hash: [0-9a-f]{64}, of the entry of/);
+    const noted = /[0-9a-f]{64}/.exec((await last.textContent()) ?? '')?.[0] ?? '';
+    const made = await page.request.post(BOARDS_API, { data: { spec: spec('After the check') } });
+    expect(made.status()).toBe(201);
+
+    await section.getByRole('button', { name: 'Compare with a noted hash' }).click();
+    const field = section.getByRole('textbox', { name: 'The hash that was noted' });
+    await field.fill(noted);
+    await field.press('Enter');
+    await expect(section.getByText(/: all up to it is as it was then\.$/)).toBeVisible();
+    await expect(last).not.toContainText(noted);
+    await field.fill('0'.repeat(64));
+    await field.press('Enter');
+    await expect(section.getByText(/^No entry has the hash that you gave/)).toBeVisible();
+  });
 });

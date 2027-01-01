@@ -25,6 +25,44 @@
   margin: 0;
 }
 
+/* What a check says; a hash is one long word. */
+.check {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.check p {
+  margin: 0;
+}
+
+/* As the notices of the other pages of Admin. */
+.verdict {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--state-text);
+}
+
+/* The entries to look at, each a button. */
+.looks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A hash fits. */
+.compare {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: 40rem;
+}
+
+.compare > :first-child {
+  width: 100%;
+}
+
 /* All below the filters; it takes the focus when what had it goes. */
 .found {
   display: grid;

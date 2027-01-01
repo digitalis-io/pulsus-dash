@@ -3,6 +3,7 @@ import type { Client } from 'openapi-fetch';
 import {
   isWholeExport,
   type AuditApi,
+  type AuditCheck,
   type AuditEntry,
   type AuditFilter,
   type AuditFormat,
@@ -77,5 +78,16 @@ export class HttpAudit implements AuditApi {
       }),
     );
     return r.policy;
+  }
+
+  check(
+    { after, expect }: { after?: string | undefined; expect?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<AuditCheck> {
+    const body = {
+      ...(after === undefined ? {} : { after }),
+      ...(expect === undefined ? {} : { expect }),
+    };
+    return call(() => this.client.POST(`${ROUTE}/check`, { body, ...sig(signal) }));
   }
 }

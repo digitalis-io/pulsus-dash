@@ -14,6 +14,7 @@ export interface AuditList {
   /** There are older ones. */
   readonly more: boolean;
 }
+export type AuditCheck = Readonly<S['AuditCheck']>;
 export type AuditKept = Readonly<S['RetentionPolicy']>;
 export type AuditAction = S['AuditAction'];
 export type AuditChange = S['AuditChange'];
@@ -67,4 +68,12 @@ export interface AuditApi {
    * confirms just that.
    */
   keep(months: number, confirm?: string): Promise<AuditKept>;
+  /**
+   * Whether a part of the log is as it was written: from the oldest entry, or after `next` of the part before. `expect`: a hash that
+   * somebody noted. Errors besides: `invalid`, when that entry isn't there any more, and the hint `audit.check.busy`.
+   */
+  check(
+    q: { readonly after?: string | undefined; readonly expect?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<AuditCheck>;
 }

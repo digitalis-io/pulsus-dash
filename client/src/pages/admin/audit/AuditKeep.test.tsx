@@ -184,6 +184,17 @@ describe('unit:audit-keep: a shorter time', () => {
     expect(keep.mock.calls.length - n).toBe(isRead ? 1 : 2);
   });
 
+  it('says that it has changed when that happens between the question and the reading after it', async () => {
+    const { user, kept, store } = await open();
+    await begin(user, 25);
+    kept.mockImplementationOnce(async () => {
+      await elsewhere(store, 13);
+      return store.kept();
+    });
+    await press(user, 'Keep for 25 months');
+    await within(dialog()).findByText('It has changed meanwhile: it is kept for 13 months now.');
+  });
+
   it('says that it has changed when a longer time has become a shorter one', async () => {
     const { user, store } = await open();
     await begin(user, 61);
@@ -235,6 +246,23 @@ describe('unit:audit-keep: answers', () => {
     keep.mockRejectedValueOnce(lost());
     await press(user, 'Keep for 61 months');
     await within(dialog()).findByText(/^No answer came/);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    await store.keep(61);
+    expect(
+      await screen.findByRole('button', { name: 'Keep for 61 months…' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('a lost one isn’t forgotten for a refusal after it', async () => {
+    const { user, keep, store } = await open();
+    await begin(user, 61);
+    keep.mockRejectedValueOnce(lost());
+    await press(user, 'Keep for 61 months');
+    await within(dialog()).findByText(/^No answer came/);
+    keep.mockRejectedValueOnce(new ApiError('forbidden', 'x'));
+    await press(user, 'Keep for 61 months');
+    await within(dialog()).findByText('You may not change this any more.');
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     await gone();
     await store.keep(61);

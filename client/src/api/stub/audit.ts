@@ -2,6 +2,7 @@
 import type {
   AuditAction,
   AuditApi,
+  AuditCheck,
   AuditChange,
   AuditEntry,
   AuditFilter,
@@ -48,6 +49,9 @@ const CHANGE: Readonly<Record<string, AuditChange>> = {
   kek_rewrap: 'system',
 };
 const OWN_ID: readonly string[] = ['board', 'folder', 'contact_point', 'saved_query'];
+/** A made-up hash, of each entry its own. */
+const hashOf = (e: AuditEntry): string =>
+  (Number(e.id) % 2 ** 32).toString(16).padStart(8, '0').repeat(8);
 const NOT_LOOKED_UP: readonly string[] = ['annotation', 'secret', 'data_key', 'alert_instance'];
 
 function made(self: Person, now: number): readonly StubAuditEntry[] {
@@ -439,6 +443,61 @@ export class StubAudit implements AuditApi {
   private shown(): readonly AuditEntry[] {
     const floor = this.floorOf(this.months);
     return this.entries.filter((e) => Date.parse(e.at) >= floor);
+  }
+
+  /**
+   * In parts of 30. `localStorage['pulsus-dash.stub.audit']`: `slow`, the second part never comes; `look`, some entries can't be told;
+   * `changed` and `gap`, a fault at the newest renaming of a folder.
+   */
+  check(
+    { after, expect }: { after?: string | undefined; expect?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<AuditCheck> {
+    const how = globalThis.localStorage.getItem('pulsus-dash.stub.audit');
+    const all = [...this.shown()].reverse();
+    const left = all.filter((e) => after === undefined || Number(e.id) > Number(after));
+    if (after !== undefined && how === 'slow')
+      return new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+    const why = how === 'changed' || how === 'gap' ? how : undefined;
+    const bad = why === undefined ? undefined : all.findLast((e) => e.action === 'folder.rename');
+    const at = left.slice(0, 30).findIndex((e) => e === bad);
+    const part = left.slice(0, at < 0 ? 30 : at);
+    const [first, last, before] = [part[0], part.at(-1), part.at(-1)?.id ?? after];
+    const some = (action: AuditAction) => {
+      const ids = part.filter((e) => how === 'look' && e.action === action).map((e) => e.id);
+      return ids.length === 0 ? undefined : { count: ids.length, ids: ids.slice(0, 20) };
+    };
+    const unclear = some('alert_rule.update');
+    const late = some('silence.create');
+    const expected = part.find((e) => hashOf(e) === expect);
+    return Promise.resolve({
+      checked: part.length,
+      ...(first === undefined ? {} : { from: first.at }),
+      ...(last === undefined ? {} : { to: last.at, hash: hashOf(last) }),
+      ...(after === undefined
+        ? {
+            start: all.length === this.entries.length ? ('first' as const) : ('continues' as const),
+          }
+        : {}),
+      ...(unclear === undefined ? {} : { unclear }),
+      ...(late === undefined ? {} : { late }),
+      ...(expected === undefined ? {} : { expected: expected.id }),
+      ...(at < 0 && left.length > 30 && last !== undefined ? { next: last.id } : {}),
+      ...(at < 0 || bad === undefined || why === undefined
+        ? {}
+        : {
+            broken: {
+              why,
+              id: bad.id,
+              at: bad.at,
+              ...(before === undefined ? {} : { after: before }),
+            },
+          }),
+    });
   }
 
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {

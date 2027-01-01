@@ -30,6 +30,7 @@ import { Linked } from './Linked';
 import { AuditRow, type AuditContext } from './AuditRows';
 import { reasonOf } from './auditText';
 import { tau, thing } from './words';
+import { useAuditCheck } from './useAuditCheck';
 import { useAuditExport } from './useAuditExport';
 import { KEPT, useAuditKeep } from './useAuditKeep';
 
@@ -113,6 +114,14 @@ export function AuditPage(): JSX.Element {
     toList,
   };
   const keep = useAuditKeep(timeZone);
+  const check = useAuditCheck(timeZone, (id) => {
+    toList();
+    set({ entry: id });
+    // It may be far down; one that the list doesn't have stands over it.
+    requestAnimationFrame(() => {
+      room.current?.querySelector(`[data-entry="${id}"]`)?.scrollIntoView({ block: 'center' });
+    });
+  });
   const everything = (
     <Button
       onPress={() => {
@@ -154,12 +163,18 @@ export function AuditPage(): JSX.Element {
         isExporting={exporting.isBusy}
         onExport={(format) => void exporting.run(filter, read, format)}
         onStop={exporting.stop}
-        others={keep.button}
+        others={
+          <>
+            {check.button}
+            {keep.button}
+          </>
+        }
       />
       <p role="status" className={cx(pages['muted'], styles['said'])}>
         {exporting.said}
       </p>
       {keep.line}
+      {check.result}
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       <div
         ref={room}

@@ -99,9 +99,10 @@ export function useAuditKeep(timeZone: string): {
     void queryClient.invalidateQueries({ queryKey: KEPT });
   };
   const onNotDone = (isLost: boolean): void => {
-    isUnsure.current = isLost;
+    // A later refusal doesn't tell of the one that had no answer.
+    isUnsure.current ||= isLost;
     if (isHere.current) return;
-    if (isLost) settle();
+    if (isUnsure.current) settle();
     else setDid('notDone');
   };
   if (!may) return { button: null, line: null };

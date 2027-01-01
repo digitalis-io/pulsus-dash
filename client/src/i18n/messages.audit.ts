@@ -248,6 +248,69 @@ export const auditMessages = {
     'Entries from before {day}, {time} are hidden. What the shorter time hid can be brought back until {until}.',
   'keep.bring': 'Bring them back…',
 
+  // Whether it is as it was written, in the words of `pulsus-dash audit check`.
+  check: 'Check',
+  'check.title': 'Is the log as it was written?',
+  'check.stop': 'Stop',
+  'check.close': 'Close',
+  'check.goOn': 'Go on',
+  'check.begins': 'Checking from the oldest entry on…',
+  'check.at': '{n} checked, up to {to}…',
+  'check.entry': '1 entry',
+  'check.entries': '{n} entries',
+  'check.but': '{n}, but for what follows',
+  'check.sound': 'Unbroken from {from} to {to}, {n}.',
+  'check.first': 'It begins with the very first entry.',
+  'check.continues': 'It goes on from older ones that aren’t kept any more.',
+  'check.empty':
+    'The log is empty: there is no entry, and no sign of an earlier one. If people work here already, somebody has emptied it.',
+  'check.none':
+    'Unbroken: no entry is as new as the log is kept, and the last one that was written is accounted for.',
+  'check.changed': 'Broken: the entry of {at} isn’t as it was written.',
+  'check.gap':
+    'Broken: between the entries of {after} and {at} something is missing, or one of the two was put in.',
+  'check.start':
+    'Broken: what came before the entry of {at}, the oldest, is missing, or that one was put in.',
+  'check.end':
+    'Broken: the log doesn’t end with what was written last. After the entry of {at} some are missing, or the last ones were put in.',
+  'check.gone': 'Broken: entries were written, and none of them is there.',
+  'check.before':
+    'Before that it is unbroken from {from} to {to}, {n}. What comes after wasn’t looked at.',
+  'check.readOn': 'What to do now is in the guide for operators, docs/operations/audit-log.md.',
+  'check.unclear.one':
+    'Of 1 entry of an earlier release nobody can tell whether it is as it was written: it may have a number that was sent in another spelling than the database keeps.',
+  'check.unclear':
+    'Of {n} of an earlier release nobody can tell whether they are as they were written: they may have numbers that were sent in another spelling than the database keeps.',
+  'check.late.one':
+    '1 entry has a hash as an earlier release wrote it, long after this one began to write. That is right only if a server of that release ran then.',
+  'check.late':
+    '{n} have a hash as an earlier release wrote it, long after this one began to write. That is right only if a server of that release ran then.',
+  'check.more': 'and {n} more',
+  'check.hash':
+    'Last hash: {hash}, of the entry of {at}. Note both somewhere else: only so can be seen later whether the whole log was written anew.',
+  'check.hash.only': 'Last hash: {hash}',
+  'check.compare': 'Compare with a noted hash',
+  'check.expect': 'The hash that was noted',
+  'check.expect.wrong': 'A hash has 64 signs: digits and the letters a to f.',
+  'check.compare.do': 'Compare',
+  'check.expected.last': 'The hash that you gave is still that of the last entry, of {at}.',
+  'check.expected':
+    'The hash that you gave is that of the entry of {at}: all up to it is as it was then.',
+  'check.expected.but':
+    'The hash that you gave is that of the entry of {at}: no other hash up to it has changed since.',
+  'check.expected.notYet': 'Up to there no entry has the hash that you gave.',
+  'check.expected.none':
+    'No entry has the hash that you gave. Its entry is too old by now, or the log was cut off or written anew.',
+  'check.show': 'Show this entry',
+  'check.show.before': 'Show the one before it',
+  'check.stopped': 'Stopped.',
+  'check.soFar': 'So far it is unbroken from {from} to {to}, {n}. The rest wasn’t looked at.',
+  'check.nothing': 'Nothing was checked.',
+  'check.busy': 'Another check is running now. Try again in a moment.',
+  'check.again': 'An entry went while the log was checked. Check it again.',
+  'check.lost': 'No answer came.',
+  'check.failed': 'The log can’t be checked now.',
+
   wrong: 'The address asks for something that isn’t a filter of the audit log.',
 
   // The entry that the address names, when the list doesn't have it.

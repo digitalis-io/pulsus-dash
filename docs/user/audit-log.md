@@ -76,6 +76,18 @@ What the columns are, and how a program does the same, is in [the API guide](../
 
 If the page says that no answer came, send it again; that does no harm. Each change is an entry itself, "Changed how long the audit log is kept". How a program reads it is in [the API guide](../api/audit-log.md#how-long-it-is-kept).
 
+## Is it as it was written?
+
+Each entry has a hash over what it says and over the one before, so a change of the log behind the server's back shows. **Check** above the list follows them from the oldest entry to the newest. It changes nothing, and **Stop** ends it; **Go on** takes it up again. It says one of these:
+
+- **Unbroken**, from when to when and how many entries.
+- **Unbroken, but for what follows:** entries of an earlier release of which nobody can tell. Each is a button that shows it. [What they are](../operations/audit-log.md#entries-of-earlier-releases) is in the guide for operators.
+- **Broken:** which entry isn't as it was written, or between which two something is missing or was put in. What comes after wasn't looked at. **Show this entry** leads there; then [read on](../operations/audit-log.md#audit_chain_broken). If the entry is too old to be shown, the page says that it isn't there.
+
+Somebody who owns the database could write the whole log anew, and it would be unbroken. So **note the last hash and its time somewhere else**, say once a month. Later, **Compare with a noted hash** says whether an entry still has it: then all up to it is as it was. If none has, the entry has gone by its age, or the log was cut off or written anew.
+
+One check runs at a time on each server. If another is running, try again in a moment.
+
 ## While sign-in is off
 
 What is done then is by "Local user". Entries from a time when sign-in was on keep their names; **Only** with a name in an open row shows what that person did.

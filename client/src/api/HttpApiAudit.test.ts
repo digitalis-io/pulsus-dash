@@ -143,4 +143,23 @@ describe('unit:audit-api', () => {
       ['GET', KEPT, ''],
     ]);
   });
+
+  it('checks a part, after the one before and with a noted hash', async () => {
+    const sent: unknown[] = [];
+    const client = createClient<paths>({
+      baseUrl: 'http://localhost',
+      fetch: async (r: Request) => {
+        sent.push([r.method, new URL(r.url).pathname, await r.text()]);
+        return json({ checked: 0 });
+      },
+    });
+    const api = new HttpAudit(client);
+    expect(await api.check({})).toEqual({ checked: 0 });
+    await api.check({ after: '7', expect: 'ab' });
+    const CHECK = '/api/dash/v1/audit/check';
+    expect(sent).toEqual([
+      ['POST', CHECK, '{}'],
+      ['POST', CHECK, '{"after":"7","expect":"ab"}'],
+    ]);
+  });
 });
