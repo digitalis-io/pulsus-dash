@@ -2478,22 +2478,11 @@ Meta-testing:
 | 1.268-rc | 2027-01-01 | §7.1: `unit:use-list`, `unit:metric-book`, `unit:prom-lists-honest` |
 | 1.269-rc | 2027-01-01 | §7.1 `unit:logql-count`, `prop:logql-count`, `itest:logql-count`, `bench:logql-count` |
 | 1.270-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.271-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
-| 1.272-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.273-rc | 2027-01-01 | #990: §7.1 the gates of the page of a board's history: `unit:change-text`, `unit:change-text-random`, `unit:version-fold`, `unit:board-history-page`, `e2e:board-history`, `e2e:board-history-http`, `golden:board-history` |
 | 1.274-rc | 2027-01-01 | #990: §7.1 `itest:board-restore-conflict`, `itest:board-restore-checks`, `itest:board-restore-links`, `itest:board-undelete`, `itest:board-undelete-links`; `itest:board-history-who` restores and brings back, too |
 | 1.275-rc | 2027-01-01 | §7.1: `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open` |
-| 1.276-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.277-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
-| 1.278-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.279-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
-| 1.280-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.281-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
 | 1.282-rc | 2027-01-01 | §7.1 `itest:lists-traces` |
-| 1.283-rc | 2027-01-01 | §7.1 `unit:logql-count`, `prop:logql-count`, `itest:logql-count`, `bench:logql-count` |
-| 1.284-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
-| 1.285-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
-| 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |

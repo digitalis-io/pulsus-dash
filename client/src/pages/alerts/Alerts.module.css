@@ -212,7 +212,8 @@
 }
 
 /* The chip of a filter that is typed into: as wide as what it says, as the chips that only open. */
-.filterCombo {
+/* Twice, as the chip's own room stands in a sheet that may come later. */
+.filterCombo.filterCombo {
   position: relative;
   padding-inline-end: 0;
 }
