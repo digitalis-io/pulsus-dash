@@ -50,8 +50,7 @@ function placesOf(spec: string): ReadonlyMap<string, readonly string[]> {
     else if (ts.isIndexedAccessTypeNode(n)) {
       const name = n.indexType.getText(source).slice(1, -1);
       // Routes hold routes: each once is enough.
-      if (!within.includes(name))
-        walk(member(schemas.members, name), at, says, [...within, name]);
+      if (!within.includes(name)) walk(member(schemas.members, name), at, says, [...within, name]);
     } else if (ts.isTypeLiteralNode(n))
       for (const m of n.members)
         if (ts.isIndexSignatureDeclaration(m)) below(m.type, '404', '404');
@@ -64,23 +63,26 @@ function placesOf(spec: string): ReadonlyMap<string, readonly string[]> {
 
 describe('unit:audit-exactly', () => {
   it.each([
-    ['board', 'BoardSpec', '/panels/0/thresholds/steps/0'],
+    ['board', 'BoardSpec', '/panels/0/vis/thresholds/steps/0'],
     ['alert_rule', 'AlertRuleSpec', '/condition/windows/0'],
     ['contact_point', 'ContactPointWrite', '/integrations/0/settings/headers/0'],
     ['notification_policy', 'PolicyTree', '/routes/0/matchers/0'],
     ['notification_template', 'NotificationTemplateWrite', null],
     ['silence', 'SilenceInput', '/scope/rules/0'],
     ['saved_query', 'SavedQuerySpec', '/queries/0'],
-  ])('names every place in the spec of a %s: lists from 1, names as they are', (kind, spec, one) => {
-    const places = placesOf(spec);
-    expect([...places.keys()]).toEqual(one === null ? [] : expect.arrayContaining([one]));
-    if (kind === 'alert_rule') expect(places.get('/vars/404/0')).toEqual(['404', '1']);
-    for (const [path, numbers] of places) {
-      const [says] = exactly([op('remove', path)], of(`${kind}.update`), WHEN);
-      const named = (says ?? '').replace(/ was removed$/, '').split(' › ');
-      expect([path, named.filter((x) => /^\d+$/.test(x))]).toEqual([path, numbers]);
-    }
-  });
+  ])(
+    'names every place in the spec of a %s: lists from 1, names as they are',
+    (kind, spec, one) => {
+      const places = placesOf(spec);
+      expect([...places.keys()]).toEqual(one === null ? [] : expect.arrayContaining([one]));
+      if (kind === 'alert_rule') expect(places.get('/vars/404/0')).toEqual(['404', '1']);
+      for (const [path, numbers] of places) {
+        const [says] = exactly([op('remove', path)], of(`${kind}.update`), WHEN);
+        const named = (says ?? '').replace(/ was removed$/, '').split(' › ');
+        expect([path, named.filter((x) => /^\d+$/.test(x))]).toEqual([path, numbers]);
+      }
+    },
+  );
 
   it.each<[string, string, unknown, string[]]>([
     [

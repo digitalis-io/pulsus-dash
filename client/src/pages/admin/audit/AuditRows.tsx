@@ -60,7 +60,8 @@ function What({ entry: e, context }: { entry: AuditEntry; context: AuditContext 
     // An entry never changes; what may be told of it does.
     staleTime: 60_000,
   });
-  if (e.withheld)
+  // What the list was told may be older: by now it may be in Personal.
+  if (e.withheld || (isAsked && q.data?.withheld === true))
     return <p>{tau(e.resource.kind === 'silence' ? 'withheld.silence' : 'withheld')}</p>;
   if (isAsked && q.data === undefined)
     return q.isError ? (

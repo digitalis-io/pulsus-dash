@@ -377,13 +377,16 @@ describe('unit:audit-page: a row', () => {
 
   it.each([
     ['Renamed the folder Payments', 'it is in somebody’s Personal area'],
-    [/^Made the silence/, 'it can’t be masked now'],
+    [/^Made a silence/, 'it can’t be masked now'],
   ])('says why when it is withheld only since the list was read: %s', async (text, says) => {
     const { user, entry, store } = await open();
     const r = row(text);
-    const is = await store.entry(r.dataset['entry'] ?? '');
-    const { diff: _, ...rest } = is;
-    entry.mockResolvedValueOnce({ ...rest, withheld: true });
+    // As the server has it: no diff, and the reason is withheld.
+    entry.mockResolvedValueOnce({
+      ...(await store.entry(r.dataset['entry'] ?? '')),
+      diff: undefined,
+      withheld: true,
+    });
     await unfold(user, r);
     await within(r).findByText(new RegExp(says));
     expect(r).not.toHaveTextContent('nothing more about it');

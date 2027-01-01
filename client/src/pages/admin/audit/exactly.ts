@@ -22,34 +22,29 @@ const WORDS: Readonly<Record<string, string>> = {
   expires_at: 'valid until',
   temporary: 'temporary password',
 };
-/** Their members are in a list, which the path of a patch doesn't say: `/routes/0` is the first route, and `/labels/404` is the label 404. */
-const LISTS = new Set(
-  'integrations queries routes inhibitRules panels sections variables links conditions matchers values tags rules to cc groupBy'.split(
-    ' ',
-  ),
-);
-/** The names in these are somebody's own. */
-const TYPED = new Set(['labels', 'annotations', 'headers']);
+/** The maps in the specs, all of them of a rule: the names in them are somebody's own. Everywhere else a number is a place in a list. */
+const MAPS = new Set<string | number | undefined>(['labels', 'annotations', 'vars', 'varAll']);
+const isTyped = (path: readonly (string | number)[], i: number): boolean =>
+  i === 1 && MAPS.has(path[0]);
 const pathOf = (pointer: string): Path => {
   const all = pointer
     .split('/')
     .slice(1)
     .map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
-  return all.map((k, i) => (/^\d+$/.test(k) && LISTS.has(all[i - 1] ?? '') ? Number(k) : k));
+  return all.map((k, i) => (/^\d+$/.test(k) && !isTyped(all, i) ? Number(k) : k));
 };
 
 /** `groupWait` and `group_wait` are "group wait". */
-const word = (k: string | number, in_: string | number | undefined): string =>
+const word = (k: string | number): string =>
   typeof k === 'number'
     ? String(k + 1)
-    : TYPED.has(String(in_))
-      ? k
-      : (own(WORDS, k) ??
-        k
-          .replace(/_/g, ' ')
-          .replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`));
+    : (own(WORDS, k) ??
+      k
+        .replace(/_/g, ' ')
+        .replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`));
 const upper = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-const nameOf = (path: Path): string => upper(path.map((k, i) => word(k, path[i - 1])).join(' › '));
+const nameOf = (path: Path): string =>
+  upper(path.map((k, i) => (isTyped(path, i) ? String(k) : word(k))).join(' › '));
 
 const LONG = 200;
 /** So many parts are told, and so many of a list; the exact ones are in the export. */
@@ -58,11 +53,13 @@ function few(all: readonly string[], n = MOST): readonly string[] {
   return all.length > n ? [...all.slice(0, n), tau('more', { n: all.length - n })] : all;
 }
 
-/** The members that hold a moment, in milliseconds or as text. */
+/** The members that hold a moment: in milliseconds, in microseconds where it is a number in a text, or as text. */
 const TIMES: Readonly<Record<string, readonly string[]>> = {
   silence: ['until', 'schedule/from', 'schedule/until'],
   annotation: ['at', 'end_at'],
   token: ['expires_at'],
+  // An export's filter.
+  organisation: ['filter/from', 'filter/to', 'filter/before'],
 };
 
 const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
@@ -77,7 +74,9 @@ const isOne = (v: unknown): boolean => typeof v !== 'object' || v === null;
 function valueOf(v: unknown, path: Path, of: Of, { timeZone }: When): string {
   if (typeof v === 'boolean') return tau(v ? 'yes' : 'no');
   if (own(TIMES, of.resource.kind)?.includes(path.join('/')) === true) {
-    const ms = typeof v === 'number' ? v : Date.parse(String(v));
+    const text = String(v);
+    const ms =
+      typeof v === 'number' ? v : /^\d+$/.test(text) ? Number(text) / 1000 : Date.parse(text);
     if (Number.isFinite(ms)) return `${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)}`;
   }
   const text = typeof v === 'string' ? v : JSON.stringify(v);
