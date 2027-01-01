@@ -9,8 +9,15 @@ import { functionOf, type FnId } from '../../../../editor/lang/promql/functions'
 import { uncounted } from '../../../../editor/lang/promql/labels';
 import { conditionWords } from '../../../../explore/prom/words';
 import { listOf } from '../../../../editor/lang/strings';
+import { useFilled } from '../../../../explore/lists/useLooked';
 import { findNames } from '../../../../explore/prom/names';
-import { useFacets, usePairing } from '../../../../explore/prom/reads';
+import {
+  EVERY_METRIC,
+  useAnyMetric,
+  useFacets,
+  useFamily,
+  usePairing,
+} from '../../../../explore/prom/reads';
 import { argOf, filtersFor, groupedBy, pairAsk, seconds } from '../../../../explore/prom/second';
 import { matchersOf } from '../../../../explore/prom/asked';
 import { tf } from '../../../../i18n/messages.promFunctions';
@@ -20,6 +27,7 @@ import { Button } from '../../../../kit/Button';
 import { Checkbox } from '../../../../kit/Checkbox';
 import { cx } from '../../../../kit/cx';
 import { ListBox, ListBoxItem } from '../../../../kit/ListBox';
+import { Waiting } from '../../browse/TrayRow';
 import type { Browsing } from '../browsing';
 import { Finder, focusIt } from './fields';
 import styles from './fields.module.css';
@@ -54,7 +62,12 @@ export function SecondMetric(p: SecondMetricProps): JSX.Element {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [first] = b.reading.selectors;
   const mine = first?.metric ?? '';
-  const all = useMemo(() => seconds(b.metrics, mine), [b.metrics, mine]);
+  const name = b.metrics.listed(mine)?.name ?? mine;
+  const listed = useAnyMetric(b.scope, words, chosen === null);
+  useFilled(listed, SHOWN);
+  const isRead = listed.isAnswered && !listed.hasMore;
+  const kin = useFamily(b.scope, EVERY_METRIC, listed.base.isAnswered ? name : null);
+  const all = useMemo(() => seconds(listed.rows, kin, mine), [listed.rows, kin, mine]);
   if (chosen !== null)
     return (
       <Details
@@ -76,7 +89,19 @@ export function SecondMetric(p: SecondMetricProps): JSX.Element {
         <ListBox
           aria-label={ts('second.find')}
           className={cx(styles['list'], styles['wide'])}
-          renderEmptyState={() => <p className={cx(styles['note'])}>{ts('second.none')}</p>}
+          renderEmptyState={() =>
+            isRead || listed.state === 'failed' ? (
+              <p className={cx(styles['note'])}>
+                {listed.state === 'failed'
+                  ? tq('metrics.failed')
+                  : listed.isHere
+                    ? ts('second.none')
+                    : null}
+              </p>
+            ) : (
+              <Waiting rows={4} />
+            )
+          }
           onAction={(id) => {
             const [metric = '', label] = String(id).split('\n');
             setChosen({ metric, without: label ?? null });
@@ -105,7 +130,9 @@ export function SecondMetric(p: SecondMetricProps): JSX.Element {
           ]}
         </ListBox>
       </Finder>
-      {found.length > SHOWN && <p className={cx(styles['note'])}>{ts('second.more')}</p>}
+      {(found.length > SHOWN || (listed.isAnswered && !listed.isHere)) && (
+        <p className={cx(styles['note'])}>{ts('second.more')}</p>
+      )}
     </>
   );
 }

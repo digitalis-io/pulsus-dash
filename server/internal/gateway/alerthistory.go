@@ -415,7 +415,7 @@ func (a *historyRoutes) writeOne(w http.ResponseWriter, r *http.Request, item []
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(item)
+	_, _ = w.Write(item) // #nosec G705 -- JSON the service encoded, served as application/json
 	_, _ = w.Write([]byte("\n"))
 }
 

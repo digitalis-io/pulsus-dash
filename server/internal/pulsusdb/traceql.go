@@ -240,20 +240,25 @@ type TraceValuesQuery struct {
 	Tag            string // the attribute as the source writes it, without quotes
 	Keyword        bool   // its values are keywords
 	Query          string // "" = none; sent as q
-	StartNs, EndNs int64
-	Limit          int // applied here, within MaxValues
+	StartNs, EndNs int64  // none is sent without an end: the values of an attribute alone are of all time
+	Limit          int    // applied here, within MaxValues
 }
 
 // TraceValuesResult is an attribute's values.
 type TraceValuesResult struct {
 	Values       []TraceValue
+	Seen         int // how many the source gave, with those left out
 	Completeness Completeness
 }
 
 // TraceTagValues lists the values of an attribute (Metadata timeout). One that couldn't be asked for as it stands, too
 // long or of a type that no query can name, is left out, and Completeness says so.
 func (c *Client) TraceTagValues(ctx context.Context, rc *core.RequestCtx, q TraceValuesQuery) (*TraceValuesResult, error) {
-	form := url.Values{"start": {nsParam(q.StartNs)}, "end": {nsParam(q.EndNs)}}
+	form := url.Values{}
+	if q.EndNs > 0 {
+		form.Set("start", nsParam(q.StartNs))
+		form.Set("end", nsParam(q.EndNs))
+	}
 	var in []guardInput
 	if q.Query != "" {
 		form.Set("q", q.Query)
@@ -268,6 +273,7 @@ func (c *Client) TraceTagValues(ctx context.Context, rc *core.RequestCtx, q Trac
 		case "tagValues":
 			return eachElement(d, func() error {
 				v, ok, err := readTagValue(d, q.Keyword)
+				out.Seen++
 				switch {
 				case err != nil:
 				case !ok:

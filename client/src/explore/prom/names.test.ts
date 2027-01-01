@@ -1,16 +1,14 @@
 // unit:prom-lists: finding names by words, histograms as one row, families.
 import { describe, expect, it } from 'vitest';
-import type { StartMetric } from '../../api/promBrowse';
-import { metricsOf } from './metrics';
+import type { ListedName } from '../../api/lists';
+import type { MetricKind } from '../metricKind';
+import { pickMetrics } from './lists';
+import { metricOf, metricsOf } from './metrics';
 import { familyOf, findNames, marked } from './names';
 
-const start = (name: string, type: StartMetric['type'], uses = 0, series = 3): StartMetric => ({
-  name,
-  type,
-  help: '',
-  unit: '',
-  series,
-  uses,
+const entry = (name: string, type: MetricKind, more: Partial<ListedName> = {}): ListedName => ({
+  ...{ name, type, uses: 0, checked: true, many: false, series: { n: 3, is: 'exact' } },
+  ...more,
 });
 const names = (all: readonly { name: string }[], q: string) => findNames(all, q).map((x) => x.name);
 
@@ -67,26 +65,33 @@ describe('unit:prom-lists names', () => {
   });
 });
 
+describe('unit:prom-lists a histogram whose parts nobody has told', () => {
+  it('is found by the full name of each', () => {
+    const far = [entry('far_seconds', 'histogram')];
+    expect(pickMetrics(far, 'far_seconds_bucket').map((m) => m.name)).toEqual([
+      'far_seconds_bucket',
+    ]);
+    expect(pickMetrics(far, 'far_seconds_sum')).toMatchObject([{ type: 'counter', series: null }]);
+    expect(pickMetrics(far, 'far seconds').map((m) => m.name)).toEqual(['far_seconds']);
+  });
+});
+
 describe('unit:prom-lists metrics', () => {
-  const m = metricsOf([
-    start('z_total', 'counter', 5),
-    start('h_bucket', 'histogram', 3, 90),
-    start('h_count', 'counter', 4, 9),
-    start('h_sum', 'counter', 0, 9),
-    start('n_count', 'counter'),
-    start('s', 'summary'),
-    start('odd', 'unknown'),
-  ]);
-  it('a histogram is one row under its base name', () => {
-    expect(m.list.map((x) => x.name)).toEqual(['h', 'z_total', 'n_count', 'odd', 's']);
-    expect(m.byName.get('h')).toMatchObject({
-      type: 'histogram',
-      uses: 7,
-      series: 90,
-      parts: ['h_bucket', 'h_count', 'h_sum'],
-    });
+  const parts = ['h_bucket', 'h_count', 'h_sum'];
+  const all = [
+    entry('h', 'histogram', { parts, series: { n: 90, is: 'exact' } }),
+    entry('n_count', 'counter'),
+    entry('s', 'summary'),
+    entry('odd', 'unknown'),
+  ];
+  const m = metricsOf(new Map(all.map((x) => [x.name, metricOf(x)])));
+  it('a histogram is one row under its base name, a part of it when that is looked for', () => {
     expect(m.listed('h_sum')?.name).toBe('h');
     expect(m.listed('n_count')?.name).toBe('n_count');
+    const found = (words: string) => pickMetrics(all, words).map((x) => [x.name, x.type, x.series]);
+    expect(found('h')).toEqual([['h', 'histogram', 90]]);
+    expect(found('sum')).toEqual([['h_sum', 'counter', null]]);
+    expect(pickMetrics(all, '')).toHaveLength(4);
   });
   it('types, and names that nobody told of', () => {
     const types = ['h', 'h_bucket', 'h_count', 'n_count', 's', 'odd', 'new_total', 'new'];
@@ -100,6 +105,10 @@ describe('unit:prom-lists metrics', () => {
       'counter',
       'unknown',
     ]);
-    expect([m.seriesOf('h_count'), m.seriesOf('h'), m.seriesOf('new')]).toEqual([9, 90, null]);
+    expect([m.seriesOf('h_count'), m.seriesOf('h_bucket'), m.seriesOf('new')]).toEqual([
+      null,
+      90,
+      null,
+    ]);
   });
 });

@@ -206,7 +206,7 @@ func (q *dataRoutes) serveLogsRange(w http.ResponseWriter, r *http.Request) {
 		"streams", len(page.Streams), "upstream_requests", page.Requests, "cursor", cursor != "", "request_id", rc.RequestID)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- JSON the service encoded, served as application/json
 }
 
 // logPageCap estimates the encoded size of a page, so the body is built in one allocation.
@@ -268,7 +268,7 @@ func (q *dataRoutes) serveLogsVolume(w http.ResponseWriter, r *http.Request) {
 	b = append(b, '}')
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- JSON the service encoded, served as application/json
 }
 
 // dataRequestCtx is the request context of a data call for the resolved tenant.

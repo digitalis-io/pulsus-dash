@@ -219,3 +219,34 @@ func TestStepsWhole(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// What is asked of the attribute itself goes, whatever it is, and nothing that is also about another.
+func TestStepsWithout(t *testing.T) {
+	a := Attribute{"span", "a"}
+	for query, want := range map[string]string{
+		`{ span.a = "x && \"y" && .b = 1 }`:                   `{ .b = 1 }`,
+		`{ .b = 1 && (span.a = 5 || span.a =~ "x|y") }`:       `{ .b = 1 }`,
+		`{ span.a > 1ms && span.a <= -2.5 && span.a != nil }`: `{  }`,
+		`{ span.ab = 1 && .a = 2 && resource.a = 3 }`:         `{ span.ab = 1 && .a = 2 && resource.a = 3 }`,
+		`{ span.a = 1 || .b = 1 }`:                            `{ span.a = 1 || .b = 1 }`,
+		`{ span.a = span.b }`:                                 `{ span.a = span.b }`,
+		`{ "span.a = 1" = .b }`:                               `{ "span.a = 1" = .b }`,
+	} {
+		s, e := StepsOf(planOf(t, query))
+		if e != nil {
+			t.Fatalf("%s: %v", query, e)
+		}
+		if got := s.Without(a).Then("").Query; without(got) != without(want) {
+			t.Errorf("%s: %s", query, got)
+		}
+	}
+	if got, sure := a.OneOf([]string{`x"`, "5", "true", "1e3", "1e400", "-0.50"}); !sure || got != `(span.a = "x\"" || span.a = "5" || span.a = 5 || span.a = "true" || span.a = true || span.a = "1e3" || span.a = 1000 || span.a = "1e400" || span.a = "-0.50" || span.a = -0.50)` {
+		t.Error(got)
+	}
+	if _, sure := a.OneOf([]string{"x", "+Inf"}); sure {
+		t.Error("no query can name an infinite number")
+	}
+	if got := a.Contains(`a.b"`); got != `span.a =~ "(?is).*a\\.b\".*"` {
+		t.Error(got)
+	}
+}

@@ -45,6 +45,9 @@ type analysisRoutes struct {
 	quickIn time.Duration // a round of reads for them, for more at once
 	wholeIn time.Duration // for a trace that is read whole for a list
 	counted keptReads     // of log lines: fields and kinds (logcounted.go)
+	lines   lineTimes     // of reads of log lines
+
+	sampleIn time.Duration // so long a list waits for a sample of lines
 
 	begun              keptReads     // queries of everything (logbegin.go)
 	beginIn, beginRead time.Duration // for one, and for one read of it
@@ -56,6 +59,7 @@ func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
 		callers: recent{now: q.now, age: splitsAge, most: splitsKept}, slices: newKeptSlices(q.now), quickIn: quickRound}
 	a.counted = keptReads{now: q.now, one: countedOfTenant, all: countedOfAll, most: keptMost, oldest: countedAgeLong}
 	a.begun = keptReads{now: q.now, one: begunOfTenant, all: begunOfAll, most: keptMost, oldest: beginAge}
+	a.lines, a.sampleIn = lineTimes{countTimeout, readTimeout, valuesTimeout}, analysisDeadline*3/4
 	a.beginIn, a.beginRead = beginWithin, beginReadWithin
 	a.prom = newPromReads(a)
 	return a

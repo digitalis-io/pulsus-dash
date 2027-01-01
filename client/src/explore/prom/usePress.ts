@@ -6,7 +6,6 @@
  * else changes the text or the scope ends it whole, so nothing is ever written on another text, tenant or range. A press is
  * about what was seen when it was made: when its turn comes, that is found again in the text by then (`carry.ts`).
  */
-import { useQuery } from '@tanstack/react-query';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   editProm,
@@ -23,8 +22,8 @@ import { reportCaught } from '../../app/caughtErrors';
 import { filtersOf, groupsOf, reading } from './asked';
 import { carried, carryOf, type Change, type Make } from './carry';
 import { factsFor, type FactNeed } from './facts';
-import { metricsOf, NO_METRICS, UNREAD_METRICS, type Metrics } from './metrics';
-import { readNeeds, startMetrics, type PromScope } from './reads';
+import { bookOf } from './metrics';
+import { readNeeds, type PromScope } from './reads';
 
 /** `full`: there is no room for another query. `gone`: what was pressed isn't in the query any more. `broken`: an error that nobody expected. */
 export type PressRefusal = Refusal | 'gone' | 'full' | 'broken';
@@ -115,7 +114,7 @@ export function stretchesOf(splices: TextChange['splices']): TextChange['stretch
 
 /** Whether an answer could change what is written: the first metric needs nothing of its labels. */
 function matters(edits: Edits, r: PromReading, needs: readonly FactNeed[]): boolean {
-  if (needs.some((n) => n.kind === 'start')) return true;
+  if (needs.some((n) => n.kind === 'metric')) return true;
   if (edits.some((e) => e.do !== 'metric') || r.selectors.length > 1) return true;
   return filtersOf(r.selectors).size > 0 || groupsOf(r.root).length > 0;
 }
@@ -133,31 +132,6 @@ function isOfOthers(edits: Edits, seen: string, now: PromReading): boolean {
 function metricPlace(edits: Edits): string | null {
   const [e] = edits;
   return edits.length === 1 && e?.do === 'metric' ? String(e.at) : null;
-}
-
-const lists = new WeakMap<object, Metrics>();
-/** The metrics as they have been read. */
-export function metricsNow(scope: PromScope): Metrics {
-  const { queryKey } = startMetrics(scope);
-  const start = scope.queryClient.getQueryData(queryKey);
-  // Nobody waits for what couldn't be read.
-  if (start === undefined)
-    return scope.queryClient.getQueryState(queryKey)?.status === 'error'
-      ? NO_METRICS
-      : UNREAD_METRICS;
-  let m = lists.get(start);
-  if (m === undefined) lists.set(start, (m = metricsOf(start.metrics)));
-  return m;
-}
-
-/** The same, renewed when they come; it asks for nothing itself. */
-export function useMetricsNow(scope: PromScope): Metrics {
-  const { data, isError } = useQuery({ ...startMetrics(scope), enabled: false });
-  return useMemo(
-    () => metricsNow(scope),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read anew when the answer is there
-    [scope, data, isError],
-  );
 }
 
 /** The page's query in hand, and how to put another one beside it. */
@@ -253,7 +227,7 @@ export function usePress(scope: PromScope, query: PressedQuery, rate: boolean): 
       }
       let needs: FactNeed[] = [];
       const edit = () =>
-        editProm(on, edits, factsFor(r, about.facts, metricsNow(about), needs), {
+        editProm(on, edits, factsFor(r, about.facts, bookOf(about).now(), needs), {
           auto: autos.get(on) ?? [],
           // Another metric begins anew.
           rate: isRated || edits.some((e) => e.do === 'metric'),

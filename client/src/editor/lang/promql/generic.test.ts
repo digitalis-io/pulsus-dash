@@ -20,7 +20,12 @@ const FILES = [
   'work',
 ].map((f) => `src/editor/lang/promql/${f}.ts`);
 /** The page, its lists and their client; the stub's made-up data is the only place with labels. */
-const PAGE = ['src/explore/prom', 'src/pages/explore/prom', 'src/pages/explore/browse']
+const PAGE = [
+  'src/explore/lists',
+  'src/explore/prom',
+  'src/pages/explore/prom',
+  'src/pages/explore/browse',
+]
   .flatMap((d) => readdirSync(d).map((f) => `${d}/${f}`))
   .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
   .concat('src/api/promBrowse.ts', 'src/api/http/promBrowse.ts', 'src/api/stub/promBrowse.ts');

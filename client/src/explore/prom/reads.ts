@@ -2,38 +2,26 @@
  * The reads of the PromQL page's lists (T07-036, T07-037): one key for each question, kept for as long as the server keeps
  * it, behind the page's gate. An auto-refresh asks none of them again: the key has the range as written, not its times.
  */
-import {
-  keepPreviousData,
-  queryOptions,
-  useInfiniteQuery,
-  useQueries,
-  useQuery,
-  type QueryClient,
-} from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { queryOptions, useQueries, useQuery } from '@tanstack/react-query';
+import { useSyncExternalStore } from 'react';
 import type { Api } from '../../api/Api';
-import type { LabelHead, PromBrowseApi, PromMatcher } from '../../api/promBrowse';
+import type { ListedName, ListsApi } from '../../api/lists';
+import type { PromBrowseApi } from '../../api/promBrowse';
 import type { LabelFilter } from '../../api/types';
 import { whenFree } from '../../data/whenFree';
+import { useVisible } from '../lists/rest';
+import { askList, KEEP, keyOf, soonest, type ListAsk, type ListScope } from '../lists/useList';
+import { useLooked } from '../lists/useLooked';
 import { withOwn, type ReadGate } from '../query/readGate';
+import { canon, type FactNeed, type FactStore, type FacetsNeed, type PairingNeed } from './facts';
+import { bookOf, metricOf, type Metric, type Metrics } from './metrics';
+import { pickLabels, pickMetrics } from './lists';
+import { alikeOf, familyOf, longestOf } from './names';
 import type { Previews } from './usePreviews';
-import {
-  canon,
-  FactStore,
-  KEEP_MS,
-  type FactNeed,
-  type FacetsNeed,
-  type PairingNeed,
-} from './facts';
 
 /** Where the reads are asked, and what about. */
-export interface PromScope {
+export interface PromScope extends ListScope {
   readonly api: Api;
-  readonly queryClient: QueryClient;
-  readonly tenant: string;
-  /** The range as written. */
-  readonly range: string;
-  readonly window: () => { readonly fromMs: number; readonly toMs: number };
   readonly filters: readonly LabelFilter[];
   readonly facts: FactStore;
   /** The small charts. */
@@ -50,11 +38,17 @@ export function gatedPromApi(api: Api, gate: ReadGate): Api {
     promBrowse: async (): Promise<PromBrowseApi> => {
       const p = await api.promBrowse();
       return {
-        startMetrics: (tenant, signal) => gate.run(2, signal, () => p.startMetrics(tenant, signal)),
-        startLabels: (tenant, signal) => gate.run(3, signal, () => p.startLabels(tenant, signal)),
-        lists: (tenant, ask, signal) => gate.run(2, signal, () => p.lists(tenant, ask, signal)),
-        heads: (tenant, ask, signal) => gate.run(4, signal, () => p.heads(tenant, ask, signal)),
-        values: (tenant, ask, signal) => gate.run(2, signal, () => p.values(tenant, ask, signal)),
+        // What is known already isn't kept waiting by what takes its time; numbers come after the lists.
+        names: (tenant, ask, signal) =>
+          gate.run(
+            ask.wait === false ? 1 : ask.only !== undefined ? 4 : ask.what === 'metrics' ? 2 : 3,
+            signal,
+            () => p.names(tenant, ask, signal),
+          ),
+        values: (tenant, ask, signal) =>
+          gate.run(ask.wait === false ? 1 : ask.only !== undefined ? 4 : 2, signal, () =>
+            p.values(tenant, ask, signal),
+          ),
         facets: (tenant, ask, signal) => gate.run(1, signal, () => p.facets(tenant, ask, signal)),
         pairing: (tenant, ask, signal) => gate.run(1, signal, () => p.pairing(tenant, ask, signal)),
         lenders: (tenant, ask, signal) => gate.run(5, signal, () => p.lenders(tenant, ask, signal)),
@@ -66,9 +60,7 @@ export function gatedPromApi(api: Api, gate: ReadGate): Api {
   });
 }
 
-const KEEP = { staleTime: KEEP_MS, gcTime: KEEP_MS, retry: false } as const;
-
-const keyOf = (s: PromScope, what: string, ...more: readonly unknown[]) =>
+const factKey = (s: PromScope, what: string, ...more: readonly unknown[]) =>
   [
     'promLists',
     what,
@@ -103,15 +95,62 @@ const whenOf = (s: PromScope) => ({
   ...(s.filters.length === 0 ? {} : { filters: s.filters }),
 });
 
-/** All metrics and all labels of the last hour, whatever the range. */
-export const startMetrics = (s: Pick<PromScope, 'api' | 'queryClient' | 'tenant'>) =>
-  read(s, ['promStart', 'metrics', s.tenant], (p, signal) => p.startMetrics(s.tenant, signal));
-export const startLabels = (s: Pick<PromScope, 'api' | 'queryClient' | 'tenant'>) =>
-  read(s, ['promStart', 'labels', s.tenant], (p, signal) => p.startLabels(s.tenant, signal));
+/** The lists of a page. Whatever metrics they show go into the book. */
+export const listsOf =
+  (api: Api, about: Parameters<typeof bookOf>[0]) => async (): Promise<ListsApi> => {
+    const p = await api.promBrowse();
+    return {
+      names: async (tenant, ask, signal) => {
+        const page = await p.names(tenant, ask, signal);
+        if (ask.what === 'metrics') {
+          const book = bookOf(about);
+          // A type that is missing, or wasn't waited for, isn't one that nobody knows.
+          const isOpen = (x: ListedName) =>
+            page.missing.includes('types') || (ask.wait === false && x.type === 'unknown');
+          book.put(page.items.filter(isOpen), [], false);
+          const isAnswered =
+            ask.wait !== false && page.listed === 'all' && !page.missing.includes('types');
+          book.put(
+            page.items.filter((x) => !isOpen(x)),
+            isAnswered ? ask.only : [],
+          );
+        }
+        return page;
+      },
+      values: (tenant, ask, signal) => p.values(tenant, ask, signal),
+    };
+  };
+
+/** Of the page's filters and range: one metric by its name, into the book. */
+const metricQuery = (s: PromScope, name: string) =>
+  queryOptions({
+    ...KEEP,
+    queryKey: factKey(s, 'metric', name),
+    queryFn: async ({ signal }) => {
+      const r = await askList(
+        s,
+        { kind: 'metrics', matchers: [], filters: [] },
+        { only: [name] },
+        signal,
+      );
+      return { isOpen: r.listed === 'some' || r.missing.includes('types'), retryAt: r.retryAt };
+    },
+    refetchInterval: ({ state: { data } }) =>
+      data?.isOpen === true && data.retryAt !== undefined ? soonest(data.retryAt) : false,
+  });
 
 export function facetsQuery(s: PromScope, ask: FacetsNeed) {
   const { metric, matchers, label = '', contains = '', only = [], limit = 0 } = ask;
-  const key = keyOf(s, 'facets', metric, canon(matchers), label, contains, only.join('\n'), limit);
+  const key = factKey(
+    s,
+    'facets',
+    metric,
+    canon(matchers),
+    label,
+    contains,
+    only.join('\n'),
+    limit,
+  );
   return read(s, key, async (p, signal) => {
     const f = await p.facets(s.tenant, { ...ask, ...whenOf(s) }, signal);
     s.facts.put(ask, f);
@@ -120,7 +159,7 @@ export function facetsQuery(s: PromScope, ask: FacetsNeed) {
 }
 
 export function pairingQuery(s: PromScope, ask: PairingNeed) {
-  const key = keyOf(
+  const key = factKey(
     s,
     'pairing',
     ask.metric,
@@ -139,8 +178,9 @@ export function pairingQuery(s: PromScope, ask: PairingNeed) {
 /** Reads what an edit missed. False when anything couldn't be read. */
 export async function readNeeds(s: PromScope, needs: readonly FactNeed[]): Promise<boolean> {
   const read = (n: FactNeed): Promise<unknown> =>
-    n.kind === 'start'
-      ? s.queryClient.query(startMetrics(s))
+    n.kind === 'metric'
+      ? // The book doesn't have it, whatever was answered before.
+        s.queryClient.query({ ...metricQuery(s, n.name), staleTime: 0 })
       : n.kind === 'facets'
         ? // The store had none, or an old one, whatever is kept here.
           s.queryClient.query({ ...facetsQuery(s, n.ask), staleTime: 0 })
@@ -152,55 +192,138 @@ export async function readNeeds(s: PromScope, needs: readonly FactNeed[]): Promi
 
 // Hooks.
 
-const subscribeVisible = (l: () => void) => {
-  document.addEventListener('visibilitychange', l);
-  return () => {
-    document.removeEventListener('visibilitychange', l);
-  };
-};
-/** A tab that nobody sees reads nothing. */
-export const useVisible = (): boolean =>
-  useSyncExternalStore(subscribeVisible, () => document.visibilityState !== 'hidden');
-
-/** How long the keys rest before anything is read. */
-export const REST_MS = 300;
-
-/** `value` once it has rested, or at once with `now`: a press isn't typing. */
-export function useRested(value: string, now: boolean): string {
-  const [rested, setRested] = useState(value);
-  if (now && rested !== value) setRested(value);
-  useEffect(() => {
-    if (rested === value) return undefined;
-    const t = setTimeout(() => {
-      setRested(value);
-    }, REST_MS);
-    return () => {
-      clearTimeout(t);
-    };
-  }, [value, rested]);
-  return now ? value : rested;
+/** The metrics as far as they have been seen. */
+export function useMetricsNow(s: PromScope): Metrics {
+  const book = bookOf(s);
+  return useSyncExternalStore(book.subscribe, book.now);
 }
 
-/** The names of the metrics, or of the labels, of the series that match. */
-export function useNames(
-  s: PromScope,
-  want: 'names' | 'labels',
-  matchers: readonly PromMatcher[],
-  enabled: boolean,
-  /** Only those with this text in them. */
-  contains = '',
-) {
+/** Looks up the metrics of the texts that no list has shown. */
+export function useNamed(s: PromScope, names: readonly string[]): void {
   const visible = useVisible();
-  const key = keyOf(s, 'names', want, canon(matchers), contains);
-  const more = contains === '' ? {} : { contains };
-  return useQuery({
-    ...read(s, key, (p, signal) =>
-      p.lists(s.tenant, { matchers, want, ...more, ...whenOf(s) }, signal),
-    ),
-    enabled: enabled && visible,
-    placeholderData: keepPreviousData,
+  const metrics = useMetricsNow(s);
+  useQueries({
+    queries: names.map((name) => ({
+      ...metricQuery(s, name),
+      enabled: visible && !metrics.knows(name),
+    })),
   });
 }
+
+export const EVERY_METRIC = { kind: 'metrics', matchers: [], filters: [] } as const;
+/** Every metric there is, whatever the filters are, with what is typed. */
+export const useAnyMetric = (s: ListScope, words: string, enabled: boolean) =>
+  useLooked(s, EVERY_METRIC, {
+    ...{ words, enabled, pick: pickMetrics },
+    ...{ term: longestOf, alike: alikeOf },
+  });
+
+export const EVERY_LABEL = { kind: 'labels', matchers: [], filters: [] } as const;
+/** The same of labels. */
+export const useAnyLabel = (s: ListScope, words: string, enabled: boolean) =>
+  useLooked(s, EVERY_LABEL, { words, enabled, pick: pickLabels, term: longestOf });
+
+/** The metrics with names like one, which the server tells from what it has at hand. */
+export function useFamily(s: PromScope, ask: ListAsk, name: string | null): readonly Metric[] {
+  const visible = useVisible();
+  const { data } = useQuery({
+    ...KEEP,
+    queryKey: keyOf(s, 'family', ask, name),
+    enabled: visible && name !== null,
+    queryFn: async ({ signal }) => {
+      const words = (name ?? '').split('_');
+      const start = (n: number) => `${words.slice(0, n).join('_')}_`;
+      const of = async (n: number) => {
+        const r = await askList(s, ask, { find: start(n), limit: 200, wait: false }, signal);
+        const items = r.items as readonly ListedName[];
+        const kin = familyOf(
+          name ?? '',
+          items.map((x) => x.name),
+        );
+        return { isWhole: r.next === undefined, kin: items.filter((x) => kin.includes(x.name)) };
+      };
+      if (words.length < 3) return [];
+      const all = await of(2);
+      if (all.isWhole) return all.kin.map(metricOf);
+      // Too many begin like that: the longest beginning first.
+      for (let n = words.length - 1; n > 2; n--) {
+        const { kin } = await of(n);
+        if (kin.length > 0) return kin.map(metricOf);
+      }
+      return all.kin.map(metricOf);
+    },
+  });
+  return data ?? NO_KIN;
+}
+/** Names of one request. */
+const MOST_ONLY = 20;
+export interface Fits {
+  readonly of: ReadonlyMap<string, boolean>;
+  /** Some couldn't be looked up, and won't be by themselves. */
+  readonly failed: boolean;
+  readonly retry: () => void;
+}
+/** Whether each of these metrics fits `ask`, which the server tells from the list that it has; null: nobody is asked. */
+export function useFits(s: PromScope, ask: ListAsk | null, of: readonly Metric[]): Fits {
+  const visible = useVisible();
+  const names = ask === null ? [] : of.map((m) => m.name);
+  const parts = Array.from({ length: Math.ceil(names.length / MOST_ONLY) }, (_, i) =>
+    names.slice(i * MOST_ONLY, (i + 1) * MOST_ONLY),
+  );
+  return useQueries({
+    queries: parts.map((only) => ({
+      ...KEEP,
+      queryKey: keyOf(s, 'fits', ask, only.join('\n')),
+      enabled: visible && ask !== null,
+      queryFn: async ({ signal }: { readonly signal: AbortSignal }) => {
+        const r = await askList(
+          s,
+          { kind: 'metrics', matchers: [], filters: [], ...ask },
+          { only },
+          signal,
+        );
+        const has = new Set((r.items as readonly ListedName[]).map((x) => x.name));
+        const isWhole = r.listed === 'all';
+        const again = r.retryAt ?? (r.reason === 'reading' ? 0 : null);
+        return {
+          of: only.flatMap((n) => (isWhole || has.has(n) ? [[n, has.has(n)] as const] : [])),
+          again: isWhole ? null : again,
+          isLost: !isWhole && again === null,
+        };
+      },
+      refetchInterval: ({
+        state: { data },
+      }: {
+        readonly state: { readonly data: Told | undefined };
+      }) => (data?.again == null ? (false as const) : soonest(data.again)),
+    })),
+    combine: allFits,
+  });
+}
+interface Told {
+  readonly of: readonly (readonly [string, boolean])[];
+  /** When the source wants to be asked again; null: it doesn't say. */
+  readonly again: number | null;
+  readonly isLost: boolean;
+}
+const allFits = (
+  all: readonly {
+    readonly data: Told | undefined;
+    readonly isError: boolean;
+    readonly refetch: () => unknown;
+  }[],
+): Fits => {
+  const isLost = (q: (typeof all)[number]) => q.isError || q.data?.isLost === true;
+  return {
+    of: new Map(all.flatMap((q) => q.data?.of ?? [])),
+    failed: all.some(isLost),
+    retry: () => {
+      for (const q of all) if (isLost(q)) void q.refetch();
+    },
+  };
+};
+
+const NO_KIN: readonly Metric[] = Object.freeze([]);
 
 /** The labels and values of several selectors at once; the first is the one that the lists show. */
 export function useFacets(s: PromScope, asks: readonly FacetsNeed[]) {
@@ -232,151 +355,9 @@ export function useLenders(s: PromScope, ask: Omit<FacetsNeed, 'label'> | null) 
   const visible = useVisible();
   const { metric, matchers } = ask ?? { metric: '', matchers: [] };
   return useQuery({
-    ...read(s, keyOf(s, 'lenders', metric, canon(matchers)), (p, signal) =>
+    ...read(s, factKey(s, 'lenders', metric, canon(matchers)), (p, signal) =>
       p.lenders(s.tenant, { metric, matchers, ...whenOf(s) }, signal),
     ),
     enabled: ask !== null && visible,
   });
 }
-
-/** Values found by a part of them, in one label or, step by step, in all. */
-export function useFoundValues(
-  s: PromScope,
-  a: {
-    readonly contains: string;
-    readonly label: string | null;
-    readonly matchers: readonly PromMatcher[];
-  },
-  enabled: boolean,
-) {
-  const visible = useVisible();
-  const { contains, label, matchers } = a;
-  return useInfiniteQuery({
-    ...KEEP,
-    queryKey: keyOf(s, 'values', contains, label, canon(matchers)),
-    enabled: enabled && visible && contains !== '',
-    initialPageParam: 0,
-    queryFn: async ({ signal, pageParam }) => {
-      const p = await s.api.promBrowse();
-      const ask = {
-        contains,
-        matchers,
-        ...(label === null ? { after: pageParam } : { label }),
-        ...whenOf(s),
-      };
-      return whenFree(
-        signal,
-        () => !signal.aborted,
-        () => p.values(s.tenant, ask, signal),
-      );
-    },
-    getNextPageParam: (last) => (last.searched < last.of ? last.searched : undefined),
-  });
-}
-
-/** The first values of one label, before a metric is chosen: the most that the server gives with their numbers. */
-export function useLabelHead(s: PromScope, matchers: readonly PromMatcher[], label: string | null) {
-  const visible = useVisible();
-  const key = keyOf(s, 'head', label, canon(matchers));
-  return useQuery({
-    ...read(s, key, async (p, signal) => {
-      const labels = [label ?? ''];
-      const [head] = await p.heads(
-        s.tenant,
-        { matchers, labels, values: 20, ...whenOf(s) },
-        signal,
-      );
-      if (head === undefined || head.failed === true) throw new Error('the values were not read');
-      return head;
-    }),
-    enabled: label !== null && visible,
-  });
-}
-
-/** Labels of one read, and the values of each: the most that the server takes. */
-const HEADS = 12;
-export const HEAD_VALUES = 3;
-/** A list that is scrolled by asks for nothing on its way. */
-const STILL_MS = 120;
-
-export interface Heads {
-  readonly of: ReadonlyMap<string, LabelHead>;
-  /** What couldn't be read, asked again. */
-  readonly retry: () => void;
-  readonly failed: boolean;
-}
-
-/**
- * How many values each of `wanted` has, and the first ones, before a metric is chosen: for the rows on the screen, twelve at
- * a time and one read after the other.
- */
-export function useHeads(
-  s: PromScope,
-  matchers: readonly PromMatcher[],
-  wanted: readonly string[],
-): Heads {
-  const visible = useVisible();
-  const about = keyOf(s, 'heads', canon(matchers)).join('|');
-  const [state, setState] = useState<{
-    readonly about: string;
-    readonly of: ReadonlyMap<string, LabelHead>;
-    readonly failed: boolean;
-  }>({ about, of: new Map(), failed: false });
-  const mine = state.about === about;
-  const latest = useRef({ s, matchers });
-  useEffect(() => {
-    latest.current = { s, matchers };
-  });
-  const next = mine && state.failed ? [] : wanted.filter((l) => !mine || !state.of.has(l));
-  const batch = visible ? next.slice(0, HEADS).join('\n') : '';
-  useEffect(() => {
-    if (batch === '') return undefined;
-    const labels = batch.split('\n');
-    const stop = new AbortController();
-    const take = (heads: readonly LabelHead[] | null): void => {
-      if (stop.signal.aborted) return;
-      setState((old) => {
-        const of = new Map(old.about === about ? old.of : []);
-        for (const h of heads ?? []) of.set(h.name, h);
-        // One that wasn't answered isn't asked for again and again.
-        for (const name of heads === null ? [] : labels)
-          if (!of.has(name))
-            of.set(name, { name, distinct: 0, capped: false, items: [], failed: true });
-        return { about, of, failed: heads === null };
-      });
-    };
-    const t = setTimeout(() => {
-      const { s: scope, matchers: ms } = latest.current;
-      const { queryClient } = scope;
-      const key = keyOf(scope, 'heads', canon(ms), batch);
-      queryClient
-        .query({
-          ...KEEP,
-          queryKey: key,
-          queryFn: async () => {
-            const p = await scope.api.promBrowse();
-            const ask = { matchers: ms, labels, values: HEAD_VALUES, ...whenOf(scope) };
-            return whenFree(
-              stop.signal,
-              () => !stop.signal.aborted,
-              () => p.heads(scope.tenant, ask, stop.signal),
-            );
-          },
-        })
-        .then(take, () => {
-          take(null);
-        });
-    }, STILL_MS);
-    return () => {
-      clearTimeout(t);
-      stop.abort();
-    };
-  }, [batch, about]);
-  const retry = useCallback(() => {
-    setState((old) => ({ ...old, failed: false }));
-  }, []);
-  const of = mine ? state.of : NO_HEADS;
-  const failed = mine && state.failed;
-  return useMemo(() => ({ of, failed, retry }), [of, failed, retry]);
-}
-const NO_HEADS: ReadonlyMap<string, LabelHead> = new Map();

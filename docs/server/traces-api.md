@@ -6,6 +6,7 @@ How the server finds traces, counts their steps and reads one of them ([T06-031]
 | Route | Answers | Deadline |
 |---|---|---|
 | `POST /api/dash/v1/query/traceql/range?tenant=` | `kind: traces` or `kind: series` | `timeout_ms`, 200 to 120,000 ms; 30 s without it |
+| `POST /api/dash/v1/lists/{names,values}?tenant=` with `lang: traceql` | [attributes and their values](#attributes-and-their-values), page by page | 20 s; a search 48 s with its waiting |
 | `GET /api/dash/v1/traces/tags?tenant=&scope=` | the attributes there are | 10 s |
 | `GET /api/dash/v1/traces/tag/{tag}/values?tenant=&from=&to=&query=&limit=` | an attribute's values with their types | 10 s |
 | `GET /api/dash/v1/traces/trace/{id}?tenant=&at=` | [one trace](#one-trace) as JSON lines | 120 s; 30 s to the source's first byte, 90 s to read |
@@ -65,6 +66,25 @@ added at the end to the end.
   `frames: []`.
 
 **Types.** `keyhash` of a series takes in the types of its labels that aren't text, so `1` and `"1"` have two keys. `kind` and `status` come as text and are answered as keywords.
+
+## Attributes and their values
+
+`POST …/lists/{names,values}` with `lang: traceql` (`internal/gateway/listtraces.go`). Keeping, pages, pauses, turns and keys are those of [lists of any size](pulsusdb.md#lists-of-any-size-t07-041); how to use it is in [the API guide](../api/queries.md#attributes-of-traces).
+
+| List | Read | Of when |
+|---|---|---|
+| Attributes | `/tags`, one read for everybody; searched here | all that the source keeps |
+| Values without a query | `/tag/{tag}/values`, one read; up to 1,000 are whole | all that the source keeps |
+| Values under a query, and always those of `name` | `{ … && a != nil } \| count_over_time() by (a)` by `/metrics/query`, one read | exactly `from` to `to` |
+| `find`, `only` | nothing where a whole list is at hand, or a whole answer for the beginning of the text; else the same count with a condition: `a =~ "(?is).*text.*"`, or `a = "x" \|\| a = 5` | the same |
+
+- **Why a count:** the source's list of values under a query ends at the newest steps without saying so, and passes over conditions such as `nestedSetParent < 0`. A count is of all steps, or says that it stopped, or is refused with 422 when there are over 1,000 values. Only then is that list read, as a second read, and the answer is `basis: newest`, never `all`; under a query with conditions its values are `checked: false`.
+- Times aren't rounded, so that the numbers are those of `groups` for the same time. People whose "now" differs are therefore counted for one by one, within the tenant's places.
+- Conditions of the query on the attribute itself are left out first (`traces.Steps.Without`), if they are about nothing else; `span:name`, `span:kind` and `span:status` are the same as the short names. Steps without the attribute aren't asked for, so the text `nil` stands for a list as a value here: it is left out, and the answer is `some`.
+- An event's attribute is counted by the first event of a step that has it, so its numbers are `at_least` and its list is `some`. A text that may be in a number is searched in text alone, so that list is `some`, too.
+- What was late or refused rests by `restKey`: for the same attribute, query and text and times of about one length that end about now, or on the same day. So "the last hour" that moves on is one question, and a slow read of last week closes nothing for who looks at now. Two different texts that were late close the attribute, for such times alone.
+- A number is asked for as text and as number. Since the language has no exponents, `1e21` is sent written out.
+- A count has 11.7 s, a search 20 s, both with the second read. The debug records are `list_trace_names` and `list_trace_values`, with numbers only.
 
 ## Limits
 
@@ -153,7 +173,7 @@ Each read tells whether the source did fewer jobs than it planned (`Completeness
 | `calls` | 4 searches of 250 traces; the steps of all, 100 ids a read; what names those that record nothing, by the source's comparison; numbers now and a day before | 19 for 1,000 traces, or 20 when the source [can't count them](#who-calls-whom); one less within the next ten minutes |
 
 - **`splits`** counts as the page of one trace does (`tracefacts.Splits`; both against `wire/fixtures/trace-splits`), over the calls of all traces together. When there are traces, the name of the steps is always among the items. An answer is kept if it would be the same when asked again: not when there were no traces, nor when a read failed, was too slow or was stopped early by the source. That a trace is too large to be read whole doesn't keep an answer from being kept, unless all were. 64 are kept a server, by tenant, query and length of time. The whole traces take at most half of the time that is left, so a short `timeout_ms` still gets an answer.
-- **`groups`** tells labels apart by key and type. A label that nobody asked for is 502, not a wrong row. The text `nil` is taken for "none" when no label of that attribute is left out. A day before or lines that can't be read, or that the source stopped early, are left out, with a warning: a part of them would look like growth or a fall. The counts are by the values and the status at once, so the source's limit of 1,000 series is reached by 500 values with two states each, or 334 with three; then the answer is 422. Counting the failures in a read of their own would cost one or two reads more a request, and wouldn't help if the source counts both percentiles as series, which hasn't been asked.
+- **`groups`** tells labels apart by key and type. A label that nobody asked for is 502, not a wrong row. The text `nil` is taken for "none" when no label of that attribute is left out; the answer doesn't mention it. A day before or lines that can't be read, or that the source stopped early, are left out, with a warning: a part of them would look like growth or a fall. The counts are by the values and the status at once, so the source's limit of 1,000 series is reached by 500 values with two states each, or 334 with three; then the answer is 422. Counting the failures in a read of their own would cost one or two reads more a request, and wouldn't help if the source counts both percentiles as series, which hasn't been asked.
 - **`compare`**: the source counts steps, so what it says only orders the candidates: a value's steps divided by the requests of its side, at most 1. Attributes with the same numbers on both sides, such as a host and its address, are taken one of each first. A condition for the first step of a request is left out for the candidates, since what is different may be on any step. Other conditions, a board's filters among them, stay: the candidates come from the steps that meet them alone, and `infos` says so.
   Then a value's share is of the requests of the sample that were read. Each attribute holds at most 512 KB of values; one that comes later is never listed, and that is said. `at_ms` and `duration_ns` are of the step that the query found, so a request stands in the sample where it stands in the picture.
 - **`held`** gives the steps of a search to the same tree and path as a trace that is read whole. Read whole are, first, traces with over 100 steps or that reach beyond an hour around the time asked for, then those with a step without a length, which may still run. When the source stopped the search early, every trace of it may lack steps without a sign, so all are "about" unless they are read whole. A trace of over 5,000 steps, or one that would keep over 8 MB, isn't; it is "about".

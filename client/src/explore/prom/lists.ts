@@ -11,40 +11,59 @@ import {
   type FnGroup,
   type FnId,
 } from '../../editor/lang/promql/functions';
-import type { Need } from './asked';
-import type { Metric, Metrics } from './metrics';
-import { familyOf, findNames, type Named } from './names';
+import type { ListedName } from '../../api/lists';
+import { metricOf, PART, type Metric, type Metrics } from './metrics';
+import { findNames, type Named } from './names';
 
 export interface MetricsList {
   readonly chosen: readonly Metric[];
   readonly family: readonly Metric[];
   /** Those that fit, the chosen ones and their family not among them. */
   readonly good: readonly Metric[];
-  /** Those that don't fit the filters or the functions. */
+  /** Those that don't fit the filters or the functions, as far as that is known. */
   readonly rest: readonly Metric[];
-  /** All that fit, the chosen ones too. */
-  readonly fit: number;
 }
 
-/** A part of a histogram, when somebody looks for it. */
-const candidates = new WeakMap<Metrics, readonly Metric[]>();
-function candidatesOf(m: Metrics): readonly Metric[] {
-  let c = candidates.get(m);
+interface Candidate extends Metric {
+  /** The histogram that it is a part of. */
+  readonly of?: string;
+}
+const candidates = new WeakMap<ListedName, readonly Candidate[]>();
+/** An entry and, when somebody looks for one, the parts of a histogram. */
+function candidatesOf(x: ListedName): readonly Candidate[] {
+  let c = candidates.get(x);
   if (c === undefined) {
-    c = m.list.flatMap((x) => [
-      x,
-      ...x.parts.map((name): Metric => {
-        // Its buckets are the histogram; the others only go up.
-        const type = name.endsWith('_bucket') ? x.type : 'counter';
-        return { ...x, name, type, series: m.seriesOf(name), parts: [] };
-      }),
-    ]);
-    candidates.set(m, c);
+    const m = metricOf(x);
+    c = [m, ...partsOf(m).map((name) => ({ ...partOf(m, name), of: m.name }))];
+    candidates.set(x, c);
   }
   return c;
 }
 
-/** A metric that the start doesn't have: of a text, or of a search in a source with very many. */
+/** Where nobody has told its names they are made from its own. */
+const partsOf = (m: Metric): readonly string[] =>
+  m.type === 'histogram' && m.parts.length === 0 && !PART.test(m.name)
+    ? ['_bucket', '_count', '_sum'].map((end) => m.name + end)
+    : m.parts;
+
+/** Its buckets are the histogram; the others only go up, and nobody has counted their series. */
+const partOf = (m: Metric, name: string): Metric => ({
+  ...m,
+  name,
+  ...(name.endsWith('_bucket') ? {} : { type: 'counter', series: null }),
+  parts: [],
+});
+
+/** The metrics with the words, the best first; without words all of them. */
+export function pickMetrics(rows: readonly ListedName[], words: string): readonly Metric[] {
+  if (words.trim() === '') return rows.map(metricOf);
+  const found = findNames(rows.flatMap(candidatesOf), words);
+  // A histogram that was found itself needs no parts.
+  const whole = new Set(found.map((m) => m.name));
+  return found.filter((m) => m.of === undefined || !whole.has(m.of));
+}
+
+/** A metric that no list has shown. */
 export const unlisted = (name: string, metrics: Metrics): Metric => ({
   name,
   type: metrics.typeOf(name),
@@ -57,56 +76,40 @@ export const unlisted = (name: string, metrics: Metrics): Metric => ({
 
 export function metricsList(a: {
   readonly metrics: Metrics;
-  readonly words: string;
   /** As the text names them. */
   readonly named: readonly string[];
-  /** The names under the filters; null: there are none, or they aren't known. */
-  readonly under: readonly string[] | null;
-  readonly need: Need | null;
+  /** Those that fit, as far as they are listed, and others with names like the chosen one. */
+  readonly fit: readonly Metric[];
+  readonly kin: readonly Metric[];
+  /** All there are, as far as they are listed; empty where nobody can say of one that it doesn't fit. */
+  readonly all: readonly Metric[];
 }): MetricsList {
-  const { metrics, words, need } = a;
-  const listed = (name: string) => metrics.listed(name)?.name ?? name;
-  const under = a.under === null ? null : new Set(a.under.flatMap((n) => [n, listed(n)]));
-  const fits = (m: Metric) =>
-    (under?.has(m.name) ?? true) &&
-    (need === null || m.type === 'unknown' || need.types.includes(m.type));
-  const chosen = [...new Set(a.named.map(listed))].map(
+  const { metrics, fit, kin } = a;
+  const chosen = [...new Set(a.named.map((n) => metrics.listed(n)?.name ?? n))].map(
     (name): Metric => metrics.byName.get(name) ?? unlisted(name, metrics),
   );
   const isChosen = new Set(chosen.map((m) => m.name));
-  const isSearch = words.trim() !== '';
-  const found = isSearch ? findNames(candidatesOf(metrics), words) : metrics.list;
-  const whole = new Set(found.map((m) => m.name));
-  const [good, rest]: [Metric[], Metric[]] = [[], []];
-  for (const m of found) {
-    // A histogram that was found itself needs no parts.
-    const base = isSearch ? listed(m.name) : m.name;
-    if (isChosen.has(m.name) || (base !== m.name && whole.has(base))) continue;
-    (fits(m) ? good : rest).push(m);
-  }
-  const [first] = chosen;
-  const kin =
-    first === undefined || isSearch
-      ? []
-      : familyOf(
-          first.name,
-          good.map((m) => m.name),
-        );
-  const family = kin.flatMap((n) => metrics.byName.get(n) ?? []);
-  return {
-    chosen,
-    family,
-    good: family.length === 0 ? good : good.filter((m) => !kin.includes(m.name)),
-    rest,
-    fit: good.length + chosen.length,
-  };
+  const family = kin.filter((m) => !isChosen.has(m.name));
+  const above = new Set([...isChosen, ...family.map((m) => m.name)]);
+  const good = fit.filter((m) => !above.has(m.name));
+  const fits = new Set([...above, ...fit.map((m) => m.name)]);
+  return { chosen, family, good, rest: a.all.filter((m) => !fits.has(m.name)) };
 }
 
 export interface LabelNumbers {
   readonly name: string;
   /** Its values; null: not known. */
   readonly distinct: number | null;
+  readonly isAtLeast?: boolean;
+  /** Nobody has looked it up in this time range. */
+  readonly isUnsure?: boolean;
 }
+
+/** Of the product's own use: the name is a list of its own, and the limits are read by the percentile. */
+export const isLabel = (l: { readonly name: string }): boolean =>
+  l.name !== '__name__' && l.name !== 'le';
+export const pickLabels = (rows: readonly ListedName[], words: string): readonly ListedName[] =>
+  findNames(rows.filter(isLabel), words);
 
 /** The labels of a metric: those with one value last, else the most used on boards, then the fewest values. */
 export function labelsOfMetric(

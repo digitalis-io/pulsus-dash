@@ -69,7 +69,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [postLogqlBegin](../../api/openapi.yaml#L2393) | `POST /api/dash/v1/query/logql/begin` | A query for the lines of everything, and what it leaves out | viewer | yes |
 | [getPromCardinality](../../api/openapi.yaml#L2405) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
 | [getPromMetricCardinality](../../api/openapi.yaml#L2421) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
-| [postListNames](../../api/openapi.yaml#L2434) | `POST /api/dash/v1/lists/names` | List metrics or labels, of any number, page by page | viewer | yes |
+| [postListNames](../../api/openapi.yaml#L2434) | `POST /api/dash/v1/lists/names` | List metrics, labels or the fields of log lines, of any number, page by page | viewer | yes |
 | [postListValues](../../api/openapi.yaml#L2446) | `POST /api/dash/v1/lists/values` | List the values of a label, or look for one in all labels | viewer | yes |
 | [getPromStart](../../api/openapi.yaml#L2458) | `GET /api/dash/v1/prom/start` | All metrics, or all labels, those that boards use most first | viewer | yes |
 | [postPromLists](../../api/openapi.yaml#L2471) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |

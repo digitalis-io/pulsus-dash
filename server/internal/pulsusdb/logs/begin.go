@@ -2,7 +2,6 @@ package logs
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
@@ -57,13 +56,6 @@ func plainText(v string) string { return `"` + strings.ReplaceAll(encodeDQ(v), "
 
 // LabelsUsed are the labels that the selectors of a query name, each once.
 func LabelsUsed(text string) []string {
-	var out []string
-	for _, s := range Classify(text).Selectors {
-		readSelector(text, s.From, func(name string) {
-			if validName(name) && !slices.Contains(out, name) {
-				out = append(out, name)
-			}
-		})
-	}
-	return out
+	labels, _ := Used(text)
+	return labels
 }

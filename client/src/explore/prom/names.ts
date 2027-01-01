@@ -27,6 +27,13 @@ export interface Named {
   readonly about?: string;
 }
 
+/** The word that the source is asked for, which looks for one piece of text: the longest. That all are there is seen to here. */
+export const longestOf = (query: string): string =>
+  wordsOf(query).reduce((a, b) => (b.length > a.length ? b : a), '');
+/** The other words for it, but those that have it in them. */
+export const alikeOf = (word: string): readonly string[] =>
+  (OTHERS.get(word) ?? []).filter((o) => !o.includes(word));
+
 const lower = new WeakMap<Named, { readonly name: string; readonly about: string }>();
 const lowerOf = (x: Named) => {
   let l = lower.get(x);

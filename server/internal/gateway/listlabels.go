@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/logfields"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
@@ -37,6 +38,7 @@ type listRow struct {
 	checked bool
 	count   *api.ListCount // of a label its values
 	many    bool
+	field   *logfields.Field // of log lines
 }
 
 // rowList is such a list, or what there is of one.
@@ -49,8 +51,11 @@ type rowList struct {
 	at      oldest
 	least   int64 // not whole: there are so many at least
 	minFind api.ListNamesResponseMinFind
-	sampled int // metrics, where the entries are of the sample
+	sampled int  // metrics, where the entries are of the sample
+	newest  bool // the entries are of the newest steps
 	counted api.ListValuesResponseCounted
+	numbers api.ListNumbersWhy // why not all numbers of lines are exact
+	of      *fieldsCounted     // a list of fields
 	miss    []api.ListMissing
 	next    *string // of a list that was made for one page
 	name    string
@@ -65,25 +70,30 @@ func (q *listAsk) place(x listRow) listPlace {
 	return p
 }
 
-// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page.
+// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page, which may end at its bytes, too. What was counted
+// of log lines isn't kept here, as it may only be for minutes (T07-033): its next page is made from that again, and is of the same list.
 func (q *listAsk) ordered(l *rowList) *rowList {
 	slices.SortFunc(l.rows, func(a, b listRow) int { return q.place(a).compare(q.place(b)) })
-	if len(l.rows) <= q.limit {
-		return l
-	}
 	size, h := 0, sha256.New()
 	for i := range l.rows {
 		x := &l.rows[i]
 		_, _ = fmt.Fprintln(h, x.name, x.uses, x.n, x.checked)
-		size += listRowKept + len(x.name)
+		size += listRowKept + len(x.name) + len(x.label)
 	}
 	l.name = base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
+	if q.logs != nil && q.logs.ofLines() || len(l.rows) <= q.limit && 6*size <= listBytes { // a sign may take six bytes in an answer
+		return l
+	}
 	q.p.lists.built.put(q.rc.Tenant.Binding.ID, q.rowsKey(l.name), found{v: l, size: size})
 	return l
 }
 
 func (q *listAsk) rowsKey(name string) string {
-	return q.key("rows", q.label, q.metric, q.find, q.m.Key(), strconv.FormatBool(q.uses), name)
+	query := ""
+	if q.logs != nil {
+		query = string(q.logs.source) + q.logs.planned.Query
+	}
+	return q.key("rows", q.label, q.metric, q.find, q.m.Key(), strconv.FormatBool(q.uses), query, name)
 }
 
 // sameList is the list that the page before was of; nil: it isn't kept here, or this is the first page.
@@ -122,6 +132,10 @@ func (q *listAsk) labels(ctx context.Context) (*rowList, error) {
 	var l *rowList
 	var err error
 	switch {
+	case q.logs != nil && q.logs.fields:
+		l, err = q.logFields(ctx)
+	case q.logs != nil:
+		l, err = q.logLabels(ctx)
 	case q.metric != "":
 		l, err = q.ofMetric(ctx)
 	case q.only != nil:
@@ -244,7 +258,11 @@ func (q *listAsk) boardUses(ctx context.Context) (*boardUses, error) {
 	if !q.uses {
 		return &boardUses{}, nil
 	}
-	u, err := q.promAsk.uses(ctx)
+	read := q.promAsk.uses
+	if q.logs != nil {
+		read = q.logUses
+	}
+	u, err := read(ctx)
 	if err != nil {
 		u = &boardUses{}
 	}
@@ -258,6 +276,7 @@ func (u *boardUses) of(label, value string) int64 {
 // listSample is the series of some metrics, from which examples are taken where a list isn't whole (T07-037).
 type listSample struct {
 	metrics int
+	guessed bool // without the names of all metrics, though there are some that aren't counted
 	tables  map[string]*pulsusdb.SeriesTable
 	many    map[string]bool // labels that have very many values, by the look of it
 	at      time.Time
@@ -265,16 +284,13 @@ type listSample struct {
 
 // sample is the one for every matcher, of the last day of the window. Nil: there is none, or it isn't read for who doesn't wait.
 func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
-	none, _ := promplan.ReadMatchers(nil, nil)
-	all := q.lastDay()
-	all.m = none
-	k := all.key("sample")
+	all, k := q.sampling()
 	v, _, err := all.current(ctx, &q.p.tables, k, listWay{outside: true, spare: true}, func(ctx context.Context) (found, error) {
 		if q.p.a.budget() > 1 { // it serves everybody, but doesn't keep them from the only place
 			q.p.a.flights.stay(k)
 		}
 		var names []string
-		if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
+		if v, _, ok := q.p.kept.get(q.key("names", "", all.m.Key()), promStartOldest); ok {
 			names = v.(*textList).texts
 		}
 		return all.readSample(ctx, names)
@@ -286,6 +302,34 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 		return nil, err
 	}
 	return v.(*listSample), nil
+}
+
+// sampling is q for the sample, and its key.
+func (q *listAsk) sampling() (all *listAsk, key string) {
+	all = q.lastDay()
+	all.m, _ = promplan.ReadMatchers(nil, nil)
+	return all, all.key("sample")
+}
+
+// sampleAgain makes the sample anew with the names of all metrics, which have just been read, if it was made without them. The old one
+// serves meanwhile.
+func (q *listAsk) sampleAgain(ctx context.Context, names []string) {
+	all, k := q.sampling()
+	for range 2 { // the first may only wait for the one that is being made without them
+		v, _, ok := q.p.tables.get(k, promStartOldest)
+		if s, _ := v.(*listSample); ok && (s == nil || !s.guessed) {
+			return
+		}
+		if !ok && q.p.a.flights.over(k) == nil {
+			return // nobody has asked for one
+		}
+		_, _, _ = all.listRead(ctx, &q.p.tables, k, promListAge, listWay{outside: true, spare: true, anew: true}, func(ctx context.Context) (found, error) {
+			if q.p.a.budget() > 1 {
+				q.p.a.flights.stay(k)
+			}
+			return all.readSample(ctx, names)
+		})
+	}
 }
 
 // readSample chooses the metrics and reads their series. Where those that aren't counted turn out far smaller than reckoned there is
@@ -308,7 +352,7 @@ func (q *listAsk) readSample(ctx context.Context, names []string) (found, error)
 			}
 		}
 	}
-	s := &listSample{tables: map[string]*pulsusdb.SeriesTable{}, many: map[string]bool{}, at: q.p.kept.now()}
+	s := &listSample{tables: map[string]*pulsusdb.SeriesTable{}, many: map[string]bool{}, at: q.p.kept.now(), guessed: names == nil && rest > 0}
 	out := found{v: s}
 	for range 2 {
 		some := sampleOf(names, x.of, rest)
@@ -466,7 +510,7 @@ func (s *listSample) values(ctx context.Context, q *listAsk) (map[string]int, er
 
 // manyKey is that of a label with very many values, for the same filters.
 func (q *listAsk) manyKey(label string) string {
-	return key(q.rc, "many", label, q.m.Without(label).Key())
+	return key(q.rc, q.kind("many"), label, q.m.Without(label).Key())
 }
 
 // learnMany remembers what a read of all values of a label has shown.
@@ -664,14 +708,19 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 	out := api.ListNamesResponse{Listed: h.Listed, Reason: h.Reason, Total: h.Total, MinFind: l.minFind, RetryAt: h.RetryAt, Window: h.Window, Basis: h.Basis,
 		Missing: h.Missing, Completeness: h.Completeness, Changed: q.changed(l.name)}
 	var guessed *listSample
-	if !q.narrow { // under a filter it may have few
+	if !q.narrow && q.logs == nil { // under a filter it may have few
 		hand := *q
 		hand.wait = false
 		guessed, _ = hand.sample(context.Background())
 	}
 	out.Items, out.Next = pageOf(q, l.name, l.rows, q.place, func(x listRow) api.ListName {
 		y := api.ListName{Name: x.name, Uses: x.uses, Checked: x.checked, Values: x.count, Many: x.many}
-		if q.metric == "" && x.count == nil {
+		if x.field != nil {
+			f := *x.field
+			f.Values = f.Values[:min(countedValues, len(f.Values))]
+			y.Field = new(api.LogField)
+			*y.Field = toLogField(f)
+		} else if q.metric == "" && x.count == nil {
 			var since time.Time
 			y.Values, y.Many, since = q.known(x.name, promListAge)
 			if at.add(since); y.Values == nil {
@@ -681,6 +730,9 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 		return y
 	})
 	out.AsOf = at.ms(q.p.a.q.now())
+	if l.of != nil {
+		out.Sample, out.Level = &l.of.sample, l.of.level
+	}
 	return out
 }
 

@@ -1,5 +1,5 @@
 /** The lists and small charts of the PromQL page (T07-036 to T07-038): what the server is asked and answers. */
-import type { MetricKind } from '../explore/metricKind';
+import type { ListsApi } from './lists';
 import type { LabelFilter } from './types';
 
 export interface PromMatcher {
@@ -15,66 +15,6 @@ export interface PromAsk {
   readonly filters?: readonly LabelFilter[];
   readonly fromMs: number;
   readonly toMs: number;
-}
-
-export interface StartMetric {
-  readonly name: string;
-  readonly type: MetricKind;
-  /** '': not known. */
-  readonly help: string;
-  readonly unit: string;
-  /** null: not known. */
-  readonly series: number | null;
-  /** Queries on shared boards that name it. */
-  readonly uses: number;
-}
-
-export interface StartLabel {
-  readonly name: string;
-  readonly uses: number;
-  /** Of the sampled metrics, those that have it. */
-  readonly metrics: number;
-}
-
-/** What couldn't be read. */
-export type StartPart = 'types' | 'series' | 'sample' | 'uses';
-
-export interface StartMetrics {
-  /** The most used first, then by name. */
-  readonly metrics: readonly StartMetric[];
-  readonly missing: readonly StartPart[];
-  /** There are more than those listed. */
-  readonly cut: boolean;
-}
-
-export interface StartLabels {
-  readonly labels: readonly StartLabel[];
-  readonly missing: readonly StartPart[];
-  readonly cut: boolean;
-}
-
-export interface PromNames {
-  readonly names: readonly string[];
-  readonly cut: boolean;
-}
-
-export interface LabelHead {
-  readonly name: string;
-  /** Values; with `capped` at least so many. */
-  readonly distinct: number;
-  readonly capped: boolean;
-  /** The first values, each with the metrics that have it; null: not read. */
-  readonly items: readonly { readonly value: string; readonly metrics: number | null }[];
-  readonly failed?: boolean;
-}
-
-export interface FoundValues {
-  readonly found: readonly { readonly label: string; readonly value: string }[];
-  /** There are more in the labels that were looked in. */
-  readonly more: boolean;
-  /** Labels looked in so far, and all there are. */
-  readonly searched: number;
-  readonly of: number;
 }
 
 export interface FacetsAsk extends PromAsk {
@@ -152,37 +92,8 @@ export interface PromPreview {
   readonly reason?: 'too_many' | 'no_data' | 'failed';
 }
 
-/** Errors as `queryRange`; `tooBroad` with a `hint` when a list would need too many reads. */
-export interface PromBrowseApi {
-  startMetrics(tenant: string, signal?: AbortSignal): Promise<StartMetrics>;
-  /** Takes some seconds the first time. */
-  startLabels(tenant: string, signal?: AbortSignal): Promise<StartLabels>;
-  lists(
-    tenant: string,
-    ask: PromAsk & { readonly want: 'names' | 'labels'; readonly contains?: string },
-    signal?: AbortSignal,
-  ): Promise<PromNames>;
-  /** `labels` times `values` is at most 36. */
-  heads(
-    tenant: string,
-    ask: PromAsk & {
-      readonly labels: readonly string[];
-      readonly values?: number;
-      readonly only?: readonly string[];
-    },
-    signal?: AbortSignal,
-  ): Promise<readonly LabelHead[]>;
-  /** Without `label` over all labels, in steps: `after` is `searched` of the step before. */
-  values(
-    tenant: string,
-    ask: PromAsk & {
-      readonly contains: string;
-      readonly label?: string;
-      readonly after?: number;
-      readonly limit?: number;
-    },
-    signal?: AbortSignal,
-  ): Promise<FoundValues>;
+/** Errors as `queryRange`. */
+export interface PromBrowseApi extends ListsApi {
   facets(tenant: string, ask: FacetsAsk, signal?: AbortSignal): Promise<Facets>;
   pairing(tenant: string, ask: PairingAsk, signal?: AbortSignal): Promise<Pairing>;
   /** The metrics that can lend a label to this one, those that pair most first. */
