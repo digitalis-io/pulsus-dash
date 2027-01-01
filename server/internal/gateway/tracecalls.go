@@ -164,6 +164,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		names = append([]traceplan.Attribute{*c.outside}, names...)
 	}
 	count := newCallCount(c.split, names[:min(len(names), callOutside)], c.outside != nil)
+	count.blind = first > 0 && (failed[0] != nil || ofNames.Stopped)
 	reads, ofSteps, err := a.callReads(q, q.listWindow, sample, count)
 	if err != nil {
 		return out, err

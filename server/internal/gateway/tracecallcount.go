@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -23,6 +24,8 @@ const (
 	callTextsHeld, callTextLength = 200, 256
 	// callSameSide is the share of the recorded calls with one text that must go to one place, for the text to be able to name it.
 	callSameSide = 0.9
+	// callShortText is how many bytes the texts of an attribute with many of them may have on average for it to be read.
+	callShortText = 64
 )
 
 // callPlace is a value of what splits, by the steps of the sample.
@@ -65,17 +68,28 @@ type sendKind struct {
 	texts [callOutside]int16
 }
 
-// severalPlaces is the target of calls that are alike and go to more than one.
-const severalPlaces = -1
+// takenKind is calls that are alike and went to one place.
+type takenKind struct {
+	sendKind
+	to int32
+}
+
+// What a step has instead of the number of a text: nothing, or one that isn't held, as it is too long, no text, or one too many.
+const (
+	noText      = -1
+	refusedText = -2
+)
 
 // outsideText is what is known of an attribute that may name what records nothing.
 type outsideText struct {
-	known  map[string]int16
-	texts  []string
-	sent   map[int16]int64           // calls that nobody recorded taking, by text
-	fresh  int64                     // of these, those with a text that the step above doesn't have
-	inner  int64                     // the same of steps within a place that send nothing
-	placed map[int16]map[int32]int64 // recorded calls by text and by who took them
+	known      map[pulsusdb.TraceValue]int16
+	texts      []pulsusdb.TraceValue
+	refused    bool                      // there was one that isn't held
+	sent       map[int16]int64           // calls that nobody recorded taking, by text
+	fresh      int64                     // of these, those with a text that the step above doesn't have
+	inner      int64                     // the same of steps within a place that send nothing
+	placed     map[int16]map[int32]int64 // recorded calls by text and by who took them
+	have, fine int64                     // steps that sent and have one, and those of them that didn't fail
 }
 
 // callCount counts the calls of a sample of traces, one trace after the other, by reads that run at once.
@@ -95,16 +109,19 @@ type callCount struct {
 	room                                                int
 	pairs                                               map[[2]int32]*callSum
 	sent                                                map[sendKind]*callSum // that nobody recorded taking
-	targets                                             map[sendKind]int32    // of those that somebody did
-	texts                                               []outsideText
-	sentAll, innerAll                                   int64
+	taken                                               map[takenKind]int64   // that somebody did
+	sending, fine                                       int64                 // steps that sent a call, and those of them that didn't fail
+	// blind: an attribute that may tell who was called couldn't be looked at.
+	blind             bool
+	texts             []outsideText
+	sentAll, innerAll int64
 }
 
 func newCallCount(split traceplan.Attribute, names []traceplan.Attribute, fixed bool) *callCount {
 	c := &callCount{split: split, names: names, fixed: fixed, seed: maphash.MakeSeed(), at: map[pulsusdb.TraceValue]int32{}, pairs: map[[2]int32]*callSum{},
-		sent: map[sendKind]*callSum{}, targets: map[sendKind]int32{}, texts: make([]outsideText, len(names))}
+		sent: map[sendKind]*callSum{}, taken: map[takenKind]int64{}, texts: make([]outsideText, len(names))}
 	for i := range c.texts {
-		c.texts[i] = outsideText{known: map[string]int16{}, sent: map[int16]int64{}, placed: map[int16]map[int32]int64{}}
+		c.texts[i] = outsideText{known: map[pulsusdb.TraceValue]int16{}, sent: map[int16]int64{}, placed: map[int16]map[int32]int64{}}
 	}
 	return c
 }
@@ -131,20 +148,23 @@ func (c *callCount) place(v pulsusdb.TraceValue) int32 {
 	return at
 }
 
-// text is the number of a step's text for the k-th name; -1 when it has none that can name anything.
+// text is the number of a step's text for the k-th name, or why it has none. The one that was asked for may also be a number.
 func (c *callCount) text(s *pulsusdb.StepOf, k int) int16 {
 	v := s.Values[len(s.Values)-len(c.names)+k]
-	if v.Type != "string" || v.Value == "" || len(v.Value) > callTextLength {
-		return -1
+	asked := k == 0 && c.fixed
+	if v.Type == "" || v.Type == "string" && v.Value == "" {
+		return noText
 	}
 	x := &c.texts[k]
-	at, ok := x.known[v.Value]
+	at, ok := x.known[v]
 	if !ok {
-		if len(x.texts) == callTextsHeld {
-			return -1
+		if v.Type == pulsusdb.ListValue || v.Type != "string" && !asked || len(v.Value) > callTextLength || len(x.texts) == callTextsHeld {
+			x.refused = true
+			return refusedText
 		}
 		at = int16(len(x.texts)) //nolint:gosec // few
-		x.known[v.Value], x.texts = at, append(x.texts, v.Value)
+		v.Value = strings.Clone(v.Value)
+		x.known[v], x.texts = at, append(x.texts, v)
 	}
 	return at
 }
@@ -190,7 +210,7 @@ func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
 		one := callStepOf{in: c.place(v), parent: tree.Parent[i], name: maphash.String(c.seed, s.Name), ns: s.End - s.Start,
 			kind: s.Kind, status: s.Status, flags: s.Flags, took: tree.Took(at), begins: tree.Began(at)}
 		for k := range one.texts {
-			if one.texts[k] = -1; k < len(c.names) {
+			if one.texts[k] = noText; k < len(c.names) {
 				one.texts[k] = c.text(s, k)
 			}
 		}
@@ -293,20 +313,32 @@ func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
 		c.pairs[[2]int32{from, to}] = pair
 	}
 	pair.add(call)
-	if s.kind != tracefacts.Client && s.kind != tracefacts.Producer {
+	if call.Sent < 0 {
 		return
 	}
-	k := sendKind{from: from, name: s.name, texts: s.texts}
-	if was, ok := c.targets[k]; ok && was != to {
-		to = severalPlaces
-	}
-	c.targets[k] = to
-	for i, v := range k.texts {
+	s = &steps[call.Sent]
+	c.hasSent(s)
+	c.taken[takenKind{sendKind{from: from, name: s.name, texts: s.texts}, to}]++
+	for i, v := range s.texts {
 		if v >= 0 {
 			if c.texts[i].placed[v] == nil {
 				c.texts[i].placed[v] = map[int32]int64{}
 			}
-			c.texts[i].placed[v][steps[call.To].in]++
+			c.texts[i].placed[v][to]++
+		}
+	}
+}
+
+// hasSent looks at which names a step that sent a call has, and whether it failed.
+func (c *callCount) hasSent(s *callStepOf) {
+	fine := int64(1)
+	if s.status == tracefacts.Failed {
+		fine = 0
+	}
+	c.sending, c.fine = c.sending+1, c.fine+fine
+	for i, v := range s.texts {
+		if v != noText {
+			c.texts[i].have, c.texts[i].fine = c.texts[i].have+1, c.texts[i].fine+fine
 		}
 	}
 }
@@ -317,6 +349,7 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 	if s.in < 0 {
 		return
 	}
+	c.hasSent(s)
 	k := sendKind{from: s.in, name: s.name, texts: s.texts}
 	sum := c.sent[k]
 	if sum == nil {
@@ -336,6 +369,11 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 	}
 }
 
+// ofFailures: nearly all steps that have the attribute failed, and others that send didn't. So it says what went wrong, not who was called.
+func (c *callCount) ofFailures(k int) bool {
+	return c.fine > 0 && c.texts[k].fine*20 < c.texts[k].have
+}
+
 // naming are the places in names of the attributes that name what records nothing, in the order in which they are tried: as T23-041 chooses what
 // splits, a text is to be new at a call to elsewhere and not within a place. An attribute whose texts go to several places that did record is none: it
 // says how somebody was called, not who. One with a single text comes after all others, since it tells nothing apart.
@@ -349,11 +387,11 @@ func (c *callCount) naming() []int {
 		x := &c.texts[i]
 		one := choice{at: i, texts: len(x.sent), score: shareOf(x.fresh, c.sentAll) - shareOf(x.inner, c.innerAll)}
 		for v := range x.sent {
-			one.long += len(x.texts[v])
+			one.long += len(x.texts[v].Value)
 		}
 		if i == 0 && c.fixed {
 			one.score = math.Inf(1)
-		} else if one.texts == 0 || one.texts > tracefacts.MaxSplitValues || one.score <= 0 || !x.oneSided() {
+		} else if one.texts == 0 || one.texts > tracefacts.MaxSplitValues || one.score <= 0 || !x.oneSided() || c.ofFailures(i) {
 			continue
 		}
 		out = append(out, one)
@@ -629,7 +667,7 @@ func times(scale *float64, n int64) *float64 {
 	return &v
 }
 
-// links are the calls between boxes. A call that nobody recorded taking goes to where all recorded ones like it go, whose other side must be late, lost or
+// links are the calls between boxes. A call that nobody recorded taking goes to who was called (placeLost), whose side must be late, lost or
 // down; else to a box for the text that names it, or to one for all of which nobody says where they went. Those boxes are added to all.
 func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCallsResponse, scale func(whole bool) *float64) []*callLink {
 	at := map[[2]*callBox]*callLink{}
@@ -671,15 +709,17 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 		text int16
 	}
 	outside := map[outsideKey]*callBox{}
+	placed := c.placeLost()
 	for k, sum := range c.sent {
-		if to, ok := c.targets[k]; ok && to != severalPlaces {
+		if to, ok := placed[k]; ok {
 			c.otherSide += int(sum.n)
 			add(k.from, places[to], &callSum{n: sum.n, failed: sum.failed, waited: sum.waited, told: sum.told}, true)
 			continue
 		}
 		key := outsideKey{-1, -1}
 		for _, i := range naming {
-			if k.texts[i] >= 0 {
+			// A text with which somebody was reached who recorded it doesn't name somebody who doesn't.
+			if k.texts[i] >= 0 && (i == 0 && c.fixed || len(c.texts[i].placed[k.texts[i]]) == 0) {
 				key = outsideKey{i, k.texts[i]}
 				break
 			}
@@ -688,7 +728,7 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 		if b == nil {
 			b = &callBox{sampled: true, seen: true}
 			if key.name >= 0 {
-				b.name, b.value = &c.names[key.name], pulsusdb.TraceValue{Type: "string", Value: c.texts[key.name].texts[key.text]}
+				b.name, b.value = &c.names[key.name], c.texts[key.name].texts[key.text]
 			}
 			outside[key] = b
 			*all = append(*all, b)
@@ -749,12 +789,14 @@ func (c *callCount) say(s *leftOut) {
 	}
 }
 
-// pickOutside takes the attributes that seem to say what a step calls: steps that send have them as text and others don't, and not each its own.
+// pickOutside takes the attributes that seem to say what a step calls: steps that send have them as text and others don't, and not each its own. After them come
+// those that may still tell who was called.
 func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
 	type seen struct {
 		total, none [2]float64 // of steps that send, and of others
 		values      int
 		listed      float64
+		long        int // bytes of those listed
 	}
 	all := totalsOf(ns)
 	each := map[traceplan.Attribute]*seen{}
@@ -781,6 +823,7 @@ func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
 			case side == selected && l.Type == "string":
 				x.values++
 				x.listed += ns[i].Value
+				x.long += len(l.Value)
 			}
 		}
 	}
@@ -789,19 +832,25 @@ func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
 		values int
 		score  float64
 		have   [2]float64
+		rest   bool // it may tell who was called, but doesn't tell steps that send from others
 	}
 	var list []choice
 	for at, x := range each {
 		c := choice{at: at, values: x.values, have: [2]float64{x.total[0] - x.none[0], x.total[1] - x.none[1]}}
 		c.score = c.have[0]/max(1, float64(all[0])) - c.have[1]/max(1, float64(all[1]))
-		// With 24 values of the same weight the ten listed would have ten parts of 24.
-		if x.values == 0 || c.score <= 0 || x.values >= compareValues && x.listed < 0.4*c.have[0] {
+		if x.values == 0 {
+			continue
+		}
+		// With 24 values of the same weight the ten listed would have ten parts of 24. One with more can't name boxes, but if its texts are
+		// short, as addresses are, they tell who was called and who wasn't.
+		many := x.values >= compareValues && x.listed < 0.4*c.have[0]
+		if c.rest = c.score <= 0 || many; c.rest && (2*c.have[0] < float64(all[0]) || many && x.long > callShortText*x.values) {
 			continue
 		}
 		list = append(list, c)
 	}
 	slices.SortFunc(list, func(x, y choice) int {
-		return cmp.Or(cmp.Compare(y.score, x.score), -compareBool(x.values > 1, y.values > 1), cmp.Compare(len(x.at.Key), len(y.at.Key)), cmp.Compare(x.at.Key, y.at.Key))
+		return cmp.Or(compareBool(x.rest, y.rest), cmp.Compare(y.score, x.score), -compareBool(x.values > 1, y.values > 1), cmp.Compare(len(x.at.Key), len(y.at.Key)), cmp.Compare(x.at.Key, y.at.Key))
 	})
 	var out []traceplan.Attribute
 	alike := map[[2]float64]bool{}

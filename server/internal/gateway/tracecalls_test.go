@@ -340,7 +340,10 @@ func senders(key string, texts ...string) string {
 // onBothSides is the same of one that the steps which are called have as often, with texts of their own.
 func onBothSides(key string, texts ...string) string {
 	meta := func(m string) string { return lbl("__meta_type", "stringValue", m) }
-	out := []string{series(100, meta("selection_total"), lbl("kind", "stringValue", "nil")), series(100, meta("baseline_total"), lbl("kind", "stringValue", "nil"))}
+	var out []string
+	for _, side := range []string{"selection_total", "baseline_total"} {
+		out = append(out, series(100, meta(side), lbl("kind", "stringValue", "nil")), series(100, meta(side), lbl("span."+key, "stringValue", "nil")))
+	}
 	for _, v := range texts {
 		for _, side := range []string{"selection", "baseline"} {
 			out = append(out, series(100/len(texts), meta(side), lbl("span."+key, "stringValue", v)))
