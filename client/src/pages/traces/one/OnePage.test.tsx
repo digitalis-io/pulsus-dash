@@ -288,13 +288,15 @@ describe('a trace that nothing splits', () => {
     rows.focus();
     // From the run that held longest: the row below it, and back.
     await user.keyboard('{ArrowDown}');
-    expect(screen.getByText(/: sign pictures, /)).toBeInTheDocument();
+    expect(await screen.findByText(/: sign pictures, /)).toBeInTheDocument();
     await user.keyboard('{ArrowUp}');
-    expect(screen.getByText(/^18 × SELECT stock, folded\. Space opens them/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^18 × SELECT stock, folded\. Space opens them/),
+    ).toBeInTheDocument();
     await user.keyboard(' ');
     expect(await screen.findByText('12 steps folded into 1 row')).toBeInTheDocument();
     await user.keyboard('{ArrowDown}');
-    expect(screen.getByText(/: SELECT stock, /)).toBeInTheDocument();
+    expect(await screen.findByText(/: SELECT stock, /)).toBeInTheDocument();
     await user.keyboard(' ');
     expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
   });
@@ -484,7 +486,7 @@ describe('a trace that isn’t whole', () => {
     await user.click(await screen.findByRole('button', { name: 'Read again' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The connection broke off.');
     // Another split is worked out, and a step not opened before has its attributes.
-    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
+    await user.click(screen.getByRole('button', { name: /: change what the rows are$/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: /name of the step/ }));
     const sheet = await openFromTable(user, 'root', 0);
     expect(await within(sheet).findAllByText('None')).toHaveLength(2);
