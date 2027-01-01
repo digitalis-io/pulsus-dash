@@ -33,6 +33,15 @@ import (
 // DASH_GONE_RUNS sets the runs per version of PostgreSQL (60), DASH_GONE_FIRST the first seed, a multiple of 5.
 func TestNobodyHearsAnUnseenEnd(t *testing.T) { unseenRuns(t, 0, 60) }
 
+// TestNobodyHearsAnUnseenEndFound: the runs that found a fault: an alert without data, seen fine at last, was told once more as open by a deadline between
+// the two; and an Error that people were told of was over without a word, since the rule had stopped telling of the missing data before it.
+func TestNobodyHearsAnUnseenEndFound(t *testing.T) {
+	t.Setenv("DASH_GONE_RUNS", "")
+	t.Setenv("DASH_GONE_FIRST", "")
+	unseenRuns(t, 145, 5)
+	unseenRuns(t, 230, 5)
+}
+
 func unseenRuns(t *testing.T, from, runs int) {
 	for name, v := range map[string]*int{"DASH_GONE_RUNS": &runs, "DASH_GONE_FIRST": &from} {
 		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
@@ -250,6 +259,9 @@ func (m *goneModel) decide(t *testing.T) {
 				m.fail(t, "pod %d is told as over, which wasn't seen fine", pod+1)
 			}
 			m.pods[pod].says = ""
+			for _, page := range m.pages { // an incident hears nothing of it while others of it go on
+				delete(page, pod)
+			}
 		}
 	}
 	for pod := range moved {
