@@ -12,6 +12,8 @@ export type Said =
       readonly maybe: readonly MapBox[];
       /** All others that need one. */
       readonly more: number;
+      /** It is only slow, while many calls to another fail, as those who made them say: the worst of them. */
+      readonly lost: MapBox | null;
     }
   | {
       /** No box does, but calls fail, as those who made them say. */
@@ -91,11 +93,18 @@ export function saidOf({ boxes, lines }: MapData): Said {
       ? []
       : boxes.filter((b) => (b.untold?.failed ?? 0) > 0).sort((a, b) => failures(b) - failures(a));
   const told = new Set([box, ...waits, ...maybe]);
+  const [lost] =
+    worst === 'failed'
+      ? []
+      : boxes
+          .filter((b) => !told.has(b) && b.look === null && (b.seen?.count ?? 0) >= LEAST)
+          .sort((a, b) => failures(b) - failures(a));
   return {
     t: 'look',
     box,
     waits,
     maybe,
+    lost: lost ?? null,
     more: [...look.values()].filter((b) => !told.has(b)).length,
   };
 }

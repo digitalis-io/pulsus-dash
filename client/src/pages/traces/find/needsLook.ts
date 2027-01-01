@@ -16,6 +16,7 @@ export interface ListRow {
   readonly times: number | null;
   /** That says something. */
   readonly isSlow: boolean;
+  readonly isUsual: boolean;
   readonly why: 'failed' | 'slow' | null;
   readonly line: readonly number[];
 }
@@ -38,7 +39,7 @@ export function listOf(
     const own = usual.get(key);
     const failed = share(g);
     const p95 = g.p95_ns ?? null;
-    const { why, times, isSlow } = needOf(
+    const { why, times, isSlow, isUsual } = needOf(
       { count: g.count, failed, p95 },
       own === undefined ? null : { count: own.count, failed: share(own), p95: own.p95_ns ?? null },
     );
@@ -46,7 +47,7 @@ export function listOf(
     const weight = why === 'failed' ? 1e6 * (1 + failed) : (times ?? 0);
     const value = g.values[0] ?? null;
     const line = g.line ?? [];
-    return { key, value, count: g.count, failed, p95, times, isSlow, why, line, weight };
+    return { key, value, count: g.count, failed, p95, times, isSlow, isUsual, why, line, weight };
   });
   const by = (f: (r: (typeof all)[number]) => number) => (a: (typeof all)[number], b: typeof a) =>
     f(b) - f(a) || (a.key < b.key ? -1 : 1);
