@@ -51,6 +51,8 @@ func TestUnseenEnd(t *testing.T) {
 		"NoData of an alert that fired, then NaN":    {CoreRule{NoDataAlert: true}, []unseenStep{{'b', 1, 1}, {'n', 3, 1}, {'q', 3, 1}}, NoData},
 		"flapping and damped, paused, without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
 			{'f', 1, 1}, {'b', 3, 1}, {'p', 1, 1}, {'n', 2, 1}}, Firing},
+		"flapping and damped, paused, seen fine, paused, without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1},
+			{'b', 1, 1}, {'f', 1, 1}, {'b', 2, 1}, {'p', 2, 1}, {'f', 1, 1}, {'p', 1, 1}, {'n', 1, 1}}, Normal},
 		"flapping and damped, paused, an hour without data": {CoreRule{Damping: true}, []unseenStep{{'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1}, {'f', 1, 1}, {'b', 1, 1},
 			{'f', 1, 1}, {'b', 3, 1}, {'p', 1, 1}, {'n', hour + 2, 1}}, Normal},
 	} {
@@ -201,6 +203,7 @@ func TestUnseenRandom(t *testing.T) {
 		open, last := State(""), Normal // what was told and not seen fine since; the last state told in which an alert is open
 		var run []byte
 		what := byte('f')
+		fired := false // found bad since it was seen fine
 		read := func(recs []Transition, goesOn bool) {
 			for _, r := range recs {
 				if !r.Outbox {
@@ -233,12 +236,21 @@ func TestUnseenRandom(t *testing.T) {
 			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'q': {Kind: ResultValue, Value: math.NaN()},
 				'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
 			run = append(run, what)
+			if what == 'f' && !absence {
+				fired = false
+			}
 			fine := what == 'f' || absence && (what == 'b' || what == 'q') || what == 'e' && rule.Error == PolicyOK
 			if fine || open == NoData && (what == 'b' || what == 'q' && s.Unseen != Firing) {
 				open = ""
 			}
 			was := s.State
 			var recs []Transition
+			defer func() {
+				if !fired && s.State == Firing && what != 'b' && !absence {
+					t.Fatalf("seed %d, %s: firing, though it was seen fine and not bad since", seed, run)
+				}
+				fired = fired || what == 'b'
+			}()
 			s, recs = Step(s, TickInput{T: at, Result: r}, rule)
 			if s.State == NoData && was != NoData && !rule.NoDataAlert {
 				t.Fatalf("seed %d, %s: NoData, of which the rule doesn't tell", seed, run)
