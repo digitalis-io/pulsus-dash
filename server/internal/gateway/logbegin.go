@@ -552,9 +552,7 @@ func (b *beginAsk) search(ctx context.Context, label beginLabel) (big []string, 
 			unread = left
 		}
 		group := s.next(unread, now)
-		if logplan.FitPlaces(group) < len(group) {
-			return nil, 0, errTooLarge
-		}
+		group = group[:logplan.FitPlaces(group)]
 		switch x, err := b.sizes(ctx, label.name, logplan.In(label.name, group...)); {
 		case err == nil:
 			s.counted(group, now)
