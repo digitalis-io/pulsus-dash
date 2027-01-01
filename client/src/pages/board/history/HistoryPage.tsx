@@ -19,6 +19,7 @@ import { usePageTitle } from '../../../shell/PageTitle';
 import { AreaGlyph } from '../../../shell/tree/FolderGlyph';
 import { contextSearchString } from '../../../state/contextSearch';
 import { useClock, useTimeContext } from '../../../state/useTimeContext';
+import { StateEncoding } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
 import { rowsOf, timeOf, writtenInPersonal, type Row, type Span } from './fold';
 import styles from './History.module.css';
@@ -236,6 +237,9 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
       </div>
       {isOld && (
         <div ref={notice} className={cx(styles['old'])}>
+          <span className={StateEncoding.degraded.className} aria-hidden="true">
+            {StateEncoding.degraded.glyph}
+          </span>
           {q.isFetching ? <p role="status">{tbh('loading')}</p> : <p role="alert">{tbh('old')}</p>}
           <Button
             onPress={() => {

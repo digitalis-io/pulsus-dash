@@ -34,9 +34,7 @@
 
 /* Over a list that couldn't be read again. */
 .old {
-  position: relative;
   display: flex;
-  overflow: clip;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -47,17 +45,8 @@
   box-shadow: var(--elevation-card);
 }
 
-.old::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: calc(var(--space-0-5) * 1.5);
-  background: var(--degraded);
-  content: '';
-}
-
 .old p {
+  flex: 1;
   margin: 0;
 }
 
