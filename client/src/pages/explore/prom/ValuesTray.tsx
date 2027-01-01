@@ -547,7 +547,10 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   const ofAny = useListNote(found);
   const isOpen = ['many', 'refused', 'busy', 'reading'].includes(found.state);
   const said = isListed ? part : isAnywhere && isOpen ? ofAny : null;
-  const onEnter = useEnter(words, !isListed || look.isAnswered, () => {
+  const isAnswered = isListed
+    ? look.isAnswered
+    : !isAnywhere || (words === rested && found.isAnswered);
+  const onEnter = useEnter(words, isAnswered, () => {
     const v = items.find((x) => x.what === 'value');
     if (v?.what === 'value') tick(v.v, false);
   });

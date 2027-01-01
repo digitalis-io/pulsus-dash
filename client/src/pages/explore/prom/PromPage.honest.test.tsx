@@ -239,6 +239,22 @@ describe('unit:prom-lists-honest the pickers of labels', () => {
   });
 });
 
+describe('unit:prom-lists-honest Enter in all labels', () => {
+  it('waits for the answer, and another press ends it', async () => {
+    const p = await openProm();
+    search('value', 'eu-1');
+    enter('value');
+    await waitText(p, '{cluster="eu-1"}');
+    cleanup();
+    const other = await openProm();
+    search('value', 'eu-1');
+    enter('value');
+    await press('function', /^max, /);
+    await later(REST_MS + 200);
+    expect(other.text()).not.toContain('eu-1');
+  });
+});
+
 describe('unit:prom-lists-honest the second of two metrics', () => {
   it('is found by two words, also far down; histograms lend nothing by their bare name', async () => {
     const { api } = withNames((a) => {
