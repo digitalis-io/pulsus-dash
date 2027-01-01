@@ -6,6 +6,8 @@ export interface Frame {
   /** The columns are a strip of their heads. */
   readonly isFolded: boolean;
   readonly onUnfold: () => void;
+  /** Null: they stay open, as on a phone and in a dialog. */
+  readonly onFold: (() => void) | null;
   /** Filled by the columns with how to go into them. */
   readonly control: (c: TraysControl) => void;
 }
@@ -13,5 +15,6 @@ export interface Frame {
 export const FrameContext = createContext<Frame>({
   isFolded: false,
   onUnfold: () => undefined,
+  onFold: null,
   control: () => undefined,
 });

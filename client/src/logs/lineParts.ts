@@ -19,8 +19,8 @@ export interface LinePart {
   readonly ink?: Ink;
 }
 
-/** What to light in the lines; null where lines have no parts. */
-export const LinePartsContext = createContext<{ readonly lit: RegExp | null } | null>(null);
+/** What to light in the lines: what a page's query looks for. */
+export const LinePartsContext = createContext<{ readonly lit: RegExp | null }>({ lit: null });
 
 /** How many letters of a line are in sight; null where all of it is. */
 export const LineRoomContext = createContext<number | null>(null);

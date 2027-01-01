@@ -5,7 +5,7 @@
  * failed one keeps nothing else waiting.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
 import { attributeText } from '../../../api/traces';
@@ -33,7 +33,9 @@ import { useFindParams } from '../../../state/useFindParams';
 import { whyWords } from '../../../traces/query/chips';
 import type { Edit } from '../../../traces/query/edit';
 import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
-import { PageSwitch } from '../../explore/browse/PageSwitch';
+import { ExplorerLayout } from '../../explore/browse/ExplorerLayout';
+import frame from '../../explore/browse/frame.module.css';
+import { focusRun } from '../../explore/browse/QueryActions';
 import { likedSplit, likeSplit } from '../one/liked';
 import { tagsQuery } from '../reads';
 import {
@@ -54,14 +56,13 @@ import { countOf, timeOf } from './bucketGrid';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
-import { QueryCard } from './QueryCard';
+import { TracesAsked, TracesText } from './QueryCard';
 import { errorWords, leftWords } from './said';
 import { useSlowest } from './slowest';
 import { TraceList } from './TraceList';
 import { typedAs } from './typed';
 import { MOST_LISTED, useFind, useSplits, type FindScope, type ReadState } from './useFind';
 import { useQueryModules } from './useQueryModules';
-import styles from './FindPage.module.css';
 
 const NAME: TraceAttribute = { intrinsic: 'name' };
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
@@ -242,6 +243,9 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   // --- the keys ---
 
   const box = useRef<HTMLInputElement>(null);
+  const runButton = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
+  const [isListOpen, setListOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.altKey) return;
@@ -319,132 +323,136 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const { tail } = reading;
 
   return (
-    <div className={cx(styles['page'])} data-find-page="">
-      <PageSwitch page="traces" />
-      <QueryCard
-        scope={scope}
-        reading={drafted}
-        tags={tags.data ?? null}
-        tagsFailed={tags.isError}
-        onEdit={press}
-        onTyped={onTyped}
-        boxRef={box}
-        onUndo={
+    <ExplorerLayout
+      page="traces"
+      of={tenant}
+      title={tf('query.title')}
+      asked={
+        <TracesAsked
+          scope={scope}
+          reading={drafted}
+          tags={tags.data ?? null}
+          tagsFailed={tags.isError}
+          onEdit={press}
+          onTyped={onTyped}
+          boxRef={box}
+        />
+      }
+      actions={{
+        onUndo:
           query.canUndo || isDirty
             ? () => {
                 setRefused(null);
                 undo();
               }
-            : null
-        }
-        onClear={
+            : null,
+        onClear:
           q === START && !isDirty
             ? null
             : () => {
                 change(() => START);
-              }
-        }
-        modules={modules}
-        q={query.value}
-        isDirty={isDirty}
-        diagnostics={diagnostics}
-        onDraft={onDraft}
-        onRun={onRun}
-        editorRef={editor}
-        said={
-          <>
-            {refused !== null && (
-              <p role="alert" className={cx(styles['said'])}>
-                {refused}
-              </p>
-            )}
-            {isWrong && !isDirty && refused === null && (
-              <p role="alert" className={cx(styles['said'])}>
-                {errorWords(error)}
-              </p>
-            )}
-            {tail?.kind === 'count' && (
-              <p role="status" className={cx(styles['said'])}>
-                {tf('tail', { text: reading.text.slice(tail.from, tail.to) })}
-              </p>
-            )}
-            {modules.Editor === 'failed' && (
-              <p role="status" className={cx(styles['said'])}>
-                {tf('query.noEditor')}
-              </p>
-            )}
-          </>
-        }
-      />
-      <div className={cx(styles['body'])}>
-        <GroupList
-          found={{ ...found, groupsState: without(found.groupsState, isWrong) }}
-          by={by}
-          splits={splits.data ?? null}
-          fields={fields}
-          chosen={by === null ? undefined : chosenOf(reading, by)}
-          leaves={by === null ? [] : leftWords(reading, leftOut(reading, by))}
-          whyOff={(value) => {
-            const done = by === null ? null : through(q, [pressEdit(reading, by, value, sel)]);
-            return done !== null && 'refused' in done ? whyWords(done.refused) : null;
+              },
+        run: { on: onRun, isReady: isDirty, describedBy: statusId, ref: runButton },
+      }}
+      query={
+        <TracesText
+          id={statusId}
+          modules={modules}
+          q={query.value}
+          diagnostics={diagnostics}
+          onDraft={onDraft}
+          onRun={onRun}
+          onEscape={() => {
+            focusRun(runButton);
           }}
-          uncounted={why}
-          span={{ from: win.fromMs, to: win.toMs }}
-          onMenu={setMenuOpen}
-          onBy={(to) => {
-            likeSplit(to);
-            set({ by: to }, { replace: false });
-          }}
-          onPress={(value) => {
-            if (by !== null) press((r) => pressEdit(r, by, value, sel));
-          }}
-          onLong={() => {
-            setLongWanted(range);
-          }}
-        />
-        <div className={cx(styles['middle'])}>
-          <Durations
-            picture={picture}
-            state={without(found.pictureState, isWrong)}
-            ofRequests={isOfRequests(reading)}
-            uncounted={why}
-            sel={sel}
-            listed={found.listState.isOld ? null : found.listed}
-            events={found.events}
-            eventsFailed={found.eventsFailed}
-            now={anchorMs}
-            timeZone={timeZone}
-            onSelect={select}
-            onAdd={
-              why === null
-                ? (s) => {
-                    press({ do: 'add', condition: durationsOf(s) });
-                  }
-                : null
-            }
-            onZoom={(s) => {
-              dispatch({ type: 'chartWindow', fromMs: s.from, toMs: s.to });
+          editorRef={editor}
+        >
+          {refused !== null && <p role="alert">{refused}</p>}
+          {isWrong && !isDirty && refused === null && <p role="alert">{errorWords(error)}</p>}
+          {tail?.kind === 'count' && (
+            <p role="status">{tf('tail', { text: reading.text.slice(tail.from, tail.to) })}</p>
+          )}
+          {modules.Editor === 'failed' && <p role="status">{tf('query.noEditor')}</p>}
+        </TracesText>
+      }
+      pick={{
+        label: tf('by.title'),
+        isOpen: isListOpen,
+        onOpenChange: setListOpen,
+        lists: (
+          <GroupList
+            found={{ ...found, groupsState: without(found.groupsState, isWrong) }}
+            by={by}
+            splits={splits.data ?? null}
+            fields={fields}
+            chosen={by === null ? undefined : chosenOf(reading, by)}
+            leaves={by === null ? [] : leftWords(reading, leftOut(reading, by))}
+            whyOff={(value) => {
+              const done = by === null ? null : through(q, [pressEdit(reading, by, value, sel)]);
+              return done !== null && 'refused' in done ? whyWords(done.refused) : null;
             }}
-            say={announce}
-            sizeRef={stageRef}
+            uncounted={why}
+            span={{ from: win.fromMs, to: win.toMs }}
+            onMenu={setMenuOpen}
+            onBy={(to) => {
+              likeSplit(to);
+              set({ by: to }, { replace: false });
+            }}
+            onPress={(value) => {
+              if (by !== null) press((r) => pressEdit(r, by, value, sel));
+            }}
+            onLong={() => {
+              setLongWanted(range);
+            }}
           />
-          <TraceList
-            tenant={tenant}
-            listed={found.listed}
-            // What stops the picture is said there.
-            state={
-              why === null
-                ? without(found.listState, isWrong)
-                : { ...without(found.listState, isWrong), error: null }
-            }
-            isSelected={sel !== null}
-            slowest={canSlowest ? slowest : null}
-          />
-        </div>
-      </div>
-      <p aria-live="polite" className={cx(styles['srOnly'])}>
-        {said}
-      </p>
-    </div>
+        ),
+      }}
+      isLarge
+      chart={
+        <Durations
+          picture={picture}
+          state={without(found.pictureState, isWrong)}
+          ofRequests={isOfRequests(reading)}
+          uncounted={why}
+          sel={sel}
+          listed={found.listState.isOld ? null : found.listed}
+          events={found.events}
+          eventsFailed={found.eventsFailed}
+          now={anchorMs}
+          timeZone={timeZone}
+          onSelect={select}
+          onAdd={
+            why === null
+              ? (s) => {
+                  press({ do: 'add', condition: durationsOf(s) });
+                }
+              : null
+          }
+          onZoom={(s) => {
+            dispatch({ type: 'chartWindow', fromMs: s.from, toMs: s.to });
+          }}
+          say={announce}
+          sizeRef={stageRef}
+        />
+      }
+      beside={
+        <p aria-live="polite" className={cx(frame['srOnly'])}>
+          {said}
+        </p>
+      }
+    >
+      <TraceList
+        tenant={tenant}
+        listed={found.listed}
+        // What stops the picture is said there.
+        state={
+          why === null
+            ? without(found.listState, isWrong)
+            : { ...without(found.listState, isWrong), error: null }
+        }
+        isSelected={sel !== null}
+        slowest={canSlowest ? slowest : null}
+      />
+    </ExplorerLayout>
   );
 }

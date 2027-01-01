@@ -69,7 +69,9 @@ const onResize = (l: () => void): (() => void) => {
 
 /** A part of the strip, or the first. */
 const partOf = (strip: HTMLElement | null, id: string | null): HTMLElement | null =>
-  strip?.querySelector<HTMLElement>(id === null ? '[data-kind]' : `[data-kind="${id}"]`) ?? null;
+  strip?.querySelector<HTMLElement>(
+    id === null ? '[data-kind] button' : `[data-kind="${id}"] button`,
+  ) ?? null;
 
 function focusOn(el: HTMLElement | null): boolean {
   el?.focus();

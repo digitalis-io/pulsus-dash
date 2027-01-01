@@ -514,7 +514,7 @@ function MetricRow(p: {
       {/* Its room is there before it is. */}
       {as !== 'dim' && (
         <span className={cx(styles['mini'])} data-type={m.type} data-tip={about} data-mini="">
-          {chart?.points != null && <MiniLine points={chart.points} />}
+          {chart?.points != null && <MiniLine points={chart.points} filled />}
         </span>
       )}
     </TrayRow>

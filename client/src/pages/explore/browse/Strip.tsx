@@ -1,8 +1,10 @@
 /** The heads of the columns alone, each with what is chosen in it: in place of the columns, and on a phone as their tabs. */
 import type { JSX, Ref } from 'react';
-import { ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components';
 import { cx } from '../../../kit/cx';
+import { Section } from '../../../kit/Section';
+import { SegmentedControl } from '../../../kit/SegmentedControl';
 import styles from './frame.module.css';
+import { HUES } from './hues';
 
 export interface StripPart {
   /** A `TrayKind`, whose colour it has. */
@@ -10,12 +12,6 @@ export interface StripPart {
   readonly title: string;
   readonly said?: string;
 }
-
-const words = (p: StripPart): JSX.Element => (
-  <>
-    <b>{p.title}</b> {p.said !== undefined && <span>{p.said}</span>}
-  </>
-);
 
 /** A press opens the columns at this one. Out of sight it stays, so that the focus can go from it to its column. */
 export function Strip({
@@ -38,18 +34,20 @@ export function Strip({
       data-strip=""
     >
       {p.parts.map((x) => (
-        <button
+        <Section
           key={x.id}
-          type="button"
-          className={cx(styles['part'])}
+          hue={HUES[x.id as keyof typeof HUES]}
+          heading="h3"
+          title={x.title}
+          count={x.said}
+          isFilled
+          isFolded
           data-kind={x.id}
           data-tip={x.said}
-          onClick={() => {
+          onToggle={() => {
             p.onOpen(x.id);
           }}
-        >
-          {words(x)}
-        </button>
+        />
       ))}
     </div>
   );
@@ -62,21 +60,15 @@ export function Tabs(p: {
   readonly onTab: (id: string) => void;
 }): JSX.Element {
   return (
-    <ToggleButtonGroup
-      aria-label={p.label}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[p.tab]}
-      onSelectionChange={(s: Set<Key>) => {
-        for (const id of s) p.onTab(String(id));
-      }}
-      className={cx(styles['strip'])}
-    >
-      {p.parts.map((x) => (
-        <ToggleButton key={x.id} id={x.id} className={cx(styles['part'])} data-kind={x.id}>
-          {words(x)}
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
+    <SegmentedControl
+      label={p.label}
+      options={p.parts.map((x) => ({
+        id: x.id,
+        label: x.title,
+        ...(x.said === undefined ? {} : { ariaLabel: `${x.title}, ${x.said}` }),
+      }))}
+      value={p.tab}
+      onChange={p.onTab}
+    />
   );
 }

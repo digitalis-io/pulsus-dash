@@ -107,11 +107,10 @@ function RowLabels({
   );
 }
 
-/** The line in its parts where the page wants them, else as it is. Put together they are the line, codes and all. */
+/** The line in its parts. Put together they are the line, codes and all. */
 const LineText = memo(function LineText({ text }: { readonly text: string }): ReactNode {
-  const how = useContext(LinePartsContext);
-  if (how === null) return text;
-  return linePartsOf(text, how.lit).map((p, k) =>
+  const { lit } = useContext(LinePartsContext);
+  return linePartsOf(text, lit).map((p, k) =>
     p.kind === null && !p.lit && p.code === undefined && p.ink === undefined ? (
       p.text
     ) : (
@@ -130,7 +129,7 @@ const LineText = memo(function LineText({ text }: { readonly text: string }): Re
 
 /** What was found beyond the edge of the list, with its surroundings, at the end of the row. */
 const FoundBeyond = memo(function FoundBeyond({ line }: { readonly line: string }): ReactNode {
-  const lit = useContext(LinePartsContext)?.lit ?? null;
+  const lit = useContext(LinePartsContext).lit;
   const room = useContext(LineRoomContext);
   // Most lines are shorter than the list is wide.
   if (lit === null || room === null || line.length <= room) return null;

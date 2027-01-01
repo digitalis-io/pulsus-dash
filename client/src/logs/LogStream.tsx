@@ -15,7 +15,6 @@
  */
 import {
   useCallback,
-  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -50,7 +49,7 @@ import { compactRowPx } from './compactRow';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogToolbar } from './LogToolbar';
-import { LinePartsContext, LineRoomContext } from './lineParts';
+import { LineRoomContext } from './lineParts';
 import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
 import { LogScrollbar, type LogScrollbarHandle } from './LogScrollbar';
 import { heldSource, sequenceSource } from './minimap';
@@ -208,7 +207,6 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
   // On a phone every row wraps; without Wrap lines two rows of the text show.
   const wrap = wrapLines || compact;
   const selection = useSelection();
-  const hasParts = useContext(LinePartsContext) !== null;
   /** The ordinal of the focused row: when its slot shows another row, focus goes to the viewport
    *  (T25 §4.2). */
   const focusedOrd = useRef<number | null>(null);
@@ -801,7 +799,6 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
         data-wrap={wrap ? 'true' : 'false'}
         data-compact={compact ? (wrapLines ? 'whole' : 'cut') : undefined}
         data-log-stream=""
-        data-parts={hasParts ? '' : undefined}
         data-empty={nothing ? '' : undefined}
       >
         <LogToolbar

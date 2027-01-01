@@ -11,12 +11,17 @@ import { cx } from '../../../kit/cx';
 import { Dialog } from '../../../kit/Dialog';
 import { Icon } from '../../../kit/Icon';
 import { Popover } from '../../../kit/Popover';
+import row from '../../../kit/row.module.css';
+import { SearchField } from '../../../kit/SearchField';
+import { Section } from '../../../kit/Section';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { chipsOf } from '../../../traces/query/chips';
 import { readQuery } from '../../../traces/query/read';
 import { sameValue, type Value } from '../../../traces/query/value';
 import { took } from '../../../traces/draw/took';
 import browse from '../../explore/browse/browse.module.css';
+import frame from '../../explore/browse/frame.module.css';
+import { HUES } from '../../explore/browse/hues';
 import { MiniLine } from '../../explore/browse/MiniLine';
 import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
@@ -59,6 +64,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
   const { found, by, uncounted } = p;
   const { groups, groupsState: state } = found;
   const [all, setAll] = useState(false);
+  const [find, setFind] = useState('');
   const [at, setAt] = useState<string | null>(null);
   // The day before comes later and orders the rows anew: not under somebody's pointer.
   const [isOver, setOver] = useState(false);
@@ -67,7 +73,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
   if (compared.groups !== groups || (isNew && !(isOver && found.beforeIs === 'there')))
     setCompared({ before: found.before, is: found.beforeIs, groups });
   const { before, is: beforeIs } = compared;
-  const { look, rest } = useMemo(
+  const whole = useMemo(
     () => listOf(groups?.rows ?? [], beforeIs === 'there' ? (before?.rows ?? null) : null),
     [groups, before, beforeIs],
   );
@@ -76,6 +82,12 @@ export function GroupList(p: GroupListProps): JSX.Element {
       ? ''
       : notesWords(tf('list.cut'), groups.completeness.truncated, notesOf(groups.completeness));
   const words = by === null ? '' : attributeWords(by);
+  const sought = find.trim().toLowerCase();
+  const [look, rest] = [whole.look, whole.rest].map((rows) =>
+    sought === ''
+      ? rows
+      : rows.filter((r) => nameOf(r.value, words).toLowerCase().includes(sought)),
+  ) as [readonly ListRow[], readonly ListRow[]];
   const n = look.length + rest.length;
   const [topRows, restRows] = all
     ? [look, rest]
@@ -86,7 +98,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
   const seconds = (state.of.to - state.of.from) / 1000;
   const offs = new Map(shown.map((r) => [r.key, p.whyOff(r.value)]));
   const whyOff = [...offs.values()].find((x) => x !== null);
-  const row = (r: ListRow) => (
+  const rowOf = (r: ListRow) => (
     <li key={r.key}>
       <Row
         row={r}
@@ -104,9 +116,12 @@ export function GroupList(p: GroupListProps): JSX.Element {
 
   const title = (key: string, text: string, state?: string) => (
     <li key={key}>
-      <h2 className={state} data-look={state === undefined ? undefined : ''}>
+      <h3
+        className={cx(browse['headingName'], state)}
+        data-look={state === undefined ? undefined : ''}
+      >
         {text}
-      </h2>
+      </h3>
     </li>
   );
   const lookWords =
@@ -115,19 +130,27 @@ export function GroupList(p: GroupListProps): JSX.Element {
     beforeIs === 'there' ? tf('list.usual') : tf(look.length > 0 ? 'list.others' : 'list.all');
 
   return (
-    <section
-      className={cx(browse['tray'], styles['card'], styles['groups'])}
-      data-kind="label"
+    <Section
+      hue={HUES.label}
+      title={<ByMenu {...p} words={words} />}
+      isFilled
       aria-label={by === null ? tf('by.title') : tf('list.name', { by: words })}
       data-old={state.isOld ? '' : undefined}
       data-groups=""
+      actions={
+        <>
+          <SearchField
+            value={find}
+            onChange={setFind}
+            aria-label={tf('list.find')}
+            placeholder={tf('list.find')}
+          />
+          {groups !== null && uncounted === null && (
+            <Counted query={groups.query} asked={groups.asked} leaves={p.leaves} />
+          )}
+        </>
+      }
     >
-      <header className={cx(styles['byHead'])}>
-        <ByMenu {...p} words={words} />
-        {groups !== null && uncounted === null && (
-          <Counted query={groups.query} asked={groups.asked} leaves={p.leaves} />
-        )}
-      </header>
       {uncounted !== null ? (
         <p className={cx(styles['reading'])}>{tf(`no.${uncounted}`)}</p>
       ) : found.isLong ? (
@@ -143,12 +166,14 @@ export function GroupList(p: GroupListProps): JSX.Element {
           {groups === null ? (
             state.isReading && <Slow words={tf('list.reading')} />
           ) : n === 0 ? (
-            <p className={cx(styles['reading'])}>{tf('list.none')}</p>
+            <p className={cx(styles['reading'])}>
+              {tf(sought === '' ? 'list.none' : 'list.notFound')}
+            </p>
           ) : (
             // The keys are those of its buttons.
             // eslint-disable-next-line jsx-a11y/no-static-element-interactions
             <div
-              className={cx(styles['groupRows'])}
+              className={cx(frame['listBody'], styles['groupRows'])}
               onPointerEnter={() => {
                 setOver(true);
               }}
@@ -166,9 +191,9 @@ export function GroupList(p: GroupListProps): JSX.Element {
               <ul>
                 {[
                   ...(look.length > 0 ? [title(' look', lookWords, stateOf(look[0]))] : []),
-                  ...topRows.map(row),
+                  ...topRows.map(rowOf),
                   ...(restRows.length > 0 ? [title(' rest', restWords)] : []),
-                  ...restRows.map(row),
+                  ...restRows.map(rowOf),
                 ]}
               </ul>
               {n > shown.length && (
@@ -193,7 +218,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
           )}
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -327,7 +352,8 @@ function Row(p: {
   return (
     <button
       type="button"
-      className={cx(styles['group'], stateOf(r))}
+      className={cx(browse['row'], styles['group'], stateOf(r), r.why !== null && row['lit'])}
+      data-state={p.isChosen ? 'on' : undefined}
       data-look={r.why === null ? undefined : ''}
       data-row={r.key}
       tabIndex={p.tab}
@@ -336,7 +362,7 @@ function Row(p: {
       title={`${p.whyOff ?? tf(p.isChosen ? 'row.release' : 'row.press', { name })}. ${long}`}
       onClick={p.whyOff === null ? p.onPress : undefined}
     >
-      <b>{name}</b>
+      <b className={cx(browse['name'])}>{name}</b>
       <span className={cx(styles['spark'])} aria-hidden="true">
         <MiniLine points={r.line} isCalm filled />
       </span>

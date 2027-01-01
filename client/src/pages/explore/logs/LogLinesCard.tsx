@@ -11,11 +11,11 @@ import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';
 import { cx } from '../../../kit/cx';
+import { Panel } from '../../../kit/Panel';
 import type { LogPager, LogPagerState } from '../../../logs/logPager';
 import { LogStream, type LogStreamProps } from '../../../logs/LogStream';
 import { patternsCompleteness, usePatternEntry } from '../../../logs/patternCache';
 import type { LogsParams } from '../../../state/logsParams';
-import browse from '../browse/browse.module.css';
 import { Tip, useTip } from '../browse/Tip';
 import { CompletenessNotice } from '../CompletenessNotice';
 import styles from './LogResults.module.css';
@@ -93,9 +93,8 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     [onParams],
   );
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
-  // In the row of the tools, where that is there and has room.
   const about = (
-    <div className={cx(styles['about'])} {...on}>
+    <span className={cx(styles['about'])} {...on}>
       {everything !== null && (
         <span
           className={cx(styles['status'])}
@@ -116,64 +115,57 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
           {p.status}
         </span>
       )}
-    </div>
+    </span>
   );
   return (
-    <section
-      className={cx(browse['tray'], styles['card'], styles['lines'])}
-      data-kind="metric"
-      aria-labelledby="log-lines-title"
-    >
-      <h2 id="log-lines-title" className={cx(styles['srOnly'])}>
-        {t('explore.logs.stream.card')}
-      </h2>
-      {(phone || p.pager === null) && about}
-      {everything?.without != null && (
-        <p className={cx(styles['without'])} data-log-without="">
-          {everything.without}
-        </p>
-      )}
-      {completeness !== null && (
-        <CompletenessNotice completeness={completeness} onNarrow={p.onNarrow} />
-      )}
-      <div
-        className={cx(styles['stream'])}
-        aria-busy={waits || p.busy}
-        data-old={p.old ? '' : undefined}
-      >
-        {p.pager !== null && (
-          <LogStream
-            pager={p.pager}
-            label={t('explore.logs.stream.label')}
-            compact={phone}
-            wrap={params.wrap}
-            onWrapChange={(wrap) => {
-              onParams({ wrap });
-            }}
-            minimap={params.minimap}
-            prettify={params.prettify}
-            dedupe={params.dedupe}
-            mode={params.mode}
-            patternBaseline={params.patternBaseline}
-            {...change}
-            patternsApi={p.patternsApi}
-            onDirectionChange={(dir) => {
-              onParams({ dir });
-            }}
-            onRerun={p.onRerun}
-            {...(phone ? {} : { status: about })}
-            empty={p.empty}
-            {...(onInspect === undefined ? {} : { onInspect })}
-          />
-        )}
-        {waits && params.mode === 'lines' && <LinesSkeleton />}
-        {p.pager === null && waits && (
-          <p role="status" className={cx(styles['srOnly'])}>
-            {t('logs.loading')}
+    <Panel title={t('explore.logs.stream.card')} about={about} data-lines="">
+      <div className={cx(styles['lines'])}>
+        {everything?.without != null && (
+          <p className={cx(styles['without'])} data-log-without="">
+            {everything.without}
           </p>
         )}
-        {p.over}
+        {completeness !== null && (
+          <CompletenessNotice completeness={completeness} onNarrow={p.onNarrow} />
+        )}
+        <div
+          className={cx(styles['stream'])}
+          aria-busy={waits || p.busy}
+          data-old={p.old ? '' : undefined}
+        >
+          {p.pager !== null && (
+            <LogStream
+              pager={p.pager}
+              label={t('explore.logs.stream.label')}
+              compact={phone}
+              wrap={params.wrap}
+              onWrapChange={(wrap) => {
+                onParams({ wrap });
+              }}
+              minimap={params.minimap}
+              prettify={params.prettify}
+              dedupe={params.dedupe}
+              mode={params.mode}
+              patternBaseline={params.patternBaseline}
+              {...change}
+              patternsApi={p.patternsApi}
+              onDirectionChange={(dir) => {
+                onParams({ dir });
+              }}
+              onRerun={p.onRerun}
+              empty={p.empty}
+              {...(onInspect === undefined ? {} : { onInspect })}
+            />
+          )}
+          {waits && params.mode === 'lines' && <LinesSkeleton />}
+          {p.pager === null && waits && (
+            <p role="status" className={cx(styles['srOnly'])}>
+              {t('logs.loading')}
+            </p>
+          )}
+          {p.over}
+        </div>
       </div>
-    </section>
+    </Panel>
   );
 }

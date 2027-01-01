@@ -13,6 +13,8 @@ export const queryFrameMessages = {
   actions: 'Actions',
   undo: 'Undo',
   clear: 'Clear',
+  share: 'Share this query',
+  close: 'Close',
   fold: 'Fold the columns',
   unfold: 'Open the columns',
   'fold.key': '{label} (\\)',

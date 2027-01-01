@@ -20,7 +20,7 @@ const row: LogRow = {
 const draw = (isOn: boolean, room: number | null) => {
   const lit = litOf([{ isPattern: false, anyCase: false, texts: ['timeout'] }]);
   const { container } = render(
-    <LinePartsContext.Provider value={isOn ? { lit } : null}>
+    <LinePartsContext.Provider value={{ lit: isOn ? lit : null }}>
       <LineRoomContext.Provider value={room}>
         <LogRowContent row={row} tz="UTC" match={false} mute={false} level="tag" rowLabels={[]} />
       </LineRoomContext.Provider>

@@ -1,99 +1,4 @@
-/* The log page fills the window, as the metrics page does: only the fields and the lines scroll. */
-.page {
-  /* The head of a card (`browse.module.css`). */
-  --tray-head: calc(var(--space-10) + var(--space-0-5));
-
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  /* As dense as its lists: closer to the edges of the window than other pages. */
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
-}
-
-.page[data-tall] {
-  height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
-  );
-  min-height: calc(var(--space-16) * 9);
-}
-
-/* The line about the chart engine takes its height from the lines. */
-:global(body:has([data-engine-mode-banner])) .page[data-tall] {
-  height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
-      var(--space-6)
-  );
-}
-
-/* The fields beside the volume and the lines. */
-.cols {
-  display: grid;
-  flex: 1;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: calc(var(--space-16) * 4 + var(--space-2)) minmax(0, 1fr);
-  gap: var(--space-2);
-  min-height: 0;
-}
-
-.cols[data-narrow],
-.cols[data-single] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-/* The fields: a card as the lists of the metrics page. */
-.sideBody {
-  flex: 1;
-  min-height: 0;
-  padding: 0 calc(var(--space-1) + var(--space-0-5)) var(--space-2);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.side {
-  overflow: clip;
-}
-
-.results {
-  /* What stands out of a chart or a list is under the Inspector. */
-  isolation: isolate;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  min-height: 0;
-}
-
-.whole {
-  grid-column: 1 / -1;
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-3);
-  align-items: center;
-  min-height: var(--size-control);
-}
-
-.title {
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-semibold);
-}
-
-.total,
+/* What the log page has in its panels; the page itself is `ExplorerLayout`. */
 .status {
   color: var(--text-muted);
   font-size: var(--font-size-sm);
@@ -179,65 +84,30 @@ button.level:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Hints of a chart and of the tools may stand out of these. Their tint runs out into the body. */
-.card:is(.volume, .lines) {
-  overflow: visible;
-  background: var(--surface-1);
-}
-
-.card:is(.volume, .lines)::before {
-  /* Out before the lines begin, which have colours to be read. */
-  height: var(--space-16);
-  border-radius: inherit;
-  background: linear-gradient(180deg, var(--kind), transparent);
-}
-
 /* One line, whatever the number of levels: they give way, the gravest last. */
-@media (width >= 700px) {
-  .volume .head {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-  }
-
-  .volume .legend {
-    flex: 1 1 0;
-    justify-content: flex-end;
-    max-height: var(--size-target-min);
-    overflow: hidden;
-  }
-
-  .volume .level {
-    padding-inline: calc(var(--space-1) + var(--space-0-5));
-  }
+.legend {
+  flex-wrap: nowrap;
+  max-height: var(--size-target-min);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-/* The chart paints a ground of its own. */
-.card.volume::before {
-  height: var(--size-control);
-}
-
-.volume .title {
-  color: var(--query-metric);
-}
-
-/* A strip: the lines are what the page is about. */
-.volume {
-  flex: none;
-  gap: 0;
-  padding: 0 var(--space-3) var(--space-1);
+/* The chart's own numbers end close to the edge; the lines end with the panel. */
+.volume,
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
+  margin-bottom: calc(-1 * var(--space-2));
 }
 
 .chart {
-  --size-chart: calc(var(--space-16) + var(--space-3));
+  --size-chart: calc(var(--space-16) + var(--space-2));
 
   height: var(--size-chart);
   min-height: 0;
-}
-
-.lines {
-  flex: 1;
-  min-height: 0;
-  padding-bottom: 0;
 }
 
 .about {
@@ -254,10 +124,6 @@ button.level:focus-visible {
   text-overflow: ellipsis;
 }
 
-.lines > .about {
-  flex: none;
-}
-
 .stream {
   position: relative;
   flex: 1;
@@ -271,20 +137,16 @@ button.level:focus-visible {
   white-space: nowrap;
 }
 
-.stream [data-log-tools]:not([data-compact]) > .about {
-  flex-shrink: 1;
-}
-
 .stream [data-log-tools]:not([data-compact]) > [data-log-filter] {
   flex: 0 1 calc(var(--space-16) * 2.5);
 }
 
-.volume :is(.chart > *, .legend),
+:global([data-volume]) :is(.chart > *, .legend),
 .stream > [data-log-stream] {
   transition: opacity var(--motion-fast) var(--motion-easing-out);
 }
 
-.volume[data-old] :is(.chart > *, .legend),
+:global([data-volume][data-old]) :is(.chart > *, .legend),
 .stream[data-old] > [data-log-stream] {
   opacity: 0.55;
 }
@@ -301,11 +163,6 @@ button.level:focus-visible {
 
 /* A narrower window: the page scrolls. */
 @media (width < 1000px) {
-  .page[data-tall] {
-    height: auto;
-    min-height: 0;
-  }
-
   .stream {
     flex: none;
     height: max(var(--size-chart), calc(100dvh - var(--size-header) - var(--space-16)));
@@ -323,10 +180,6 @@ button.level:focus-visible {
 }
 
 @media (forced-colors: active) {
-  .card {
-    border: var(--border-hairline) solid CanvasText;
-  }
-
   .level i {
     forced-color-adjust: none;
   }

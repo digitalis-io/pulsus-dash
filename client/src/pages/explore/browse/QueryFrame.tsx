@@ -17,17 +17,15 @@ import {
 } from 'react';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { tw } from '../../../i18n/messages.queryFrame';
-import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
 import { inTextField } from '../../../kit/inTextField';
-import { Tooltip } from '../../../kit/Tooltip';
+import { SearchField } from '../../../kit/SearchField';
 import { ContextSummary } from '../../../shell/ContextSummary';
 import { safeStorage } from '../../../theme/theme';
 import styles from './frame.module.css';
 import { FrameContext, type Frame } from './frameContext';
 import { PageSwitch, type QueryPage } from './PageSwitch';
-import { QueryActions, type Act, type QueryActionsProps } from './QueryActions';
+import { QueryBar, type Act, type QueryActionsProps } from './QueryActions';
 import { Trays } from './Trays';
 import type { TraysControl } from './traysContext';
 
@@ -45,7 +43,7 @@ export interface QueryFrameProps {
   readonly filters: ReactNode;
   /** `Columns`, wherever the page knows what is in them. */
   readonly columns: ReactNode;
-  readonly actions: Omit<QueryActionsProps, 'columns'> & { readonly onRedo: Act };
+  readonly actions: QueryActionsProps & { readonly onRedo: Act };
   /** The text. */
   readonly query: ReactNode;
   /** The result. */
@@ -98,11 +96,16 @@ export function QueryFrame({ search, actions, ref, ...p }: QueryFrameProps): JSX
       onUnfold: () => {
         fold(false);
       },
+      onFold: phone
+        ? null
+        : () => {
+            fold(true);
+          },
       control: (c) => {
         trays.current = c;
       },
     }),
-    [isFolded, fold],
+    [isFolded, fold, phone],
   );
 
   const box = useRef<HTMLInputElement>(null);
@@ -135,7 +138,6 @@ export function QueryFrame({ search, actions, ref, ...p }: QueryFrameProps): JSX
     if (isFolded && text !== '') fold(false);
     search.onChange(text);
   };
-  const label = tw(isFolded ? 'unfold' : 'fold');
   return (
     <FrameContext.Provider value={frame}>
       <PageSwitch page={p.page} />
@@ -143,56 +145,31 @@ export function QueryFrame({ search, actions, ref, ...p }: QueryFrameProps): JSX
         <div className={cx(styles['srOnly'])}>
           <ContextSummary />
         </div>
-        <div className={cx(styles['top'])}>
-          <div className={cx(styles['all'])}>
-            <Icon name="compass" />
-            <input
-              ref={box}
-              type="text"
-              aria-label={search.label}
-              placeholder={search.label}
-              value={search.value}
-              autoComplete="off"
-              spellCheck={false}
-              data-query-search=""
-              onChange={(e) => {
-                look(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === 'ArrowDown' || e.key === 'Enter') into();
-                else if (e.key === 'Escape' && search.value !== '') search.onChange('');
-                else return;
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-            />
-            <kbd aria-hidden="true">/</kbd>
-          </div>
-          <QueryActions
-            onUndo={onUndo}
-            onClear={actions.onClear}
-            saved={actions.saved}
-            save={actions.save}
-            columns={
-              !phone && (
-                <Tooltip label={tw('fold.key', { label })} placement="bottom end">
-                  <Button
-                    variant="ghost"
-                    className={cx(styles['icon'], isFolded && styles['isFolded'])}
-                    aria-label={label}
-                    onPress={() => {
-                      fold(!isFolded);
-                    }}
-                  >
-                    <Icon name={isFolded ? 'chevron-down' : 'chevron-up'} />
-                  </Button>
-                </Tooltip>
-              )
+        {p.filters}
+        <QueryBar {...actions}>
+          <SearchField
+            ref={box}
+            isWide
+            aria-label={search.label}
+            placeholder={search.label}
+            value={search.value}
+            data-query-search=""
+            onChange={look}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'ArrowDown' || e.key === 'Enter') into();
+              else if (e.key === 'Escape' && search.value !== '') search.onChange('');
+              else return;
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            after={
+              <kbd className={cx(styles['key'])} aria-hidden="true">
+                /
+              </kbd>
             }
           />
-        </div>
-        <div className={cx(styles['filters'])}>{p.filters}</div>
+        </QueryBar>
         {p.columns}
         {p.query}
         {p.children}

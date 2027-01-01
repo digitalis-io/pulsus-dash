@@ -6,6 +6,9 @@ import { useId, type HTMLAttributes, type JSX, type ReactNode, type Ref } from '
 import { cx } from './cx';
 import styles from './Panel.module.css';
 
+/** The card alone, for a panel that is a button. */
+export const panelCard = cx(styles['panel']);
+
 export interface PanelProps extends Omit<
   HTMLAttributes<HTMLElement>,
   'title' | 'about' | 'className' | 'children'
@@ -16,10 +19,19 @@ export interface PanelProps extends Omit<
   readonly about?: ReactNode;
   /** At the right, always in sight. */
   readonly tools?: ReactNode;
+  /** As high as what is in it, where the page gives it no height. */
+  readonly isFitted?: boolean;
   readonly children: ReactNode;
 }
 
-export function Panel({ title, about, tools, children, ...rest }: PanelProps): JSX.Element {
+export function Panel({
+  title,
+  about,
+  tools,
+  isFitted = false,
+  children,
+  ...rest
+}: PanelProps): JSX.Element {
   const id = useId();
   return (
     <section
@@ -40,7 +52,7 @@ export function Panel({ title, about, tools, children, ...rest }: PanelProps): J
           </div>
         )}
       </div>
-      <div className={cx(styles['body'])}>{children}</div>
+      <div className={cx(styles['body'], isFitted && styles['fitted'])}>{children}</div>
     </section>
   );
 }

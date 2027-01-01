@@ -4,7 +4,15 @@
  * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
  * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import { useCallback, useId, useMemo, useState, type JSX, type RefCallback } from 'react';
+import {
+  useCallback,
+  useId,
+  useMemo,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefCallback,
+} from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';
@@ -44,6 +52,7 @@ import type { InspectOrigin } from '../../inspector/types';
 import { useChartInspect } from '../../inspector/useChartInspect';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
+import { Panel } from '../../kit/Panel';
 import { Icon } from '../../kit/Icon';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
@@ -78,6 +87,8 @@ const COLUMN_NAMES = {
 } as const;
 
 export interface ResultCardProps {
+  /** At the end of the chart's tools. */
+  readonly tools?: ReactNode;
   readonly q: string;
   readonly params: ExploreParams;
   readonly run: ExploreRun;
@@ -310,169 +321,183 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
       <h2 id={titleId} className={cx(own['srOnly'])}>
         {t('explore.result.card')}
       </h2>
-      <div className={cx(own['chartCard'])}>
-        <div className={cx(own['tools'])}>
-          {p.status !== null && (
-            <p
-              role="status"
-              className={cx(own['outcome'])}
-              title={sent === null ? undefined : t('explore.sent', { query: sent })}
-            >
-              {p.status}
-            </p>
-          )}
-          {sent !== null && (
-            <span className={cx(own['srOnly'])}>{t('explore.sent', { query: sent })}</span>
-          )}
-          {p.alerts !== undefined && (
-            <ExploreAlertsTool
-              alerts={p.alerts}
-              unit={chartUnit}
-              isOpen={list.isOpen}
-              onOpenChange={list.onOpenChange}
-              focusRule={list.focusRule}
-            />
-          )}
-          <span
-            className={cx(
-              styles['spacer'],
-              p.params.vis === 'bars' ? styles['barsNoteSlot'] : undefined,
+      <Panel
+        title={t('explore.result.card')}
+        about={
+          <>
+            {p.status !== null && (
+              <span
+                role="status"
+                title={sent === null ? undefined : t('explore.sent', { query: sent })}
+              >
+                {p.status}
+              </span>
             )}
-            data-bars-note-slot=""
-          >
-            <BarsNote store={barsNote} />
-          </span>
-          <RankMenu
-            kind={p.params.vis}
-            text={p.q}
-            value={p.params.rank}
-            planned={shown?.text === p.q ? shown.planned.rank : undefined}
-            onChange={onRank}
-          />
-          <KindMenu
-            value={merged !== null && p.params.vis === 'heatmap' ? 'auto' : p.params.vis}
-            auto={p.auto}
-            onChange={p.onVis}
-            isSeveral={merged !== null}
-          />
-          <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
-        </div>
-        {shown !== null && (
-          <CompletenessNotice completeness={shown.result.completeness} onNarrow={p.onNarrow} />
-        )}
-        <div
-          ref={chartRef}
-          className={cx(styles['chartHost'], own['host'])}
-          aria-busy={shimmer}
-          data-old={p.run.fetching && shown !== null && shown.text !== p.q ? '' : undefined}
-        >
-          {shimmer && <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />}
-          {why !== null ? (
-            <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
-          ) : p.vis === 'pie' && pie !== null ? (
-            <div className={cx(own['fill'])}>
-              <PieChart
-                model={pie}
-                title={t('explore.result.title')}
-                onNarrow={p.onNarrow}
-                onPick={onPiePick}
-                context={context}
-                table={table}
-                onTable={setTable}
+            {sent !== null && (
+              <span className={cx(own['srOnly'])}>{t('explore.sent', { query: sent })}</span>
+            )}
+          </>
+        }
+        tools={
+          <>
+            {p.alerts !== undefined && (
+              <ExploreAlertsTool
+                alerts={p.alerts}
+                unit={chartUnit}
+                isOpen={list.isOpen}
+                onOpenChange={list.onOpenChange}
+                focusRule={list.focusRule}
               />
-            </div>
-          ) : (p.vis === 'barchart' || p.vis === 'pie') && model !== null ? (
-            <div className={cx(own['fill'])}>
-              <CategoryChart
-                model={model}
-                title={t('explore.result.title')}
-                onNarrow={p.onNarrow}
-                onPick={onPick}
-                context={context}
-                table={table}
-                onTable={setTable}
-                notice={p.notice ?? null}
-              />
-            </div>
-          ) : chartSpec?.kind === 'stateTimeline' && p.plan?.data != null && shown !== null ? (
-            <StateTimelineChart
-              spec={chartSpec}
-              data={p.plan.data}
-              {...(overlay === undefined ? {} : { overlay })}
-              completeness={shown.result.completeness}
-              query={q}
-              fetching={p.run.fetching}
-              {...(onInspect === undefined ? {} : { onInspect })}
-              {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+            )}
+            <span
+              className={cx(
+                styles['spacer'],
+                p.params.vis === 'bars' ? styles['barsNoteSlot'] : undefined,
+              )}
+              data-bars-note-slot=""
+            >
+              <BarsNote store={barsNote} />
+            </span>
+            <RankMenu
+              kind={p.params.vis}
+              text={p.q}
+              value={p.params.rank}
+              planned={shown?.text === p.q ? shown.planned.rank : undefined}
+              onChange={onRank}
             />
-          ) : p.plan === null ? null : p.plan.data !== null ? (
-            <BarsNoteContext.Provider value={barsNote}>
-              <View3dSlotContext.Provider value={view3dSlot}>
-                <ChartFrame
-                  spec={chartSpec ?? p.plan.spec}
-                  data={compared ?? p.plan.data}
-                  {...(overlay === undefined ? {} : { overlay })}
-                  onView3d={(s) => {
-                    setV3(s);
-                    onView3d?.(s);
-                  }}
-                  fetching={p.run.fetching}
-                  onHover={onHover}
-                  fill
-                  emphasis={rowKey}
-                  onEmphasis={setChartKey}
-                  {...(onInspect === undefined ? {} : { onInspect })}
-                  {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
-                />
-              </View3dSlotContext.Provider>
-            </BarsNoteContext.Provider>
-          ) : (
-            <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
-          )}
-        </div>
-        {planData?.kind === 'stats' && planData.coverage.drawn < planData.coverage.total && (
-          <CoverageMeter coverage={planData.coverage} onNarrow={p.onNarrow} />
-        )}
-      </div>
-      {hasTable && (
-        <div
-          className={cx(own['tableCard'])}
-          data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
-        >
+            <KindMenu
+              value={merged !== null && p.params.vis === 'heatmap' ? 'auto' : p.params.vis}
+              auto={p.auto}
+              onChange={p.onVis}
+              isSeveral={merged !== null}
+            />
+            <View3dTool entry={view3d} aria-label={t('chart.view3dOpen')} />
+            {p.tools}
+          </>
+        }
+      >
+        <div className={cx(own['filling'])}>
           {shown !== null && (
-            <SeriesLabels
-              result={shown.result}
-              rows={p.rows}
-              unit={tableUnit}
-              swatches={p.vis !== 'heatmap'}
-              several={merged}
-            />
+            <CompletenessNotice completeness={shown.result.completeness} onNarrow={p.onNarrow} />
           )}
-          <SeriesTable
-            beside
-            rows={p.rows}
-            total={n}
-            sort={p.sort}
-            onSort={p.onSort}
-            isolatedKey={p.isolatedKey}
-            onIsolate={p.onIsolate}
-            swatches={p.vis !== 'heatmap'}
-            unit={tableUnit}
-            formats={formats}
-            caption={t('explore.table.caption')}
-            captionDisplay="hidden"
-            labels={{
-              ...COLUMN_NAMES,
-              series: n === 1 ? tq('series.one') : tq('series.n', { n: count(n) }),
-            }}
-            columns={TABLE_COLUMNS}
-            maxRows={TABLE_ROWS}
-            selectPanelId={null}
-            hovered={p.vis === 'heatmap' ? null : hovered}
-            emphasisKey={rowOf(p.rows, chartKey) ?? rowKey}
-            onRowHover={setRowKey}
-          />
+          <div
+            ref={chartRef}
+            className={cx(styles['chartHost'], own['host'])}
+            aria-busy={shimmer}
+            data-old={p.run.fetching && shown !== null && shown.text !== p.q ? '' : undefined}
+          >
+            {shimmer && (
+              <div className={cx(styles['shimmer'])} aria-hidden="true" data-shimmer="" />
+            )}
+            {why !== null ? (
+              <NothingToDraw why={why} settled={p.run.settled} fetching={p.run.fetching} />
+            ) : p.vis === 'pie' && pie !== null ? (
+              <div className={cx(own['fill'])}>
+                <PieChart
+                  model={pie}
+                  title={t('explore.result.title')}
+                  onNarrow={p.onNarrow}
+                  onPick={onPiePick}
+                  context={context}
+                  table={table}
+                  onTable={setTable}
+                />
+              </div>
+            ) : (p.vis === 'barchart' || p.vis === 'pie') && model !== null ? (
+              <div className={cx(own['fill'])}>
+                <CategoryChart
+                  model={model}
+                  title={t('explore.result.title')}
+                  onNarrow={p.onNarrow}
+                  onPick={onPick}
+                  context={context}
+                  table={table}
+                  onTable={setTable}
+                  notice={p.notice ?? null}
+                />
+              </div>
+            ) : chartSpec?.kind === 'stateTimeline' && p.plan?.data != null && shown !== null ? (
+              <StateTimelineChart
+                spec={chartSpec}
+                data={p.plan.data}
+                {...(overlay === undefined ? {} : { overlay })}
+                completeness={shown.result.completeness}
+                query={q}
+                fetching={p.run.fetching}
+                {...(onInspect === undefined ? {} : { onInspect })}
+                {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+              />
+            ) : p.plan === null ? null : p.plan.data !== null ? (
+              <BarsNoteContext.Provider value={barsNote}>
+                <View3dSlotContext.Provider value={view3dSlot}>
+                  <ChartFrame
+                    spec={chartSpec ?? p.plan.spec}
+                    data={compared ?? p.plan.data}
+                    {...(overlay === undefined ? {} : { overlay })}
+                    onView3d={(s) => {
+                      setV3(s);
+                      onView3d?.(s);
+                    }}
+                    fetching={p.run.fetching}
+                    onHover={onHover}
+                    fill
+                    emphasis={rowKey}
+                    onEmphasis={setChartKey}
+                    {...(onInspect === undefined ? {} : { onInspect })}
+                    {...(onEmptyClick === undefined ? {} : { onEmptyClick })}
+                  />
+                </View3dSlotContext.Provider>
+              </BarsNoteContext.Provider>
+            ) : (
+              <p className={cx(pageStyles['muted'])}>{noticeText(p.plan, p.run)}</p>
+            )}
+          </div>
+          {planData?.kind === 'stats' && planData.coverage.drawn < planData.coverage.total && (
+            <CoverageMeter coverage={planData.coverage} onNarrow={p.onNarrow} />
+          )}
         </div>
+      </Panel>
+      {hasTable && (
+        <Panel title={n === 1 ? tq('series.one') : tq('series.n', { n: count(n) })}>
+          <div
+            className={cx(own['filling'], own['tableCard'])}
+            data-wide={(unitLabel(tableUnit) ?? '').length > 2 ? '' : undefined}
+          >
+            {shown !== null && (
+              <SeriesLabels
+                result={shown.result}
+                rows={p.rows}
+                unit={tableUnit}
+                swatches={p.vis !== 'heatmap'}
+                several={merged}
+              />
+            )}
+            <SeriesTable
+              beside
+              rows={p.rows}
+              total={n}
+              sort={p.sort}
+              onSort={p.onSort}
+              isolatedKey={p.isolatedKey}
+              onIsolate={p.onIsolate}
+              swatches={p.vis !== 'heatmap'}
+              unit={tableUnit}
+              formats={formats}
+              caption={t('explore.table.caption')}
+              captionDisplay="hidden"
+              labels={{
+                ...COLUMN_NAMES,
+                series: n === 1 ? tq('series.one') : tq('series.n', { n: count(n) }),
+              }}
+              columns={TABLE_COLUMNS}
+              maxRows={TABLE_ROWS}
+              selectPanelId={null}
+              hovered={p.vis === 'heatmap' ? null : hovered}
+              emphasisKey={rowOf(p.rows, chartKey) ?? rowKey}
+              onRowHover={setRowKey}
+            />
+          </div>
+        </Panel>
       )}
     </section>
   );

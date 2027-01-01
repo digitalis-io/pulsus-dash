@@ -3,7 +3,12 @@ import type { JSX, ReactNode, Ref } from 'react';
 import styles from './Bar.module.css';
 import { cx } from './cx';
 
-export function Bar(p: {
+export function Bar({
+  ref,
+  chosen,
+  label,
+  actions,
+}: {
   readonly chosen: ReactNode;
   readonly label: string;
   readonly actions: ReactNode;
@@ -12,15 +17,15 @@ export function Bar(p: {
 }): JSX.Element {
   return (
     <div className={cx(styles['bar'], styles['still'])}>
-      <div className={cx(styles['chosen'])}>{p.chosen}</div>
+      <div className={cx(styles['chosen'])}>{chosen}</div>
       <div
-        ref={p.ref}
+        ref={ref}
         className={cx(styles['toolbar'])}
         role="group"
-        aria-label={p.label}
+        aria-label={label}
         data-bar-actions=""
       >
-        {p.actions}
+        {actions}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -84,6 +85,7 @@ import { barchartModel } from '../../../vis/barchart';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
+import { focusRun } from '../browse/QueryActions';
 import { QueryFrame, type FrameHandle } from '../browse/QueryFrame';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
@@ -95,8 +97,8 @@ import { EarlierNote, type Beside } from './PageLines';
 import { fitWords, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
-import { SavedButton } from '../saved/SavedButton';
-import { nearList, useSavedQueries } from '../saved/useSavedQueries';
+import { SavedButton, SaveQueryButton } from '../saved/SavedButton';
+import { nearList, nearSave, useSavedQueries } from '../saved/useSavedQueries';
 import { useSave } from './useSave';
 
 const readWhole = (search: URLSearchParams): string => wholeOf(readPromAsks([...search]));
@@ -158,6 +160,7 @@ function PromView(): JSX.Element {
 
   const editorRef = useRef<PromQLEditorHandle>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
   const frame = useRef<FrameHandle>(null);
   const setWhole = useCallback<SetQuery>(
     ({ q: whole, saved: of }, o) => {
@@ -318,8 +321,7 @@ function PromView(): JSX.Element {
     return editor.createPromSource({ api, queryClient, tenant, window });
   }, [editor, api, queryClient, tenant]);
   const onEscape = useCallback(() => {
-    if (runButtonRef.current !== null) runButtonRef.current.focus();
-    else frame.current?.into();
+    focusRun(runButtonRef);
   }, []);
   // The Inspector closes when Explore runs another query (T25-012); ✎ focuses the editor (T25-015).
   const originKey = useCallback(() => queries.map((x) => x.text).join('\n'), [queries]);
@@ -591,9 +593,6 @@ function PromView(): JSX.Element {
     filters,
     inspected,
     announce,
-    isTyped,
-    buttonRef: savedQueries.saveRef,
-    onQuery: savedQueries.onSave,
   });
 
   // --- the search over all lists, and the actions ---
@@ -713,7 +712,22 @@ function PromView(): JSX.Element {
                 onNear={nearList}
               />
             ),
-            save: save.menu,
+            save: savedQueries.onSave !== null && (
+              <SaveQueryButton
+                buttonRef={savedQueries.saveRef}
+                onPress={savedQueries.onSave}
+                onNear={nearSave}
+                isDisabled={empty && !isTyped}
+              />
+            ),
+            alert: save.alert,
+            run: {
+              on: onRun,
+              isReady: canRun !== null && runReady,
+              describedBy: statusId,
+              ref: runButtonRef,
+              ...(canRun === null ? {} : { label: canRun.label }),
+            },
           }}
           columns={
             <PromLists
@@ -745,11 +759,10 @@ function PromView(): JSX.Element {
               onDraft={onDraft}
               onRun={onRun}
               onEscape={onEscape}
-              run={canRun}
-              runReady={runReady}
+              statusId={statusId}
+              isReady={runReady}
               status={status}
               editorRef={editorRef}
-              runButtonRef={runButtonRef}
               over={savedQueries.line}
               lines={{
                 hand,
@@ -795,6 +808,7 @@ function PromView(): JSX.Element {
               onRank={onRank}
               onNarrow={onNarrow}
               chartRef={chartRef}
+              tools={save.board}
               status={
                 isSeveral
                   ? total.shown === null
