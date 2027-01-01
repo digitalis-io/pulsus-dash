@@ -95,6 +95,23 @@
   width: max(calc(var(--space-16) * 2), calc(33cqi - var(--space-16) * 2.5));
 }
 
+/* A badge beside the title needs its line whole, so they begin to grow where it has that. */
+.ruleTable[data-managed] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(20cqi - var(--space-16) * 1.75));
+}
+
+.ruleTable[data-managed] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(20cqi - var(--space-16) * 1.5));
+}
+
+.ruleTable[data-managed][data-few] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(45cqi - var(--space-16) * 5));
+}
+
+.ruleTable[data-managed][data-few] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(45cqi - var(--space-16) * 4.75));
+}
+
 /* A chip that has to be cut ends in "…", as the texts beside it. */
 .ruleTable .chip {
   display: inline-block;
@@ -1287,9 +1304,13 @@
 }
 
 /* The words alone, on as many lines as they need. */
+.ruleTable[data-narrow] :is(.managedChip, .propose) {
+  text-align: start;
+  white-space: normal;
+}
+
 .ruleTable[data-narrow] .managedChip {
   padding-inline: var(--space-1);
-  white-space: normal;
 }
 
 .ruleTable[data-narrow] :is(.managedChip > [aria-hidden], .managedSep) {

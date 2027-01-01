@@ -10,6 +10,7 @@ import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
 import { Icon } from '../../../kit/Icon';
 import { LoadFailed } from '../../../kit/LoadFailed';
+import { useReturnFocus } from '../../../kit/returnFocus';
 import styles from './SilenceButton.module.css';
 
 const form = chunkLoader(() => import('./QuickSilence').then((m) => m.QuickSilence));
@@ -21,7 +22,10 @@ const preload = (): void => {
 export function SilenceDialog(p: {
   readonly target: Target;
   readonly onClose: () => void;
+  /** Gets the focus when the button that opened it is gone by then. */
+  readonly returnTo?: (() => HTMLElement | null) | undefined;
 }): JSX.Element | null {
+  useReturnFocus(p.returnTo);
   const chunk = useChunk(form);
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
@@ -38,7 +42,7 @@ export function SilenceDialog(p: {
     );
   }
   const QuickSilence = chunk.value;
-  return <QuickSilence {...p} />;
+  return <QuickSilence target={p.target} onClose={p.onClose} />;
 }
 
 export function SilenceButton(p: {
@@ -53,6 +57,8 @@ export function SilenceButton(p: {
   readonly isOver?: boolean;
   /** The page shows the dialog (`SilenceDialog`), for where the button may go while it is open. */
   readonly onOpen?: (target: Target) => void;
+  /** As the dialog's. */
+  readonly returnTo?: () => HTMLElement | null;
 }): JSX.Element | null {
   const may = useCan('alert.silence');
   const [open, setOpen] = useState(false);
@@ -83,6 +89,7 @@ export function SilenceButton(p: {
       {open && (
         <SilenceDialog
           target={target}
+          returnTo={p.returnTo}
           onClose={() => {
             setOpen(false);
           }}

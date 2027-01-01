@@ -254,7 +254,7 @@ const ROOM = {
 /** Below this the columns that stay are narrower, so that the title has a part of it. */
 const NARROW = 446;
 /** So much more is needed where a rule is managed from its source, as its badge stands beside the title. */
-const BADGE = 130;
+const BADGE = 87;
 const LIMITS = [NARROW, ...Object.values(ROOM).flatMap((w) => [w, w + BADGE])];
 /** The last limit that a width has reached: between two of them nothing changes. */
 const atLimit = (width: number): number => Math.max(0, ...LIMITS.filter((l) => l <= width));
@@ -471,6 +471,7 @@ export function RulesPage(): JSX.Element {
             aria-label={ta('alerts.rules.title')}
             data-narrow={width < NARROW ? '' : undefined}
             data-few={has('version') ? undefined : ''}
+            data-managed={badge > 0 ? '' : undefined}
           >
             <thead>
               <tr>
@@ -848,6 +849,17 @@ export function RulesPage(): JSX.Element {
       {silencing !== null && (
         <SilenceDialog
           target={silencing}
+          returnTo={() => {
+            const links = [
+              ...(page.current?.querySelectorAll<HTMLElement>('[data-rule-row] a') ?? []),
+            ];
+            const own = links.find(
+              (a) =>
+                a.closest<HTMLElement>('[data-rule-row]')?.dataset['ruleRow'] ===
+                silencing.rule.uid,
+            );
+            return own ?? links[0] ?? searchRef.current;
+          }}
           onClose={() => {
             setSilencing(null);
           }}

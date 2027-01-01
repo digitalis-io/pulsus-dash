@@ -16,6 +16,7 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { requestTimeout } from '../../data/requestTimeout';
 import { installResizeObserver, resizeOf } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../test/renderApp';
+import { comeBack } from '../../test/routingKit';
 import { dataNote, RuleStateTag } from './RulesPage';
 
 beforeEach(() => {
@@ -1031,6 +1032,36 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
     expect(reason).toHaveValue('Disk is being replaced');
   });
 
+  it.each([
+    ['its row', 'search'],
+    ['its column', 'rule'],
+  ] as const)('the focus stays on the page when %s is gone as the dialog closes', async (_, to) => {
+    installResizeObserver();
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user } = renderApp('/t/demo/alerts/rules', { api });
+    await user.click(await screen.findByRole('button', { name: `Silence ${SPEC.title}` }));
+    await screen.findByRole('textbox', { name: 'Reason' });
+    if (to === 'rule') wide(341);
+    else {
+      const list = api.listAlertRules.bind(api);
+      vi.spyOn(api, 'listAlertRules').mockImplementation(async (req, signal) => ({
+        ...(await list(req, signal)),
+        items: [],
+      }));
+      comeBack();
+      await waitFor(() => {
+        expect(document.querySelector('[data-rule-row]')).toBeNull();
+      });
+    }
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute(to === 'rule' ? 'title' : 'aria-label')).toBe(
+        to === 'rule' ? SPEC.title : 'Search rules',
+      );
+    });
+  });
+
   it('says in full, on hover, what a narrow column may cut', async () => {
     const api = new StubApi();
     const { uid } = await api.createAlertRule({
@@ -1071,7 +1102,8 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
     await screen.findByRole('link', { name: SPEC.title });
     wide(1100);
     expect(screen.queryByRole('columnheader', { name: 'Kind' })).toBeNull();
-    wide(1200);
+    // The page of a window of 1440 px.
+    wide(1179);
     expect(screen.getByRole('columnheader', { name: 'Kind' })).toBeInTheDocument();
   });
 
