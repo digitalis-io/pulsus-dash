@@ -372,6 +372,8 @@ describe('unit:prom-lists', () => {
     search('function', 'only above');
     await press('function', /^>, only above/);
     await waitText(p, 'up > 2');
+    // The list has closed, and its search is empty.
+    search('function', 'only above');
     await press('function', /^>, only above/);
     await waitText(p, 'up');
   });

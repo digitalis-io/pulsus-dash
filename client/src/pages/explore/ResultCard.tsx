@@ -4,14 +4,7 @@
  * always mounted, so its width is known before the first run. With `vis=barchart` it holds a `CategoryChart` with its
  * meter and table view (Shift+T); a click inspects and never filters (plan #173 Part 3b §4.4).
  */
-import {
-  useCallback,
-  useMemo,
-  useState,
-  type JSX,
-  type ReactNode,
-  type RefCallback,
-} from 'react';
+import { useCallback, useMemo, useState, type JSX, type ReactNode, type RefCallback } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { CategoryChart } from '../../charts/CategoryChart';
 import { PieChart } from '../../charts/PieChart';

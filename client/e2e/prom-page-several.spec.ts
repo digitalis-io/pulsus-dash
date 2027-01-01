@@ -5,9 +5,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { open } from './helpers.ts';
+import { addFunction, card, field } from './promLists.ts';
 
 const PAGE = '/t/demo/query/promql?from=now-1h&to=now&refresh=off';
-const card = (page: Page, kind: string) => page.locator(`[data-tray="${kind}"]`);
 const metric = (page: Page, name: string) => card(page, 'metric').locator(`[data-key="${name}"]`);
 const all = (page: Page) => new URL(page.url()).searchParams.getAll('q');
 const param = (page: Page, key: string) => new URL(page.url()).searchParams.get(key);
@@ -28,7 +28,7 @@ test.describe('e2e:prom-page-several', () => {
       name: await metric(page, B).locator('[data-tip]').first().boundingBox(),
       chart: await metric(page, B).locator('[data-mini]').boundingBox(),
     });
-    await card(page, 'metric').locator('[data-tray-search]').fill('payments pool');
+    await (await field(page, 'metric')).fill('payments pool');
     await expect(metric(page, B)).toBeVisible();
     const before = await place();
     await metric(page, B).hover();
@@ -44,20 +44,12 @@ test.describe('e2e:prom-page-several', () => {
     await page.getByRole('button', { name: /^Query A: / }).click();
     await expect(page.locator('[data-in-hand]')).toHaveText('A');
     await expect(page.locator('.cm-content')).toHaveText(`max(${A})`);
-    await card(page, 'function')
-      .getByRole('button', { name: /^min, / })
-      .click();
+    await addFunction(page, /^min, /);
     await expect.poll(() => all(page)).toEqual([`min(${A})`, `max(${B})`]);
 
-    await card(page, 'function').locator('[data-tray-search]').fill('yesterday');
-    await card(page, 'function')
-      .getByRole('button', { name: /^earlier, / })
-      .click();
+    await addFunction(page, /^earlier, /, 'yesterday');
     await expect.poll(() => param(page, 'cmp')).toBe('1d');
-    await card(page, 'function').locator('[data-tray-search]').fill('limit');
-    await card(page, 'function')
-      .getByRole('button', { name: /^limit, / })
-      .click();
+    await addFunction(page, /^limit, /, 'limit');
     await expect.poll(() => param(page, 'line')).not.toBeNull();
 
     // A link has all of it.
@@ -79,7 +71,7 @@ test.describe('e2e:prom-page-several', () => {
     await page.getByRole('button', { name: 'Add query' }).click();
     await expect(page.locator('[data-in-hand]')).toHaveText('C');
     await expect(drawn(page)).toBeVisible();
-    await card(page, 'metric').locator('[data-tray-search]').fill('payments pool');
+    await (await field(page, 'metric')).fill('payments pool');
     await metric(page, B).locator('[data-main]').click();
     await expect.poll(() => all(page)[2]).toBe(B);
     await page.getByRole('button', { name: 'Hide query A' }).click();
@@ -92,7 +84,7 @@ test.describe('e2e:prom-page-several', () => {
   }) => {
     await open(page, `${PAGE}&q=${A}`);
     await expect(drawn(page)).toBeVisible();
-    await card(page, 'metric').locator('[data-tray-search]').fill('payments pool');
+    await (await field(page, 'metric')).fill('payments pool');
     await expect(metric(page, B)).toBeVisible();
     await page.keyboard.press('ArrowDown');
     await expect(metric(page, A).locator('[data-main]')).toBeFocused();
@@ -121,7 +113,7 @@ test.describe('e2e:prom-page-several', () => {
     await expect.poll(() => all(page)).toEqual([A, B, B]);
     await page.keyboard.press('Alt+Shift+KeyN');
     await expect(page.locator('[data-in-hand]')).toHaveText('D');
-    await expect(card(page, 'metric').locator('[data-tray-search]')).toBeFocused();
+    await expect(card(page, 'metric').locator('[data-tree-filter] input')).toBeFocused();
   });
 
   test('on a phone the box is there without pointing, and nothing goes sideways', async ({
@@ -137,9 +129,11 @@ test.describe('e2e:prom-page-several', () => {
     const page = await context.newPage();
     await open(page, `${PAGE}&q=${encodeURIComponent(`sum by (service) (${A})`)}&cmp=1d`);
     await expect(drawn(page)).toBeVisible();
-    await card(page, 'metric').locator('[data-tray-search]').fill('payments pool');
+    await page.getByRole('button', { name: 'Lists' }).tap();
+    await (await field(page, 'metric')).fill('payments pool');
     await metric(page, B).locator('[data-tick]').tap();
     await expect.poll(() => all(page)).toHaveLength(2);
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).tap();
     await expect(page.getByRole('button', { name: /^Query A: / })).toBeVisible();
     const wide = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

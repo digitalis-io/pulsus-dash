@@ -127,7 +127,7 @@ async function stepFields(s: Script, q: string): Promise<void> {
   const { page, h } = s;
   const url = `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent(q)}`;
   const FIELD =
-    /^(?:button|textbox) "(?:Time of|Unit of|Labels of|Number of|What |How |Earlier: |Later: |Take )/;
+    /^(?:button|textbox) "(?:Time of|Unit of|Labels of|Values of \w+"|Number of|What |How |Earlier: |Later: |Take )/;
   const begin = async () => {
     await s.goto(url);
     await expect(page.locator('[data-steps]')).toBeVisible();
@@ -158,21 +158,24 @@ export async function promqlLoop(s: Script): Promise<void> {
     const table = page.getByRole('table');
     await expect(table.getByRole('row')).toHaveCount(4);
 
-    // The lists: from the search over all into the first, through the rows, across the cards and back.
+    // The lists: from the search over all into the first, through the rows, across the lists and back.
     await s.focus('textbox "Search metrics, labels, values and functions at once"');
-    for (const list of ['Metrics', 'Labels', 'Values', 'Functions']) {
+    for (const list of ['Metrics', 'Labels', 'Values']) {
       await press(list === 'Metrics' ? 'ArrowDown' : 'ArrowRight');
       await expect.poll(() => h.focusName()).toBe(`grid "${list}"`);
     }
+    // Each has a search behind its glass.
     for (const [name, list] of [
       ['metric', 'Metrics'],
       ['label', 'Labels'],
       ['value', 'Values'],
-      ['function', 'Functions'],
     ]) {
-      await s.on(`textbox "Find a ${name ?? ''}"`, 'ArrowDown');
+      await s.on(`button "Find a ${name ?? ''}"`);
+      await expect.poll(() => h.focusName()).toBe(`textbox "Find a ${name ?? ''}"`);
+      await press('ArrowDown');
       await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
     }
+    await s.on('button "Same family and other metrics"');
 
     // A label in hand has two switches, and a way back to the values of all.
     await s.focus('grid "Labels"');
@@ -187,35 +190,21 @@ export async function promqlLoop(s: Script): Promise<void> {
     // The rate that the server draws is a step: out, and the function on again.
     await s.on('button "Take rate out"');
     await expect.poll(() => s.search()['rate']).toBe('off');
-    await s.focus('textbox "Find a function"');
+    await s.on('button "Function"');
+    await s.on('button "Find a function"');
     await press('ArrowDown');
+    await expect.poll(() => h.focusName()).toBe('grid "Functions"');
     await press('Space');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect.poll(() => s.search()['q']).toContain('rate(');
     await s.on('button "Undo"');
     await expect.poll(() => s.search()['q']).toBe('http_requests_total');
 
-    // The edges of the cards.
-    for (const name of [
-      'Width of Metrics, beside Labels',
-      'Width of Labels, beside Values',
-      'Width of Values, beside Functions',
-    ])
-      await s.on(`separator "${name}"`, 'ArrowRight');
-    await s.on('separator "Height of the lists"', 'ArrowDown');
-
-    // Folded, each head opens the columns and leads into its own; then the button, both ways.
-    for (const [head, list] of [
-      ['Metrics http_requests_total', 'Metrics'],
-      ['Labels not grouped', 'Labels'],
-      ['Values any', 'Values'],
-      ['Functions none', 'Functions'],
-    ]) {
-      await s.on('button "Fold the columns"');
-      await s.on(`button "${head ?? ''}"`);
-      await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
+    // Each list folds by its arrow, and opens again.
+    for (const list of ['Metrics', 'Labels', 'Values']) {
+      await s.on(`button "${list}"`);
+      await s.on(`button "${list}"`);
     }
-    await s.on('button "Fold the columns"');
-    await s.on('button "Open the columns"');
 
     await s.focus('textbox "PromQL query"');
     await press('End');
@@ -242,7 +231,7 @@ export async function promqlLoop(s: Script): Promise<void> {
 
     await s.on('slider "Crosshair: Query result"', 'ArrowRight');
 
-    await s.on('button "3 series"');
+    await s.on('button "Labels" #2');
     await s.on('button "Now"');
     await s.on('button "Average"');
     await s.on('button "Highest"');
@@ -320,7 +309,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.goto(
       `/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=${encodeURIComponent('1 + 1')}`,
     );
-    await s.on('button "1 series"');
+    await s.on('button "Labels" #2');
     await s.on('textbox "Number of +"');
     await s.on('button "Kind of chart: Auto (Stat)"');
     await press('Escape');
@@ -330,19 +319,17 @@ export async function promqlLoop(s: Script): Promise<void> {
     // A label of the series as a filter: the metric hasn't it, so nothing changes and the sheet stays.
     await s.on('button "Only series 0"');
     await s.on('button "Not series 0"');
+    // Of the Inspector, which the page's own stands behind.
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 'Copy link');
-
-    await s.goto(EXPLORE_RESULT);
-    await savedLoop(s, 'textbox "PromQL query"', () => s.menuItem('button "Save"', 'Save query…'));
+    await savedLoop(s, 'textbox "PromQL query"', () => s.on('button "Save query…"'));
 
     // Add to a board (SRF-082): a board there is, or a new one, and the way back.
     await s.goto(EXPLORE_RESULT);
     const FIND = 'searchbox "Find a board"';
     const addTo = async () => {
-      await s.menuItem('button "Save"', 'Add to a board');
+      await s.on('button "Add to a board"');
       await expect.poll(() => h.focusName()).toBe(FIND);
     };
     await addTo();
@@ -373,7 +360,7 @@ export async function promqlLoop(s: Script): Promise<void> {
 
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 'Alert me');
+    await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
     // A query with two sides: which one the lists are about, and the steps of each.

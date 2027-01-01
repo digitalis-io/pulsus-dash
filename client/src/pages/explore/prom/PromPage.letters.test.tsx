@@ -328,7 +328,7 @@ describe('unit:compare-run what stays', () => {
     });
     expect(drawn.every((x) => x === 4)).toBe(true);
     // Those of another time go at once.
-    fireEvent.click(await screen.findByRole('button', { name: 'How much earlier' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^How much earlier: / }));
     fireEvent.click(await screen.findByRole('option', { name: '7d' }));
     await waitFor(() => {
       expect(dashed(p)).toContain('{job="x"} · 7d earlier');

@@ -189,11 +189,11 @@ describe('unit:prom-page-previews', () => {
     act(() => {
       resizeAll(1000, 240);
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Same family and other metrics' }));
     await rested();
     await rested();
-    // The chosen one too.
     await waitFor(() => {
-      expect(drawn(place('http_requests_total'))).not.toBeNull();
+      expect(drawn(place('http_requests_in_flight'))).not.toBeNull();
     });
     const n = lists.previews.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
@@ -218,19 +218,19 @@ describe('unit:prom-page-previews', () => {
     expect(lists.previews).not.toHaveBeenCalled();
   });
 
-  it('on a phone the tiles follow a filter and a range that are chosen under another tab', async () => {
+  it('with little room the tiles follow a filter and a range that are chosen in the sheet', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query.includes('700px'),
+      matches: query.includes('width <'),
       media: query,
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     }));
     const { api, lists } = listApi();
-    const p = await openProm(undefined, { api });
+    const p = await openProm(undefined, { api, isNarrow: true });
     await rested();
-    fireEvent.click(screen.getByRole('radio', { name: /^Labels/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
+    await screen.findByRole('dialog', { name: 'Lists' });
     await press('label', /^service,/);
-    fireEvent.click(screen.getByRole('radio', { name: /^Values/ }));
     lists.previews.mockClear();
     await press('value', /^service checkout/);
     await later(STILL_MS + 200);
@@ -295,11 +295,9 @@ describe('unit:prom-page-previews', () => {
     const asked = () => lists.previews.mock.calls.flatMap((c) => c[1].names);
     // Other rows came into sight when `up` left the top.
     expect(asked().filter((n) => !/^batch_task_00|^[^b]/.test(n))).toEqual([]);
-    await waitFor(() => {
-      expect(asked().filter((n) => !/^batch_task_00|^[^b]/.test(n))).toEqual([
-        'batch_task_0500_seconds',
-      ]);
-    });
+    // Nor the whole one: it is chosen, and has the large chart.
+    await rested();
+    expect(asked()).not.toContain('batch_task_0500_seconds');
     lists.previews.mockClear();
     for (const w of ['task_00', 'task_001', 'task_0011']) {
       search('metric', w);

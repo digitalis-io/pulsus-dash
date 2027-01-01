@@ -654,7 +654,7 @@ describe('unit:compare-run on the page', () => {
     await waitFor(() => {
       expect(p.asked).toHaveLength(2);
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'How much earlier' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^How much earlier: / }));
     fireEvent.click(await screen.findByRole('option', { name: '7d' }));
     await waitFor(() => {
       expect(dashed(p.engine)).toContain('{job="x"} · 7d earlier');
