@@ -193,6 +193,33 @@ With `exact` `false` the counts are of the sample, and `reason` says why:
 | `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
 | `too_slow`, `too_large`, `busy`, `failed` | The source of data took too long, refused, has too much to do, or failed |
 
+**For many at once.** With `"shared": true` the times go out to whole minutes (5 minutes, when they are over 6 hours apart), and all who ask for the same get one count, which may be that old. `from`, `to` and `as_of` in the answer say what was counted, and when.
+The kinds of line (`query/logql/patterns`) take it as well; there, without a `baseline`, only the time you ask for is read, and no kind has a `status`.
+
+## A query for everything
+
+A query for lines needs a label with a value. Which one has the lines of everything? Ask for a query to begin with:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to}' |
+  api "$PULSUSIX/api/dash/v1/query/logql/begin?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{text, label, without, covers, pending}'
+```
+
+```json
+{
+  "text": "{service=~\".+\", service!=\"edge\"}", "label": "service",
+  "without": [{"value": "edge", "share": 0.4}], "covers": "unknown", "pending": false
+}
+```
+
+- **`without` is what the query leaves out**, because it has too many log streams to be read with the others: here the service `edge`, with about 40 % of the log data of all services. Without a `share` nobody knows how much it is.
+- **`covers`** is `some` when there are also lines without the label. `unknown` means that none were found, but others may exist: the source of data can't say.
+- **With `pending` `true` ask again after 2 seconds:** `covers` and the shares are still being read. The query can be used at once. Use the one of the last answer, which can be another.
+- Without a query `text` is `null`, and `reason` says why: `refused` (too many streams, whatever is left out), `slow`, or `no_labels` (there are no logs in the time). With `pending` the search goes on when you ask again.
+- The sizes are of the last day of your time range at most, and `measured` says of which time. The label is kept for 6 hours. `"retry": true` looks anew, once a minute for everybody.
+- `filters` narrow all of it. They are not in `text`, so send them with the query as well.
+
 ## Lines and errors of each service
 
 Which services have logs, and which of them have errors? `label` names what tells them apart, such as `service_name` or `app`:
