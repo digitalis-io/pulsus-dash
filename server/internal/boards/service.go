@@ -48,8 +48,10 @@ type Service struct {
 	logger    *slog.Logger
 	// authz answers which of the rules a move is about the caller may read (#879).
 	authz core.Authorizer
-	// moveMax is areaMoveMax; the tests lower it.
-	moveMax int
+	// moveMax is areaMoveMax, and factsMax historyFactsMax; the tests lower them.
+	moveMax, factsMax int
+	// specs is where the specs of versions are read, for what shows or compares them (T11-030).
+	specs versionSpecs
 	// afterRepair runs between the repair and the list transactions of ListBoards (tests only).
 	afterRepair func()
 	// afterInsert runs in CreateBoard's transaction after the board's insert, before its link
@@ -71,7 +73,7 @@ func NewWith(db *store.Db, logger *slog.Logger, o Options) *Service {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return &Service{db: db, now: time.Now, newUID: NewUID, schemaMax: spec.BoardSchemaVersion, logger: logger,
-		authz: authz.Or(o.Authz), moveMax: areaMoveMax}
+		authz: authz.Or(o.Authz), moveMax: areaMoveMax, factsMax: historyFactsMax, specs: dbSpecs{db}}
 }
 
 // toBoard converts a head into the API's board: the spec upcast to the current version and in

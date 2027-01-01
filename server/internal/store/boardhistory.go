@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -77,4 +78,22 @@ func (t *OrgTx) KeepPrivateDeleted(ctx context.Context, boards []uuid.UUID, top 
 		out[uuid.UUID(r.Bytes)] = true
 	}
 	return out, nil
+}
+
+// HistoryBoard is a board whose history is asked for.
+type HistoryBoard struct {
+	core.HistoryBoard
+	ID uuid.UUID
+}
+
+// HistoryBoard is TODO.
+func (t *OrgTx) HistoryBoard(context.Context, uuid.UUID, string, bool) (HistoryBoard, error) {
+	return HistoryBoard{}, errTODO
+}
+
+var errTODO = errors.New("not yet")
+
+// BoardVersions is TODO.
+func (t *OrgTx) BoardVersions(context.Context, uuid.UUID, uuid.UUID, int64, int) ([]core.BoardVersionInfo, bool, error) {
+	return nil, false, errTODO
 }
