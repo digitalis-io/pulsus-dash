@@ -581,7 +581,6 @@ button.note {
     );
   }
 
-  /* The number goes before the person, in the second line. */
   .row > :nth-child(-n + 2) {
     grid-row: 1 / 3;
   }
@@ -639,6 +638,46 @@ button.note {
 
   .facts {
     padding-inline-start: calc(var(--space-16) + var(--space-3));
+  }
+}
+
+/* Not as narrow as a phone: the number keeps its place. */
+@container history (700px <= width < 900px) {
+  .row {
+    grid-template-columns:
+      var(--space-5) var(--mark) calc(var(--space-10) + var(--space-1)) minmax(0, 1fr)
+      auto;
+  }
+
+  .row > :nth-child(3):not(.number) {
+    display: block;
+    grid-row: 1 / 3;
+  }
+
+  .row > .number {
+    position: static;
+    grid-row: 1 / 3;
+  }
+
+  .number > [aria-hidden] {
+    display: inline;
+  }
+
+  .what {
+    grid-column: 4 / 6;
+  }
+
+  .who {
+    grid-column: 4;
+  }
+
+  .item[data-in-run] .what {
+    grid-column: 4;
+  }
+
+  .at,
+  .item[data-in-run] .at {
+    grid-column: 5;
   }
 }
 
