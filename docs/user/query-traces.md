@@ -24,7 +24,7 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 
 - **Drag over what looks wrong** in the picture. The traces below are those that you selected, and the line above says how many. **Add duration to the query** keeps the durations as a condition, **Zoom to this time** sets the time range, **×** drops the selection.
 - **Press a value** in the list to see it alone, another one to change over, the same one again to take it out.
-- **Show the slowest** selects the slowest in the picture, so that the list has them all. Among very many that takes a moment: it looks for a duration above which there are 50 to 990. If too many took about as long to tell them apart, it says so.
+- **Show the slowest** selects the slowest in the picture, so that the list has them all. Among very many that takes a moment: it looks for a duration above which there are 50 to 990. If too many took about as long to tell them apart, or the source stopped counting early, it says so.
 
 ### Conditions
 
