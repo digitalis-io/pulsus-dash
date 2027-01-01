@@ -44,7 +44,7 @@ func TestChanges(t *testing.T) {
 		want string
 	}{
 		{"nothing", func(*Board) {}, `[]`},
-		{"an empty list is none", func(b *Board) { lat(b).Queries = []PanelQueryRef{}; b.Sections[1].Panels = nil }, `[]`},
+		{"an empty list is none", func(b *Board) { lat(b).Queries = []PanelQueryRef{} }, `[]`},
 		{"the title", func(b *Board) { b.Title = "Checkout" }, `[{"what":"title","did":"changed","from":"Shop","to":"Checkout"}]`},
 		{"a query", func(b *Board) { b.Panels[0].Query = &Query{Lang: "promql", Text: "x"} },
 			`[{"what":"panel","did":"changed","id":"cpu","name":"CPU Usage","parts":["query"]}]`},
@@ -89,7 +89,10 @@ func TestChanges(t *testing.T) {
 			b.Variables = []Variable{{Name: "country", Label: "Land", Kind: "custom", Values: []string{"de"}}, {Name: "zone", Kind: "constant", Values: []string{"a"}}}
 		}, `[{"what":"variable","did":"removed","name":"host"},{"what":"variable","did":"added","name":"zone"},{"what":"variable","did":"changed","name":"Land"}]`},
 		{"the order of the variables", func(b *Board) { slices.Reverse(b.Variables) }, `[{"what":"variable","did":"changed","parts":["order"]}]`},
-		{"the settings", func(b *Board) { b.Time.From, b.Refresh, b.TimeZone = "now-6h", nil, sp("UTC"); b.Tags = []string{"shop", "a", "b"} },
+		{"the settings", func(b *Board) {
+			b.Time.From, b.Refresh, b.TimeZone = "now-6h", nil, sp("UTC")
+			b.Tags = []string{"shop", "a", "b"}
+		},
 			`[{"what":"time","did":"changed","from":"now-1h now","to":"now-6h now"},{"what":"refresh","did":"removed","from":"30s"},
 			  {"what":"zone","did":"changed","from":"browser","to":"UTC"},{"what":"tags","did":"changed","n":3}]`},
 		{"no time", func(b *Board) { b.Time = nil }, `[{"what":"time","did":"removed","from":"now-1h now"}]`},
@@ -244,7 +247,7 @@ func TestChangesCoverEveryMember(t *testing.T) {
 	val := func(p any) reflect.Value { return reflect.ValueOf(p).Elem() }
 	try("Board", func(b *Board) reflect.Value { return val(b) })
 	try("Variable", func(b *Board) reflect.Value { return val(&b.Variables[0]) })
-	try("Section", func(b *Board) reflect.Value { return val(&b.Sections[0]) }, "ID")
+	try("Section", func(b *Board) reflect.Value { return val(&b.Sections[0]) }, "ID", "Panels")
 	try("Panel", func(b *Board) reflect.Value { return val(&b.Panels[0]) }, "ID")
 	try("Query", func(b *Board) reflect.Value { return val(b.Panels[0].Query) })
 	try("PanelQueryRef", func(b *Board) reflect.Value { return val(&b.Panels[1].Queries[0]) })
