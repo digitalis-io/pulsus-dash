@@ -48,7 +48,7 @@ func (a *auditRoutes) check(w http.ResponseWriter, r *http.Request) {
 	}
 	defer a.checking.Store(false)
 	ctx := r.Context()
-	c, err := a.d.AuditLog.AuditCheck(ctx, rcFrom(ctx), after)
+	c, err := a.d.AuditLog.AuditCheck(ctx, rcFrom(ctx), core.AuditCheckQuery{After: after})
 	if errors.Is(err, core.ErrAuditAfter) {
 		writeReqError(w, errAuditAfter)
 		return

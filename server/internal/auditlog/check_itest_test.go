@@ -4,11 +4,15 @@ package auditlog
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +21,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
@@ -47,15 +52,19 @@ func (e *gatherEnv) checkAll(part int) core.AuditCheck {
 	s := New(e.db, nil)
 	s.part.entries, s.part.chunk, s.part.time = part, max(2, part/10), time.Minute
 	rc := &core.RequestCtx{Org: e.org}
-	all, err := s.AuditCheck(context.Background(), rc, time.Time{})
+	all, err := s.AuditCheck(context.Background(), rc, core.AuditCheckQuery{})
 	for err == nil && !all.Next.IsZero() {
 		var c core.AuditCheck
-		c, err = s.AuditCheck(context.Background(), rc, all.Next)
+		c, err = s.AuditCheck(context.Background(), rc, core.AuditCheckQuery{After: all.Next})
 		if c.Checked > part || c.Start != "" {
 			e.t.Errorf("a part of %d: %+v", part, c)
 		}
 		all.Checked += c.Checked
 		all.Next, all.Broken = c.Next, c.Broken
+		for _, x := range [][2]*core.AuditSome{{&all.Unclear, &c.Unclear}, {&all.Late, &c.Late}} {
+			x[0].Count += x[1].Count
+			x[0].At = append(x[0].At, x[1].At...)
+		}
 	}
 	if err != nil {
 		e.t.Fatal(err)
@@ -136,6 +145,18 @@ func TestAuditCheck(t *testing.T) {
 				exec("UPDATE audit_chain_heads h SET last_hash = e.hash, last_at = e.at FROM audit_events e WHERE e.at = $1", at[7])
 			}, core.AuditBreak{Why: end, At: at[8]}},
 			fault{"the head is gone", func() { exec("DELETE FROM audit_chain_heads") }, core.AuditBreak{Why: end, At: at[8]}},
+			fault{"the first five are gone, and a cut is put in for them", func() {
+				exec("INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT org_id, at - interval '1 microsecond', prev_hash FROM audit_events WHERE at = $1", at[5])
+				remove(0, 4)()
+			}, core.AuditBreak{Why: gap, At: at[5]}},
+			fault{"all are gone, and the head is put in as a cut", func() {
+				exec("INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT org_id, last_at, last_hash FROM audit_chain_heads")
+				remove(0, 8)()
+			}, core.AuditBreak{Why: end}},
+			fault{"all are gone, and the head is an old cut", func() {
+				exec("INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT org_id, last_at - interval '3 years', last_hash FROM audit_chain_heads")
+				remove(0, 8)()
+			}, core.AuditBreak{Why: end}},
 			fault{"a cut that isn't", func() {
 				exec("INSERT INTO audit_chain_cuts (org_id, at, hash) SELECT org_id, at - interval '1 day', sha256('x') FROM audit_events WHERE at = $1", at[0])
 			}, core.AuditBreak{Why: gap, At: at[0]}},
@@ -194,13 +215,13 @@ func TestAuditCheckOld(t *testing.T) {
 		}
 		is("one is hidden", core.AuditContinues, 3, "")
 		// It was checked up to there, and is too old by now: the rest is checked from its beginning.
-		if c, err := s.AuditCheck(ctx, &core.RequestCtx{Org: e.org}, old); err != nil || c.Checked != 3 || c.Start != core.AuditContinues || c.Broken != nil {
+		if c, err := s.AuditCheck(ctx, &core.RequestCtx{Org: e.org}, core.AuditCheckQuery{After: old}); err != nil || c.Checked != 3 || c.Start != core.AuditContinues || c.Broken != nil {
 			t.Errorf("after one that is hidden now: %+v, %v", c, err)
 		}
 		drop(1)
 		is("all old ones are gone", core.AuditContinues, 3, "")
 		for what, after := range map[string]time.Time{"nobody's": time.Now().Add(-time.Hour), "a later one": time.Now().Add(time.Hour)} {
-			if c, err := s.AuditCheck(ctx, &core.RequestCtx{Org: e.org}, after); !errors.Is(err, core.ErrAuditAfter) {
+			if c, err := s.AuditCheck(ctx, &core.RequestCtx{Org: e.org}, core.AuditCheckQuery{After: after}); !errors.Is(err, core.ErrAuditAfter) {
 				t.Errorf("after %s: %+v, %v", what, c, err)
 			}
 		}
@@ -283,7 +304,7 @@ func TestAuditCheckMany(t *testing.T) {
 		s, rc, after, checked, parts, slowest, most := New(e.db, nil), &core.RequestCtx{Org: e.org}, time.Time{}, 0, 0, time.Duration(0), uint64(0)
 		for {
 			begin := time.Now()
-			c, err := s.AuditCheck(ctx, rc, after)
+			c, err := s.AuditCheck(ctx, rc, core.AuditCheckQuery{After: after})
 			if err != nil || c.Broken != nil || c.Checked > 20_000 {
 				t.Fatalf("%+v, %v", c, err)
 			}
@@ -297,6 +318,178 @@ func TestAuditCheckMany(t *testing.T) {
 		t.Logf("%d entries in %d parts, the slowest %v, at most %d MB more", checked, parts, slowest, most>>20)
 		if checked != n || parts < n/20_000 || slowest > 5*time.Second || most > 60<<20 {
 			t.Errorf("%d entries in %d parts, the slowest %v, %d MB more", checked, parts, slowest, most>>20)
+		}
+	})
+}
+
+// writeOld appends an entry as the releases before migration 59 did: its hash is that of the diff as it was sent, and the head says nothing of the form.
+func (e *gatherEnv) writeOld(diff string, at time.Time) time.Time {
+	e.t.Helper()
+	log, prev := storetest.AuditEntries(e.t, e.tdb.SuperURL, e.org), []byte(nil)
+	at = at.UTC().Truncate(time.Microsecond)
+	if len(log) > 0 {
+		last := log[len(log)-1]
+		if prev = last.Hash; !at.After(last.At) {
+			at = last.At.Add(time.Microsecond)
+		}
+	}
+	id, sent, stored := uuid.New(), any(nil), any(nil)
+	if diff != "" {
+		sent, stored = json.RawMessage(diff), diff
+	}
+	canon, err := spec.Canonical(map[string]any{"action": "test", "actor_id": nil, "actor_kind": "local", "at": at.Format("2006-01-02T15:04:05.000000Z"), "diff": sent, "id": id.String(), "org_id": e.org.String(),
+		"request_id": nil, "resource_id": "", "resource_kind": ""})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	hash := sha256.Sum256(append(slices.Clone(prev), canon...))
+	storetest.Exec(e.t, e.tdb.SuperURL, "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, diff, prev_hash, hash) VALUES ($1, 13, $2, $3, 'local', 'test', $4, $5, $6)", uuid.UUID(e.org), at, id, stored, prev, hash[:])
+	storetest.Exec(e.t, e.tdb.SuperURL, `INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash`, uuid.UUID(e.org), at, id, hash[:])
+	return at
+}
+
+// itest:audit-check-before (T11-017): entries of a release before hold, however the numbers in them were sent, if it can be found out; else it is said that nobody can tell, and the check goes on. An entry of
+// this release never passes for one of those.
+func TestAuditCheckBefore(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		exec := func(sql string, args ...any) { storetest.Exec(t, e.tdb.SuperURL, sql, args...) }
+		op := func(values ...string) string {
+			var ops []string
+			for _, v := range values {
+				ops = append(ops, `{"op":"replace","path":"/n","value":`+v+`}`)
+			}
+			return "[" + strings.Join(ops, ",") + "]"
+		}
+		fixture, err := os.ReadFile("../../../api/fixtures/board-spec/v2-threshold-bounds.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sound := []string{"", "null", `{"role": "admin"}`, op("1", "2.50", "0"), op("1e-9"), op("-1.5e-07", "2e-05", "7"), op("1e+21", "1.5e+22"), op("1.0E-4", "1.25E7"), op("2.5e-6", "1e16"), op("1e3"), op("15e2", "3"), op("-0", "0"), op("0", "-0.0", "1e-7"),
+			op("1e-9", "0.000000001", "3"), op("1e3", "1e-9", "4E6"), string(fixture)}
+		for i := range 40 { // as Go writes them
+			n, err := json.Marshal([]float64{math.Pow(10, float64(i-20)) * 1.25, float64(i), -math.Pow(7, float64(i-20))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sound = append(sound, op(string(n)))
+		}
+		for _, diff := range sound {
+			e.writeOld(diff, time.Now())
+		}
+		odd := e.writeOld(op("1000e-12", "0.001e3", "3"), time.Now())
+		e.write(1, time.Now())
+		e.writeOld(op("1"), time.Now())
+		e.write(2, time.Now())
+		n := len(sound) + 4
+		for _, part := range []int{1000, 7, 1} {
+			if c := e.checkAll(part); c.Broken != nil || c.Checked != n || c.Late.Count != 0 || c.Unclear.Count != 1 || !c.Unclear.At[0].Equal(odd) {
+				t.Errorf("in parts of %d: %+v %+v, want %s unclear", part, c, c.Broken, odd)
+			}
+		}
+		log := storetest.AuditEntries(t, e.tdb.SuperURL, e.org)
+		text, number, now, last := log[2], log[3], log[n-3], log[n-1]
+		try := func(what string, why core.AuditFault, at time.Time, unclear int, sql string, args ...any) {
+			t.Helper()
+			exec("CREATE TABLE kept AS SELECT * FROM audit_events")
+			exec(sql, args...)
+			c := e.checkAll(1000)
+			if (c.Broken == nil) != (why == "") || c.Broken != nil && (c.Broken.Why != why || !c.Broken.At.Equal(at)) || c.Unclear.Count != unclear {
+				t.Errorf("%s: %+v %+v", what, c.Broken, c.Unclear)
+			}
+			exec("DELETE FROM audit_events")
+			exec("INSERT INTO audit_events SELECT * FROM kept")
+			exec("DROP TABLE kept")
+		}
+		const set = "UPDATE audit_events SET "
+		try("an old one without numbers", core.AuditChanged, text.At, 0, set+`diff = '{"role": "viewer"}' WHERE at = $1`, text.At)
+		try("an old one with a number", "", time.Time{}, 2, set+"action = 'x' WHERE at = $1", number.At)
+		try("an old one with what nothing writes", core.AuditChanged, number.At, 0, set+"reason = '{}' WHERE at = $1", number.At)
+		try("a new one with a number", core.AuditChanged, now.At, 1, set+"action = 'x' WHERE at = $1", now.At)
+		try("a new one made an old one", core.AuditGap, log[n-2].At, 2, set+"action = 'x', hash = sha256('x') WHERE at = $1", now.At)
+		try("the last one made an old one", core.AuditEnd, last.At, 2, set+"action = 'x', hash = sha256('x') WHERE at = $1", last.At)
+	})
+}
+
+// itest:audit-check-late (T11-017): an old form long after the new one began is named, whether it holds or not: no server of this release writes it.
+func TestAuditCheckLate(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		storetest.CreateLeaf(t, e.tdb.OwnerURL, -1)
+		day := func(n int) time.Time { return time.Now().Add(time.Duration(n) * 24 * time.Hour) }
+		e.writeOld("", day(-20))
+		e.write(1, day(-19))
+		e.writeOld("", day(-13)) // a roll, or a step back to the release before
+		late := e.writeOld("", day(-11))
+		e.write(1, day(-10))
+		unclear := e.writeOld("[1000e-12]", day(-9))
+		is := func(what string, part int) {
+			t.Helper()
+			if c := e.checkAll(part); c.Broken != nil || c.Checked != 6 || c.Late.Count != 2 || !c.Late.At[0].Equal(late) || !c.Late.At[1].Equal(unclear) || c.Unclear.Count != 1 {
+				t.Errorf("%s, in parts of %d: %+v %+v", what, part, c, c.Broken)
+			}
+		}
+		is("as written", 100)
+		is("as written", 1)
+		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_chain_heads SET new_since = NULL")
+		is("the log has forgotten since when", 100)
+	})
+}
+
+// itest:audit-check-old, of what changes between its two reads: the oldest entry is dropped, or the first one is written.
+func TestAuditCheckBetween(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		storetest.CreateLeaf(t, e.tdb.OwnerURL, -20)
+		s := New(e.db, nil)
+		check := func(what string, n int, start core.AuditStart, between func()) {
+			t.Helper()
+			s.between = func() { s.between = nil; between() }
+			if c, err := s.AuditCheck(context.Background(), &core.RequestCtx{Org: e.org}, core.AuditCheckQuery{}); err != nil || c.Broken != nil || c.Checked != n || c.Start != start {
+				t.Errorf("%s: %+v %+v, %v", what, c, c.Broken, err)
+			}
+		}
+		now := time.Now().UTC()
+		e.write(1, time.Date(now.Year(), now.Month()-20, 2, 0, 0, 0, 0, time.UTC))
+		check("the first new one is written", 1, core.AuditContinues, func() { e.write(1, now) })
+		e.write(1, time.Now())
+		storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'audit', 25, now())", uuid.UUID(e.org))
+		check("the oldest one is dropped", 2, core.AuditContinues, func() {
+			storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM retention_policies")
+			if r, err := e.db.MaintainAuditPartitions(context.Background(), 3); err != nil || r.Dropped != 1 {
+				t.Errorf("dropped %+v, %v", r, err)
+			}
+		})
+	})
+}
+
+// itest:audit-check-expect (T11-017): whoever kept a hash finds the entry that has it, in whatever part that is; of a log that was written anew nobody does.
+func TestAuditCheckExpect(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		for n := range 5 {
+			e.write(n, time.Now())
+		}
+		s, rc := New(e.db, nil), &core.RequestCtx{Org: e.org}
+		s.part.entries = 2
+		for i, x := range storetest.AuditEntries(t, e.tdb.SuperURL, e.org) {
+			q, found := core.AuditCheckQuery{Expect: x.Hash}, time.Time{}
+			for part := 0; part == 0 || !q.After.IsZero(); part++ {
+				c, err := s.AuditCheck(context.Background(), rc, q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !c.Expected.IsZero() {
+					if part != i/2 {
+						t.Errorf("entry %d is in part %d", i, part)
+					}
+					found = c.Expected
+				}
+				q.After = c.Next
+			}
+			if !found.Equal(x.At) {
+				t.Errorf("entry %d: %s, want %s", i, found, x.At)
+			}
+		}
+		if c, err := s.AuditCheck(context.Background(), rc, core.AuditCheckQuery{Expect: make([]byte, 32)}); err != nil || !c.Expected.IsZero() {
+			t.Errorf("nobody's: %+v, %v", c, err)
 		}
 	})
 }

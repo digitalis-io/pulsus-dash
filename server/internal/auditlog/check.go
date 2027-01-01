@@ -21,7 +21,7 @@ type checkLimits struct {
 var checkPart = checkLimits{entries: 20_000, chunk: 500, time: 2 * time.Second}
 
 // AuditCheck implements core.AuditLog. The entries and the head are of one snapshot, and every writer changes both together, so what is written meanwhile is no fault.
-func (s *Service) AuditCheck(ctx context.Context, rc *core.RequestCtx, after time.Time) (core.AuditCheck, error) {
+func (s *Service) AuditCheck(ctx context.Context, rc *core.RequestCtx, q core.AuditCheckQuery) (core.AuditCheck, error) {
 	var c chain
 	err := s.read(ctx, rc, func(ctx context.Context, tx *store.OrgTx) error {
 		floor, err := tx.AuditFloor(ctx)
@@ -31,8 +31,8 @@ func (s *Service) AuditCheck(ctx context.Context, rc *core.RequestCtx, after tim
 		// What was checked may be too old by now. Then the oldest that is left begins anew.
 		c = chain{org: rc.Org, limits: s.part, until: time.Now().Add(s.part.time)}
 		from, id := floor, uuid.Nil
-		if !after.IsZero() && !after.Before(floor) {
-			c.anchor, from = after, after
+		if !q.After.IsZero() && !q.After.Before(floor) {
+			c.anchor, from = q.After, q.After
 		}
 		for !c.full && c.out.Broken == nil {
 			n, err := tx.AuditLinks(ctx, from, id, c.limits.chunk, exportBytes, c.add)
@@ -53,6 +53,9 @@ func (s *Service) AuditCheck(ctx context.Context, rc *core.RequestCtx, after tim
 	}
 	if c.start == nil && (c.last != nil || c.out.Broken != nil) {
 		return c.out, nil // it went on, or the oldest entry itself was changed
+	}
+	if s.between != nil {
+		s.between()
 	}
 	return s.start(ctx, rc, c)
 }
