@@ -39,37 +39,58 @@ function api(status: number, body: object) {
 }
 
 describe('unit:prom-browse-api', () => {
-  it('reads the start', async () => {
-    const m = { name: 'a_total', type: 'odd', help: '', unit: '', series: null, uses: 2 };
-    const a = api(200, { ...WHOLE, metrics: [m], missing: ['types'] });
-    const r = await (await a.lists).startMetrics('demo');
-    expect(r).toEqual({ metrics: [{ ...m, type: 'unknown' }], missing: ['types'], cut: false });
-    expect(await a.sent()).toEqual(['/api/dash/v1/prom/start?tenant=demo&want=metrics', null]);
-    const l = api(200, { ...WHOLE, labels: [{ name: 'x', uses: 1, metrics: 3 }], missing: [] });
-    expect((await (await l.lists).startLabels('demo')).labels).toHaveLength(1);
+  it('asks for a page of names, and for the next one as the first', async () => {
+    const m = {
+      name: 'a',
+      type: 'odd',
+      uses: 2,
+      checked: true,
+      many: false,
+      series: { n: 4, is: 'exact' },
+    };
+    const more = { listed: 'some', reason: 'slow', next: 'x1', min_find: 3, retry_at: 9 };
+    const a = api(200, {
+      ...WHOLE,
+      items: [m],
+      missing: ['types'],
+      ...more,
+      total: { n: 7, is: 'at_least' },
+    });
+    const about = {
+      what: 'metrics',
+      types: ['counter'],
+      after: 'x0',
+      find: 'b',
+      page: 'p',
+    } as const;
+    expect(await (await a.lists).names('demo', { ...ASK, ...about })).toEqual({
+      items: [{ ...m, type: 'unknown' }],
+      ...{ listed: 'some', reason: 'slow', next: 'x1', minFind: 3, retryAt: 9 },
+      ...{ missing: ['types'], total: { n: 7, is: 'at_least' } },
+    });
+    expect(await a.sent()).toEqual([
+      '/api/dash/v1/lists/names?tenant=demo',
+      { lang: 'promql', ...SENT, ...about },
+    ]);
   });
 
-  it('asks for lists, heads and values', async () => {
-    const lists = api(200, { as_of: 1, completeness: { truncated: true }, names: ['a', 'b'] });
-    expect(await (await lists.lists).lists('demo', { ...ASK, want: 'names' })).toEqual({
-      names: ['a', 'b'],
-      cut: true,
-    });
-    expect(await lists.sent()).toEqual([
-      '/api/dash/v1/prom/lists?tenant=demo',
-      { ...SENT, want: 'names' },
+  it('asks for values, of a label or of all', async () => {
+    const v = { value: 'ab', uses: 0, checked: false };
+    const all = { ...WHOLE, listed: 'all', min_find: 1, missing: [] };
+    const bare = { matchers: [], fromMs: 1, toMs: 2 };
+    const of = api(200, { ...all, items: [v] });
+    expect(
+      (await (await of.lists).values('demo', { ...bare, of: 'x', wait: false })).items,
+    ).toEqual([v]);
+    expect(await of.sent()).toEqual([
+      '/api/dash/v1/lists/values?tenant=demo',
+      { lang: 'promql', from: 1, to: 2, of: { name: 'x' }, wait: false },
     ]);
-    const head = { name: 'x', distinct: 2, capped: false, items: [{ value: 'a', metrics: null }] };
-    const heads = api(200, { ...WHOLE, labels: [head] });
-    const bare = { matchers: [], fromMs: 1, toMs: 2, labels: ['x'] };
-    expect(await (await heads.lists).heads('demo', bare)).toEqual([head]);
-    expect((await heads.sent())[1]).toEqual({ from: 1, to: 2, labels: ['x'] });
-    const found = { found: [{ label: 'x', value: 'ab' }], more: true, searched: 12, of: 40 };
-    const values = api(200, { ...WHOLE, ...found });
-    expect(await (await values.lists).values('demo', { ...ASK, contains: 'b', after: 0 })).toEqual(
-      found,
-    );
-    expect((await values.sent())[1]).toEqual({ ...SENT, contains: 'b', after: 0 });
+    // Of a search through all labels each says which it is of.
+    const lost = api(200, { ...all, items: [v] });
+    await expect((await lost.lists).values('demo', { ...bare, find: 'a' })).rejects.toMatchObject({
+      kind: 'badResponse',
+    });
   });
 
   it('asks for small charts, and leaves out what is still to come', async () => {
@@ -125,7 +146,7 @@ describe('unit:prom-browse-api', () => {
   it('gives refusals their kind, and a broken answer none', async () => {
     const refused = async (status: number, body: object) =>
       (await api(status, body).lists)
-        .lists('demo', { ...ASK, want: 'names' })
+        .names('demo', { ...ASK, what: 'labels' })
         .then(() => null)
         .catch((e: unknown) => e);
     const error = { code: 'too_broad', message: 'no' };
@@ -134,7 +155,7 @@ describe('unit:prom-browse-api', () => {
       kind: 'busy',
       detail: { hint: { retryAfter: '3' } },
     });
-    expect(await refused(200, { ...WHOLE, names: [1] })).toMatchObject({ kind: 'badResponse' });
+    expect(await refused(200, { ...WHOLE, listed: 'all', missing: [], items: [1] })).toMatchObject({ kind: 'badResponse' });
   });
 
   it('the stub has two sources without a label or a metric in common', async () => {
@@ -143,11 +164,11 @@ describe('unit:prom-browse-api', () => {
     expect(both).toEqual([]);
     expect(a.metrics.filter((m) => b.metrics.some((n) => n.name === m.name))).toEqual([]);
     for (const tenant of ['demo', 'sandbox']) {
-      const { metrics } = await stubPromBrowse.startMetrics(tenant);
-      const [first] = metrics;
+      const any = { matchers: [], fromMs: 0, toMs: 1, what: 'metrics' } as const;
+      const [first] = (await stubPromBrowse.names(tenant, any)).items;
       const one = { matchers: [], fromMs: 0, toMs: 1, metric: first?.name ?? '' };
       const f = await stubPromBrowse.facets(tenant, one);
-      expect(f.series).toBe(first?.series);
+      expect(f.series).toBe(first?.series?.n);
       const label = f.labels.find((l) => l.distinct > 1)?.name ?? '';
       const v = (await stubPromBrowse.facets(tenant, { ...one, label })).values;
       const [top] = v?.items ?? [];

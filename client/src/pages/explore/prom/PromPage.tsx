@@ -36,7 +36,7 @@ import {
 } from '../../../explore/prom/asks';
 import { filtersOf, isBlank, isWhole, reading } from '../../../explore/prom/asked';
 import { FactStore } from '../../../explore/prom/facts';
-import { gatedPromApi, type PromScope } from '../../../explore/prom/reads';
+import { gatedPromApi, listsOf, useMetricsNow, type PromScope } from '../../../explore/prom/reads';
 import { Previews } from '../../../explore/prom/usePreviews';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
 import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
@@ -45,7 +45,7 @@ import { promName } from '../../../explore/saved/promName';
 import type { SavedQuerySpec } from '../../../api/savedQueries';
 import { useLines } from '../../../explore/prom/useLines';
 import { useDrawing } from '../../../explore/prom/useDrawing';
-import { useMetricsNow, usePress, type PressedQuery } from '../../../explore/prom/usePress';
+import { usePress, type PressedQuery } from '../../../explore/prom/usePress';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
 import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
@@ -194,6 +194,7 @@ function PromView(): JSX.Element {
       tenant,
       range,
       window: () => winRef.current,
+      lists: listsOf(api, { queryClient, tenant }),
       filters,
       facts: new FactStore(),
       previews,

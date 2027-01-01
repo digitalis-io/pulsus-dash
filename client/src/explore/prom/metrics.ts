@@ -1,5 +1,8 @@
-/** The metrics of a source as the page lists them: a histogram is one, though the database has three names for it. */
-import type { StartMetric } from '../../api/promBrowse';
+/**
+ * The metrics that the page has seen (T09 §4.9): a histogram is one, though the database has three names for it. Nobody holds
+ * all of them; one in a text that no list has shown yet is asked for by its name.
+ */
+import type { ListedName } from '../../api/lists';
 import { metricKind, type MetricKind } from '../metricKind';
 import type { Named } from './names';
 
@@ -12,6 +15,10 @@ export interface Metric extends Named {
   readonly unit: string;
   /** null: not known. */
   readonly series: number | null;
+  /** Of now, while the time range is over. */
+  readonly isAbout?: boolean;
+  /** False: nobody has looked it up in this time range. */
+  readonly checked?: boolean;
   readonly uses: number;
   /** The names that the database has for a histogram; else none. */
   readonly parts: readonly string[];
@@ -19,13 +26,27 @@ export interface Metric extends Named {
 
 /** The name to ask for its small chart by. A source may say nothing of a histogram's base name, but its buckets tell by theirs. */
 export const chartName = (m: Metric): string =>
-  m.parts.find((p) => p.endsWith('_bucket')) ?? m.name;
+  m.parts.find((p) => p.endsWith('_bucket')) ??
+  (m.type === 'histogram' && !PART.test(m.name) ? `${m.name}_bucket` : m.name);
+
+const made = new WeakMap<ListedName, Metric>();
+/** An entry of a list, once. */
+export function metricOf(x: ListedName): Metric {
+  let m = made.get(x);
+  if (m === undefined) {
+    const { name, help = '', unit = '', uses, parts = [], checked, series } = x;
+    const n = { series: series?.n ?? null, isAbout: series !== undefined && series.is !== 'exact' };
+    m = { name, about: help, type: x.type ?? 'unknown', help, unit, uses, parts, checked, ...n };
+    made.set(x, m);
+  }
+  return m;
+}
 
 export interface Metrics {
-  /** The most used first, then by name. */
-  readonly list: readonly Metric[];
   /** By the name listed. */
   readonly byName: ReadonlyMap<string, Metric>;
+  /** Whether everything is known of a name that can be: it is listed, or the source was asked for it. */
+  knows(name: string): boolean;
   /** What a name in a text is listed as: `x_bucket` as `x`. */
   listed(name: string): Metric | null;
   /** The type of any name; `x` and its parts are all `histogram`. */
@@ -33,42 +54,90 @@ export interface Metrics {
   seriesOf(name: string): number | null;
 }
 
-export function metricsOf(start: readonly StartMetric[]): Metrics {
-  const own = new Map(start.map((m) => [m.name, m]));
-  const isHistogram = (base: string) => own.get(`${base}_bucket`)?.type === 'histogram';
-  const list: Metric[] = [];
-  for (const m of start) {
-    const base = m.name.replace(PART, '');
-    if (base !== m.name && isHistogram(base)) {
-      if (!m.name.endsWith('_bucket')) continue;
-      const parts = ['_bucket', '_count', '_sum'].map((p) => base + p).filter((p) => own.has(p));
-      const uses = parts.reduce((n, p) => n + (own.get(p)?.uses ?? 0), 0);
-      list.push({ ...m, name: base, about: m.help, uses, parts });
-    } else list.push({ ...m, about: m.help, parts: [] });
-  }
-  list.sort((a, b) => b.uses - a.uses || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const byName = new Map(list.map((m) => [m.name, m]));
+export function metricsOf(
+  byName: ReadonlyMap<string, Metric>,
+  asked: ReadonlySet<string> = new Set(),
+): Metrics {
   const listed = (name: string) => {
-    const base = name.replace(PART, '');
-    return (isHistogram(base) ? byName.get(base) : undefined) ?? byName.get(name) ?? null;
+    const base = byName.get(name.replace(PART, ''));
+    const isPart = base?.type === 'histogram' && base.name !== name;
+    const isIts = isPart && (base.parts.length === 0 || base.parts.includes(name));
+    return (isIts ? base : byName.get(name)) ?? null;
   };
   const typeOf = (name: string): MetricKind => {
     const m = listed(name);
     if (m !== null) return m.type;
-    const guess = metricKind(name, (n) => own.get(n)?.type ?? null);
+    const guess = metricKind(name, (n) => byName.get(n)?.type ?? null);
     if (guess !== 'unknown') return guess;
     return name.endsWith('_total') ? 'counter' : name.endsWith('_bucket') ? 'histogram' : guess;
   };
   return {
-    list,
     byName,
+    knows: (name) => listed(name) !== null || asked.has(name),
     listed,
     typeOf,
-    seriesOf: (name) => own.get(name)?.series ?? listed(name)?.series ?? null,
+    // Those of a histogram are its buckets'.
+    seriesOf: (name) =>
+      (/_(?:sum|count)$/.test(name) ? byName.get(name) : listed(name))?.series ?? null,
   };
 }
 
-/** None: they couldn't be read. */
-export const NO_METRICS: Metrics = metricsOf([]);
-/** They are still being read. */
-export const UNREAD_METRICS: Metrics = metricsOf([]);
+/** Metrics kept of a source, the ones seen first going first. */
+const MOST = 10_000;
+
+/** Every answer adds what it has of metrics; what was seen stays, whatever is listed now. */
+export class MetricBook {
+  #byName: ReadonlyMap<string, Metric> = new Map();
+  #asked: ReadonlySet<string> = new Set();
+  #now = metricsOf(this.#byName);
+  readonly #listeners = new Set<() => void>();
+
+  readonly now = (): Metrics => this.#now;
+  readonly subscribe = (l: () => void): (() => void) => {
+    this.#listeners.add(l);
+    return () => {
+      this.#listeners.delete(l);
+    };
+  };
+
+  /** `asked`: names that the source was asked for, whether it has them or not. */
+  put(items: readonly ListedName[], asked: readonly string[] = []): void {
+    const news = items.map(metricOf).filter((m) => !isSame(this.#byName.get(m.name), m));
+    const names = asked.filter((n) => !this.#asked.has(n));
+    if (news.length + names.length === 0) return;
+    const byName = new Map(this.#byName);
+    for (const m of news) {
+      const old = byName.get(m.name);
+      // A search may know less of a histogram than its own read.
+      const parts = m.parts.length === 0 && old?.type === m.type ? old.parts : m.parts;
+      byName.delete(m.name);
+      byName.set(m.name, { ...m, parts, series: m.series ?? old?.series ?? null });
+    }
+    for (const name of byName.keys()) {
+      if (byName.size <= MOST) break;
+      byName.delete(name);
+    }
+    this.#byName = byName;
+    this.#asked = new Set([...this.#asked, ...names]);
+    this.#now = metricsOf(byName, this.#asked);
+    for (const l of this.#listeners) l();
+  }
+}
+
+const isSame = (a: Metric | undefined, b: Metric): boolean =>
+  a !== undefined &&
+  a.type === b.type &&
+  a.unit === b.unit &&
+  a.help === b.help &&
+  (b.series === null || a.series === b.series) &&
+  (b.parts.length === 0 || a.parts.join(' ') === b.parts.join(' '));
+
+const books = new WeakMap<object, Map<string, MetricBook>>();
+/** That of a source, for as long as the app keeps its answers. */
+export function bookOf(s: { readonly queryClient: object; readonly tenant: string }): MetricBook {
+  const all = books.get(s.queryClient) ?? new Map<string, MetricBook>();
+  books.set(s.queryClient, all);
+  const book = all.get(s.tenant) ?? new MetricBook();
+  all.set(s.tenant, book);
+  return book;
+}

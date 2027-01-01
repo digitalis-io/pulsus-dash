@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromBrowseApi } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
-import { REST_MS } from '../../../explore/prom/reads';
+import { REST_MS } from '../../../explore/lists/rest';
 import {
   openExplore,
   range,

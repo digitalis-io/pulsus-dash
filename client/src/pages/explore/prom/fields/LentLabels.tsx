@@ -5,7 +5,7 @@ import type { PromEdit } from '../../../../editor/lang/promql/edit';
 import { matchersOf } from '../../../../explore/prom/asked';
 import { lentBy, lentLabels, type Lent } from '../../../../explore/prom/lent';
 import { findNames, wordsOf } from '../../../../explore/prom/names';
-import { useLenders, usePairing } from '../../../../explore/prom/reads';
+import { useAnyMetric, useLenders, usePairing } from '../../../../explore/prom/reads';
 import { count, tq, whyNot } from '../../../../i18n/messages.promPage';
 import { ts } from '../../../../i18n/messages.promSteps';
 import { Button } from '../../../../kit/Button';
@@ -49,6 +49,11 @@ export function LentLabels(p: {
   const lenders = useLenders(b.scope, ask);
   const own = useMemo(() => new Set(b.labels), [b.labels]);
   const offers = useMemo(() => lentLabels(lenders.data ?? [], own), [lenders.data, own]);
+  const listed = useAnyMetric(
+    b.scope,
+    words,
+    isOne && metric === null && wordsOf(words).length > 0,
+  );
   if (!isOne) return <p className={cx(styles['note'])}>{whyNot('oneSide')}</p>;
   if (metric !== null)
     return (
@@ -62,6 +67,7 @@ export function LentLabels(p: {
         }}
       />
     );
+  const isLooking = wordsOf(words).length > 0 && !listed.isAnswered;
   const found = findNames(
     offers.map((l) => ({ name: l.label, about: l.from.metric.replaceAll('_', ' '), l })),
     words,
@@ -69,7 +75,7 @@ export function LentLabels(p: {
   const metrics =
     wordsOf(words).length === 0
       ? []
-      : findNames(b.metrics.list, words)
+      : listed.rows
           .filter((m) => m.name !== first.metric && m.parts.length === 0)
           .slice(0, METRICS);
   const isEmpty = found.length + metrics.length === 0;
@@ -79,7 +85,7 @@ export function LentLabels(p: {
         aria-label={ts('lent.title')}
         className={cx(styles['list'], styles['wide'])}
         renderEmptyState={() =>
-          lenders.data === undefined && !lenders.isError ? (
+          isLooking || (lenders.data === undefined && !lenders.isError) ? (
             <Waiting rows={4} />
           ) : (
             <p className={cx(styles['note'])}>

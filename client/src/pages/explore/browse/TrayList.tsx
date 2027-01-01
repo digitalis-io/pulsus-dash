@@ -43,6 +43,8 @@ export interface TrayListProps<T extends TrayItem> {
   readonly onKey: (item: T, key: string) => boolean;
   /** The items in sight, whenever that changes. */
   readonly onSight?: (items: readonly T[]) => void;
+  /** The end is near: there may be further items. */
+  readonly onMore?: (() => void) | undefined;
   /** What the list is about: another begins at the top. */
   readonly about: string;
   /** Instead of the items when there are none. */
@@ -53,9 +55,11 @@ export interface TrayListProps<T extends TrayItem> {
 const FIRST_HEIGHT = 480;
 /** A page of rows. */
 const PAGE = 10;
+/** So many rows before its end a list asks for more. */
+const NEAR = 20;
 
 export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
-  const { id, pinned, items, onSight, about } = p;
+  const { id, pinned, items, onSight, onMore, about } = p;
   const trays = useContext(TraysContext);
   const grid = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -78,6 +82,9 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
   useEffect(() => {
     onSight?.(items.slice(seen.from, seen.to));
   }, [onSight, items, seen.from, seen.to]);
+  useEffect(() => {
+    if (seen.to >= items.length - NEAR) onMore?.();
+  }, [onMore, items.length, seen.to]);
 
   useLayoutEffect(() => {
     const el = scroller.current;

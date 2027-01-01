@@ -3,73 +3,117 @@
  * top with what is known of it, then its family.
  */
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
-import { isApiError } from '../../../api/types';
-import type { StartPart } from '../../../api/promBrowse';
-import { metricsList, unlisted, type MetricsList } from '../../../explore/prom/lists';
+import type { ListCount } from '../../../api/lists';
+import { REST_MS, useRested } from '../../../explore/lists/rest';
+import { useLooked } from '../../../explore/lists/useLooked';
+import type { ListState } from '../../../explore/lists/useList';
+import { metricsList, pickMetrics, type MetricsList } from '../../../explore/prom/lists';
 import { matchersOf } from '../../../explore/prom/asked';
 import { canon } from '../../../explore/prom/facts';
 import { chartName, type Metric } from '../../../explore/prom/metrics';
-import { findNames, marked, wordsOf } from '../../../explore/prom/names';
-import { REST_MS, useNames, useRested } from '../../../explore/prom/reads';
+import { alikeOf, longestOf, marked } from '../../../explore/prom/names';
+import { useAnyMetric, useFamily } from '../../../explore/prom/reads';
 import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
+import { useDelayedFlag } from '../../../explore/useDelayedFlag';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
+import { countWords, listNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
+import { useEnter } from '../browse/useEnter';
 import { atOf, hasMetric, type Browsing, type Queries } from './browsing';
 import { chartWords, seriesWords } from './smallChart';
 import { TypeIcon } from './TypeIcon';
 
+/** The filters can't be looked up: then all metrics stand there, and that is said. */
+const LOST: ReadonlySet<ListState> = new Set(['failed', 'refused', 'slow', 'busy']);
+
 /** The metrics that fit, for the list and for the tiles below. */
-export function useMetricsList(b: Browsing, own: string) {
+export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
+  const { scope, metrics, named } = b;
   const [first] = b.rested;
   const matchers = useMemo(() => matchersOf(first), [first]);
-  const narrows = matchers.length > 0 || b.scope.filters.length > 0;
-  const names = useNames(b.scope, 'names', matchers, narrows);
-  // While others are looked up the ones before stay.
-  const under = narrows && !names.isError ? (names.data?.names ?? null) : null;
+  const isFiltered = matchers.length + scope.filters.length > 0;
   // Only before there is a metric: another one may take the place of one that needs a rate, which then goes.
-  const need = b.named.length === 0 ? b.need : null;
+  const need = named.length === 0 ? b.need : null;
   const words = b.all === '' ? own : b.all;
-  const { metrics, named } = b;
-  // More than were read at the start: the source is asked by what is typed.
-  const typed = useRested(words.trim(), words.trim() === '');
-  // It looks for one word; that all are there is seen to here.
-  const [longest = ''] = wordsOf(typed).toSorted((x, y) => y.length - x.length);
-  const others = useNames(b.scope, 'names', matchers, b.isCut && typed !== '', longest);
-  const isAnswered = typed === words.trim() && !others.isPlaceholderData;
-  const found = b.isCut && isAnswered && typed !== '' ? others.data?.names : undefined;
-  const isLooking = b.isCut && words.trim() !== '' && found === undefined && !others.isError;
-  const list = useMemo(() => {
-    const l = metricsList({ metrics, words, named, under, need });
-    const has = new Set([...l.chosen, ...l.good, ...l.rest].map((m) => m.name));
-    const far = (found ?? []).filter((n) => metrics.listed(n) === null && !has.has(n));
-    const more = findNames(
-      far.map((n) => unlisted(n, metrics)),
-      words,
-    );
-    if (more.length === 0) return l;
-    const good = [...l.good, ...more];
-    return { ...l, good, fit: l.fit + more.length };
-  }, [metrics, words, named, under, need, found]);
+  const ask = useMemo(
+    () => ({
+      kind: 'metrics' as const,
+      matchers,
+      filters: scope.filters,
+      ...(need === null ? {} : { types: [...need.types, 'unknown' as const] }),
+    }),
+    [matchers, scope.filters, need],
+  );
+  const narrows = isFiltered || need !== null;
+  const under = useLooked(scope, ask, {
+    ...{ words, enabled, pick: pickMetrics },
+    ...{ term: longestOf, alike: alikeOf },
+  });
+  const every = useAnyMetric(scope, words, enabled && narrows && under.base.isAnswered);
+  const isLost = narrows && under.base.rows.length === 0 && LOST.has(under.base.state);
+  const shown = isLost ? every : under;
+
+  // While others are looked up the ones before stay.
+  const about = `${scope.tenant} ${words}`;
+  const [stood, setStood] = useState({ about, rows: shown.rows });
+  const isWaiting = shown.rows.length === 0 && shown.state === 'reading';
+  if (!isWaiting && (stood.rows !== shown.rows || stood.about !== about))
+    setStood({ about, rows: shown.rows });
+  const isKept = isWaiting && stood.about === about && stood.rows.length > 0;
+  const fit = isKept ? stood.rows : shown.rows;
+
+  const [only] = named;
+  const isSearch = words.trim() !== '';
+  const kin = useFamily(
+    scope,
+    ask,
+    enabled && !isSearch && only !== undefined && under.base.isAnswered
+      ? (metrics.listed(only)?.name ?? only)
+      : null,
+  );
+  // Of one that isn't listed nobody can say that it doesn't fit before all that do are there.
+  const hasRest = narrows && !isLost && under.isHere && under.isAnswered;
+  const list = useMemo(
+    () => metricsList({ metrics, named, fit, kin, all: hasRest ? every.rows : [] }),
+    [metrics, named, fit, kin, hasRest, every.rows],
+  );
+  const total = (narrows ? every : under).base.total;
+  const counted: ListCount | null = !isSearch
+    ? shown.total
+    : shown.isAnswered
+      ? { n: fit.length, is: shown.isHere ? 'exact' : 'at_least' }
+      : null;
+  const isSure = (c: ListCount | null) => c !== null && c.is !== 'at_least';
+  const rest: ListCount | null = !hasRest
+    ? null
+    : !isSearch && isSure(total) && isSure(counted)
+      ? { n: (total?.n ?? 0) - (counted?.n ?? 0), is: 'exact' }
+      : { n: list.rest.length, is: every.isHere ? 'exact' : 'at_least' };
   return {
     list,
     words,
-    /** The source is asked for metrics that aren't listed here. */
-    isLooking,
+    view: shown,
+    /** Further rows, also of those that don't fit. */
+    onMore: isKept ? undefined : shown.more,
+    onMoreRest: hasRest ? every.more : undefined,
+    isWaiting: isWaiting && !isKept,
     need,
-    narrowed: under !== null || need !== null,
-    /** The filters have been looked up, or there are none. */
-    isKnown: !narrows || under !== null,
+    narrowed: (narrows && !isLost) || isSearch,
+    /** How many fit, how many don't, and how many there are; null: nobody knows. */
+    fit: isKept ? null : counted,
+    rest,
+    total,
+    /** The filters have been looked up, or there are none, and the number is a whole one. */
+    isKnown: !isLost && !isKept && isSure(counted),
     /** Which filters nobody can look up. */
-    refused: names.isError ? (isApiError(names.error, 'tooBroad') ? 'broad' : 'failed') : null,
-    retry: () => {
-      void names.refetch();
-    },
+    refused: !isLost ? null : under.base.state === 'refused' ? 'broad' : 'failed',
+    retry: isLost ? under.base.retry : shown.retry,
   } as const;
 }
 export type MetricsShown = ReturnType<typeof useMetricsList>;
@@ -80,6 +124,7 @@ type Item = TrayItem &
     | { readonly what: 'about'; readonly m: Metric }
     | { readonly what: 'heading'; readonly text: string }
     | { readonly what: 'rest' }
+    | { readonly what: 'waits' }
   );
 
 export interface MetricsTrayProps {
@@ -87,14 +132,9 @@ export interface MetricsTrayProps {
   readonly own: string;
   readonly onOwn: (words: string) => void;
   readonly shown: MetricsShown;
-  readonly start: {
-    readonly state: 'reading' | 'failed' | 'there';
-    readonly missing: readonly StartPart[];
-    readonly retry: () => void;
-  };
 }
 
-function itemsOf(l: MetricsList, open: boolean, h: number): readonly Item[] {
+function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): readonly Item[] {
   const row = (m: Metric, as: 'fits' | 'dim'): Item => ({
     key: m.name,
     height: h,
@@ -115,21 +155,34 @@ function itemsOf(l: MetricsList, open: boolean, h: number): readonly Item[] {
     for (const m of l.family) out.push(row(m, 'fits'));
     if (l.good.length > 0) out.push(heading('h others', tq('metrics.others')));
   }
-  for (const m of l.good) out.push(row(m, 'fits'));
-  if (l.rest.length > 0) out.push({ key: 'rest', height: h, what: 'rest' });
+  const isSure = (m: Metric) => m.checked !== false;
+  for (const m of l.good.filter(isSure)) out.push(row(m, 'fits'));
+  const unsure = l.good.filter((m) => !isSure(m));
+  if (unsure.length > 0) out.push(heading('h unsure', tq('list.unchecked')));
+  for (const m of unsure) out.push(row(m, 'fits'));
+  if (hasRest) out.push({ key: 'rest', height: h, what: 'rest' });
   if (open) for (const m of l.rest) out.push(row(m, 'dim'));
   return out;
 }
+
+/** What is there is shown meanwhile, and said to be a part only when it lasts. */
+const STILL_READING_MS = 600;
 
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
 const charted = (xs: readonly Item[]): readonly string[] =>
   xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [chartName(x.m)] : []));
 
-export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): JSX.Element {
-  const { list, words, need, narrowed, refused } = shown;
+export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Element {
+  const { list, words, need, refused, view, total } = shown;
   const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
-  const items = useMemo(() => itemsOf(list, open, h), [list, open, h]);
+  const hasRest = (shown.rest?.n ?? 0) > 0;
+  const isReading = useDelayedFlag(view.state === 'reading' && !shown.isWaiting, STILL_READING_MS);
+  const items = useMemo(() => {
+    const all = itemsOf(list, hasRest, open, h);
+    const last: Item = { key: 'h waits', height: h, still: true, what: 'waits' };
+    return isReading ? [...all, last] : all;
+  }, [list, hasRest, open, h, isReading]);
   const pinned = useMemo(
     () =>
       list.chosen.flatMap((m): Item[] => [
@@ -188,7 +241,6 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
     b.pressMade((r) => (hasMetric(r, m.name, b.metrics) ? [{ do: 'noMetric' }] : null));
     if (own !== '') onOwn('');
   };
-  const total = b.metrics.list.length;
   const why = (m: Metric): string => {
     const { name } = typeWords(m.type);
     return need !== null && m.type !== 'unknown' && !need.types.includes(m.type)
@@ -204,12 +256,22 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
             {x.text}
           </div>
         );
+      case 'waits':
+        return (
+          <div role="gridcell" className={cx(styles['note'])}>
+            {tq('list.reading')}
+          </div>
+        );
       case 'about': {
         const { m } = x;
         const about = [
           typeWords(m.type).name,
           m.unit,
-          m.series === null ? '' : seriesWords(m.series),
+          m.series === null
+            ? ''
+            : m.isAbout === true
+              ? tq('metrics.series.about', { n: count(m.series) })
+              : seriesWords(m.series),
           m.help,
         ].filter((s) => s !== '');
         const text = about.join(' · ');
@@ -233,7 +295,9 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
                 setOpen(!open);
               }}
             >
-              {open ? tq('metrics.rest.hide') : tq('metrics.rest', { n: count(list.rest.length) })}
+              {open
+                ? tq('metrics.rest.hide')
+                : tq('metrics.rest', { n: shown.rest === null ? '' : countWords(shown.rest) })}
             </button>
           </div>
         );
@@ -269,50 +333,45 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
     }
   };
 
-  const enterFirst = () => {
-    const m = list.good[0] ?? list.rest[0];
-    if (m !== undefined) choose(m);
-  };
-  const empty =
-    start.state === 'reading' || shown.isLooking ? (
-      <Waiting />
-    ) : start.state === 'failed' ? (
-      <div className={cx(styles['state'])} role="status">
-        <p>{tq('metrics.failed')}</p>
-        <Retry onPress={start.retry} />
-      </div>
-    ) : total === 0 ? (
-      <p className={cx(styles['state'])}>{tq('metrics.empty')}</p>
-    ) : list.chosen.length > 0 ? null : (
-      <p className={cx(styles['state'])}>
-        {words === '' ? tq('metrics.none.all') : tq('metrics.none', { words })}
-      </p>
-    );
-  const note =
-    refused === null ? (
-      start.missing.includes('types') ? (
-        <Note text={tq('metrics.types')} onRetry={start.retry} />
-      ) : b.isCut && words === '' ? (
-        <Note text={tq('metrics.cut', { n: count(total) })} />
-      ) : null
-    ) : // Of use only while a metric is still looked for.
-    refused === 'broad' && list.chosen.length > 0 && words === '' ? null : refused === 'broad' ? (
-      <Note text={tq('metrics.broad')} />
-    ) : (
-      <Note text={tq('metrics.names')} onRetry={shown.retry} />
-    );
-  const isAll = !narrowed && words === '';
+  const best = list.good[0] ?? list.rest[0];
+  const onEnter = useEnter(words, view.isAnswered, () => {
+    if (best !== undefined) choose(best);
+  });
+  const isEmpty = view.base.state === 'none' && !shown.narrowed;
+  const empty = shown.isWaiting ? (
+    <Waiting />
+  ) : view.state === 'failed' ? (
+    <div className={cx(styles['state'])} role="status">
+      <p>{tq('metrics.failed')}</p>
+      <Retry onPress={shown.retry} />
+    </div>
+  ) : isEmpty ? (
+    <p className={cx(styles['state'])}>{tq('metrics.empty')}</p>
+  ) : list.chosen.length > 0 || view.state !== 'none' ? null : (
+    <p className={cx(styles['state'])}>
+      {words === '' ? tq('metrics.none.all') : tq('metrics.none', { words })}
+    </p>
+  );
+  // Of use only while a metric is still looked for.
+  const isIdle = refused === 'broad' && list.chosen.length > 0 && words === '';
+  const about =
+    refused !== null
+      ? refused === 'broad'
+        ? { text: tq('metrics.broad') }
+        : { text: tq('metrics.names'), onRetry: shown.retry }
+      : view.missing.includes('types')
+        ? { text: tq('metrics.types'), onRetry: shown.retry }
+        : listNote(view);
+  const note = isIdle || about === null ? null : <Note {...about} />;
+  const n = shown.fit === null ? null : countWords(shown.fit);
+  const all = total === null ? null : countWords(total);
   return (
     <Tray
       kind="metric"
       title={<span>{tq('metrics')}</span>}
       name={tq('metrics')}
       count={
-        total === 0
-          ? null
-          : isAll
-            ? count(total)
-            : tq('of', { n: count(list.fit), all: count(total) })
+        isEmpty ? null : n === null || all === null || !shown.narrowed ? n : tq('of', { n, all })
       }
       search={{
         value: own,
@@ -320,7 +379,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         label: tq('metrics.find'),
         placeholder: tq('words'),
         isDisabled: b.all !== '',
-        onEnter: enterFirst,
+        onEnter,
       }}
       above={note}
     >
@@ -332,6 +391,7 @@ export function MetricsTray({ b, own, onOwn, shown, start }: MetricsTrayProps): 
         about={words}
         row={row}
         onSight={onSight}
+        onMore={open && hasRest ? shown.onMoreRest : shown.onMore}
         empty={empty}
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
