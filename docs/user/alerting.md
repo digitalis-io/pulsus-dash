@@ -467,7 +467,7 @@ Back undoes the last change.
 - **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
   **State** keeps the rules in one state ([states](#states)).
 - **Clear filters** removes the board, team, folder, kind and severity filters at once.
-- In a narrow window the list leaves out what matters least, such as the kind and the version. The rule's own page has it.
+- In a narrow window the list leaves out what matters least, such as the kind and the version. The rule's own page has it, and says beside the version when the rule was changed and last evaluated.
 
 The **Links** column reads **≠ Drifted** when one of the rule's links drifted, else
 **Unlinked · ‹reason›** when one is unlinked (the first by board and chart), else **Standalone**,

@@ -1263,6 +1263,8 @@
 }
 
 .titleManaged > a {
+  display: block;
+  line-height: var(--size-target-min);
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -1272,6 +1274,16 @@
 
 .ruleTable td:has(.titleManaged) {
   overflow: visible;
+}
+
+/* The words alone, on as many lines as they need. */
+.ruleTable[data-narrow] .managedChip {
+  padding-inline: var(--space-1);
+  white-space: normal;
+}
+
+.ruleTable[data-narrow] :is(.managedChip > [aria-hidden], .managedSep) {
+  display: none;
 }
 
 /* Over the tags of the rows below. */

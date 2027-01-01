@@ -1071,7 +1071,7 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
     await screen.findByRole('link', { name: SPEC.title });
     wide(1100);
     expect(screen.queryByRole('columnheader', { name: 'Kind' })).toBeNull();
-    wide(1180);
+    wide(1200);
     expect(screen.getByRole('columnheader', { name: 'Kind' })).toBeInTheDocument();
   });
 

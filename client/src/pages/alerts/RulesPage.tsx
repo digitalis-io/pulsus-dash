@@ -254,7 +254,7 @@ const ROOM = {
 /** Below this the columns that stay are narrower, so that the title has a part of it. */
 const NARROW = 446;
 /** So much more is needed where a rule is managed from its source, as its badge stands beside the title. */
-const BADGE = 96;
+const BADGE = 130;
 const LIMITS = [NARROW, ...Object.values(ROOM).flatMap((w) => [w, w + BADGE])];
 /** The last limit that a width has reached: between two of them nothing changes. */
 const atLimit = (width: number): number => Math.max(0, ...LIMITS.filter((l) => l <= width));

@@ -323,8 +323,10 @@
     flex-wrap: wrap;
   }
 
+  /* In line with the title where they are under it. */
   .section[data-wrapped] .sectionActions {
     flex: 1 1 auto;
+    padding-inline-start: var(--space-1);
   }
 }
 
