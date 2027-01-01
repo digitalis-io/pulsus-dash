@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2504) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2556) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -82,6 +82,10 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getTraceTags](../../api/openapi.yaml#L2457) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
 | [getTraceTagValues](../../api/openapi.yaml#L2471) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
 | [getTrace](../../api/openapi.yaml#L2489) | `GET /api/dash/v1/traces/trace/{id}` | Read one trace | viewer | yes |
+| [postTraceSplits](../../api/openapi.yaml#L2504) | `POST /api/dash/v1/traces/splits` | Find what tells the steps of traces apart | viewer | yes |
+| [postTraceGroups](../../api/openapi.yaml#L2517) | `POST /api/dash/v1/traces/groups` | Count steps by attributes | viewer | yes |
+| [postTraceCompare](../../api/openapi.yaml#L2530) | `POST /api/dash/v1/traces/compare` | Find what is different about a part of the requests | viewer | yes |
+| [postTraceHeld](../../api/openapi.yaml#L2543) | `POST /api/dash/v1/traces/held` | Tell who held traces | viewer | yes |
 
 ## Saved queries
 

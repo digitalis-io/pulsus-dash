@@ -205,7 +205,7 @@ func getOne(t *testing.T, h http.Handler, id string, hdr ...string) *oneRead {
 // line of the API's schema.
 func TestTraceOneLines(t *testing.T) {
 	_, h := madeUp(t)
-	s := traceSchema(t, "TraceLine")
+	s := apiSchema(t, "TraceLine")
 	for _, name := range []string{"typical", "quick", "plain", "other", "broken"} {
 		body := do(h, "GET", onePath(tracegen.ID(name))).Body.String()
 		for i, l := range strings.Split(strings.TrimSpace(body), "\n") {

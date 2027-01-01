@@ -20,8 +20,7 @@ type BigReads struct {
 	limits  bigReadLimits
 	places  chan struct{}
 	large   chan struct{}
-	seats   chan struct{} // to wait for a large place on
-	tenants sync.Map      // binding ID → *tenantPlaces
+	tenants sync.Map // binding ID → *tenantPlaces
 	small   readCount
 	big     readCount
 }
@@ -29,10 +28,9 @@ type BigReads struct {
 // bigReadLimits are the places of a server, and how long somebody waits for one.
 type bigReadLimits struct {
 	places, tenant int // read at once; of those a tenant's
-	large, waiting int // that keep more than a small read may; that wait for such a place
-	// A tenant's share of those.
-	tenantLarge, tenantWaiting int
-	wait, waitLarge            time.Duration
+	// That keep more than a small read may; of those a tenant's; and how many of a tenant may wait for one.
+	large, tenantLarge, tenantWaiting int
+	wait, waitLarge                   time.Duration
 }
 
 type tenantPlaces struct{ all, tokens, large, seats chan struct{} }
@@ -44,7 +42,7 @@ type readCount struct {
 }
 
 func newBigReads(l bigReadLimits, reg prometheus.Registerer) *BigReads {
-	b := &BigReads{limits: l, places: make(chan struct{}, l.places), large: make(chan struct{}, l.large), seats: make(chan struct{}, l.waiting)}
+	b := &BigReads{limits: l, places: make(chan struct{}, l.places), large: make(chan struct{}, l.large)}
 	if reg == nil {
 		return b
 	}
@@ -140,11 +138,12 @@ func take(ctx context.Context, lane chan struct{}, over <-chan time.Time) error 
 }
 
 // Large takes one of the large places, once the read keeps more than a small one may: the tenant's first, then the server's. Only a
-// few may wait for one, of a tenant fewer still: each of them holds what it has read so far, and its call at the source.
+// few of a tenant may wait for one: each of them holds what it has read so far, and its call at the source. Of all tenants no more can
+// wait than have a small place, and one that waits for its own keeps nothing of the server's.
 func (p *Place) Large(ctx context.Context) error {
 	b := p.b
 	lanes := []chan struct{}{p.own.large, b.large}
-	var got, seats []chan struct{}
+	var got []chan struct{}
 	leave := func(of []chan struct{}) {
 		for _, lane := range of {
 			<-lane
@@ -162,12 +161,8 @@ func (p *Place) Large(ctx context.Context) error {
 		got = append(got, lanes[len(got)])
 	}
 	if len(got) < len(lanes) {
-		for _, seat := range []chan struct{}{p.own.seats, b.seats} {
-			if !free(seat) {
-				leave(seats)
-				return refuse(errNoPlace)
-			}
-			seats = append(seats, seat)
+		if !free(p.own.seats) {
+			return refuse(errNoPlace)
 		}
 		b.big.waiting.Add(1)
 		wait := time.NewTimer(b.limits.waitLarge)
@@ -180,7 +175,7 @@ func (p *Place) Large(ctx context.Context) error {
 		}
 		wait.Stop()
 		b.big.waiting.Add(-1)
-		leave(seats)
+		<-p.own.seats
 		if err != nil {
 			return refuse(err)
 		}
