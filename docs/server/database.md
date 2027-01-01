@@ -1565,6 +1565,14 @@ rewritten. The [dispatcher](alert-dispatcher.md#silences) reads the silences and
 - `sign-in on` needs this schema: it shares the local principal's rows.
 - There is no Down section; the reverse drops the table.
 
+## Schema (migration 55)
+
+Ends of alerts that nobody saw ([dispatcher](alert-dispatcher.md#ingest-events-into-episodes), T16-003). Additive: `notify_alerts.unseen`, a text that may be null, without a default.
+
+- NULL on every copy but those of an alert that fired and whose data stopped: `open` while what it opened outside waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told.
+- A schema-54 server beside it names its columns and writes such an end as any other.
+- There is no Down section; the reverse drops the column.
+
 ## Row-level security
 
 Every tenant table has the same template (T11-003):
