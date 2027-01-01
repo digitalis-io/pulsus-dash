@@ -3,7 +3,13 @@
  * operate, menus, text replacement, and the `drain` and `shellAfter` coverage helpers. Input goes
  * only through the harness's `press` and `type` (ESLint bans other input in the keyboard files).
  */
-import { expect, type ElementHandle, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  type ElementHandle,
+  type Locator,
+  type Page,
+  type Request,
+} from '@playwright/test';
 import { namesOfKey, OUTSIDE_TREE, type KeyboardHarness } from './keyboardCoverage.ts';
 
 export type Target = string | RegExp;
@@ -34,8 +40,25 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     void d.accept();
   });
 
+  const loading = new Set<Request>();
+  page.on('request', (r) => loading.add(r));
+  page.on('requestfinished', (r) => loading.delete(r));
+  page.on('requestfailed', (r) => loading.delete(r));
+
+  /** Waits for what the page still loads, and for the page to be the same for a while: 5 s at most. */
+  async function arrived(): Promise<void> {
+    const until = Date.now() + 5_000;
+    for (let same = 0; same < 3 && Date.now() < until;) {
+      const before = h.print();
+      await page.waitForTimeout(80);
+      await h.state();
+      same = loading.size === 0 && h.print() === before ? same + 1 : 0;
+    }
+  }
+
   /** Navigates (not input): the state the next rows start from. */
   async function goto(url: string): Promise<void> {
+    loading.clear();
     await page.goto(url, { timeout: 30_000 });
     await ready();
   }
@@ -464,6 +487,11 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
       // The round's operations so far that left the state as it was (`escape`: closed by Escape).
       const done: { key: string; escape: boolean }[] = [];
       let next = await nextPending(only, within);
+      if (next === undefined) {
+        // Nothing yet, where a part of the page is still to come, isn't the end.
+        await arrived();
+        next = await nextPending(only, within);
+      }
       if (next === undefined) return;
       while (next !== undefined) {
         const before = await h.state();
