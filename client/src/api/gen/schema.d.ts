@@ -519,6 +519,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/boards/{uid}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the versions of a board, with what each changed
+         * @description The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else's Personal area isn't there, but for the version that was live when the board came to Shared, which has no source, message, importName, restoredFrom and changes (T11-031).
+         */
+        get: operations["listBoardVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/boards/{uid}/versions/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one version of a board
+         * @description One version with its spec in the newest schema, or why that can't be read.
+         */
+        get: operations["getBoardVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/boards/{uid}/versions/{n}/diff/{other}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare two versions of a board
+         * @description What differs from version n to version other, either of which may be the older one: every fact, and the JSON Patch (RFC 6902) between the two specs in the newest schema.
+         */
+        get: operations["diffBoardVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/board-imports/lookup": {
         parameters: {
             query?: never;
@@ -5402,6 +5462,148 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             report: Record<string, never>;
+        };
+        /** @description One fact about what changed. Panels are paired by id over the whole board, then by title and kind. Texts have at most 80 characters */
+        BoardChange: {
+            /**
+             * @description other: something changed that none of these says; with the name unreadable, the version before can't be read
+             * @enum {string}
+             */
+            what: "title" | "panel" | "section" | "variable" | "layout" | "time" | "refresh" | "zone" | "tags" | "other";
+            /** @enum {string} */
+            did: "added" | "removed" | "changed";
+            /** @description Of a panel or section: in the newer board, in the older one when it was removed */
+            id?: string;
+            /** @description Its id in the older board, if that was another */
+            was?: string;
+            /** @description The title of a panel or section; the label of a variable, else its name */
+            name?: string;
+            /** @description The title, kind, refresh or zone before; of the time its two ends with a space between */
+            from?: string;
+            /** @description The same afterwards */
+            to?: string;
+            /** @description What of a panel changed; of a section title or open; order for all sections or variables */
+            parts?: ("title" | "query" | "kind" | "look" | "thresholds" | "fields" | "options" | "description" | "step" | "section" | "open" | "order")[];
+            /**
+             * Format: int32
+             * @description layout: the panels that were moved or resized; tags: those put on and taken off
+             */
+            n?: number;
+        };
+        /** @description What changed, the most telling first */
+        BoardChanges: {
+            items: components["schemas"]["BoardChange"][];
+            /**
+             * Format: int32
+             * @description How many facts were left out
+             */
+            more: number;
+        };
+        BoardVersionInfo: {
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            author: components["schemas"]["Author"];
+            /**
+             * Format: int64
+             * @description The schema it was written in
+             */
+            schemaVersion: number;
+            /** @description Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared */
+            private: boolean;
+            /**
+             * @description Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
+             * @enum {string}
+             */
+            source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
+            /** @description The note of whoever saved it */
+            message?: string;
+            /** @description The name of the file it was imported from, if it had one */
+            importName?: string;
+            /**
+             * Format: int64
+             * @description The version that was restored
+             */
+            restoredFrom?: number;
+            /** @description What changed since the version before. Absent for the first version, and when it isn't known */
+            changes?: components["schemas"]["BoardChanges"];
+        };
+        /** @description A BoardVersionInfo with either spec or unreadable */
+        BoardVersion: {
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            author: components["schemas"]["Author"];
+            /**
+             * Format: int64
+             * @description The schema it was written in; spec is in the newest
+             */
+            schemaVersion: number;
+            private: boolean;
+            /** @enum {string} */
+            source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
+            message?: string;
+            importName?: string;
+            /** Format: int64 */
+            restoredFrom?: number;
+            changes?: components["schemas"]["BoardChanges"];
+            spec?: components["schemas"]["BoardSpec"];
+            /**
+             * @description A newer release wrote it, today's rules refuse it, or its source no longer has it
+             * @enum {string}
+             */
+            unreadable?: "newer" | "invalid" | "gone";
+        };
+        BoardHistoryEvent: {
+            /** @enum {string} */
+            kind: "move" | "delete" | "undelete";
+            /**
+             * Format: int64
+             * @description The version of the board at that moment: it happened after that one and before the next
+             */
+            version: number;
+            /** Format: date-time */
+            at: string;
+            author: components["schemas"]["Author"];
+            /** @enum {string} */
+            fromArea?: "shared" | "personal";
+            /** @enum {string} */
+            toArea?: "shared" | "personal";
+            /** @description The titles on the way to the folder it left, from the top; empty for the top of Shared, absent for Personal */
+            from?: string[];
+            /** @description The same of the folder it came to */
+            to?: string[];
+        };
+        BoardVersionList: {
+            board: {
+                uid: string;
+                title: string;
+                /** Format: int64 */
+                version: number;
+                etag: string;
+                deleted: boolean;
+            };
+            items: components["schemas"]["BoardVersionInfo"][];
+            /** @description What happened from the oldest of these versions on and before before, newest first; on the last page what is older, too. Past 200 the oldest are left out */
+            events: components["schemas"]["BoardHistoryEvent"][];
+            /** @description There are older versions that the caller may see */
+            more: boolean;
+        };
+        BoardVersionDiff: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description Every fact: more is 0 */
+            changes: components["schemas"]["BoardChanges"];
+            patch: {
+                /** @enum {string} */
+                op: "add" | "remove" | "replace";
+                path: string;
+                value?: unknown;
+            }[];
         };
         BoardSaveResult: {
             board: components["schemas"]["Board"];
@@ -11184,6 +11386,151 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listBoardVersions: {
+        parameters: {
+            query?: {
+                /** @description Versions older than this one */
+                before?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions and events, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardVersionList"];
+                };
+            };
+            /** @description Invalid before or limit (/before boards.before.invalid, /limit boards.limit.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Board not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getBoardVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardVersion"];
+                };
+            };
+            /** @description Board or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    diffBoardVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                n: number;
+                other: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The comparison */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardVersionDiff"];
+                };
+            };
+            /** @description Board or version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description One of the two can't be read: hint reason version_unreadable, why newer, invalid or gone, and its version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

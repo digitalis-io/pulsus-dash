@@ -192,13 +192,22 @@ var errNotLocked = errors.New("linkstate: the board's link lock is not held")
 // Gone reports whether l is one of the rule's links whose board is gone: the same panel and the same source. A link that
 // is made anew, or with another source, is meant for the board that has the uid now.
 func Gone(links []store.GoneLink, l rulespec.Link) bool {
+	_, gone := goneFor(links, l)
+	return gone
+}
+
+// goneFor is Gone, with the deleted board that l was made for, uuid.Nil when nobody knows.
+func goneFor(links []store.GoneLink, l rulespec.Link) (uuid.UUID, bool) {
 	for _, g := range links {
 		if g.Board == l.Board && g.Panel == l.Panel && g.SourceVersion == l.Source.BoardVersion {
 			sh, err := hashBytes(l.Source.QueryHash, nil)
-			return err == nil && string(sh) == string(g.SourceHash)
+			if err != nil || string(sh) != string(g.SourceHash) {
+				return uuid.Nil, false
+			}
+			return g.For, true
 		}
 	}
-	return false
+	return uuid.Nil, false
 }
 
 // RuleRows are the link rows of next, the rule's next version (none for nil links): each with the rule-side hash of its
@@ -238,11 +247,11 @@ func RuleRows(ctx context.Context, tx *store.OrgTx, locks store.LinkLocks, rule 
 			}
 			views[l.Board] = b
 		}
-		isGone := Gone(gone, l)
+		made, isGone := goneFor(gone, l)
 		res := Evaluate(b.For(isGone), l.Panel, l.Refs, sh, rh)
 		rows = append(rows, store.RuleLinkRow{BoardUID: l.Board, PanelID: l.Panel, Refs: l.Refs, Origin: l.Origin,
 			SourceBoardVersion: l.Source.BoardVersion, SourceHash: sh, RuleHash: rh, State: res.State, Drift: res.Drift,
-			Reason: res.Reason, PanelHash: res.PanelHash, Checked: Checked(b, res), Gone: isGone})
+			Reason: res.Reason, PanelHash: res.PanelHash, Checked: Checked(b, res), Gone: isGone, GoneFor: made})
 	}
 	return rows, nil
 }
