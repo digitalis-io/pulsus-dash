@@ -11,7 +11,7 @@ async function shown(page: Page, theme: 'dark' | 'light', more = ''): Promise<vo
   }, theme);
   await open(page, `/t/demo/query/traceql?${TIME}${more}`);
   await expect(page.locator('[data-traces] [data-row]').first()).toBeVisible();
-  await expect(page.locator('[data-find-query] .cm-content')).toBeVisible();
+  await expect(page.locator('[data-query] .cm-content')).toBeVisible();
   // The day before comes last.
   if (!more.includes('q=')) await expect(page.getByText('As usual')).toBeVisible();
 }

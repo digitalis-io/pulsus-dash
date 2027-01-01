@@ -143,7 +143,7 @@ test.describe('e2e:log-page', () => {
     await result(page);
     const places = () =>
       page.evaluate(() =>
-        ['[data-log-query]', '[data-logs-results]', '[data-log-stream]'].map((s) => {
+        ['[data-query]', '[data-explorer-results]', '[data-log-stream]'].map((s) => {
           const r = document.querySelector(s)?.getBoundingClientRect();
           return r === undefined ? null : [r.top, r.left, r.width, r.height].map(Math.round);
         }),

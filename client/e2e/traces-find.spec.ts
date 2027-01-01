@@ -164,7 +164,7 @@ test.describe('e2e:traces-find', () => {
         await act(box(page, 'Done'));
         await expect(dialog(page)).toHaveCount(0);
         // The text says the same, and each condition can be taken out again.
-        await expect(page.locator('[data-find-query] .cm-content')).toHaveText(text);
+        await expect(page.locator('[data-query] .cm-content')).toHaveText(text);
         await act(page.getByRole('button', { name: /^Take out: / }).last());
         await expect.poll(() => q(page)).toBe(START);
       });
@@ -268,15 +268,15 @@ test.describe('e2e:traces-find', () => {
 
   test('a text that is typed runs with Enter, one that is wrong is said once', async ({ page }) => {
     await shown(page);
-    await page.locator('[data-find-query] .cm-content').click();
+    await page.locator('[data-query] .cm-content').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('{ status = error');
-    await expect(page.getByText('Not run yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
     await page.keyboard.type(' }');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe('{ status = error }');
     await expect(chips(page)).toHaveText(['failed']);
-    await expect(page.getByText('Not run yet')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
   });
 
   test('a link brings back the query, what the list is by and the selection', async ({ page }) => {

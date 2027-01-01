@@ -241,7 +241,7 @@ test.describe('e2e:saved-queries', () => {
           .poll(async () => (await box.boundingBox())?.width ?? 0, { message: `${menu} ${width}` })
           .toBeGreaterThanOrEqual(190);
         // Nothing is over the edge of the card, nor over the box.
-        const card = await page.locator('[data-log-query]').boundingBox();
+        const card = await page.locator('[data-query]').boundingBox();
         const at = await box.boundingBox();
         const list = await page.getByRole('button', { name: 'Saved queries' }).boundingBox();
         if (card === null || at === null || list === null) throw new Error('not drawn');
