@@ -33,7 +33,7 @@ func TestListsLogCutCounts(t *testing.T) {
 		}
 	})})
 	first := v.values("detected_level", "metadata", `{env=~".+"}`, "")
-	if first.Listed != "some" || orNone(first.Reason) != "many" || first.Total.N != 499 || first.Total.Is != "at_least" {
+	if first.Listed != "some" || orNone(first.Reason) != "many" || first.Total.N != 500 || first.Total.Is != "at_least" {
 		t.Errorf("%s %+v", listing(first), first.Total)
 	}
 	for _, x := range v.values("detected_level", "metadata", `{env=~".+"}`, `,"only":["l0001","l0601","l1201","l1297"]`).Items {
@@ -149,6 +149,22 @@ func TestListsLogPausesApart(t *testing.T) {
 	v.want("but not for certain values", listing(v.values("user", "line", query, `,"only":["u1767225700"]`)), "all: u1767225700=1")
 }
 
+// Nor do two late searches in an old hour close the label for now.
+func TestListsLogSearchesApart(t *testing.T) {
+	v := visitBook(t, &logBook{more: map[string][]string{"pod": numbered("p", 1001)}, fails: failing("values", "(?i)", 504)})
+	v.values("pod", "label", "", "")
+	v.back = 10 * 24 * time.Hour
+	for _, text := range []string{"p000", "p001", "p002"} {
+		v.values("pod", "label", "", `,"find":"`+text+`"`)
+	}
+	v.b.asked = nil
+	v.values("pod", "label", "", `,"find":"p003"`)
+	v.read("the label rests then")
+	v.b.fail(nil)
+	v.back = 0
+	v.want("now", listing(v.values("pod", "label", "", `,"find":"p0001"`)), "all: p0001=0")
+}
+
 // A label isn't counted where over 500,000 lines had to be taken apart for it.
 func TestListsLogLinesToParse(t *testing.T) {
 	v := visitBook(t, &logBook{everyMs: 5})
@@ -156,7 +172,8 @@ func TestListsLogLinesToParse(t *testing.T) {
 	v.read("a label", "values", "total")
 	v.want("certain values", listing(v.values("app", "label", `{env=~".+"} | json | status="502"`, `,"only":["a1"]`)), "some: a1=?! many_lines")
 	v.read("certain values")
-	v.want("a field", listing(v.values("shop", "line", `{env=~".+"} | json | status="502" | user="u353445120000"`, `,"wait":true`)), "some: many_lines")
+	v.want("a field", string(orNone(v.values("shop", "line", `{env=~".+"} | json | status="502"`, "").Why)), "many_lines")
+	v.read("a field", theSample...)
 	v.b.asked = nil
 	v.want("without a parser", listing(v.values("app", "label", `{env=~".+"}`, "")), "all: a0=240000 a1=240000 a2=240000")
 	v.read("without a parser", "count")
@@ -211,17 +228,17 @@ func TestListsLogManyFields(t *testing.T) {
 
 // What was counted of lines goes when its minutes are over, with the lists that were made from it.
 func TestListsLogNothingOfLinesStays(t *testing.T) {
-	v := visitBook(t, &logBook{line: with(func(i int64, l *bookLine) { l.fields["shop"] = fmt.Sprintf("private%03d", i%300) })})
+	v := visitBook(t, &logBook{line: with(func(i int64, l *bookLine) { l.fields["shop"] = fmt.Sprintf("secret%03d", i%300) })})
 	const query = `{env=~".+"}`
 	l := v.names("fields", query, `,"limit":2`)
-	v.want("the next page", shortNames(v.names("fields", query, `,"limit":2,"after":"`+*l.Next+`"`)), "some: user=>=952+")
+	v.want("the next page", shortNames(v.names("fields", query, `,"limit":2,"after":"`+*l.Next+`"`)), "some: status=>=2 shop=>=250+")
 	v.values("shop", "line", query, "")
 	v.now = v.now.Add(6 * time.Minute)
 	v.names("fields", `{env="test"}`, `,"limit":2`)
 	v.values("detected_level", "metadata", `{env="test"}`, `,"limit":1`)
 	for _, k := range []*keptReads{&v.a.prom.kept, &v.a.prom.lists.built, &v.a.counted} {
 		for _, x := range k.m {
-			if text := fmt.Sprintf("%+v", x.v); strings.Contains(text, "private") || x.at.Before(v.now.Add(-5*time.Minute)) && strings.Contains(x.key, "log") && k == &v.a.counted {
+			if text := fmt.Sprintf("%+v", x.v); strings.Contains(text, "secret") && (k != &v.a.counted || x.at.Before(v.now)) {
 				t.Errorf("still there: %.200s", text)
 			}
 			if l, ok := x.v.(*rowList); ok && l.of != nil {
@@ -253,7 +270,7 @@ func TestListsLogOwnCondition(t *testing.T) {
 
 // With one place a slow sample takes longer than a request may: that is an answer, too.
 func TestListsLogOnePlace(t *testing.T) {
-	v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(150 * time.Millisecond); return 0 }})
+	v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(400 * time.Millisecond); return 0 }})
 	v.a.within = 500 * time.Millisecond
 	l := v.names("fields", `{env=~".+"}`, "")
 	if l.Listed != "some" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {

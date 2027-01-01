@@ -448,7 +448,7 @@ func (a *analysisRoutes) serveFields(w http.ResponseWriter, r *http.Request) {
 		ms := at.UnixMilli()
 		out.From, out.To, out.AsOf = &q.stretch.from, &q.stretch.to, &ms
 	}
-	a.done(r, "logql_fields", q.rc, "lines", c.sample.Lines, "fields", len(c.fields), "all", c.sample.Exact, "partial", c.sample.Partial, "shared", req.Shared)
+	a.done(r, "logql_fields", q.rc, "lines", c.sample.Lines, "fields", len(out.Fields), "all", c.sample.Exact, "partial", c.sample.Partial, "shared", req.Shared)
 	answerJSON(w, out)
 }
 

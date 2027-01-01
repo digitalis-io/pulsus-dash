@@ -130,21 +130,6 @@ func (p *promReads) logAsking(q *listAsk, w stretch) *promAsk {
 	return out
 }
 
-// resting is a read that rests after it was late or refused: for everybody who asks the same of about as long a time, whenever that ends. The reads
-// themselves are told apart by their time, which moves on.
-func (q *listAsk) resting(ctx context.Context, rest string, f func(context.Context) (found, error)) (found, error) {
-	if err := q.begins(rest); err != nil {
-		return found{}, err
-	}
-	x, err := f(ctx)
-	return x, q.learn(ctx, rest, false, tooLateOr(ctx, err))
-}
-
-func (q *listAsk) restKey(parts ...string) string {
-	hours := (q.logs.lines.to - q.logs.lines.from) / time.Hour.Milliseconds()
-	return key(q.rc, "log rest", append(parts, strconv.FormatInt(hours, 10))...)
-}
-
 func (q *listAsk) logMatch(selector string, limit int) pulsusdb.LogMatchQuery {
 	return pulsusdb.LogMatchQuery{Query: selector, StartNs: q.s.from * 1e6, EndNs: q.s.to * 1e6, Limit: limit}
 }
@@ -168,7 +153,7 @@ func (q *listAsk) readValues(ctx context.Context, m *promplan.Matchers, label, p
 	if pattern != "" { // a search has a pause of its own
 		return read(ctx)
 	}
-	return q.resting(ctx, q.restKey("values", label, m.Key()), read)
+	return q.resting(ctx, q.restKey(q.exact, "log "+"values", label, m.Key()), read)
 }
 
 // logUses is what the LogQL queries of shared boards ask for.
@@ -204,7 +189,7 @@ func (q *listAsk) logUses(ctx context.Context) (*boardUses, error) {
 // ofStreams is a list about the streams that fit the selector.
 func (q *listAsk) ofStreams(ctx context.Context, kind string, f func(context.Context) (found, error)) (any, time.Time, error) {
 	return q.current(ctx, &q.p.kept, q.key(kind, q.m.Key()), listWay{}, func(ctx context.Context) (found, error) {
-		return q.resting(ctx, q.restKey(kind, q.m.Key()), f)
+		return q.resting(ctx, q.restKey(q.exact, "log "+kind, q.m.Key()), f)
 	})
 }
 
@@ -236,7 +221,7 @@ func (q *listAsk) logLabels(ctx context.Context) (*rowList, error) {
 				x, err := q.p.a.q.d.PulsusDB.LogLabelNumbers(ctx, q.rc, match)
 				of := make(map[string]int64, len(x))
 				for _, n := range x {
-					of[n.Label] = n.Values
+					of[strings.Clone(n.Label)] = n.Values
 				}
 				return found{v: of, size: 64 * len(x)}, err
 			})
@@ -266,7 +251,10 @@ func (q *listAsk) logLabels(ctx context.Context) (*rowList, error) {
 		x := listRow{name: name, n: -1, checked: checked, uses: uses.labels[name]}
 		if n, ok := numbers[name]; ok {
 			x.count, x.many = countOf(n, api.ListCountIsExact), n >= beyondHead
-			if x.many && q.m.Without(name) == q.m {
+			if q.m.Without(name) != q.m { // it is counted under a condition of its own
+				x.count, x.many = nil, false
+			}
+			if x.many {
 				q.p.lists.many.put(q.rc.Tenant.Binding.ID, q.manyKey(name), found{v: q.window})
 			}
 		}
@@ -293,7 +281,7 @@ func (q *listAsk) logLabels(ctx context.Context) (*rowList, error) {
 
 // sampled is what was counted of a sample of the lines of a query: the one that the log page shows (T07-033), if it is there.
 func (q *listAsk) sampled(ctx context.Context, text string) (*fieldsCounted, time.Time, error) {
-	a, s, rest := q.p.a, q.logs.lines, q.restKey("sample", text)
+	a, s, rest := q.p.a, q.logs.lines, q.restKey(q.exact, "log "+"sample", text)
 	v, at, ok := a.counted.get(key(q.rc, "fields", q.logs.rules, s.key(), text), s.counting())
 	if failed, is := v.(uncounted); ok && is {
 		return nil, at, stopped(failed.err, at.Add(s.counting()))
@@ -307,7 +295,12 @@ func (q *listAsk) sampled(ctx context.Context, text string) (*fieldsCounted, tim
 			if q.begins(rest) != nil { // somebody else has just learned that; it isn't for the page, which would keep it
 				return nil, 0, pulsusdb.NewError(pulsusdb.KindBusy)
 			}
-			x, err := a.sampleOf(ctx, q.t, logplan.Planned{Query: text, Class: logplan.Classify(text)}, s)
+			sctx, cancel := context.WithTimeout(ctx, a.within*3/4) // who asks gets an answer before their own time is over
+			defer cancel()
+			x, err := a.sampleOf(sctx, q.t, logplan.Planned{Query: text, Class: logplan.Classify(text)}, s)
+			if err != nil && sctx.Err() != nil && ctx.Err() == nil { // all its reads together, one after the other: that says little of the source
+				err = errNoLongPlace
+			}
 			if err = q.learn(ctx, rest, false, tooLateOr(ctx, err)); err != nil {
 				return nil, 0, err
 			}
@@ -366,12 +359,17 @@ func (q *listAsk) logFields(ctx context.Context) (*rowList, error) {
 // lineCounts are the lines of each value.
 type lineCounts struct {
 	of    map[string]int64
-	more  bool // there are over 1,000 values
+	more  bool // there may be others: the source gives the 500 with the most lines
 	long  bool // some that are too long to list are left out
 	least bool // the source gave only a part
 }
 
-var errNotCountable = errors.New("no query can count it")
+const countedMostValues = 500 // that PulsusDB gives in one answer; it refuses a count of more
+
+var (
+	errNotCountable = errors.New("no query can count it")
+	errManyLines    = errors.New("too many lines to take apart")
+)
 
 // countLog counts all lines by a field, or only by its values that fit a pattern: one read.
 func (q *listAsk) countLog(ctx context.Context, f logplan.FieldRef, pattern string) (*lineCounts, time.Time, error) {
@@ -379,23 +377,63 @@ func (q *listAsk) countLog(ctx context.Context, f logplan.FieldRef, pattern stri
 	long := l.lines.to - l.lines.from
 	text, ok, by := "", false, f.Name
 	if l.source == pulsusdb.SourceLabel {
-		text, ok = logplan.CountLabel(logSelector(q.m, f.Name, pattern), l.stages, f.Name, headValues+1, long)
+		text, ok = logplan.CountLabel(logSelector(q.m, f.Name, pattern), l.stages, f.Name, countedMostValues, long)
 	} else {
 		f.Like, by = pattern, logplan.FieldOf(f)
-		text, ok = logplan.CountValues(logplan.Planned{Query: l.text, Class: logplan.Classify(l.text)}, f, headValues+1, long)
+		text, ok = logplan.CountValues(logplan.Planned{Query: l.text, Class: logplan.Classify(l.text)}, f, countedMostValues, long)
 	}
 	if !ok {
 		return nil, time.Time{}, errNotCountable
 	}
-	k, rest := key(q.rc, "log counts", l.rules, l.lines.key(), text), q.restKey("count", string(l.source), f.Name, l.text, strconv.FormatBool(pattern != ""))
-	if v, at, ok := q.p.kept.get(k, l.lines.counting()); ok {
+	k := key(q.rc, "log counts", l.rules, l.lines.key(), text)
+	if v, at, ok := q.p.a.counted.get(k, l.lines.counting()); ok {
 		return v.(*lineCounts), at, nil
 	}
-	if err := q.pause(rest); err != nil || !q.wait {
+	if l.source == pulsusdb.SourceLine || l.source == pulsusdb.SourceQuery || !levelName(f.Name) {
+		if err := q.fewParsed(ctx); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
+	parts := []string{string(l.source), f.Name, l.text}
+	return q.ofLines(ctx, k, "log count", parts, pattern, func(ctx context.Context) (found, error) { return q.readCounts(ctx, text, by) })
+}
+
+// fewParsed is an error where a count would have to take over 500,000 lines apart (T07-033), or nobody knows how many.
+func (q *listAsk) fewParsed(ctx context.Context) error {
+	l := q.logs
+	to := strings.LastIndex(l.text, l.stages)
+	text, ok := logplan.CountParsed(l.text[:to], l.stages, l.lines.to-l.lines.from)
+	if !ok {
+		return nil
+	}
+	k := key(q.rc, "log lines", l.rules, l.lines.key(), text)
+	c, _, err := q.ofLines(ctx, k, "log lines", []string{l.text}, "", func(ctx context.Context) (found, error) { return q.readCounts(ctx, text, "") })
+	if err == nil && (c.least || c.of[""] > maxParsedLines) {
+		err = errManyLines
+	}
+	return err
+}
+
+// ofLines is a read that counts lines, kept for as long as such counts may be. With a pattern it is one of many that people ask for.
+func (q *listAsk) ofLines(ctx context.Context, k, what string, parts []string, pattern string, f func(context.Context) (found, error)) (*lineCounts, time.Time, error) {
+	kept, age := &q.p.a.counted, q.logs.lines.counting()
+	if v, at, ok := kept.get(k, age); ok {
+		return v.(*lineCounts), at, nil
+	}
+	all := q.restKey(q.exact, what+" texts", append(slices.Clone(parts), strconv.FormatBool(q.only != nil))...)
+	rest := q.restKey(q.exact, what, append(slices.Clone(parts), pattern)...)
+	err := q.pause(rest)
+	if err == nil && pattern != "" {
+		err = q.labelPause(all)
+	}
+	if err != nil || !q.wait {
 		return nil, time.Time{}, cmp.Or(err, errNotRead)
 	}
-	v, at, err := q.listRead(ctx, &q.p.kept, k, l.lines.counting(), listWay{}, func(ctx context.Context) (found, error) {
-		return q.resting(ctx, rest, func(ctx context.Context) (found, error) { return q.readCounts(ctx, text, by) })
+	v, at, err := q.listRead(ctx, kept, k, age, listWay{soon: true}, func(ctx context.Context) (found, error) {
+		if pattern != "" {
+			return q.restingText(ctx, rest, all, pattern, f)
+		}
+		return q.resting(ctx, rest, f)
 	})
 	if err != nil {
 		return nil, at, err
@@ -403,15 +441,19 @@ func (q *listAsk) countLog(ctx context.Context, f logplan.FieldRef, pattern stri
 	return v.(*lineCounts), at, nil
 }
 
+// readCounts reads the lines of each value; of all together, under "", where by is none.
 func (q *listAsk) readCounts(ctx context.Context, text, by string) (found, error) {
 	ctx, cancel := context.WithTimeout(ctx, valuesTimeout)
 	defer cancel()
 	rs, err := q.p.a.q.d.PulsusDB.LogQuery(ctx, q.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(q.logs.lines.to)})
+	if kindOf(err) == pulsusdb.KindQueryInvalid { // such as more values than it gives: it would be so each time
+		err = pulsusdb.NewError(pulsusdb.KindTooBroad)
+	}
 	if err != nil {
 		return found{}, err
 	}
 	defer func() { _ = rs.Close() }()
-	out := &lineCounts{of: map[string]int64{}}
+	out, rows := &lineCounts{of: map[string]int64{}}, 0
 	for {
 		x, err := rs.Next()
 		if errors.Is(err, io.EOF) {
@@ -420,13 +462,20 @@ func (q *listAsk) readCounts(ctx context.Context, text, by string) (found, error
 		if err != nil {
 			return found{}, err
 		}
+		rows++
+		if len(x.Values) == 0 || !x.Present[0] || !(x.Values[0] >= 0 && x.Values[0] < 1<<52) { // nor NaN
+			continue
+		}
+		if by == "" {
+			out.of[""] += int64(x.Values[0])
+		}
 		for _, v := range x.Labels {
 			switch {
-			case v.Name != by || v.Value == "" || len(x.Values) == 0 || !x.Present[0] || !(x.Values[0] >= 0 && x.Values[0] < 1<<52): // nor NaN
+			case v.Name != by || v.Value == "":
 			case len(v.Value) > promplan.MaxLabelBytes:
 				out.long = true
 			default:
-				out.of[v.Value] += int64(x.Values[0]) // two values may be one after the redactor
+				out.of[strings.Clone(v.Value)] += int64(x.Values[0]) // two values may be one after the redactor
 			}
 		}
 	}
@@ -434,7 +483,7 @@ func (q *listAsk) readCounts(ctx context.Context, text, by string) (found, error
 	for v := range out.of {
 		size += len(v) + 4*keptPerText
 	}
-	out.more, out.least = len(out.of) > headValues, rs.Completeness().Truncated
+	out.more, out.least = rows >= countedMostValues, rs.Completeness().Truncated
 	return found{out, size, out.least}, nil
 }
 
@@ -446,7 +495,9 @@ func (q *listAsk) uncountedFor(l *rowList, err error) {
 		l.numbers, l.again = api.ListNumbersWhy(why), again
 	case errors.Is(err, errNotCountable):
 		l.numbers = api.ListNumbersWhyNotCountable
-	case kindOf(err) == pulsusdb.KindTimeout:
+	case errors.Is(err, errManyLines):
+		l.numbers = api.ListNumbersWhyManyLines
+	case kindOf(err) == pulsusdb.KindTimeout, errors.Is(err, context.DeadlineExceeded):
 		l.numbers = api.ListNumbersWhySlow
 	default:
 		l.numbers = api.ListNumbersWhyFailed
@@ -463,12 +514,17 @@ func (q *listAsk) onlyPattern() string {
 	return strings.Join(slices.Compact(out), "|")
 }
 
-// counted puts the numbers of c into the rows of l and adds the values that it lacks. A value that c doesn't have has no lines.
+// counted puts the numbers of c into the rows of l and adds the values that it lacks. Where c has all of them, a value that it doesn't have has no lines;
+// one that only boards ask for then isn't there.
 func (q *listAsk) counted(l *rowList, c *lineCounts, at time.Time, uses *boardUses) {
 	l.window = q.logs.lines
 	l.at.add(at)
 	l.add(apart{is: c.least})
 	is := api.ListCountIsExact
+	all := !c.least && !c.more
+	if c.more && q.only == nil {
+		l.numbers = api.ListNumbersWhyManyValues
+	}
 	if c.least {
 		is, l.numbers = api.ListCountIsAtLeast, api.ListNumbersWhyFailed
 	}
@@ -476,9 +532,12 @@ func (q *listAsk) counted(l *rowList, c *lineCounts, at time.Time, uses *boardUs
 	for i := range l.rows {
 		x := &l.rows[i]
 		seen[x.name] = true
-		if n, ok := c.of[x.name]; ok || !c.least {
+		if n, ok := c.of[x.name]; ok || all && (x.checked || q.only != nil) {
 			x.n, x.count, x.checked = n, countOf(n, is), true
 		}
+	}
+	if all {
+		l.rows = slices.DeleteFunc(l.rows, func(x listRow) bool { return !x.checked })
 	}
 	for v, n := range c.of {
 		if !seen[v] && fits(v) {
@@ -504,11 +563,10 @@ func (q *listAsk) logValues(ctx context.Context) (*rowList, *reqError, error) {
 			}
 		} else {
 			uses, _ := q.boardUses(ctx)
-			pattern := ""
-			if v, _, ok := q.p.kept.get(q.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest); q.find != "" && (!ok || v.(*textList).tooMany()) {
-				pattern = promplan.ContainsPattern(q.find) // the label may have any number of others
-			}
-			if c, at, err := q.countLog(ctx, logplan.FieldRef{Name: q.label}, pattern); err != nil {
+			// The label may have any number of values beside those that were found.
+			v, _, whole := q.p.kept.get(q.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest)
+			many := q.find != "" && (!whole || v.(*textList).tooMany())
+			if c, at, err := q.fitting(ctx, logplan.FieldRef{Name: q.label}, many); err != nil {
 				q.uncountedFor(l, err)
 			} else {
 				q.counted(l, c, at, uses)
@@ -590,7 +648,7 @@ func (q *listAsk) fieldValues(ctx context.Context, l *rowList) error {
 	case level && q.logs.source == pulsusdb.SourceMetadata:
 	default:
 		if err := look(); err != nil {
-			return q.instead(l, err)
+			return q.withoutSample(l, err)
 		}
 		if f == nil || !split && c.sample.Exact && f.Distinct == len(f.Values) {
 			q.fromSample(l, c, f, false)
@@ -613,27 +671,38 @@ func (q *listAsk) fieldValues(ctx context.Context, l *rowList) error {
 		n, at, err := q.fitting(ctx, ref, many)
 		if err == nil {
 			l.rows = q.rowsOfOnly(uses)
-			if l.whole = !n.more && !n.long && !n.least; n.more {
-				l.why, l.least, l.minFind = api.ListReasonMany, beyondHead, findFewest
-			}
 			q.counted(l, n, at, uses)
+			if l.whole = q.only != nil && !n.least || !n.more && !n.long && !n.least; !l.whole && n.more {
+				if l.why, l.minFind = api.ListReasonMany, findFewest; !n.least {
+					l.numbers = "" // those that are listed have theirs
+				}
+				if q.find == "" {
+					l.least = countedMostValues
+				}
+			}
 			return nil
 		}
 		if q.uncountedFor(l, err); !levelName(q.label) && q.logs.source == pulsusdb.SourceLabel {
 			l.rows = q.rowsOfOnly(uses)
-			if _, _, ok := q.whyNot(err); ok {
-				return q.instead(l, err)
-			}
+			_ = q.instead(l, err) // or it isn't known why the list is a part
 			return nil
 		}
 	}
 	if c == nil {
 		if err := look(); err != nil {
-			return q.instead(l, err)
+			return q.withoutSample(l, err)
 		}
 	}
 	q.fromSample(l, c, f, split)
 	return nil
+}
+
+// withoutSample is for values of lines that nothing is known of but, maybe, their names.
+func (q *listAsk) withoutSample(l *rowList, err error) error {
+	if l.rows = q.rowsOfOnly(&boardUses{}); q.only != nil {
+		q.uncountedFor(l, err)
+	}
+	return q.instead(l, err)
 }
 
 // fieldOf is the field of q in a sample. What the stages of a query take from the line is called "query" there, whatever the page calls it. split: some
@@ -653,29 +722,37 @@ func (q *listAsk) fieldOf(c *fieldsCounted) (out *logfields.Field, split bool) {
 }
 
 // fromSample puts the values of a field in the sample into l, each with about its part of all lines. When nobody knows how many those are, or a part of
-// the time is missing, only as many are sure as were seen.
+// the time is missing, only as many are sure as were seen. What was asked for by name comes back in any case, with a number or without.
 func (q *listAsk) fromSample(l *rowList, c *fieldsCounted, f *logfields.Field, split bool) {
-	s := c.sample
-	if l.sampled = s.Lines; f == nil {
-		l.whole = s.Exact && !c.more
-		return
+	s, fits, all := c.sample, q.fits(), c.sample.Exact && !c.more
+	l.sampled = s.Lines
+	if f != nil {
+		all = s.Exact && !split && len(f.Values) == f.Distinct
+		if !all && q.find == "" && q.only == nil {
+			l.least = int64(f.Distinct)
+		}
+		for _, v := range f.Values {
+			if !fits(v.Value) {
+				continue
+			}
+			x := listRow{name: v.Value, n: v.Lines, checked: true, count: countOf(v.Lines, api.ListCountIsAtLeast)}
+			if split {
+				// more lines may have it
+			} else if s.Exact {
+				x.count.Is = api.ListCountIsExact
+			} else if s.Total != nil && s.Missed == 0 && s.Lines > 0 {
+				x.count = countOf(int64(math.Round(float64(v.Lines)*float64(*s.Total)/float64(s.Lines))), api.ListCountIsAbout)
+			}
+			l.rows = append(l.rows, x)
+		}
 	}
-	l.whole = !split && s.Exact && len(f.Values) == f.Distinct
-	if !l.whole && q.find == "" && q.only == nil {
-		l.least = int64(f.Distinct)
-	}
-	fits := q.fits()
-	for _, v := range f.Values {
-		if !fits(v.Value) {
+	l.whole = all
+	for _, x := range q.rowsOfOnly(&boardUses{}) {
+		if slices.ContainsFunc(l.rows, func(y listRow) bool { return y.name == x.name }) {
 			continue
 		}
-		x := listRow{name: v.Value, n: v.Lines, checked: true, count: countOf(v.Lines, api.ListCountIsAtLeast)}
-		if split {
-			// more lines may have it
-		} else if s.Exact {
-			x.count.Is = api.ListCountIsExact
-		} else if s.Total != nil && s.Missed == 0 && s.Lines > 0 {
-			x.count = countOf(int64(math.Round(float64(v.Lines)*float64(*s.Total)/float64(s.Lines))), api.ListCountIsAbout)
+		if all {
+			x.n, x.count, x.checked = 0, countOf(0, api.ListCountIsExact), true
 		}
 		l.rows = append(l.rows, x)
 	}

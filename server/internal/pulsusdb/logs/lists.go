@@ -3,6 +3,7 @@ package logs
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -86,12 +87,12 @@ func StagesWithout(p Planned, name string) string {
 	return " " + strings.Join(left, " ")
 }
 
-// CountLabel counts the lines of a selector and its stages by a label; ok is false for one that no query can name, or too long a query.
+// CountLabel counts the lines of a selector and its stages by a label, of its top values; ok is false for one that no query can name, or too long a query.
 func CountLabel(selector, stages, label string, top int, rangeMs int64) (query string, ok bool) {
 	if strings.TrimFunc(stages, isSelectorSpace) != "" {
 		stages += " | drop __error__, __error_details__ | keep " + label
 	}
-	q := "sum by (" + label + ") (count_over_time(" + selector + stages + " [" + FormatDuration(rangeMs) + "]))"
+	q := "topk(" + strconv.Itoa(top) + ", sum by (" + label + ") (count_over_time(" + selector + stages + " [" + FormatDuration(rangeMs) + "])))"
 	return q, validName(label) && len(q) <= MaxSentBytes
 }
 
@@ -111,4 +112,20 @@ func Used(text string) (labels []string, values [][2]string) {
 }
 
 // CountParsed counts the lines that the first parser of some stages gets, without running it; ok is false where there is none.
-func CountParsed(selector, stages string, rangeMs int64) (query string, ok bool) { return "", false }
+func CountParsed(selector, stages string, rangeMs int64) (query string, ok bool) {
+	for i := 0; i < len(stages); {
+		switch stages[i] {
+		case '"', '`':
+			_, _, i = readString(stages, i)
+			continue
+		case '|':
+			if aParser.MatchString(stages[i:]) && !oneCondition.MatchString(stages[i:]) {
+				return "sum(count_over_time(" + selector + strings.TrimRightFunc(stages[:i], isSelectorSpace) + " [" + FormatDuration(rangeMs) + "]))", true
+			}
+		}
+		i++
+	}
+	return "", false
+}
+
+var aParser = regexp.MustCompile(`^\|\s*(?:json|logfmt|regexp|pattern|unpack)\b`)

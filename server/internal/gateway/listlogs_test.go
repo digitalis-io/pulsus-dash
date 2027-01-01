@@ -500,7 +500,7 @@ func TestListsLogValuesOfALabel(t *testing.T) {
 	v.want("another chosen", listing(v.values("app", "label", `{app=~"a0|a2",env="test"}`, "")), chosen)
 	v.read("another chosen")
 	v.want("with a condition on a field", listing(v.values("app", "label", `{app="a1"} | json | status="502" | app="a1"`, "")), "all: a1=120 a0=120 a2=120 old=0")
-	v.read("the values are known", "count")
+	v.read("the values are known", "total", "count")
 	v.want("a filter of the board stays", listing(v.values("app", "label", `{env="test"}`, `,"filters":[{"name":"app","value":"a2"}]`)), "all: a2=300")
 	v.read("a filter of the board", "values", "count")
 	v.want("without waiting", listing(v.values("env", "label", "", `,"wait":false`)), "some reading: reading")
@@ -578,7 +578,7 @@ func TestListsLogValuesOfAField(t *testing.T) {
 		{"status", "line", query, "", "all: 200=3060 502=360", 0, nil, andCount},
 		{"status", "line", query, `,"find":"50"`, "all: 502=360", 0, nil, andCount},
 		{"status", "line", query, `,"only":["502","404"]`, "all: 502=360 404=0", 0, nil, andCount},
-		{"shop", "line", `{env="test"}`, "", "all: s0=60 s1=60 s10=60 s11=60 s12=60 s13=60 s14=60 s2=60 s3=60 s4=60 s5=60 s6=60", 0, nil, []string{"parts", "lines", "count"}},
+		{"shop", "line", `{env="test"}`, "", "all: s0=60 s1=60 s10=60 s11=60 s12=60 s13=60 s14=60 s2=60 s3=60 s4=60 s5=60 s6=60", 0, nil, []string{"parts", "lines"}},
 		{"status", "line", query, "", "all: 200=340 502=40", 9000, nil, []string{"parts", "lines"}},
 		{"mix", "line", query, "", "some: json=~3427 text=~173 many_places", 0, nil, theSample},
 		{"status", "line", query, "", "some: 200=~613440 502=~72000 many_lines", 5, nil, theSample},
@@ -751,6 +751,7 @@ func TestListsLogHonest(t *testing.T) {
 					for _, x := range l.Items {
 						seen[x.Value] = true
 						switch {
+						case x.Count == nil && more != "" && more[2] == 'o' && l.Why != nil && !x.Checked: // it was asked for by name
 						case x.Count == nil:
 							t.Errorf("%s: no number", what)
 						case x.Count.Is == api.ListCountIsExact && x.Count.N != truth[x.Value], x.Count.Is == api.ListCountIsAtLeast && x.Count.N > truth[x.Value]:
