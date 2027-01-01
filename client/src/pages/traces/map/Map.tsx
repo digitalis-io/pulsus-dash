@@ -1,5 +1,14 @@
 /** The map that was read: what is chosen, where the boxes stand, and all that shows them. */
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import type { TraceAttribute } from '../../../api/traces';
 import { tm } from '../../../i18n/messages.tracesMap';
 import { usePoliteAnnouncer } from '../../../kit/announce';
@@ -9,7 +18,9 @@ import { useMapParams } from '../../../state/useMapParams';
 import type { ContextSearch } from '../../../state/contextSearch';
 import { valueWords } from '../../../traces/query/chips';
 import { sameValue, type Value } from '../../../traces/query/value';
-import { askedOf, findHref, isAll } from './asks';
+import { asked } from '../find/asks';
+import type { ReadScope } from '../reads';
+import { findHref, isAll } from './asks';
 import { around, beside, type MapBox, type MapData } from './boxes';
 import { fold, MOST_BOXES, part } from './fold';
 import { Conditions, Head } from './Head';
@@ -18,7 +29,7 @@ import { MapTable } from './MapTable';
 import { saidOf } from './said';
 import { Side } from './Side';
 import { Stage, type Chosen } from './Stage';
-import type { MapAnswer, MapScope } from './useMap';
+import type { MapAnswer } from './useMap';
 import { keepView, keptView } from './view';
 import { listWords, nameOf, rateWords, stateWords } from './words';
 import styles from './MapPage.module.css';
@@ -49,12 +60,13 @@ function drawnOf(
   );
   const some = isNear && chosen !== null ? part(all, around(all.lines, chosen)) : all;
   const folded = fold(some, second, own, singles);
-  const data =
-    before === null || before.answer === answer
-      ? { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] }
-      : withGone(folded, before.data.boxes, MOST_BOXES);
-  const columns = columnsOf(data, before?.places ?? NO_PLACES);
-  return { answer, of, chosen, data, columns, places: placesOf(columns) };
+  const isNew = before !== null && before.answer !== answer;
+  const data = isNew
+    ? withGone(folded, before.data.boxes, MOST_BOXES, chosen)
+    : { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] };
+  const places = before?.places ?? NO_PLACES;
+  const columns = columnsOf(data, places, isNew);
+  return { answer, of, chosen, data, columns, places: placesOf(columns, places, isNew) };
 }
 
 /** Those that were gone before stay while only what is chosen changes. */
@@ -69,7 +81,7 @@ const valueOfBox = (b: MapBox | undefined): { readonly value: Value | null } | n
 export function Map(p: {
   readonly answer: MapAnswer;
   readonly isOld: boolean;
-  readonly scope: MapScope;
+  readonly scope: ReadScope;
   readonly search: ContextSearch;
   readonly by: TraceAttribute;
   readonly splitting: ReactNode;
@@ -83,19 +95,28 @@ export function Map(p: {
   const { data: all } = answer;
   const { text: said, announce } = usePoliteAnnouncer();
   const find = useRef<HTMLInputElement>(null);
+  const side = useRef<HTMLElement>(null);
   const [isTable, setTable] = useState(false);
   const [switchIn, setSwitchIn] = useState<HTMLElement | null>(null);
 
   // The address has values, and two boxes may have the same one, or a box none: what was pressed is kept here.
   const [pressed, setPressed] = useState<Chosen>({ key: null, into: null });
+  const [kept, setKept] = useState<Drawn | null>(null);
+  // One that isn't in this answer any more can be chosen all the same: it is still on the map.
+  const there =
+    kept?.answer.question === answer.question
+      ? [...all.boxes, ...kept.data.boxes.filter((b) => b.of.length === 0)]
+      : all.boxes;
   const keyOf = (
     v: { readonly value: Value | null } | null,
     hint: string | null,
   ): string | null => {
     if (v === null) return null;
-    const fits = all.boxes.filter((b) => sameValue(b.value, v.value));
+    const fits = there.filter((b) => sameValue(b.value, v.value));
+    const now = fits.filter((b) => all.boxes.includes(b));
     return (
-      (fits.find((b) => b.key === hint) ?? fits.find((b) => b.recorded) ?? fits[0])?.key ?? null
+      (fits.find((b) => b.key === hint) ?? now.find((b) => b.recorded) ?? now[0] ?? fits[0])?.key ??
+      null
     );
   };
   const named = keyOf(asks.focus, pressed.key);
@@ -108,10 +129,9 @@ export function Map(p: {
       ? null
       : (keyOf(asks.into, pressed.into) ??
         (pressed.key === named && pressed.into?.startsWith('+') === true ? pressed.into : null));
-  const isNear = asks.near && named !== null;
+  const isNear = asks.near && all.boxes.some((b) => b.key === named);
 
   const of = `${answer.question} ${isNear ? named : ''}`;
-  const [kept, setKept] = useState<Drawn | null>(null);
   const isSame = kept !== null && kept.answer === answer && kept.of === of && kept.chosen === named;
   const drawn = useMemo(
     () => (isSame ? kept : drawnOf(answer, of, named, isNear, kept)),
@@ -191,13 +211,29 @@ export function Map(p: {
     if (first.current && !asks.stands && keptView()) set({ stands: true }, { replace: true });
     first.current = false;
   }, [asks.stands, set]);
+  // The field is beside the map while nothing is chosen: what is, is let go first.
+  const wants = useRef(false);
+  const onFind = (): void => {
+    if (find.current !== null) find.current.focus();
+    else {
+      wants.current = true;
+      choose(null, null);
+    }
+  };
+  const toFind = useRef(onFind);
+  useLayoutEffect(() => {
+    toFind.current = onFind;
+    if (!wants.current || find.current === null) return;
+    wants.current = false;
+    find.current.focus();
+  });
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || inTextField(e.target)) return;
       if (e.key.toLowerCase() === 't' && e.shiftKey) setTable((on) => !on);
       else if (e.key === 't' && !isTable) onStands(!asks.stands);
-      else if (e.key === '/' && find.current !== null) find.current.focus();
+      else if (e.key === '/') toFind.current();
       else return;
       e.preventDefault();
     };
@@ -208,7 +244,7 @@ export function Map(p: {
   }, [isTable, asks.stands, onStands]);
 
   const hasOutside = all.boxes.some((b) => !b.recorded);
-  const nearBox = isNear ? boxes.get(named) : undefined;
+  const nearBox = isNear && named !== null ? boxes.get(named) : undefined;
   return (
     <div className={cx(styles['page'])} data-old={p.isOld ? '' : undefined} data-map-page="">
       <Head
@@ -219,7 +255,7 @@ export function Map(p: {
         by={answer.by}
         isOld={p.isOld}
         near={nearBox === undefined ? null : nameOf(nearBox, by)}
-        findHref={findHref(scope.tenant, search, askedOf(asks.q), by)}
+        findHref={findHref(scope.tenant, search, asked(asks.q), by)}
         isTable={isTable}
         onSwitch={setSwitchIn}
         splitting={p.splitting}
@@ -243,7 +279,7 @@ export function Map(p: {
           shown={shown}
           chosen={chosen}
           missing={
-            asks.focus === null || named !== null || p.isOld
+            asks.focus === null || chosen.key !== null || p.isOld
               ? null
               : asks.focus.value === null
                 ? tm('name.unnamed')
@@ -251,8 +287,10 @@ export function Map(p: {
           }
           isNear={isNear}
           findRef={find}
+          ownRef={side}
           onBox={onBox}
           onLine={onLine}
+          isCut={answer.isCut}
           onNear={(near) => {
             set({ near }, { replace: false });
           }}
@@ -278,8 +316,10 @@ export function Map(p: {
             chosen={chosen}
             onBox={onBox}
             onLine={onLine}
-            onFind={() => {
-              find.current?.focus();
+            onFind={onFind}
+            onFacts={() => {
+              side.current?.scrollIntoView({ block: 'start' });
+              side.current?.querySelector('h3')?.focus({ preventScroll: true });
             }}
             say={say}
             stands={asks.stands}

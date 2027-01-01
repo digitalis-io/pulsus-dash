@@ -15,19 +15,34 @@ export interface Column {
   readonly boxes: readonly MapBox[];
 }
 
-/** Where a box was: its column, and its place in it from 0 to 1. */
-export type Places = ReadonlyMap<string, { readonly tier: number | null; readonly at: number }>;
+/** Where a box was: its column, its place in it from 0 to 1, and for how many answers it has belonged in another one. */
+export type Places = ReadonlyMap<
+  string,
+  { readonly tier: number | null; readonly at: number; readonly off: number }
+>;
+/** So many answers in a row are no chance: then a box moves to its column, and one that isn't there any more goes. */
+const STAYS = 3;
 
 export const NO_PLACES: Places = new Map();
 
 const mean = (v: readonly number[]): number | null =>
   v.length === 0 ? null : v.reduce((a, b) => a + b, 0) / v.length;
 
-export function columnsOf({ boxes, lines }: MapData, before: Places = NO_PLACES): Column[] {
-  const last = MOST_COLUMNS - 1;
+const LAST = MOST_COLUMNS - 1;
+/** The column that it belongs in. */
+const ownColumn = (b: MapBox): number | null => (b.tier === null ? null : Math.min(b.tier, LAST));
+
+/** `isNew`: `before` is of another answer. */
+export function columnsOf(
+  { boxes, lines }: MapData,
+  before: Places = NO_PLACES,
+  isNew = true,
+): Column[] {
   const tierOf = (b: MapBox): number | null => {
-    const was = before.get(b.key)?.tier ?? null;
-    return was ?? (b.tier === null ? null : Math.min(b.tier, last));
+    const was = before.get(b.key);
+    return was === undefined || was.tier === null || (isNew && was.off + 1 >= STAYS)
+      ? ownColumn(b)
+      : was.tier;
   };
   const at = new Map<number | null, MapBox[]>();
   for (const b of [...boxes].sort((a, b) => (a.key < b.key ? -1 : 1))) {
@@ -59,7 +74,8 @@ export function columnsOf({ boxes, lines }: MapData, before: Places = NO_PLACES)
     const inHere = new Set(of.map((b) => b.key));
     const key = new Map(
       of.map((b) => {
-        const was = before.get(b.key);
+        const old = before.get(b.key);
+        const was = old?.tier === t ? old : undefined;
         const others = (by.get(b.key) ?? []).filter((k) => !inHere.has(k));
         const near = mean(others.flatMap((k) => place.get(k) ?? []));
         return [b.key, was?.at ?? near ?? place.get(b.key) ?? 0];
@@ -73,26 +89,43 @@ export function columnsOf({ boxes, lines }: MapData, before: Places = NO_PLACES)
   for (const t of tiers.slice(1)) sort(t, callers);
   for (const t of tiers.slice(0, 1)) sort(t, called);
   for (const t of tiers.slice(1)) sort(t, callers);
-  const isLast = boxes.some((b) => (b.tier ?? 0) > last);
+  const isLast = boxes.some((b) => (b.tier ?? 0) > LAST);
   return tiers.map((tier) => ({
     tier,
-    andMore: tier === last && isLast,
+    andMore: tier === LAST && isLast,
     boxes: at.get(tier) ?? [],
   }));
 }
 
-export const placesOf = (columns: readonly Column[]): Places =>
+export const placesOf = (
+  columns: readonly Column[],
+  before: Places = NO_PLACES,
+  isNew = true,
+): Places =>
   new Map(
     columns.flatMap(({ tier, boxes }) =>
-      boxes.map((b, i) => [b.key, { tier, at: (i + 0.5) / boxes.length }] as const),
+      boxes.map((b, i) => {
+        const was = before.get(b.key)?.off ?? 0;
+        const off = b.gone || ownColumn(b) === tier ? 0 : isNew ? was + 1 : was;
+        return [b.key, { tier, at: (i + 0.5) / boxes.length, off }] as const;
+      }),
     ),
   );
 
-/** What was on the map and isn't in this answer stays, as gone, while there is room for it. */
-export function withGone(now: MapData, before: readonly MapBox[], most: number): MapData {
+/**
+ * What was on the map and isn't in this answer stays for some answers, as gone, while there is room for it; `chosen` for as long
+ * as it is.
+ */
+export function withGone(
+  now: MapData,
+  before: readonly MapBox[],
+  most: number,
+  chosen: string | null = null,
+): MapData {
   const here = new Set(now.boxes.flatMap((b) => [b.key, ...b.of.map((x) => x.key)]));
   const gone = before
     .filter((b) => b.of.length === 0 && !here.has(b.key))
+    .filter((b) => b.away + 1 < STAYS || b.key === chosen)
     .slice(0, Math.max(0, most - now.boxes.length));
   if (gone.length === 0) return now;
   const none = {
@@ -107,7 +140,10 @@ export function withGone(now: MapData, before: readonly MapBox[], most: number):
     untold: null,
   };
   return {
-    boxes: [...now.boxes, ...gone.map((b) => ({ ...b, ...none, usual: null, gone: true }))],
+    boxes: [
+      ...now.boxes,
+      ...gone.map((b) => ({ ...b, ...none, usual: null, gone: true, away: b.away + 1 })),
+    ],
     lines: now.lines,
   };
 }

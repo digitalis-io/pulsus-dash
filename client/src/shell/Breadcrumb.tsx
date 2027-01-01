@@ -1,11 +1,11 @@
 /**
  * Ancestors of the page title (IA-016): `Boards` on a board page, and the folders it is in (`BoardPlace`), `Explore` on Explore pages,
  * `Alerts` on History, Rules, Silences, Routing and Contact points, and `Alerts / Rules` or `Alerts / Contact points` on their
- * editors (#528, #763) and forms, and `Admin` on Users (#60). The pages of traces have none until one can find traces:
- * then `Traces` stands before them (route `traces`), linked as `Boards` is.
+ * editors (#528, #763) and forms, and `Admin` on Users (#60). `Query` on the page that finds
+ * traces, and `Traces` on the other pages of traces, linked to it.
  */
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { t, type MessageId } from '../i18n/t';
 import { contextSearchString } from '../state/contextSearch';
 import { useTimeContext } from '../state/useTimeContext';
@@ -34,11 +34,16 @@ export function Breadcrumb({
   folders?: ReactNode;
 }) {
   const { search } = useTimeContext();
+  const isInTraces = useParams()['*'] !== '';
   let crumb;
   const editor = ALERT_EDITORS[routeId ?? ''];
-  if (routeId === 'board' || routeId === 'users') {
+  if (routeId === 'board' || routeId === 'users' || (routeId === 'traces' && isInTraces)) {
     const [path, name] =
-      routeId === 'board' ? (['boards', 'nav.boards'] as const) : (['admin', 'nav.admin'] as const);
+      routeId === 'board'
+        ? (['boards', 'nav.boards'] as const)
+        : routeId === 'users'
+          ? (['admin', 'nav.admin'] as const)
+          : (['query/traceql', 'breadcrumb.traces'] as const);
     crumb = (
       <Link
         to={{ pathname: `/t/${tenant}/${path}`, search: contextSearchString(search) }}
@@ -47,7 +52,7 @@ export function Breadcrumb({
         {t(name)}
       </Link>
     );
-  } else if (routeId === 'metrics' || routeId === 'logs') {
+  } else if (routeId === 'metrics' || routeId === 'logs' || routeId === 'traces') {
     crumb = <span className={cx(styles['crumbText'])}>{t('nav.explore')}</span>;
   } else if (
     ['alertRules', 'alertHistory', 'silences', 'routing', 'contactPoints'].includes(routeId ?? '')

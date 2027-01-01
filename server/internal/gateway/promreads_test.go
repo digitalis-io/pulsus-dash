@@ -52,20 +52,17 @@ type promSource struct {
 	warnOn atomic.Value                        // or that of one path
 	counts map[string]int                      // of series, instead of those there are
 	until  int64                               // seconds; the last sample of every series. 0: no end
-	now    atomic.Int32
-	most   atomic.Int32
+	// lingers is how much later it notices that the one who asked has gone.
+	lingers time.Duration
 }
 
 func (s *promSource) serve(w http.ResponseWriter, r *http.Request) {
-	n := s.now.Add(1)
-	defer s.now.Add(-1)
-	for m := s.most.Load(); n > m && !s.most.CompareAndSwap(m, n); m = s.most.Load() {
-	}
 	if s.hold != nil {
 		if c := s.hold(r.URL.Path); c != nil {
 			select {
 			case <-c:
 			case <-r.Context().Done():
+				time.Sleep(s.lingers)
 				return
 			}
 		}
@@ -246,6 +243,7 @@ type promVisit struct {
 	a       *analysisRoutes
 	u       *logUpstream
 	src     *promSource
+	sent    callCount
 	clock   atomic.Int64
 	binding core.TenantBinding
 	scope   core.DataScope
@@ -255,7 +253,8 @@ type promVisit struct {
 
 func visitProm(t *testing.T, src *promSource, o pulsusdb.Options) *promVisit {
 	t.Helper()
-	v := &promVisit{t: t, src: src, u: newLogUpstream(t, src.serve), scope: core.FullTenantScope(), who: "local"}
+	v := &promVisit{t: t, src: src, u: newLogUpstream(t, src.serve), scope: core.FullTenantScope(), who: "local", sent: callCount{next: &http.Transport{}}}
+	o.Transport = &v.sent
 	v.clock.Store(toMs + 60_000)
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: v.u.URL, Kind: "pulsusdb"}
 	v.a = analysisServer(v.u.URL, o)
@@ -271,13 +270,21 @@ func (v *promVisit) later(d time.Duration) { v.clock.Add(d.Milliseconds()) }
 func (v *promVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
 	route, _, _ := strings.Cut(path, "?")
 	h := map[string]http.HandlerFunc{"start": v.a.prom.serveStart, "lists": v.a.prom.serveLists, "label-heads": v.a.prom.serveLabelHeads,
-		"values": v.a.prom.serveValues, "facets": v.a.prom.serveFacets, "joins": v.a.prom.serveJoins, "previews": v.a.prom.servePreviews}[route[strings.LastIndex(route, "/")+1:]]
+		"values": v.a.prom.serveValues, "facets": v.a.prom.serveFacets, "joins": v.a.prom.serveJoins, "previews": v.a.prom.servePreviews, "names": v.a.prom.serveNames}[route[strings.LastIndex(route, "/")+1:]]
+	w := httptest.NewRecorder()
+	h(w, v.request(path, body).WithContext(context.WithValue(ctx, requestCtxKey{}, v.caller())))
+	return w
+}
+
+func (v *promVisit) caller() *core.RequestCtx {
 	rc := &core.RequestCtx{Principal: core.Principal{ID: v.who, Role: "viewer"}, Scope: v.scope}
 	rc.Actor.Token = v.token
-	r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(context.WithValue(ctx, requestCtxKey{}, rc))
-	w := httptest.NewRecorder()
-	h(w, r)
-	return w
+	return rc
+}
+
+func (v *promVisit) request(path, body string) *http.Request {
+	r := httptest.NewRequest("POST", path, strings.NewReader(body))
+	return r.WithContext(context.WithValue(r.Context(), requestCtxKey{}, v.caller()))
 }
 
 // calls are the paths read since the last reset, in order.
@@ -544,8 +551,9 @@ func TestPromReadsKeepTenantsApart(t *testing.T) {
 	for name, c := range map[string][2]string{
 		"metrics": {startMetrics, ""}, "labels": {startLabels, ""},
 		"names": {listsPath, sel(`{"label":"x","op":"=","value":"1"}`, `,"want":"names"`)}, "label names": {listsPath, sel("", `,"want":"labels"`)},
-		"heads": {headsPath, sel("", `,"labels":["x","y"]`)},
-		"value": {searchPath, sel("", `,"label":"x","contains":"1"`)}, "values": {searchPath, sel("", `,"contains":"1"`)},
+		"heads":              {headsPath, sel("", `,"labels":["x","y"]`)},
+		"names of the lists": {listNamesPath, sel("", `,"lang":"promql","what":"metrics"`)},
+		"value":              {searchPath, sel("", `,"label":"x","contains":"1"`)}, "values": {searchPath, sel("", `,"contains":"1"`)},
 		"facets": {facetsPath, sel("", `,"metric":"a"`)}, "joins": {joinsPath, sel("", `,"metric":"a","with":{"metric":"b"}`)},
 		"lenders": {joinsPath, sel("", `,"metric":"a"`)}, "previews": {previewsPath, sel("", `,"names":["a","b"]`)},
 	} {
@@ -845,7 +853,7 @@ func TestPromLabelHeads(t *testing.T) {
 	if got := headsOf(out); got != "y:2:false[1=2 2=2] x:1000:true[v0000=1 v0001=1] bad:0:false[] none:0:false[]" || out.Labels[2].Failed == nil || out.Labels[0].Failed != nil {
 		t.Error(got)
 	}
-	if n := v.src.most.Load(); n > 2 {
+	if n := v.sent.most.Load(); n > 2 {
 		t.Errorf("%d reads at once", n)
 	}
 	// Its own matchers are left out, others hold; asked for are certain values.
@@ -910,6 +918,9 @@ func TestPromBrowseBudget(t *testing.T) {
 		"names": func(i int) (string, string) {
 			return listsPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"want":"names"`)
 		},
+		"names of the lists": func(i int) (string, string) {
+			return listNamesPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"lang":"promql","what":"metrics"`)
+		},
 		"labels": func(i int) (string, string) {
 			return listsPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"want":"labels"`)
 		},
@@ -935,7 +946,7 @@ func TestPromBrowseBudget(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			hold := make(chan struct{})
-			src := (&promSource{hold: func(path string) <-chan struct{} {
+			src := (&promSource{lingers: 30 * time.Millisecond, hold: func(path string) <-chan struct{} {
 				if strings.HasPrefix(name, "previews") && (path == metaCall || path == countsCall) { // the same for all, and first
 					return nil
 				}
@@ -947,15 +958,20 @@ func TestPromBrowseBudget(t *testing.T) {
 			codes := make([]*httptest.ResponseRecorder, 20)
 			for i := range 20 {
 				wg.Go(func() {
+					if i > 5 { // so that some still wait for a place when the first give up
+						time.Sleep(50 * time.Millisecond)
+					}
 					path, body := c(i)
 					codes[i] = v.ask(context.Background(), path, body)
 				})
 			}
 			// The halves of the start are two runs, with not always enough to read at first.
-			eventually(t, "the places are taken", func() bool { n := src.now.Load(); return n == 4 || name == "start" && n == 3 })
+			eventually(t, "the places are taken", func() bool { n := v.sent.now.Load(); return n == 4 || name == "start" && n == 3 })
 			time.Sleep(200 * time.Millisecond)
-			places := src.now.Load()
-			if n := src.most.Load(); n > 4 {
+			places := v.sent.now.Load()
+			// A joins request gives up its second read when the first finds no place, and the source notices that a moment later: what
+			// counts are the calls that we wait for.
+			if n := v.sent.most.Load(); n > 4 {
 				t.Errorf("%d reads at once", n)
 			}
 			// 12 of the 16 places are free.
@@ -965,7 +981,7 @@ func TestPromBrowseBudget(t *testing.T) {
 			for range 12 {
 				go func() { _, _ = v.a.q.d.PulsusDB.Query(ctx, rc, pulsusdb.InstantQuery{Query: "a", At: time.Now()}) }()
 			}
-			eventually(t, "twelve queries of boards", func() bool { return src.now.Load() == places+12 })
+			eventually(t, "twelve queries of boards", func() bool { return v.sent.now.Load() == places+12 })
 			cancel()
 			close(hold)
 			wg.Wait()

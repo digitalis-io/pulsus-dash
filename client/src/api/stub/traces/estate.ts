@@ -343,5 +343,5 @@ export function podGroups(req: GroupsRequest): Groups | null {
       p95_ns: MS,
     })),
   );
-  return { rows, completeness: { truncated: false, warnings: [], infos: [] } };
+  return { rows, stopped: false, completeness: { truncated: false, warnings: [], infos: [] } };
 }

@@ -159,7 +159,8 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	}
 	if first > 0 && failed[0] != nil {
 		s.info("what names those that record nothing couldn't be read in time")
-	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped {
+	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped && len(outside) > 0 && (len(sample.ids) >= callIDs || sample.all && asked.to <= q.to) {
+		// From few traces it may lack what the next request needs; so it is kept only if there are no more of them, and won't be.
 		a.callers.put(again, outside)
 	}
 
@@ -171,7 +172,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		names = append([]traceplan.Attribute{*c.outside}, names...)
 	}
 	names, unread := fittingNames(c, names, s)
-	count := newCallCount(c.split, names, c.outside != nil)
+	count := newCallTally(c.split, names, c.outside != nil)
 	count.blind = unread || first > 0 && (failed[0] != nil || ofNames.Stopped)
 	reads, ofSteps, err := a.callReads(q, q.listWindow, sample, count)
 	if err != nil {
@@ -229,6 +230,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 type tracesSample struct {
 	ids     []string
 	matched map[string]int
+	all     bool // there are no others
 	comp    pulsusdb.Completeness
 }
 
@@ -236,9 +238,9 @@ type tracesSample struct {
 // couldn't be searched; when none could, that is an error.
 func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
 	times := slicesEven(from, to, min(n, stretches))
-	found := make([]*pulsusdb.TraceSearchResult, len(times))
+	found, each := make([]*pulsusdb.TraceSearchResult, len(times)), (n+len(times)-1)/len(times)
 	failed, err := a.some(ctx, t, len(times), func(ctx context.Context, i int) (err error) {
-		found[i], err = a.search(ctx, q, q.steps.Then(""), times[i].at, times[i].to, (n+len(times)-1)/len(times))
+		found[i], err = a.search(ctx, q, q.steps.Then(""), times[i].at, times[i].to, each)
 		return err
 	})
 	if err != nil {
@@ -248,12 +250,13 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 	if missed == len(times) {
 		return out, missed, why
 	}
-	out.matched = map[string]int{}
+	out.matched, out.all = map[string]int{}, missed == 0
 	for _, r := range found {
 		if r == nil {
 			continue
 		}
 		out.comp = mergeCompleteness(out.comp, r.Completeness)
+		out.all = out.all && len(r.Traces) < each
 		for _, x := range r.Traces {
 			if _, twice := out.matched[x.TraceID]; !twice && len(out.ids) < n {
 				out.ids = append(out.ids, x.TraceID)
@@ -292,7 +295,7 @@ func fittingNames(c callsAsked, names []traceplan.Attribute, s *leftOut) (_ []tr
 }
 
 // callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.
-func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callCount) (reads []func(context.Context) error, comps []pulsusdb.Completeness, err error) {
+func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesSample, count *callTally) (reads []func(context.Context) error, comps []pulsusdb.Completeness, err error) {
 	as := count.asked()
 	per := traceplan.IDsPerRead(as, callIDs)
 	if per == 0 {
@@ -316,13 +319,13 @@ func (a *analysisRoutes) callReads(q tracesAsked, win listWindow, sample tracesS
 }
 
 // usualCalls counts the calls that each value took in a sample of a day before; nil when that can't be read, or not to its end.
-func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callCount, error) {
+func (a *analysisRoutes) usualCalls(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute) (*callTally, error) {
 	win := listWindow{from: q.from - dayMs, to: q.to - dayMs}
 	sample, missed, err := a.sampleTraces(ctx, t, q, win.from, win.to, usualTraces, usualTimes)
 	if err != nil || missed > 0 || sample.comp.Stopped {
 		return nil, canceled(ctx)
 	}
-	count := newCallCount(split, nil, false)
+	count := newCallTally(split, nil, false)
 	reads, comps, err := a.callReads(q, win, sample, count)
 	if err != nil {
 		return nil, err

@@ -61,6 +61,8 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
+	r.Post("/api/dash/v1/lists/names", a.prom.serveNames)
+	r.Post("/api/dash/v1/lists/values", a.prom.serveValuesOf)
 	r.Get("/api/dash/v1/prom/start", a.prom.serveStart)
 	r.Post("/api/dash/v1/prom/lists", a.prom.serveLists)
 	r.Post("/api/dash/v1/prom/label-heads", a.prom.serveLabelHeads)
@@ -176,7 +178,7 @@ func (a *analysisRoutes) caught(ctx context.Context, f func() error) (err error)
 }
 
 // flights makes one run of identical calls at the same time. Unlike a singleflight, the run ends when
-// the last caller has gone, and not before.
+// the last caller has gone, and not before; unless it has said that it goes on by itself.
 type flights struct {
 	mu sync.Mutex
 	m  map[string]*flight
@@ -188,7 +190,11 @@ type flight struct {
 	err     error
 	waiting int
 	cancel  context.CancelFunc
+	alone   chan struct{} // closed: it goes on by itself, and nobody waits for it
 }
+
+// errGoesOn is for who waits for a run that goes on by itself: what it finds is kept.
+var errGoesOn = errors.New("the run goes on by itself")
 
 func (g *flights) do(ctx context.Context, key string, deadline time.Duration, work func(context.Context) (any, error)) (any, error) {
 	g.mu.Lock()
@@ -198,7 +204,7 @@ func (g *flights) do(ctx context.Context, key string, deadline time.Duration, wo
 			g.m = map[string]*flight{}
 		}
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadline)
-		f = &flight{done: make(chan struct{}), cancel: cancel}
+		f = &flight{done: make(chan struct{}), alone: make(chan struct{}), cancel: cancel}
 		g.m[key] = f
 		go func() {
 			defer cancel()
@@ -214,14 +220,37 @@ func (g *flights) do(ctx context.Context, key string, deadline time.Duration, wo
 	select {
 	case <-f.done:
 		return f.v, f.err
+	case <-f.alone:
+		if closed(f.done) {
+			return f.v, f.err
+		}
+		return nil, errGoesOn
 	case <-ctx.Done():
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if f.waiting--; f.waiting == 0 {
+		if f.waiting--; f.waiting == 0 && !closed(f.alone) {
 			f.cancel()
 			g.forget(key, f) // who comes now starts anew
 		}
 		return nil, ctx.Err()
+	}
+}
+
+// goOn lets the run under key go on when nobody waits for it, and tells those who do.
+func (g *flights) goOn(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if f := g.m[key]; f != nil && !closed(f.alone) {
+		close(f.alone)
+	}
+}
+
+func closed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 

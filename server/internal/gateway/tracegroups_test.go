@@ -118,6 +118,9 @@ func TestTraceGroupsHonest(t *testing.T) {
 		})
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 		x := ofList[api.TraceGroupsResponse](t, h, "groups", listBody(`{ }`, `,"by":[{"scope":"span","key":"a"}]`+c.extra))
+		if x.Stopped {
+			t.Errorf("%s: the counts are said to be a part", c.name)
+		}
 		var got []string
 		for _, r := range x.Rows[:min(3, len(x.Rows))] {
 			v, p, u := "none", "-", "-"
@@ -134,6 +137,20 @@ func TestTraceGroupsHonest(t *testing.T) {
 		}
 		if s := strings.Join(got, ", "); s != c.want || len(x.Rows) != c.rows || len(x.Completeness.Infos) != c.infos || len(x.Completeness.Warnings) != c.warnings || x.Completeness.Truncated != (c.warnings > 0) {
 			t.Errorf("%s: %d rows, %s, %+v", c.name, len(x.Rows), s, x.Completeness)
+		}
+	}
+	// Counts of a part of the steps are told from whole ones with rows left out.
+	for _, stops := range []string{"count", "quantile", "neither"} {
+		up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+			done := 2
+			if strings.Contains(r.Form.Get("q"), stops) {
+				done = 1
+			}
+			writeJSONBody(w, fmt.Sprintf(`{"series":[],"metrics":{"completedJobs":%d,"totalJobs":2}}`, done))
+		})
+		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
+		if x := ofList[api.TraceGroupsResponse](t, h, "groups", listBody(`{ }`, `,"by":[{"scope":"span","key":"a"}]`)); x.Stopped != (stops != "neither") {
+			t.Errorf("%s stops early: %v", stops, x.Stopped)
 		}
 	}
 	up := newLogUpstream(t, func(w http.ResponseWriter, _ *http.Request) {

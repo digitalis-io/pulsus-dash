@@ -1,7 +1,7 @@
 # Traces in the client
 
 How the pages of traces work inside ([T09 §4.11](../../designs/technical/T09-query-editors.md#411-trace-queries-by-controls-the-text-is-the-truth)). The pages
-are built one after the other: so far there are [the page of one trace](#the-page-of-one-trace), [the map of calls](#the-map-of-calls), and what the find page is made from.
+are built one after the other: so far there are [the page that finds traces](#the-page-that-finds-traces), [the page of one trace](#the-page-of-one-trace) and [the map of calls](#the-map-of-calls).
 
 ## A query and its conditions
 
@@ -15,7 +15,7 @@ It is plain TypeScript in `client/src/traces/query/`, without React, the editor 
 |---|---|
 | `read.ts` | `readQuery(text)`: the conditions, each with its place; `readValue(text)`: one value |
 | `edit.ts` | `apply(reading, edit)`: the text after an edit; `whyNot(reading, edit)`: why it can't be made, for a control that is off |
-| `chips.ts` | `chipsOf(reading)`: the conditions in words, and what a press may do to each; `onlyWords(as)`, `whyWords(why)` |
+| `chips.ts` | `chipsOf(reading)`: the conditions in words, whole and in pieces, and what a press may do to each; `onlyWords(as)`, `whyWords(why)` |
 | `field.ts` | `fieldText`, `readField`: an attribute as TraceQL writes it, and back |
 | `value.ts` | values with their types: `valueOf(type, text)` for one that was typed, `literalOf`, `durationText(ns)`, `durationNs(text)` |
 
@@ -37,7 +37,7 @@ text = apply(readQuery(text), { do: 'remove', at: { step: 0, item: 0 } }); // { 
 |---|---|---|
 | `is`, one value | `f = 1` | `f =~ "text"`, if the pattern is a plain text |
 | `is`, several | `(f = "a" \|\| f = 1)` | `f =~ "a\|b"` |
-| `is` with `not` | `f != 1`, `(f != "a" && f != 1)` | |
+| `is` with `not` | `f != 1`, `(f != "a" && f != "b")` | `f !~ "a\|b"` |
 | `is` with the value null: the step hasn't got it; with `not`: it has | `f = nil`, `f != nil` | |
 | `contains` | `f =~ "(?s).*text.*"` (`(?s)`: the text may have several lines) | |
 | `matches`, a pattern of any other kind | `f =~ "a.*"` | `f =~ ".*text.*"`, which misses texts of several lines |
@@ -46,7 +46,7 @@ text = apply(readQuery(text), { do: 'remove', at: { step: 0, item: 0 } }); // { 
 
 - **"Is not" is about steps that have the attribute.** A step without it is found by neither `is` nor `is not`.
 - A range with both ends is two comparisons. One below and then one above for the same field, side by side, are read as one condition.
-- `f !~ "a|b"` stays a pattern: it leaves out numbers, which `f != "a"` doesn't.
+- **"Is not" is about values of the same type**: `f != "a"` finds no number. So "is not" of a text and a number at once finds nothing, and no control asks for it.
 - A pattern meets the whole of a text, as the source has it.
 - A list isn't written as a pattern, so that a number stays a number.
 
@@ -71,7 +71,7 @@ A string with `$name` in it is read and marked `variable`: it can be taken out o
 | `do` | What it does |
 |---|---|
 | `add` | One more condition, in the first `{ … }` or in `step`. One that is there already isn't added again |
-| `replace`, `negate`, `remove` | The condition at `at: { step, item }`. "Isn't" of a list typed as a pattern is written anew as `!=`, since `!~` leaves out numbers |
+| `replace`, `negate`, `remove` | The condition at `at: { step, item }`. |
 | `addStep`, `removeStep` | "In the same request a step with …": another `{ … }`, joined by `&&`. One that is there already isn't added again |
 | `only` | For a value of some step of the request, in one of three forms ([below](#only)) |
 | `count` | Numbers over time: `measure` (`rate`, `count`, `sum`, `avg`, `min`, `max`, `histogram`, `quantile`), `by`, `keep` (the top or bottom few). Null: traces again |
@@ -116,6 +116,40 @@ isn't the one for the number 1. What can't be read says nothing.
 ## The editor's language
 
 `LANGUAGES.traceql()` gives the `QueryLanguage` for the text field: highlighting, and where a run failed. It has no completion, since every task has a control.
+
+## The page that finds traces
+
+`query/traceql` ([SRF-040](../../designs/product/04-surfaces.md#srf-040--requests-by-duration-come-first), T09-025). For users: [finding traces](../user/query-traces.md#find-traces). It is `client/src/pages/traces/find/`:
+
+| Module | What it does |
+|---|---|
+| `FindPage.tsx` | The query, the selection and what the list is by, from the address and back; what is said once for all parts; the keys |
+| `asks.ts` | What is asked for a query: the texts of the picture, the search and the list, whether the source can count it, and what a press makes of the text |
+| `useFind.ts` | The reads, behind one gate of four, each with a state of its own |
+| `bucketGrid.ts`, `paintGrid.ts`, `Durations.tsx`, `GridTable.tsx` | The picture: as numbers, on a 2D canvas, with the hand and the keys, as a table |
+| `needsLook.ts`, `GroupList.tsx` | Which values need a look (T23-047, by `../needs.ts`), and the list |
+| `slowest.ts` | The slowest of more than a search gives: a duration above which 50 to 990 are, by up to 12 counts |
+| `slot.ts` | The condition that the box is about: where it stands, and where it stood when its only value is out |
+| `TraceList.tsx` | The traces, each a link with `at` |
+| `QueryCard.tsx`, `ConditionBox.tsx`, `ConditionForms.tsx`, `FieldTray.tsx`, `ValueTray.tsx` | The chips and the text; the box of a condition, made of the cards of the [query pages](explore.md) |
+| `typed.ts` | What the box takes: words, `field:value`, an id, a query |
+
+**The order of the reads** (`ReadGate`): the picture and the traces; attributes, and what splits these traces if nothing is remembered; the list; the day before. The picture waits for nothing but its width.
+
+| Read | Asked anew | Over 7 days |
+|---|---|---|
+| Picture, traces, list, day before, our events | with the query, the time and a refresh | the list and the day before when somebody asks |
+| Attributes, values, their counts, splits | after 5 minutes, or with another range as it is written | as usual |
+
+- The picture has whole slices of time, so it may begin and end a little beyond the range; its axis says where. The list of traces has the range, or the time of the cells that are selected. A cell is at least 10 px wide, or 5 px where there would be under 30 columns.
+- A sample at `t` is about the slice that ends there. The one at the beginning is of the time before, and isn't drawn.
+- What the list is by is `by` of the address, else the last choice (shared with the lanes of one trace) if it has two values here, else the first of `splits`, else the name of the step.
+- **Each answer is kept with what it was asked for** (`Asked`, `useLast` in `useFind.ts`): the query, the time as it is written, a selection, and its own from and to. It stays until the next answer or failure. Is it of something else than what is asked for now, it is drawn pale (`data-old`) with its own time and rates; after a refresh it isn't. The day before is compared only with the rows that it belongs to. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.
+- What an answer says of itself (`warnings`, `infos`) stands in its own part: under the list, beside the number of the picture, above the traces, in the menu of attributes. A day before whose count stopped early (`stopped`) isn't compared with; one with values left out is, and the list says so.
+- A selection that cuts a cell or has time outside of the picture isn't counted by the picture: the search is asked for 1,000 then, and its answer says how many there are.
+- A press on "only" drops the selection with the same step of the address, so pressing twice adds nothing.
+
+Not built yet: what is different about a selection, who held each trace, and the picture in 3D.
 
 ## The page of one trace
 
@@ -208,14 +242,18 @@ hide them: while the run is folded those below its steps, too. The number beside
 
 | Module | What it does |
 |---|---|
-| `useMap.ts` | the reads: `calls`; with over 60 boxes also `splits` and `groups` by both attributes. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
-| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); what is `around` a box |
+| `../needs.ts` | `needOf`: what needs a look, the one rule of the map and the page that finds traces |
+| `../reads.ts` | the reads that both pages have, `splits` and `tags`, and `ask`: a place at the page's gate, and one more try while the server is busy |
+| `MapPage.tsx` | what the map is told apart by, and what stands there without one. That `splits` failed isn't the same as that nothing splits: then there is an error and no map |
+| `join.ts` | what joins over 60 boxes: the attribute and its value for each box, kept while the question is the same. One read tells them for all steps; what it lacks, or all when it is refused for too many values, is asked for by name, and so is only what is new after a refresh. What couldn't be read is joined by distance, and `failed` says so |
+| `useMap.ts` | the read of `calls`, then `join.ts`. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
+| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); `troublesOf` has all of these in one order, by which words, colours, list and table go; `usualRate`; what is `around` a box |
 | `fold.ts` | at most 60 boxes. Single, in this order: what is chosen with those beside it, what needs a look or fails, what was single before. 16 places are left for joined ones |
 | `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
-| `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order. `placed`: px, for a room; a map that needs more scrolls |
+| `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order, for three answers that say otherwise; `withGone` keeps what is gone as long. `placed`: px, for a room; a map that needs more scrolls |
 | `curves.ts`, `paintLines.ts` | the lines as cubics, which is nearest to the pointer, and their picture on a Canvas 2D |
 | `said.ts`, `words.ts` | the sentence as kinds and boxes, and all words of it |
-| `asks.ts` | the queries that a box or line leads to, as edits of the page's own query |
+| `asks.ts` | the queries that a box or line leads to. The map's own conditions may be met by another step than the box's, so it gets a `{ … }` of its own (`through`); `onlyThrough` has to do with one, or says why it can't |
 | `Map.tsx`, `Stage.tsx`, `Side.tsx`, `MapTable.tsx`, `Head.tsx` | the page: the boxes are buttons over the canvas of lines, with one Tab stop |
 
 - **Standing** (`scene.ts`, by [`BoxScene`](engine-3d.md#scenes-of-boxes)): lying, each box is where the 2D picture has it, also where that is scrolled; standing, a column is a floor and its boxes stand in rows. `view=3d` is in the address; `view.ts` keeps it for this screen (`pulsus-dash.mapView`), so a map without the key stands if the last one did. The engine is loaded by the first turn.
@@ -233,12 +271,17 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `prop:traceql-roundtrip` | thousands of made-up queries, typed and by controls: what comes back is what was asked for, and each edit does what it says, judged by the steps that are found |
 | `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds about 450 texts with the steps each finds, and `TestMeaning` asks the source the same |
 | `unit:traces-params` | the keys of the addresses |
+| `unit:traces-find`, `unit:traces-find-page` | the page that finds traces: its numbers and texts (`pages/traces/find/find.test.ts`), and the page in words (`FindPage.test.tsx`) |
+| `prop:traces-box` | the box of one condition changes that one alone, in made-up queries (`find/slot.property.test.ts`) |
+| `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find` | the same in a browser, through the server, and as pictures |
 | `unit:held` | whether steps were waited for, who held, and all sentences about it, over `wire/fixtures/trace-held`: `pages/traces/one/held.test.ts` |
 | `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |
 | `unit:trace-rows` | the order of the rows, runs, colours: `traces/read/calls.test.ts`; what is under the pointer and what is drawn: `traces/draw/rows.test.ts` |
 | `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
 | `unit:map-layout`, `unit:sentences` | what needs a look, joining, columns, places, lines and the sentence of the map: `pages/traces/map/map.test.ts` |
+| `prop:map-truth` | thousands of made-up answers: all that is said of each box is true, and nothing that is wrong is left out: `pages/traces/map/map.property.test.ts`. A seed that fails goes into `KEPT` |
+| `unit:map-ways` | what a box leads to, judged by the requests that are found: `pages/traces/map/asks.test.ts` |
 | `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
 | `unit:map-scene` | the map standing: `pages/traces/map/scene.test.ts` |
 | `e2e:landscape` | the same on the engine, in its suite: `e2e/service-map-3d.spec.ts` |
@@ -248,5 +291,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 
 After a change of the language in the made-up source or in the judge: `npx vitest run src/traces/query/meaning.test.ts -u` in `client/`, then `go test ./internal/pulsusfake/tracegen -run TestMeaning` in `server/`.
 
-The stub has the traces of the server's `tracegen` under the same ids, `7ace` and the number in 28 digits: 1 `typical`, 2 `wide` (100,000 steps), 3 `deep`, 4 `broken`, 5 `plain`, 6 `other`, 7 `over` (cut off), 8 `quick`. Only the stub has three of one service: 9 `single` (59 steps), 10 `job` (10,513) and 11 `parallel` (six workers with 1,000 queries each). The large ones
+The stub has a request every four seconds, each drawn after one of two fixtures, and finds, counts and groups their steps by the conditions of a query (`api/stub/traces/found.ts`); what is written by hand it takes for true.
+
+It also has the traces of the server's `tracegen` under the same ids, `7ace` and the number in 28 digits: 1 `typical`, 2 `wide` (100,000 steps), 3 `deep`, 4 `broken`, 5 `plain`, 6 `other`, 7 `over` (cut off), 8 `quick`. Only the stub has three of one service: 9 `single` (59 steps), 10 `job` (10,513) and 11 `parallel` (six workers with 1,000 queries each). The large ones
 are made in the browser when they are opened (`api/stub/traces/large.ts`), by a small writer of lines (`build.ts`) that tests use for any tree.

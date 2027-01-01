@@ -1,0 +1,68 @@
+/** What the pages that find, list and draw traces read alike, each behind a gate of its page: what tells steps apart, and which attributes there are. */
+import { queryOptions } from '@tanstack/react-query';
+import type { Api } from '../../api/Api';
+import type { TracesApi } from '../../api/traces';
+import { whenFree } from '../../data/whenFree';
+import type { ReadGate } from '../../explore/query/readGate';
+
+export interface ReadScope {
+  readonly api: Api;
+  readonly gate: ReadGate;
+  readonly tenant: string;
+  /** The range as written. */
+  readonly range: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** What is asked for first starts first. */
+const RANK = {
+  picture: 0,
+  traces: 0,
+  calls: 0,
+  tags: 1,
+  splits: 1,
+  groups: 2,
+  values: 0,
+  counts: 1,
+  before: 4,
+};
+
+/** Waits for a place on the page and for one at the server. */
+export function ask<T>(
+  s: ReadScope,
+  rank: keyof typeof RANK,
+  signal: AbortSignal,
+  send: (t: TracesApi) => Promise<T>,
+): Promise<T> {
+  return s.gate.run(RANK[rank], signal, async () => {
+    const t = await s.api.traces();
+    return whenFree(
+      signal,
+      () => !signal.aborted,
+      () => send(t),
+    );
+  });
+}
+
+/** Attributes and values change seldom. */
+const KEEP_MS = 5 * 60_000;
+export const KEPT = { staleTime: KEEP_MS, gcTime: KEEP_MS, retry: false } as const;
+
+export const tagsQuery = (s: ReadScope) =>
+  queryOptions({
+    ...KEPT,
+    queryKey: ['traceTags', s.tenant],
+    queryFn: ({ signal }) => ask(s, 'tags', signal, (t) => t.tags(s.tenant, undefined, signal)),
+  });
+
+/** What tells the steps of these traces apart. */
+export const splitsQuery = (s: ReadScope, query: string) =>
+  queryOptions({
+    ...KEPT,
+    queryKey: ['traceSplits', s.tenant, s.range, query],
+    queryFn: ({ signal }) =>
+      ask(s, 'splits', signal, (t) =>
+        t.splits(s.tenant, { query, from: s.from, to: s.to }, signal),
+      ),
+  });

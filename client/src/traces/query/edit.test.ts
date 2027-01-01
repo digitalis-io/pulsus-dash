@@ -189,12 +189,23 @@ describe('unit:traceql-chips: edits', () => {
     }
   });
 
-  it('“isn’t” of a list that was typed as a pattern is about numbers too', () => {
+  it('“isn’t” of a list that was typed as a pattern stays one', () => {
     const e: Edit = { do: 'negate', at: on(0) };
-    expect(after('{ .a =~ "1|2" }', e)).toBe('{ (.a != "1" && .a != "2") }');
-    expect(after('{ .a =~ "1" }', e)).toBe('{ .a != "1" }');
+    expect(after('{ .a =~ "1|2" }', e)).toBe('{ .a !~ "1|2" }');
     expect(after('{ .a !~ "1|2" }', e)).toBe('{ .a =~ "1|2" }');
     expect(after('{ .a =~ "$x|2" }', e)).toBe('{ .a !~ "$x|2" }');
+  });
+
+  it('“isn’t” isn’t offered for a text and a number: no step has another one than both', () => {
+    const e: Edit = { do: 'negate', at: on(0) };
+    expect(whyNot(readQuery('{ (.a = "1" || .a = 1) }'), e)).toBe('nothing-there');
+    expect(after('{ (.a = 1 || .a = 1.5) }', e)).toBe('{ (.a != 1 && .a != 1.5) }');
+    const mixed = { kind: 'is', field: { scope: 'any', key: 'a' }, not: true } as const;
+    const values = [
+      { type: 'string', value: '1' },
+      { type: 'int', value: '1' },
+    ] as const;
+    expect(whyNot(readQuery('{ }'), add({ ...mixed, values }))).toBe('value');
   });
 
   it('a step that is there already isn’t added again, nor a range in two parts', () => {

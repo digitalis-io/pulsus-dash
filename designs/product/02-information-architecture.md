@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.26-rc · 2026-12-31 |
+| **Version** | 1.27-rc · 2026-12-31 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -266,7 +266,7 @@ board panel gap.
 
 | Element | Behaviour | Requirement |
 |---|---|---|
-| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL; TraceQL and Service map, and Profiles, when they can be used), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
+| Left navigation sidebar | Top: product mark and the org and tenant switcher; groups Boards (a tree of folders and boards), Query (PromQL, LogQL, TraceQL; Service map, and Profiles, when they can be used), Starred, Recent, Alerts and Investigations when they exist; footer: Admin and the collapse control; collapsible to an icon rail | IA-021 |
 | Page header, left | Breadcrumb of ancestors, page title (truncates first), star toggle on boards; in the Space, the depth-gauge breadcrumb | IA-016, IA-017 |
 | Page header, right | ⌘K entry, alert count, AI dock toggle, time range picker, refresh control, user menu | IA-016 |
 | Breadcrumb | Depth gauge; each crumb is a dropdown of siblings | IA-017 |
@@ -664,3 +664,4 @@ tenant table, with the acceptance unchanged.
 | 1.24-rc | 2026-12-31 | IA-029 note: saved queries follow the areas |
 | 1.25-rc | 2026-12-31 | §4 the addresses of the four pages of traces; §3.1 their items in the menu, once they can be used |
 | 1.26-rc | 2026-12-31 | #877 parts 3 and 4: IA-016 the folders in a board's breadcrumb, and the button to move or copy it; IA-021 the tree opens beside the collapsed sidebar |
+| 1.27-rc | 2026-12-31 | §3.1 TraceQL is in the menu |
