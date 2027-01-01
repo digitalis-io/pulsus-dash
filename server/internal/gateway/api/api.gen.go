@@ -13509,6 +13509,9 @@ type TraceSplitsRequest struct {
 	TimeoutMs *int  `json:"timeout_ms,omitempty"`
 	To        int64 `json:"to"`
 
+	// Traces How many of the most recent traces to look at, 200 when left out. Fewer are a first choice, sooner; the answer says from how many it is, and is from more when that is known already
+	Traces *int `json:"traces,omitempty"`
+
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars *QueryVars `json:"vars,omitempty"`
 }

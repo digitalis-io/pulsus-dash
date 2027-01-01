@@ -41,8 +41,14 @@ function apiOf(own: Partial<TracesApi>) {
   vi.spyOn(api, 'traces').mockImplementation(async () => ({ ...(await all()), ...own }));
   return api;
 }
+/** A function answers for the whole map alone: the first one (`unit:map-first`) fails, which is no failure. */
 const answers = (a: Calls | ((r: CallsRequest) => Promise<Calls>)) =>
-  apiOf({ calls: (_t, r) => (typeof a === 'function' ? a(r) : Promise.resolve(a)) });
+  apiOf({
+    calls: (_t, r) => {
+      if (typeof a !== 'function') return Promise.resolve(a);
+      return r.traces < 1000 ? Promise.reject(new ApiError('timeout', 'too slow')) : a(r);
+    },
+  });
 
 describe('unit:map-page', () => {
   it('says who stands out and who waits for it, in words on the boxes too', async () => {
@@ -587,7 +593,9 @@ describe('unit:map-page, what is down, late, filtered or moves', () => {
     let n = 0;
     const api = apiOf({
       splits: (...a) =>
-        n++ === 0 ? Promise.reject(new ApiError('busy', 'too many')) : stub.splits(...a),
+        a[1].traces !== undefined && n++ === 0
+          ? Promise.reject(new ApiError('busy', 'too many'))
+          : stub.splits(...a),
     });
     renderApp(page(), { api });
     await screen.findByRole('group', { name: /^Map of calls, 28/ }, { timeout: 4000 });

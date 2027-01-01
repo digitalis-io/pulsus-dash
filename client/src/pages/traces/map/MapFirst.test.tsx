@@ -6,7 +6,13 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../test/editorDom';
 import { StubApi } from '../../../api/StubApi';
-import type { Calls, CallsRequest, Splits, SplitsRequest, TraceAttribute } from '../../../api/traces';
+import type {
+  Calls,
+  CallsRequest,
+  Splits,
+  SplitsRequest,
+  TraceAttribute,
+} from '../../../api/traces';
 import { ApiError } from '../../../api/types';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { madeCalls } from '../../../test/madeCalls';
@@ -24,6 +30,8 @@ beforeEach(() => {
 
 const map = () => screen.findByRole('group', { name: /^Map of calls/ });
 const box = (name: RegExp) => screen.getByRole('button', { name });
+/** The whole map is there, and waits. */
+const there = () => screen.findByRole('button', { name: '1,000 are counted: show them' });
 const sentence = () => within(screen.getByRole('main')).getByRole('heading', { level: 2 });
 const place = (name: RegExp) =>
   ['x', 'y'].map((k) => box(name).style.getPropertyValue(`--${k}`)).join();
@@ -84,8 +92,8 @@ describe('unit:map-first', () => {
     expect(from()).toEqual([100, 1000]);
     const was = [/^a,/, /^b,/, /^c,/].map(place);
     await calls.answer(1, SAME);
-    expect(screen.getByText('counted from 1,000 requests')).toBeInTheDocument();
-    expect(sentence()).toHaveTextContent('50 % of the calls from a to c fail.');
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
+    expect(sentence()).toHaveTextContent('50 % of the calls from a to c fail, by what a records.');
     expect(sentence()).not.toHaveTextContent('So far');
     expect([/^a,/, /^b,/, /^c,/].map(place)).toEqual(was);
   });
@@ -101,29 +109,30 @@ describe('unit:map-first', () => {
   });
 
   it('what is pointed at doesn’t move away: a map with other places waits, and says that it is there', async () => {
-    const { calls, user } = await opened();
+    const { calls } = await opened();
     await calls.answer(0, FIRST);
     await map();
     const was = place(/^c,/);
     fireEvent.pointerOver(box(/^c,/));
     await calls.answer(1, MORE);
+    await there();
     expect(place(/^c,/)).toBe(was);
     expect(screen.queryByRole('button', { name: /^bb,/ })).toBeNull();
     expect(screen.getByText('counted from 100 requests so far')).toBeInTheDocument();
     // The pointer goes on to nothing.
     fireEvent.pointerOver(await map());
     expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
-    expect(screen.getByText('counted from 1,000 requests')).toBeInTheDocument();
-    expect(user).toBeDefined();
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
   });
 
-  it('nor does what was chosen, or a row under the pointer; a press shows the whole map', async () => {
+  it('nor does what was chosen; a press shows the whole map', async () => {
     const { calls, user } = await opened('&by=resource.shop&focus="c"');
     await calls.answer(0, FIRST);
     await map();
     await calls.answer(1, MORE);
+    await there();
     expect(screen.queryByRole('button', { name: /^bb,/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: '1,000 are counted: show them' }));
+    await user.click(await there());
     expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
     expect(box(/^c,/)).toHaveAttribute('aria-pressed', 'true');
   });
@@ -134,7 +143,21 @@ describe('unit:map-first', () => {
     await map();
     fireEvent.pointerOver(box(/^c,/));
     await calls.answer(1, SAME);
-    expect(screen.getByText('counted from 1,000 requests')).toBeInTheDocument();
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
+  });
+
+  it('nor a row beside the map that is pointed at, whose order follows the numbers', async () => {
+    const { calls } = await opened();
+    await calls.answer(0, FIRST);
+    await map();
+    const side = within(screen.getByRole('complementary', { name: 'On the map' }));
+    fireEvent.pointerOver(side.getByRole('button', { name: /^c/ }));
+    await calls.answer(1, SAME);
+    await there();
+    expect(screen.getByText('counted from 100 requests so far')).toBeInTheDocument();
+    fireEvent.pointerLeave(screen.getByRole('main'));
+    fireEvent.pointerOver(await map());
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
   });
 
   it('from a part it never says that something isn’t there', async () => {
@@ -162,12 +185,14 @@ describe('unit:map-first', () => {
     await calls.answer(0, new ApiError('timeout', 'too slow'));
     expect(screen.queryByText('The calls could not be counted')).toBeNull();
     await calls.answer(1, SAME);
-    expect(screen.getByText('counted from 1,000 requests')).toBeInTheDocument();
+    expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
     view.unmount();
     const other = await opened();
     await other.calls.answer(0, FIRST);
     await other.calls.answer(1, new ApiError('timeout', 'too slow'));
-    expect(screen.getByText('Only these 100 requests could be counted.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Only these 100 requests could be counted.'),
+    ).toBeInTheDocument();
     await other.user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => {
       expect(other.from()).toEqual([100, 1000, 1000]);
@@ -185,7 +210,7 @@ describe('unit:map-first', () => {
       expect(from()).toEqual([100, 1000]);
       await calls.answer(1, SAME);
       await calls.answer(0, FIRST);
-      expect(screen.getByText('counted from 1,000 requests')).toBeInTheDocument();
+      expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

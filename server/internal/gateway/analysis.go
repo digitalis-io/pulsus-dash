@@ -323,8 +323,28 @@ func (c *recent) put(key string, v any) {
 	c.m[key] = kept{now, v}
 }
 
-// near is what was kept for a question about a time that ends at to, ms, or less than age away.
-func (c *recent) near(key string, to int64) (any, bool) { return nil, false }
+// ended is an answer with the end, ms, of the time that it is about.
+type ended struct {
+	to int64
+	v  any
+}
+
+func (c *recent) nearKey(key string, n int64) string { return key + "\x00" + strconv.FormatInt(n, 10) }
+
+// near is what was kept for a question about a time that ends at to, ms, or less than age earlier or later. Times far apart are kept beside each other.
+func (c *recent) near(key string, to int64) (any, bool) {
+	age := c.age.Milliseconds()
+	for n := to / age; n >= to/age-1; n-- { // the stretch of the clock that it ends in, and the one before
+		if v, ok := c.get(c.nearKey(key, n)); ok {
+			if x := v.(ended); to-x.to < age && x.to-to < age {
+				return x.v, true
+			}
+		}
+	}
+	return nil, false
+}
 
 // putNear keeps the answer to it.
-func (c *recent) putNear(key string, to int64, v any) {}
+func (c *recent) putNear(key string, to int64, v any) {
+	c.put(c.nearKey(key, to/c.age.Milliseconds()), ended{to, v})
+}

@@ -56,13 +56,17 @@ export const tagsQuery = (s: ReadScope) =>
     queryFn: ({ signal }) => ask(s, 'tags', signal, (t) => t.tags(s.tenant, undefined, signal)),
   });
 
-/** What tells the steps of these traces apart. */
-export const splitsQuery = (s: ReadScope, query: string) =>
+/** What tells the steps of these traces apart; `traces`: a first choice from so many. */
+export const splitsQuery = (s: ReadScope, query: string, traces?: number) =>
   queryOptions({
     ...KEPT,
-    queryKey: ['traceSplits', s.tenant, s.range, query],
+    queryKey: ['traceSplits', s.tenant, s.range, query, ...(traces === undefined ? [] : [traces])],
     queryFn: ({ signal }) =>
       ask(s, 'splits', signal, (t) =>
-        t.splits(s.tenant, { query, from: s.from, to: s.to }, signal),
+        t.splits(
+          s.tenant,
+          { query, from: s.from, to: s.to, ...(traces === undefined ? {} : { traces }) },
+          signal,
+        ),
       ),
   });

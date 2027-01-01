@@ -115,9 +115,9 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	}
 
 	// 2. What names those that record nothing, which doesn't change so fast and is asked once in ten minutes, and the source's own numbers.
-	again := key(q.rc, "calls_outside", q.steps.Then("").Query, strconv.FormatInt(asked.to-asked.from, 10), strconv.FormatInt(asked.to/splitsAge.Milliseconds(), 10))
+	again := key(q.rc, "calls_outside", q.steps.Then("").Query, strconv.FormatInt(asked.to-asked.from, 10))
 	var outside []traceplan.Attribute
-	v, isKnown := a.callers.get(again)
+	v, isKnown := a.callers.near(again, asked.to)
 	if isKnown {
 		outside = v.([]traceplan.Attribute)
 	}
@@ -161,7 +161,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 		s.info("what names those that record nothing couldn't be read in time")
 	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped && len(outside) > 0 && (len(sample.ids) >= callIDs || sample.all && asked.to <= q.to) {
 		// From few traces it may lack what the next request needs; so it is kept only if there are no more of them, and won't be.
-		a.callers.put(again, outside)
+		a.callers.putNear(again, asked.to, outside)
 	}
 
 	// 3. The steps of the sample, and the day before as the source counts it.
