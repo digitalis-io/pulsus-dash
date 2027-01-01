@@ -403,17 +403,18 @@ func TestListsAreKeptByTheirCost(t *testing.T) {
 		cost.Store(int64(c.cost))
 		v.metrics("")
 		v.src.Load().Reset()
-		v.later(c.kept - time.Second)
+		v.later(c.kept - 2*time.Minute)
 		v.metrics("")
+		v.idle() // the numbers may have been renewed by then, and that is done once in a minute
 		v.wantReads(name, "names", 0)
-		v.later(time.Second)
+		v.later(2 * time.Minute)
 		if l := v.metrics(""); l.Listed != "all" || l.AsOf != v.clock.Load()-c.kept.Milliseconds() {
 			t.Errorf("%s: %s, as of %d", name, state(l), l.AsOf)
 		}
 		for range 5 {
 			v.metrics("")
 		}
-		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf >= v.clock.Load()-1000 }) // its numbers may be of a second ago
+		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf >= v.clock.Load()-120_000 }) // its numbers may be of two minutes ago
 		v.wantReads(name+" renewed", "names", 1)
 	}
 }

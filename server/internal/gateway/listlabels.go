@@ -242,7 +242,9 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 		s, _ := v.(*listSample)
 		return s, nil
 	}
-	counts, of, err := q.seriesCounts(ctx)
+	var counts map[string]int64
+	var of apart
+	err := q.sparing(countsKey, func() (err error) { counts, of, err = q.seriesCounts(ctx); return err })
 	if err != nil {
 		return nil, err
 	}
@@ -256,19 +258,23 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 	if len(some) == 0 {
 		return nil, nil
 	}
-	v, _, err := all.onceIn(ctx, &q.p.tables, k, promListAge, true, func(ctx context.Context) (found, error) {
-		match := make([]string, len(some))
-		for i, n := range some {
-			match[i] = ofMetric(n)
-		}
-		x, err := all.readTables(ctx, match, "")
-		if err != nil {
-			return x, err
-		}
-		s := &listSample{metrics: len(some), tables: x.v.(*seriesTables).of, many: map[string]bool{}, at: q.p.kept.now()}
-		s.guess()
-		x.v = s
-		return x, nil
+	var v any
+	err = q.sparing(k, func() (err error) {
+		v, _, err = all.onceIn(ctx, &q.p.tables, k, promListAge, true, func(ctx context.Context) (found, error) {
+			match := make([]string, len(some))
+			for i, n := range some {
+				match[i] = ofMetric(n)
+			}
+			x, err := all.readTables(ctx, match, "")
+			if err != nil {
+				return x, err
+			}
+			s := &listSample{metrics: len(some), tables: x.v.(*seriesTables).of, many: map[string]bool{}, at: q.p.kept.now()}
+			s.guess()
+			x.v = s
+			return x, nil
+		})
+		return err
 	})
 	if err != nil {
 		return nil, err

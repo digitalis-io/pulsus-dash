@@ -303,7 +303,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "me
 }
 ```
 
-**All of them, or one:** send `next` as `after` for the next page, with everything else as it was, until there is no `next`. All pages are of the list that the first one was of, whatever changes meanwhile, as long as the server that answers keeps it: up to an hour, and less when many others are asked for. Otherwise the page goes on behind the last entry in the list that is there, and says `changed: true` if that is another one: then entries may come twice or be missing. A program that needs each of them once begins again when it sees that, or drops those it has. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
+**All of them, or one:** send `next` as `after` for the next page, with everything else as it was, until there is no `next`. All pages are of the list that the first one was of, whatever changes meanwhile, as long as the server that answers keeps it: up to an hour, and less when many others are asked for. Otherwise the page goes on behind the last entry in the list that is there, and says `changed: true` if that is another one: then entries may come twice or be missing. Only pages from one server are sure to be of one list. Behind several servers without affinity a program that needs every entry goes through the pages more than once and joins what it gets, if any page said `changed`. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
 
 ```sh
 LISTS="$PULSUSIX/api/dash/v1/lists/names?tenant=default"

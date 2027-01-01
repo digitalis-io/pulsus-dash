@@ -237,6 +237,19 @@ func (q *listAsk) current(ctx context.Context, key string, way listWay, f func(c
 	return q.listRead(ctx, k, key, promListAge, way, f)
 }
 
+// sparing runs a read of what is known about all entries, which a list can do without: not again for 15 seconds after it failed, whatever the reason.
+func (q *promAsk) sparing(what string, read func() error) error {
+	k, failed := key(q.rc, "failed", what), &q.p.lists.pauses
+	if failed.has(k, promPartialAge) {
+		return errNotRead
+	}
+	err := read()
+	if err != nil {
+		failed.put(q.rc.Tenant.Binding.ID, k, found{})
+	}
+	return err
+}
+
 // whyNot tells a list that isn't there, or is a part, from a failure: the source was late or refused, and when it may be asked again.
 // False: any other error.
 func (q *promAsk) whyNot(err error) (why api.ListReason, again time.Time, ok bool) {
