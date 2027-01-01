@@ -134,9 +134,18 @@ func (s *Service) ListBoards(ctx context.Context, rc *core.RequestCtx, f core.Bo
 
 // SharedPromQueries are the PromQL texts of the organisation's shared boards. It takes no caller: a Personal board
 // never counts, not even its owner's (T07-036).
-func (s *Service) SharedPromQueries(ctx context.Context, org core.OrgID) (out []core.BoardQuery, err error) {
+func (s *Service) SharedPromQueries(ctx context.Context, org core.OrgID) ([]core.BoardQuery, error) {
+	return s.sharedQueries(ctx, org, "promql")
+}
+
+// SharedLogQueries is SharedPromQueries for the LogQL texts (T07-042).
+func (s *Service) SharedLogQueries(ctx context.Context, org core.OrgID) ([]core.BoardQuery, error) {
+	return s.sharedQueries(ctx, org, "logql")
+}
+
+func (s *Service) sharedQueries(ctx context.Context, org core.OrgID, lang string) (out []core.BoardQuery, err error) {
 	err = s.db.Tx(ctx, org, func(ctx context.Context, tx *store.OrgTx) error {
-		out, err = tx.SharedPromQueries(ctx)
+		out, err = tx.SharedQueries(ctx, lang)
 		return err
 	})
 	return out, err

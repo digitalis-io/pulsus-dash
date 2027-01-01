@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2718) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2730) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -66,30 +66,31 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [postLogqlFieldValues](../../api/openapi.yaml#L2357) | `POST /api/dash/v1/query/logql/field-values` | More values of one field of log lines, counted exactly where that is cheap enough | viewer | yes |
 | [postLogqlCompare](../../api/openapi.yaml#L2369) | `POST /api/dash/v1/query/logql/compare` | What differs in the log lines of one stretch of time from another | viewer | yes |
 | [postLogqlPlaces](../../api/openapi.yaml#L2381) | `POST /api/dash/v1/query/logql/places` | How many log lines and errors each value of a label has | viewer | yes |
-| [getPromCardinality](../../api/openapi.yaml#L2393) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
-| [getPromMetricCardinality](../../api/openapi.yaml#L2409) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
-| [postListNames](../../api/openapi.yaml#L2422) | `POST /api/dash/v1/lists/names` | List metrics or labels, of any number, page by page | viewer | yes |
-| [postListValues](../../api/openapi.yaml#L2434) | `POST /api/dash/v1/lists/values` | List the values of a label, or look for one in all labels | viewer | yes |
-| [getPromStart](../../api/openapi.yaml#L2446) | `GET /api/dash/v1/prom/start` | All metrics, or all labels, those that boards use most first | viewer | yes |
-| [postPromLists](../../api/openapi.yaml#L2459) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |
-| [postPromLabelHeads](../../api/openapi.yaml#L2471) | `POST /api/dash/v1/prom/label-heads` | How many values some labels have, and their first ones | viewer | yes |
-| [postPromValueSearch](../../api/openapi.yaml#L2483) | `POST /api/dash/v1/prom/values` | Find values of a label, or of all labels, by a part of them | viewer | yes |
-| [postPromFacets](../../api/openapi.yaml#L2495) | `POST /api/dash/v1/prom/facets` | The labels and values of one metric, with their numbers of series | viewer | yes |
-| [postPromJoins](../../api/openapi.yaml#L2507) | `POST /api/dash/v1/prom/joins` | Which labels pair two metrics, or which _info metrics can lend a label | viewer | yes |
-| [postPromPreviews](../../api/openapi.yaml#L2519) | `POST /api/dash/v1/prom/previews` | Small charts of up to 12 metrics | viewer | yes |
-| [getLogsLabels](../../api/openapi.yaml#L2531) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
-| [getLogsLabelValues](../../api/openapi.yaml#L2547) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
-| [getLogsSeries](../../api/openapi.yaml#L2564) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
-| [postTraceqlRange](../../api/openapi.yaml#L2581) | `POST /api/dash/v1/query/traceql/range` | Find traces, or read numbers computed from them | viewer | yes |
-| [getTraceTags](../../api/openapi.yaml#L2593) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
-| [getTraceTagValues](../../api/openapi.yaml#L2607) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
-| [getTrace](../../api/openapi.yaml#L2625) | `GET /api/dash/v1/traces/trace/{id}` | Read one trace | viewer | yes |
-| [postTraceSplits](../../api/openapi.yaml#L2640) | `POST /api/dash/v1/traces/splits` | Find what tells the steps of traces apart | viewer | yes |
-| [postTraceGroups](../../api/openapi.yaml#L2653) | `POST /api/dash/v1/traces/groups` | Count steps by attributes | viewer | yes |
-| [postTraceCompare](../../api/openapi.yaml#L2666) | `POST /api/dash/v1/traces/compare` | Find what is different about a part of the requests | viewer | yes |
-| [postTraceHeld](../../api/openapi.yaml#L2679) | `POST /api/dash/v1/traces/held` | Tell who held traces | viewer | yes |
-| [postTraceHeldRange](../../api/openapi.yaml#L2692) | `POST /api/dash/v1/traces/held/range` | Tell who held requests over time | viewer | yes |
-| [postTraceCalls](../../api/openapi.yaml#L2705) | `POST /api/dash/v1/traces/calls` | Tell who calls whom | viewer | yes |
+| [postLogqlBegin](../../api/openapi.yaml#L2393) | `POST /api/dash/v1/query/logql/begin` | A query for the lines of everything, and what it leaves out | viewer | yes |
+| [getPromCardinality](../../api/openapi.yaml#L2405) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
+| [getPromMetricCardinality](../../api/openapi.yaml#L2421) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
+| [postListNames](../../api/openapi.yaml#L2434) | `POST /api/dash/v1/lists/names` | List metrics or labels, of any number, page by page | viewer | yes |
+| [postListValues](../../api/openapi.yaml#L2446) | `POST /api/dash/v1/lists/values` | List the values of a label, or look for one in all labels | viewer | yes |
+| [getPromStart](../../api/openapi.yaml#L2458) | `GET /api/dash/v1/prom/start` | All metrics, or all labels, those that boards use most first | viewer | yes |
+| [postPromLists](../../api/openapi.yaml#L2471) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |
+| [postPromLabelHeads](../../api/openapi.yaml#L2483) | `POST /api/dash/v1/prom/label-heads` | How many values some labels have, and their first ones | viewer | yes |
+| [postPromValueSearch](../../api/openapi.yaml#L2495) | `POST /api/dash/v1/prom/values` | Find values of a label, or of all labels, by a part of them | viewer | yes |
+| [postPromFacets](../../api/openapi.yaml#L2507) | `POST /api/dash/v1/prom/facets` | The labels and values of one metric, with their numbers of series | viewer | yes |
+| [postPromJoins](../../api/openapi.yaml#L2519) | `POST /api/dash/v1/prom/joins` | Which labels pair two metrics, or which _info metrics can lend a label | viewer | yes |
+| [postPromPreviews](../../api/openapi.yaml#L2531) | `POST /api/dash/v1/prom/previews` | Small charts of up to 12 metrics | viewer | yes |
+| [getLogsLabels](../../api/openapi.yaml#L2543) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
+| [getLogsLabelValues](../../api/openapi.yaml#L2559) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
+| [getLogsSeries](../../api/openapi.yaml#L2576) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postTraceqlRange](../../api/openapi.yaml#L2593) | `POST /api/dash/v1/query/traceql/range` | Find traces, or read numbers computed from them | viewer | yes |
+| [getTraceTags](../../api/openapi.yaml#L2605) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
+| [getTraceTagValues](../../api/openapi.yaml#L2619) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
+| [getTrace](../../api/openapi.yaml#L2637) | `GET /api/dash/v1/traces/trace/{id}` | Read one trace | viewer | yes |
+| [postTraceSplits](../../api/openapi.yaml#L2652) | `POST /api/dash/v1/traces/splits` | Find what tells the steps of traces apart | viewer | yes |
+| [postTraceGroups](../../api/openapi.yaml#L2665) | `POST /api/dash/v1/traces/groups` | Count steps by attributes | viewer | yes |
+| [postTraceCompare](../../api/openapi.yaml#L2678) | `POST /api/dash/v1/traces/compare` | Find what is different about a part of the requests | viewer | yes |
+| [postTraceHeld](../../api/openapi.yaml#L2691) | `POST /api/dash/v1/traces/held` | Tell who held traces | viewer | yes |
+| [postTraceHeldRange](../../api/openapi.yaml#L2704) | `POST /api/dash/v1/traces/held/range` | Tell who held requests over time | viewer | yes |
+| [postTraceCalls](../../api/openapi.yaml#L2717) | `POST /api/dash/v1/traces/calls` | Tell who calls whom | viewer | yes |
 
 ## Saved queries
 

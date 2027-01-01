@@ -815,6 +815,10 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 		if there && !b.loose && got.Private == v.public {
 			m.fatal("%s: %s version %d private: %v", p.name, b.uid, n, got.Private)
 		}
+		// Who else may open the board sees what was written for all, what was live, and the board as it is.
+		if others := !at.private() && (v.public || v.live || n == len(b.versions) && !b.deleted); there && !b.loose && got.Others != others {
+			m.fatal("%s: %s version %d seen by others: %v, want %v", p.name, b.uid, n, got.Others, others)
+		}
 		if !each {
 			continue
 		}

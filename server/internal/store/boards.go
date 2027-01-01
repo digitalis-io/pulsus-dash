@@ -204,9 +204,9 @@ func (t *OrgTx) SharedBoardID(ctx context.Context, uid string) (uuid.UUID, error
 	return uuid.UUID(id.Bytes), nil
 }
 
-// SharedPromQueries are the PromQL texts of the live boards in Shared, those used most first (SharedBoardPromQueries).
-func (t *OrgTx) SharedPromQueries(ctx context.Context) ([]core.BoardQuery, error) {
-	rows, err := t.q.SharedBoardPromQueries(ctx, pgUUID(t.org))
+// SharedQueries are the texts in a language (promql or logql) of the live boards in Shared, those used most first (SharedBoardQueries).
+func (t *OrgTx) SharedQueries(ctx context.Context, lang string) ([]core.BoardQuery, error) {
+	rows, err := t.q.SharedBoardQueries(ctx, dbgen.SharedBoardQueriesParams{OrgID: pgUUID(t.org), Lang: lang})
 	if err != nil {
 		return nil, fmt.Errorf("store: shared board queries: %w", err)
 	}

@@ -144,6 +144,11 @@ export class StubImports {
     this.records.set(uid, all);
   }
 
+  /** The file that a version was imported from. */
+  nameOf(uid: string, version: number): string | undefined {
+    return this.records.get(uid)?.find((r) => r.version === version)?.name;
+  }
+
   private async lookup(keys: readonly string[]): Promise<Readonly<Record<string, unknown>>[]> {
     const { boards } = await this.api.getBoardTree(this.tenant);
     const out: Readonly<Record<string, unknown>>[] = [];

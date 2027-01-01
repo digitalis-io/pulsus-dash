@@ -778,9 +778,9 @@ describe('saving', () => {
     await addPanel(user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const d = await screen.findByRole('dialog', { name: 'This board was changed' });
-    expect(d).toHaveTextContent('Someone saved version 2 after you opened it.');
+    expect(d).toHaveTextContent('Someone saved version 15 after you opened it.');
     const theirs = await api.getBoard('demo', 'b-1');
-    expect([theirs.version, theirs.spec.panels.length]).toEqual([2, 3]);
+    expect([theirs.version, theirs.spec.panels.length]).toEqual([15, 3]);
     await user.click(within(d).getByRole('button', { name: 'Save mine as a new version' }));
     await waitFor(() => {
       expect(statusLine()).toHaveTextContent('Saved');
@@ -788,7 +788,7 @@ describe('saving', () => {
     expect(save).toHaveBeenCalledTimes(2);
     expect(save.mock.calls[1]?.[2]).toBe('2');
     const mine = await api.getBoard('demo', 'b-1');
-    expect(mine.version).toBe(3);
+    expect(mine.version).toBe(16);
     expect(mine.spec.panels).toHaveLength(4);
     expect(panelTitles()).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

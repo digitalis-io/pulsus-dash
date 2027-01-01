@@ -182,7 +182,11 @@ type patternsResp struct {
 	StepMs        int64 `json:"step_ms"`
 	BaselineEmpty bool  `json:"baseline_empty"`
 	Truncated     bool  `json:"truncated"`
+	From          int64 `json:"from"`
+	To            int64 `json:"to"`
+	AsOf          int64 `json:"as_of"`
 	Patterns      []struct {
+		Level    string  `json:"level"`
 		Template string  `json:"template"`
 		Total    int64   `json:"total"`
 		Bins     []int64 `json:"bins"`
@@ -641,7 +645,7 @@ func TestLogqlPatternsRefusals(t *testing.T) {
 		{"missing query", `{` + win + `,"baseline":"7d"}`, "invalid", "/query", "field.required"},
 		{"missing from", `{"query":"{a=\"1\"}","to":1,"baseline":"7d"}`, "invalid", "/from", "field.required"},
 		{"missing to", `{"query":"{a=\"1\"}","from":1,"baseline":"7d"}`, "invalid", "/to", "field.required"},
-		{"missing baseline", `{"query":"{a=\"1\"}",` + win + `}`, "invalid", "/baseline", "field.required"},
+		{"templates without a baseline", `{"query":"{a=\"1\"}",` + win + `,"templates":["x"]}`, "invalid", "/baseline", "field.required"},
 		{"bad baseline", patternsBody(`{app="x"}`, "2d", ""), "invalid", "/baseline", "field.range"},
 		{"from after to", `{"query":"{a=\"1\"}","from":5,"to":5,"baseline":"prev"}`, "invalid", "/to", "field.range"},
 		{"negative from", `{"query":"{a=\"1\"}","from":-1,"to":5,"baseline":"prev"}`, "invalid", "/from", "field.range"},

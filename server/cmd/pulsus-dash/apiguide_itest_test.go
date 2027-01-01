@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -284,6 +286,8 @@ func guideLines(next http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4","image":"i4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5","image":"i5"},`+
 				`{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i5"},{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i6"}]}`)
+		case r.URL.Path == "/api/logs/v1/detected_labels" || r.URL.Path == "/api/logs/v1/label/service/values" || strings.Contains(q, "service") && strings.HasPrefix(r.URL.Path, "/api/logs/v1/"):
+			guideServices(w, r, q)
 		case guideMetrics[r.URL.Path] != "":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"success","data":`+guideMetrics[r.URL.Path]+`}`)
@@ -291,6 +295,50 @@ func guideLines(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+var guideService = regexp.MustCompile(`service(=~|!~|!=|=)"((?:[^"\\]|\\.)*)"`)
+
+// guideServices answers for the lines of everything: each has a service, and edge has too many streams to be read with the others.
+func guideServices(w http.ResponseWriter, r *http.Request, q string) {
+	w.Header().Set("Content-Type", "application/json")
+	size := map[string]int{}
+	for service, n := range map[string]int{"api": 350, "checkout": 250, "edge": 400} {
+		fits := true
+		for _, m := range guideService.FindAllStringSubmatch(q, -1) {
+			is := m[2] == service
+			if strings.HasSuffix(m[1], "~") {
+				is = regexp.MustCompile("^(?:" + m[2] + ")$").MatchString(service)
+			}
+			fits = fits && is != (m[1][0] == '!')
+		}
+		if fits {
+			size[service] = n
+		}
+	}
+	names := slices.Sorted(maps.Keys(size))
+	answer, sum := []string{}, 0
+	for _, service := range names {
+		sum += size[service]
+		answer = append(answer, fmt.Sprintf(`{"metric":{"service":%q},"value":[1,"%d"]}`, service, size[service]))
+	}
+	switch {
+	case r.URL.Path == "/api/logs/v1/detected_labels":
+		_, _ = io.WriteString(w, `{"detectedLabels":[{"label":"service","cardinality":3}]}`)
+	case strings.HasSuffix(r.URL.Path, "/values"):
+		b, _ := json.Marshal(names)
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s}`, b)
+	case size["edge"] > 0 && len(size) > 1:
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"status":"error","errorType":"too_broad","error":"query too broad: resolved 100001 streams"}`)
+	case r.URL.Path == "/api/logs/v1/volume":
+		if r.FormValue("aggregateBy") == "labels" && sum > 0 {
+			answer = append(answer, fmt.Sprintf(`{"metric":{"service":""},"value":[1,"%d"]}`, sum))
+		}
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"vector","result":[%s]}}`, strings.Join(answer, ","))
+	default:
+		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"streams","result":[]}}`)
+	}
 }
 
 // guideMetrics are the metrics, labels and values of the guide, whatever the matchers.

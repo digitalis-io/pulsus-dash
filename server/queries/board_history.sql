@@ -84,11 +84,11 @@ WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS N
 -- The versions of a board that show to the viewer, newest first, without their specs: those older than before, or those of numbers. was_live is one that was
 -- live when the board came to Shared, by the number that the board keeps of the last time, by the event of that move or by the number in that of a later move of the live board to Personal (a deleted
 -- one may never have been live with the number that the board has), or that is live now: it
--- shows to whoever may see the board. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row: by "LIMIT 1" and not EXISTS, which
+-- shows to whoever may see the board. others says that somebody else who may see the board sees the version. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row: by "LIMIT 1" and not EXISTS, which
 -- PostgreSQL may turn into a read of all versions and of all events; and by a column of a page that is made first, since under row security an index isn't asked for "version - 1".
 WITH s AS NOT MATERIALIZED (
   SELECT v.version, v.schema_version, v.created_at, v.author_kind, v.author_id, v.source, v.message, v.restored_from, v.changes,
-    coalesce(v.author_id = sqlc.arg(viewer)::uuid, false) AS mine,
+    coalesce(v.author_id = sqlc.arg(viewer)::uuid, false) AS mine, (f.owner_id IS NULL OR f.owner_id = '00000000-0000-0000-0000-000000000001') AS for_all,
     (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND (b.shared_version IS NULL OR v.version > b.shared_version OR EXISTS (
       SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
         AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) AS everybodys,
@@ -106,7 +106,7 @@ page AS MATERIALIZED (
     AND (sqlc.narg(numbers)::bigint[] IS NULL OR s.version = ANY(sqlc.narg(numbers)::bigint[]))
   ORDER BY s.version DESC LIMIT sqlc.arg(lim)::int)
 SELECT g.version, g.schema_version, g.created_at, g.author_kind, g.author_id, g.source, g.message, g.restored_from, g.changes, i.source_name AS import_name,
-  (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private, g.was_live::boolean AS was_live,
+  (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private, g.was_live::boolean AS was_live, (g.for_all AND (g.everybodys OR g.was_live))::boolean AS others,
   coalesce((SELECT true FROM s p WHERE p.version = g.before_it AND (p.mine OR p.everybodys OR p.was_live) LIMIT 1), false)::boolean AS after_shown
 FROM page g LEFT JOIN board_imports i ON i.org_id = sqlc.arg(org_id) AND i.board_id = sqlc.arg(board) AND i.version = g.version ORDER BY g.version DESC;
 

@@ -1,0 +1,8 @@
+{
+  "refused": "avg_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | unwrap n [1m])",
+  "lines": "sum(count_over_time({svc=\"shop\"} | line_format \"x\" | json | drop __error__, __error_details__ | keep pulsus_dash_field [1m]))",
+  "avg": "avg_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m])",
+  "max": "max_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m])",
+  "sum": "sum(sum_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m]))",
+  "grouped": "topk(10, quantile_over_time(0.95, {svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n, svc | unwrap n | __error__=\"\" [1m]) by (svc))"
+}

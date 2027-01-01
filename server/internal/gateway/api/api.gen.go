@@ -3170,6 +3170,45 @@ func (e LogPreviewPlannedLanguage) Valid() bool {
 	}
 }
 
+// Defines values for LogqlBeginResponseCovers.
+const (
+	CoversSome    LogqlBeginResponseCovers = "some"
+	CoversUnknown LogqlBeginResponseCovers = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the LogqlBeginResponseCovers enum.
+func (e LogqlBeginResponseCovers) Valid() bool {
+	switch e {
+	case CoversSome:
+		return true
+	case CoversUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlBeginResponseReason.
+const (
+	BeginNoLabels LogqlBeginResponseReason = "no_labels"
+	BeginRefused  LogqlBeginResponseReason = "refused"
+	BeginSlow     LogqlBeginResponseReason = "slow"
+)
+
+// Valid indicates whether the value is a known member of the LogqlBeginResponseReason enum.
+func (e LogqlBeginResponseReason) Valid() bool {
+	switch e {
+	case BeginNoLabels:
+		return true
+	case BeginRefused:
+		return true
+	case BeginSlow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogqlFieldValuesResponseReason.
 const (
 	LogqlFieldValuesResponseReasonBusy         LogqlFieldValuesResponseReason = "busy"
@@ -8522,7 +8561,7 @@ type BoardChange struct {
 	// From The title, kind, refresh or zone before; of the time its two ends with a space between
 	From *string `json:"from,omitempty"`
 
-	// Id Of a panel or section: in the newer board, in the older one when it was removed
+	// Id Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name
 	Id *string `json:"id,omitempty"`
 
 	// N layout: the panels that were moved or resized; tags: those put on and taken off
@@ -8537,7 +8576,7 @@ type BoardChange struct {
 	// To The same afterwards
 	To *string `json:"to,omitempty"`
 
-	// Was Its id in the older board, if that was another
+	// Was Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn't count them
 	Was *string `json:"was,omitempty"`
 
 	// What other: something changed that none of these says; with the name unreadable, the version before can't be read
@@ -8855,6 +8894,7 @@ type BoardVersion struct {
 	CreatedAt    time.Time        `json:"createdAt"`
 	ImportName   *string          `json:"importName,omitempty"`
 	Message      *string          `json:"message,omitempty"`
+	Others       bool             `json:"others"`
 	Private      bool             `json:"private"`
 	RestoredFrom *int64           `json:"restoredFrom,omitempty"`
 
@@ -8897,6 +8937,9 @@ type BoardVersionInfo struct {
 
 	// Message The note of whoever saved it
 	Message *string `json:"message,omitempty"`
+
+	// Others Others who may open the board see this version too; false for all of a board in the caller's Personal area
+	Others bool `json:"others"`
 
 	// Private Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared
 	Private bool `json:"private"`
@@ -10629,6 +10672,12 @@ type LogFieldValue struct {
 	Value string `json:"value"`
 }
 
+// LogLeftOut defines model for LogLeftOut.
+type LogLeftOut struct {
+	Share *float64 `json:"share,omitempty"`
+	Value string   `json:"value"`
+}
+
 // LogLevel defines model for LogLevel.
 type LogLevel string
 
@@ -10696,6 +10745,37 @@ type LogStretch struct {
 	Sample LogSample `json:"sample"`
 	To     int64     `json:"to"`
 }
+
+// LogqlBeginRequest defines model for LogqlBeginRequest.
+type LogqlBeginRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	From      int64         `json:"from"`
+	Retry     *bool         `json:"retry,omitempty"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
+	To        int64         `json:"to"`
+}
+
+// LogqlBeginResponse defines model for LogqlBeginResponse.
+type LogqlBeginResponse struct {
+	AsOf     int64                    `json:"as_of"`
+	Covers   LogqlBeginResponseCovers `json:"covers"`
+	Label    *string                  `json:"label"`
+	Measured struct {
+		From int64 `json:"from"`
+		To   int64 `json:"to"`
+	} `json:"measured"`
+	Pending bool                      `json:"pending"`
+	Reason  *LogqlBeginResponseReason `json:"reason,omitempty"`
+	Text    *string                   `json:"text"`
+	Without []LogLeftOut              `json:"without"`
+}
+
+// LogqlBeginResponseCovers defines model for LogqlBeginResponse.Covers.
+type LogqlBeginResponseCovers string
+
+// LogqlBeginResponseReason defines model for LogqlBeginResponse.Reason.
+type LogqlBeginResponseReason string
 
 // LogqlCompareRequest defines model for LogqlCompareRequest.
 type LogqlCompareRequest struct {
@@ -10769,6 +10849,7 @@ type LogqlFieldsRequest struct {
 	Filters *LabelFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
 	Query   string        `json:"query"`
+	Shared  *bool         `json:"shared,omitempty"`
 	To      int64         `json:"to"`
 	Values  *int          `json:"values,omitempty"`
 
@@ -10778,8 +10859,10 @@ type LogqlFieldsRequest struct {
 
 // LogqlFieldsResponse defines model for LogqlFieldsResponse.
 type LogqlFieldsResponse struct {
+	AsOf         *int64       `json:"as_of,omitempty"`
 	Completeness Completeness `json:"completeness"`
 	Fields       []LogField   `json:"fields"`
+	From         *int64       `json:"from,omitempty"`
 
 	// Level The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none.
 	Level      *LogLevelField `json:"level,omitempty"`
@@ -10790,14 +10873,16 @@ type LogqlFieldsResponse struct {
 
 	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 	Sample LogSample `json:"sample"`
+	To     *int64    `json:"to,omitempty"`
 }
 
 // LogqlPattern defines model for LogqlPattern.
 type LogqlPattern struct {
-	Bins     []int64            `json:"bins"`
-	Status   LogqlPatternStatus `json:"status"`
-	Template string             `json:"template"`
-	Total    int64              `json:"total"`
+	Bins     []int64             `json:"bins"`
+	Level    string              `json:"level"`
+	Status   *LogqlPatternStatus `json:"status,omitempty"`
+	Template string              `json:"template"`
+	Total    int64               `json:"total"`
 }
 
 // LogqlPatternBaseline defines model for LogqlPatternBaseline.
@@ -10823,14 +10908,17 @@ type LogqlPatternStatusesKind string
 
 // LogqlPatternsList defines model for LogqlPatternsList.
 type LogqlPatternsList struct {
-	BaselineEmpty bool                  `json:"baseline_empty"`
+	AsOf          *int64                `json:"as_of,omitempty"`
+	BaselineEmpty *bool                 `json:"baseline_empty,omitempty"`
 	Completeness  Completeness          `json:"completeness"`
+	From          *int64                `json:"from,omitempty"`
 	Kind          LogqlPatternsListKind `json:"kind"`
 	Patterns      []LogqlPattern        `json:"patterns"`
 
 	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
 	Planned   LogqlPlannedQuery `json:"planned"`
 	StepMs    int64             `json:"step_ms"`
+	To        *int64            `json:"to,omitempty"`
 	Truncated bool              `json:"truncated"`
 }
 
@@ -10850,12 +10938,13 @@ type LogqlPatternsPipelineKind string
 
 // LogqlPatternsRequest defines model for LogqlPatternsRequest.
 type LogqlPatternsRequest struct {
-	Baseline LogqlPatternBaseline `json:"baseline"`
+	Baseline *LogqlPatternBaseline `json:"baseline,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Query     string        `json:"query"`
+	Shared    *bool         `json:"shared,omitempty"`
 	Templates *[]string     `json:"templates,omitempty"`
 	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 	To        int64         `json:"to"`

@@ -142,6 +142,7 @@ var operationAccess = map[string]access{
 	"POST /api/dash/v1/prom/lists":                                                    {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/prom/previews":                                                 {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/prom/values":                                                   {all: []core.Permission{"query.read"}, token: tokenAny},
+	"POST /api/dash/v1/query/logql/begin":                                             {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/compare":                                           {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/field-values":                                      {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/query/logql/fields":                                            {all: []core.Permission{"query.read"}, token: tokenAny},

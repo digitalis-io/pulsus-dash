@@ -408,6 +408,12 @@ func TestBoardHistoryCases(t *testing.T) {
 				}
 			}
 		}
+		// No event says that version 2 was live: only the server can tell Ada that it isn't hers alone.
+		for _, v := range e.historyAs(t, ada, old, 0, 50).Items {
+			if want := v.Version > 1; v.Others != want || v.Private == (v.Version > 2) {
+				t.Errorf("(g) version %d to Ada: private %v, seen by others %v, want %v", v.Version, v.Private, v.Others, want)
+			}
+		}
 		sees("before the move", map[*core.RequestCtx]string{ada: "4 3 2 1", ben: "4 3 2b", cy: "4 3 2b", account: "4 3 2b"})
 		move(ben, old, core.PersonalFolder)
 		e.saveAs(t, ben, old, titled(t, "v5"), "")
