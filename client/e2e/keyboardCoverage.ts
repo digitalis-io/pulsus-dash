@@ -15,9 +15,14 @@
  * from one `stableRead`, so a dialog that opens during a read is not attributed to the state before
  * it. A collect that cannot get a stable read in three tries collects nothing (the next keystroke
  * collects again); a drain or an operating keystroke that cannot throws.
+ *
+ * Known pages: most keys only move the focus, over a page whose controls were read before. Each page is
+ * read whole once for each state and print (`keyboardPrint.ts`), and what was read then stands for it
+ * after that. `KEYBOARD_VERIFY=1` reads every page again and fails when that differs.
  */
 import type { Locator, Page } from '@playwright/test';
 import { drainPending, stableRead } from './keyboardParts.ts';
+import { look, type Overlay } from './keyboardPrint.ts';
 
 export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
   'link',
@@ -43,6 +48,9 @@ export const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
 const OPERATING =
   /^(?:Shift\+)?(?:Enter|Space| |ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/;
 
+/** Keys that never change the page under the focus: one frame is enough for what follows it. */
+const MOVE = /^(?:Shift\+)?Tab$/;
+
 const SILENCE_TIME = /^(?:((?:Start|End|Last) day): .*|Silence (?:until|from|every) .*)$/;
 const TIME_RANGE_NAME =
   /^(?:Last \d+ (?:minutes?|hours?|days?)|\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{2}:\d{2}:\d{2} – |now[-/\w]* to )/;
@@ -52,6 +60,7 @@ export function namesOfKey(name: string): string | RegExp {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (name.endsWith(': <reason>')) return new RegExp(`^${escaped.replace('<reason>', '')}`);
   if (/ alerts? now$/.test(name)) return new RegExp(`^${escaped}(?:, not silenced)?$`);
+  if (name === '<time range>') return TIME_RANGE_NAME;
   if (name === '<silence>') return /^Silence (?:until|from|every) /;
   if (/^(?:Start|End|Last) day$/.test(name)) return new RegExp(`^${name}: `);
   return name;
@@ -71,8 +80,8 @@ export interface SnapshotEntry {
   name: string;
 }
 
-/** Everything but the rows of a tree, which `parseSnapshot` leaves out. */
-export const OUTSIDE_TREE = ':not([role="tree"] *)';
+/** Everything but what is in a tree or a grid, which `parseSnapshot` leaves out. */
+export const OUTSIDE_TREE = ':not(:is([role="tree"], [role="grid"]) *)';
 
 /**
  * A table's sort button while the crosshair is set: it has its own name again as soon as the focus leaves the chart, so
@@ -167,48 +176,6 @@ export function routeOf(path: string, h1: string): string {
 
 const POPOVER = '[data-trigger]:not([data-trigger="TooltipTrigger"])';
 
-type Overlay = { key: string; kind: 'none' | 'popover' | 'modal' };
-
-/**
- * One page round trip (#130 plan 7 §3.2): the h1 text and the topmost open overlay, `dialog
- * "<name>"`, `menu "<name>"`, `listbox "<name>"` or `none`.
- */
-async function readState(page: Page): Promise<{ h1: string; overlay: Overlay }> {
-  return page.evaluate((popover) => {
-    const h1 = document.querySelector('h1')?.textContent ?? '';
-    const roots = [
-      ...document.querySelectorAll(
-        '[data-trigger]:not([data-trigger="TooltipTrigger"]), [role="dialog"]',
-      ),
-    ].filter(
-      (el) =>
-        el.closest('#root') === null &&
-        el.closest('[data-trigger="TooltipTrigger"]') === null &&
-        // A closing overlay (its exit animation) is no longer the state.
-        el.closest('[data-exiting]') === null,
-    );
-    const top = roots.at(-1);
-    if (top === undefined) return { h1, overlay: { key: 'none', kind: 'none' as const } };
-    // The overlay's own widget: a menu inside a popover, else the dialog, else a list box.
-    const el =
-      top.querySelector('[role="menu"]') ??
-      (top.matches('[role="dialog"]') ? top : top.querySelector('[role="dialog"]')) ??
-      top.querySelector('[role="listbox"]');
-    const role = el?.getAttribute('role') ?? 'dialog';
-    const labelledBy = el?.getAttribute('aria-labelledby');
-    const name =
-      el?.getAttribute('aria-label') ??
-      (labelledBy ? (document.getElementById(labelledBy)?.textContent ?? '') : '');
-    return {
-      h1,
-      overlay: {
-        key: `${role} "${name}"`,
-        kind: top.matches(popover) ? ('popover' as const) : ('modal' as const),
-      },
-    };
-  }, POPOVER);
-}
-
 /**
  * Keys of the controls inside `root` that are not keyboard targets of their own: React Aria's
  * screen-reader-only controls, empty buttons with `tabindex="-1"` whose parent is React Aria's
@@ -252,6 +219,10 @@ export interface KeyboardHarness {
   state: () => Promise<string>;
   /** The accessible `role "name"` of the focused control. */
   focusName: () => Promise<string>;
+  /** Every control in scope, where the page as it was last read is a known one. */
+  keys: () => readonly string[];
+  /** Names the page as it was last read: another one, another page. */
+  print: () => string;
   /** Controls on screen now that have not been operated in the current state, nor are `done`. */
   pendingHere: () => Promise<string[]>;
   collected: () => ReadonlySet<string>;
@@ -330,9 +301,21 @@ export function keyboardHarness(
     return out;
   }
 
-  async function scope(): Promise<{ state: string; root: Locator }> {
-    const { h1, overlay } = await readState(page);
+  let latest = '';
+  /** The state and the print of the page, after `frames` frames. */
+  async function seen(
+    frames = 0,
+  ): Promise<{ state: string; route: string; overlay: Overlay; print: string }> {
+    const { h1, overlay, print } = await look(page, frames);
     const route = routeOf(new URL(page.url()).pathname, h1);
+    const state = stateKey(route, overlay.key);
+    const deep = [...copies].filter(([, depth]) => depth > 1).map(([id]) => id);
+    latest = [state, overlay.kind, print, ...deep].join(' ');
+    return { state, route, overlay, print: latest };
+  }
+
+  async function scope(): Promise<{ state: string; root: Locator }> {
+    const { state, route, overlay } = await seen();
     visited.add(route);
     const app = page.locator('#root');
     const root =
@@ -343,38 +326,55 @@ export function keyboardHarness(
         : overlay.kind === 'popover'
           ? page.locator(POPOVER).last()
           : page.locator('[role="dialog"]').last();
-    return { state: stateKey(route, overlay.key), root };
+    return { state, root };
   }
 
   /** Let a navigation or overlay change finish rendering before reading the page. */
   async function settle(): Promise<void> {
-    await page.evaluate(
-      () =>
-        new Promise<void>((r) => {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              r();
-            });
-          });
-        }),
-    );
+    await look(page, 2);
   }
 
   /** The state now; `last` keeps it for the error of a read that never held still. */
   let last = '';
   async function stateNow(): Promise<string> {
-    const { h1, overlay } = await readState(page);
-    last = stateKey(routeOf(new URL(page.url()).pathname, h1), overlay.key);
+    last = (await seen()).state;
     return last;
   }
 
-  /** Keys in scope now, less the screen-reader-only controls and copies of copies. */
-  async function snapshot(timeout?: number): Promise<{ state: string; value: string[] }> {
+  interface Keys {
+    /** Every control in scope. */
+    all: string[];
+    /** Less the screen-reader-only controls and copies of copies. */
+    own: string[];
+  }
+  /** What the pages read so far have, by their print. */
+  const known = new Map<string, Keys>();
+  const verify = process.env['KEYBOARD_VERIFY'] === '1';
+  /** `verify`: a print that stood for two pages with different controls. */
+  let wrong = '';
+
+  /** The controls in scope now; read from the page only when it is not a known one. */
+  async function snapshot(): Promise<{ state: string; value: Keys }> {
+    const at = await seen();
+    const before = known.get(at.print);
+    if (before !== undefined && !verify) {
+      visited.add(at.route);
+      return { state: at.state, value: before };
+    }
     const { state, root } = await scope();
     let skip = await screenReaderOnly(root);
-    const yaml = await root.ariaSnapshot(timeout === undefined ? {} : { timeout });
+    // Bounded: a root that unmounts under the read fails it, and it is read again.
+    const all = parseSnapshot(await root.ariaSnapshot({ timeout: 5_000 }));
     skip = [...skip, ...(await screenReaderOnly(root)), ...(await beyondFirstCopy(root))];
-    return { state, value: parseSnapshot(yaml).filter((k) => !skip.includes(k)) };
+    const value = { all, own: all.filter((k) => !skip.includes(k)) };
+    // Known from now on, unless it changed under the read.
+    if ((await seen()).print === at.print) {
+      if (before !== undefined && JSON.stringify(before) !== JSON.stringify(value)) {
+        wrong = `keyboard: a known page has other controls (${state}): ${JSON.stringify([before, value])}`;
+      }
+      known.set(at.print, value);
+    }
+    return { state, value };
   }
 
   function unstable(): Error {
@@ -382,29 +382,28 @@ export function keyboardHarness(
   }
 
   /** Signing out ends in a new document (#60): a read that it cuts off is made again there. */
-  async function collect(): Promise<void> {
+  async function collect(frames = 2): Promise<void> {
     try {
-      await collectHere();
+      await collectHere(frames);
     } catch (e) {
       if (!String(e).includes('Execution context was destroyed')) throw e;
       await page.waitForLoadState();
-      await collectHere();
+      await collectHere(2);
     }
   }
 
-  async function collectHere(): Promise<void> {
-    await settle();
-    // A closing overlay's controls are not the state's (#300): since overlays zoom closed (#322),
-    // a select's list box stays in the page through its exit, so the read waits for it to go.
-    await page
-      .waitForFunction(() => document.querySelector('[data-exiting]') === null, null, {
-        timeout: 2_000,
-      })
-      .catch(() => undefined);
+  async function collectHere(frames: number): Promise<void> {
+    const at = await seen(frames);
+    const before = known.get(at.print);
+    visited.add(at.route);
     // Undefined: an overlay opened or closed under every read; the next keystroke collects again.
-    const r = await stableRead(() => snapshot(5_000), stateNow, 3, settle);
+    const r =
+      before !== undefined && !verify
+        ? { state: at.state, value: before }
+        : await stableRead(snapshot, stateNow, 3, settle);
+    if (wrong !== '') throw new Error(wrong);
     if (r === undefined) return;
-    for (const k of r.value) collected.add(`${r.state} › ${k}`);
+    for (const k of r.value.own) collected.add(`${r.state} › ${k}`);
   }
 
   /** `role "name"` (with its `#n` among equals in the current scope) of the focused control. */
@@ -437,29 +436,23 @@ export function keyboardHarness(
     const m = /^([a-z]+) "(.*)"$/.exec(first);
     if (m === null) return null;
     const role = m[1] ?? '';
+    const { all } = (await snapshot()).value;
+    if (all.filter((k) => k === first || k.startsWith(`${first} #`)).length <= 1) return first;
     const { root } = await scope();
-    const yaml = await root.ariaSnapshot();
-    const keys = parseSnapshot(yaml).filter((k) => k === first || k.startsWith(`${first} #`));
-    if (keys.length <= 1) return first;
     const same = root
       .getByRole(role as Parameters<Page['getByRole']>[0], {
         name: namesOfKey(m[2] ?? ''),
         exact: true,
       })
       .and(page.locator(OUTSIDE_TREE));
-    const n = await same.count();
-    for (let i = 0; i < n; i++) {
-      if (
-        await same.nth(i).evaluate((e) => {
-          // Into open shadow roots: the editor's textbox is focused inside its host (plan #63 R2).
-          let a = document.activeElement;
-          while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-          return a !== null && (e === a || e.contains(a));
-        })
-      ) {
-        return i === 0 ? first : `${first} #${String(i + 1)}`;
-      }
-    }
+    // One read of them all: one that goes between two reads would be waited for.
+    const i = await same.evaluateAll((els) => {
+      // Into open shadow roots: the editor's textbox is focused inside its host (plan #63 R2).
+      let a = document.activeElement;
+      while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+      return els.findIndex((e) => a !== null && (e === a || e.contains(a)));
+    });
+    if (i > 0) return `${first} #${String(i + 1)}`;
     return first;
   }
 
@@ -481,9 +474,11 @@ export function keyboardHarness(
 
   return {
     async press(keys, o) {
-      const overlayOpen = (await readState(page)).overlay.key !== 'none';
-      const operates = OPERATING.test(keys) && o?.moves !== true;
-      const f = operates || (keys === 'Escape' && overlayOpen) ? await record() : null;
+      const operates =
+        keys === 'Escape'
+          ? (await seen()).overlay.key !== 'none'
+          : OPERATING.test(keys) && o?.moves !== true;
+      const f = operates ? await record() : null;
       const dup = f !== null && OPERATING.test(keys) && DUPLICATE.test(f);
       const before = dup ? await panelIds() : [];
       const source = dup ? await sourcePanel() : null;
@@ -500,7 +495,7 @@ export function keyboardHarness(
       ) {
         return;
       }
-      await collect();
+      await collect(MOVE.test(keys) ? 1 : 2);
     },
     async type(text) {
       await record();
@@ -513,13 +508,13 @@ export function keyboardHarness(
     async focusName() {
       return (await focused()) ?? 'none';
     },
+    keys: () => known.get(latest)?.all ?? [],
+    print: () => latest,
     async pendingHere() {
       await settle();
-      // Bounded, as in `collect`: a root that unmounts under the read fails it, and it is read
-      // again, instead of waiting for the root until the part's timeout.
-      const r = await stableRead(() => snapshot(5_000), stateNow, 3, settle);
+      const r = await stableRead(snapshot, stateNow, 3, settle);
       if (r === undefined) throw unstable();
-      return drainPending(r.value, r.state, operated, done);
+      return drainPending(r.value.own, r.state, operated, done);
     },
     collected: () => collected,
     operated: () => operated,

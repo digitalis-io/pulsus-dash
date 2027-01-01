@@ -232,19 +232,40 @@ export async function promqlLoop(s: Script): Promise<void> {
     for (let i = 0; i < 3; i++) await press('ArrowUp');
     await press('Enter');
     await expect.poll(() => s.search()['vis']).toBe('stat');
-    // The stat's inspect button and the Inspector on Explore (T25, #192): no Explore pivot; Edit
-    // query focuses the query editor.
+    // Each series is a tile that opens the Inspector (T25, #192, T22-019), all of them one tab stop: the arrows,
+    // Home and End go through them, and each is named by its series and value. No Explore pivot;
+    // Edit query focuses the query editor.
     const statUrl = page.url();
     const heading = page.locator('[data-inspector]').getByRole('heading', { level: 2 });
+    const statTiles = page
+      .getByRole('group', { name: 'Query result: 3 tiles' })
+      .getByRole('button');
+    const TILE = /^button "[012]: /;
+    /** The first series of the stub, the lowest and so the last tile. */
+    const inspectFirst = async () => {
+      if (page.url() !== statUrl) await s.goto(statUrl);
+      await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
+      await s.focus(TILE);
+      await press('End');
+      await expect.poll(() => h.focusName()).toMatch(/^button "0: /);
+      await press('Enter');
+      await expect(heading).toHaveText('Query result');
+      await expect(heading).toBeFocused();
+    };
+    await expect(statTiles).toHaveCount(3);
+    await s.focus(TILE);
+    await press('Home');
+    for (const i of [1, 2]) {
+      await press('ArrowRight');
+      await expect(statTiles.nth(i)).toBeFocused();
+    }
+    for (const i of [1, 0]) {
+      await press('ArrowLeft');
+      await expect(statTiles.nth(i)).toBeFocused();
+    }
     await inspectorSheet(s, {
-      open: async () => {
-        if (page.url() !== statUrl) await s.goto(statUrl);
-        await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
-        await s.on('button "Inspect Query result"');
-        await expect(heading).toHaveText('Query result');
-        await expect(heading).toBeFocused();
-      },
-      opener: page.getByRole('button', { name: 'Inspect Query result' }),
+      open: inspectFirst,
+      opener: statTiles.last(),
       query: 'http_requests_total',
       frame: page.locator('[data-chart-frame]'),
       afterEdit: async () => {
@@ -275,9 +296,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await press('Escape');
     await s.on('button "Take + out"');
     await s.goto(statUrl);
-    await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
-    await s.on('button "Inspect Query result"');
-    await expect(heading).toBeFocused();
+    await inspectFirst();
     // A label of the series as a filter: the metric hasn't it, so nothing changes and the sheet stays.
     await s.on('button "Only series 0"');
     await s.on('button "Not series 0"');

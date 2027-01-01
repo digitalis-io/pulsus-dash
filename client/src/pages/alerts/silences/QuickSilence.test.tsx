@@ -1,6 +1,6 @@
 /** `unit:silence-quick` (ALR-077): silencing an alert where it is seen. It never covers more than the person saw. */
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError } from '../../../api/types';
 import { zoneText } from '../../../alerts/silences/words';
 import { say } from '../../../alerts/silences/said';
@@ -543,6 +543,34 @@ describe('the mark in the header', () => {
     await act(() => on.queryClient.invalidateQueries());
     await waitFor(() => {
       expect(mark()).toHaveTextContent(/1 silence.*as of \d\d:\d\d/);
+    });
+  });
+
+  it('with room for the bell only, still shows what isn’t known and what is about to end', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    onTestFinished(() => {
+      width.mockRestore();
+    });
+    // In sight: it stands in the link, which is never clipped.
+    const brief = () => mark()?.querySelector('a [data-brief]')?.textContent;
+    await openSilences('rules', { silences: [{ ...all, unreadable: true }] });
+    await waitFor(() => {
+      expect(brief()).toBe('?');
+    });
+    cleanup();
+    await openSilences('rules', { silences: [all, { ...all, uid: 'b', unreadable: true }] });
+    await waitFor(() => {
+      expect(brief()).toBe('1?');
+    });
+    cleanup();
+    const old = await openSilences('rules', { silences: [all] });
+    await waitFor(() => {
+      expect(brief()).toBe('1');
+    });
+    old.stub.failure.list = new ApiError('unavailable', 'x');
+    await act(() => old.queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(brief()).toBe('1?');
     });
   });
 

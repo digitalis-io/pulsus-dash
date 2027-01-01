@@ -1,6 +1,7 @@
 /** What a refusal of the server says, and where it belongs. */
 import { currentOf } from '../../../api/savedQueries';
 import { isApiError } from '../../../api/types';
+import type { Changes } from '../../../explore/saved/saving';
 import { refusedWords, tsq } from '../../../i18n/messages.savedQueries';
 
 export interface Refusal {
@@ -9,9 +10,11 @@ export interface Refusal {
   readonly text: string;
 }
 
-export function refusalOf(e: unknown): Refusal {
+/** `changes`: one's own, so that what may be one's own isn't called somebody else's. */
+export function refusalOf(e: unknown, changes: Changes): Refusal {
   const over = (text: string): Refusal => ({ atName: false, text });
-  if (currentOf(e) !== null) return over(tsq('stale'));
+  const current = currentOf(e);
+  if (current !== null) return over(tsq(changes.isUnsure(current) ? 'newer' : 'stale'));
   if (!isApiError(e)) return over(tsq('no.failed'));
   const [f] = e.fields;
   if (f !== undefined)

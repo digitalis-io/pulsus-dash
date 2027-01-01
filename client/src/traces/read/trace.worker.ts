@@ -2,12 +2,20 @@
  * The worker that reads a trace (ADR-0099, T03-026): lines into columns, who held the request, lanes, findings, and the
  * silhouettes of crowded lanes. The page can draw from the last line of the tree on; attributes come after it.
  */
-import type { TraceAttribute } from '../../api/traces';
+import { callsOf } from './calls';
 import { BrokenTrace, TraceReader, TraceRefused } from './columns';
 import { findingsOf } from './findings';
 import { lanesOf } from './lanes';
 import { heldOf, ownOf, pathOf, unsureOf, waitedOf } from './path';
-import type { FromWorker, SplitChoice, ToWorker, TraceFacts, TracePath, Trouble } from './protocol';
+import type {
+  FromWorker,
+  SplitChoice,
+  ToWorker,
+  TraceFacts,
+  TracePath,
+  TraceSplit,
+  Trouble,
+} from './protocol';
 import { silhouetteOf } from './silhouette';
 import { treeOf, type Tree } from './tree';
 import { chosen, splitsOf } from './values';
@@ -22,8 +30,8 @@ export class TraceWork {
   private own: Float64Array = new Float64Array(0);
   private facts: TraceFacts | null = null;
   private splits: readonly SplitChoice[] = [];
-  private asked: TraceAttribute | null = null;
-  private liked: TraceAttribute | null = null;
+  private asked: TraceSplit | null = null;
+  private liked: TraceSplit | null = null;
   /** No more of it will come. */
   private over = false;
 
@@ -127,7 +135,8 @@ export class TraceWork {
     const { cols } = this.reader;
     const { tree, path } = this;
     if (cols === null || tree === null) return;
-    const { by, values } = chosen(this.reader, cols, this.splits, this.asked, this.liked);
+    const { asked, liked } = this;
+    const { by, values, rows } = chosen(this.reader, cols, this.splits, asked, liked);
     const held = path === null ? new Float64Array(cols.n) : heldOf(cols.n, path);
     const laid = lanesOf(cols, tree, values, held);
     const read =
@@ -143,6 +152,7 @@ export class TraceWork {
           );
     this.facts = {
       by,
+      rows: rows ? callsOf(cols, tree, held, 'intrinsic' in by ? null : laid) : null,
       ...laid,
       path,
       waited: this.waited,

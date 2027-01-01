@@ -67,12 +67,8 @@ export async function savedApi(
 }
 export type Saved = Awaited<ReturnType<typeof savedApi>>;
 
-/** The page of `lang` with `q` and what else the address has. */
-export async function openPage(lang: Lang, s: { readonly api: StubApi }, q?: string, extra = '') {
-  const r =
-    lang === 'promql'
-      ? openExplore(url(q, extra), { api: s.api })
-      : openLogs(logsUrl(q, extra), { api: s.api });
+/** Waits until the page of `lang` can run a query. */
+export async function ready(lang: Lang): Promise<void> {
   await screen.findByRole('textbox', { name: field(lang) });
   if (lang === 'logql') {
     await waitFor(() => {
@@ -88,6 +84,15 @@ export async function openPage(lang: Lang, s: { readonly api: StubApi }, q?: str
     expect(run() ?? document.querySelector('[data-run-ready]')).not.toBeNull();
     if (lang === 'logql') expect(run()).toBeEnabled();
   });
+}
+
+/** The page of `lang` with `q` and what else the address has. */
+export async function openPage(lang: Lang, s: { readonly api: StubApi }, q?: string, extra = '') {
+  const r =
+    lang === 'promql'
+      ? openExplore(url(q, extra), { api: s.api })
+      : openLogs(logsUrl(q, extra), { api: s.api });
+  await ready(lang);
   const params = () => new URLSearchParams(r.router.state.location.search);
   return {
     ...r,

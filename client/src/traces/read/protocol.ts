@@ -4,6 +4,9 @@
  */
 import type { TraceAttribute } from '../../api/traces';
 
+/** What the page shows a trace by: a lane for each value of an attribute, or a row for each step. */
+export type TraceSplit = TraceAttribute | 'rows';
+
 /** `kind` of a step, as the API numbers it. */
 export const KIND = { internal: 1, server: 2, client: 3, producer: 4, consumer: 5 } as const;
 export const FAILED = 2;
@@ -123,8 +126,47 @@ export interface TracePath {
   readonly unsure: Float64Array;
 }
 
+/** From so many like steps in a row on they are folded into one row. */
+export const RUN = 8;
+/** With more rows than this right below a step, like ones are folded wherever they stand there. */
+export const CROWD = 100;
+
+/** What the colour of a row tells: what splits the trace, or the kind or the name of its step. */
+export type Tells = 'split' | 'kind' | 'name';
+
+/**
+ * The steps as rows, in the order of the calls (T23-042). A line is a step, or a run of like steps of one caller: its steps
+ * stand below it, one deeper, each with its own.
+ */
+export interface TraceRows {
+  /** The step of each line, or -1 less the number of its run. */
+  readonly line: Int32Array;
+  readonly depth: Uint32Array;
+  /** The line after the last one below it. */
+  readonly end: Uint32Array;
+  /** The line of each step; -1: the one that was made up has none. */
+  readonly at: Int32Array;
+  /** The steps of run `k`, by start, from `runsAt[k]` to `runsAt[k + 1]`, with the latest end so far beside each. */
+  readonly of: Uint32Array;
+  readonly until: Float64Array;
+  readonly runsAt: Uint32Array;
+  /** Of each run: how long at least one of its steps was at work, how long it held with all below it, how many of its own failed. */
+  readonly runTook: Float64Array;
+  readonly runHeld: Float64Array;
+  readonly runFailed: Uint32Array;
+  /** The lines of all steps that failed, from the top. */
+  readonly failures: Uint32Array;
+  /** Rows while every run is folded. */
+  readonly closed: number;
+  readonly tells: Tells;
+  /** Of each step a place in the series colours. Of more values than colours those that held least share the last. */
+  readonly hueOf: Uint8Array;
+}
+
 export interface TraceFacts {
   readonly by: TraceAttribute;
+  /** Null: the page shows lanes. */
+  readonly rows: TraceRows | null;
   readonly lanes: readonly Lane[];
   readonly laneOf: Uint8Array;
   readonly levelOf: Uint8Array;
@@ -186,8 +228,8 @@ export type ToWorker =
   /** Null: none. `asked` wins with one value, `liked` with two; else the rule chooses. */
   | {
       readonly t: 'split';
-      readonly asked: TraceAttribute | null;
-      readonly liked: TraceAttribute | null;
+      readonly asked: TraceSplit | null;
+      readonly liked: TraceSplit | null;
     }
   | { readonly t: 'silhouette'; readonly from: number; readonly to: number }
   | { readonly t: 'span'; readonly i: number };
