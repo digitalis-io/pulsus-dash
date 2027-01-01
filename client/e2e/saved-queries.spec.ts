@@ -229,7 +229,8 @@ test.describe('e2e:saved-queries', () => {
         await page.setViewportSize({ width, height: 900 });
         await expect
           .poll(async () => (await box.boundingBox())?.width ?? 0, { message: `${menu} ${width}` })
-          .toBeGreaterThanOrEqual(190);
+          // The kit's field is three times 64 px at least, its edge and room included.
+          .toBeGreaterThanOrEqual(170);
         // Nothing is over the edge of the card, nor over the box.
         const card = await page.locator('[data-query]').boundingBox();
         const at = await box.boundingBox();

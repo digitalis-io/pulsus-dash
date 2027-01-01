@@ -241,6 +241,12 @@ test.describe('e2e:log-page', () => {
         [...document.querySelectorAll('main *')]
           // The levels of the volume are one line that scrolls by itself.
           .filter((e) => e.closest('[data-levels]') === null)
+          // What is said to a screen reader alone is a pixel wide, and its words go on behind it.
+          .filter((e) => {
+            let up: HTMLElement | null = e.parentElement;
+            while (up !== null && up.offsetWidth > 1) up = up.parentElement;
+            return up === null;
+          })
           .filter((e) => e.getBoundingClientRect().right > innerWidth)
           .map((e) => e.outerHTML.slice(0, 200)),
       ),
