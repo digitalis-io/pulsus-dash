@@ -63,6 +63,16 @@ func (t *OrgTx) UserEvents(ctx context.Context) ([]UserEvent, error) {
 	return out, nil
 }
 
+// LockAudit takes the organisation's audit lock until the transaction ends, as AppendAudit does: an entry that another transaction was about to write is there
+// from then on, or never will be.
+func (t *OrgTx) LockAudit(ctx context.Context) error {
+	t.auditLocked = true
+	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
+		return fmt.Errorf("store: audit lock: %w", err)
+	}
+	return nil
+}
+
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
 // (T11-017): it masks the e-mail addresses in the diff (core.MaskAuditDiff), takes the organisation's audit lock (AuditLocked reports it from then on),
 // reads the chain head, stamps at strictly after the previous event, inserts the row and moves
@@ -76,9 +86,8 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 	ev.Diff = diff
 	// As inet keeps it, or the hash wouldn't be that of what is stored.
 	ev.Actor.Address = ev.Actor.Address.Unmap().WithZone("")
-	t.auditLocked = true
-	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
-		return ev, fmt.Errorf("store: audit lock: %w", err)
+	if err := t.LockAudit(ctx); err != nil {
+		return ev, err
 	}
 	var prev []byte
 	var prevAt time.Time

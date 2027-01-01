@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.299-rc · 2027-01-01 |
+| **Version** | 1.304-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1389,6 +1389,25 @@ the merge train), nightly (release blocker).
 | `itest:audit-masks-email` | #992: Contact points with addresses in seven forms, created, changed in one address, and replaced by Jira: none in the audit log, and the chain verifies; `unit:audit-mask` has the places and the queries that stay | PR | yes |
 | `itest:audit-index-migration` | #992: Migration 57 changes no row, stops over its limit, and attaches indexes built month by month; a transaction that stays open holds it up, and others for a moment only | PR | yes |
 | `itest:audit-actions-listed` | #992: An action outside `core.AuditActions` in any test's database fails that test | PR | yes |
+| `itest:audit-filter` | #992: Of 10,000 entries of 5 people exactly what one did with silences, newest first, without the diffs | PR | yes |
+| `itest:audit-filter-model` | #992: 300 random filters and page sizes over two organisations give what the same filter gives in Go, each entry once; uids that passed on, entries without a subject, things in Personal | PR | yes |
+| `itest:audit-entry` | #992: One entry by its time with its diff; none of another organisation or below the floor; a read that waits ends after 5 s | PR | yes |
+| `itest:audit-page-cost`, `bench:pg-audit-filter` | #992: 200,000 entries: a page by each kind of filter, a rare action and far back too, takes at most 50 ms with 13 and with 84 months, and reads at most 1,500 blocks of 13 | PR | yes |
+| `itest:audit-administrators` | #992: The two routes of the audit log for each role, with a session and with a token | PR | yes |
+| `itest:audit-personal` | #992: Boards, folders and saved queries in Personal now, of a past in either area, and what was deleted in the area of somebody who left: no title or text of any time; the same bytes for the owner, for who deleted it and for a program | PR | yes |
+| `itest:audit-reused-uid`, `itest:audit-answers` | #992: No entry has the name of the thing that has its uid now, with subjects and without; facts as in the board's history, values, names of tokens, old addresses masked, no password or token | PR | yes |
+| `itest:audit-address` | #992: The address of an entry directly, through one and two proxies, with a made-up header, with rubbish, IPv6 and ports; none without the setting or for a command; in every entry of a session and of a token | PR | yes |
+| `unit:audit-heaviest` | #992: 200 rounds of 3,000 addresses: 32 are kept, those with more than their share among them, and none is said to have more than it has | PR | yes |
+| `itest:audit-gather-target`, `itest:audit-gather-bounds` | #992: Ten failures of others don't hide 5,000 of one person; 100,000 refusals of 500 people give 11 entries that add up, also after writes that failed, were rolled back, or worked without an answer; two servers; a write that waits holds nobody up | PR | yes |
+| `itest:audit-refusals-no-lock` | #992: 2,000 refusals are answered while the audit log's lock is held, and then all are counted | PR | yes |
+| `itest:audit-refused-nobody` | #992: No e-mail, password or token that was sent is in an entry, an answer or the log; whoever is known has their id; administrators alone read it, by the filters | PR | yes |
+| `itest:audit-refusals-stop` | #992: A server that stops writes what it counted, without an address while `server.trusted_proxies` isn't set | PR | yes |
+| `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
+| `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
+| `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
+| `itest:audit-export-thing` | #992: An export of one thing, which between two pages moves to Personal, is deleted, or gives its uid to another: every entry of it, none of the other, withheld as the entry by itself | PR | yes |
+| `unit:audit-export-stopping` | #992: A server that stops cuts a running export at once, also one whose caller reads nothing; `serve` exits 0 | PR | yes |
+| `unit:audit-export-broken` | #992: An export that can't go on is cut, without its last line, to HTTP/1.0 by a reset, and gives its place back: no database, no time, a caller that reads nothing or goes away; a second one 429 | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2478,13 +2497,18 @@ Meta-testing:
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.290-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.291-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.292-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
-| 1.293-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
-| 1.294-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |
-| 1.295-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
-| 1.296-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
-| 1.297-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
-| 1.298-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
-| 1.299-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
+| 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
+| 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
+| 1.292-rc | 2027-01-01 | #992: §7.1 `itest:audit-export`, `itest:audit-export-access`, `itest:audit-export-thing`, `unit:audit-export-broken`, `unit:audit-export-stopping` |
+| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
+| 1.294-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
+| 1.295-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.296-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.297-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.298-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
+| 1.299-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |
+| 1.300-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
+| 1.301-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
+| 1.302-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
+| 1.303-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
+| 1.304-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |

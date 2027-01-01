@@ -28,11 +28,24 @@ func TestClientAddress(t *testing.T) {
 		{"proxy without the header", proxies, "10.0.0.1:5000", nil, "10.0.0.1"},
 		{"only proxies", proxies, "10.0.0.1:5000", []string{"10.0.0.3, 10.0.0.2"}, "10.0.0.3"},
 		{"mapped peer", proxies, "[::ffff:10.0.0.1]:5000", []string{"[2001:db8::1]:443"}, "2001:db8::1"},
+		{"a port beside an IPv4 address", proxies, "10.0.0.1:5000", []string{"198.51.100.1, 203.0.113.9:4711, 10.0.0.2:80"}, "203.0.113.9"},
+		{"a zone", proxies, "10.0.0.1:5000", []string{"fe80::1%eth0"}, "fe80::1"},
+		{"a mapped client", proxies, "10.0.0.1:5000", []string{"::ffff:203.0.113.9"}, "203.0.113.9"},
+		{"nothing behind the comma", proxies, "10.0.0.1:5000", []string{"203.0.113.9,"}, "10.0.0.1"},
+		{"rubbish before the client", proxies, "10.0.0.1:5000", []string{"<script>, 203.0.113.9"}, "203.0.113.9"},
+		{"a proxy's address sent by a client", proxies, "192.0.2.7:5000", []string{"10.0.0.1"}, "192.0.2.7"},
+		{"a proxy's address sent through the proxy", proxies, "10.0.0.1:5000", []string{"198.51.100.1, 10.0.0.1, 203.0.113.9"}, "203.0.113.9"},
 		{"IPv6 proxy", proxies, "[fd00::1]:5000", []string{"203.0.113.9:1234"}, "203.0.113.9"},
 	} {
 		r := &http.Request{RemoteAddr: c.peer, Header: http.Header{"X-Forwarded-For": c.sent}}
 		if got := c.p.Client(r).String(); got != c.wants {
 			t.Errorf("%s: %s, want %s", c.name, got, c.wants)
+		}
+		if got := c.p.Known(r).String(); got != c.wants {
+			t.Errorf("%s: known as %s, want %s", c.name, got, c.wants)
+		}
+		if got := (Proxies{}).Known(r); got.IsValid() {
+			t.Errorf("%s: %s without the setting", c.name, got)
 		}
 	}
 	if a, b := addressKey(netip.MustParseAddr("2001:db8:1:2::3")), addressKey(netip.MustParseAddr("2001:db8:1:2:ffff::9")); a != b || a != "2001:db8:1:2::/64" {

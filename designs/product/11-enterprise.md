@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.8-rc · 2027-01-01 |
+| **Version** | 1.9-rc · 2027-01-01 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -251,7 +251,7 @@ refused; throwing a view whose scope exceeds the kiosk's is refused.
 **MUST** · M-UI4 · Admin
 
 Dash MUST keep an append-only audit log, in Postgres, of: config changes (with diff), AI tool calls,
-silences, acknowledgements and actions taken. From M-UI6 it MUST also record exports and data access
+silences, acknowledgements and actions taken, and of refused sign-ins, tokens and permissions as sums. From M-UI6 it MUST also record exports and data access
 (who queried which entity and time range, sampled or full per policy).
 
 *Acceptance:* Given a rule edit, a silence, an ack, an action and an RCA, when the audit log is
@@ -468,6 +468,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.6-rc | 2026-12-28 | #60 access tokens part B: ENT-015 who makes tokens |
 | 1.7-rc | 2026-12-28 | #60 access tokens part C: ENT-015 the pages |
 | 1.8-rc | 2027-01-01 | #990: ENT-022 the versions of boards are kept for good |
+| 1.9-rc | 2027-01-01 | #992: ENT-017 refused sign-ins, tokens and permissions, as sums |
 
 ## Resolved during formalisation
 

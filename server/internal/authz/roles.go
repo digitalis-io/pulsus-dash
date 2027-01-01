@@ -19,7 +19,7 @@ var (
 	editor    = append(slices.Clone(responder), core.PermBoardWrite, core.PermAnnotationWrite, core.PermRuleWrite,
 		core.PermContactRead, core.PermPolicyRead)
 	admin = append(slices.Clone(editor), core.PermContactWrite, core.PermPolicyWrite, core.PermRedactionWrite,
-		core.PermRetentionWrite, core.PermUserManage)
+		core.PermRetentionWrite, core.PermAuditRead, core.PermUserManage)
 )
 
 // RolePermissions is what each built-in role holds, on everything of the organisation. Another role holds nothing.

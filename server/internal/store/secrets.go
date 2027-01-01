@@ -95,7 +95,7 @@ func found(op string, err error) (bool, error) {
 	}
 }
 
-// AuditLocked reports whether AppendAudit ran in this transaction, so that it holds the
+// AuditLocked reports whether AppendAudit or LockAudit ran in this transaction, so that it holds the
 // organisation's audit lock (the secret store refuses to take its locks after it, §4.1).
 func (t *OrgTx) AuditLocked() bool { return t.auditLocked }
 
