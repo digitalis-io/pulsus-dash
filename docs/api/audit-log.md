@@ -1,0 +1,114 @@
+# The audit log
+
+Who changed what, and when: every change of a board, a rule, a user or a setting, every sign-in and every silence. Nobody can change or delete an entry; the log keeps 13 months.
+
+These examples use `$PULSUSIX`, `api` and `$HOUR_AGO` from [Start here](start-here.md). Only administrators may read the log: a person with that role, or a
+[service account](access.md) with it.
+
+## The last changes
+
+```sh
+api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&limit=3" |
+  jq -c '.items[] | {at, by: .actor.name, action, kind: .resource.kind, name: .resource.name}'
+```
+
+```json
+{"at": "2026-12-27T09:00:00.123456Z", "by": "terraform", "action": "board.update", "kind": "board", "name": "Checkout"}
+```
+
+One entry in full:
+
+```sh
+ENTRY=$(api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&kind=token&limit=1" | jq -r '.items[0].id')
+api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
+```
+
+```json
+{
+  "id": "1798362000123456",
+  "at": "2026-12-27T09:00:00.123456Z",
+  "actor": {"kind": "system", "name": "System"},
+  "action": "token.create",
+  "change": "create",
+  "resource": {"kind": "token", "id": "0197c1f0-7c2a-7f10-9e55-0d9b6b1b2c02", "name": "production", "exists": true},
+  "hasDiff": true,
+  "withheld": false,
+  "diff": {"role": "admin"}
+}
+```
+
+| Field | |
+|---|---|
+| `id` | The entry's time in microseconds. No other entry has it |
+| `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off) or the `system`. With an access token there is a `token` too |
+| `address` | The network address it came from. Absent where the server doesn't know it, as today |
+| `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
+| `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`. No `name`: it has none, or nobody can tell which thing it was |
+| `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |
+| `version`, `facts` | Of a board the version that was made, and what it changed, as in [its history](boards.md) |
+| `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts |
+| `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry has it, the list doesn't. E-mail addresses read `[redacted-email]` |
+| `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too** |
+
+## Ask for less
+
+All parameters hold together.
+
+| Parameter | |
+|---|---|
+| `actor`, `token` | The id of a user or service account, or of an access token |
+| `change`, `kind` | One of [those below](#actions). Repeat it for more than one: `change=delete&change=restore` |
+| `resource` | One thing, as `kind:id`, such as `alert_rule:r-1`. Of a board, folder, contact point or saved query the one in Shared that has the uid now, not an earlier one |
+| `subject` | The same by `resource.subject` |
+| `from`, `to` | In milliseconds: from this time on, and before that time |
+| `limit` | 1 to 200; 50 without it |
+
+What was deleted in the last hour:
+
+```sh
+api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&change=delete" | jq '{more, n: (.items | length)}'
+```
+
+```json
+{"more": false, "n": 0}
+```
+
+**Always send `from`.** Without it the server looks through all months that are kept. Where they are many and its disk is slow, the first try can end after 5 seconds with a 503 and
+`hint.reason` `audit.slow`. Ask for a shorter time then, or once more.
+
+## Read on
+
+`more` is `true` if there are older entries. Ask again with `before`, the `id` of the last one, and the same parameters. No entry comes twice, also while new ones are written:
+
+```sh
+PAGE="$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&limit=100" BEFORE=
+while :; do
+  api "$PAGE$BEFORE" > page.json
+  jq -r '.items[] | [.at, .actor.name, .action, .resource.id] | @tsv' page.json >> changes.tsv
+  [ "$(jq .more page.json)" = true ] || break
+  BEFORE="&before=$(jq -r '.items[-1].id' page.json)"
+done
+```
+
+## Actions
+
+An action is the kind of thing and what was done to it: `board.update`, `silence.end`. The [OpenAPI document](../../api/openapi.yaml) has all of them as `AuditAction`.
+
+| `change` | What is in it |
+|---|---|
+| `create`, `change`, `delete`, `restore` | Boards, folders, saved queries, alert rules, contact points, templates, the notification policy, annotations, users, service accounts, tokens, secrets and settings |
+| `alert` | Silences, acknowledgements, incidents, test messages |
+| `access` | Signing in and out, turning sign-in on and off |
+| `system` | What the server does by itself with its keys and with old data |
+
+`kind` is one of `board`, `folder`, `saved_query`, `alert_rule`, `alert_instance`, `silence`, `incident`, `contact_point`, `notification_template`, `notification_policy`, `annotation`, `user`,
+`service_account`, `token`, `secret`, `data_key`, `redaction_policy`, `retention_policy` and `organisation`.
+
+## Refusals
+
+| Status | `message_key` or `hint.reason` | Meaning |
+|---|---|---|
+| 400 | `audit.<parameter>.invalid` | That parameter is wrong |
+| 403 | `audit.read` | Only an administrator may read the log |
+| 404 | | No entry has this id, or it is older than the log is kept |
+| 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

@@ -16,12 +16,13 @@ organisation. A role the release doesn't know, or none, holds nothing.
 | `query.read`, `board.read`, `annotation.read`, `alert.rule.read` | x | x | x | x |
 | `alert.ack`, `alert.silence` | | x | x | x |
 | `board.write`, `annotation.write`, `alert.rule.write`, `alert.contact.read`, `alert.policy.read` | | | x | x |
-| `alert.contact.write`, `alert.policy.write`, `redaction.write`, `retention.write`, `user.manage` | | | | x |
+| `alert.contact.write`, `alert.policy.write`, `redaction.write`, `retention.write`, `audit.read`, `user.manage` | | | | x |
 
 - `board.write` covers the caller's own Personal area too: a Viewer can't make boards there. [Saved queries](saved-queries.md#who-may-do-what) differ: everybody keeps their own. Starring a board and the
   list of recent boards need a session only.
 - **No role opens somebody else's Personal area**, Admin included. That isn't asked here, but filtered in the SQL
   ([below](#boards-and-folders-who-a-statement-is-for)): such a board looks as if it didn't exist.
+- `audit.read` is the [audit log](audit-log.md#answering). An access token with the role may read it too.
 - `user.manage` covers [the users](authentication.md#the-users), the service accounts and everybody's tokens. Those routes also look the caller up in the transaction
   that writes: somebody who was demoted, disabled or given a temporary password is refused at once, whatever the session's memory says.
 

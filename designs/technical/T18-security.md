@@ -708,7 +708,7 @@ render on every replica; an unusable document fails closed. Admins edit it throu
 `/api/dash/v1/redaction-policy` (audited). The permission `redaction.write` (Admin) is added to
 what #391 must provide. Likewise `retention.write` (Admin, #641): reading and changing an
 organisation's retention classes (`GET`/`PUT /api/dash/v1/retention`, audited;
-[T11](T11-postgres-schema.md) T11-009). The field policy (ENT-008) and the AI switch above remain to be built;
+[T11](T11-postgres-schema.md) T11-009), and `audit.read` (Admin, #992): reading the audit log. The field policy (ENT-008) and the AI switch above remain to be built;
 the document is the model they reuse.
 
 ### 4.11 Supply chain

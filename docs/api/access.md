@@ -112,7 +112,7 @@ Each role may do what the one before it may, and more:
 | `viewer` | Read boards, annotations, alert rules, alerts, incidents and shared saved queries; run queries; a person also keeps [saved queries of their own](saved-queries.md) |
 | `responder` | Also acknowledge and silence alerts, and acknowledge and resolve incidents |
 | `editor` | Also create, change, move and delete boards, folders, shared saved queries, annotations and alert rules; read contact points, message templates and the notification policy |
-| `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends. A person also manages users |
+| `admin` | Also change contact points, templates and the notification policy, what is masked in messages, how long history is kept; test sends; read the [audit log](audit-log.md). A person also manages users |
 
 | Your script | Role |
 |---|---|

@@ -58,8 +58,8 @@ A contact point's setting that holds an address under another name, or a hash ov
 
 ## Reading it
 
-`store.OrgTx.AuditEntries(ctx, filter, limit)` gives a page, the newest entry first, and whether there are more; `AuditEntry(ctx, at)` gives one entry with its diff. A page has no
-diffs, only whether there is one (`HasDiff`). Nothing is masked or withheld here: whoever answers a person does that.
+`store.OrgTx.AuditEntries(ctx, filter, limit)` gives a page, the newest entry first, and whether there are more; `AuditEntry(ctx, at)` gives one entry with its diff. Of a page only the actions of `core.AuditValues`
+have their diff, which are small ones; the others say whether there is one (`HasDiff`). Nothing is masked or withheld here: whoever answers a person does that.
 
 - **Paging.** An entry's time is its place, since each is strictly after the one before in its organisation. `Before` is the time of the last entry of the page before.
 - **Filters** (`core.AuditFilter`) all hold together. `Changes` and `Kinds` become a set of actions; an action outside `core.AuditActions` is found only without them, or with every kind of change.
@@ -80,12 +80,30 @@ entries. **Two filters that seldom meet cost more**, such as `Resource` a user w
 a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the first read of a new connection took 23 ms and 103 ms. Of 13 months a page reads at most 1,500 blocks (`TestAuditPageCost`;
 `DASH_AUDIT_ROWS` sets the number of entries).
 
+## Answering
+
+`auditlog.Service` turns stored entries into answers, for `GET /api/dash/v1/audit` and `GET /api/dash/v1/audit/{id}` (`gateway/auditlog.go`, permission `audit.read`; [for programs](../api/audit-log.md)).
+Everything goes through `views`, the one place that decides what may be said. An export must use it too.
+
+- **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
+  Of an `*.uid.free` without one nobody can tell.
+- **Withheld** is an entry about a board, folder or saved query that `AuditThings` doesn't give: it isn't in Shared now, or nobody can tell which it was. Then there is no name, `facts`, `values` and
+  diff, and `hasDiff` is false. It is the same **for everybody, the owner too**: no statement asks who is reading.
+- **Deleted things.** When the area of somebody who left is shared, what was deleted in it comes along into Shared. So a deleted board has a name only if everybody could see its deletion
+  (`everybodys` in `HistoryBoard`, T11-031), and a deleted folder only if its `folder.delete` has a diff, as in Shared alone. A folder deleted before migration 57 has no subject there and is withheld. A deleted saved query
+  leaves no row, so it always is.
+- **Facts** are those of the board's history (`board_versions.changes`), if that version and the one before were written in Shared.
+- **Values** are the members of the diff that `core.AuditValues` lists for the action.
+- **Every diff is masked again** (`core.MaskAuditDiff`), for entries from before the mask.
+- Tokens have a name until 90 days after their end.
+
 ## A new action
 
 1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
    that begin with `test` are for tests.
-2. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
-3. Put no secret into the diff, and only what may be read by every administrator.
+2. Add it to `AuditAction` in `api/openapi.yaml`, a new kind to `AuditKind`; `TestAuditEnums` compares them.
+3. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
+4. Put no secret into the diff, and only what may be read by every administrator.
 
 | Kind of change | For |
 |---|---|
@@ -99,7 +117,7 @@ a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the fir
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`.
 
 ## Designs
 

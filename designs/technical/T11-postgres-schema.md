@@ -1669,7 +1669,8 @@ visible event, which may be below the retention floor (T11-010).
   changed, so an answer with a diff masks it again.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
-  actions, each looked up by itself. A filter by the uid of a board, folder, contact point or saved query means the thing in Shared that has it now, and is the same for every reader.
+  actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
+  Shared isn't enough: a board's deletion MUST have been everybody's to see (T11-031), and a folder's has a diff. A filter by the uid of a board, folder, contact point or saved query means the thing in Shared that has it now, and is the same for every reader.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
 - The SIEM exporter (ENT-019) reads by `(org_id, at, id)` after `audit_export_cursors` and is
@@ -2746,4 +2747,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
 | 1.78-rc | 2027-01-01 | Migration 56: §4.6 `notify_alerts.unseen` (T16-003) |
 | 1.79-rc | 2027-01-01 | #992 (migration 57): §4.7 `audit_events.subject_id`, `subject_version` and four indexes; T11-017 the subject, the fields in the hash, the mask, the list of actions; T11-013 note on the builds |
-| 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log; §3 ENT-018 its tests |
+| 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log, and what an answer withholds; §3 ENT-018 its tests |
