@@ -117,8 +117,7 @@ describe('unit:audit-check-page', () => {
     await user.dblClick(within(region()).getByRole('button', { name: 'Stop' }));
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
     const shut = within(region()).getByRole('button', { name: 'Close' });
-    await user.click(shut);
-    expect(screen.getByText('Stopped.')).toBeInTheDocument();
+    expect(shut).toBeDisabled();
     await waitFor(() => {
       expect(shut).toBeEnabled();
     });

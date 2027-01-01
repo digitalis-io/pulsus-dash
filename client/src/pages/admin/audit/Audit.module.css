@@ -43,6 +43,11 @@
   margin: 0;
 }
 
+/* It has the focus only when the button that had it goes. */
+.outcome {
+  outline: none;
+}
+
 /* As the notices of the other pages of Admin. */
 .verdict {
   display: flex;

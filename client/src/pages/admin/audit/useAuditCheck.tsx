@@ -1,5 +1,5 @@
 /** Whether the audit log is as it was written (ENT-017, #992): part after part from the oldest entry to the newest, up to the first fault. */
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type { AuditCheck } from '../../../api/audit';
 import { isUnanswered } from '../../../api/boardHistory';
 import { isApiError } from '../../../api/types';
@@ -10,16 +10,19 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { Section } from '../../../kit/Section';
 import { TextField } from '../../../kit/TextField';
+import { focusLost } from '../../../shell/tree/focusLost';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import pages from '../../pages.module.css';
 import styles from './Audit.module.css';
 import { reasonOf } from './auditText';
-import { entries, foundOf, joined, moment, msOf, type Line } from './checkText';
+import { count, entries, foundOf, joined, moment, namesOf, type Line } from './checkText';
 import { tau, type AuditTextId } from './words';
 
 /** Between two parts of this one somebody else's may have its turn. */
 const BUSY_MS = 3_000;
 const BUSY_MOST = 10;
+/** So long after the end it can't be closed: a press that was meant for Stop isn't for Close. */
+const CLOSE_MS = 400;
 
 interface State {
   readonly is: 'running' | 'stopped' | 'done' | 'failed';
@@ -57,12 +60,13 @@ function linesOf({ is, all, expect, why }: State, timeZone: string): readonly Li
 function Looks({
   text,
   some,
-  timeZone,
+  names,
   show,
 }: {
   readonly text: string;
   readonly some: NonNullable<AuditCheck['unclear']>;
-  readonly timeZone: string;
+  /** The time of each. */
+  readonly names: ReadonlyMap<string, string>;
   readonly show: (id: string) => void;
 }): JSX.Element {
   const more = some.count - some.ids.length;
@@ -77,10 +81,10 @@ function Looks({
               show(id);
             }}
           >
-            {moment(msOf(id), timeZone)}
+            {names.get(id)}
           </Button>
         ))}
-        {more > 0 && <span>{tau('check.more', { n: more })}</span>}
+        {more > 0 && <span>{tau('check.more', { n: count(more) })}</span>}
       </div>
     </div>
   );
@@ -175,6 +179,25 @@ export function useAuditCheck(
   const isRunning = state?.is === 'running';
   const all = state?.all ?? null;
   const broken = all?.broken;
+  const names = namesOf([...(all?.unclear?.ids ?? []), ...(all?.late?.ids ?? [])], timeZone);
+  const outcome = useRef<HTMLDivElement>(null);
+  const stopHas = useRef(false);
+  const [mayClose, setMayClose] = useState(false);
+  // Stop goes, and the outcome takes the focus: a second Enter does nothing there.
+  useLayoutEffect(() => {
+    if (!isRunning && stopHas.current && focusLost()) outcome.current?.focus();
+    if (!isRunning) stopHas.current = false;
+  }, [isRunning]);
+  useEffect(() => {
+    if (isRunning) return undefined;
+    const id = window.setTimeout(() => {
+      setMayClose(true);
+    }, CLOSE_MS);
+    return () => {
+      window.clearTimeout(id);
+      setMayClose(false);
+    };
+  }, [isRunning]);
   const look = (id: string | undefined, says: AuditTextId): JSX.Element | null =>
     id === undefined ? null : (
       <Button
@@ -208,16 +231,32 @@ export function useAuditCheck(
           isPadded
           aria-busy={isRunning}
           actions={
-            <Button
-              onPress={() => {
-                running.current?.abort();
-                toButton();
-                if (!isRunning) setComparing(false);
-                setState(isRunning ? { ...state, is: 'stopped' } : null);
-              }}
-            >
-              {tau(isRunning ? 'check.stop' : 'check.close')}
-            </Button>
+            isRunning ? (
+              <Button
+                key="stop"
+                onFocusChange={(has) => {
+                  stopHas.current = has;
+                }}
+                onPress={() => {
+                  running.current?.abort();
+                  setState({ ...state, is: 'stopped' });
+                }}
+              >
+                {tau('check.stop')}
+              </Button>
+            ) : (
+              <Button
+                key="close"
+                isDisabled={!mayClose}
+                onPress={() => {
+                  toButton();
+                  setComparing(false);
+                  setState(null);
+                }}
+              >
+                {tau('check.close')}
+              </Button>
+            )
           }
         >
           <div className={cx(styles['check'])}>
@@ -232,7 +271,12 @@ export function useAuditCheck(
               </p>
             )}
             {/* Always there, so that its first words are read too; how far it is isn't read aloud. */}
-            <div role="status" className={cx(styles['check'])}>
+            <div
+              ref={outcome}
+              role="status"
+              tabIndex={-1}
+              className={cx(styles['check'], styles['outcome'])}
+            >
               {linesOf(state, timeZone).map(({ text, tone }) =>
                 tone === undefined ? (
                   <p key={text}>{text}</p>
@@ -258,7 +302,7 @@ export function useAuditCheck(
                   some.count === 1
                     ? tau(`check.${k}.one`)
                     : tau(`check.${k}`, { n: entries(some.count) });
-                return <Looks key={k} text={text} some={some} timeZone={timeZone} show={show} />;
+                return <Looks key={k} text={text} some={some} names={names} show={show} />;
               })}
             {/* After a fault it isn't the log's. */}
             {state.is === 'done' && broken === undefined && all?.hash !== undefined && (

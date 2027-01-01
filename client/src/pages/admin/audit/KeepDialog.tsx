@@ -107,7 +107,8 @@ export function KeepDialog({
       else if (reasonOf(e) === 'retention.audit.changed' || was !== (asked?.was ?? now)) {
         // Somebody has changed it: nothing was done.
         setAsk(null);
-        setError(tau('keep.changed', { n: was }));
+        const changed = tau('keep.changed', { n: was });
+        setError(isLost ? `${changed} ${tau('keep.unsure')}` : changed);
       } else setError(tau(isLost ? 'keep.unsure' : 'keep.failed'));
       onNotDone(isLost);
       throw e;

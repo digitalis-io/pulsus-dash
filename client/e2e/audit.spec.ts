@@ -140,7 +140,9 @@ test.describe('e2e:audit', () => {
     await page.keyboard.type(/[0-9a-f]{64}/.exec(noted ?? '')?.[0] ?? '');
     await page.keyboard.press('Enter');
     await expect(section.getByText(/^The hash that you gave is that of the entry/)).toBeVisible();
-    await section.getByRole('button', { name: 'Close' }).focus();
+    const shut = section.getByRole('button', { name: 'Close' });
+    await expect(shut).toBeEnabled();
+    await shut.focus();
     await page.keyboard.press('Enter');
     await expect(section).toHaveCount(0);
     await expect(check).toBeFocused();
@@ -152,8 +154,15 @@ test.describe('e2e:audit', () => {
     await expect(section.getByText(/^30 entries checked/)).toBeVisible();
     await section.getByRole('button', { name: 'Stop' }).focus();
     await page.keyboard.press('Enter');
+    // A second Enter, or a click where Stop was, leaves the outcome.
+    await page.keyboard.press('Enter');
     await expect(section.getByText(/^So far it is unbroken/)).toBeVisible();
-    await expect(check).toBeFocused();
+    await expect(section.getByRole('status')).toBeFocused();
+    await section.getByRole('button', { name: 'Go on' }).click();
+    await section.getByRole('button', { name: 'Stop' }).dblclick();
+    await expect(section.getByText(/^So far it is unbroken/)).toBeVisible();
+    await section.getByRole('button', { name: 'Close' }).click();
+    await expect(section).toHaveCount(0);
   });
 
   test('a fault and the entries to look at lead to their entries, also far down', async ({
