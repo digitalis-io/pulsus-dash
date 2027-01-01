@@ -105,6 +105,55 @@ test.describe('e2e:standalone-rule-editor (fake)', () => {
     board = null;
   });
 
+  test('what is open outside after the data stopped, in the list and on the page', async ({
+    page,
+    request,
+  }) => {
+    const made = await request.post(RULES_API, {
+      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      data: {
+        title: 'Checkout error ratio',
+        ownerTeam: 'payments',
+        kind: 'threshold',
+        queries: [{ ref: 'A', lang: 'promql', text: 'queries_select_rate' }],
+        condition: { type: 'threshold', ref: 'A', op: 'above', value: 1 },
+        interval: '1m',
+        for: '5m',
+        severity: 'SEV1',
+      },
+    });
+    expect(made.status()).toBe(201);
+    rule = ((await made.json()) as WireRule).uid;
+    const openOutside = { count: 1, since: Date.now() - 2 * 3_600_000, at: ['pagerduty'] };
+    await page.route(`**${RULES_API}?*`, async (route) => {
+      const r = await route.fetch();
+      const body = (await r.json()) as { items: { uid: string }[] };
+      const items = body.items.map((x) => (x.uid === rule ? { ...x, openOutside } : x));
+      await route.fulfill({ response: r, json: { ...body, items } });
+    });
+    await page.route(`**${RULES_API}/${rule}`, async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...((await r.json()) as object), openOutside } });
+    });
+    const says =
+      /^Data stopped at .*\d\d:\d\d\. The incident at PagerDuty stays open until it is fine again or somebody closes it\.$/;
+    await page.goto(`/t/demo/alerts/rules?${WINDOW}`);
+    const line = page.locator(`[data-open-outside="${rule}"]`);
+    await expect(line).toHaveText(says);
+    for (const width of [1000, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      // The whole sentence is there to read: nothing of it is cut off.
+      const cut = await line.locator('td').evaluate((e) => e.scrollWidth - e.clientWidth);
+      expect(cut, `at ${String(width)}`).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: `test-results/open-outside-list-${String(width)}.png` });
+    }
+    await axe(page, 'the list');
+    await page.getByRole('link', { name: 'Checkout error ratio' }).click();
+    await expect(page.locator('[data-rule-editor] [data-open-outside]')).toHaveText(says);
+    await page.screenshot({ path: 'test-results/open-outside-page.png' });
+    await axe(page, 'the page');
+  });
+
   test('create: the backtest, its handle, Save at its value', async ({ page, request }) => {
     test.setTimeout(180_000);
     let posts = 0;

@@ -9846,7 +9846,7 @@ type ListName struct {
 	// Help At most 300 bytes; left out when not known
 	Help *string `json:"help,omitempty"`
 
-	// Many Of a label: it has over 1,000 values, or probably so
+	// Many Of a label: it has over 1,000 values, or probably so. It is only guessed where no filter is set
 	Many bool   `json:"many"`
 	Name string `json:"name"`
 
@@ -9862,7 +9862,7 @@ type ListName struct {
 	// Uses Queries on shared boards that name it; 0 without the right to read boards
 	Uses int64 `json:"uses"`
 
-	// Values A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Values Of a label, where they were counted, in the last 5 minutes (30 where that took long) or for `only`
 	Values *ListCount `json:"values,omitempty"`
 }
 
@@ -9874,7 +9874,7 @@ type ListNamesRequest struct {
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters *LabelFilters `json:"filters,omitempty"`
 
-	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused
+	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many
 	Find  *string              `json:"find,omitempty"`
 	From  int64                `json:"from"`
 	Lang  ListNamesRequestLang `json:"lang"`
@@ -9889,13 +9889,13 @@ type ListNamesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
 	Query *string `json:"query,omitempty"`
 
-	// Retry true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
 	Retry *bool `json:"retry,omitempty"`
 	To    int64 `json:"to"`
 
@@ -9958,7 +9958,7 @@ type ListReason string
 type ListValue struct {
 	Checked bool `json:"checked"`
 
-	// Count A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Count Of what `counted` says. Left out where nobody counted: ask with `only`
 	Count *ListCount `json:"count,omitempty"`
 
 	// Label In a search through all labels
@@ -9986,7 +9986,7 @@ type ListValuesRequest struct {
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters *LabelFilters `json:"filters,omitempty"`
 
-	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused
+	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many
 	Find  *string               `json:"find,omitempty"`
 	From  int64                 `json:"from"`
 	Lang  ListValuesRequestLang `json:"lang"`
@@ -10004,13 +10004,13 @@ type ListValuesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
 	Query *string `json:"query,omitempty"`
 
-	// Retry true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
 	Retry *bool `json:"retry,omitempty"`
 	To    int64 `json:"to"`
 
