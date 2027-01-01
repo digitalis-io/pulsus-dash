@@ -27,6 +27,7 @@ export const messages = {
   'nav.map': 'Service map',
   'nav.admin': 'Admin',
   'nav.users': 'Users',
+  'nav.audit': 'Audit log',
   'nav.alerts': 'Alerts',
   'nav.rules': 'Rules',
   'nav.alertHistory': 'History',
@@ -1217,6 +1218,9 @@ export const messages = {
   'admin.dataSources': 'Data sources',
   'admin.noDataSources': 'No data sources configured',
   'admin.identity': 'Identity',
+  'admin.audit': 'Who changed what, and when.',
+  'admin.audit.open': 'Open the audit log',
+  'admin.audit.show': 'Show in the audit log',
   'admin.noIdentity': 'Sign-in is not configured',
 
   // A page for some roles (#60).

@@ -1,0 +1,71 @@
+# The audit log
+
+For administrators: who changed what, and when (#992). Every change of a board, a rule, a user or a setting is there, every sign-in, silence and acknowledgement. Nobody can change or delete an entry. The log
+keeps 13 months.
+
+Open it from **Admin**, then **Open the audit log**. It shows the last 30 days; the time at the top of the page is for another.
+
+## Reading it
+
+The newest change is on top, by day. Each row says what was done, by whom and at what time, and a thing or two that matter most: the first changes of a board, a user's role from and to, until when a silence lasts.
+**Show older** reads on. The refresh at the top of the page, if you turn it on, brings what is new while no row is open and you haven't read older ones.
+
+| Colour and mark | What it is |
+|---|---|
+| Plus | Made |
+| Pencil | Changed |
+| Bin in an octagon | Deleted |
+| House with an arrow | Brought back |
+| Bell | Alerts: silences, acknowledgements, incidents, test messages |
+| Key | Signing in and out, exports of this log |
+| Cross in an octagon | [Refused](#refused-attempts) |
+| Server | What the server did by itself |
+
+Click the arrow before a row to open it:
+
+- **What changed exactly**, a line for each part. The log mostly knows what something is **now**, and says what it was before where it does. What a board looked like before is in [its history](boards.md#the-history-of-a-board).
+  "Empty" is a part that was left empty; what has no words here stands as the log has it, and "and 5 more" says that the rest is in the export.
+- **When** to the second, **From** which network address, with which access token, and the id of the thing and of the request. An address is there once the server knows [its proxies](../operations/sign-in.md#servertrusted_proxies).
+- **Open** leads to the thing, if it is still there. **Only this** shows everything that was done with it, and **Only** with a name everything that this person or program did.
+
+Things have the name that they have now. E-mail addresses are masked, as are labels that your [redaction policy](../server/redaction.md) masks.
+
+## Finding something
+
+**Who**, **Change** and **Kind** above the list hold together. They are in the address of the page, with the time and the row that is open, so a link shows somebody else the same. An entry that the list doesn't have, as it is older or the filters leave it out, stands above the list, or the page says that it isn't there any more. If nothing is found the page says for which time; **Show everything** takes the filters away.
+
+There are ways in from elsewhere, each called **Show in the audit log**:
+
+| From | Shows |
+|---|---|
+| [A board's history](boards.md#the-history-of-a-board), if the board is in Shared | What was done with that board |
+| The **⋯** menu of an alert rule | What was done with that rule |
+| The menu of a person or a service account in [Users](users.md) | What they did |
+| The menu of an access token there, also one that has ended | What was done with it |
+
+## When a change isn't shown
+
+"What changed isn't shown" has two reasons, and the row says which:
+
+- **It is in somebody's Personal area**, or nobody can tell any more which thing it was. Who did something and when is there, but no name and no text, for the owner too.
+- **It can't be masked now.** It is about a silence, and the redaction policy can't be read. Save that policy again, and the change is back.
+
+## Refused attempts
+
+Wrong passwords, access tokens that don't work, and what a role doesn't allow are summed up every 5 minutes: "412 sign-ins as Ada were refused". The ten people or tokens with the most have a row each, and all others one together, "of 490 others".
+
+The open row says from when to when, how many for each reason, and from which addresses at least how many came. What somebody typed is never kept, so an e-mail that nobody has is only "an unknown e-mail".
+
+Many refused sign-ins as one person from one address may be somebody guessing. The server slows them down by itself ([more](../operations/sign-in.md)).
+
+## Exporting
+
+**Export** saves all that the filters and the time leave, not only the rows that were read: **As a table (CSV)** for a spreadsheet, or **As lines of JSON** for a program. Stay on the page until it says that the file is saved; **Stop exporting** ends it.
+
+The file is only saved when it is whole. If the export was broken off, the page says so: export again, or choose a shorter time. Two people can't export at once on the same server. Each export is an entry itself.
+
+What the columns are, and how a program does the same, is in [the API guide](../api/audit-log.md#all-of-it-as-a-file).
+
+## While sign-in is off
+
+What is done then is by "Local user". Entries from a time when sign-in was on keep their names; **Only** with a name in an open row shows what that person did.

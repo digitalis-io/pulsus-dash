@@ -167,7 +167,7 @@ Type a part of a name to find one, without its accents if you like; where not ev
 ## The history of a board
 
 **History**, beside **Share** on a board and in the menu of a board in the lists, shows who changed it, when, and what, the newest first and by day. Everyone who can open the board can read it.
-**Open board**, or the board's name in the header, goes back.
+**Open board**, or the board's name in the header, goes back. Of a board in Shared administrators also have **Show in the audit log**, which has [who moved, deleted or changed it](audit-log.md).
 
 Each save is a version with a number, the person, the time and what it changed in words: "Changed the query of CPU usage", "Added 2 panels: Errors, Queue". **and 3 more** opens the rest. The note that
 somebody wrote when saving stands beside it; press a long one to read it whole. **Live** marks the version that everybody sees on the board now.

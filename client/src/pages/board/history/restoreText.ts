@@ -13,8 +13,8 @@ import {
   zone,
   type Sentence,
   type When,
-} from './changeText';
-import { known, listed, tbh } from './text';
+} from '../../shared/history/changeText';
+import { known, listed, tbh } from '../../shared/history/text';
 
 const named = (name: string | undefined): string =>
   name === undefined || name === '' ? tbh('back.untitled') : name;

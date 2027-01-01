@@ -36,6 +36,7 @@ const LAZY = [
   ['src/pages/traces/map/MapPage.tsx', 'assets/MapPage-x.js'],
   ['src/pages/admin/AdminPage.tsx', 'assets/AdminPage-x.js'],
   ['src/pages/admin/UsersPage.tsx', 'assets/UsersPage-x.js'],
+  ['src/pages/admin/audit/AuditPage.tsx', 'assets/AuditPage-x.js'],
   ['src/signin/veil.ts', 'assets/veil-x.js'],
   ['src/shell/ChangePasswordDialog.tsx', 'assets/ChangePasswordDialog-x.js'],
   ['src/shell/TimeRangeDialog.tsx', 'assets/TimeRangeDialog-x.js'],
