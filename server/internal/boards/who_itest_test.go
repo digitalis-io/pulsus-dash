@@ -434,6 +434,102 @@ func (m *model) remove(p *somebody, older bool) {
 	b.deletion = &d
 }
 
+// bring asks for any deleted board back, sometimes into another folder of its area. Who doesn't see it is refused, and nothing happens.
+func (m *model) bring(p *somebody) {
+	var dead []*modelBoard
+	for _, b := range m.boards {
+		if b.deleted {
+			dead = append(dead, b)
+		}
+	}
+	if len(dead) == 0 {
+		return
+	}
+	b := dead[m.r.IntN(len(dead))]
+	at := b.at
+	if b.loose {
+		at = m.where(b)
+	}
+	to, asked := b.at, ""
+	if other := m.placeFor(p); !b.loose && m.r.IntN(2) == 0 {
+		to, asked = other, m.uidOf(other)
+	}
+	m.say("%s brings %s back into %q", p.name, b.uid, asked)
+	r, err := m.e.svc.ReturnBoard(m.ctx(p), p.rc, b.uid, asked)
+	var fe *core.FolderError
+	switch want := visible(p, b, at); {
+	case errors.Is(err, core.ErrNotFound):
+		if want && !b.loose {
+			m.fatal("%s can't bring %s back", p.name, b.uid)
+		}
+		return
+	case want && asked != "" && to.area() != b.at.area():
+		if !errors.As(err, &fe) || fe.Key != core.BoardFolderArea {
+			m.fatal("%s brings %s back into the other area: %+v, %v", p.name, b.uid, r, err)
+		}
+		return
+	case err != nil:
+		m.fatal("%s brings %s back: %v", p.name, b.uid, err)
+	case !want:
+		m.fatal("%s brings %s back, which isn't theirs to see", p.name, b.uid)
+	case !r.Changed || r.Version != int64(len(b.versions)) || !b.loose && r.Folder != m.uidOf(to):
+		m.fatal("%s brings %s back: %+v", p.name, b.uid, r)
+	}
+	if b.loose {
+		// Where an older server left it: in the place of the model that has its folder's uid.
+		folder := storetest.QueryString(m.t, m.e.db.SuperURL, "SELECT f.uid FROM boards b JOIN folders f ON f.id = b.folder_id WHERE b.uid = $1", b.uid)
+		for _, q := range []*place{m.shop, m.pay, m.shared} {
+			if q.uid == folder || q == m.shared && folder == core.RootFolder {
+				to = q
+			}
+		}
+		if a := to.area(); a != at.area() {
+			to = &place{owner: at.owner}
+			if at.owner != nil {
+				to = at.owner.home
+			}
+		}
+	}
+	b.at, b.deleted, b.deletion = to, false, nil
+	b.events = append(b.events, modelEvent{kind: store.EventUndelete, version: len(b.versions), by: p, public: !at.private()})
+}
+
+// restore asks for any version of a board, with or without the word that others may see it.
+func (m *model) restore(p *somebody) {
+	b := m.boardFor(p)
+	if b == nil {
+		return
+	}
+	n, show := 1+m.r.IntN(len(b.versions)), m.r.IntN(2) == 0
+	v := b.versions[n-1]
+	m.say("%s restores version %d of %s (with a word: %v)", p.name, n, b.uid, show)
+	r, err := m.e.svc.RestoreBoardVersion(m.ctx(p), p.rc, b.uid, int64(n), m.etag(b), core.BoardRestore{ShowPrivate: show})
+	sees := edits(p, v) != "" || n == len(b.versions)
+	switch {
+	case errors.Is(err, core.ErrNotFound):
+		if sees && !b.loose {
+			m.fatal("%s can't restore version %d of %s", p.name, n, b.uid)
+		}
+		return
+	case errors.Is(err, core.ErrVersionPrivate):
+		if show || b.at.private() || v.public && !b.loose {
+			m.fatal("%s is asked about version %d of %s", p.name, n, b.uid)
+		}
+		return
+	case err != nil:
+		m.fatal("%s restores version %d of %s: %v", p.name, n, b.uid, err)
+	case !sees:
+		m.fatal("%s restores version %d of %s, which is hidden", p.name, n, b.uid)
+	case !show && !v.public && !b.at.private() && !b.loose:
+		m.fatal("%s isn't asked about version %d of %s", p.name, n, b.uid)
+	case r.Changed != (v.title != b.head().title):
+		m.fatal("%s restores version %d of %s: changed %v", p.name, n, b.uid, r.Changed)
+	}
+	if r.Changed {
+		b.versions = append(b.versions, modelVersion{by: p, title: v.title, public: !b.at.private()})
+	}
+}
+
 // turnOn is the day people sign in: the area of all becomes a folder that everybody sees.
 func (m *model) turnOn() {
 	local := m.people[0]
@@ -442,7 +538,8 @@ func (m *model) turnOn() {
 	}
 	m.say("sign-in is turned on")
 	m.must(m.owner.Tx(store.WithSystem(m.ctx(local)), m.e.org, func(ctx context.Context, tx *store.OrgTx) error {
-		_, _, err := New(m.owner, nil).ShareLocalArea(ctx, tx)
+		a, _, err := New(m.owner, nil).ShareLocalArea(ctx, tx)
+		local.home.uid = a.Folder
 		return err
 	}))
 	storetest.Exec(m.t, m.e.db.SuperURL, "UPDATE install_state SET sign_in_since = now()")
@@ -461,7 +558,8 @@ func (m *model) leave() {
 	m.must(m.e.svc.db.Tx(m.ctx(ada), m.e.org, func(ctx context.Context, tx *store.OrgTx) error {
 		u := core.User{ID: ben.rc.Actor.ID, Name: "Ben"}
 		if share {
-			_, err := m.e.svc.ShareLeaver(ctx, tx, ada.rc.Actor, u)
+			a, err := m.e.svc.ShareLeaver(ctx, tx, ada.rc.Actor, u)
+			ben.home.uid = a.Folder
 			return err
 		}
 		_, err := m.e.svc.DeleteLeaver(ctx, tx, u)
@@ -506,6 +604,42 @@ func (m *model) check(end bool) {
 			if !p.gone {
 				m.checkBoard(p, b, at, end || one == i*len(m.people)+j)
 			}
+		}
+	}
+	for _, p := range m.people {
+		if !p.gone && (end || m.r.IntN(4) == 0) {
+			m.checkDeleted(p)
+		}
+	}
+}
+
+// checkDeleted asks for the deleted boards, of which exactly those of the sequence are there that p may see; others are of earlier ones on this database.
+func (m *model) checkDeleted(p *somebody) {
+	m.t.Helper()
+	got := map[string]core.DeletedBoard{}
+	f := core.DeletedBoardFilter{Limit: 1 + m.r.IntN(5)}
+	for {
+		items, next, err := m.e.svc.ListDeletedBoards(m.ctx(p), p.rc, f)
+		m.must(err)
+		for _, b := range items {
+			got[b.UID] = b
+		}
+		if f.After = next; next == nil {
+			break
+		}
+	}
+	for _, b := range m.boards {
+		at := b.at
+		if b.loose {
+			at = m.where(b)
+		}
+		d, listed := got[b.uid]
+		want := b.deleted && visible(p, b, at)
+		if listed && !want || want && !listed && !b.loose {
+			m.fatal("%s has %s in the list of deleted boards: %v, want %v", p.name, b.uid, listed, want)
+		}
+		if listed && (d.Title != b.head().title || b.deletion != nil && d.DeletedBy.ID != b.deletion.by.rc.Actor.ID || b.deletion == nil && d.DeletedBy != nil || d.Personal != (at.area() != nil) || !b.loose && d.Folder != m.uidOf(b.at)) {
+			m.fatal("%s: the deleted board %s: %+v", p.name, b.uid, d)
 		}
 	}
 }
@@ -610,7 +744,7 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 		_, okA := shown[a]
 		_, okZ := shown[z]
 		d, err := m.e.svc.DiffBoardVersions(ctx, p.rc, b.uid, int64(a), int64(z))
-		if (err == nil) != (okA && okZ) || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (a == z) != (string(d.Patch) == "[]") {
+		if (err == nil) != (okA && okZ) || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (b.versions[a-1].title == b.versions[z-1].title) != (string(d.Patch) == "[]") {
 			m.fatal("%s compares %s %d with %d: %+v, %v", p.name, b.uid, a, z, d, err)
 		}
 	}
@@ -663,7 +797,11 @@ func TestBoardHistoryWho(t *testing.T) {
 					older := i%3 == 0
 					for range whoSteps {
 						p, old := m.actor(), older && m.r.IntN(3) == 0
-						switch k := m.r.IntN(20); {
+						switch k := m.r.IntN(25); {
+						case k >= 20 && k < 23:
+							m.bring(p)
+						case k >= 23:
+							m.restore(p)
 						case k < 3 || len(m.boards) == 0:
 							if len(m.boards) < 5 {
 								m.make(p)
@@ -680,7 +818,7 @@ func TestBoardHistoryWho(t *testing.T) {
 							m.deleteFolder(p)
 						case k < 19 && m.r.IntN(3) == 0:
 							m.turnOn()
-						case k >= 19 && m.r.IntN(3) == 0:
+						case k == 19 && m.r.IntN(3) == 0:
 							m.leave()
 						}
 						m.check(false)

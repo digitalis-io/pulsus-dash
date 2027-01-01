@@ -15,8 +15,9 @@ import (
 
 // The kinds of a board's events.
 const (
-	EventMove   = "move"
-	EventDelete = "delete"
+	EventMove     = "move"
+	EventDelete   = "delete"
+	EventUndelete = "undelete"
 )
 
 // The areas of an event.
@@ -79,10 +80,13 @@ func (t *OrgTx) KeepPrivateDeleted(ctx context.Context, boards []uuid.UUID, top 
 	return out, nil
 }
 
-// HistoryBoard is a board whose history is asked for.
+// HistoryBoard is a board whose history is asked for. Folder is where it is, or would come back to, by the uid: core.RootFolder or core.PersonalFolder at
+// the top of an area. LinkTaken: it got another uid since it was deleted.
 type HistoryBoard struct {
 	core.HistoryBoard
-	ID uuid.UUID
+	ID, FolderID        uuid.UUID
+	Folder              string
+	Personal, LinkTaken bool
 }
 
 // HistoryBoard is the board with the uid, or core.ErrNotFound when there is none whose history the viewer may see (T11-031). edits says that they may
@@ -92,7 +96,7 @@ func (t *OrgTx) HistoryBoard(ctx context.Context, viewer uuid.UUID, uid string, 
 	if err != nil {
 		return HistoryBoard{}, notFound("history board", err)
 	}
-	return HistoryBoard{ID: uuid.UUID(r.ID.Bytes), HistoryBoard: core.HistoryBoard{UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag, Deleted: r.Deleted}}, nil
+	return HistoryBoard{ID: uuid.UUID(r.ID.Bytes), FolderID: uuid.UUID(r.FolderID.Bytes), Folder: r.Folder, Personal: r.Personal, LinkTaken: r.LinkTaken, HistoryBoard: core.HistoryBoard{UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag, Deleted: r.Deleted}}, nil
 }
 
 // ShownVersion is a version that shows to the viewer. Changes is as it is stored (spec.DecodeChanges). AfterShown says that the version before shows too, without which nobody is
@@ -178,4 +182,72 @@ func (t *OrgTx) BoardVersionSpecs(ctx context.Context, viewer, board uuid.UUID, 
 		out[r.Version] = StoredSpec{Spec: r.Spec, SchemaVersion: r.SchemaVersion}
 	}
 	return out, nil
+}
+
+// DeletedBoards is at most f.Limit deleted boards that show to the viewer, who may edit boards, the last deleted first, and where the next page starts.
+func (t *OrgTx) DeletedBoards(ctx context.Context, viewer uuid.UUID, f core.DeletedBoardFilter) ([]core.DeletedBoard, *core.DeletedBoardCursor, error) {
+	p := dbgen.DeletedBoardsParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer), Q: f.Q, Lim: int32(f.Limit + 1)} //nolint:gosec // the caller's limit is at most 200
+	if f.After != nil {
+		p.AfterAt = pgtype.Timestamptz{Time: f.After.At, Valid: true}
+		p.AfterID = pgUUID(f.After.ID)
+	}
+	rows, err := t.q.DeletedBoards(ctx, p)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: deleted boards: %w", err)
+	}
+	var next *core.DeletedBoardCursor
+	if len(rows) > f.Limit {
+		rows = rows[:f.Limit]
+		last := rows[f.Limit-1]
+		next = &core.DeletedBoardCursor{At: last.DeletedAt.Time, ID: uuid.UUID(last.ID.Bytes)}
+	}
+	out := make([]core.DeletedBoard, 0, len(rows))
+	var who []*core.Actor
+	for _, r := range rows {
+		b := core.DeletedBoard{UID: r.Uid, Title: r.Title, BoardPlace: core.BoardPlace{Folder: r.Folder, Titles: r.Place, Personal: r.Personal},
+			FolderGone: r.FolderGone, LinkTaken: r.LinkTaken, DeletedAt: r.DeletedAt.Time}
+		if r.OpensUid != "" {
+			b.LinkOpens = &core.BoardRef{UID: r.OpensUid, Title: r.OpensTitle}
+		}
+		if r.AuthorKind.Valid {
+			by := actorOf(r.AuthorKind.String, r.AuthorID)
+			b.DeletedBy = &by
+			who = append(who, b.DeletedBy)
+		}
+		out = append(out, b)
+	}
+	return out, next, t.NameActors(ctx, who...)
+}
+
+// FolderTitles is the titles on the way to a folder that the viewer may see, none for the top of an area.
+func (t *OrgTx) FolderTitles(ctx context.Context, viewer, folder uuid.UUID) ([]string, error) {
+	out, err := t.q.FolderTitles(ctx, dbgen.FolderTitlesParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer), ID: pgUUID(folder)})
+	return out, folderErr("folder titles", err)
+}
+
+// LastReturn is whether coming back was the last that happened to a live board that HistoryBoard gave, as far as the viewer may know, and whether it has
+// another uid than at its last deletion.
+func (t *OrgTx) LastReturn(ctx context.Context, viewer uuid.UUID, b HistoryBoard) (returned, linkTaken bool, err error) {
+	r, err := t.q.LastReturn(ctx, dbgen.LastReturnParams{OrgID: pgUUID(t.org), Viewer: pgUUID(viewer), Board: pgUUID(b.ID), Uid: b.UID})
+	if err != nil {
+		return false, false, fmt.Errorf("store: last return: %w", err)
+	}
+	return r.Returned, r.LinkTaken, nil
+}
+
+// LockDeletedBoard holds the row of a deleted board until COMMIT, or returns core.ErrNotFound when it isn't deleted any more.
+func (t *OrgTx) LockDeletedBoard(ctx context.Context, id uuid.UUID) error {
+	if _, err := t.q.LockDeletedBoard(ctx, dbgen.LockDeletedBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id)}); err != nil {
+		return notFound("lock deleted board", err)
+	}
+	return nil
+}
+
+// ReturnBoard makes a deleted board live in a folder, both of which the transaction holds, and returns its new ETag.
+func (t *OrgTx) ReturnBoard(ctx context.Context, id, folder uuid.UUID) (int64, error) {
+	etag, err := t.q.ReturnBoard(ctx, dbgen.ReturnBoardParams{OrgID: pgUUID(t.org), ID: pgUUID(id), Folder: pgUUID(folder)})
+	if err != nil {
+		return 0, fmt.Errorf("store: return board: %w", err)
+	}
+	return etag, nil
 }

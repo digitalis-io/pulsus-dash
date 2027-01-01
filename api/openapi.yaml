@@ -569,6 +569,72 @@ paths:
         '404': { description: Board or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '409': { description: 'One of the two can''t be read: hint reason version_unreadable, why newer, invalid or gone, and its version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/versions/{n}/restore:
+    get:
+      operationId: previewBoardRestore
+      summary: 'See what restoring a version would do'
+      x-permission: board.write
+      tags: [boards]
+      description: 'What a restore of this version would change on the live board, and which alert rules would lose their panel or differ from it. Writes nothing.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200': { description: The preview, content: { application/json: { schema: { $ref: '#/components/schemas/BoardRestorePreview' } } } }
+        '404': { description: 'Board or version not found, or the board is deleted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The version or the live board can''t be read: hint reason version_unreadable, why newer, invalid or gone, and its version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+    post:
+      operationId: restoreBoardVersion
+      summary: 'Restore a version of a board, as its next version'
+      x-permission: board.write
+      tags: [boards]
+      description: 'Saves the board as it was in this version, with the checks of a save (SRF-023). When the board already is like that nothing is written and changed is false, whatever If-Match says, so a request may be sent again.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardRestore' } } } }
+      responses:
+        '200': { description: 'Restored, or unchanged when the board already is as the version', headers: { ETag: { description: Strong entity tag of the board head, schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/BoardSaveResult' } } } }
+        '400': { description: 'Invalid If-Match or body, or a save of that board would be refused', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: 'Board or version not found, or the board is deleted', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and others can open the board, which needs showPrivate; or version_unreadable, with why and version', content: { application/json: { schema: { $ref: '#/components/schemas/BoardRestoreConflict' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '428': { description: If-Match is required, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/deleted-boards:
+    get:
+      operationId: listDeletedBoards
+      summary: 'List the deleted boards'
+      x-permission: board.write
+      tags: [boards]
+      description: 'The deleted boards that the caller may bring back, the last deleted first (SRF-092). One that somebody deleted in their Personal area is in nobody else''s list.'
+      parameters:
+        - { name: q, in: query, required: false, description: 'A part of the title, 1–100 characters', schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, required: false, description: The nextCursor of the previous page, schema: { type: string } }
+      responses:
+        '200': { description: 'Deleted boards, the last deleted first', content: { application/json: { schema: { $ref: '#/components/schemas/DeletedBoardList' } } } }
+        '400': { description: 'Invalid q, limit or cursor, the first in that order (boards.<name>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/deleted-boards/{uid}/restore:
+    post:
+      operationId: returnBoard
+      summary: 'Bring a deleted board back'
+      x-permission: board.write
+      tags: [boards]
+      description: 'Brings a deleted board back with its versions, its stars and its links to alert rules, into the folder it is in or another one of the same area (SRF-092). Sent again, it answers with changed false.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BoardReturn' } } } }
+      responses:
+        '200': { description: 'Brought back, or it already was', content: { application/json: { schema: { $ref: '#/components/schemas/BoardReturned' } } } }
+        '400': { description: 'No such folder (/folder boards.folder.unknown), one of the other area (/folder boards.folder.area), or a malformed body', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'The board isn''t deleted (hint.reason not_deleted)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '413': { description: Request body too large, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/board-imports/lookup:
     post:
       operationId: lookupBoardImports
@@ -5216,6 +5282,48 @@ components:
         events: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/BoardHistoryEvent' }, description: 'What happened from the oldest of these versions on and before before, newest first; on the last page what is older, too. Past 200 the oldest are left out' }
         more: { type: boolean, description: 'There are older versions that the caller may see' }
     BoardVersionDiff: { type: object, additionalProperties: false, required: [from, to, changes, patch], properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 }, changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'Every fact: more is 0' }, patch: { type: array, x-go-type: json.RawMessage, items: { type: object, additionalProperties: false, required: [op, path], properties: { op: { type: string, enum: [add, remove, replace] }, path: { type: string }, value: {} } } } } }
+    BoardRestore: { type: object, additionalProperties: false, properties: { message: { type: string, maxLength: 500, description: 'The note of the new version' }, showPrivate: { type: boolean, description: 'Everyone who can open the board may see what was written in private' } } }
+    BoardRestoreConflict: { type: object, additionalProperties: false, required: [error], description: 'current is the live board, there when it changed since it was read', properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' } } }
+    RestoredRule:
+      type: object
+      additionalProperties: false
+      required: [uid, title, state, panel, panelTitle, after]
+      properties:
+        uid: { type: string }
+        title: { type: string }
+        state: { allOf: [ { $ref: '#/components/schemas/RuleState' } ], description: 'The state of the rule now' }
+        panel: { type: string, description: 'The id of the panel it is linked to' }
+        panelTitle: { type: string, description: 'The title of that panel on the live board; empty when it has none' }
+        after: { type: string, enum: [unlinked, drifted], x-enum-varnames: [RuleUnlinked, RuleDrifted], description: 'The link after the restore: the rule loses its panel, or will differ from it' }
+        reason: { type: string, enum: [panelRemoved, refRemoved], x-enum-varnames: [RulePanelRemoved, RuleRefRemoved], description: 'Why it is unlinked' }
+    BoardRestorePreview:
+      type: object
+      additionalProperties: false
+      required: [version, same, private, changes, rules]
+      properties:
+        version: { type: integer, format: int64 }
+        same: { type: boolean, description: 'The board already is as this version: a restore would write nothing' }
+        private: { type: boolean, description: 'It was written in a Personal area and others can open the board: a restore needs showPrivate' }
+        changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What a restore would change, at most 50 facts' }
+        rules: { type: object, additionalProperties: false, required: [items, hidden], description: 'The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries', properties: { items: { type: array, items: { $ref: '#/components/schemas/RestoredRule' } }, hidden: { type: boolean, description: 'There are others that the caller may not see' } } }
+    DeletedBoard:
+      type: object
+      additionalProperties: false
+      required: [uid, title, folder, place, area, linkTaken, deletedAt]
+      properties:
+        uid: { type: string, description: 'Its uid now, by which it is brought back' }
+        title: { type: string }
+        folder: { type: string, description: 'The uid of the folder it would come back into; root or personal at the top level' }
+        place: { type: array, items: { type: string }, description: 'The titles on the way to that folder, from the top' }
+        area: { type: string, enum: [shared, personal], x-enum-varnames: [DeletedInShared, DeletedInPersonal] }
+        folderGone: { type: array, items: { type: string }, description: 'The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it' }
+        linkTaken: { type: boolean, description: 'Another board got its uid: it comes back under a new one' }
+        linkOpens: { type: object, additionalProperties: false, required: [uid, title], description: 'The board that its old link opens now, if the caller may see it', properties: { uid: { type: string }, title: { type: string } } }
+        deletedAt: { type: string, format: date-time }
+        deletedBy: { allOf: [ { $ref: '#/components/schemas/Author' } ], description: 'Absent when it isn''t known' }
+    DeletedBoardList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/DeletedBoard' } }, nextCursor: { type: string, description: 'Absent on the last page' } } }
+    BoardReturn: { type: object, additionalProperties: false, properties: { folder: { type: string, description: 'A folder uid of the same area, root or personal; absent, the folder it is in' } } }
+    BoardReturned: { type: object, additionalProperties: false, required: [uid, title, version, etag, folder, place, changed, linkTaken], properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, etag: { type: string }, folder: { type: string, description: 'The uid of the folder it is in; root or personal at the top level' }, place: { type: array, items: { type: string }, description: 'The titles on the way to it, from the top' }, changed: { type: boolean, description: 'false when it had already come back' }, linkTaken: { type: boolean, description: 'Another board has its old link' } } }
     BoardSaveResult: { type: object, additionalProperties: false, required: [board, changed], properties: { board: { $ref: '#/components/schemas/Board' }, changed: { type: boolean } } }
     BoardConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' }, submitted: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
     # Board folders (#877). "root" names the top level of Shared and "personal" that of the caller's own

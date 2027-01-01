@@ -418,7 +418,8 @@ func TestBoardHistoryCases(t *testing.T) {
 		// (c) Deleted in Shared, and nothing else of it since: the old event of a board that came back says nothing of its next deletion.
 		b := e.boardAs(t, ada, "c", core.RootFolder)
 		ok(e.svc.DeleteBoard(ctx, ada, b, 1))
-		storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET deleted_at = NULL, delete_event = NULL WHERE uid = $1", b) // as it comes back
+		_, err := e.svc.ReturnBoard(ctx, ada, b, "")
+		ok(err)
 		f := e.folderAs(t, ada, "C", core.PersonalFolder)
 		move(ada, b, f)
 		e.saveAs(t, ada, b, titled(t, "secret"), "")
@@ -427,6 +428,9 @@ func TestBoardHistoryCases(t *testing.T) {
 		storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET shared_version = head_version WHERE uid = $1", b) // an older server takes it along
 		if _, err := e.svc.ListBoardVersions(ctx, ben, b, 0, 50); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("(c) Ben finds what was deleted without an event in Personal: %v", err)
+		}
+		if got := e.deletedAs(t, ben, ""); len(got) != 0 {
+			t.Errorf("(c) Ben's list: %+v", got)
 		}
 
 		// (d) Shared once, and deleted before the marks: its author finds it.
@@ -442,6 +446,10 @@ func TestBoardHistoryCases(t *testing.T) {
 		if _, err := e.svc.ListBoardVersions(ctx, ben, d, 0, 50); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("(d) to somebody else: %v", err)
 		}
+		b0 := b // that of (c), which she deleted herself
+		if a, b := e.deletedAs(t, ada, ""), e.deletedAs(t, ben, ""); len(a) != 2 || a[0].UID != d || a[1].UID != b0 || len(b) != 0 {
+			t.Errorf("(d) the lists: %+v, %+v", a, b)
+		}
 
 		// (e) Ada deletes in her Personal and shares the folder; Ben takes that to his. She alone finds the board, at the top of her Personal.
 		g := e.folderAs(t, ada, "E", core.PersonalFolder)
@@ -454,6 +462,12 @@ func TestBoardHistoryCases(t *testing.T) {
 		}
 		if _, err := e.svc.ListBoardVersions(ctx, ben, x, 0, 50); !errors.Is(err, core.ErrNotFound) {
 			t.Errorf("(e) to Ben: %v", err)
+		}
+		if got := e.deletedAs(t, ada, "")[0]; got.UID != x || got.Folder != core.PersonalFolder || len(got.Titles) != 0 || !got.Personal {
+			t.Errorf("(e) in Ada's list: %+v", got)
+		}
+		if got := back(e.svc.ReturnBoard(ctx, ada, x, "")); got != "e in personal, changed true, taken false" {
+			t.Errorf("(e) back: %s", got)
 		}
 	})
 }
@@ -483,6 +497,9 @@ func TestBoardHistoryOfAreaOfAll(t *testing.T) {
 		}
 		if p := e.historyAs(t, ada, b, 0, 50); numbers(p) != "2 1" || p.Items[0].Message != "note" || p.Items[0].Changes == nil || p.Items[0].Private || len(p.Events) != 1 {
 			t.Errorf("afterwards: %+v", p)
+		}
+		if r, err := e.svc.ReturnBoard(itestCtx(t), ada, b, ""); err != nil || !r.Changed || r.Personal {
+			t.Errorf("a second person brings it back: %+v, %v", r, err)
 		}
 	})
 }
