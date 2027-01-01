@@ -281,6 +281,20 @@ describe('unit:board-restore', () => {
     expect(await row(15)).toHaveTextContent('Live');
   });
 
+  it.each([
+    ['forbidden', 'You may not change this board any more, so the version was not restored.'],
+    ['invalid', 'The version could not be restored: the server refused it.'],
+    ['unknown', /^No answer came/],
+    ['badResponse', /^No answer came/],
+  ] as const)('tells a clear refusal from an answer that didn’t come: %s', async (kind, text) => {
+    const api = new Restoring();
+    const { user, dialog, go } = await ask(api);
+    await ready(go);
+    api.restore.mockRejectedValueOnce(new ApiError(kind, 'x'));
+    await user.click(go());
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(text);
+  });
+
   it('gives the focus to the list when the restored row goes into a fold', async () => {
     const api = new StubApi();
     const b = await api.getBoard('demo', 'b-2');

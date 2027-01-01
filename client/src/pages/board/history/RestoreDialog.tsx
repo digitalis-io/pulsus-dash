@@ -4,10 +4,11 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type JSX, type ReactNode } from 'react';
-import type {
-  BoardRestorePreview,
-  BoardVersionInfo,
-  RestoredRule,
+import {
+  isUnanswered,
+  type BoardRestorePreview,
+  type BoardVersionInfo,
+  type RestoredRule,
 } from '../../../api/boardHistory';
 import { BoardConflictError, isApiError, type SaveResult } from '../../../api/types';
 import { useApi } from '../../../app/providers';
@@ -51,6 +52,8 @@ export interface RestoreDialogProps {
 /** Why nothing can be restored, or null: it may work another time. */
 function whyNot(e: unknown): string | null {
   if (isApiError(e, 'notFound')) return tbh('restore.missing');
+  if (isApiError(e, 'forbidden')) return tbh('restore.forbidden');
+  if (isApiError(e, 'invalid')) return tbh('restore.invalidBoard');
   if (!isApiError(e, 'conflict')) return null;
   const { reason, why, version } = e.detail.hint ?? {};
   if (reason !== 'version_unreadable') return null;
@@ -143,12 +146,10 @@ export function RestoreDialog(p: RestoreDialogProps) {
         void preview.refetch();
       } else if (isApiError(e, 'invalid') && e.fields[0] !== undefined)
         setError(tbh('restore.refused', { why: fieldMessage(e.fields[0].messageKey) }));
-      else if (isApiError(e, 'unavailable') || whyNot(e) !== null)
-        setError(whyNot(e) ?? tbh('restore.failed'));
-      else {
+      else if (isUnanswered(e)) {
         setError(tbh('restore.unsure'));
         p.onUnsure();
-      }
+      } else setError(whyNot(e) ?? tbh('restore.failed'));
       throw e;
     }
   };

@@ -87,6 +87,8 @@ export const boardHistoryMessages = {
   'restore.why': 'Why? (optional)',
   'restore.failed': 'The version could not be restored. Try again.',
   'restore.refused': 'The version can’t be restored: {why}',
+  'restore.forbidden': 'You may not change this board any more, so the version was not restored.',
+  'restore.invalidBoard': 'The version could not be restored: the server refused it.',
   'restore.missing': 'The version or the board isn’t there any more.',
   'restore.unread': 'What a restore would change can’t be read now.',
   'restore.newer':

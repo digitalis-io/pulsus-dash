@@ -3,7 +3,7 @@
  * deletions between them. The pages of a board's history load the client's half (`Api.boardHistory`).
  */
 import type { components } from './gen/schema';
-import type { SaveResult } from './types';
+import { isApiError, type SaveResult } from './types';
 
 type S = components['schemas'];
 
@@ -20,6 +20,10 @@ export type BoardRestorePreview = Readonly<S['BoardRestorePreview']>;
 /** An alert rule that would lose its panel, or differ from it. */
 export type RestoredRule = Readonly<S['RestoredRule']>;
 export type BoardRestore = Readonly<S['BoardRestore']>;
+
+/** No answer came, or none that says anything: what was asked for may be done. Every other error is a refusal. */
+export const isUnanswered = (e: unknown): boolean =>
+  isApiError(e, 'network') || isApiError(e, 'unknown') || isApiError(e, 'badResponse');
 
 /** Errors: `notFound` for a board that isn't there or that the reader may not see, `unavailable`, `network`. */
 export interface BoardHistoryApi {
