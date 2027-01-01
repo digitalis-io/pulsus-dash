@@ -49,7 +49,7 @@ func TestListsLogFiveHundred(t *testing.T) {
 	for _, c := range []struct {
 		values, numbers int
 	}{{499, 499}, {700, 500}} {
-		v := visitBook(t, &logBook{everyMs: 100, line: with(func(i int64, l *bookLine) {
+		v := visitBook(t, &logBook{everyMs: 400, line: with(func(i int64, l *bookLine) {
 			if l.labels["pod"] = fmt.Sprintf("p%04d", i%int64(c.values)); !l.logfmt { // most lines have one value, so that it is no id
 				if l.fields["shop"] = "most"; i%10 == 0 {
 					l.fields["shop"] = fmt.Sprintf("p%04d", i/10%int64(c.values-1))
@@ -269,10 +269,12 @@ func TestListsLogOwnCondition(t *testing.T) {
 	v.want("pressed", shortNames(v.names("labels", `{app="a1"}`, "")), "all: app=3 env=2")
 }
 
-// With one place a slow sample takes longer than a request may: that is an answer, too, and the source isn't asked anew by each.
+// A sample that takes longer than a request may is an answer, too, and the source isn't asked anew by each.
 func TestListsLogOnePlace(t *testing.T) {
-	v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(400 * time.Millisecond); return 0 }})
-	v.a.within = 500 * time.Millisecond
+	hold := make(chan struct{})
+	defer close(hold)
+	v := visitBook(t, &logBook{places: 4, hold: hold})
+	v.a.within, v.a.sampleIn = time.Second, 100*time.Millisecond
 	for range 3 {
 		if l := v.names("fields", `{env=~".+"}`, ""); l.Listed != "some" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {
 			t.Errorf("%+v", l)
@@ -293,28 +295,21 @@ func TestListsLogOnePlace(t *testing.T) {
 // A list that is asked for first takes nothing from the page that shows the same sample: it only stops waiting for it.
 func TestListsLogThePageHasItsSample(t *testing.T) {
 	const query = `{env=~".+"}`
-	page := func(v *bookVisit) int {
-		t.Helper()
-		return getJSON[api.LogqlFieldsResponse](t, v.ask(v.a.serveFields, fieldsPath, fieldsBody(query, `,"shared":true`))).Sample.Lines
-	}
-	visit := func() *bookVisit {
-		v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(430 * time.Millisecond); return 0 }})
-		v.a.within = time.Second
-		return v
-	}
-	alone := page(visit())
-	v := visit()
+	hold := make(chan struct{})
+	v := visitBook(t, &logBook{places: 4, hold: hold})
+	v.a.sampleIn = 100 * time.Millisecond
 	if l := v.names("fields", query, ""); orNone(l.Reason) != api.ListReasonSlow {
 		t.Errorf("the list: %s", shortNames(l))
 	}
-	if got := page(v); got != alone {
-		t.Errorf("%d lines for the page, not %d", got, alone)
+	close(hold) // the list is gone, and the run goes on
+	page := getJSON[api.LogqlFieldsResponse](t, v.ask(v.a.serveFields, fieldsPath, fieldsBody(query, `,"shared":true`)))
+	if page.Sample.Lines != 1000 || page.Sample.Missed != 0 {
+		t.Errorf("the page: %+v", page.Sample)
 	}
-	v.b.forget()
-	if l := v.names("fields", query, ""); l.Sample == nil || l.Sample.Lines != alone {
+	if l := v.names("fields", query, ""); l.Sample == nil || l.Sample.Lines != 1000 {
 		t.Errorf("then the list has it, too: %+v", l)
 	}
-	v.read("nobody reads again")
+	v.read("once for both", theSample...)
 }
 
 // One text that is always late is asked for less and less often, though the time moves on.

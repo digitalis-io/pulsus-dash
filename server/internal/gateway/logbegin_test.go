@@ -411,6 +411,7 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 func TestLogBeginRefusedByNow(t *testing.T) {
 	// The shares aren't read at first, so that they are looked for again later.
 	v := visitLogs(t, &logWorld{streams: shops(9, "edge"), limit: 500, silent: regexp.MustCompile(`^sizes .*zone="`)})
+	v.a.beginRead, v.a.beginIn = time.Second, 20*time.Second
 	if got := saidOf(v.once(time.Hour, "")); got != `{service=~".+", service!="edge"} without edge unknown` {
 		t.Fatal(got)
 	}

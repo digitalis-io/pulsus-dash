@@ -314,6 +314,8 @@ func visitBook(t *testing.T, b *logBook) *bookVisit {
 	}
 	v := visitLogsOf(t, b.serve, b.places)
 	v.a.q.d.BoardLogQueries = boardQueries()
+	// However slow the machine is, nothing here is late but what a test makes so.
+	v.a.within, v.a.wait, v.a.sampleIn, v.a.lines = 2*time.Minute, time.Minute, time.Minute, lineTimes{time.Minute, time.Minute, time.Minute}
 	return &bookVisit{v, b}
 }
 

@@ -314,7 +314,7 @@ func (q *listAsk) sampled(ctx context.Context, text string) (*fieldsCounted, tim
 				return err
 			})
 		}()
-		late := time.NewTimer(a.within * 3 / 4)
+		late := time.NewTimer(a.sampleIn)
 		defer late.Stop()
 		var err error
 		select {
@@ -460,7 +460,7 @@ func (q *listAsk) ofLines(ctx context.Context, k, what string, parts []string, p
 
 // readCounts reads the lines of each value; of all together, under "", where by is none.
 func (q *listAsk) readCounts(ctx context.Context, text, by string) (found, error) {
-	ctx, cancel := context.WithTimeout(ctx, valuesTimeout)
+	ctx, cancel := context.WithTimeout(ctx, q.p.a.lines.values)
 	defer cancel()
 	rs, err := q.p.a.q.d.PulsusDB.LogQuery(ctx, q.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(q.logs.lines.to)})
 	if kindOf(err) == pulsusdb.KindQueryInvalid { // such as more values than it gives: it would be so each time
