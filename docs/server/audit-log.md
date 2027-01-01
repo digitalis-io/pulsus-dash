@@ -75,7 +75,8 @@ diffs, only whether there is one (`HasDiff`). Nothing is masked or withheld here
 | person, token | `audit_events_actor`, `audit_events_token`; with a change or a kind `audit_events_actor_action`, `audit_events_token_action` for each action |
 | subject, resource | `audit_events_subject`, `audit_events_resource` |
 
-Other filters are checked on the rows found. So a page costs with the months that are kept and the actions asked for, not with the number of entries. Measured with 3 million entries on PostgreSQL 16,
+Other filters are checked on the rows found. So with any one filter, or a person or token with changes and kinds, a page costs with the months that are kept and the actions asked for, not with the number of
+entries. **Two filters that seldom meet cost more**, such as `Resource` a user who signs in often with somebody else as the person: all entries about that user are looked through, up to the 5 s. Measured with 3 million entries on PostgreSQL 16,
 a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the first read of a new connection took 23 ms and 103 ms. Of 13 months a page reads at most 1,500 blocks (`TestAuditPageCost`;
 `DASH_AUDIT_ROWS` sets the number of entries).
 

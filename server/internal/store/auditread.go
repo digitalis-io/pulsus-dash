@@ -84,7 +84,7 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 		}
 	}
 	r, ofOne := f.Resource, f.Subject != uuid.Nil || f.Resource != nil
-	if some && ofOne { // the entries of one thing are few
+	if some && ofOne { // looked at row by row: one thing has few entries, but for a user, whose sign-ins are among them
 		q.and("action = ANY ($::text[])", actions)
 	}
 	lim := q.with("$::int", limit32(limit)+1)
@@ -102,9 +102,10 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	case r != nil:
 		sql = q.newest(lim, q.with("resource_kind = $", r.Kind), q.with("resource_id = $", r.ID))
 	case some && !ofOne:
-		// Each action by itself, or a rare one is looked for through all entries of the others.
+		// Each action by itself, or a rare one is looked for through all entries of the others. The range says nothing new, but the planner takes
+		// it for narrow whatever it knows of the actions. By the equality alone it takes an index without the action, and reads all of it, as soon as the sample of a month has one action only.
 		sql = "SELECT e.* FROM unnest(" + q.with("$::text[]", actions) + ") AS a (name) CROSS JOIN LATERAL (" +
-			q.newest(lim, "action = a.name") + ") e ORDER BY e.at DESC LIMIT " + lim
+			q.newest(lim, "action = a.name", "action >= a.name", "action <= a.name") + ") e ORDER BY e.at DESC LIMIT " + lim
 	default:
 		sql = q.newest(lim)
 	}
