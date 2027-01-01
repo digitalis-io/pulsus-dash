@@ -154,7 +154,7 @@ export function useSave(p: SaveInput): Save {
     setAdding(panel);
     setCannotAdd(panel === null ? q : null);
   };
-  /** Out of the dialog: its menu is gone, so the focus goes to the link of the board, or back to Save. */
+  /** Out of the dialog: the focus goes to the link of the board, or back to the button. */
   const leaveDialog = (to: AddedTo | null) => {
     setAdding(null);
     if (to !== null) {
@@ -197,7 +197,13 @@ export function useSave(p: SaveInput): Save {
       ({ text, isOwn }) => reading(text).root !== null || (reading(text).deep && isOwn),
     );
   const toBoard = (
-    <Button ref={boardRef} variant="ghost" isDisabled={!runs || noBoard !== null} onPress={onBoard}>
+    <Button
+      ref={boardRef}
+      variant="ghost"
+      // One that says why it can't can still be pointed at and reached by the keys.
+      {...(noBoard !== null ? { 'aria-disabled': true } : { isDisabled: !runs })}
+      onPress={onBoard}
+    >
       <Icon name="layout-dashboard" />
       {tb('title')}
     </Button>

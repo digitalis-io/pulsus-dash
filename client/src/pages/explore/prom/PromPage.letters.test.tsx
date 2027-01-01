@@ -17,7 +17,16 @@ import {
   W0,
 } from '../../../test/exploreTestKit';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
-import { field, later, press, said, search } from '../../../test/promPageKit';
+import {
+  alertButton,
+  boardButton,
+  field,
+  hintOf,
+  later,
+  press,
+  said,
+  search,
+} from '../../../test/promPageKit';
 import {
   A,
   B,
@@ -56,12 +65,6 @@ const drawnNames = (p: Page) => {
 };
 const alt = (code: string, o: Partial<KeyboardEventInit> = {}, at: Element = document.body) =>
   fireEvent.keyDown(at, { code, key: code, altKey: true, shiftKey: true, ...o });
-const openSave = () => {
-  fireEvent.click(button('Save'));
-  return screen.findByRole('menu', { name: 'Save' });
-};
-const notes = () => document.querySelector('[data-save-notes]')?.textContent ?? '';
-
 describe('unit:prom-several an answer is of its letter', () => {
   const removal = (b: () => RangeResult | Error | Promise<RangeResult>) =>
     page('aa', more('bbbb', 'cc'), (q) =>
@@ -206,11 +209,10 @@ describe('unit:prom-several numbers in two units', () => {
   });
 
   const alertOf = async (p: Page) => {
-    const menu = await openSave();
-    const said = notes();
+    const said = hintOf(alertButton());
     const states: unknown[] = [];
     p.router.subscribe((x) => void states.push(x.location.state));
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Alert me' }));
+    fireEvent.click(alertButton());
     await waitFor(() => {
       expect(p.router.state.location.pathname).toContain('/alerts/rules/new');
     });
@@ -218,7 +220,7 @@ describe('unit:prom-several numbers in two units', () => {
     return { said, prefill: (state as { prefill: Record<string, unknown> }).prefill };
   };
 
-  it('an alert on a query of the other axis has no limit, and Save says so', async () => {
+  it('an alert on a query of the other axis has no limit, and its button says so', async () => {
     const p = await two(BYTES, SECONDS, '&line=1300000000');
     await settled(4);
     fireEvent.click(await other('B'));
@@ -279,20 +281,17 @@ describe('unit:prom-several numbers in two units', () => {
       q === BYTES ? null : new Promise((_, no) => (release = no)),
     );
     await settled(2);
-    const item = async () =>
-      within(await openSave()).getByRole('menuitem', { name: /^Add to a board/ });
-    expect(await item()).toHaveAttribute('aria-disabled', 'true');
-    expect(notes()).toContain('Query B is still being read.');
+    expect(boardButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(hintOf(boardButton())).toContain('Query B is still being read.');
     act(() => {
       release(FAILS);
     });
     await waitFor(() => {
-      expect(notes()).toContain('Query B has no answer');
+      expect(hintOf(boardButton())).toContain('Query B has no answer');
     });
-    fireEvent.keyDown(screen.getByRole('menu', { name: 'Save' }), { key: 'Escape' });
     fireEvent.click(button('Hide query B'));
     await screen.findByRole('button', { name: 'Show query B' });
-    expect(await item()).not.toHaveAttribute('aria-disabled');
+    expect(boardButton()).not.toHaveAttribute('aria-disabled');
   });
 });
 

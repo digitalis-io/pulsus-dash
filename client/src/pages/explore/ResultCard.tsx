@@ -6,7 +6,6 @@
  */
 import {
   useCallback,
-  useId,
   useMemo,
   useState,
   type JSX,
@@ -217,7 +216,6 @@ const rowOf = (rows: readonly SeriesRow[], key: string | null): string | null =>
   key === null || rows.some((r) => r.key === key) ? key : earlierKey(key);
 
 export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
-  const titleId = useId();
   const shown = p.run.shown;
   const { window: win } = useTimeContext();
   // A refresh over a shown result stays quiet: the chart follows it (no shimmer).
@@ -314,16 +312,12 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
   const n = p.rows.length;
   const hasTable = n > 0;
   return (
-    <section
+    <div
       ref={cssVar('--rows', String(n))}
       className={cx(own['result'])}
-      aria-labelledby={titleId}
       data-prom-result=""
       data-alone={hasTable ? undefined : ''}
     >
-      <h2 id={titleId} className={cx(own['srOnly'])}>
-        {t('explore.result.card')}
-      </h2>
       <Section
         hue={HUES.result}
         isFilled
@@ -512,6 +506,6 @@ export function ResultCard({ chartRef, ...p }: ResultCardProps): JSX.Element {
           </div>
         </Section>
       )}
-    </section>
+    </div>
   );
 }

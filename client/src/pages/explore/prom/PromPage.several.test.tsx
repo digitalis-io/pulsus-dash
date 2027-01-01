@@ -35,8 +35,11 @@ import {
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import { renderApp } from '../../../test/renderApp';
 import {
+  alertButton,
+  boardButton,
   card,
   field,
+  hintOf,
   keys,
   later,
   press,
@@ -60,7 +63,7 @@ describe('unit:prom-several ticks', () => {
     const p = await page(A);
     await settled(2);
     expect(inHand()).toBeNull();
-    expect(document.querySelector('[data-several], [data-query]')).toBeNull();
+    expect(document.querySelector('[data-several], [data-query]:not(section)')).toBeNull();
     expect(names()).toEqual(['x', 'y'].reverse());
     expect(p.asked).toHaveLength(1);
   });
@@ -190,7 +193,9 @@ describe('unit:prom-several add, copy, hide', () => {
     await waitFor(() => {
       expect(p.all()).toEqual([A, '']);
     });
-    expect(inHand()).toBe('B');
+    await waitFor(() => {
+      expect(inHand()).toBe('B');
+    });
     expect(textbox()).toHaveValue('');
     // The lists begin anew: no metric is chosen.
     expect(card('metric').querySelector('[data-state="on"]')).toBeNull();
@@ -756,24 +761,17 @@ describe('unit:compare-run on the page', () => {
   });
 });
 
-describe('unit:prom-several what Save takes along', () => {
-  const open = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    return screen.findByRole('menu', { name: 'Save' });
-  };
-  const notes = () => document.querySelector('[data-save-notes]')?.textContent ?? '';
-
+describe('unit:prom-several what goes along to an alert and a board', () => {
   it('says which query an alert is about, and that yesterday stays', async () => {
     const p = await page(A, `${more(B)}&cmp=1d&line=7`);
     await settled(4);
     fireEvent.click(await other('B'));
-    const menu = await open();
-    expect(notes()).toContain('An alert is about one query: B');
-    expect(notes()).toContain('1d earlier stay here');
+    expect(hintOf(alertButton())).toContain('An alert is about one query: B');
+    expect(hintOf(alertButton())).toContain('1d earlier stay here');
     // The page of the rule takes it out of the entry.
     const states: unknown[] = [];
     p.router.subscribe((x) => void states.push(x.location.state));
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Alert me' }));
+    fireEvent.click(alertButton());
     await waitFor(() => {
       expect(p.router.state.location.pathname).toContain('/alerts/rules/new');
     });
@@ -787,7 +785,14 @@ describe('unit:prom-several what Save takes along', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^B · .*"y"}: / }));
     const states: unknown[] = [];
     p.router.subscribe((x) => void states.push(x.location.state));
-    fireEvent.click(await screen.findByRole('button', { name: 'Create alert' }));
+    // Of the Inspector, not of the page.
+    const alert = await waitFor(() => {
+      const all = screen.getAllByRole('button', { name: 'Create alert' });
+      const own = all.find((b) => b.closest('[data-bar-actions]') === null);
+      expect(own).toBeDefined();
+      return own as HTMLElement;
+    });
+    fireEvent.click(alert);
     await waitFor(() => {
       expect(states.some((x) => typeof x === 'object' && x !== null && 'prefill' in x)).toBe(true);
     });
@@ -800,36 +805,26 @@ describe('unit:prom-several what Save takes along', () => {
     const p = await page('a1', `${more('a2', '')}&letters=BEF&hide=E`);
     await settled(2);
     fireEvent.click(await other('F'));
-    const menu = await open();
-    expect(notes()).toContain('Query F has nothing chosen yet.');
-    expect(notes()).toContain('A panel gets the queries that are shown.');
-    expect(notes()).not.toContain('letters A to D');
-    expect(within(menu).getByRole('menuitem', { name: /^Alert me/ })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(hintOf(alertButton())).toContain('Query F has nothing chosen yet.');
+    expect(alertButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(hintOf(boardButton())).toContain('A panel gets the queries that are shown.');
+    expect(hintOf(boardButton())).not.toContain('letters A to D');
     fireEvent.click(button('Show query E'));
     await settled(4);
-    await open();
-    expect(notes()).toContain('letters A to D');
+    expect(hintOf(boardButton())).toContain('letters A to D');
     expect(p.all()).toHaveLength(3);
   });
 
   it('five don’t go on a panel; one query has nothing to say', async () => {
     await page('a1', more('a2', 'a3', 'a4', 'a5'));
     await settled(10);
-    const menu = await open();
-    expect(notes()).toContain('A panel holds four queries');
-    expect(within(menu).getByRole('menuitem', { name: /^Add to a board/ })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    expect(hintOf(boardButton())).toContain('A panel holds four queries');
+    expect(boardButton()).toHaveAttribute('aria-disabled', 'true');
     cleanup();
     await page(A);
     await settled(2);
-    await open();
-    expect(notes()).toBe('');
+    expect(hintOf(boardButton())).toBe('');
+    expect(hintOf(alertButton())).toBe('');
   });
 });
 
