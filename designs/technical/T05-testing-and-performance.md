@@ -798,6 +798,7 @@ the merge train), nightly (release blocker).
 | `unit:traces-find-page` | SRF-040, SRF-084, SRF-085, T09-023, T09-025: the page that finds traces on the stub: each control with its exact text, the list, the picture by the keys and as a table, the traces; nothing but names in the steps; a list that fails, a split that never comes, no day before, a query that is refused, nothing found, a long time; what each answer belongs to after another time or selection and during a refresh; values pressed before their numbers are there, edits that are refused; our events, with the hand, a finger and the keys |
 | `prop:traces-box` | SRF-084, T09-025: thousands of made-up queries: whatever is pressed in the box of one condition, the text before and after it stays, and its step |
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
+| `unit:map-first` | SRF-087, T23-047: the map of 100 requests and what it says of itself, that of all in its place without moving what is read, one that fails or is late; what it is told apart by before that is known |
 | `unit:map-layout`, `unit:sentences` | T23-047: the map of calls: both sides of each limit of what needs a look, at most 60 boxes and none lost, columns by the cases that the server has, the same data the same map, a refresh moves nothing; who is named and who waits |
 | `prop:map-truth` | T23-047, SRF-087: thousands of made-up small answers with what is down, slow, called seldom, failing for its callers only, or maybe called: the sentence, the boxes, the list, the table, joined boxes, what joins them after reads that failed, and the columns after some refreshes, against one plain account of what is true |
 | `unit:map-ways` | SRF-087: the queries that a box or a line leads to, from any query: just those of its requests that go through it, judged by what each finds |
@@ -2389,3 +2390,4 @@ Meta-testing:
 | 1.263-rc | 2027-01-01 | §7.1 the gates of the map of calls: `unit:map-layout`, `unit:sentences`, `prop:map-truth`, `unit:map-ways`, `unit:map-page`, `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` |
 | 1.264-rc | 2027-01-01 | §7.1 `unit:map-scene`, `e2e:landscape` |
 | 1.265-rc | 2027-01-01 | §7.1: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:log-fields-sheet`, `e2e:log-line-texts` |
+| 1.266-rc | 2027-01-01 | §7.1 `unit:map-first` |

@@ -244,9 +244,9 @@ hide them: while the run is folded those below its steps, too. The number beside
 |---|---|
 | `../needs.ts` | `needOf`: what needs a look, the one rule of the map and the page that finds traces |
 | `../reads.ts` | the reads that both pages have, `splits` and `tags`, and `ask`: a place at the page's gate, and one more try while the server is busy |
-| `MapPage.tsx` | what the map is told apart by, and what stands there without one. That `splits` failed isn't the same as that nothing splits: then there is an error and no map |
+| `MapPage.tsx` | what the map is told apart by, and what stands there without one. It begins with what did best the last time (`usual.ts`, `pulsus-dash.mapSplits`, by tenant), or a choice from 50 requests, and asks for the whole of `splits` when the map is there; what it began with stays while it is among those. That `splits` failed isn't the same as that nothing splits: then there is an error and no map |
 | `join.ts` | what joins over 60 boxes: the attribute and its value for each box, kept while the question is the same. One read tells them for all steps; what it lacks, or all when it is refused for too many values, is asked for by name, and so is only what is new after a refresh. What couldn't be read is joined by distance, and `failed` says so |
-| `useMap.ts` | the read of `calls`, then `join.ts`. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
+| `useMap.ts` | the read of `calls`, then `join.ts`. A question without a map asks for 100 traces first (`isPart`), then for 1,000; for these at once after 5 s, or if the first read fails. `next` is the whole map while the first one stays, until `Map.tsx` finds that no box would move that is read, and calls `take`. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
 | `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); `troublesOf` has all of these in one order, by which words, colours, list and table go; `usualRate`; what is `around` a box |
 | `fold.ts` | at most 60 boxes. Single, in this order: what is chosen with those beside it, what needs a look or fails, what was single before. 16 places are left for joined ones |
 | `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
@@ -283,6 +283,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `prop:map-truth` | thousands of made-up answers: all that is said of each box is true, and nothing that is wrong is left out: `pages/traces/map/map.property.test.ts`. A seed that fails goes into `KEPT` |
 | `unit:map-ways` | what a box leads to, judged by the requests that are found: `pages/traces/map/asks.test.ts` |
 | `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
+| `unit:map-first` | the first map and the whole one, and what it begins to be told apart by: `pages/traces/map/MapFirst.test.tsx` |
 | `unit:map-scene` | the map standing: `pages/traces/map/scene.test.ts` |
 | `e2e:landscape` | the same on the engine, in its suite: `e2e/service-map-3d.spec.ts` |
 | `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` | the same in a browser, and through the server: `e2e/service-map.spec.ts`, `service-map-http.spec.ts`, `golden-service-map.spec.ts` |

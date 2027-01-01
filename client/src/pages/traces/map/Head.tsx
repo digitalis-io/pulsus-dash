@@ -85,7 +85,7 @@ export function Head(p: {
               : tm('fact.calls', { n: count(all.lines.length) })}
           </span>
           <span>{tm(hasUsual ? 'fact.usual' : 'fact.noUsual')}</span>
-          <span className={cx(styles['split'])}>
+          <span className={p.next === null ? undefined : cx(styles['split'])}>
             <span>{tracesWords(answer)}</span>
             {p.next !== null && (
               <Button variant="ghost" className={cx(styles['by'])} onPress={p.onNext}>
