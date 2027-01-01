@@ -516,6 +516,7 @@ func TestTraceCallsMemory(t *testing.T) {
 	for _, ownPlaces := range []bool{true, false} {
 		var sent, n atomic.Int64
 		long := strings.Repeat("v", 1000)
+		meter := newLiveMeter(25)
 		up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 			q := r.Form.Get("q")
 			if strings.Contains(q, "| compare(") {
@@ -538,6 +539,9 @@ func TestTraceCallsMemory(t *testing.T) {
 			for i, id := range ids {
 				_, _ = fmt.Fprintf(w, `%s{"traceID":%q,"startTimeUnixNano":"1767268800000000000","durationMs":5,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps) //nolint:gosec // made-up numbers of a test
 				for s := range steps {
+					if s == steps/2 {
+						meter.look()
+					}
 					own, place := strconv.FormatInt(n.Add(1), 10), "a"
 					if ownPlaces {
 						place = own + long
@@ -557,7 +561,8 @@ func TestTraceCallsMemory(t *testing.T) {
 		})
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 		var x api.TraceCallsResponse
-		held := heldWhile(func() { x = ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, "")) })
+		x = ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, ""))
+		held := meter.held(t)
 		t.Logf("%d MB answered by the source, at most %.1f MB live", sent.Load()>>20, float64(held)/(1<<20))
 		if sent.Load() < 100<<20 || held > 40<<20 || x.Traces != 1000 {
 			t.Errorf("%d bytes answered, %d live, %d traces", sent.Load(), held, x.Traces)

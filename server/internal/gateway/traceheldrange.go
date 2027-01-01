@@ -287,13 +287,14 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 type heldNs struct {
 	ns                    map[pulsusdb.TraceValue]int64
 	about, doubt, unnamed bool
-	unusable              int // steps
+	steps, unusable       int
 }
 
 func heldNsOf(x *pulsusdb.StepsOf, split traceplan.Attribute) (h heldNs) {
 	if h.unusable = x.Unusable; len(x.Steps) == 0 {
 		return h
 	}
+	h.steps = len(x.Steps)
 	s := heldIn(x, split)
 	t := tracefacts.NewTree(s.n, s.step)
 	path := t.Path()
@@ -330,7 +331,10 @@ func (c *sliceCount) add(h heldNs) {
 		c.doubt++
 		return
 	}
-	if len(h.ns) == 0 { // it took no time, or may still run: nobody held it
+	if len(h.ns) == 0 { // nobody held it
+		if h.steps > 0 {
+			c.instant++
+		}
 		return
 	}
 	c.traces++
@@ -399,7 +403,7 @@ func heldRangeAnswer(times []timeSlice, done []*heldSlice, failed []error) (api.
 			continue
 		}
 		all.about, all.doubt, all.unnamed, all.more = all.about+x.about, all.doubt+x.doubt, all.unnamed+x.unnamed, all.more || x.more
-		all.unfound, all.unusable = all.unfound+x.unfound, all.unusable+x.unusable
+		all.unfound, all.unusable, all.instant = all.unfound+x.unfound, all.unusable+x.unusable, all.instant+x.instant
 		if x.stopped {
 			stopped++
 		}
@@ -434,6 +438,9 @@ func heldRangeAnswer(times []timeSlice, done []*heldSlice, failed []error) (api.
 	}
 	if all.doubt > 0 {
 		s.info(counted(all.doubt, "trace isn't counted, since nobody can tell who held it", "traces aren't counted, since nobody can tell who held them"))
+	}
+	if all.instant > 0 {
+		s.info(counted(all.instant, "trace isn't counted, since its first step has no length: it may still run", "traces aren't counted, since their first steps have no length: they may still run"))
 	}
 	if all.unnamed > 0 {
 		s.info(counted(all.unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))

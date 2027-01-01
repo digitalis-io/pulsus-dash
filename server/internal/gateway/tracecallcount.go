@@ -84,7 +84,6 @@ const (
 type outsideText struct {
 	known      map[pulsusdb.TraceValue]int16
 	texts      []pulsusdb.TraceValue
-	refused    bool                      // there was one that isn't held
 	sent       map[int16]int64           // calls that nobody recorded taking, by text
 	fresh      int64                     // of these, those with a text that the step above doesn't have
 	inner      int64                     // the same of steps within a place that send nothing
@@ -103,6 +102,7 @@ type callCount struct {
 	traces, parts, orphans, unnamed, otherSide, dropped int
 	seen                                                int // traces that were answered
 	unusable                                            int // steps
+	refused                                             int // calls that nobody took, with a text of the attribute that was asked for that can't be held
 	matched, matchedWhole                               int64
 	at                                                  map[pulsusdb.TraceValue]int32
 	places                                              []*callPlace
@@ -155,11 +155,13 @@ func (c *callCount) text(s *pulsusdb.StepOf, k int) int16 {
 	if v.Type == "" || v.Type == "string" && v.Value == "" {
 		return noText
 	}
-	x := &c.texts[k]
+	x, most := &c.texts[k], callTextsHeld
+	if asked {
+		most = callBoxes
+	}
 	at, ok := x.known[v]
 	if !ok {
-		if v.Type == pulsusdb.ListValue || v.Type != "string" && !asked || len(v.Value) > callTextLength || len(x.texts) == callTextsHeld {
-			x.refused = true
+		if v.Type == pulsusdb.ListValue || v.Type != "string" && !asked || len(v.Value) > callTextLength || len(x.texts) == most {
 			return refusedText
 		}
 		at = int16(len(x.texts)) //nolint:gosec // few
@@ -353,6 +355,9 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 		return
 	}
 	c.hasSent(s)
+	if c.fixed && s.texts[0] == refusedText {
+		c.refused++
+	}
 	k := sendKind{from: s.in, name: s.name, texts: s.texts}
 	sum := c.sent[k]
 	if sum == nil {
@@ -516,6 +521,17 @@ func (c *callCount) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftO
 	boxes, scale, err := c.boxes(n, s)
 	if err != nil {
 		return err
+	}
+	if n.exact {
+		beside := 0
+		for _, b := range boxes {
+			if b.sampled && b.count > 0 {
+				beside++
+			}
+		}
+		if beside > 0 {
+			s.info(counted(beside, "value has no step that says that it took a call, so its numbers are the sample's, without a day before", "values have no step that says that they took a call, so their numbers are the sample's, without a day before"))
+		}
 	}
 	links := c.links(boxes[:len(c.places)], &boxes, out, scale)
 	c.say(s)
@@ -782,6 +798,9 @@ func (c *callCount) say(s *leftOut) {
 	}
 	if c.otherSide > 0 {
 		s.info(counted(c.otherSide, "call has no step of who took it, and is counted for where others like it go", "calls have no step of who took them, and are counted for where others like them go"))
+	}
+	if c.refused > 0 {
+		s.info(counted(c.refused, "call has a value of the attribute that was asked for which can't name a box: it is too long, a list, or one of too many", "calls have values of the attribute that was asked for which can't name a box: they are too long, lists, or too many"))
 	}
 	if c.unnamed > 0 {
 		s.info(counted(c.unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))

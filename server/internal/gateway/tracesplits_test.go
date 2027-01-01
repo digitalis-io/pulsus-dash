@@ -158,6 +158,7 @@ func TestTraceSplitsMemory(t *testing.T) {
 		t.Skip("it measures")
 	}
 	var sent atomic.Int64
+	meter := newLiveMeter(25)
 	places := []string{"a", "b", "c"}
 	up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -168,6 +169,9 @@ func TestTraceSplitsMemory(t *testing.T) {
 		if isWhole(r.URL.Path) {
 			write(`{"resourceSpans":[`)
 			for i := range 3000 {
+				if i%250 == 0 {
+					meter.look()
+				}
 				write(`%s{"resource":{"attributes":[{"key":"hall","value":{"stringValue":"%s"}}]},"scopeSpans":[{"spans":[{"spanId":"%016x","startTimeUnixNano":"5","endTimeUnixNano":"6","name":"x","kind":2,"attributes":[`,
 					strings.Repeat(",", min(1, i)), places[i%3], i+1)
 				for k := range 59 {
@@ -191,6 +195,9 @@ func TestTraceSplitsMemory(t *testing.T) {
 		for i, id := range ids {
 			write(`%s{"traceID":"%s","startTimeUnixNano":"1767268800000000000","durationMs":5,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps)
 			for s := range steps {
+				if s == steps/2 {
+					meter.look()
+				}
 				var own []string
 				if strings.Contains(q, ".hall") {
 					own = append(own, lbl("hall", "stringValue", places[s%3]))
@@ -207,7 +214,8 @@ func TestTraceSplitsMemory(t *testing.T) {
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
 	var x api.TraceSplitsResponse
 	start := time.Now()
-	held := heldWhile(func() { x = ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, "")) })
+	x = ofList[api.TraceSplitsResponse](t, h, "splits", listBody(firstSteps, ""))
+	held := meter.held(t)
 	t.Logf("%d MB answered by the source in %v, at most %.1f MB live", sent.Load()>>20, time.Since(start).Round(time.Millisecond), float64(held)/(1<<20))
 	if held > 64<<20 || x.Traces != 200 || len(x.Items) != 20 || x.Completeness.Truncated {
 		t.Errorf("%d bytes live, %d traces, %d attributes, %+v", held, x.Traces, len(x.Items), x.Completeness)

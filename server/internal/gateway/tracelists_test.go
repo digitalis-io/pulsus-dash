@@ -436,7 +436,7 @@ func TestTraceListsHostile(t *testing.T) {
 	}
 	for _, r := range fake.Requests() {
 		q := r.Form.Get("q")
-		if q == firstSteps || byIDs(q) && strings.Contains(q, "| compare(") { // these have no attribute
+		if q == firstSteps || strings.Trim(q, "{ }") == "" || byIDs(q) && strings.Contains(q, "| compare(") { // these have no attribute
 			continue
 		}
 		if _, rest, ok := strings.Cut(q, `span."a`); !ok || strings.Contains(q, "\n") || strings.HasPrefix(rest, `"`) {

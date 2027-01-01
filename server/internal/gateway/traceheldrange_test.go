@@ -407,6 +407,7 @@ func TestTraceHeldRangeMemory(t *testing.T) {
 	}
 	var n, sent atomic.Int64
 	long := strings.Repeat("v", 1000)
+	meter := newLiveMeter(25)
 	up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		var ids []string
@@ -421,6 +422,9 @@ func TestTraceHeldRangeMemory(t *testing.T) {
 			}
 			_, _ = fmt.Fprintf(w, `%s{"traceID":%q,"startTimeUnixNano":"1767268800000000000","durationMs":100,"spanSets":[{"matched":%d,"spans":[`, strings.Repeat(",", min(1, i)), id, steps) //nolint:gosec // made-up numbers of a test
 			for s := range steps {
+				if s == steps/2 {
+					meter.look()
+				}
 				var own []string
 				if ids != nil {
 					own = []string{lbl("service.name", "stringValue", strconv.FormatInt(n.Add(1), 10)+long)}
@@ -434,7 +438,8 @@ func TestTraceHeldRangeMemory(t *testing.T) {
 	})
 	a, _, ask := clocked(t, up, listTo+3_600_000)
 	var x api.TraceHeldRangeResponse
-	held := heldWhile(func() { x = ask(slicedBody(`{ }`, listTo-dayMs, listTo, 48, "")) })
+	x = ask(slicedBody(`{ }`, listTo-dayMs, listTo, 48, ""))
+	held := meter.held(t)
 	t.Logf("%d MB answered by the source, at most %.1f MB live, %d kB kept", sent.Load()>>20, float64(held)/(1<<20), a.slices.bytes>>10)
 	if sent.Load() < 100<<20 || held > 40<<20 || len(x.Slices) != 48 {
 		t.Errorf("%d bytes answered, %d live, %d slices", sent.Load(), held, len(x.Slices))

@@ -29,7 +29,7 @@ func TestTraceCallsKeys(t *testing.T) {
 	} {
 		names := []string{senders("to", "bank", "post")}
 		for i := range c.n {
-			names = append(names, senders(fmt.Sprintf("%s%d", c.keys, i), "x", "y"))
+			names = append(names, senders(c.keys+strings.Repeat("s", i), "x", "y"))
 		}
 		src := callSource{weight: 1, traces: slices.Repeat([][]callStep{trace}, 300), outside: strings.Join(names, ",")}
 		up := newLogUpstream(t, src.serve)

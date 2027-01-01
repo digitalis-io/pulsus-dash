@@ -90,6 +90,9 @@ func (a *analysisRoutes) serveCalls(w http.ResponseWriter, r *http.Request) {
 
 func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c callsAsked) (out api.TraceCallsResponse, err error) {
 	s := newLeftOut()
+	if now := a.q.now().UnixMilli(); q.from < now { // what hasn't been has no calls
+		q.to = min(q.to, now)
+	}
 	every, _ := q.steps.AllSteps()
 	countable := every.Whole()
 	if countable { // also the requests whose first step was lost, since the source counts their steps, too
@@ -166,8 +169,9 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	if c.outside != nil {
 		names = append([]traceplan.Attribute{*c.outside}, names...)
 	}
-	count := newCallCount(c.split, names[:min(len(names), callOutside)], c.outside != nil)
-	count.blind = first > 0 && (failed[0] != nil || ofNames.Stopped)
+	names, unread := fittingNames(c, names, s)
+	count := newCallCount(c.split, names, c.outside != nil)
+	count.blind = unread || first > 0 && (failed[0] != nil || ofNames.Stopped)
 	reads, ofSteps, err := a.callReads(q, q.listWindow, sample, count)
 	if err != nil {
 		return out, err
@@ -257,6 +261,32 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 		}
 	}
 	return out, missed, nil
+}
+
+// fittingNames leaves out the attributes that the rule chose and that can't be asked for: one that no query may name, and the last ones until as many traces
+// fit a read as without them. What was asked for stays, and is refused if it must be. unread: some were left out.
+func fittingNames(c callsAsked, names []traceplan.Attribute, s *leftOut) (_ []traceplan.Attribute, unread bool) {
+	chosen := 0 // the first ones were asked for
+	if c.outside != nil {
+		chosen = 1
+	}
+	all := len(names)
+	names = slices.DeleteFunc(names, func(at traceplan.Attribute) bool { return (c.outside == nil || at != *c.outside) && !askable(at) })
+	reserved := all - len(names)
+	s.reserved(reserved)
+	names = names[:min(len(names), callOutside)]
+	var split []traceplan.Attribute
+	if c.split.Scope != "" {
+		split = []traceplan.Attribute{c.split}
+	}
+	most, long := traceplan.IDsPerRead(append(split, names[:min(chosen, len(names))]...), callIDs), 0
+	for len(names) > chosen && traceplan.IDsPerRead(slices.Concat(split, names), callIDs) < most {
+		names, long = names[:len(names)-1], long+1
+	}
+	if long > 0 {
+		s.info(counted(long, "attribute wasn't looked at: its name is too long", "attributes weren't looked at: their names are too long"))
+	}
+	return names, reserved+long > 0
 }
 
 // callReads are the reads of the steps of a sample, which count counts, each when it has ended. comps are what they then say of themselves.

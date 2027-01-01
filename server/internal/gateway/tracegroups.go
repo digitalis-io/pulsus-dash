@@ -121,7 +121,8 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 	}
 	s := newLeftOut(now.comps[0], now.comps[1])
 	var more []func(context.Context) error
-	if g.usual && q.from >= dayMs {
+	hasUsual := g.usual && q.from >= dayMs && !now.stopped() // beside a part of now the day before would look like a fall
+	if hasUsual {
 		more = a.readGroups(q, q.steps.Then, g.by, q.from-dayMs, q.to-dayMs, &before)
 	}
 	var lines []*pulsusdb.TraceSeries
@@ -137,7 +138,9 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 	if err != nil {
 		return out, err
 	}
-	hasUsual := g.usual && q.from >= dayMs
+	if g.usual && now.stopped() {
+		s.missing("the count stopped early, so it isn't compared with the day before")
+	}
 	if hasUsual {
 		switch n, _ := counting(failed[:2]); {
 		case n > 0:

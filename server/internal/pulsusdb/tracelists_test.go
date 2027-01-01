@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
 )
 
 func numbersOf(t *testing.T, body string) ([]TraceNumber, Completeness, error) {

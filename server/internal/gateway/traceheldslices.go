@@ -64,6 +64,7 @@ type heldSlice struct {
 	more    bool // values were left out
 
 	unusable int // steps that were left out
+	instant  int // traces that were left out: the first step has no length
 	// The source stopped a read early, or didn't find a trace again: asked anew the slice may be another one, so it isn't kept.
 	stopped bool
 	unfound int
