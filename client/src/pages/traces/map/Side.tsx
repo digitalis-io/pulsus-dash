@@ -18,8 +18,17 @@ import { StateEncoding } from '../../../theme/stateEncoding';
 import { took } from '../../../traces/draw/took';
 import { Marked } from '../../explore/browse/TrayRow';
 import { conditionOf, findHref, through, throughBoth } from './asks';
-import { byNeed, byRate, isBad, isHinted, type MapBox, type MapData, type MapLine } from './boxes';
-import type { Chosen } from './Stage';
+import {
+  byNeed,
+  byRate,
+  isBad,
+  isHinted,
+  isMaybe,
+  type MapBox,
+  type MapData,
+  type MapLine,
+} from './boxes';
+import { MAYBE, type Chosen } from './Stage';
 import { useBoxLogs } from './useBoxLogs';
 import type { MapScope } from './useMap';
 import { nameOf, percent, rateWords, stateWords, subWords, waitWords } from './words';
@@ -88,7 +97,7 @@ function Mark({ box: b }: { readonly box: MapBox }): JSX.Element {
       data-state={isHinted(b) ? 'few' : ''}
       aria-hidden="true"
     >
-      {StateEncoding[state].glyph}
+      {isMaybe(b) ? MAYBE : StateEncoding[state].glyph}
     </i>
   );
 }
@@ -119,7 +128,7 @@ function Row(p: {
   );
 }
 
-const isIll = (b: MapBox): boolean => b.look === 'failed' || isHinted(b);
+const isIll = (b: MapBox): boolean => b.look === 'failed' || b.look === 'untold' || isHinted(b);
 
 function List(p: SideProps): JSX.Element {
   const { all, by, missing, findRef } = p;
@@ -137,7 +146,8 @@ function List(p: SideProps): JSX.Element {
   const isSearch = words.trim() !== '';
   const look = isSearch ? [] : found.filter((x) => x.box.look !== null);
   const seen = isSearch ? [] : found.filter((x) => x.box.seen !== null);
-  const few = isSearch ? [] : found.filter((x) => isHinted(x.box) && x.box.seen === null);
+  const few = isSearch ? [] : found.filter((x) => x.box.look === null && x.box.few);
+  const maybe = isSearch ? [] : found.filter((x) => x.box.look === null && isMaybe(x.box));
   const rest = isSearch ? found : found.filter((x) => x.box.look === null && !isHinted(x.box));
   const row = ({ box, name }: (typeof named)[number]): JSX.Element => (
     <Row
@@ -154,7 +164,14 @@ function List(p: SideProps): JSX.Element {
   );
   const room = whole ? Infinity : SHOWN;
   const part = (
-    id: 'side.look' | 'side.seen' | 'side.few' | 'side.others' | 'side.all' | 'side.found',
+    id:
+      | 'side.look'
+      | 'side.seen'
+      | 'side.few'
+      | 'side.maybe'
+      | 'side.others'
+      | 'side.all'
+      | 'side.found',
     of: readonly (typeof named)[number][],
   ): JSX.Element | null =>
     of.length === 0 ? null : (
@@ -206,10 +223,11 @@ function List(p: SideProps): JSX.Element {
         {part('side.look', look)}
         {part('side.seen', seen)}
         {part('side.few', few)}
+        {part('side.maybe', maybe)}
         {part(
           isSearch
             ? 'side.found'
-            : look.length + seen.length + few.length > 0
+            : look.length + seen.length + few.length + maybe.length > 0
               ? 'side.others'
               : 'side.all',
           rest,
@@ -337,6 +355,11 @@ function NoWay({
   );
 }
 
+const untoldWords = (u: NonNullable<MapBox['untold']>): string =>
+  u.count === 1
+    ? tm('facts.untold.one')
+    : tm('facts.untold', { n: count(u.count), failed: percent(u.failed) });
+
 function aboutWords(b: MapBox): readonly string[] {
   if (b.gone) return [tm('facts.gone')];
   const n = count(b.count);
@@ -348,6 +371,7 @@ function aboutWords(b: MapBox): readonly string[] {
         : [tm(b.value === null ? 'facts.unnamed' : 'facts.outside')]),
     ...(b.tier === null && b.of.length === 0 ? [tm('facts.uncalled')] : []),
     ...(b.seen === null ? [] : [tm('facts.seen', { n: percent(b.seen) })]),
+    ...(b.untold === null ? [] : [untoldWords(b.untold)]),
     b.few && b.of.length === 0
       ? tm('facts.few', { n })
       : tm(b.sampled || !b.recorded ? 'facts.sampled' : 'facts.counted', { n }),

@@ -104,6 +104,7 @@ export function withGone(now: MapData, before: readonly MapBox[], most: number):
     look: null,
     few: false,
     seen: null,
+    untold: null,
   };
   return {
     boxes: [...now.boxes, ...gone.map((b) => ({ ...b, ...none, usual: null, gone: true }))],

@@ -578,7 +578,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0 calc(var(--space-1) + var(--space-0-5));
-  justify-content: center;
+  justify-content: safe center;
   height: 1lh;
   overflow: hidden;
   color: var(--text-muted);
@@ -606,6 +606,25 @@
   opacity: 1;
 }
 
+/* It may fail: half the colour, in stripes, and the ink of a box that is well. */
+.box[data-look='untold'] {
+  color: var(--text);
+}
+
+.box[data-look='untold']::before {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--hue) 0 var(--space-1),
+    transparent var(--space-1) var(--space-2)
+  );
+  opacity: 0.3;
+}
+
+.box[data-look='untold']::after {
+  border: calc(var(--border-hairline) * 2) dashed var(--hue);
+  opacity: 1;
+}
+
 .box[data-look] > small {
   color: inherit;
 }
@@ -613,6 +632,11 @@
 .box[data-few]::after {
   border: calc(var(--border-hairline) * 2) solid var(--state-colour);
   opacity: 1;
+}
+
+/* Not known who was called: its edge is broken, as what is known of it is. */
+.box[data-few][data-maybe]::after {
+  border-style: dashed;
 }
 
 .box[data-few] > small {
@@ -626,6 +650,11 @@
 .box[data-kind='outside']::after {
   border: var(--border-hairline) dashed var(--text-muted);
   opacity: 0.8;
+}
+
+.box[data-kind='outside'][data-few]::after {
+  border: calc(var(--border-hairline) * 2) dashed var(--state-colour);
+  opacity: 1;
 }
 
 .box:is([data-kind='outside'], [data-kind='gone']):not([data-look])::before {
@@ -669,6 +698,10 @@
 
 .box[data-dim]:not([data-look], [data-few])::after {
   opacity: 0.25;
+}
+
+.box[data-dim]:is([data-few], [data-look='untold'])::after {
+  opacity: 0.35;
 }
 
 .box[data-dim] > *,

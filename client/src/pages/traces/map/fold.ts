@@ -94,6 +94,7 @@ function joined(j: JoinedBy, of: readonly MapBox[]): MapBox {
     look: sorted[0]?.look ?? null,
     few: sorted[0]?.look === null && of.some(isHinted),
     seen: null,
+    untold: null,
     of: sorted,
     joined: j,
     gone: false,
@@ -149,7 +150,7 @@ export function fold(
     place.get(b.key) ??
     (b.look !== null
       ? place.size
-      : isHinted(b)
+      : b.few || b.seen !== null
         ? place.size + 1
         : was.has(b.key)
           ? place.size + 2

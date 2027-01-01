@@ -149,7 +149,7 @@ describe('unit:map-page', () => {
       '90 % of the calls that nobody is known to have taken fail. They may have been to bank.',
     );
     expect(screen.getByText(/^300 calls have no step of who took them/)).toBeInTheDocument();
-    await user.click(box(/^bank, perhaps 67 % failed, 1\/s$/));
+    await user.click(box(/^bank, 67 % may fail, 1\/s$/));
     await settled();
     expect(
       side().getByText(/^300 more calls may have been to it, and 90 % of them failed/),
@@ -278,8 +278,8 @@ describe('unit:map-page', () => {
     const { user } = renderApp(page('&by=resource.k8s.pod.name'));
     const m = within(await map());
     expect(m.getAllByRole('button').length).toBeLessThanOrEqual(60);
-    expect(screen.getByText(/^262 joined in 20 boxes$/)).toBeInTheDocument();
-    expect(sentence()).toHaveTextContent('Nothing stands out, but 2 fail often in few calls.');
+    expect(screen.getByText(/^261 joined in 20 boxes$/)).toBeInTheDocument();
+    expect(sentence()).toHaveTextContent('Nothing stands out, but 3 fail often in few calls.');
     await user.click(m.getByRole('button', { name: /^made-up-identity, 14 boxes/ }));
     await settled();
     await user.click(side().getByRole('button', { name: /^made-up-identity-03/ }));

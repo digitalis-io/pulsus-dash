@@ -5,8 +5,12 @@ export const mapMessages = {
   // The sentence.
   'said.failed': '{who} fails {n} % of its calls.',
   'said.slow': '{who} takes {ns}, {n} × usual.',
-  'said.unnamed':
-    'What recorded nothing fails {n} % of its calls, and it isn’t known who was called.',
+  'said.unnamed': '{n} % of the calls that nobody is known to have taken fail.',
+  'said.unnamed.to':
+    '{n} % of the calls that nobody is known to have taken fail. They may have been to {who}.',
+  'said.untold': 'Up to {n} % of the calls to {who} fail: nobody is known to have taken them.',
+  'said.others': '{n} others',
+  'said.or': '{a} or {b}',
   'said.wait.1': '{a} waits for it.',
   'said.wait.2': '{a} waits for it, and {b} waits for {a}.',
   'said.wait.3': '{a} waits for it, and {b} and {c} wait for {a}.',
@@ -70,6 +74,7 @@ export const mapMessages = {
   'key.calls': 'calls, thicker is more',
   'key.bad': 'calls that fail',
   'key.failed': 'fails',
+  'key.untold': 'may fail, not known who was called',
   'key.slow': 'slower than usual',
   'key.outside': 'records nothing itself',
   'key.joined': 'several in one box',
@@ -77,12 +82,15 @@ export const mapMessages = {
   // A box.
   'box.failed': '{n} % failed',
   'box.seen': '{n} % fail for callers',
+  'box.untold': '{n} % may fail',
   'box.times': '{n} × usual',
   'box.gone': 'not seen now',
   'box.look': '{n} need a look',
   'box.look.one': '1 needs a look',
   'box.few': '{n} fail often',
   'box.few.one': '1 fails often',
+  'box.maybe': '{n} may fail',
+  'box.maybe.one': '1 may fail',
   'box.some': '{n} boxes',
   'name.none': 'without {by}',
   'name.unnamed': 'not recorded',
@@ -100,6 +108,7 @@ export const mapMessages = {
   'side.find': 'Find on the map',
   'side.look': 'Need a look ({n})',
   'side.seen': 'Fail for their callers ({n})',
+  'side.maybe': 'May fail, not known who was called ({n})',
   'side.few': 'Fail often in few calls ({n})',
   'side.others': 'Others ({n})',
   'side.all': 'All ({n})',
@@ -120,6 +129,10 @@ export const mapMessages = {
   'facts.few': 'Of {n} calls only, too few to say that it needs a look.',
   'facts.seen':
     'Its callers see {n} % of these calls fail, and it says nothing of that: its answers came too late, or never.',
+  'facts.untold':
+    '{n} more calls may have been to it, and {failed} % of them failed: others like them went there. They aren’t in these numbers, and stand at “not recorded”.',
+  'facts.untold.one':
+    'One more call may have been to it: others like it went there. It isn’t in these numbers, and stands at “not recorded”.',
   'facts.outside': 'It sends no steps of its own. These are the numbers of those that call it.',
   'facts.unnamed':
     'These calls were taken by nobody that records steps, and their callers don’t say who it was. Some may have been meant for a box on this map.',
@@ -171,6 +184,7 @@ export const mapMessages = {
   'state.failed': 'fails',
   'state.slow': 'slow',
   'state.seen': 'fails for callers',
+  'state.untold': 'may fail',
   'state.few': 'fails, few calls',
   // Spoken.
   'say.box': '{name}, {rate}{state}. Called by {by}. Calls {to}.',

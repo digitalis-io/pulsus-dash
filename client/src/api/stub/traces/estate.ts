@@ -178,21 +178,23 @@ function byPlace(req: CallsRequest): Calls {
         : { attribute: naming, recorded: false, sampled: true }),
     });
   }
-  // What the made-up mail is handed to, its callers don't say.
-  const mail = at.get('mail') ?? 0;
-  const lost = Math.round(1.5 * n);
+  // With slow requests some calls of the orders nobody took, and the orders don't say whom they called. Others of their name went to the mail.
+  const [orders, mail] = [at.get('orders') ?? 0, nodes[at.get('mail') ?? 0]];
+  const lost = Math.round(0.6 * now.of.filter((r) => r.slow).length);
+  if (mail !== undefined && lost > 0) mail.untold = { count: lost, failed: 1 };
   const unnamed = nodes.length;
-  nodes.push({
-    id: unnamed,
-    value: null,
-    tier: 4,
-    count: lost,
-    failed: 0.02,
-    rate: lost / seconds,
-    p95_ns: 310 * MS,
-    recorded: false,
-    sampled: true,
-  });
+  if (lost > 0)
+    nodes.push({
+      id: unnamed,
+      value: null,
+      tier: 3,
+      count: lost,
+      failed: 1,
+      rate: lost / seconds,
+      p95_ns: 5000 * MS,
+      recorded: false,
+      sampled: true,
+    });
   const sums = new Map<string, Calls['calls'][number]>();
   for (const [a, b, often, sent] of CALLS) {
     const [from, to] = [at.get(a) ?? 0, at.get(b) ?? 0];
@@ -210,14 +212,15 @@ function byPlace(req: CallsRequest): Calls {
     });
   }
   const calls = [...sums.values()];
-  calls.push({
-    from: mail,
-    to: unnamed,
-    count: lost,
-    rate: lost / seconds,
-    failed: 0.02,
-    waited: 1,
-  });
+  if (lost > 0)
+    calls.push({
+      from: orders,
+      to: unnamed,
+      count: lost,
+      rate: lost / seconds,
+      failed: 1,
+      waited: 1,
+    });
   return {
     nodes: n === 0 ? [] : nodes,
     calls: n === 0 ? [] : calls,
@@ -226,7 +229,12 @@ function byPlace(req: CallsRequest): Calls {
     completeness: {
       truncated: now.truncated,
       warnings: [],
-      infos: [],
+      infos:
+        lost === 0
+          ? []
+          : [
+              `${String(lost)} calls have no step of who took them, and it isn't known who was called; all of them failed`,
+            ],
     },
   };
 }
@@ -259,8 +267,9 @@ function byPod(req: CallsRequest): Calls {
         value: name == null ? n.value : podName(name, i),
         count: Math.round(n.count / pods),
         rate: (n.rate ?? 0) / pods,
-        failed: isIll ? Math.min(1, n.failed * pods * 0.4) : 0,
+        failed: pods === 1 ? n.failed : isIll ? Math.min(1, n.failed * pods * 0.4) : 0,
         p95_ns: isIll ? n.p95_ns : (usual?.p95_ns ?? n.p95_ns),
+        // Nobody knows to which of its pods they may have gone: to each of them.
         ...(usual === undefined
           ? {}
           : { usual: { ...usual, count: Math.round(usual.count / pods) } }),
@@ -277,7 +286,7 @@ function byPod(req: CallsRequest): Calls {
       to: to[i % to.length] ?? 0,
       count: Math.round((c.count ?? 0) / pairs),
       rate: (c.rate ?? 0) / pairs,
-      failed: i === 0 ? Math.min(1, c.failed * pairs * 0.4) : 0,
+      failed: c.failed === 1 ? 1 : i === 0 ? Math.min(1, c.failed * pairs * 0.4) : 0,
     }));
   });
   return { ...whole, nodes, calls };

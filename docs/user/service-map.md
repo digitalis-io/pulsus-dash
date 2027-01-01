@@ -14,6 +14,7 @@ Who calls whom among the requests of a time, how often, how many of the calls fa
 | filled orange, **◉**, *3.6 × usual* | 95 of 100 calls take over 1.5 times as long as a day before |
 | a pink edge, *28 % fail for callers* | Those who call it see failures that it says nothing of: its answers came too late, or never |
 | a pink edge, *40 % failed* | It fails often, but of fewer than 100 calls, which is too few to be sure |
+| a broken pink edge or stripes, **?**, *4.4 % may fail* | Calls that failed may have been to it: others like them went there, but nobody is known to have taken these. They aren't in its numbers; the share is what it would be if all of them were its own. With stripes it needs a look |
 | a dashed edge | It sends no traces itself: a database, or another company. Its numbers are those of its callers |
 | *not recorded* | Calls that nobody took and of which the callers don't say where they went. Some may have been meant for a box on the map |
 | several edges behind it, *14 boxes* | Several in one. Press it to see them |

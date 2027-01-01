@@ -7,6 +7,8 @@ export type Said =
       readonly box: MapBox;
       /** Those in need of a look that wait for it, each for the one before. */
       readonly waits: readonly MapBox[];
+      /** Where nobody is known to have taken the calls: whom they may have been to. */
+      readonly maybe: readonly MapBox[];
       /** Others that wait for nobody who stands out. */
       readonly more: number;
     }
@@ -50,9 +52,13 @@ export function saidOf({ boxes, lines }: MapData): Said {
   const ends = [...look.values()].filter((b) => !calls.has(b.key));
   // All of them in a ring: each calls another that stands out.
   const first = ends.length > 0 ? ends : [...look.values()];
+  const isSure = (b: MapBox): number => (b.look === 'untold' ? 0 : 1);
   const [box] = first.sort(
     (a, b) =>
-      failures(b) - failures(a) || (b.rate ?? 0) - (a.rate ?? 0) || (a.key < b.key ? -1 : 1),
+      isSure(b) - isSure(a) ||
+      failures(b) - failures(a) ||
+      (b.rate ?? 0) - (a.rate ?? 0) ||
+      (a.key < b.key ? -1 : 1),
   );
   if (box === undefined) throw new Error('no box');
   const waits: MapBox[] = [];
@@ -67,6 +73,10 @@ export function saidOf({ boxes, lines }: MapData): Said {
     if (next !== undefined) waits.push(next);
     at = next;
   }
-  const told = new Set([box, ...waits]);
-  return { t: 'look', box, waits, more: first.filter((b) => !told.has(b)).length };
+  const maybe =
+    box.recorded || box.value !== null
+      ? []
+      : boxes.filter((b) => (b.untold?.failed ?? 0) > 0).sort((a, b) => failures(b) - failures(a));
+  const told = new Set([box, ...waits, ...maybe]);
+  return { t: 'look', box, waits, maybe, more: first.filter((b) => !told.has(b)).length };
 }

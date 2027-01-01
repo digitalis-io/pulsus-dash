@@ -209,7 +209,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | Module | What it does |
 |---|---|
 | `useMap.ts` | the reads: `calls`; with over 60 boxes also `splits` and `groups` by both attributes. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
-| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`); what is `around` a box |
+| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); what is `around` a box |
 | `fold.ts` | at most 60 boxes. Single, in this order: what is chosen with those beside it, what needs a look or fails, what was single before. 16 places are left for joined ones |
 | `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
 | `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order. `placed`: px, for a room; a map that needs more scrolls |
