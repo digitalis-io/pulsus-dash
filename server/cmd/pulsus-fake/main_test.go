@@ -47,6 +47,8 @@ func TestFlipFlags(t *testing.T) {
 		{"--generate-delay", "-1ms"},
 		{"--max-records", "-1"},
 		{"--flip-series", "3", "--flip-interval", "-60s"},
+		{"--lists", "huge"},
+		{"--lists", "small", "--lists-slower", "0"},
 	} {
 		if _, code := parseArgs(bad, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d, want 2", bad, code)
@@ -63,5 +65,25 @@ func TestFlipFlags(t *testing.T) {
 	}
 	if n := len(f.Requests()); n != 5 {
 		t.Errorf("--max-records 5 kept %d records, want 5", n)
+	}
+}
+
+// --lists answers the lists from a made-up source, behind the transcripts, and leaves the rest to the generator.
+func TestLists(t *testing.T) {
+	c, code := parseArgs([]string{"--lists", "small", "--lists-slower", "0.001"}, io.Discard)
+	if code != 0 {
+		t.Fatal(code)
+	}
+	f := pulsusfake.New(nil, c.opts)
+	for path, want := range map[string]string{
+		"/api/v1/label/env/values":                      `["a","b","c"]`,
+		"/api/v1/status/tsdb?limit=1":                   `"numSeries":42`,
+		"/api/v1/query?time=60&query=up":                `"fake":"generated"`,
+		"/api/traces/v1/tag/resource.cloud.zone/values": `"tagValues":`,
+	} {
+		w := httptest.NewRecorder()
+		if r := f.Serve(w, httptest.NewRequest(http.MethodGet, path, nil)); w.Code != 200 || !strings.Contains(w.Body.String(), want) || !r.Completed || r.Transcript != "generated" {
+			t.Errorf("%s: %d %.200s", path, w.Code, w.Body)
+		}
 	}
 }
