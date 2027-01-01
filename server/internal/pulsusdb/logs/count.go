@@ -154,7 +154,91 @@ func numeric(s []rune, i int) (tokKind, int) {
 	return tokError, j
 }
 
-func isLogCount(toks []token) bool { return false }
+// walkCount calls each with every token outside the parentheses of a range function that counts lines (the range function itself included), and with
+// the ones before and after it. It ends early when each says so, and reports whether it did not.
+func walkCount(toks []token, each func(prev, tok, next token) bool) bool {
+	depth, body := 0, -1
+	for i, tok := range toks {
+		switch tok.kind {
+		case tokOpen:
+			depth++
+		case tokClose:
+			if depth--; depth == body {
+				body = -1
+			}
+		}
+		if body >= 0 {
+			continue // the selector and the pipeline choose the lines
+		}
+		var prev, next token
+		if i > 0 {
+			prev = toks[i-1]
+		}
+		if i+1 < len(toks) {
+			next = toks[i+1]
+		}
+		if !each(prev, tok, next) {
+			return false
+		}
+		if tok.kind == tokIdent && next.kind == tokOpen && slices.Contains(countRange, tok.text) {
+			body = depth
+		}
+	}
+	return true
+}
 
-// ZeroWithoutLines: see below.
-func ZeroWithoutLines(text string) bool { return false }
+// isLogCount is whether the values of a LogQL text count log lines: a range function that counts, and around it only functions that keep a count one
+// and arithmetic with a number.
+func isLogCount(toks []token) bool {
+	if slices.ContainsFunc(toks, func(t token) bool { return t.kind == tokIdent && t.text == "unwrap" }) {
+		return false
+	}
+	counted := false
+	return walkCount(toks, func(prev, tok, next token) bool {
+		switch tok.kind {
+		case tokCompare:
+			return false
+		case tokArith:
+			return prev.kind == tokNumber || next.kind == tokNumber
+		case tokIdent:
+			switch {
+			case tok.text == "and" || tok.text == "unless":
+				return false
+			case next.kind != tokOpen || slices.Contains(grouping, tok.text):
+				return true
+			case slices.Contains(countRange, tok.text):
+				counted = true
+				return true
+			}
+			return slices.Contains(passThrough, tok.text)
+		}
+		return true
+	}) && counted
+}
+
+// ZeroWithoutLines is whether a series of a count of log lines that has no sample is certainly 0 (T16-003): what an alert that fired is judged by, where
+// a wrong 0 would close its incident. Stricter than isLogCount, by which charts draw: no topk or bottomk, whose series can go though their lines go on;
+// no arithmetic but "* number", "number *" and "/ number", since without lines 100 - count is 100; and nothing that can't be read.
+func ZeroWithoutLines(text string) bool {
+	toks := lexLogQL(text)
+	depth := 0
+	for _, t := range toks {
+		switch t.kind {
+		case tokError:
+			return false
+		case tokOpen:
+			depth++
+		case tokClose:
+			depth--
+		}
+	}
+	return depth == 0 && isLogCount(toks) && walkCount(toks, func(prev, tok, next token) bool {
+		switch {
+		case tok.kind == tokIdent && next.kind == tokOpen:
+			return tok.text != "topk" && tok.text != "bottomk"
+		case tok.kind == tokArith:
+			return tok.text == "*" && (prev.kind == tokNumber || next.kind == tokNumber) || tok.text == "/" && next.kind == tokNumber
+		}
+		return true
+	})
+}
