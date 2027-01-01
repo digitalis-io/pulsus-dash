@@ -12,6 +12,7 @@ import {
   enter,
   grid,
   head,
+  lines,
   open,
   press,
   queryOf,
@@ -55,14 +56,8 @@ describe('unit:log-page the box', () => {
     expect(queryOf(s)).toBe(text);
     expect(textbox()).toHaveValue(text);
     expect(box()).toHaveValue('');
-    expect(chips()).toEqual([
-      'app is a',
-      'contains “timeout”',
-      'doesn’t contain “debug”',
-      'read as JSON',
-      'status is 502',
-      'level is error',
-    ]);
+    expect(chips()).toEqual(['app is a', 'read as JSON', 'status is 502', 'level is error']);
+    expect(lines()).toEqual(['contains timeout', 'doesn’t contain debug']);
     // What is new lights up in the text.
     expect(textbox().dataset['lit']).toBe(text.slice(Q.length));
     await waitFor(() => {
@@ -160,11 +155,11 @@ describe('unit:log-page the box', () => {
 
 describe('unit:log-page chips and text', () => {
   it('a chip turns over and goes', async () => {
-    const s = await open('{app="a"} |= "x" | detected_level="info"');
-    await press('Turn “contains “x”” into its opposite');
-    expect(queryOf(s)).toBe('{app="a"} != "x" | detected_level="info"');
+    const s = await open('{app="a"} | pod="x" | detected_level="info"');
+    await press('Turn “pod is x” into its opposite');
+    expect(queryOf(s)).toBe('{app="a"} | pod!="x" | detected_level="info"');
     expect(textbox().dataset['lit']).toBe('!=');
-    await press('Remove “doesn’t contain “x””');
+    await press('Remove “pod is not x”');
     expect(queryOf(s)).toBe('{app="a"} | detected_level="info"');
   });
 
@@ -178,10 +173,10 @@ describe('unit:log-page chips and text', () => {
   });
 
   it('Backspace in the empty box goes to the chips, and takes one away there', async () => {
-    const s = await open('{app="a"} |= "x"');
+    const s = await open('{app="a"} | pod="x"');
     box().focus();
     fireEvent.keyDown(box(), { key: 'Backspace' });
-    expect(document.activeElement).toHaveAccessibleName('Remove “contains “x””');
+    expect(document.activeElement).toHaveAccessibleName('Remove “pod is x”');
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Backspace' });
     await flush();
     expect(queryOf(s)).toBe(Q);
@@ -192,7 +187,7 @@ describe('unit:log-page chips and text', () => {
     const s = await open(Q);
     setDraft('{app="a"} |= "typed"');
     await waitFor(() => {
-      expect(chips()).toEqual(['app is a', 'contains “typed”']);
+      expect([chips(), lines()]).toEqual([['app is a'], ['contains typed']]);
     });
     expect(queryOf(s)).toBe(Q);
     type('status:502');

@@ -12,6 +12,7 @@ import {
   answer,
   box,
   chips,
+  lines,
   enter,
   grid,
   head,
@@ -218,7 +219,7 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     const s = await open(Q);
     type('b');
     await enter();
-    await press('Remove “contains “b””');
+    await press('Remove “contains b”');
     expect(queryOf(s)).toBe(Q);
     fireEvent.keyDown(document.body, { key: '=', code: 'Equal' });
     await flush();
@@ -274,7 +275,7 @@ describe('unit:log-page truth: nothing typed is lost', () => {
     await flush();
     expect(queryOf(s)).toBe('{app="a"} |= "x"');
     expect(textbox()).toHaveValue('{app="a"} |= "x" |= "y"');
-    expect(chips()).toContain('contains “y”');
+    expect(lines()).toContain('contains y');
     // And it is what runs next.
     fireEvent.keyDown(textbox(), { key: 'Enter', ctrlKey: true });
     await flush();
