@@ -18,8 +18,11 @@ const LAST = 0x10ffff;
 export type Refusal = 'wrong' | 'unknown';
 
 class Refused extends Error {
-  constructor(readonly why: Refusal) {
+  // Written out, as the scripts run this file with its types left out only.
+  readonly why: Refusal;
+  constructor(why: Refusal) {
     super(why);
+    this.why = why;
   }
 }
 const no = (why: Refusal): never => {
