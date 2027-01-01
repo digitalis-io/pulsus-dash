@@ -180,6 +180,74 @@ describe('unit:traces-find-page: the slowest', () => {
     expect(picture().getByText(`${String(n)} requests`)).toBeInTheDocument();
   });
 
+  it.each(['a selection made and dropped', 'another query, and Back'])(
+    'the search ends with %s while it reads, and can be begun again',
+    async (way) => {
+      const { reads, api } = slowly();
+      const { user, router } = await open('', api, page(q(QUERY), DAY));
+      await traces().findByText('50 most recent, sorted by duration');
+      const before = router.state.location.search;
+      reads.hold();
+      await user.click(await traces().findByRole('button', { name: 'Show the slowest' }));
+      expect(traces().getByRole('button', { name: 'Looking for the slowest…' })).toBeDisabled();
+      const sel = `&sel=${[at(0, 0), at(6, 0), 2 ** 29, 2 ** 30].join(',')}`;
+      const other = way.startsWith('a selection') ? q(QUERY) + sel : q('{ name = "x" }');
+      await act(() => router.navigate(page(other, DAY)));
+      await act(() => router.navigate(-1));
+      await waitFor(() => {
+        expect(router.state.location.search).toBe(before);
+      });
+      await reads.go();
+      await user.click(await traces().findByRole('button', { name: 'Show the slowest' }));
+      expect(await traces().findByText(/^all [\d,]+, the slowest first$/)).toBeInTheDocument();
+    },
+  );
+
+  it('a count that the source stopped early is none: it says so, and nothing is selected', async () => {
+    const { user, router } = await open(
+      '',
+      apiWith((own) => ({
+        range: async (tenant, req, signal) => {
+          const a = await own.range(tenant, req, signal);
+          if (a.kind !== 'series' || !/duration > /.test(req.query)) return a;
+          const frames = a.frames.map((f) => ({
+            ...f,
+            values: (f.values as number[]).map((n) => Math.round(n / 5)),
+          }));
+          return {
+            ...a,
+            frames,
+            completeness: { truncated: true, warnings: ['it stopped early'], infos: [] },
+          };
+        },
+      })),
+      page(q(QUERY), DAY),
+    );
+    await traces().findByText('50 most recent, sorted by duration');
+    await user.click(await traces().findByRole('button', { name: 'Show the slowest' }));
+    expect(await traces().findByRole('alert')).toHaveTextContent(
+      'The slowest can’t be found: the source stopped counting early.',
+    );
+    expect(router.state.location.search).not.toContain('sel=');
+  });
+
+  it('a link with many selected asks for as many as it shows, never for more first', async () => {
+    const limits: (number | undefined)[] = [];
+    const sel = `&sel=${[at(0, 0), at(23, 59), 0, 2 ** 33].join(',')}`;
+    await open(
+      '',
+      apiWith((own) => ({
+        range: (tenant, req, signal) => {
+          if (!req.query.includes('histogram')) limits.push(req.limit);
+          return own.range(tenant, req, signal);
+        },
+      })),
+      page(q(QUERY) + sel, DAY),
+    );
+    await traces().findByText(/most recent, sorted by duration$/);
+    expect(limits[0]).toBe(50);
+  });
+
   it('when they can’t be read it says so, and nothing is selected', async () => {
     const { user, router } = await open(
       '',
@@ -327,6 +395,50 @@ describe('unit:traces-find-page: presses', () => {
     expect(chips()).toEqual(['name is x']);
     await user.click(await own.findByRole('button', { name: /^us-east/ }));
     expect(query()).toBe('{ name = "x" && resource.cloud.region = "us-east" }');
+  });
+
+  it.each([
+    ['{ resource.cloud.region = "eu-west" }', '{ resource.cloud.region = "us-east" }'],
+    [
+      '{ resource.cloud.region = "eu-west" } && { kind = client }',
+      '{ resource.cloud.region = "us-east" } && { kind = client }',
+    ],
+  ])('another value in place of the only one: %s stays what it is', async (text, want) => {
+    const { user, query } = await open(q(text));
+    await user.click(screen.getByRole('button', { name: 'Change: cloud.region is eu-west' }));
+    const own = within(await screen.findByRole('dialog'));
+    await user.click(await own.findByRole('button', { name: /^eu-west/ }));
+    expect(query()).not.toContain('eu-west');
+    await user.click(await own.findByRole('button', { name: /^us-east/ }));
+    expect(query()).toBe(want);
+    await user.click(own.getByRole('button', { name: /^eu-north/ }));
+    expect(query()).toContain('|| resource.cloud.region = "eu-north")');
+  });
+
+  it.each([
+    ['service.name != nil', 'has service.name'],
+    ['service.name = nil', 'has no service.name'],
+  ])('from %s to a value that only steps inside have: the old condition goes', async (c, chip) => {
+    const { user, query } = await open(q(`{ nestedSetParent < 0 && resource.${c} }`));
+    await user.click(screen.getByRole('button', { name: `Change: ${chip}` }));
+    const own = within(await screen.findByRole('dialog'));
+    await user.click(own.getByRole('radio', { name: 'is' }));
+    await user.click(await own.findByRole('button', { name: /^made-up-orders, [\d,]+ inside$/ }));
+    expect(query()).toBe('{ resource.service.name = "made-up-orders" }');
+  });
+
+  it('a part of a second with a comma, and from counted steps to two of a request', async () => {
+    const { reads, api } = slowly();
+    const { user, query, router } = await open('', api);
+    const own = await box(user, 'duration');
+    await user.type(own.getByRole('textbox', { name: 'Over' }), '0,500s{Enter}');
+    expect(query()).toBe('{ nestedSetParent < 0 && duration > 500ms }');
+    await user.click(own.getByRole('button', { name: 'Done' }));
+    reads.hold();
+    await act(() => router.navigate(page(q('{ status = error } && { span.attempt = 1 }'))));
+    expect(traces().getByText('Looking for traces…')).toBeInTheDocument();
+    await reads.go();
+    expect(await traces().findAllByRole('link')).not.toHaveLength(0);
   });
 
   it('words that the query can’t take stay in the box, and the reason is said', async () => {
