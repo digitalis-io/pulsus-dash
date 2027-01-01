@@ -245,3 +245,15 @@ func TestLogBeginWithOtherRules(t *testing.T) {
 		t.Errorf("not %d reads", all)
 	}
 }
+
+// Who tries again and can't wait, or meets a source that is busy, has the query that was there.
+func TestLogBeginRetryInVain(t *testing.T) {
+	v := visitLogs(t, &logWorld{streams: shops(9)})
+	v.a.beginRead = time.Second
+	first := saidOf(v.begin(""))
+	v.now = v.now.Add(10 * time.Minute)
+	v.hush(regexp.MustCompile(`.`))
+	if got := saidOf(v.once(time.Hour, `,"retry":true,"timeout_ms":200`)); got != first {
+		t.Error(got)
+	}
+}
