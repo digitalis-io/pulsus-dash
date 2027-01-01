@@ -31,6 +31,7 @@ const (
 	PermRedactionWrite  Permission = "redaction.write"
 	PermRetentionWrite  Permission = "retention.write"
 	PermUserManage      Permission = "user.manage"
+	PermAuditRead       Permission = "audit.read"
 )
 
 // PermRuleWriteOrBoardWrite is the denied permission of a detach: either one would have allowed

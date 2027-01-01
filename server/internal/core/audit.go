@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,6 +146,57 @@ type AuditFilter struct {
 	// Resource: of a board, folder, contact point or saved query the thing in Shared that has the uid now, and not an earlier one.
 	Resource         *AuditResource
 	From, To, Before time.Time // at >= From, < To, < Before
+}
+
+// ErrAuditSlow is a read of the audit log that took too long; a narrower filter may help.
+var ErrAuditSlow = errors.New("the audit log took too long to read")
+
+// AuditView is an entry as it is answered. Everybody who may read the log gets the same.
+type AuditView struct {
+	AuditEvent // Actor with its names; Diff is masked, and there in AuditLog.AuditEntry alone
+	Change     AuditChange
+	// Name is the thing's name now, "" if it has none or nobody can tell. Exists: it isn't deleted, so that a link leads somewhere.
+	Name   string
+	Exists bool
+	// Withheld: the thing isn't for everybody to see now, or nobody can tell. Then there is no Name, Facts, Values and Diff, and HasDiff is false.
+	Withheld, HasDiff bool
+	// Facts is what the version of a board changed, as BoardVersionInfo.Changes. Values is the members of the diff that AuditValues names. Both are JSON or nil.
+	Facts, Values []byte
+}
+
+// AuditLog reads the audit log for whoever holds PermAuditRead.
+type AuditLog interface {
+	// AuditEntries is a page, the newest entry first, and whether there are more. It may be ErrAuditSlow.
+	AuditEntries(ctx context.Context, rc *RequestCtx, f AuditFilter, limit int) ([]AuditView, bool, error)
+	// AuditEntry is the entry of a time with its diff, or ErrNotFound.
+	AuditEntry(ctx context.Context, rc *RequestCtx, at time.Time) (AuditView, error)
+}
+
+// AuditValues is what a sentence about an action needs of its diff: these members of it, and no others.
+var AuditValues = map[string][]string{
+	"user.update":             {"role", "active", "name"},
+	"silence.create":          {"until", "minutes"},
+	"silence.update":          {"until", "minutes"},
+	"silence.extend":          {"until", "minutes"},
+	"silence.end":             {"until", "minutes"},
+	"session.close":           {"everywhere"},
+	"retention_policy.update": {"from", "to"},
+	"sign_in.refused":         auditRefused,
+	"token.refused":           auditRefused,
+	"access.refused":          auditRefused,
+	"audit.export":            {"format", "filter"},
+}
+
+var auditRefused = []string{"count", "from", "to", "reasons", "addresses", "moreAddresses", "others"}
+
+// ChangeOf is the kind of change of an action; one that isn't in the list is AuditSystem.
+func ChangeOf(action string) AuditChange {
+	for _, a := range AuditActions {
+		if a.Name == action {
+			return a.Change
+		}
+	}
+	return AuditSystem
 }
 
 // AuditKindHasSubject reports whether entries of the kind carry the thing's own id, since its uid can pass on.

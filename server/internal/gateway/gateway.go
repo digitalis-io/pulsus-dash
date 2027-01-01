@@ -90,6 +90,8 @@ type Deps struct {
 	// Retention is the retention class service (#641); nil (or a zero Org) answers its routes
 	// with 503.
 	Retention RetentionPolicies
+	// AuditLog reads the audit log (#992); nil (or a zero Org) answers its routes with 503.
+	AuditLog core.AuditLog
 	// ContactPoints is the contact-point service; nil (or a zero Org) answers every contact-point
 	// route with 503.
 	ContactPoints core.ContactPoints
@@ -216,6 +218,7 @@ func New(d Deps) http.Handler {
 	(&libraryRoutes{d: d}).mount(r)
 	(&policyRoutes{d: d}).mount(r)
 	(&retentionRoutes{d: d}).mount(r)
+	(&auditRoutes{d: d}).mount(r)
 	(&pushKeyRoutes{d: d}).mount(r)
 	badRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError

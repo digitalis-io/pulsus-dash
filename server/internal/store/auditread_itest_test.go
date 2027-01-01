@@ -84,8 +84,8 @@ func TestAuditFilterPersonAndKind(t *testing.T) {
 			var got []string
 			for _, r := range allAuditEntries(t, d, org, core.AuditFilter{Actor: sam, Kinds: []string{"silence"}}, 50) {
 				got = append(got, r.ID.String())
-				if r.Diff != nil || !r.HasDiff {
-					t.Fatalf("a list reads the diff: %+v", r)
+				if r.Diff == nil || !r.HasDiff {
+					t.Fatalf("no diff of an action that has values: %+v", r)
 				}
 			}
 			if len(want) < 400 || !slices.Equal(got, want) {
@@ -232,7 +232,9 @@ func TestAuditFiltersAgainstModel(t *testing.T) {
 				for _, e := range log {
 					if modelHolds(f, e.AuditEvent, th) {
 						w := AuditRow{e.AuditEvent, e.Diff != nil}
-						w.Diff = nil
+						if core.AuditValues[e.Action] == nil {
+							w.Diff = nil
+						}
 						want = append(want, w)
 					}
 				}

@@ -1280,6 +1280,141 @@ func (e AnnotationKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditChange.
+const (
+	AuditChangeAccess  AuditChange = "access"
+	AuditChangeAlert   AuditChange = "alert"
+	AuditChangeChange  AuditChange = "change"
+	AuditChangeCreate  AuditChange = "create"
+	AuditChangeDelete  AuditChange = "delete"
+	AuditChangeRestore AuditChange = "restore"
+	AuditChangeSystem  AuditChange = "system"
+)
+
+// Valid indicates whether the value is a known member of the AuditChange enum.
+func (e AuditChange) Valid() bool {
+	switch e {
+	case AuditChangeAccess:
+		return true
+	case AuditChangeAlert:
+		return true
+	case AuditChangeChange:
+		return true
+	case AuditChangeCreate:
+		return true
+	case AuditChangeDelete:
+		return true
+	case AuditChangeRestore:
+		return true
+	case AuditChangeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEntryChange.
+const (
+	AuditEntryChangeAccess  AuditEntryChange = "access"
+	AuditEntryChangeAlert   AuditEntryChange = "alert"
+	AuditEntryChangeChange  AuditEntryChange = "change"
+	AuditEntryChangeCreate  AuditEntryChange = "create"
+	AuditEntryChangeDelete  AuditEntryChange = "delete"
+	AuditEntryChangeRestore AuditEntryChange = "restore"
+	AuditEntryChangeSystem  AuditEntryChange = "system"
+)
+
+// Valid indicates whether the value is a known member of the AuditEntryChange enum.
+func (e AuditEntryChange) Valid() bool {
+	switch e {
+	case AuditEntryChangeAccess:
+		return true
+	case AuditEntryChangeAlert:
+		return true
+	case AuditEntryChangeChange:
+		return true
+	case AuditEntryChangeCreate:
+		return true
+	case AuditEntryChangeDelete:
+		return true
+	case AuditEntryChangeRestore:
+		return true
+	case AuditEntryChangeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditKind.
+const (
+	AuditKindAlertInstance        AuditKind = "alert_instance"
+	AuditKindAlertRule            AuditKind = "alert_rule"
+	AuditKindAnnotation           AuditKind = "annotation"
+	AuditKindBoard                AuditKind = "board"
+	AuditKindContactPoint         AuditKind = "contact_point"
+	AuditKindDataKey              AuditKind = "data_key"
+	AuditKindFolder               AuditKind = "folder"
+	AuditKindIncident             AuditKind = "incident"
+	AuditKindNotificationPolicy   AuditKind = "notification_policy"
+	AuditKindNotificationTemplate AuditKind = "notification_template"
+	AuditKindOrganisation         AuditKind = "organisation"
+	AuditKindRedactionPolicy      AuditKind = "redaction_policy"
+	AuditKindRetentionPolicy      AuditKind = "retention_policy"
+	AuditKindSavedQuery           AuditKind = "saved_query"
+	AuditKindSecret               AuditKind = "secret"
+	AuditKindServiceAccount       AuditKind = "service_account"
+	AuditKindSilence              AuditKind = "silence"
+	AuditKindToken                AuditKind = "token"
+	AuditKindUser                 AuditKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the AuditKind enum.
+func (e AuditKind) Valid() bool {
+	switch e {
+	case AuditKindAlertInstance:
+		return true
+	case AuditKindAlertRule:
+		return true
+	case AuditKindAnnotation:
+		return true
+	case AuditKindBoard:
+		return true
+	case AuditKindContactPoint:
+		return true
+	case AuditKindDataKey:
+		return true
+	case AuditKindFolder:
+		return true
+	case AuditKindIncident:
+		return true
+	case AuditKindNotificationPolicy:
+		return true
+	case AuditKindNotificationTemplate:
+		return true
+	case AuditKindOrganisation:
+		return true
+	case AuditKindRedactionPolicy:
+		return true
+	case AuditKindRetentionPolicy:
+		return true
+	case AuditKindSavedQuery:
+		return true
+	case AuditKindSecret:
+		return true
+	case AuditKindServiceAccount:
+		return true
+	case AuditKindSilence:
+		return true
+	case AuditKindToken:
+		return true
+	case AuditKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthorKind.
 const (
 	AuthorKindLocal          AuthorKind = "local"
@@ -1474,19 +1609,19 @@ func (e BoardHistoryEventFromArea) Valid() bool {
 
 // Defines values for BoardHistoryEventKind.
 const (
-	Delete   BoardHistoryEventKind = "delete"
-	Move     BoardHistoryEventKind = "move"
-	Undelete BoardHistoryEventKind = "undelete"
+	BoardHistoryEventKindDelete   BoardHistoryEventKind = "delete"
+	BoardHistoryEventKindMove     BoardHistoryEventKind = "move"
+	BoardHistoryEventKindUndelete BoardHistoryEventKind = "undelete"
 )
 
 // Valid indicates whether the value is a known member of the BoardHistoryEventKind enum.
 func (e BoardHistoryEventKind) Valid() bool {
 	switch e {
-	case Delete:
+	case BoardHistoryEventKindDelete:
 		return true
-	case Move:
+	case BoardHistoryEventKindMove:
 		return true
-	case Undelete:
+	case BoardHistoryEventKindUndelete:
 		return true
 	default:
 		return false
@@ -8606,6 +8741,90 @@ type Attempt struct {
 type AttemptPage struct {
 	Items      []Attempt `json:"items"`
 	NextCursor *string   `json:"nextCursor,omitempty"`
+}
+
+// AuditAction Every action that the log can have
+type AuditAction = string
+
+// AuditChange What kind of change an action is
+type AuditChange string
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	// Action Every action that the log can have
+	Action AuditAction `json:"action"`
+
+	// Actor The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	Actor Author `json:"actor"`
+
+	// Address The network address that it came from, where the server knows it
+	Address *string          `json:"address,omitempty"`
+	At      time.Time        `json:"at"`
+	Change  AuditEntryChange `json:"change"`
+
+	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked. Only from GET /audit/{id}
+	Diff *json.RawMessage `json:"diff,omitempty"`
+
+	// Facts What that version changed. Absent when it isn't known
+	Facts *json.RawMessage `json:"facts,omitempty"`
+
+	// HasDiff GET /audit/{id} has the diff
+	HasDiff bool `json:"hasDiff"`
+
+	// Id The entry's time in microseconds since 1970, which no other entry has
+	Id        string        `json:"id"`
+	RequestId *string       `json:"requestId,omitempty"`
+	Resource  AuditResource `json:"resource"`
+	Token     *AuditToken   `json:"token,omitempty"`
+
+	// Values A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update
+	Values *json.RawMessage `json:"values,omitempty"`
+
+	// Version The version of a board that the change made
+	Version *int64 `json:"version,omitempty"`
+
+	// Withheld It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell: no name, facts, values and diff
+	Withheld bool `json:"withheld"`
+}
+
+// AuditEntryChange defines model for AuditEntry.Change.
+type AuditEntryChange string
+
+// AuditKind What kind of thing an entry is about
+type AuditKind string
+
+// AuditList defines model for AuditList.
+type AuditList struct {
+	Items []AuditEntry `json:"items"`
+
+	// More There are older ones: ask again with before, the id of the last
+	More bool `json:"more"`
+}
+
+// AuditResource defines model for AuditResource.
+type AuditResource struct {
+	// Exists It is there and not deleted
+	Exists bool `json:"exists"`
+
+	// Id Its uid at that moment, or its id for a kind without one
+	Id string `json:"id"`
+
+	// Kind An AuditKind
+	Kind string `json:"kind"`
+
+	// Name Its name now. Absent when it has none, or when nobody can tell
+	Name *string `json:"name,omitempty"`
+
+	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
+	Subject *openapi_types.UUID `json:"subject,omitempty"`
+}
+
+// AuditToken defines model for AuditToken.
+type AuditToken struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Absent for a token that ended more than 90 days ago
+	Name *string `json:"name,omitempty"`
 }
 
 // Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
