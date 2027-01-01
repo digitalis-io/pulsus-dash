@@ -385,6 +385,36 @@ func TestBoardHistoryCases(t *testing.T) {
 			t.Errorf("(a) after a move and its Undo the account sees %s", got)
 		}
 
+		// (g) All from before the marks: Ada's second version came to Shared, the others saved there. A move to Personal and back takes none of them away.
+		old := e.boardAs(t, ada, "v1", core.PersonalFolder)
+		e.saveAs(t, ada, old, titled(t, "v2"), "")
+		move(ada, old, core.RootFolder)
+		e.saveAs(t, ben, old, titled(t, "v3"), "")
+		e.saveAs(t, account, old, titled(t, "v4"), "")
+		storetest.Exec(t, e.db.SuperURL, "UPDATE board_versions SET private = NULL WHERE board_id = (SELECT id FROM boards WHERE uid = $1)", old)
+		storetest.Exec(t, e.db.SuperURL, "DELETE FROM board_events WHERE board_id = (SELECT id FROM boards WHERE uid = $1)", old)
+		cy := e.someone()
+		sees := func(when string, who map[*core.RequestCtx]string) {
+			t.Helper()
+			for rc, want := range who {
+				p := e.historyAs(t, rc, old, 0, 50)
+				if got := numbers(p); got != want {
+					t.Errorf("(g) %s %s sees %s, want %s", when, rc.Actor.Kind, got, want)
+				}
+				for _, v := range p.Items {
+					if v.Version == 3 && v.Changes == nil {
+						t.Errorf("(g) %s: version 3 doesn't say what changed", when)
+					}
+				}
+			}
+		}
+		sees("before the move", map[*core.RequestCtx]string{ada: "4 3 2 1", ben: "4 3 2b", cy: "4 3 2b", account: "4 3 2b"})
+		move(ben, old, core.PersonalFolder)
+		e.saveAs(t, ben, old, titled(t, "v5"), "")
+		sees("in his Personal", map[*core.RequestCtx]string{ben: "5 4 3 2b"})
+		move(ben, old, core.RootFolder)
+		sees("afterwards", map[*core.RequestCtx]string{ada: "5b 4 3 2 1", ben: "5 4 3 2b", cy: "5b 4 3 2b", account: "5b 4 3 2b"})
+
 		// (c) Deleted in Shared, and nothing else of it since: the old event of a board that came back says nothing of its next deletion.
 		b := e.boardAs(t, ada, "c", core.RootFolder)
 		ok(e.svc.DeleteBoard(ctx, ada, b, 1))
