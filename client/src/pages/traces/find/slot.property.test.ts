@@ -48,7 +48,7 @@ describe('prop:traces-box', () => {
       };
       const last = pick(r, fits);
       for (let k = Math.floor(r() * 5); k > 0; k--) {
-        const now = held(slot, field, readQuery(text)).now;
+        const { now, op } = held(slot, field, readQuery(text));
         press(
           pick<Make>(r, [
             // What is ticked now goes, one after the other.
@@ -63,7 +63,11 @@ describe('prop:traces-box', () => {
             ...('key' in field ? [chosen(field, 'has'), chosen(field, 'hasNot')] : []),
           ]),
         );
-        if (held(slot, field, readQuery(text)).isGone) gone++;
+        const then = held(slot, field, readQuery(text));
+        if (!then.isGone) continue;
+        gone++;
+        // Out, it is compared as it was: “is not” doesn't become “is”.
+        expect(then.op, before).toBe(op);
       }
       // In the end one value alone, however it went.
       press(() => ({ kind: 'is', field, not: false, values: [last] }));

@@ -63,22 +63,22 @@ export interface Held {
   readonly at: Place | null;
   readonly step: number;
   readonly now: Condition | null;
+  /** How it compares; of one that is out, how it did. */
+  readonly op: Op | null;
   readonly isGone: boolean;
 }
 
 /** What the box shows of a field, in the query as it is by now. */
 export function held(s: Slot, field: Field, r: Reading): Held {
   const { gone } = s;
-  if (gone !== null && gone.after === r.text && sameField(gone.field, field))
-    return {
-      reading: readQuery(gone.before),
-      at: gone.at,
-      step: gone.at.step,
-      now: null,
-      isGone: true,
-    };
+  if (gone !== null && gone.after === r.text && sameField(gone.field, field)) {
+    const reading = readQuery(gone.before);
+    const op = opOf(conditionAt(reading, gone.at));
+    return { reading, at: gone.at, step: gone.at.step, now: null, op, isGone: true };
+  }
   const at = placeOf(r, s, field);
-  return { reading: r, at, step: at?.step ?? s.step, now: conditionAt(r, at), isGone: false };
+  const now = conditionAt(r, at);
+  return { reading: r, at, step: at?.step ?? s.step, now, op: opOf(now), isGone: false };
 }
 
 /** Puts a condition in the place of the one there is; null: nothing changes. */

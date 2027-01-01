@@ -412,6 +412,26 @@ describe('unit:traces-find-page: presses', () => {
   });
 
   it.each([
+    ['{ resource.cloud.region != "eu-west" }', '{ resource.cloud.region != "us-east" }'],
+    [
+      '{ nestedSetParent < 0 && resource.cloud.region != "eu-west" }',
+      '{ nestedSetParent < 0 && resource.cloud.region != "us-east" }',
+    ],
+    [
+      '{ kind = client } && { resource.cloud.region != "eu-west" }',
+      '{ kind = client } && { resource.cloud.region != "us-east" }',
+    ],
+  ])('“is not” stays “is not” with another value: %s', async (text, want) => {
+    const { user, query } = await open(q(text));
+    await user.click(screen.getByRole('button', { name: 'Change: cloud.region is not eu-west' }));
+    const own = within(await screen.findByRole('dialog'));
+    await user.click(await own.findByRole('button', { name: /^eu-west/ }));
+    expect(query()).not.toContain('eu-west');
+    await user.click(await own.findByRole('button', { name: /^us-east/ }));
+    expect(query()).toBe(want);
+  });
+
+  it.each([
     ['service.name != nil', 'has service.name'],
     ['service.name = nil', 'has no service.name'],
   ])('from %s to a value that only steps inside have: the old condition goes', async (c, chip) => {

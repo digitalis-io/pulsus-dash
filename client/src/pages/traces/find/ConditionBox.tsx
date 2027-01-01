@@ -23,7 +23,6 @@ import {
   chosen,
   conditionAt,
   held,
-  opOf,
   placed,
   slotOf,
   ticked,
@@ -184,7 +183,7 @@ function Values(p: {
 }): JSX.Element {
   const { field, slot } = p;
   // While its condition is out the box shows what it did with it, but for the ticks.
-  const { reading, step, now, at } = held(slot, field, p.reading);
+  const { reading, step, now, at, op: was } = held(slot, field, p.reading);
   const by: TraceAttribute | null = isAttribute(field) ? field : null;
   const values = useQuery(valuesQuery(p.scope, by));
   const ofFirst = hasFirst(reading, step);
@@ -201,7 +200,7 @@ function Values(p: {
   );
 
   const [asked, setOp] = useState<Op | null>(null);
-  const op = asked ?? opOf(now) ?? (isDuration(field) ? 'size' : 'is');
+  const op = asked ?? was ?? (isDuration(field) ? 'size' : 'is');
 
   /** Puts a condition, made of the one there is, in its place; null takes it out. */
   const put = (make: Make): void => {
