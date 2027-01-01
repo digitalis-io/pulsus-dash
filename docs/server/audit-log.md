@@ -169,11 +169,23 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 | `access` | sign-in, sessions, refusals, exports |
 | `system` | keys and retention |
 
+## A new route
+
+`auditRoutes` (`server/cmd/pulsus-dash/auditroutes_test.go`) has every route that isn't a GET, and the GETs that write an entry. `TestAuditRoutes` fails for one that isn't there. Enter a new one as
+
+- `changes(…)` with the actions that it can leave, and add a step with what it does to `auditSteps` in `auditcomplete_itest_test.go`, or to the list that it belongs to;
+- `reads(…)` with the reason why it changes nothing that is kept;
+- `own`, only for a preference that nobody else sees.
+
+`TestAuditEveryChange` carries out each step over HTTP against a whole server, as a person and with a token. It compares the entries: action, resource, subject, version, who, with which token, from which address and by which request. First it tries the step in every way that must leave nothing: by somebody who may not, of something that isn't there, with an old version, with a wrong body,
+and while the log takes no entry, which must undo the change. The commands and the server's own work are done the same way.
+
+**No change can be forgotten:** a trigger on every table notes each row that changes, with its transaction. One that has no entry in the same transaction fails the test, whatever made it. A table whose rows may change without one is in `unrecorded`, with the reason; a new table with what people decide needs nothing.
 
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestAuditRoutes`, `TestAuditEveryChange`, `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

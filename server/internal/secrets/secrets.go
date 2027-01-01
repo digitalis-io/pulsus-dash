@@ -46,6 +46,8 @@ func (e *InputError) Error() string { return "secrets: invalid input (" + e.Key 
 type OwnerRow struct {
 	Table string
 	ID    uuid.UUID
+	// RequestID is the request that asks for the change, for the entries of the audit log; "" for the server's own work and the commands.
+	RequestID string
 }
 
 // Owner is one secret slot: the owning row and a STABLE field key (never an array index).
@@ -268,7 +270,7 @@ func (s *Store) applyLocked(ctx context.Context, tx *store.OrgTx, actor core.Act
 		s.hook("audit", 0)
 	}
 	for _, ev := range events {
-		if err := s.audit(ctx, tx, actor, ev); err != nil {
+		if err := s.audit(ctx, tx, actor, o.RequestID, ev); err != nil {
 			return nil, err
 		}
 	}
@@ -402,7 +404,7 @@ func (s *Store) dek(_ context.Context, tx *store.OrgTx, row store.DataKeyRow) ([
 	return d, nil
 }
 
-func (s *Store) audit(ctx context.Context, tx *store.OrgTx, actor core.Actor, p pending) error {
+func (s *Store) audit(ctx context.Context, tx *store.OrgTx, actor core.Actor, requestID string, p pending) error {
 	diff, err := json.Marshal(p.diff)
 	if err != nil {
 		return fmt.Errorf("secrets: audit diff: %w", err)
@@ -412,7 +414,7 @@ func (s *Store) audit(ctx context.Context, tx *store.OrgTx, actor core.Actor, p 
 		return fmt.Errorf("secrets: audit id: %w", err)
 	}
 	if _, err := tx.AppendAudit(ctx, core.AuditEvent{ID: id, At: s.now(), Actor: actor, Action: p.action,
-		ResourceKind: "secret", ResourceID: p.ref.String(), Diff: diff}); err != nil {
+		ResourceKind: "secret", ResourceID: p.ref.String(), RequestID: requestID, Diff: diff}); err != nil {
 		return err
 	}
 	s.logger.Debug("secret written", "action", p.action, "org", tx.OrgID().String(), "secret_id", p.ref.String(),
@@ -473,7 +475,7 @@ func (s *Store) CreateIfAbsent(ctx context.Context, tx *store.OrgTx, actor core.
 		return row.ID, false, nil
 	}
 	s.hook("audit", 0)
-	if err := s.audit(ctx, tx, actor, pending{"secret.create", ref, diffOf(o, "inline", dekID)}); err != nil {
+	if err := s.audit(ctx, tx, actor, "", pending{"secret.create", ref, diffOf(o, "inline", dekID)}); err != nil {
 		return uuid.Nil, false, err
 	}
 	return ref, true, nil

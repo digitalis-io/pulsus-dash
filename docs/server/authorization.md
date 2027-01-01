@@ -46,6 +46,8 @@ operation with a permission is `any` unless it says less, and one with `user.man
 the generator compares it with this. Closed to tokens are the stars and recent boards (reading them is for a person's token), the own password, and everything about users, service accounts and tokens. The refusal is 403
 `token.not_allowed`, before the role is asked. The zero value of `access` lets no token in.
 
+A route that isn't a GET also says [what it leaves in the audit log](audit-log.md#a-new-route).
+
 `make api-gen` writes them to `internal/gateway/access.gen.go` (`internal/gateway/accessgen`). It fails on an operation
 without a declaration, with two, or with a permission that no role holds, and `make api-gen-check` does too. Two patterns
 aren't operations and stand in `handAccess`: `/assets/*` (public) and `/a/*` (`alert.rule.read`).

@@ -311,9 +311,9 @@ const (
 )
 
 // elsewhere is the actions that nothing here brings about, and the tests that do.
-var elsewhere = map[string]string{
-	"contact_point.restore": "TestHeartbeatProvisioning in contacts: the configured heartbeat's contact point was deleted",
-	"secret.kek_relabel":    "TestRewrap in secrets: a data key whose row names another KEK than opens it",
+var elsewhere = map[string]string{ // #nosec G101 -- names of tests
+	"contact_point.restore": "TestProvisionHeartbeat in contacts: the configured heartbeat's contact point was deleted",
+	"secret.kek_relabel":    "TestWrongLabel in secrets: a data key whose row names another KEK than opens it",
 }
 
 // reading: what only reads, and the preferences that nobody else sees, leaves no entry and changes nothing else.
@@ -415,7 +415,7 @@ func (e *auditEnv) commands(kek string) {
 		{e.cfg, "tokens add --service-account cmd --name made --role viewer", "", []string{"token.create token:*"}},
 		{e.cfg, "tokens revoke --id $made", "", []string{"token.revoke token:*"}},
 		{e.cfg, "sign-in off --confirm default", "", []string{"sign_in.off organisation:$org"}},
-		{e.cfg, "sign-in on --yes", "", []string{"sign_in.on organisation:$org"}},
+		{e.cfg, "sign-in on --yes --despite-warnings", "", []string{"sign_in.on organisation:$org"}},
 		{both, "secrets rewrap", "", []string{"secret.kek_rewrap data_key:*"}},
 		{lost, "secrets recover --lost-kek $lost", "", []string{"secret.dek_retire data_key:$key"}},
 		{e.cfg, "migrate", "", nil},
@@ -571,7 +571,7 @@ func auditPersonal() []auditStep {
 // Nothing is changed without one, whatever a transaction touches; and what is refused or fails, also because no entry can be written, leaves neither.
 func TestAuditEveryChange(t *testing.T) {
 	c := storetest.Clusters(t)[0]
-	db := storetest.NewDB(t, c)
+	db := storetest.NewDB(t, c) // one version of PostgreSQL will do, as for the guide
 	hook := notifytest.NewReceiver(t)
 	kek, _ := kekFile(t, t.TempDir(), "kek")
 	seed := seedYAML + "server:\n  trusted_proxies: [127.0.0.1/32]\nkek:\n  provider: file\n  key_ref: file:" + kek + "\n"
@@ -582,6 +582,12 @@ func TestAuditEveryChange(t *testing.T) {
 	org := storetest.QueryString(t, db.SuperURL, "SELECT bootstrap_org_id::text FROM install_state")
 	cfg, env = dbConfig(t, db, seed+"egress:\n  allow_http: true\n  exceptions: [{org: "+org+", cidr: 127.0.0.0/8}]\n")
 	storetest.Exec(t, db.SuperURL, auditProbe)
+	for name := range unrecorded {
+		table, _, _ := strings.Cut(name, ".")
+		if storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM pg_trigger WHERE tgname = 'audit_probe' AND tgrelid = to_regclass($1::text)", table) != 1 {
+			t.Errorf("unrecorded has %s, and there is no such table", name)
+		}
+	}
 	p := &pipelineEnv{db: db, org: org, cfg: cfg, env: append(env, deliveryOn), rc: hook}
 	e := &auditEnv{t: t, db: db, cfg: cfg, env: env, vars: map[string]string{"hook": hook.URL, "title": "Board", "now": fmt.Sprint(time.Now().UnixMilli())}, left: map[string]map[string]bool{}, all: map[string]bool{}, seen: map[string]string{}}
 	begin := e.mark()
@@ -683,6 +689,8 @@ func TestAuditEveryChange(t *testing.T) {
 		}
 		return err
 	})
+	signedOut := func() bool { code, _, _ := do(t, e.s, "GET", api+"/version", nil); return code == 401 }
+	waitUntil(t, 5*time.Second, "sign-in again", signedOut)
 	do(t, e.s, "GET", api+"/version", nil, "Authorization", "Bearer "+secret[:len(secret)-1]+"x")
 	do(t, e.s, "POST", "/auth/password", []byte(`{"email":"admin@example.org","password":"not this one"}`))
 	e.s.stop(t)
