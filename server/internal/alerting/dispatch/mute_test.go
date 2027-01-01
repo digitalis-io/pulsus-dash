@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -77,9 +78,6 @@ func TestInterimDecidesAsBefore(t *testing.T) {
 				if last.Found && r.IntN(2) == 0 {
 					last.Firing = append(last.Firing, e.Member)
 				}
-				if r.IntN(10) == 0 {
-					eps = eps[:len(eps)-1] // gone
-				}
 				if end == nil {
 					break
 				}
@@ -102,6 +100,15 @@ func TestInterimDecidesAsBefore(t *testing.T) {
 		}
 		if a, b := DecideRouted(last, win, w, tm.RepeatInterval, sr), Decide(last, old, w, tm, sr); a != b {
 			t.Fatalf("seed %d: %+v, was %+v", seed, a, b)
+		}
+		if len(win.Resolved) > 0 {
+			// One that is gone ended without a message: nothing says that it was resolved.
+			gone := win.Resolved[0].Bytes()
+			rest := slices.DeleteFunc(slices.Clone(eps), func(e Episode) bool { return e.Bytes() == gone })
+			got := interimWindow(rest, last, w, RuleState{Revision: 4, Notify: true}, 4, &quietness{})
+			if len(got.Resolved) != len(win.Resolved)-1 || len(got.Active) != len(win.Active) {
+				t.Fatalf("seed %d: resolved %v without %v", seed, got.Resolved, win.Resolved[0])
+			}
 		}
 	}
 }

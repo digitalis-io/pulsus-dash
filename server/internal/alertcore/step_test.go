@@ -68,7 +68,7 @@ func randomRule(rng *rand.Rand) CoreRule {
 	}
 	r := CoreRule{Kind: KindThreshold, Cond: conds[rng.IntN(len(conds))], IntervalMs: 60_000,
 		ForMs: rng.Int64N(4) * 60_000, KeepFiringMs: rng.Int64N(3) * 60_000, Severity: SEV1,
-		NoData: pol[rng.IntN(4)], Error: pol[rng.IntN(4)], Damping: rng.IntN(2) == 0}
+		NoDataAlert: rng.IntN(2) == 0, Error: pol[rng.IntN(4)], Damping: rng.IntN(2) == 0}
 	if rng.IntN(4) == 0 {
 		r.Kind, r.Cond = KindAbsence, Condition{Type: CondNoData, OverMs: 300_000}
 	}
@@ -105,7 +105,7 @@ func TestStepPure(t *testing.T) {
 
 	nan, inf := math.NaN(), math.Inf(1)
 	fires := func(c Condition, v float64, past *float64) bool {
-		rule := CoreRule{Kind: KindThreshold, Cond: c, Severity: SEV1, NoData: PolicyAlert, Error: PolicyAlert}
+		rule := CoreRule{Kind: KindThreshold, Cond: c, Severity: SEV1, NoDataAlert: true, Error: PolicyAlert}
 		next, _ := Step(NewInstance(), TickInput{T: t1200, Result: Result{Kind: ResultValue, Value: v, Past: past}}, rule)
 		return next.State == Firing
 	}
@@ -156,7 +156,7 @@ func TestForLengthened(t *testing.T) {
 	prev := InstanceState{State: Firing, Since: minuteAt(0), LastEval: minuteAt(4), ActiveAt: minuteAt(0),
 		FiredAt: minuteAt(0), Flags: 0, Data: DataOK, Flaps: []int64{minuteAt(0)}, Notified: Firing, NotifiedData: DataOK}
 	rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0.02},
-		IntervalMs: 60_000, ForMs: 600_000, Severity: SEV1, NoData: PolicyAlert, Error: PolicyAlert}
+		IntervalMs: 60_000, ForMs: 600_000, Severity: SEV1, NoDataAlert: true, Error: PolicyAlert}
 	next, recs := Step(prev, TickInput{T: minuteAt(5), Result: Result{Kind: ResultValue, Value: 1}}, rule)
 	want := []Transition{{T: minuteAt(5), From: Firing, To: Pending, Data: DataOK, History: true, Outbox: true}}
 	if next.State != Pending || next.FiredAt != 0 || next.ActiveAt != minuteAt(0) || !slices.Equal(recs, want) {

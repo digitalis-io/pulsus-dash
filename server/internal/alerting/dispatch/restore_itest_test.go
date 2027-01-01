@@ -60,7 +60,7 @@ func (b *back) spec(forDur string) []byte {
 	b.t.Helper()
 	raw, err := json.Marshal(map[string]any{"title": "back", "ownerTeam": "team", "kind": "threshold",
 		"queries": []map[string]any{{"ref": "A", "lang": "promql", "text": "up"}}, "condition": map[string]any{"type": "threshold", "ref": "A", "op": "above", "value": 0.5},
-		"interval": "30s", "for": forDur, "severity": "SEV2"})
+		"interval": "30s", "for": forDur, "severity": "SEV2", "noData": "alert"})
 	if err != nil {
 		b.t.Fatal(err)
 	}

@@ -71,10 +71,12 @@ describe('draft round trip (#528 §3.2, ALR-099)', () => {
   });
 
   it('keeps a default member that was present', () => {
-    const s: AlertRuleSpec = { ...fixture('valid-standalone.json'), noData: 'alert' };
-    const back = specFromDraft(draftFromSpec(s));
-    expect(back.noData).toBe('alert');
-    expect(back).toEqual(s);
+    for (const noData of ['alert', 'ignore']) {
+      const s: AlertRuleSpec = { ...fixture('valid-standalone.json'), noData };
+      const back = specFromDraft(draftFromSpec(s));
+      expect(back.noData).toBe(noData);
+      expect(back).toEqual(s);
+    }
   });
 });
 
@@ -121,7 +123,8 @@ describe('AC1 spec (#528, ALR-099)', () => {
     expect(d.condition.op).toBe('above');
     expect([d.interval, d.for, d.keepFiringFor]).toEqual(['1m', '5m', '0']);
     expect(d.severity).toBe('SEV3');
-    expect([d.noData, d.error, d.notify]).toEqual(['alert', 'alert', true]);
+    expect([d.noDataAlert, d.error, d.notify]).toEqual([false, 'alert', true]);
+    expect(specFromDraft({ ...d, title: 'x' })).not.toHaveProperty('noData');
     expect(d.annotations.map((r) => r.name)).toEqual(['summary', 'description', 'runbook_url']);
     expect(d.ownerTeam).toBe('payments');
     expect(d.tenant).toBeUndefined();

@@ -87,7 +87,7 @@ func nonNil(s []string) []string {
 func encodeRule(r *linked, title string, c Counts, h History) ruleJSON {
 	out := ruleJSON{UID: r.head.UID, Kind: r.head.Kind, For: r.head.For, Title: title, Severity: r.head.Severity,
 		Paused: r.head.Paused, Condition: condition(r.head.Condition), QueryRefs: nonNil(r.head.QueryRefs),
-		State: RuleState(r.head.Paused, c), Problem: h.Problem, ProblemKeys: nonNil(h.ProblemKeys), Truncated: h.Truncated,
+		State: RuleState(r.head.Paused, false, c), Problem: h.Problem, ProblemKeys: nonNil(h.ProblemKeys), Truncated: h.Truncated,
 		Counts: countsJSON(c),
 		Panels: make([]panelJSON, 0, len(r.links)), Spans: make([]spanJSON, 0, len(h.Spans)),
 		Steps: make([]stepJSON, 0, len(h.Steps)), Marks: make([]markJSON, 0, len(h.Marks))}

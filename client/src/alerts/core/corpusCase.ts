@@ -86,6 +86,8 @@ const INSTANCE_KEYS = [
   'resolvedAt',
   'keepFiringSince',
   'absentSince',
+  'noDataSince',
+  'missed',
   'errors',
   'flags',
   'data',
@@ -233,7 +235,7 @@ function checkRule(v: unknown): void {
   matching(r['for'], DURATION, '/rule/for');
   if ('keepFiringFor' in r) matching(r['keepFiringFor'], DURATION, '/rule/keepFiringFor');
   oneOf(r['severity'], SEVERITIES, '/rule/severity');
-  if ('noData' in r) oneOf(r['noData'], POLICIES, '/rule/noData');
+  if ('noData' in r) oneOf(r['noData'], ['ignore', 'alert'], '/rule/noData');
   if ('error' in r) oneOf(r['error'], POLICIES, '/rule/error');
   if ('damping' in r) bool(r['damping'], '/rule/damping');
 }
@@ -248,6 +250,10 @@ function initialOf(v: unknown): InstanceState {
   if (typeof errors !== 'number' || !Number.isInteger(errors) || errors < 0 || errors > 2) {
     fail('/initial/errors', 'not an integer in [0, 2]');
   }
+  const missed = o['missed'];
+  if (typeof missed !== 'number' || !Number.isInteger(missed) || missed < 0 || missed > 3) {
+    fail('/initial/missed', 'not an integer in [0, 3]');
+  }
   return {
     state: oneOf<State>(o['state'], STATES, '/initial/state'),
     since: ms(o['since'], '/initial/since'),
@@ -257,6 +263,8 @@ function initialOf(v: unknown): InstanceState {
     resolvedAt: ms(o['resolvedAt'], '/initial/resolvedAt'),
     keepFiringSince: ms(o['keepFiringSince'], '/initial/keepFiringSince'),
     absentSince: ms(o['absentSince'], '/initial/absentSince'),
+    noDataSince: ms(o['noDataSince'], '/initial/noDataSince'),
+    missed,
     errors,
     flags: flags(o['flags'], '/initial/flags', false),
     data: oneOf<DataStatus>(o['data'], DATA_STATUSES, '/initial/data'),
@@ -320,7 +328,8 @@ export function decodeCase(file: string, raw: string): CorpusCase {
   const expect = array(doc['expect'], '/expect').map((v, i): Transition => {
     const path = `/expect/${String(i)}`;
     const e = object(v, path);
-    keysWithin(e, TRANSITION_KEYS, TRANSITION_KEYS, path);
+    keysWithin(e, [...TRANSITION_KEYS, 'gone'], TRANSITION_KEYS, path);
+    if ('gone' in e && e['gone'] !== true) fail(`${path}/gone`, 'not true');
     return {
       t: time(e['t'], `${path}/t`),
       from: oneOf<State>(e['from'], STATES, `${path}/from`),
@@ -329,6 +338,7 @@ export function decodeCase(file: string, raw: string): CorpusCase {
       data: oneOf<DataStatus>(e['data'], DATA_STATUSES, `${path}/data`),
       history: bool(e['history'], `${path}/history`),
       outbox: bool(e['outbox'], `${path}/outbox`),
+      ...('gone' in e ? { gone: true as const } : {}),
     };
   });
   return { name, rule, initial, ticks, health, expect };

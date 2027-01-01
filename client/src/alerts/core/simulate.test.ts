@@ -33,15 +33,14 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
     }
   });
 
-  it('skipped ticks keep lastEval', () => {
-    const r = rule({ forMs: 10 * MIN, noData: 'ignore' });
+  it('a missed tick holds nothing up', () => {
+    const r = rule({ forMs: 10 * MIN });
     const values = [9, 9, 9, 9, 9, 9, NaN, 9, 9, 9, 9, 9, 9];
     const d = data(values);
     const sim = simulate(prepare(d), r);
     expect(sim).toEqual(simulateNaive(d, r));
-    // The absent tick shifts activeAt by 1 m (from the tick before it), so for 10 m fires at 11 m.
     const firing = sim.runs[0]?.records.find((x) => x.history && x.to === 'firing');
-    expect(firing?.t).toBe(T0 + 11 * MIN);
+    expect(firing?.t).toBe(T0 + 10 * MIN);
   });
 
   it('percent past 0 / missing', () => {

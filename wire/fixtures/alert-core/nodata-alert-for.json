@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "normal-nodata-ok",
- "about": "Normal under nodata ok: data status recorded, health Unknown unless ok (ALR-007, T16-003)",
+ "name": "nodata-alert-for",
+ "about": "With noData alert the data must be gone for the rule's for, counted from the first tick without data (T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -11,8 +11,8 @@
   },
   "interval": "1m",
   "for": "5m",
-  "severity": "SEV2",
-  "noData": "ok"
+  "severity": "SEV1",
+  "noData": "alert"
  },
  "initial": null,
  "ticks": [
@@ -29,24 +29,52 @@
    "result": {
     "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
     "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
     "kind": "noSeries"
    },
-   "health": "ok"
+   "health": "unknown"
   },
   {
    "t": "2026-01-01T12:04:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:06:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:07:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:08:00Z",
    "result": {
     "kind": "value",
     "value": 0.01
@@ -56,17 +84,17 @@
  ],
  "expect": [
   {
-   "t": "2026-01-01T12:01:00Z",
+   "t": "2026-01-01T12:06:00Z",
    "from": "normal",
-   "to": "normal",
+   "to": "nodata",
    "flags": [],
    "data": "noData",
    "history": true,
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
-   "from": "normal",
+   "t": "2026-01-01T12:08:00Z",
+   "from": "nodata",
    "to": "normal",
    "flags": [],
    "data": "ok",

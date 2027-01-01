@@ -174,7 +174,9 @@ type InstanceState struct {
 	ResolvedAt      int64      `json:"resolvedAt"`
 	KeepFiringSince int64      `json:"keepFiringSince"`
 	AbsentSince     int64      `json:"absentSince"` // absence kind: first tick of the current no-series run
-	Errors          int        `json:"errors"`      // consecutive failed evaluations, saturates at 2
+	NoDataSince     int64      `json:"noDataSince"`
+	Missed          int        `json:"missed"`
+	Errors          int        `json:"errors"` // consecutive failed evaluations, saturates at 2
 	Flags           Flags      `json:"flags"`
 	Data            DataStatus `json:"data"`          // "" reads as ok
 	Flaps           []int64    `json:"flaps"`         // newest ≤ 16 counted state-change times, ascending
@@ -193,6 +195,7 @@ type Transition struct {
 	Data     DataStatus // data status after the tick
 	History  bool       // write an alert_transitions row
 	Outbox   bool       // write an alert_events row
+	Gone     bool
 }
 
 // Kind is the rule kinds the core evaluates.
@@ -254,4 +257,5 @@ type CoreRule struct {
 	Severity                        Severity
 	NoData, Error                   Policy
 	Damping                         bool
+	NoDataAlert                     bool
 }

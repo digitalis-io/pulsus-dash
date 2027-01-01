@@ -35,9 +35,23 @@ const CASE_NAMES: readonly string[] = (() => {
     'restore-pending',
     'rerun-same-tick',
     'nodata-alert',
-    'nodata-keeplast',
-    'nodata-ignore',
-    'nodata-ok',
+    'nodata-alert-for',
+    'nodata-alert-missed-ticks',
+    'nodata-alert-error-between',
+    'resolved-nodata-alert',
+    'nodata-off-gaps',
+    'nodata-off-pending',
+    'nodata-off-pending-gone',
+    'nodata-off-firing-gone',
+    'nodata-off-firing-back',
+    'nodata-off-firing-gone-slow',
+    'nodata-off-firing-gone-long-for',
+    'nodata-off-firing-gone-held',
+    'normal-nodata-off',
+    'resolved-nodata-off',
+    'nodata-turned-off',
+    'nodata-turned-off-error',
+    'nodata-after-error',
     'ignore-freezes-for',
     'firing-marks-fired-count',
     'ignore-flap-window-expires',
@@ -51,7 +65,8 @@ const CASE_NAMES: readonly string[] = (() => {
     'flags-silence-maintenance',
     'paused',
     'pause-resume-window',
-    'resume-nodata-ignore',
+    'resume-nodata-off',
+    'resume-error-ignore',
     'resume-error-first',
     'flapping-8m',
     'flapping-8m-damped',
@@ -62,13 +77,9 @@ const CASE_NAMES: readonly string[] = (() => {
     'slo-burn',
   ];
   for (const at of ['normal', 'firing']) {
-    for (const what of ['nodata', 'error']) {
-      for (const p of ['ignore', 'keeplast', 'ok']) names.push(`${at}-${what}-${p}`);
-    }
+    for (const p of ['ignore', 'keeplast', 'ok']) names.push(`${at}-error-${p}`);
   }
-  for (const what of ['nodata', 'error']) {
-    for (const p of ['alert', 'ignore', 'keeplast', 'ok']) names.push(`resolved-${what}-${p}`);
-  }
+  for (const p of ['alert', 'ignore', 'keeplast', 'ok']) names.push(`resolved-error-${p}`);
   for (const p of ['alert', 'keeplast', 'ok', 'ignore']) names.push(`absence-errors-${p}`);
   return names;
 })();
@@ -82,6 +93,8 @@ const INVALID_SCHEMA = [
   'ms-negative',
   'ms-over-2-53',
   'errors-3',
+  'missed-4',
+  'nodata-keeplast',
   'flaps-17',
   'name-upper',
   'value-string',

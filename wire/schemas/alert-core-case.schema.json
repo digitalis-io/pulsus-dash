@@ -77,7 +77,7 @@
         "for": { "$ref": "#/$defs/duration" },
         "keepFiringFor": { "$ref": "#/$defs/duration" },
         "severity": { "type": "string", "enum": ["SEV1", "SEV2", "SEV3", "SEV4"] },
-        "noData": { "$ref": "#/$defs/policy" },
+        "noData": { "type": "string", "enum": ["ignore", "alert"] },
         "error": { "$ref": "#/$defs/policy" },
         "damping": { "type": "boolean" }
       }
@@ -86,7 +86,7 @@
       "description": "InstanceState (plan #567 §3.1).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"],
+      "required": ["state", "since", "lastEval", "activeAt", "firedAt", "resolvedAt", "keepFiringSince", "absentSince", "noDataSince", "missed", "errors", "flags", "data", "flaps", "notified", "notifiedFlags", "notifiedData"],
       "properties": {
         "state": { "$ref": "#/$defs/state" },
         "since": { "$ref": "#/$defs/ms" },
@@ -96,6 +96,8 @@
         "resolvedAt": { "$ref": "#/$defs/ms" },
         "keepFiringSince": { "$ref": "#/$defs/ms" },
         "absentSince": { "$ref": "#/$defs/ms" },
+        "noDataSince": { "$ref": "#/$defs/ms" },
+        "missed": { "type": "integer", "minimum": 0, "maximum": 3 },
         "errors": { "type": "integer", "minimum": 0, "maximum": 2 },
         "flags": { "$ref": "#/$defs/flags" },
         "data": { "$ref": "#/$defs/data" },
@@ -140,7 +142,8 @@
         "flags": { "$ref": "#/$defs/flags" },
         "data": { "$ref": "#/$defs/data" },
         "history": { "type": "boolean" },
-        "outbox": { "type": "boolean" }
+        "outbox": { "type": "boolean" },
+        "gone": { "const": true }
       }
     }
   }

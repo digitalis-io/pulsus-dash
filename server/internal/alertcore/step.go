@@ -135,6 +135,11 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	return s, nil
 }
 
+const missesToAct = 3
+
+// ToldData is the data status as the records tell it.
+func (s InstanceState) ToldData() DataStatus { return dataOr(s.Data) }
+
 func stateOr(s State) State {
 	if s == "" {
 		return Normal

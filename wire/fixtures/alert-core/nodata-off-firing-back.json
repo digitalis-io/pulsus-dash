@@ -1,0 +1,132 @@
+{
+ "version": 1,
+ "name": "nodata-off-firing-back",
+ "about": "Data that comes back within the hour finds the alert still firing, with no record of the gap (T16-003)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "5m",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T12:05:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:10:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:15:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:20:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:25:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:30:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:35:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:40:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:45:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:50:00Z",
+   "result": {
+    "kind": "noSeries"
+   },
+   "health": "unknown"
+  },
+  {
+   "t": "2026-01-01T12:55:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   },
+   "health": "failing"
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.01
+   },
+   "health": "ok"
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "from": "firing",
+   "to": "resolved",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  }
+ ]
+}

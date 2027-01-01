@@ -88,6 +88,7 @@ type rxTransition struct {
 	Data    string `json:"data"`
 	History bool   `json:"history"`
 	Outbox  bool   `json:"outbox"`
+	Gone    bool   `json:"gone,omitempty"`
 }
 
 type rxCase struct {
@@ -136,7 +137,7 @@ func genRule(rng *rand.Rand) rxRule {
 		r.KeepFiringFor = ptr(pick(rng, "0", "1m", "3m"))
 	}
 	if rng.IntN(4) != 0 {
-		r.NoData = ptr(pick(rng, "alert", "ignore", "keepLast", "ok"))
+		r.NoData = ptr(pick(rng, "alert", "alert", "ignore"))
 	}
 	if rng.IntN(4) != 0 {
 		r.Error = ptr(pick(rng, "alert", "ignore", "keepLast", "ok"))
@@ -178,13 +179,20 @@ func randomCorpus(t *testing.T) []byte {
 		tms := randomStart + int64(rng.IntN(60))*1000
 		prev := float64(rng.IntN(11))
 		st := NewInstance()
+		missing := 0 // the ticks without data to come
 		for range randomTicks {
 			if rng.IntN(10) == 0 {
 				tms += step * int64(1+rng.IntN(3)) // a gap of skipped ticks
 			}
 			tk := rxTick{T: rxTime(tms)}
 			in := TickInput{T: tms}
+			if missing == 0 && rng.IntN(40) == 0 {
+				missing = pick(rng, 2, 3, 4, 8, 20, 70)
+			}
 			switch n := rng.IntN(100); {
+			case missing > 0:
+				missing--
+				tk.Result, in.Result = rxResult{Kind: "noSeries"}, Result{Kind: ResultNoSeries}
 			case n < 78:
 				prev = randomValue(rng, prev)
 				tk.Result = rxResult{Kind: "value", Value: numPtr(prev)}
@@ -215,7 +223,7 @@ func randomCorpus(t *testing.T) []byte {
 			c.Ticks = append(c.Ticks, tk)
 			for _, r := range recs {
 				c.Expect = append(c.Expect, rxTransition{T: rxTime(r.T), From: r.From, To: r.To, Flags: r.Flags, Data: string(r.Data),
-					History: r.History, Outbox: r.Outbox})
+					History: r.History, Outbox: r.Outbox, Gone: r.Gone})
 			}
 			tms += step
 		}

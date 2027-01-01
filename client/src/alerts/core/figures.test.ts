@@ -124,11 +124,32 @@ describe('backtest figures (ALR-011)', () => {
     expect(figures(sim, d, { ...c, notify: false }).pagesPerMonth).toBe(0);
   });
 
+  it('pages: an alert that is gone ends without one', () => {
+    const values = new Float64Array(1_440).fill(10);
+    values.fill(NaN, 60);
+    const other = new Float64Array(1_440).fill(10);
+    const d: BacktestData = {
+      startMs: T0,
+      stepMs: MIN,
+      n: 1_440,
+      series: [
+        { key: 'a', labels: { s: 'a' }, values, past: null },
+        { key: 'b', labels: { s: 'b' }, values: other, past: null },
+      ],
+      truncated: false,
+    };
+    const sim = simulate(prepare(d), coreRule({}));
+    expect(sim.runs[0]?.records.at(-1)).toMatchObject({ t: at(2, 0), to: 'normal', gone: true });
+    const c = ctx({ routing: { groups: [G], seriesGroups: [[0], [0], [0]] } });
+    // Both from 00:00:30, and the repeats every 4 h: no page when a goes at 02:00.
+    expect(figures(sim, d, c).pagesPerMonth).toBe(180);
+  });
+
   it('pages: placeholder only', () => {
     const d = day([]);
     expect(contextSeries(d)).toEqual([{}]);
-    const sim = simulate(prepare(d), coreRule({ noData: 'alert' }));
-    // NoData from 00:00: a page at 00:00:30, then every 4 h to 20:00:30: 6 a day.
+    const sim = simulate(prepare(d), coreRule({ noDataAlert: true }));
+    // NoData from 00:02: a page at 00:02:30, then every 4 h to 20:02:30: 6 a day.
     expect(
       figures(sim, d, ctx({ routing: { groups: [G], seriesGroups: [[0]] } })).pagesPerMonth,
     ).toBe(180);
@@ -146,8 +167,8 @@ describe('backtest figures (ALR-011)', () => {
       truncated: false,
     };
     expect(contextSeries(d)).toEqual([{ team: 'a' }, {}]);
-    const sim = simulate(prepare(d), coreRule({}));
-    // Group 1 (the placeholder): NoData 00:00 to 00:10, one page; group 0: A 00:30 to 00:40, one.
+    const sim = simulate(prepare(d), coreRule({ noDataAlert: true }));
+    // Group 1 (the placeholder): NoData 00:02 to 00:10, one page; group 0: A 00:30 to 00:40, one.
     const f = figures(
       sim,
       d,

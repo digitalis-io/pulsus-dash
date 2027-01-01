@@ -1,7 +1,7 @@
 {
  "version": 1,
- "name": "firing-nodata-keeplast",
- "about": "Firing under nodata keepLast stays Firing; health Unknown unless ok (T16-003, ALR-007)",
+ "name": "resume-nodata-off",
+ "about": "A firing rule resumed into no data starts from Normal (#616, T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -11,9 +11,7 @@
   },
   "interval": "1m",
   "for": "0",
-  "severity": "SEV1",
-  "keepFiringFor": "2m",
-  "noData": "keepLast"
+  "severity": "SEV1"
  },
  "initial": null,
  "ticks": [
@@ -22,38 +20,31 @@
    "result": {
     "kind": "value",
     "value": 0.03
-   },
-   "health": "failing"
+   }
   },
   {
    "t": "2026-01-01T12:01:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "kind": "paused"
+   }
   },
   {
    "t": "2026-01-01T12:02:00Z",
    "result": {
-    "kind": "noSeries"
-   },
-   "health": "unknown"
+    "kind": "paused"
+   }
   },
   {
    "t": "2026-01-01T12:03:00Z",
    "result": {
     "kind": "noSeries"
-   },
-   "health": "unknown"
+   }
   },
   {
    "t": "2026-01-01T12:04:00Z",
    "result": {
-    "kind": "value",
-    "value": 0.03
-   },
-   "health": "failing"
+    "kind": "noSeries"
+   }
   }
  ],
  "expect": [
@@ -67,20 +58,18 @@
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:02:00Z",
+   "t": "2026-01-01T12:01:00Z",
    "from": "firing",
-   "to": "firing",
-   "flags": [
-    "stale"
-   ],
-   "data": "noData",
+   "to": "paused",
+   "flags": [],
+   "data": "ok",
    "history": true,
    "outbox": true
   },
   {
-   "t": "2026-01-01T12:04:00Z",
-   "from": "firing",
-   "to": "firing",
+   "t": "2026-01-01T12:03:00Z",
+   "from": "paused",
+   "to": "normal",
    "flags": [],
    "data": "ok",
    "history": true,

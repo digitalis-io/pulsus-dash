@@ -1,0 +1,65 @@
+{
+ "version": 1,
+ "name": "nodata-off-firing-gone-slow",
+ "about": "A rule that runs every hour holds its firing alert for three ticks without data (T16-003)",
+ "rule": {
+  "kind": "threshold",
+  "condition": {
+   "type": "threshold",
+   "op": "above",
+   "value": 0.02
+  },
+  "interval": "1h",
+  "for": "0",
+  "severity": "SEV1"
+ },
+ "initial": null,
+ "ticks": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "result": {
+    "kind": "value",
+    "value": 0.03
+   }
+  },
+  {
+   "t": "2026-01-01T13:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T14:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  },
+  {
+   "t": "2026-01-01T15:00:00Z",
+   "result": {
+    "kind": "noSeries"
+   }
+  }
+ ],
+ "expect": [
+  {
+   "t": "2026-01-01T12:00:00Z",
+   "from": "normal",
+   "to": "firing",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true
+  },
+  {
+   "t": "2026-01-01T15:00:00Z",
+   "from": "firing",
+   "to": "normal",
+   "flags": [],
+   "data": "ok",
+   "history": true,
+   "outbox": true,
+   "gone": true
+  }
+ ]
+}

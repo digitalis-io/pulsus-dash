@@ -734,7 +734,8 @@ func TestRuleStoreList(t *testing.T) {
 // itest:rule-list-filters (TestRuleListState, ALR-102, #576 §4.6): seven rules, one per rule
 // state. Each list item carries its state (paused, else the worst instance state firing > error >
 // nodata > pending > resolved, else normal), the non-normal instance counts and its last
-// evaluation; each of the seven state filters returns exactly its rule, and the facets ignore it.
+// evaluation; each of the seven state filters returns exactly its rule, and the facets ignore it. A rule
+// whose last evaluation found no data is nodata before it is pending, resolved or normal, but not one that looks for that (T16-003).
 func TestRuleListState(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
@@ -823,6 +824,28 @@ func TestRuleListState(t *testing.T) {
 			both := do(t, h, http.MethodGet, rulesPath+"?state=firing,paused", nil, "")
 			if got, _ := both.body["items"].([]any); len(got) != 2 {
 				t.Errorf("state=firing,paused: %d rules, want 2", len(got))
+			}
+			absent := uidOf(create(t, h, specMap(t, func(m map[string]any) {
+				m["title"], m["kind"], m["condition"] = "looks for no data", "absence", map[string]any{"type": "noData", "ref": "A", "over": "5m"}
+			})))
+			storetest.Exec(t, e.db.SuperURL, "UPDATE alert_rules SET last_eval_at = $1, last_eval_status = 'noData'", evalAt)
+			list := do(t, h, http.MethodGet, rulesPath+"?state=nodata", nil, "")
+			got := map[any]bool{}
+			for _, x := range list.body["items"].([]any) {
+				got[x.(map[string]any)["uid"]] = true
+			}
+			for st, uid := range uids {
+				want := slices.Contains([]string{core.StateNormal, core.StatePending, core.StateResolved, core.StateNoData}, st)
+				if got[uid] != want {
+					t.Errorf("%s, and the last evaluation found no data: listed as nodata %v, want %v", st, got[uid], want)
+				}
+			}
+			if got[absent] {
+				t.Error("the rule that looks for no data is listed as nodata")
+			}
+			one := do(t, h, http.MethodGet, rulesPath+"/"+uids[core.StateNormal], nil, "")
+			if one.body["lastEvalStatus"] != "noData" || one.body["lastEvalAt"] != float64(evalAt.UnixMilli()) {
+				t.Errorf("the rule's own read: last evaluation %v at %v", one.body["lastEvalStatus"], one.body["lastEvalAt"])
 			}
 		})
 	}

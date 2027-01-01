@@ -50,7 +50,7 @@ func AddCounts(c *Counts, r CountRow) {
 
 // RuleState is a rule's state (§4.2 Rule state): paused when paused, else the first of firing,
 // error, nodata, pending, silenced and maintenance with a live count, else normal.
-func RuleState(paused bool, c Counts) string {
+func RuleState(paused, _ bool, c Counts) string {
 	if paused {
 		return StatePaused
 	}

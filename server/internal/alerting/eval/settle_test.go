@@ -25,7 +25,9 @@ func TestSettles(t *testing.T) {
 		{"flags awaiting confirmation", []alertcore.InstanceState{{State: alertcore.Firing, Notified: alertcore.Firing,
 			Flags: alertcore.FlagFlapping}}, false},
 		{"data awaiting confirmation", []alertcore.InstanceState{{State: alertcore.Normal, Notified: alertcore.Normal,
-			Data: alertcore.DataNoData, NotifiedData: alertcore.DataOK}}, false},
+			Data: alertcore.DataError, NotifiedData: alertcore.DataOK}}, false},
+		{"missing data, which nobody is told of", []alertcore.InstanceState{{State: alertcore.Normal, Notified: alertcore.Normal,
+			Data: alertcore.DataNoData, NotifiedData: alertcore.DataOK}}, true},
 		{"one of two awaiting", []alertcore.InstanceState{{State: alertcore.Normal}, {State: alertcore.Normal, Notified: alertcore.Pending}}, false},
 	}
 	for _, c := range cases {

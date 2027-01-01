@@ -46,6 +46,7 @@ type Event struct {
 	Labels  map[string]string
 	Visible time.Time
 	Hold    bool // a move to paused (#616): the episodes are held, neither ended nor opened
+	Quiet   []string
 }
 
 // eventBody is the evaluator's outbox body v1, the fields the dispatcher reads. Actor is set only

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
@@ -10,10 +10,12 @@ import {
   ExportTooBroadError,
   type RuleFilterOptionPage,
   type RulePage,
+  type AlertRuleListItem,
 } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { requestTimeout } from '../../data/requestTimeout';
 import { locationOf, renderApp } from '../../test/renderApp';
+import { RuleStateTag } from './RulesPage';
 
 beforeEach(() => {
   localStorage.clear();
@@ -509,6 +511,25 @@ describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
     const row = table.querySelector('[data-rule-row="k3v9q2x7m1p0ab"]');
     expect(row?.querySelector('[data-rule-state]')?.textContent).toBe('—');
     expect(row?.querySelector('[data-last-eval]')?.textContent).toBe('—');
+  });
+});
+
+describe('a rule without data (T16-003)', () => {
+  const rule = (over: Partial<AlertRuleListItem>) =>
+    ({ uid: 'r', kind: 'threshold', lastEvalStatus: 'noData', ...over }) as AlertRuleListItem;
+  const text = (r: AlertRuleListItem): string => {
+    const v = render(<RuleStateTag rule={r} />);
+    const s = v.container.textContent;
+    v.unmount();
+    return s;
+  };
+  it('says so beside what its alerts were', () => {
+    const counts = { pending: 0, firing: 2, resolved: 0, nodata: 0, error: 0, paused: 0 };
+    expect(text(rule({ state: 'nodata', counts }))).toMatch(/no data$/);
+    expect(text(rule({ state: 'firing', counts }))).toMatch(/firing · 2· no data now$/);
+    expect(text(rule({ state: 'firing', counts, lastEvalStatus: 'ok' }))).toMatch(/firing · 2$/);
+    expect(text(rule({ state: 'firing', counts, kind: 'absence' }))).toMatch(/firing · 2$/);
+    expect(text(rule({ state: 'paused', counts }))).not.toContain('no data');
   });
 });
 

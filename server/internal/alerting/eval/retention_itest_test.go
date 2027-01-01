@@ -197,7 +197,7 @@ func TestDeleteIgnoresStaleAck(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
 			spec := minuteSpec()
-			spec.NoData = ptr("ok")
+			spec.NoData = ptr("ignore")
 			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
 				if tick.Before(stepTick(id, 1)) {
@@ -283,7 +283,7 @@ func TestIdleDeleteAcrossTakeover(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
 			spec := minuteSpec()
-			spec.NoData = ptr("ok")
+			spec.NoData = ptr("ignore")
 			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
 				if tick.Before(stepTick(id, 1)) {
@@ -324,9 +324,11 @@ func TestPlaceholderVsEmptyLabels(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			e := newIEnv(t, c)
-			id := e.createRule(t, minuteSpec())
+			spec := minuteSpec()
+			spec.NoData = ptr("alert")
+			id := e.createRule(t, spec)
 			src := &evaltest.FakeSource{Fn: func(_ *eval.Rule, tick time.Time) (eval.Answer, error) {
-				if !tick.Before(stepTick(id, 2)) && tick.Before(stepTick(id, 4)) {
+				if !tick.Before(stepTick(id, 3)) && tick.Before(stepTick(id, 5)) {
 					return eval.Answer{Series: []eval.Series{series(nil, 1)}}, nil
 				}
 				return eval.Answer{}, nil
@@ -336,21 +338,25 @@ func TestPlaceholderVsEmptyLabels(t *testing.T) {
 			b := e.start(t, nodeOpts{src: src})
 			ph, empty := eval.PlaceholderHash(id), lhOf(nil)
 			e.stepTo(a, 0, id)
-			if st, _ := e.instanceState(t, id, ph); st != "nodata" {
-				t.Errorf("placeholder %s after no series, want nodata", st)
-			}
 			e.stepTo(a, 1, id)
 			e.stepTo(a, 2, id)
+			if st, _ := e.instanceState(t, id, ph); st != "nodata" {
+				t.Errorf("placeholder %s after three ticks without a series, want nodata", st)
+			}
+			e.stepTo(a, 3, id)
 			if st, _ := e.instanceState(t, id, ph); st != "normal" {
 				t.Errorf("placeholder %s after a series answer, want normal", st)
 			}
 			if st, _ := e.instanceState(t, id, empty); st != "firing" {
 				t.Errorf("empty-label series %s, want firing", st)
 			}
-			e.stepTo(a, 3, id)
+			e.stepTo(a, 4, id)
+			e.stepTo(a, 5, id)
 			a.crash()
-			e.clock.Set(at(4))
-			waitFor(t, 20*time.Second, "B commits", func() bool { return b.committed(id, newest(id, minute, at(4))) })
+			for k := 6; k <= 7; k++ { // the run without data goes on with the next leader
+				e.clock.Set(at(k))
+				waitFor(t, 20*time.Second, "B commits", func() bool { return b.committed(id, newest(id, minute, at(k))) })
+			}
 			rows := storetest.QueryRows(t, e.tdb.SuperURL, "SELECT encode(labels_hash, 'hex'), is_placeholder::text, eval_state->>'state' FROM alert_instances WHERE rule_id = $1 ORDER BY is_placeholder", id)
 			if len(rows) != 2 {
 				t.Fatalf("%d instances, want 2: %v", len(rows), rows)
