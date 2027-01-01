@@ -7,7 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Focusable } from 'react-aria-components';
-import { Link } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { preloadRoute, type RouteModuleId } from '../app/routeModules';
 import { useCan } from '../app/can';
 import { useSession } from '../app/providers';
@@ -71,6 +71,13 @@ const TRACES: NavItem = {
   module: 'traces',
   ids: ['traces'],
 };
+const MAP: NavItem = {
+  label: 'nav.map',
+  icon: 'network',
+  path: 'query/traceql/map',
+  module: 'traces',
+  ids: ['traceMap'],
+};
 const HISTORY: NavItem = {
   label: 'nav.alertHistory',
   icon: 'history',
@@ -124,8 +131,12 @@ interface NavLinkProps {
 }
 
 function NavAnchor({ item, collapsed, showLabel, within = false }: NavLinkProps) {
-  const { routeId, tenant } = useShellRoute();
+  const { routeId: route, tenant } = useShellRoute();
+  const splat = useParams()['*'] ?? '';
   const { search } = useTimeContext();
+  // All pages of traces are one route; the map has an entry of its own.
+  const isMap = route === 'traces' && /^map\/?$/.test(splat);
+  const routeId = isMap ? 'traceMap' : route;
   const current = !within && routeId !== undefined && item.ids.includes(routeId);
   const label = t(item.label);
   const note = item.note === undefined ? null : t(item.note);
@@ -318,6 +329,7 @@ export function Sidebar({ state, onToggle, sheet = false, hidden = false }: Side
             <NavLink item={METRICS} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={LOGS} collapsed={collapsed} showLabel={showLabel} />
             <NavLink item={TRACES} collapsed={collapsed} showLabel={showLabel} />
+            <NavLink item={MAP} collapsed={collapsed} showLabel={showLabel} />
           </ul>
           {showLabel && <h2 className={cx(styles['heading'])}>{t('nav.alerts')}</h2>}
           <ul className={cx(styles['list'])} data-entries="">

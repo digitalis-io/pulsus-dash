@@ -302,6 +302,8 @@ test.describe('e2e:board-tree-selection', () => {
 const FIXED = [
   'PromQL metrics',
   'LogQL logs',
+  'TraceQL traces',
+  'Service map',
   'History',
   'Rules',
   'Silences',
@@ -345,22 +347,20 @@ test.describe('e2e:board-tree-layout', () => {
     }
   }
 
-  test('two more entries at 1280×640: all in view, and three rows of the tree', async ({
-    page,
-  }) => {
+  test('one more entry at 1280×640: all in view, and three rows of the tree', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 640 });
     await seedTree(page, flat(300));
-    // Before the menu measures itself: what a page of its own under Query will add.
+    // Before the menu measures itself: what one more page under Query will add.
     await page.addInitScript(() => {
       new MutationObserver((_, o) => {
         const row = document.querySelector('aside nav a[href*="/query/logql"]')?.closest('li');
         if (row == null) return;
         o.disconnect();
-        for (let i = 0; i < 2; i++) row.after(row.cloneNode(true));
+        row.after(row.cloneNode(true));
       }).observe(document, { childList: true, subtree: true });
     });
     await openTree(page, '/t/demo/boards');
-    await expect(menu(page).getByRole('link', { name: 'LogQL logs' })).toHaveCount(3);
+    await expect(menu(page).getByRole('link', { name: 'LogQL logs' })).toHaveCount(2);
     // The menu counts its entries when what it shows changes.
     await menu(page).getByRole('link', { name: 'Rules' }).click();
     await expect.poll(() => path(page)).toBe('/t/demo/alerts/rules');

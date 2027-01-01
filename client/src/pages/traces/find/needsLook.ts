@@ -1,5 +1,6 @@
 /** Which rows of the list need a look (T23-047): many failures, or far slower than a day before. */
 import type { Groups, TraceValue } from '../../../api/traces';
+import { needOf } from '../needs';
 
 type Group = Groups['rows'][number];
 
@@ -13,15 +14,12 @@ export interface ListRow {
   readonly p95: number | null;
   /** How many times the usual the 95th percentile is; null where nobody can say. */
   readonly times: number | null;
+  /** That says something. */
+  readonly isSlow: boolean;
+  readonly isUsual: boolean;
   readonly why: 'failed' | 'slow' | null;
   readonly line: readonly number[];
 }
-
-/** Fewer steps say little. */
-const LEAST = 100;
-const FAILED = 0.05;
-const TWICE = 2;
-export const SLOWER = 1.5;
 
 const keyOf = (g: Group): string => {
   const v = g.values[0] ?? null;
@@ -39,20 +37,17 @@ export function listOf(
   const all = rows.map((g): ListRow & { readonly weight: number } => {
     const key = keyOf(g);
     const own = usual.get(key);
-    // Few steps say as little of the day before as of this one.
-    const was = (own?.count ?? 0) >= LEAST ? own : undefined;
-    const enough = g.count >= LEAST;
     const failed = share(g);
     const p95 = g.p95_ns ?? null;
-    const wasP95 = was?.p95_ns ?? null;
-    const times = enough && p95 !== null && wasP95 !== null && wasP95 > 0 ? p95 / wasP95 : null;
-    const fails =
-      enough && failed > FAILED && failed >= TWICE * (was === undefined ? 0 : share(was));
-    const why = fails ? 'failed' : times !== null && times > SLOWER ? 'slow' : null;
+    const { why, times, isSlow, isUsual } = needOf(
+      { count: g.count, failed, p95 },
+      own === undefined ? null : { count: own.count, failed: share(own), p95: own.p95_ns ?? null },
+    );
     // Failures first, then by how much slower.
     const weight = why === 'failed' ? 1e6 * (1 + failed) : (times ?? 0);
     const value = g.values[0] ?? null;
-    return { key, value, count: g.count, failed, p95, times, why, line: g.line ?? [], weight };
+    const line = g.line ?? [];
+    return { key, value, count: g.count, failed, p95, times, isSlow, isUsual, why, line, weight };
   });
   const by = (f: (r: (typeof all)[number]) => number) => (a: (typeof all)[number], b: typeof a) =>
     f(b) - f(a) || (a.key < b.key ? -1 : 1);
