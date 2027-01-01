@@ -24,14 +24,18 @@ const (
 	pauseLast   = time.Hour
 	pausesKept  = 4096 // of a tenant
 	goesOnLater = 5 * time.Second
+	listFind    = 20 * time.Second // of a search among the values of a label
+	listWait    = 20 * time.Second // for its turn
+	listQuick   = 2 * time.Second  // of a read that only adds a number, or looks into one of many labels
+	listBrisk   = time.Second      // one that took longer is the last for a while
 )
 
 // listRules are the times above, which tests make shorter, and what is remembered of late reads.
 type listRules struct {
-	slow, longest, dear time.Duration
-	pauses              keptReads
-	built               keptReads // the newest lists, for who goes through their pages; what they are made from is kept with the other reads
-	long                sync.Map  // binding ID → chan struct{}, for the one read that goes on by itself
+	slow, longest, dear, find, wait, quick, brisk time.Duration
+	pauses                                        keptReads
+	built                                         keptReads // the newest lists, for who goes through their pages; what they are made from is kept with the other reads
+	long                                          sync.Map  // binding ID → chan struct{}, for the one read that goes on by itself
 }
 
 func newListRules(now func() time.Time) listRules {

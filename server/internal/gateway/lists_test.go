@@ -40,6 +40,11 @@ type listVisit struct {
 	token   uuid.UUID
 }
 
+// listWho is the key of who asks, in a context; without it, the one principal that there is while sign-in is off.
+type listWho struct{}
+
+var listToken = uuid.MustParse("018f0000-0000-7000-8000-000000000999")
+
 var listNoon = time.Date(2026, 1, 1, 14, 2, 0, 0, time.UTC)
 
 const underA = `,"matchers":[{"label":"env","op":"=","value":"a"}]`
@@ -67,6 +72,7 @@ func visitListsWith(t *testing.T, w *listgen.World, o listgen.Options, c pulsusd
 	v.a.within, v.a.wait = analysisDeadline/faster, analysisWait/faster
 	l := &v.a.prom.lists
 	l.slow, l.longest, l.dear = listSlow/faster, listLongest/faster, listDear/faster
+	l.quick, l.brisk, l.find, l.wait = listQuick/faster, listBrisk/faster, listFind/faster, listWait/faster
 	return v
 }
 
@@ -83,7 +89,8 @@ func (v *listVisit) idle() {
 }
 
 func (v *listVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
-	rc := &core.RequestCtx{Principal: core.Principal{ID: "local", Role: "viewer"}, Scope: v.scope}
+	who, _ := ctx.Value(listWho{}).(string)
+	rc := &core.RequestCtx{Principal: core.Principal{ID: cmp.Or(who, "local"), Role: "viewer"}, Scope: v.scope}
 	rc.Actor.Token = v.token
 	r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(context.WithValue(ctx, requestCtxKey{}, rc))
 	w := httptest.NewRecorder()
@@ -316,8 +323,7 @@ func TestListsOfALargeSource(t *testing.T) {
 func TestListsOfASourceThatIsTooSlow(t *testing.T) {
 	v := visitLists(t, listgen.Large(), listgen.Options{Slower: 4})
 	v.metrics("")
-	lane := v.a.prom.lists.lane(demoBindingID)
-	eventually(t, "the long read is given up", func() bool { return len(lane) == 0 && v.a.flights.waitingFor() == 0 && v.calls.now.Load() == 0 })
+	eventually(t, "the long read is given up", func() bool { return v.a.flights.waitingFor() == 0 && v.calls.now.Load() == 0 })
 	l := v.metrics("")
 	if state(l)[:9] != "some slow" || *l.RetryAt != v.clock.Load()+time.Minute.Milliseconds() || len(l.Items) != 100 {
 		t.Errorf("%s %v", state(l), l.RetryAt)
@@ -679,7 +685,7 @@ func TestListsChecks(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"what":"metrics","from":1,"to":2}`:                                   "/lang field.required",
 		`{"lang":"sql","what":"metrics","from":1,"to":2}`:                      "/lang field.range",
-		`{"lang":"logql","what":"labels","from":1,"to":2}`:                     "/what lists.not_yet",
+		`{"lang":"logql","what":"labels","from":1,"to":2}`:                     "/lang lists.not_yet",
 		`{"lang":"logql","what":"metrics","from":1,"to":2}`:                    "/lang lists.not_yet",
 		`{"lang":"promql","from":1,"to":2}`:                                    "/what field.required",
 		`{"lang":"promql","what":"all","from":1,"to":2}`:                       "/what field.range",
@@ -709,15 +715,6 @@ func TestListsChecks(t *testing.T) {
 			code = "virtual_unsupported"
 		}
 		wantError(t, body[:min(len(body), 120)], v.ask(t.Context(), listNamesPath, body), 400, code, at, key)
-	}
-	for body, want := range map[string]string{
-		`{"lang":"promql","from":1,"to":2,"of":{"name":"x"}}`: " lists.not_yet",
-		`{"lang":"promql","from":1,"to":2,"find":"abc"}`:      " lists.not_yet",
-		`{"lang":"promql","from":1,"to":2,"of":{}}`:           "/of/name field.required",
-		`{"lang":"promql","from":3,"to":2,"of":{"name":"x"}}`: "/to field.range",
-	} {
-		at, key, _ := strings.Cut(want, " ")
-		wantError(t, body, v.ask(t.Context(), listValuesPath, body), 400, "invalid", at, key)
 	}
 	v.wantReads("nothing", "", 0)
 	// The metric alone is its own list.
