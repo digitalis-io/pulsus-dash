@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { KitSurfaceLists } from './lib/kitSurfaces.ts';
+import { DRAW_THEIR_OWN, type KitSurfaceLists } from './lib/kitSurfaces.ts';
 import { lintCss, lintSurfaces, lintTokens } from './token-lint.ts';
 
 const fixtures = fileURLToPath(new URL('./__fixtures__/token-lint/', import.meta.url));
@@ -156,5 +156,31 @@ describe('unit:kit-surface (T08 §4.7)', () => {
       `kit-surface ${PAGE}:0`,
     ]);
     expect(lintSurfaces([], { boxes: [PAGE], hues: [] })).toHaveLength(1);
+  });
+
+  it('the pieces of a card in one rule are a card too, and so is a class of a sheet that is listed', () => {
+    const PIECES =
+      '.x {\n  border: 1px solid var(--hairline);\n  background: var(--surface-1);\n  box-shadow: var(--elevation-1);\n}\n';
+    expect(said(PAGE, PIECES)).toEqual([`kit-surface ${PAGE}:4`]);
+    expect(said(PAGE, PIECES, { boxes: [PAGE], hues: [] })).toEqual([]);
+    // Something that hangs over the page is no card.
+    expect(said(PAGE, PIECES.replace('elevation-1', 'elevation-3'))).toEqual([]);
+    const OTHER = 'src/pages/a/Y.module.css';
+    const lists = { boxes: [OTHER], hues: [] };
+    const taken = (from: string) =>
+      lintSurfaces(
+        [
+          { file: OTHER, text: BOX },
+          { file: PAGE, text: `.x {\n  composes: card from '${from}';\n}\n` },
+        ],
+        lists,
+      ).map((f) => `${f.file}:${String(f.line ?? 0)}`);
+    expect(taken('./a/Y.module.css')).toEqual([`${PAGE}:2`]);
+    expect(taken('../kit/Panel.module.css')).toEqual([]);
+  });
+
+  it('none is added to the lists: the numbers go down', () => {
+    expect(DRAW_THEIR_OWN.boxes.length).toBe(20);
+    expect(DRAW_THEIR_OWN.hues.length).toBe(7);
   });
 });

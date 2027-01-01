@@ -95,7 +95,8 @@ Lines are coloured here and in the log panels of boards. `LinePartsContext` has 
 | Words of an error, a status from 500 on behind a request | `level-error`; on light the text's colour, underlined |
 | Found by a text or a pattern of the query (`litOf`) | on `query-value` |
 
-- Together the parts are the line, letter by letter. A line that goes on out of sight has parts in its first 2,000 letters and about 40 at most; one that is wrapped or printed, in 8,000 letters and about 600.
+- Together the parts are the line, letter by letter. A line that goes on out of sight has parts in its first 2,000 letters and about 40 at most; one that is wrapped or printed, in 8,000 letters and about 600. Codes of a terminal count as well, 400 and 4,000 with them; the rest is one part.
+- **A person's pattern** runs in the browser only if its shape bounds the work (`security/patternCost.ts`): no repeat or choice inside of a repeat, and no two repeats that can share out the same letters. Else nothing is lit for it; the lines found are the source's all the same. One with repeats is looked for in the first 2,000 letters of a line at the most, a text in 20,000. Each new place that runs a pattern of a person MUST ask `searchable` or `canTry` first.
 - **A terminal's codes** (`ESC[32m`) stay in the text without any width, so a copy has them. Plain text behind one has the colour that it names.
 - **Found out of sight:** where the first hit lies beyond the letters in sight (`LineRoomContext`), a piece of its surroundings stands at the row's end.
 - Each row has its level's colour at its edge, and errors and warnings a tint. The fields, the volume and the lines are sections of the kit ([the skeleton](query-frame.md)), and the tools of the lines stand in their head where there is room (`LogStream`'s `toolsIn`).

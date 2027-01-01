@@ -93,8 +93,6 @@ export const promPageMessages = {
   all: 'Search metrics, labels, values and functions at once',
   undo: 'Undo',
   save: 'Save',
-  'save.alert': 'Alert me',
-  'save.link': 'Copy link',
   of: '{n} of {all}',
   retry: 'Try again',
   words: 'Name or plain words',

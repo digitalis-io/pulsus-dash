@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type JSX,
   type ReactNode,
@@ -68,6 +69,7 @@ import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
 import { leftOf, useListNote } from '../browse/listWords';
 import { Stack, type Folds, type Stacked, type StackHandle } from '../browse/Stack';
 import { Tip, useTip } from '../browse/Tip';
+import { afterGone, toSearch, TraysContext, type TraysControl } from '../browse/traysContext';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
 import { FunctionsTray, hasFunction } from './FunctionsTray';
@@ -132,6 +134,8 @@ export interface PromListsProps {
   readonly top: HTMLElement | null;
   readonly folds: Folds;
   readonly stack: Ref<StackHandle>;
+  /** Goes into the search over everything. */
+  readonly toSearch: () => void;
 }
 
 export interface PromFit {
@@ -186,8 +190,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
     leftAt !== null && (all.trim() !== '' || !folds.folded.includes(kind));
   const [isBrowsing, setBrowsing] = useState(false);
   const [isFnOpen, setFnOpen] = useState(false);
+  /** Opened again while it still goes away it begins anew, with the focus in its search. */
+  const [nOpened, setOpened] = useState(0);
   const openFunctions = (isOpen: boolean) => {
     setFnOpen(isOpen);
+    if (isOpen) setOpened((n) => n + 1);
     // The next time another one is looked for.
     if (!isOpen) setOwn((o) => ({ ...o, function: '' }));
   };
@@ -534,6 +541,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
     may,
   };
 
+  const isAll = all.trim() !== '';
+  // With a metric its labels and values are what is looked for next: the list of all stands aside, a press away.
+  const isShort = named.length > 0 && !isBrowsing && own.metric === '' && !isAll;
   // The tiles below show them too, as long as there is no metric.
   const shown = useMetricsList(b, own.metric, isSeen('metric') || named.length === 0);
   // Nothing is left of the metric's series: which filter is it?
@@ -561,9 +571,12 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const { list } = shown;
   const total = shown.total?.n ?? 0;
   const fits = shown.fit?.n ?? 0;
+  /** To start from. Once a metric is chosen they stay as they are until its chart is there: nothing is read for them any more. */
+  const tiles = useRef<readonly Metric[]>([]);
   useEffect(() => {
+    if (list.chosen.length === 0) tiles.current = list.good.slice(0, TILES);
     onFit({
-      metrics: [...list.family, ...list.good].slice(0, TILES),
+      metrics: tiles.current,
       n: fits,
       total,
       isKnown: shown.isKnown,
@@ -645,7 +658,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
     ofMetric.some((l) => l.name === hand) ||
     hand === 'le';
 
-  const isAll = all.trim() !== '';
   const functions = (
     <FunctionsTray
       b={b}
@@ -658,6 +670,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
       // Of the chips over the page nobody sees enough behind an open list.
       onDone={() => {
         openFunctions(false);
+        // Found by the search over everything it goes with its list.
+        if (isAll) afterGone(p.toSearch);
       }}
       isServerRate={isServerRate}
       rows={rows}
@@ -673,8 +687,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
       }}
     />
   );
-  // With a metric its labels and values are what is looked for next: the list of all stands aside, a press away.
-  const isShort = named.length > 0 && !isBrowsing && own.metric === '' && !isAll;
   const lists: readonly Stacked[] = [
     {
       id: 'metric',
@@ -798,7 +810,13 @@ export function PromLists(p: PromListsProps): JSX.Element {
         </In>
       )}
       {topAt !== null && (
-        <Above at={topAt} isOpen={isFnOpen} onOpenChange={openFunctions} list={functions}>
+        <Above
+          at={topAt}
+          isOpen={isFnOpen}
+          nOpened={nOpened}
+          onOpenChange={openFunctions}
+          list={functions}
+        >
           <AppliedSteps
             b={b}
             rows={rows}
@@ -816,10 +834,51 @@ export function PromLists(p: PromListsProps): JSX.Element {
 const In = (p: { readonly at: HTMLElement; readonly children: ReactNode }) =>
   createPortal(p.children, p.at);
 
+/** A list by itself: the keys go from its search into it and back, and nowhere else. */
+function OneList({ children }: { readonly children: ReactNode }): JSX.Element {
+  const root = useRef<HTMLDivElement>(null);
+  const enter = useRef<(() => boolean) | null>(null);
+  const control = useMemo<TraysControl>(
+    () => ({
+      enter: (_id, focus) => {
+        enter.current = focus;
+        return () => {
+          if (enter.current === focus) enter.current = null;
+        };
+      },
+      cross: () => false,
+      into: () => enter.current?.() === true,
+      search: (id) => {
+        toSearch(root.current, id);
+      },
+    }),
+    [],
+  );
+  // One comes to look for something: its search is open, and takes the focus after the box itself.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const el = root.current?.querySelector('[data-tray]');
+      if (el instanceof HTMLElement) toSearch(root.current, el.dataset['tray'] ?? '');
+    }, 0);
+    return () => {
+      clearTimeout(t);
+    };
+  }, []);
+  return (
+    <TraysContext.Provider value={control}>
+      <div ref={root} className={cx(styles['oneList'])}>
+        {children}
+      </div>
+    </TraysContext.Provider>
+  );
+}
+
 /** Over the page: the functions of the query, and the button that opens the list of all. */
 function Above(p: {
   readonly at: HTMLElement;
   readonly isOpen: boolean;
+  /** How often it was opened. */
+  readonly nOpened: number;
   readonly onOpenChange: (isOpen: boolean) => void;
   readonly list: ReactNode;
   readonly children: ReactNode;
@@ -835,7 +894,7 @@ function Above(p: {
         </Button>
         <Popover placement="bottom start">
           <Dialog aria-label={tq('functions')} className={cx(styles['functionsBox'])}>
-            {p.list}
+            <OneList key={p.nOpened}>{p.list}</OneList>
           </Dialog>
         </Popover>
       </DialogTrigger>

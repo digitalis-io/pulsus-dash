@@ -1,12 +1,12 @@
 // unit:line-parts (SRF-036, VL-030): the parts of a log line by their shape, what is lit in it, a terminal's codes, and what was
 // found out of sight.
 import { describe, expect, it } from 'vitest';
-import { foundBeyond, linePartsOf, litOf, type LitAsk } from './lineParts';
+import { foundBeyond, linePartsOf, litOf, type Lit, type LitAsk } from './lineParts';
 
 const E = '\u001b';
 const text = (...texts: string[]): LitAsk => ({ isPattern: false, anyCase: false, texts });
 /** `kind:text` of each part that has a kind, a colour or a light; a code as `code`. */
-const said = (line: string, lit: RegExp | null = null) =>
+const said = (line: string, lit: Lit | null = null) =>
   linePartsOf(line, lit).flatMap((p) => {
     const of = [p.code && 'code', p.kind, p.ink && `ink${String(p.ink)}`, p.lit && 'lit'].filter(
       Boolean,
@@ -71,6 +71,47 @@ describe('unit:line-parts', () => {
       'number+lit:28',
       'number:1ms',
     ]);
+  });
+
+  const pattern = (...texts: string[]): LitAsk => ({ isPattern: true, anyCase: false, texts });
+  it('a pattern that the browser could take for ever over lights nothing, nor keeps the others from it', () => {
+    for (const x of ['(a+)+$', '(\\w+\\s?)+:', '(a|aa)+$', '.*a.*b.*c'])
+      expect(litOf([pattern(x)])).toBeNull();
+    expect(said(`${'a'.repeat(40)}! b`, litOf([pattern('(a+)+$'), text('b')]))).toEqual(['lit:b']);
+  });
+
+  it('a pattern is looked for as far as its work is bounded, a text further', () => {
+    const at = (n: number) => `${'.'.repeat(n)}k1`;
+    const isLit = (line: string, lit: Lit | null) => linePartsOf(line, lit).some((p) => p.lit);
+    expect(isLit(at(1_900), litOf([pattern('k\\d+')]))).toBe(true);
+    expect(isLit(at(2_100), litOf([pattern('k\\d+')]))).toBe(false);
+    expect(isLit(at(2_100), litOf([text('k1')]))).toBe(true);
+    expect(isLit(at(20_100), litOf([text('k1')]))).toBe(false);
+    // What may stand before and after it isn't what is looked for.
+    expect(said('an error 1', litOf([pattern('.*error.*')]))).toEqual([
+      'bad+lit:error',
+      'number:1',
+    ]);
+  });
+
+  it('a run without a gap isn’t gone through again from each of its letters', () => {
+    const key = (n: number) => said(`${'k'.repeat(n)}=1`)[0];
+    expect(key(100)).toBe(`key:${'k'.repeat(100)}`);
+    // Longer ones are no names; the end of one doesn't count for one either.
+    expect(key(101)).toBe('number:1');
+    expect(said(`x ${'\\"'.repeat(3)}`)).toEqual([]);
+  });
+
+  it('of thousands of a terminal’s codes only so many are parts, and the rest is one', () => {
+    const line = `${E}[31ma${E}[0m`.repeat(20_000);
+    for (const [isWhole, most] of [
+      [false, 500],
+      [true, 5_000],
+    ] as const) {
+      const parts = linePartsOf(line, null, isWhole);
+      expect(parts.length).toBeLessThan(most);
+      expect(parts.map((p) => p.text).join('')).toBe(line);
+    }
   });
 
   it('a terminal’s codes stay in the text, unseen and never lit, and plain text has their colour', () => {

@@ -3,6 +3,7 @@
  * shape alone, whatever wrote the line (logfmt, JSON, an access log). The parts join back to the line.
  */
 import { createContext } from 'react';
+import { patternCost, searchable } from '../security/patternCost';
 
 export type PartKind = 'key' | 'value' | 'number' | 'time' | 'bad' | null;
 /** The colours that a program gives its text in a terminal, by their number there: red is 1, cyan 6. */
@@ -19,8 +20,11 @@ export interface LinePart {
   readonly ink?: Ink;
 }
 
+/** What is looked for, each in so many letters of a line. */
+export type Lit = readonly { readonly find: RegExp; readonly upTo: number }[];
+
 /** What to light in the lines: what a page's query looks for. */
-export const LinePartsContext = createContext<{ readonly lit: RegExp | null }>({ lit: null });
+export const LinePartsContext = createContext<{ readonly lit: Lit | null }>({ lit: null });
 
 /** How many letters of a line are in sight; null where all of it is. */
 export const LineRoomContext = createContext<number | null>(null);
@@ -29,23 +33,27 @@ export const LineRoomContext = createContext<number | null>(null);
 interface Most {
   readonly text: number;
   readonly parts: number;
+  /** With the codes for a terminal, which cost an element each. */
+  readonly all: number;
 }
 /** Of a line that goes on out of sight. */
-const IN_SIGHT: Most = { text: 2_000, parts: 40 };
+const IN_SIGHT: Most = { text: 2_000, parts: 40, all: 400 };
 /** Of one that is wrapped or printed, so that all of it shows. */
-const WHOLE: Most = { text: 8_000, parts: 600 };
+const WHOLE: Most = { text: 8_000, parts: 600, all: 4_000 };
 const MOST_MARKS = 40;
-/** What is looked for is found in more of it. */
+/** What is looked for is found in more of it: a text, and a pattern that has repeats. */
 const MOST_SEARCHED = 20_000;
+const MOST_TRIED = 2_000;
 
 const KINDS = ['time', 'key', 'bad', 'value', 'value', 'bad', 'number'] as const;
+// No part may be tried again from each letter of a long run: names have an end, and a quoted text begins at no quote inside one.
 const PART = new RegExp(
   [
-    /(\b\d{4}([-/])\d\d\2\d\d(?:(?:[T ]| - )\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?|\[\d\d\/\w{3}\/\d{4}[^\]]*\]|\b\d\d:\d\d:\d\d(?:[.,]\d+)?\b)/,
-    /("(?:[^"\\]|\\.)*"(?=\s*:)|[A-Za-z_][\w.-]*(?==))/,
+    /(\b\d{4}([-/])\d\d\2\d\d(?:(?:[T ]| - )\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?|\[\d\d\/\w{3}\/\d{4}[^\]]{0,40}\]|\b\d\d:\d\d:\d\d(?:[.,]\d+)?\b)/,
+    /((?<!\\)"(?:[^"\\]|\\.)*"(?=\s{0,9}:)|(?<!\w)[A-Za-z_][\w.-]{0,99}(?==))/,
     // The status of a request that failed, behind the request.
     /((?<=" )5\d\d\b)/,
-    /("(?:[^"\\]|\\.)*")/,
+    /((?<!\\)"(?:[^"\\]|\\.)*")/,
     // An id or an address.
     /(\b(?:[0-9a-f]{8}-[0-9a-f-]{27}|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?|(?=[0-9a-f]{0,40}\d)(?=\d{0,40}[a-f])[0-9a-f]{8,})\b)/,
     /\b(errors?|failed|failure|fatal|panic|timeout|timed out|refused|denied|exception)\b/,
@@ -68,27 +76,33 @@ export interface LitAsk {
   readonly texts: readonly string[];
 }
 
-/** One expression for all the texts; null when there is none, or one that isn't understood here. */
-export function litOf(asks: readonly LitAsk[]): RegExp | null {
-  const sources = asks.flatMap((a) =>
-    a.texts
-      .filter((x) => x !== '')
-      .map((x) => {
-        const source = a.isPattern ? `(?:${x})` : x.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-        return { source, flag: a.anyCase ? 'i' : '' };
-      }),
+/**
+ * What to look for; null when there is nothing. The source's engine can't explode, the browser's can: a pattern whose work
+ * isn't bounded by its shape is left out, and so is one that isn't understood here.
+ */
+export function litOf(asks: readonly LitAsk[]): Lit | null {
+  const all = asks.flatMap((a) =>
+    a.texts.flatMap((x) => {
+      // What may stand before and after it isn't what is looked for.
+      const source = a.isPattern
+        ? x.replace(/^(?:\.\*)+|(?<!\\)(?:\.\*)+$/g, '')
+        : x.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+      const upTo = a.isPattern ? patternUpTo(source) : MOST_SEARCHED;
+      if (source === '' || upTo === 0) return [];
+      try {
+        return [{ find: new RegExp(source, a.anyCase ? 'gi' : 'g'), upTo }];
+      } catch {
+        return [];
+      }
+    }),
   );
-  if (sources.length === 0) return null;
-  const isMixed = new Set(sources.map((s) => s.flag)).size > 1;
-  try {
-    return new RegExp(
-      sources.map((s) => (isMixed && s.flag === 'i' ? `(?i:${s.source})` : s.source)).join('|'),
-      isMixed ? 'g' : `g${sources[0]?.flag ?? ''}`,
-    );
-  } catch {
-    return null;
-  }
+  return all.length === 0 ? null : all;
 }
+/** One without repeats is as quick as a text. */
+const patternUpTo = (source: string): number =>
+  patternCost(source)?.power === 0
+    ? searchable(source, MOST_SEARCHED)
+    : searchable(source, MOST_TRIED);
 
 interface Stretch {
   readonly from: number;
@@ -156,6 +170,7 @@ function stretchesOf(line: string, most: Most): Stretch[] {
   };
   if (line.includes('\u001b')) {
     for (const m of line.matchAll(CODE)) {
+      if (out.length >= most.all) break;
       upTo(m.index);
       at = m.index + m[0].length;
       out.push({ from: m.index, to: at, kind: null, code: true });
@@ -168,17 +183,19 @@ function stretchesOf(line: string, most: Most): Stretch[] {
 
 export function linePartsOf(
   line: string,
-  lit: RegExp | null,
+  lit: Lit | null,
   /** All of it shows. */
   isWhole = false,
 ): readonly LinePart[] {
   const marks: (readonly [number, number])[] = [];
-  if (lit !== null) {
-    for (const m of line.slice(0, MOST_SEARCHED).matchAll(lit)) {
+  for (const { find, upTo } of lit ?? []) {
+    let n = 0;
+    for (const m of line.slice(0, upTo).matchAll(find)) {
       if (m[0] !== '') marks.push([m.index, m.index + m[0].length]);
-      if (marks.length >= MOST_MARKS) break;
+      if (++n >= MOST_MARKS) break;
     }
   }
+  marks.sort((a, b) => a[0] - b[0]);
   const parts: LinePart[] = [];
   let next = 0;
   for (const { from, to, ...how } of stretchesOf(line, isWhole ? WHOLE : IN_SIGHT)) {

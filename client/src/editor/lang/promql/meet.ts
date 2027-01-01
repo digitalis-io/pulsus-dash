@@ -2,6 +2,7 @@
  * Whether lines still come through a query once a label is filtered (T09 §4.9): the filters of every side count, also of
  * those that a press doesn't write.
  */
+import { canTry } from '../../../security/patternCost';
 import { hasLabel, type Facts, type Shared } from './facts';
 import { outputs, pairedBy, selectorsIn } from './labels';
 import {
@@ -23,6 +24,8 @@ const FOREIGN = /\\[AaCEpPQxz]|\[\[:|\(\?(?!:)/;
 export function lets(m: Matcher, value: string): boolean | null {
   if (m.values !== null) return m.values.includes(value) === isPositive(m);
   if (m.variable || m.value === null || FOREIGN.test(m.value)) return null;
+  // One that the browser could take for ever over.
+  if (!canTry(m.value, value)) return null;
   try {
     return new RegExp(`^(?:${m.value})$`, 's').test(value) === isPositive(m);
   } catch {

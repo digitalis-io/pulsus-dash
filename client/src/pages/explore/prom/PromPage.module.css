@@ -24,8 +24,15 @@
   outline: none;
 }
 
-.functionsBox > * {
+.functionsBox > *,
+.oneList > * {
   flex: 1;
+  min-height: 0;
+}
+
+.oneList {
+  display: flex;
+  flex-direction: column;
 }
 
 .steps > .step {
@@ -303,6 +310,17 @@
 
 .undoWord:hover {
   text-decoration: underline;
+}
+
+/* What an alert or a panel can't have: in the hints of their buttons, and here where nothing can be pointed at, or once asked for. */
+.saveNotes:not([data-told]) {
+  display: none;
+}
+
+@media (hover: none) {
+  .saveNotes:not([data-told]) {
+    display: block;
+  }
 }
 
 /* What is said only if it takes a while. */

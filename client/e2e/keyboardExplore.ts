@@ -191,7 +191,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Take rate out"');
     await expect.poll(() => s.search()['rate']).toBe('off');
     await s.on('button "Function"');
-    await s.on('button "Find a function"');
+    await expect.poll(() => h.focusName()).toBe('searchbox "Find a function"');
     await press('ArrowDown');
     await expect.poll(() => h.focusName()).toBe('grid "Functions"');
     await press('Space');
@@ -427,11 +427,11 @@ export async function promqlLoop(s: Script): Promise<void> {
     // Before a metric: the tiles, each a query, and back. Then Clear.
     await s.goto('/t/demo/query/promql');
     const tiles = page.locator('main ul button[data-type]');
-    await expect(tiles).toHaveCount(8);
-    for (let i = 0; i < 8; i++) {
-      await expect(tiles).toHaveCount(8);
-      const name = await tiles.nth(i).evaluate((e) => e.textContent.replace(/\s+/g, ' '));
-      await s.on(new RegExp(`^button "${name.slice(0, name.indexOf('_') + 12)}`));
+    const N = 24;
+    for (let i = 0; i < N; i++) {
+      await expect(tiles).toHaveCount(N);
+      const name = (await tiles.nth(i).getAttribute('aria-label')) ?? '';
+      await s.on(`button "${name}"`);
       await expect(tiles).toHaveCount(0);
       // What no query before had: the steps of a percentile and an average, and the rows of its answer.
       await expect(page.getByRole('table')).toBeVisible();

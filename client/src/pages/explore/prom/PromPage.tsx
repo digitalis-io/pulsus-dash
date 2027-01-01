@@ -408,9 +408,14 @@ function PromView(): JSX.Element {
     stopPress();
     setRunRefusal(null);
   }, [stopPress]);
-  const toMetrics = useCallback(() => {
-    toSearch(document.body, 'metric');
+  const toBox = useCallback(() => {
+    box.current?.focus();
   }, []);
+  const toMetrics = useCallback(() => {
+    // With little room the lists are out of sight.
+    if (narrow) box.current?.focus();
+    else toSearch(document.body, 'metric');
+  }, [narrow]);
   const { onHand, onOut, onHide, onMore, isFull } = useLines({
     query,
     hand,
@@ -839,6 +844,7 @@ function PromView(): JSX.Element {
                 top={top}
                 folds={folds}
                 stack={stack}
+                toSearch={toBox}
               />
               <p aria-live="polite" className={cx(styles['srOnly'])}>
                 {live}
