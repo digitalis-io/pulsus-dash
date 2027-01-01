@@ -781,7 +781,7 @@ Mockup: [08-traces-workbench](../mockups/08-traces-workbench.svg), replaced by t
 | Page | Contents |
 |---|---|
 | Find | The conditions as chips and the TraceQL text, one query; a list by any attribute, those that need a look first; requests by time and duration, counted; what is different about the selected ones; their traces |
-| One trace | A sentence that says who held the request; a lane for each value of the attribute that splits it; the chain of waiting at a moment; the details of a step |
+| One trace | A sentence that says who held the request; a lane for each value of the attribute that splits it; who held it at a moment; the details of a step with the steps that called it |
 | Two traces | Both paths on one scale, bands between the same steps, the steps by how much they changed |
 | Map | Who calls whom, and what fails or is slow |
 
