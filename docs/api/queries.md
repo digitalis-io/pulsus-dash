@@ -303,7 +303,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "me
 }
 ```
 
-**All of them, or one:** send `next` as `after` for the next page, with everything else as it was, until there is no `next`. All pages are of the list that the first one was of, whatever changes meanwhile; it is kept for up to an hour, and less when many others are asked for. 400 `lists.gone` says that it isn't there any more: begin with the first page again. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
+**All of them, or one:** send `next` as `after` for the next page, with everything else as it was, until there is no `next`. All pages are of the list that the first one was of, whatever changes meanwhile, as long as the server that answers keeps it: up to an hour, and less when many others are asked for. Otherwise the page goes on behind the last entry in the list that is there, and says `changed: true` if that is another one: then entries may come twice or be missing. A program that needs each of them once begins again when it sees that, or drops those it has. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
 
 ```sh
 LISTS="$PULSUSIX/api/dash/v1/lists/names?tenant=default"
@@ -333,7 +333,7 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - `window` is the time that was read: whole hours, and over 7 days whole days.
 - `checked: false` marks an entry that is known only from shared boards, or only of now. It may not be there in this time range; `only` tells.
 - `as_of` is when the oldest part of the answer was read.
-- A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole. `find` and `only` know it by any of them.
+- A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole, or found by their endings (`_sum`); `only` with the entry's name tells them. `find` and `only` know it by any of them.
 - `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
 - `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.

@@ -313,6 +313,13 @@ func (k *keptReads) has(key string, age time.Duration) bool {
 	return ok
 }
 
+// isBrief reports whether what is under key is only a part.
+func (k *keptReads) isBrief(key string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.m[key] != nil && k.m[key].brief
+}
+
 func (k *keptReads) put(binding uuid.UUID, key string, x found) { k.putAt(binding, key, x, k.now(), 0) }
 
 // putAt keeps what was read at a time before now, and says for how long it is as good as new.

@@ -180,6 +180,11 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		if err = q.learn(ctx, key, err); err != nil {
 			return nil, err
 		}
+		if x.brief { // the last good one stays
+			if v, at, ok := k.get(key, promStartOldest); ok && !k.isBrief(key) {
+				return timed{v, at}, nil
+			}
+		}
 		out.v = x.v
 		k.putAt(q.rc.Tenant.Binding.ID, key, x, out.at, lasts)
 		return out, nil

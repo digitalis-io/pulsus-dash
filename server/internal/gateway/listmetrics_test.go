@@ -131,7 +131,7 @@ func TestListsPagesAtAnotherServer(t *testing.T) {
 	if n := len(slices.Compact(slices.Sorted(slices.Values(got)))); n != 2000 || len(got) != 2000 || changed != 0 {
 		t.Errorf("the same source: %d entries, %d different, changed %d times", len(got), n, changed)
 	}
-	if got, changed = walk(grown); len(got) < 1000 || changed == 0 {
+	if got, changed = walk(grown); len(got) <= 200 || changed == 0 {
 		t.Errorf("other numbers: %d entries, changed %d times", len(got), changed)
 	}
 	// So it is when the list isn't kept any more.

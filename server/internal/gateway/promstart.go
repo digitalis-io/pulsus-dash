@@ -300,7 +300,7 @@ type seriesOfMetrics struct {
 
 // metadata is the first entry of each metric, its help shortened.
 func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetadata, apart, error) {
-	v, _, err := q.once(ctx, key(q.rc, "prom metadata"), promListAge, true, func(ctx context.Context) (found, error) {
+	v, _, err := q.once(ctx, key(q.rc, aboutKey), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.Metadata(ctx, q.rc, pulsusdb.MetadataQuery{Limit: maxLimit})
 		if err != nil {
 			return found{}, err
@@ -359,7 +359,7 @@ func (t listedTypes) of(name string) promplan.MetricKind {
 }
 
 func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, apart, error) {
-	v, _, err := q.once(ctx, key(q.rc, "prom series"), promListAge, true, func(ctx context.Context) (found, error) {
+	v, _, err := q.once(ctx, key(q.rc, countsKey), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.SeriesCounts(ctx, q.rc)
 		if err != nil {
 			return found{}, err

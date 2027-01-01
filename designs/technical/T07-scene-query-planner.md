@@ -1273,7 +1273,7 @@ Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 **MUST** — A list of names or values on a query page MUST be answered in pages of at most 200 entries and 256 KB, whatever the size of the source, and searched on the server
 ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)). It MUST say whether it is everything that fits in the time it names, and if not, why, where that is known: too many, still being read, late, refused. A number MUST be exact, or be
 called about or at least, or be missing. What is known only from boards, or only of now, MUST be marked as not checked; it MUST go once a read has shown that it isn't there, and boards MUST count only for who may read them, and never a Personal one.
-The pages behind the first MUST be of the same list as it, so that none repeats an entry or leaves one out, whatever was read anew meanwhile; when that list isn't kept any more, this MUST be said.
+The pages behind the first MUST be of the same list as it where that is kept, so that none repeats an entry or leaves one out, whatever was read anew meanwhile. Where it isn't, as at another server, a page MUST go on behind the last entry, and MUST say so if the list is another one.
 
 Times MUST go out to whole hours, over 7 days to whole days. A list is kept for 5 minutes, 30 when its read took over 2 s, and then given for up to an hour while it is read anew; the one of the hour before stands in for a new hour, marked as being read.
 Only a read that was too slow for its time, or that the source called too broad, makes a pause: 1 minute for the same question, then twice as long up to an hour. A good read ends it, and a person MAY end it once a minute for everybody. A lost connection,

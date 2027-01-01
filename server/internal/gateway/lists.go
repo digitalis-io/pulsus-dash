@@ -136,6 +136,14 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	return out, true
 }
 
+// before is q for the hour before, or the day.
+func (q *listAsk) before() *listAsk {
+	out := *q
+	out.window = stretch{q.window.from - q.step, q.window.to - q.step}
+	out.promAsk = q.p.listAsking(q.rc, q.m, out.window)
+	return &out
+}
+
 // listAsking is asking for a list over whole hours. The last minute is left out of what is sent: the source would take the end of an
 // hour for the hour that begins there.
 func (p *promReads) listAsking(rc *core.RequestCtx, m *promplan.Matchers, w stretch) *promAsk {
@@ -165,7 +173,7 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 		}
 	}
 	if req.Only != nil {
-		q.only = *req.Only
+		q.only, q.limit = *req.Only, onlyMost // all in one answer
 		e = firstError(rangeIf(len(q.only) == 0 || len(q.only) > onlyMost, "/only", "only takes 1 to 20 names"),
 			rangeIf(req.Find != nil || req.After != nil, "/only", "only doesn't go with find or after"))
 		for i, n := range q.only {
@@ -228,24 +236,25 @@ func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 // listPlace is the place of an entry in the order of its list: first what begins with the text that is looked for, then the most used,
 // the largest, and by name.
 type listPlace struct {
-	inside       int // 1: the text is inside the name
-	uses, series int64
-	name         string
+	Inside int    `json:"i,omitempty"` // 1: the text is inside the name
+	Uses   int64  `json:"u,omitempty"`
+	Series int64  `json:"s,omitempty"`
+	Name   string `json:"n"`
 }
 
 func (p listPlace) compare(o listPlace) int {
-	return cmp.Or(cmp.Compare(p.inside, o.inside), cmp.Compare(o.uses, p.uses), cmp.Compare(o.series, p.series), cmp.Compare(p.name, o.name))
+	return cmp.Or(cmp.Compare(p.Inside, o.Inside), cmp.Compare(o.Uses, p.Uses), cmp.Compare(o.Series, p.Series), cmp.Compare(p.Name, o.Name))
 }
 
-// listCursor says where the next page begins: behind so many entries of a list that is kept under a name made from all that is in it. So the
-// pages are of one list, though it was read anew meanwhile.
+// listCursor is the last entry of a page, and the name of its list, which is made from all its entries. Where that list is kept the next page is
+// of it, whatever was read anew meanwhile. Elsewhere, as at another server, it goes on behind the place of the entry.
 type listCursor struct {
 	List string `json:"l"`
-	At   int    `json:"n"`
+	listPlace
 }
 
 func (c listCursor) text() *string {
-	b, _ := json.Marshal(c) // a number and a text
+	b, _ := json.Marshal(c) // numbers and texts
 	s := base64.RawURLEncoding.EncodeToString(b)
 	return &s
 }
@@ -254,29 +263,43 @@ func (c listCursor) text() *string {
 func cursorOf(text string) *listCursor {
 	b, err := base64.RawURLEncoding.DecodeString(text)
 	var c listCursor
-	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || c.At < 0 {
+	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || c.Name == "" {
 		return nil
 	}
 	return &c
 }
 
-func listGone() *reqError {
-	return fieldError("/after", "lists.gone", "the list that this page is of isn't kept any more: begin with the first page again")
+// changed is true when the page before was of another list than this one.
+func (q *listAsk) changed(list string) *bool {
+	if q.after == nil || q.after.List == list {
+		return nil
+	}
+	yes := true
+	return &yes
 }
 
-// pageOf is the page of items that q asks for, of the list with this name, and where the next one begins.
-func pageOf[T, W any](q *listAsk, list string, items []T, wire func(*T) W) (out []W, next *string) {
+// pageOf is the page of items that q asks for, which are in the order of their places, of the list with this name, and where the next one goes on.
+func pageOf[T, W any](q *listAsk, list string, items []T, placed func(T) listPlace, wire func(T) W) (out []W, next *string) {
 	out = []W{}
+	place := func(x T) listPlace {
+		p := placed(x)
+		if q.find != "" {
+			p.Inside = insideOf(p.Name, q.find)
+		}
+		return p
+	}
 	from := 0
 	if q.after != nil {
-		from = min(q.after.At, len(items))
+		from, _ = slices.BinarySearchFunc(items, q.after.listPlace, func(x T, p listPlace) int {
+			return cmp.Or(place(x).compare(p), -1) // behind it
+		})
 	}
 	size := 0
 	for i := from; i < len(items); i++ {
-		x := wire(&items[i])
+		x := wire(items[i])
 		b, _ := json.Marshal(x) // texts and numbers
 		if size += len(b) + 1; len(out) == q.limit || size > listBytes && len(out) > 0 {
-			return out, listCursor{list, i}.text()
+			return out, listCursor{list, place(items[i-1])}.text()
 		}
 		out = append(out, x)
 	}
