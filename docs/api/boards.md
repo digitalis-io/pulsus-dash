@@ -235,7 +235,12 @@ counts them. With `ifEmpty=true` a folder with something in it stays: 409 with t
 The last deleted board comes first. `q=` finds a part of the title:
 
 ```sh
-api "$PULSUSIX/api/dash/v1/deleted-boards?limit=1" | jq '.items[] | {title, place, folderGone, linkTaken, by: .deletedBy.name}'
+api "$PULSUSIX/api/dash/v1/deleted-boards?q=checkout" | jq '.items[] | {uid, title, place, folderGone, linkTaken, by: .deletedBy.name}'
+```
+
+Bring it back by its `uid`:
+
+```sh
 api "$PULSUSIX/api/dash/v1/deleted-boards/$BOARD/restore" -H 'Content-Type: application/json' -d '{}' |
   jq '{changed, title, version, folder, linkTaken}'
 ```
