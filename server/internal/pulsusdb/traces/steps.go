@@ -198,7 +198,12 @@ const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
 
 // Any reports whether the steps, of one `{ … }`, are all there are.
 func (s Steps) Any() bool {
-	return false // not yet
+	for _, c := range conjuncts(s.inner) {
+		if without(c) != "true" {
+			return false
+		}
+	}
+	return s.sets == 1
 }
 
 // conjuncts are the conditions of a `{ … }` that must all hold; a part with `||` is one of them, in its brackets.
@@ -298,7 +303,9 @@ func OfIDs(ids []string, as []Attribute) string {
 }
 
 // SendersOf asks what steps that send have, and what the others of the traces ids: for each attribute the most frequent values of both.
-func SendersOf([]string, int) string { return "" }
+func SendersOf(ids []string, values int) string {
+	return `{ trace:id =~ "` + strings.Join(ids, "|") + `" } | compare({ kind = client || kind = producer }, ` + strconv.Itoa(values) + ")"
+}
 
 // IDsPerRead is how many ids, at most most, fit in a query of OfIDs with the attributes as; 0 when not one does.
 func IDsPerRead(as []Attribute, most int) int {

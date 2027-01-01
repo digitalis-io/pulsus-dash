@@ -277,8 +277,8 @@ func (c *callSource) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSONBody(w, `{"series":[`+strings.Join(out, ",")+`]}`)
 	default:
-		ids, limit := idsIn.FindStringSubmatch(q), int(ms("limit")*1e6)
-		limit, _ = strconv.Atoi(r.Form.Get("limit"))
+		ids := idsIn.FindStringSubmatch(q)
+		limit, _ := strconv.Atoi(r.Form.Get("limit"))
 		var out []string
 		for i := range c.traces {
 			id := fmt.Sprintf("%032x", i+1)

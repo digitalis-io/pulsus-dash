@@ -24,8 +24,9 @@ func Holder[K comparable](path []Stretch, who func(step int32) K) (longest K, sh
 // InDoubt: nobody can tell who held the trace, since it can't be told whether other steps were waited for: in over half of the
 // longest's time; or between several beginnings, for a quarter of the whole and no less than the longest held. A trace that
 // nobody held for a quarter isn't in doubt.
-func InDoubt[K comparable](_ []Stretch, _ func(step int32) K) bool {
-	return false // not yet
+func InDoubt[K comparable](path []Stretch, who func(step int32) K) bool {
+	_, _, doubt := holder(path, who)
+	return doubt
 }
 
 func holder[K comparable](path []Stretch, who func(step int32) K) (longest K, share float64, doubt bool) {

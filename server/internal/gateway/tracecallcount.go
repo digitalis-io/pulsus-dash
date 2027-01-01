@@ -1,0 +1,773 @@
+package gateway
+
+import (
+	"cmp"
+	"hash/maphash"
+	"math"
+	"slices"
+	"strconv"
+	"sync"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	traceplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/traces"
+	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
+)
+
+const (
+	callBoxes = 500
+	callPairs = 2000
+	// What is held while a sample is counted: bytes of values, pairs of who calls whom, and for each attribute that may name what
+	// records nothing how many texts of what length.
+	callHeld, callPairsHeld       = 1 << 20, 20_000
+	callTextsHeld, callTextLength = 200, 256
+	// callSameSide is the share of the recorded calls with one text that must go to one place, for the text to be able to name it.
+	callSameSide = 0.9
+)
+
+// callPlace is a value of what splits, by the steps of the sample.
+type callPlace struct {
+	value           pulsusdb.TraceValue
+	took, tookWhole int64 // steps that took a call or began a request, as the source counts them; those of whole traces
+	arrived, failed int64 // the same, and also those that differ from the step above
+	begins          int64
+	ns              []int64 // of those that arrived
+}
+
+// callSum is the calls of one kind.
+type callSum struct {
+	n, failed    int64
+	waited, told int64 // known to be waited for, of those of which that is known
+	ns           []int64
+}
+
+func (c *callSum) add(x tracefacts.Call) {
+	c.n++
+	if x.Failed {
+		c.failed++
+	}
+	if x.Waited != tracefacts.Unsure {
+		c.told++
+	}
+	if x.Waited == tracefacts.Yes {
+		c.waited++
+	}
+}
+
+func (c *callSum) join(o *callSum) {
+	c.n, c.failed, c.waited, c.told, c.ns = c.n+o.n, c.failed+o.failed, c.waited+o.waited, c.told+o.told, append(c.ns, o.ns...)
+}
+
+// sendKind is by what calls that are sent are alike: from where, by a step of what name, and with what texts that may name the other side.
+type sendKind struct {
+	from  int32
+	name  uint64 // a hash
+	texts [callOutside]int16
+}
+
+// severalPlaces is the target of calls that are alike and go to more than one.
+const severalPlaces = -1
+
+// outsideText is what is known of an attribute that may name what records nothing.
+type outsideText struct {
+	known  map[string]int16
+	texts  []string
+	sent   map[int16]int64           // calls that nobody recorded taking, by text
+	fresh  int64                     // of these, those with a text that the step above doesn't have
+	inner  int64                     // the same of steps within a place that send nothing
+	placed map[int16]map[int32]int64 // recorded calls by text and by who took them
+}
+
+// callCount counts the calls of a sample of traces, one trace after the other, by reads that run at once.
+type callCount struct {
+	split traceplan.Attribute
+	names []traceplan.Attribute
+	fixed bool // the first of names was asked for
+	seed  maphash.Seed
+
+	mu                                                  sync.Mutex
+	traces, parts, orphans, unnamed, otherSide, dropped int
+	matched, matchedWhole                               int64
+	at                                                  map[pulsusdb.TraceValue]int32
+	places                                              []*callPlace
+	room                                                int
+	pairs                                               map[[2]int32]*callSum
+	sent                                                map[sendKind]*callSum // that nobody recorded taking
+	targets                                             map[sendKind]int32    // of those that somebody did
+	texts                                               []outsideText
+	sentAll, innerAll                                   int64
+}
+
+func newCallCount(split traceplan.Attribute, names []traceplan.Attribute, fixed bool) *callCount {
+	c := &callCount{split: split, names: names, fixed: fixed, seed: maphash.MakeSeed(), at: map[pulsusdb.TraceValue]int32{}, pairs: map[[2]int32]*callSum{},
+		sent: map[sendKind]*callSum{}, targets: map[sendKind]int32{}, texts: make([]outsideText, len(names))}
+	for i := range c.texts {
+		c.texts[i] = outsideText{known: map[string]int16{}, sent: map[int16]int64{}, placed: map[int16]map[int32]int64{}}
+	}
+	return c
+}
+
+// asked are the attributes to read of each step.
+func (c *callCount) asked() []traceplan.Attribute {
+	if c.split.Scope == "" {
+		return c.names
+	}
+	return append([]traceplan.Attribute{c.split}, c.names...)
+}
+
+// place is the number of a value; -1 when there are too many to hold.
+func (c *callCount) place(v pulsusdb.TraceValue) int32 {
+	at, ok := c.at[v]
+	if !ok {
+		if c.room += len(v.Value) + 200; c.room > callHeld {
+			return -1
+		}
+		at = int32(len(c.places)) //nolint:gosec // bounded by the room
+		c.at[v] = at
+		c.places = append(c.places, &callPlace{value: v})
+	}
+	return at
+}
+
+// text is the number of a step's text for the k-th name; -1 when it has none that can name anything.
+func (c *callCount) text(s *pulsusdb.StepOf, k int) int16 {
+	v := s.Values[len(s.Values)-len(c.names)+k]
+	if v.Type != "string" || v.Value == "" || len(v.Value) > callTextLength {
+		return -1
+	}
+	x := &c.texts[k]
+	at, ok := x.known[v.Value]
+	if !ok {
+		if len(x.texts) == callTextsHeld {
+			return -1
+		}
+		at = int16(len(x.texts)) //nolint:gosec // few
+		x.known[v.Value], x.texts = at, append(x.texts, v.Value)
+	}
+	return at
+}
+
+// add counts a trace, of which the query found matched steps.
+func (c *callCount) add(x *pulsusdb.StepsOf, matched int) {
+	if len(x.Steps) == 0 {
+		return
+	}
+	tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
+	whole := x.Matched <= len(x.Steps)
+	step := func(i int32) *pulsusdb.StepOf { return &x.Steps[tree.Order[i]] }
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.traces++
+	c.matched += int64(matched)
+	if whole {
+		c.matchedWhole += int64(matched)
+	} else {
+		c.parts++
+	}
+	in, unnamed := make([]int32, len(x.Steps)), false
+	for i := range tree.Order {
+		v := valueOf(step(int32(i)), c.split, 0) //nolint:gosec // at most 100 steps, here and below
+		if v.Type == pulsusdb.ListValue {
+			v, unnamed = pulsusdb.TraceValue{}, true
+		}
+		if in[i] = c.place(v); in[i] < 0 {
+			c.dropped++
+		}
+	}
+	if unnamed {
+		c.unnamed++
+	}
+	arrived := make([]bool, len(x.Steps))
+	for _, call := range tree.Calls(func(i int32) int32 { return in[i] }, c.split.Scope == "resource") {
+		if call.To >= 0 {
+			arrived[call.To] = true
+			c.took(call, in, step)
+		} else if whole { // else the step that took it may be one that wasn't answered
+			c.lost(call, in, step, tree.Parent[call.From])
+		}
+	}
+	for i := range tree.Order {
+		at := int32(i) //nolint:gosec // as above
+		s, p := step(at), tree.Parent[i]
+		if p >= 0 && in[i] == in[p] && !arrived[i] && s.Kind != tracefacts.Client && s.Kind != tracefacts.Producer {
+			c.innerAll++
+			for k := range c.names {
+				if v := c.text(s, k); v >= 0 && v != c.text(step(p), k) {
+					c.texts[k].inner++
+				}
+			}
+		}
+		if whole && s.Flags&tracefacts.Orphan != 0 && (s.Kind == tracefacts.Server || s.Kind == tracefacts.Consumer) {
+			c.orphans++
+		}
+		if in[i] < 0 {
+			continue
+		}
+		place, took := c.places[in[i]], tree.Took(at)
+		if took {
+			place.took++
+			if whole {
+				place.tookWhole++
+			}
+		}
+		if s.Parent == 0 {
+			place.begins++
+		}
+		if took || arrived[i] {
+			place.arrived++
+			if s.Status == tracefacts.Failed {
+				place.failed++
+			}
+			place.ns = append(place.ns, s.End-s.Start)
+		}
+	}
+}
+
+func (c *callCount) kindOf(from int32, s *pulsusdb.StepOf) sendKind {
+	k := sendKind{from: from, name: maphash.String(c.seed, s.Name)}
+	for i := range k.texts {
+		if k.texts[i] = -1; i < len(c.names) {
+			k.texts[i] = c.text(s, i)
+		}
+	}
+	return k
+}
+
+// took counts a call that somebody recorded taking.
+func (c *callCount) took(call tracefacts.Call, in []int32, step func(int32) *pulsusdb.StepOf) {
+	from, to := in[call.From], in[call.To]
+	if from < 0 || to < 0 {
+		return
+	}
+	pair := c.pairs[[2]int32{from, to}]
+	if pair == nil {
+		if len(c.pairs) == callPairsHeld {
+			c.dropped++
+			return
+		}
+		pair = &callSum{}
+		c.pairs[[2]int32{from, to}] = pair
+	}
+	pair.add(call)
+	s := step(call.From)
+	if s.Kind != tracefacts.Client && s.Kind != tracefacts.Producer {
+		return
+	}
+	k := c.kindOf(from, s)
+	if was, ok := c.targets[k]; ok && was != to {
+		to = severalPlaces
+	}
+	c.targets[k] = to
+	for i, v := range k.texts {
+		if v >= 0 {
+			if c.texts[i].placed[v] == nil {
+				c.texts[i].placed[v] = map[int32]int64{}
+			}
+			c.texts[i].placed[v][in[call.To]]++
+		}
+	}
+}
+
+// lost counts a call that nobody recorded taking.
+func (c *callCount) lost(call tracefacts.Call, in []int32, step func(int32) *pulsusdb.StepOf, above int32) {
+	from, s := in[call.From], step(call.From)
+	if from < 0 {
+		return
+	}
+	k := c.kindOf(from, s)
+	sum := c.sent[k]
+	if sum == nil {
+		sum = &callSum{}
+		c.sent[k] = sum
+	}
+	sum.add(call)
+	sum.ns = append(sum.ns, s.End-s.Start)
+	c.sentAll++
+	for i, v := range k.texts {
+		if v >= 0 {
+			c.texts[i].sent[v]++
+			if above < 0 || c.text(step(above), i) != v {
+				c.texts[i].fresh++
+			}
+		}
+	}
+}
+
+// naming are the places in names of the attributes that name what records nothing, in the order in which they are tried: as T23-041 chooses what
+// splits, a text is to be new at a call to elsewhere and not within a place. An attribute whose texts go to several places that did record is none: it
+// says how somebody was called, not who. One with a single text comes after all others, since it tells nothing apart.
+func (c *callCount) naming() []int {
+	type choice struct {
+		at, texts, long int
+		score           float64
+	}
+	var out []choice
+	for i := range c.names {
+		x := &c.texts[i]
+		one := choice{at: i, texts: len(x.sent), score: shareOf(x.fresh, c.sentAll) - shareOf(x.inner, c.innerAll)}
+		for v := range x.sent {
+			one.long += len(x.texts[v])
+		}
+		if i == 0 && c.fixed {
+			one.score = math.Inf(1)
+		} else if one.texts == 0 || one.texts > tracefacts.MaxSplitValues || one.score <= 0 || !x.oneSided() {
+			continue
+		}
+		out = append(out, one)
+	}
+	slices.SortFunc(out, func(x, y choice) int {
+		alone := func(c choice) int {
+			if c.texts == 1 && !math.IsInf(c.score, 1) {
+				return 1
+			}
+			return 0
+		}
+		return cmp.Or(cmp.Compare(alone(x), alone(y)), cmp.Compare(y.score, x.score), cmp.Compare(x.texts, y.texts), cmp.Compare(x.long, y.long),
+			cmp.Compare(c.names[x.at].Text(), c.names[y.at].Text()))
+	})
+	places := make([]int, len(out))
+	for i, x := range out {
+		places[i] = x.at
+	}
+	return places
+}
+
+// oneSided: of the recorded calls with one text nearly all go to one place.
+func (x *outsideText) oneSided() bool {
+	var most, all int64
+	for _, to := range x.placed {
+		var top int64
+		for _, n := range to {
+			all += n
+			top = max(top, n)
+		}
+		most += top
+	}
+	return float64(most) >= callSameSide*float64(all)
+}
+
+func shareOf(n, of int64) float64 {
+	if of <= 0 {
+		return 0
+	}
+	return float64(n) / float64(of)
+}
+
+// p95 is what 95 of 100 took at most; nil of none.
+func p95(ns []int64) *int64 {
+	if len(ns) == 0 {
+		return nil
+	}
+	slices.Sort(ns)
+	return &ns[(len(ns)*95+99)/100-1]
+}
+
+// callNumbers is what the source counted.
+type callNumbers struct {
+	by          []traceplan.Attribute // what splits
+	seconds     float64
+	exact       bool // now, and before if there was a day before, are of all calls
+	now, before groupsRead
+	counted     bool       // else found is how many steps the query finds in all
+	found       int64      //
+	usual       *callCount // the sample of a day before
+}
+
+// callBox is a box of the map.
+type callBox struct {
+	value         pulsusdb.TraceValue
+	name          *traceplan.Attribute // of one that records nothing
+	recorded      bool
+	sampled       bool
+	seen          bool // in the sample
+	begins        int64
+	count, failed int64
+	p95           *int64
+	rate          *float64 // calls a second
+	usual         *api.TraceCallUsual
+}
+
+func (b *callBox) compare(o *callBox) int {
+	rate := func(b *callBox) float64 {
+		if b.rate == nil {
+			return -1
+		}
+		return *b.rate
+	}
+	name := func(b *callBox) string {
+		if b.name == nil {
+			return ""
+		}
+		return b.name.Text()
+	}
+	return cmp.Or(cmp.Compare(rate(o), rate(b)), cmp.Compare(o.count, b.count), cmp.Compare(name(b), name(o)), cmp.Compare(b.value.Type, o.value.Type),
+		cmp.Compare(b.value.Value, o.value.Value), -compareBool(b.recorded, o.recorded))
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+func usualOf(count, failed int64, p95 *int64) *api.TraceCallUsual {
+	return &api.TraceCallUsual{Count: count, Failed: float32(shareOf(failed, count)), P95Ns: p95}
+}
+
+// callLink is the calls between two boxes.
+type callLink struct {
+	from, to *callBox
+	callSum
+	part int64       // of n, those that whole traces alone tell
+	each [2]*float64 // calls a second that one of the sample stands for; one of whole traces alone
+	rate *float64
+}
+
+// answer puts the boxes and the calls together. All reads are over.
+func (c *callCount) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftOut) error {
+	boxes, scale, err := c.boxes(n, s)
+	if err != nil {
+		return err
+	}
+	links := c.links(boxes[:len(c.places)], &boxes, out, scale)
+	c.say(s)
+
+	used := map[*callBox]bool{}
+	for _, l := range links {
+		used[l.from], used[l.to] = true, true
+	}
+	boxes = slices.DeleteFunc(boxes, func(b *callBox) bool { return b.count == 0 && !used[b] })
+	slices.SortFunc(boxes, (*callBox).compare)
+	if len(boxes) > callBoxes {
+		s.missing("only the " + strconv.Itoa(callBoxes) + " values with the most calls are here, of " + strconv.Itoa(len(boxes)))
+		boxes = boxes[:callBoxes]
+	}
+	place := make(map[*callBox]int32, len(boxes))
+	begins := make([]int64, len(boxes))
+	for i, b := range boxes {
+		place[b], begins[i] = int32(i), b.begins //nolint:gosec // at most 500
+	}
+	links = slices.DeleteFunc(links, func(l *callLink) bool {
+		_, from := place[l.from]
+		_, to := place[l.to]
+		return !from || !to
+	})
+	slices.SortFunc(links, func(x, y *callLink) int {
+		return cmp.Or(cmp.Compare(y.n, x.n), cmp.Compare(place[x.from], place[y.from]), cmp.Compare(place[x.to], place[y.to]))
+	})
+	if len(links) > callPairs {
+		s.missing("only the " + strconv.Itoa(callPairs) + " most frequent calls are here, of " + strconv.Itoa(len(links)))
+		links = links[:callPairs]
+	}
+	ways := make([]tracefacts.Link, len(links))
+	for i, l := range links {
+		ways[i] = tracefacts.Link{From: place[l.from], To: place[l.to], Calls: l.n}
+	}
+	tiers := tracefacts.Tiers(len(boxes), ways, begins)
+
+	out.Traces, out.Nodes, out.Calls = c.traces, make([]api.TraceCallNode, len(boxes)), make([]api.TraceCall, len(links))
+	for i, b := range boxes {
+		x := api.TraceCallNode{Id: i, Value: toAPIValue(b.value), Count: b.count, Rate: toFloat32(b.rate), Failed: float32(shareOf(b.failed, b.count)), P95Ns: b.p95,
+			Usual: b.usual, Recorded: b.recorded}
+		if b.seen {
+			tier := int(tiers[i])
+			x.Tier = &tier
+		}
+		if b.name != nil {
+			at := toAPIAttribute(*b.name)
+			x.Attribute = &at
+		}
+		if b.sampled {
+			x.Sampled = &b.sampled
+		}
+		out.Nodes[i] = x
+	}
+	for i, l := range links {
+		x := api.TraceCall{From: int(ways[i].From), To: int(ways[i].To), Count: &l.n, Rate: toFloat32(l.rate), Failed: float32(shareOf(l.failed, l.n))}
+		if l.told > 0 {
+			waited := float32(shareOf(l.waited, l.told))
+			x.Waited = &waited
+		}
+		out.Calls[i] = x
+	}
+	return nil
+}
+
+func toFloat32(v *float64) *float32 {
+	if v == nil {
+		return nil
+	}
+	x := float32(*v)
+	return &x
+}
+
+// boxes are first those of the sample, in the order of c.places, then those that the source alone knows. scale is how many calls a second one call
+// of the sample stands for; of whole traces alone it is another number. nil: that can't be told.
+func (c *callCount) boxes(n *callNumbers, s *leftOut) (boxes []*callBox, scale func(whole bool) *float64, err error) {
+	names := namesOf(n.by, n.now.counts, n.before.counts)
+	now, before := map[groupKey]*groupNumbers{}, map[groupKey]*groupNumbers{}
+	if n.exact {
+		if now, err = names.groups(n.now); err == nil {
+			before, err = names.groups(n.before)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if names.unsure() {
+			s.info(nilsTaken)
+		}
+	}
+	var all int64 // calls of the source
+	for _, x := range now {
+		all += x.count
+	}
+	of := [2]int64{c.matched, c.matchedWhole} // steps of the sample that stand for them
+	if n.exact {
+		of = [2]int64{}
+		for _, p := range c.places {
+			of[0], of[1] = of[0]+p.took, of[1]+p.tookWhole
+		}
+	} else {
+		all = n.found
+	}
+	scale = func(whole bool) *float64 {
+		k := of[0]
+		if whole {
+			k = of[1]
+		}
+		if !n.exact && !n.counted || k <= 0 {
+			return nil
+		}
+		v := float64(all) / float64(k) / n.seconds
+		return &v
+	}
+	for _, p := range c.places {
+		b := &callBox{value: p.value, recorded: true, seen: true, begins: p.begins}
+		k := groupKey{p.value}
+		if x := now[k]; x != nil {
+			b.exact(x, before[k], n.seconds)
+			delete(now, k)
+		} else {
+			b.sampled, b.count, b.failed, b.p95, b.rate = true, p.arrived, p.failed, p95(p.ns), times(scale(false), p.arrived)
+			if n.usual != nil {
+				if at, ok := n.usual.at[p.value]; ok && n.usual.places[at].arrived > 0 {
+					u := n.usual.places[at]
+					b.usual = usualOf(u.arrived, u.failed, p95(u.ns))
+				}
+			}
+		}
+		boxes = append(boxes, b)
+	}
+	for k, x := range now {
+		b := &callBox{value: k[0], recorded: true}
+		b.exact(x, before[k], n.seconds)
+		boxes = append(boxes, b)
+	}
+	return boxes, scale, nil
+}
+
+func (b *callBox) exact(now, before *groupNumbers, seconds float64) {
+	rate := float64(now.count) / seconds
+	b.count, b.failed, b.p95, b.rate = now.count, now.failed, now.p95, &rate
+	if before != nil {
+		b.usual = usualOf(before.count, before.failed, before.p95)
+	}
+}
+
+func times(scale *float64, n int64) *float64 {
+	if scale == nil {
+		return nil
+	}
+	v := *scale * float64(n)
+	return &v
+}
+
+// links are the calls between boxes. A call that nobody recorded taking goes to where all recorded ones like it go, whose other side must be late, lost or
+// down; else to a box for the text that names it, or to one for all of which nobody says where they went. Those boxes are added to all.
+func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCallsResponse, scale func(whole bool) *float64) []*callLink {
+	at := map[[2]*callBox]*callLink{}
+	var links []*callLink
+	add := func(from int32, to *callBox, sum *callSum, whole bool) {
+		k := [2]*callBox{places[from], to}
+		l := at[k]
+		if l == nil {
+			l = &callLink{from: k[0], to: to}
+			at[k] = l
+			links = append(links, l)
+			// Its share of the calls that its caller took, times how often that is called; or as often as the sample stands for.
+			l.each = [2]*float64{scale(false), scale(true)}
+			if p, b := c.places[from], places[from]; !b.sampled && b.rate != nil {
+				for i, took := range []int64{p.took, p.tookWhole} {
+					if took > 0 {
+						v := *b.rate / float64(took)
+						l.each[i] = &v
+					}
+				}
+			}
+		}
+		l.join(sum)
+		if whole {
+			l.part += sum.n
+		}
+	}
+	for k, sum := range c.pairs {
+		add(k[0], places[k[1]], sum, false)
+	}
+	naming := c.naming()
+	order := make([]api.TraceAttribute, len(naming))
+	for i, k := range naming {
+		order[i] = toAPIAttribute(c.names[k])
+	}
+	out.Outside = &order
+	type outsideKey struct {
+		name int
+		text int16
+	}
+	outside := map[outsideKey]*callBox{}
+	for k, sum := range c.sent {
+		if to, ok := c.targets[k]; ok && to != severalPlaces {
+			c.otherSide += int(sum.n)
+			add(k.from, places[to], &callSum{n: sum.n, failed: sum.failed, waited: sum.waited, told: sum.told}, true)
+			continue
+		}
+		key := outsideKey{-1, -1}
+		for _, i := range naming {
+			if k.texts[i] >= 0 {
+				key = outsideKey{i, k.texts[i]}
+				break
+			}
+		}
+		b := outside[key]
+		if b == nil {
+			b = &callBox{sampled: true, seen: true}
+			if key.name >= 0 {
+				b.name, b.value = &c.names[key.name], pulsusdb.TraceValue{Type: "string", Value: c.texts[key.name].texts[key.text]}
+			}
+			outside[key] = b
+			*all = append(*all, b)
+		}
+		add(k.from, b, sum, true)
+	}
+	// Always in one order, so that the same traces give the same numbers to the last digit.
+	slices.SortFunc(links, func(x, y *callLink) int {
+		return cmp.Or(cmp.Compare(x.from.value.Type, y.from.value.Type), cmp.Compare(x.from.value.Value, y.from.value.Value))
+	})
+	rates := map[*callBox]float64{}
+	ns := map[*callBox][]int64{}
+	for _, l := range links {
+		if (l.n == l.part || l.each[0] != nil) && (l.part == 0 || l.each[1] != nil) {
+			var v float64
+			for i, n := range []int64{l.n - l.part, l.part} {
+				if n > 0 {
+					v += *l.each[i] * float64(n)
+				}
+			}
+			l.rate = &v
+		}
+		if l.to.recorded {
+			continue
+		}
+		l.to.count, l.to.failed = l.to.count+l.n, l.to.failed+l.failed
+		ns[l.to] = append(ns[l.to], l.ns...)
+		if l.rate != nil {
+			rates[l.to] += *l.rate
+		}
+	}
+	for _, b := range outside {
+		b.p95 = p95(ns[b])
+		if v, ok := rates[b]; ok {
+			b.rate = &v
+		}
+	}
+	return links
+}
+
+// say says what the sample doesn't tell.
+func (c *callCount) say(s *leftOut) {
+	if c.parts > 0 {
+		s.info(counted(c.parts, "trace has over 100 steps, of which 100 were looked at", "traces have over 100 steps each, of which 100 were looked at") + "; calls between the others aren't here")
+	}
+	if c.orphans > 0 {
+		s.info(counted(c.orphans, "call was taken from a step that wasn't received, so who made it isn't known", "calls were taken from steps that weren't received, so who made them isn't known"))
+	}
+	if c.otherSide > 0 {
+		s.info(counted(c.otherSide, "call has no step of who took it, and is counted for where others like it go", "calls have no step of who took them, and are counted for where others like them go"))
+	}
+	if c.unnamed > 0 {
+		s.info(counted(c.unnamed, "trace has a step whose value is a list or too long, shown as a step without one", "traces have steps whose value is a list or too long, shown as steps without one"))
+	}
+	if c.dropped > 0 {
+		s.missing("the attribute has very many values, of which not all were counted")
+	}
+}
+
+// pickOutside takes the attributes that seem to say what a step calls: steps that send have them as text and others don't, and not each its own.
+func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
+	type seen struct {
+		total, none [2]float64 // of steps that send, and of others
+		values      int
+		listed      float64
+	}
+	all := totalsOf(ns)
+	each := map[traceplan.Attribute]*seen{}
+	for i := range ns {
+		side, total, ok := sideOf(&ns[i])
+		if !ok {
+			continue
+		}
+		for _, l := range ns[i].Labels {
+			at, is := traceplan.ParseLabel(l.Key)
+			if !is || at.Scope != "span" {
+				continue
+			}
+			x := each[at]
+			if x == nil {
+				x = &seen{}
+				each[at] = x
+			}
+			switch {
+			case total:
+				x.total[side] = ns[i].Value
+			case l.TraceValue == saidNone:
+				x.none[side] = ns[i].Value
+			case side == selected && l.Type == "string":
+				x.values++
+				x.listed += ns[i].Value
+			}
+		}
+	}
+	type choice struct {
+		at     traceplan.Attribute
+		values int
+		score  float64
+		have   [2]float64
+	}
+	var list []choice
+	for at, x := range each {
+		c := choice{at: at, values: x.values, have: [2]float64{x.total[0] - x.none[0], x.total[1] - x.none[1]}}
+		c.score = c.have[0]/max(1, float64(all[0])) - c.have[1]/max(1, float64(all[1]))
+		// With 24 values of the same weight the ten listed would have ten parts of 24.
+		if x.values == 0 || c.score <= 0 || x.values >= compareValues && x.listed < 0.4*c.have[0] {
+			continue
+		}
+		list = append(list, c)
+	}
+	slices.SortFunc(list, func(x, y choice) int {
+		return cmp.Or(cmp.Compare(y.score, x.score), -compareBool(x.values > 1, y.values > 1), cmp.Compare(len(x.at.Key), len(y.at.Key)), cmp.Compare(x.at.Key, y.at.Key))
+	})
+	var out []traceplan.Attribute
+	alike := map[[2]float64]bool{}
+	for _, again := range []bool{false, true} {
+		for _, c := range list {
+			if len(out) < callOutside && alike[c.have] == again && !slices.Contains(out, c.at) {
+				alike[c.have] = true
+				out = append(out, c.at)
+			}
+		}
+	}
+	return out
+}
