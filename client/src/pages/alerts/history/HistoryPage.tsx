@@ -589,7 +589,7 @@ export function HistoryPage(): JSX.Element {
       )}
       {view.at !== null && list.rows.length > 0 ? (
         <Section
-          hue={HUES.past}
+          hue={HUES.events}
           title={th('history.title')}
           count={about}
           undo={toFiring}
