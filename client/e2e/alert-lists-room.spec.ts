@@ -236,13 +236,11 @@ test.describe('e2e:alert-lists-room', () => {
     await animationsDone(page);
     expect((await dialog.boundingBox())?.height).toBeLessThan(260);
     const rules = Array.from({ length: 60 }, (_, i) => `  uid: "r${String(i)}"`).join('\n');
-    await dialog
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'rules.yaml',
-        mimeType: 'application/yaml',
-        buffer: Buffer.from(rules),
-      });
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'rules.yaml',
+      mimeType: 'application/yaml',
+      buffer: Buffer.from(rules),
+    });
     await expect(dialog.locator('li')).toHaveCount(60);
     const box = await dialog.boundingBox();
     expect(box?.height).toBeGreaterThan(400);
