@@ -23,6 +23,9 @@ export function ShortWindowNote(p: {
     window: w.text,
     n: w.samples,
   };
+  // With several windows the press changes them all.
+  const better = [...new Set(p.short.map((x) => x.better))].join(', ');
+  const all = p.short.length > 1;
   return (
     <div
       className={cx(styles['shortWindow'], StateEncoding.watch.className)}
@@ -34,10 +37,13 @@ export function ShortWindowNote(p: {
         {p.note === undefined ? '' : ` ${p.note}`}
       </p>
       <Button
-        aria-label={ta('alerts.short.useOf', { ref: w.ref, better: w.better })}
+        aria-label={ta(all ? 'alerts.short.useAllOf' : 'alerts.short.useOf', {
+          ref: w.ref,
+          better,
+        })}
         onPress={p.onUse}
       >
-        {ta('alerts.short.use', { better: w.better })}
+        {all ? ta('alerts.short.useAll') : ta('alerts.short.use', { better })}
       </Button>
     </div>
   );

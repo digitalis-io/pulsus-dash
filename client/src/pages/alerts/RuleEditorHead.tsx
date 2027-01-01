@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, type To } from 'react-router';
+import { stoppedText } from '../../alerts/dataStopped';
 import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
 import { useApi } from '../../app/providers';
@@ -27,19 +28,36 @@ import { SilenceButton } from './silences/SilenceButton';
 /** How often the rule page asks what the last evaluation found. */
 const SEEN_EVERY_MS = 30_000;
 
-/** Says that the rule has no data at present; nothing of a rule that looks for that. */
+/**
+ * Says that the rule has no data at present, or that the data of alerts stopped which still fire; nothing of a rule that looks
+ * for missing data.
+ */
 function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null {
   const api = useApi();
   const { timeZone } = useTimeContext();
-  const seen = useQuery({
+  const { data: seen, dataUpdatedAt: readAt } = useQuery({
     queryKey: ['alertRuleSeen', head.uid],
     queryFn: ({ signal }) => api.getAlertRule(head.uid, signal),
     initialData: head,
     staleTime: SEEN_EVERY_MS,
     refetchInterval: SEEN_EVERY_MS,
     retry: false,
-  }).data;
-  if (seen.lastEvalStatus !== 'noData' || seen.kind === 'absence' || seen.paused) return null;
+  });
+  if (seen.paused) return null;
+  const stopped = seen.dataStopped;
+  if (stopped !== undefined) {
+    return (
+      <span
+        className={cx(styles['chip'], styles['chipState'], StateEncoding.unknown.className)}
+        data-data-stopped=""
+      >
+        {ta('alerts.editor.stoppedChip', {
+          stopped: stoppedText(stopped, stopped.count, readAt, timeZone),
+        })}
+      </span>
+    );
+  }
+  if (seen.lastEvalStatus !== 'noData' || seen.kind === 'absence') return null;
   const at = seen.lastEvalAt;
   return (
     <span

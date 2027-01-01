@@ -89,7 +89,15 @@ describe('windows that are too short for their data', () => {
     };
     expect(countDraft(d, 'x{ns="$ns"}')).toMatchObject({
       tenant: 'other',
-      queries: [{ text: 'quantile(0.5, count_over_time(x{ns="$ns"}[10m]))', rate: 'off' }],
+      queries: [
+        {
+          // Only of series with as many samples in the one half of the ten minutes as in the other, so a new metric says nothing.
+          text:
+            'quantile(0.5, count_over_time(x{ns="$ns"}[10m]) and (abs(count_over_time(x{ns="$ns"}[5m]) - ' +
+            'count_over_time(x{ns="$ns"}[5m] offset 5m)) <= 1))',
+          rate: 'off',
+        },
+      ],
       vars: { ns: ['a'] },
       filters: [{ label: 'env', value: 'prod' }],
     });

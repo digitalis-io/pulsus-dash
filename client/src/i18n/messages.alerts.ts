@@ -37,6 +37,8 @@ export const alertsMessages = {
   'alerts.rules.never': 'Never',
   'alerts.rules.stateUnavailable': 'State unavailable from this server version',
   'alerts.rules.noDataNow': '· no data now',
+  'alerts.dataStopped.all': 'data stopped since {since}',
+  'alerts.dataStopped.some': 'data of {n} in {of} stopped since {since}',
   'alerts.rules.stateCount': '{name} · {n}',
   'alerts.rules.stateOption.all': 'All states',
   'alerts.rules.stateOption.normal': 'Normal',
@@ -117,7 +119,10 @@ export const alertsMessages = {
   'alerts.short.chart': 'The chart keeps its own query.',
   'alerts.short.use': 'Use {better}',
   'alerts.short.useOf': 'Use {better} in {ref}',
+  'alerts.short.useAll': 'Use longer windows',
+  'alerts.short.useAllOf': 'Use longer windows in {ref}: {better}',
   'alerts.editor.noDataChip': '⊘ No data at the last check',
+  'alerts.editor.stoppedChip': '● Firing, {stopped}',
   'alerts.editor.pausedChip': 'Paused',
   'alerts.editor.pause': 'Pause rule',
   'alerts.editor.resume': 'Resume rule',
@@ -211,6 +216,10 @@ export const alertsMessages = {
     'Once it has been gone for {time}. Otherwise the rule is only shown as without data.',
   'alerts.condition.tellNoDataChecks':
     'Once three checks in a row found none ({time}). Otherwise the rule is only shown as without data.',
+  'alerts.condition.stoppedOn':
+    'A firing alert then becomes No data, and its incident or ticket stays open.',
+  'alerts.condition.stoppedOff':
+    'A firing alert ends here after {time} without data, unsaid, and its incident or ticket stays open.',
   'alerts.condition.tellNoDataHint':
     'Once it has been gone for the time in For, and for three checks at least. Otherwise the rule is only shown as without data.',
   'alerts.condition.errorPolicy': 'When the query fails',
@@ -561,6 +570,7 @@ export const alertsMessages = {
   'alerts.overlay.rules': '{n} rules',
   'alerts.overlay.rulesOne': '1 rule',
   'alerts.overlay.badge': 'Alerts: {state}, {count}',
+  'alerts.overlay.badgeStopped': '{label}, data stopped',
   'alerts.overlay.badgeDrifted': 'Alerts: {state}, {count}, query changed',
   'alerts.overlay.menu': 'Alerts ({n})',
   'alerts.overlay.list': 'Alerts: {title}',

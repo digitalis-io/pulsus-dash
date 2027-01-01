@@ -670,7 +670,6 @@
   min-width: calc(var(--size-control) * 3);
 }
 
-.opField,
 .failing > summary {
   width: fit-content;
   min-height: var(--size-target-min);
@@ -684,6 +683,7 @@
   margin-top: var(--space-1);
 }
 
+.opField,
 .policyField {
   min-width: calc(var(--size-control) * 4.5);
 }

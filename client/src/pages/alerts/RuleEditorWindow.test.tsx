@@ -99,4 +99,20 @@ describe('a rule without data at present (T16-003)', () => {
     await screen.findByRole('button', { name: /Save rule/ });
     expect(document.querySelector('[data-no-data-chip]') !== null).toBe(says);
   });
+
+  it('says that the data of an alert that fires has stopped, and since when', async () => {
+    const api = new StubApi();
+    const read = api.getAlertRule.bind(api);
+    vi.spyOn(api, 'getAlertRule').mockImplementation(async (uid, signal) => ({
+      ...(await read(uid, signal)),
+      lastEvalStatus: 'noData' as const,
+      dataStopped: { count: 1, since: Date.now() - 600_000 },
+    }));
+    await open(api, 'up');
+    await screen.findByRole('button', { name: /Save rule/ });
+    expect(document.querySelector('[data-data-stopped]')?.textContent).toMatch(
+      /^● Firing, data stopped since \d\d:\d\d/,
+    );
+    expect(document.querySelector('[data-no-data-chip]')).toBeNull();
+  });
 });

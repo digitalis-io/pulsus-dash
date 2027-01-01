@@ -13,6 +13,7 @@ import type { ConditionType, DraftCondition, Policy, RuleDraft } from '../../ale
 import { BURN_PRESETS, DEFAULT_OBJECTIVE, DEFAULT_OP, POLICIES } from '../../alerts/draft';
 import { severityState } from '../../alerts/condition';
 import { durationMs } from '../../alerts/preview';
+import { GONE_HOLD_MS } from '../../alerts/core/step';
 import { ta, type AlertsMessageId } from '../../alerts/t';
 import { formatSpan } from '../../i18n/span';
 import { Checkbox } from '../../kit/Checkbox';
@@ -58,10 +59,18 @@ export function noDataHint(d: Pick<RuleDraft, 'for' | 'interval'>): string {
     : ta('alerts.condition.tellNoDataChecks', { time: formatSpan(0, 3 * interval) });
 }
 
+/** What becomes of an alert that fires when its data stops: by the switch, and by `for` when that is longer than the hour. */
+export function stoppedHint(d: Pick<RuleDraft, 'for' | 'noDataAlert'>): string {
+  if (d.noDataAlert) return ta('alerts.condition.stoppedOn');
+  const wait = d.for === '0' ? 0 : (durationMs(d.for) ?? 0);
+  return ta('alerts.condition.stoppedOff', { time: formatSpan(0, Math.max(wait, GONE_HOLD_MS)) });
+}
+
 export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderProps): JSX.Element {
   const titleId = useId();
   const anomalyWhy = useId();
   const tellHint = useId();
+  const stopHint = useId();
   const c = draft.condition;
   const failError = errorOf('field:error');
   const [failOpen, setFailOpen] = useState(draft.error !== 'alert');
@@ -275,7 +284,7 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
         <div data-target="field:noData" className={cx(styles['dampingField'])}>
           <Checkbox
             isSelected={draft.noDataAlert}
-            aria-describedby={tellHint}
+            aria-describedby={`${tellHint} ${stopHint}`}
             onChange={(noDataAlert) => {
               onChange({ noDataAlert });
             }}
@@ -284,6 +293,9 @@ export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderP
           </Checkbox>
           <span id={tellHint} className={cx(styles['hint'])}>
             {noDataHint(draft)}
+          </span>
+          <span id={stopHint} className={cx(styles['hint'])}>
+            {stoppedHint(draft)}
           </span>
         </div>
       )}

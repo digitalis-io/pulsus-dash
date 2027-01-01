@@ -26,6 +26,7 @@ import {
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
 import { severityState } from '../../alerts/condition';
+import { stoppedText } from '../../alerts/dataStopped';
 import { managedLabel } from '../../alerts/managed';
 import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
@@ -177,7 +178,15 @@ const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
  * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
  * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
  */
-export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JSX.Element {
+export function RuleStateTag({
+  rule,
+  nowMs,
+  timeZone,
+}: {
+  readonly rule: AlertRuleListItem;
+  readonly nowMs: number;
+  readonly timeZone: string;
+}): JSX.Element {
   const state = RULE_STATES.find((s) => s === rule.state);
   if (state === undefined) {
     return (
@@ -193,6 +202,8 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
   const e = StateEncoding[RULE_STATE_HEALTH[state]];
   const name = ta(`alerts.state.${state}`);
   const n = state === 'normal' ? 0 : (rule.counts?.[state] ?? 0);
+  const stopped = state === 'paused' ? undefined : rule.dataStopped;
+  const fires = (rule.counts?.firing ?? 0) + (rule.counts?.error ?? 0);
   // Its alerts are as they were when the data stopped.
   const blind =
     rule.lastEvalStatus === 'noData' &&
@@ -203,7 +214,14 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
     <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
       <span aria-hidden="true">{e.glyph}</span>
       {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
-      {blind && <span className={cx(styles['meta'])}>{ta('alerts.rules.noDataNow')}</span>}
+      {stopped !== undefined && (
+        <span className={cx(styles['meta'])} data-data-stopped="">
+          · {stoppedText(stopped, fires, nowMs, timeZone)}
+        </span>
+      )}
+      {blind && stopped === undefined && (
+        <span className={cx(styles['meta'])}>{ta('alerts.rules.noDataNow')}</span>
+      )}
     </span>
   );
 }
@@ -470,7 +488,7 @@ export function RulesPage(): JSX.Element {
                   )}
                 </td>
                 <td>
-                  <RuleStateTag rule={r} />
+                  <RuleStateTag rule={r} nowMs={r.readAt} timeZone={timeZone} />
                 </td>
                 {r.lastEvalAt === undefined || r.state === undefined ? (
                   <td className={cx(styles['meta'])} data-last-eval="">

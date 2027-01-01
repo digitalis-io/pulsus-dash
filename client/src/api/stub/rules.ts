@@ -73,6 +73,7 @@ export interface StubRuleState {
   readonly counts?: Partial<Record<Exclude<RuleState, 'normal'>, number>>;
   readonly lastEvalAt?: number;
   readonly lastEvalStatus?: 'ok' | 'error' | 'noData';
+  readonly dataStopped?: NonNullable<AlertRuleListItem['dataStopped']>;
 }
 
 const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
@@ -154,7 +155,7 @@ function stubPreview(
   const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
   const bytes = new TextEncoder().encode(text).length;
   // How often data arrives (`alerts/shortWindows.ts`): here every 15 s, and every 30 s for the metrics of processes.
-  const counted = /^quantile\(0\.5, count_over_time\((.*)\[10m\]\)\)$/.exec(text)?.[1];
+  const counted = /^quantile\(0\.5, count_over_time\((.*)\[10m\]\) and \(.*\)\)$/.exec(text)?.[1];
   const common = { query: text, expanded: text, stepMs, bytes };
   return {
     startMs,
@@ -361,6 +362,7 @@ export class StubRules {
       counts: { ...NO_COUNTS, ...st?.counts },
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
       ...(st?.lastEvalStatus === undefined ? {} : { lastEvalStatus: st.lastEvalStatus }),
+      ...(st?.dataStopped === undefined ? {} : { dataStopped: st.dataStopped }),
     };
   }
 

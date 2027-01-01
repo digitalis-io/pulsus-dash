@@ -84,6 +84,13 @@ export function windowsOf(ref: QueryRef, r: PromReading): WindowUse[] {
   return out;
 }
 
+/**
+ * Holds for the series of `of` whose samples lie evenly in the ten minutes: as many in one half as in the other, but for one. Of a
+ * series that began or went on the way the count says nothing of how often its data arrives.
+ */
+const even = (of: string): string =>
+  `abs(count_over_time(${of}[5m]) - count_over_time(${of}[5m] offset 5m)) <= 1`;
+
 /** The read that says how often the data of `of` arrives: the middle one of its series' counts. */
 export function countDraft(d: RuleDraft, of: string): PreviewDraft {
   const { vars, varAll, filters } = d.keep;
@@ -94,7 +101,7 @@ export function countDraft(d: RuleDraft, of: string): PreviewDraft {
       {
         ref: 'A',
         lang: 'promql',
-        text: `quantile(0.5, count_over_time(${of}[10m]))`,
+        text: `quantile(0.5, count_over_time(${of}[10m]) and (${even(of)}))`,
         rate: 'off',
         planStepMs: MIN,
       },

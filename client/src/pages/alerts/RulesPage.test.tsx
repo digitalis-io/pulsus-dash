@@ -515,10 +515,11 @@ describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
 });
 
 describe('a rule without data (T16-003)', () => {
+  const NOW = Date.UTC(2027, 0, 1, 14, 30);
   const rule = (over: Partial<AlertRuleListItem>) =>
     ({ uid: 'r', kind: 'threshold', lastEvalStatus: 'noData', ...over }) as AlertRuleListItem;
   const text = (r: AlertRuleListItem): string => {
-    const v = render(<RuleStateTag rule={r} />);
+    const v = render(<RuleStateTag rule={r} nowMs={NOW} timeZone="UTC" />);
     const s = v.container.textContent;
     v.unmount();
     return s;
@@ -530,6 +531,24 @@ describe('a rule without data (T16-003)', () => {
     expect(text(rule({ state: 'firing', counts, lastEvalStatus: 'ok' }))).toMatch(/firing · 2$/);
     expect(text(rule({ state: 'firing', counts, kind: 'absence' }))).toMatch(/firing · 2$/);
     expect(text(rule({ state: 'paused', counts }))).not.toContain('no data');
+  });
+  it('says since when the data of alerts that fire has stopped, also of some of them', () => {
+    const counts = { pending: 0, firing: 2, resolved: 0, nodata: 0, error: 1, paused: 0 };
+    const since = Date.UTC(2027, 0, 1, 14, 5);
+    const stopped = (count: number, over: Partial<AlertRuleListItem> = {}): string =>
+      text(
+        rule({
+          state: 'firing',
+          counts,
+          lastEvalStatus: 'ok',
+          dataStopped: { count, since },
+          ...over,
+        }),
+      );
+    expect(stopped(3)).toMatch(/firing · 2· data stopped since 14:05$/);
+    expect(stopped(1)).toMatch(/firing · 2· data of 1 in 3 stopped since 14:05$/);
+    expect(stopped(3, { lastEvalStatus: 'noData' })).not.toContain('no data now');
+    expect(stopped(3, { state: 'paused' })).not.toContain('stopped');
   });
 });
 
