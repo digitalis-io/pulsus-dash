@@ -115,6 +115,16 @@ describe('unit:map-page', () => {
     );
   });
 
+  it('calls that only their caller sees fail are said, on the map and at the side', async () => {
+    const api = answers(madeCalls({ shop: {}, bank: {} }, { 'shop>bank': { failed: 0.28 } }));
+    const { user } = renderApp(page(), { api });
+    await map();
+    expect(sentence()).toHaveTextContent('28 % of the calls from shop to bank fail.');
+    await user.click(box(/^bank, 28 % fail for callers, 1\/s$/));
+    await settled();
+    expect(side().getByText(/^Its callers see 28 % of these calls fail/)).toBeInTheDocument();
+  });
+
   it('a message is only sent: nobody is said to wait for it', async () => {
     renderApp(page('&focus="made-up-orders"&into="made-up-events"'));
     await map();

@@ -59,6 +59,18 @@ describe('unit:map-layout', () => {
     expect(one(n)).toMatchObject({ look, few });
   });
 
+  it('what only the callers see fail is told: an answer that came too late is well where it was made', () => {
+    const calls = (failed: number, count = 200) =>
+      mapOf(
+        madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': { failed, count }, 'c>b': { count: 200 } }),
+      ).boxes.map((x) => x.seen);
+    expect(calls(0.5)).toEqual([null, 0.25, null]);
+    expect(calls(0.1)).toEqual([null, null, null]);
+    // Where it says so itself, that is enough.
+    const own = madeCalls({ a: {}, b: { failed: 0.4 } }, { 'a>b': { failed: 0.5 } });
+    expect(mapOf(own).boxes[1]).toMatchObject({ look: 'failed', seen: null });
+  });
+
   it('without a day before only failures count', () => {
     const [a, b] = mapOf(madeCalls({ a: { failed: 0.3 }, b: { p95_ns: 900e6 } }, {})).boxes;
     expect([a?.look, b?.look]).toEqual(['failed', 'slow']);
@@ -288,7 +300,9 @@ describe('unit:sentences, the map', () => {
     const s = saidOf(mapOf(madeCalls(nodes, lines)));
     return s.t === 'look'
       ? [s.box.value?.value, s.box.look, names(s.waits), s.more]
-      : [s.t, s.compared, s.few];
+      : s.t === 'calls'
+        ? [s.t, s.line.from, s.line.to, s.more]
+        : [s.t, s.compared, s.few];
   };
   const slow = { p95_ns: 90e6 };
   const failed = { failed: 0.31 };
@@ -331,6 +345,16 @@ describe('unit:sentences, the map', () => {
       ['b'],
       0,
     ]);
+  });
+  it('no box stands out, but calls fail: those, the most of them first', () => {
+    const lines = {
+      'a>b': { failed: 0.3, count: 300, rate: 3 },
+      'a>c': { failed: 0.9, count: 100, rate: 0.1 },
+      // Too few to speak of.
+      'b>c': { failed: 1, count: 9, rate: 9 },
+    };
+    expect(said({ a: {}, b: {}, c: {} }, lines)).toEqual(['calls', k('a'), k('b'), 1]);
+    expect(said({ a: {}, b: {}, c: failed }, lines).slice(0, 2)).toEqual(['c', 'failed']);
   });
   it('nothing stands out: with a day before, without one, and with few calls', () => {
     expect(said({ a: {} }, {})).toEqual(['nothing', true, 0]);
