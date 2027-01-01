@@ -215,14 +215,15 @@ func TestAuditExportRefused(t *testing.T) {
 		}
 	}
 	// The page of another site, or of another host of ours, can't make a browser write entries and read the whole log.
-	for _, site := range []string{"cross-site", "same-site", "none"} {
+	for _, site := range []string{"cross-site", "same-site"} {
 		if res, body, _ := getExport(t, srv, "format=csv", "Sec-Fetch-Site", site); res.StatusCode != 403 || !strings.Contains(body, "cross_origin") {
 			t.Errorf("%s: %d %s", site, res.StatusCode, body)
 		}
 	}
 	// Until the first byte is out it can say what is wrong.
-	for range 2 {
-		if res, body, _ := getExport(t, srv, "format=csv", "Sec-Fetch-Site", "same-origin"); res.StatusCode != 503 || !strings.Contains(body, "audit.slow") || res.Header.Get("Content-Disposition") != "" {
+	// A page of ours asks, somebody who typed or kept the address, and a program.
+	for _, site := range []string{"same-origin", "none", ""} {
+		if res, body, _ := getExport(t, srv, "format=csv", "Sec-Fetch-Site", site); res.StatusCode != 503 || !strings.Contains(body, "audit.slow") || res.Header.Get("Content-Disposition") != "" {
 			t.Errorf("a first read that took too long: %d %v %s", res.StatusCode, res.Header, body)
 		}
 	}

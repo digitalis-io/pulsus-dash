@@ -119,7 +119,7 @@ tail -n 1 audit-log.jsonl | grep -q '^{"end":true,' || echo "audit-log.jsonl isn
 Of a `csv` file it begins with `end,`. The connection is cut too, so as a rule `curl` fails and a browser says that the download failed; but a proxy may end the answer as if all were well. An export is cut after an hour, when its caller takes nothing for 30 seconds, when the server
 stops, and when the token is revoked or the role taken away while it runs: each page asks again.
 
-**To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Read the `id` from the file itself, since a spreadsheet may round a number that long.
+**To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Of a board, folder, contact point or saved query send `subject` in place of `resource`, the `resource.subject` of an entry you have: the uid may have gone to another thing meanwhile. Read the `id` from the file itself, since a spreadsheet may round a number that long.
 Each server runs one export at a time; another one gets a 429 with `Retry-After`.
 
 ## Actions
@@ -142,7 +142,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 |---|---|---|
 | 400 | `audit.<parameter>.invalid` | That parameter is wrong |
 | 403 | `audit.read` | Only an administrator may read the log |
-| 403 | `cross_origin` | A page of another site, or an address typed into a browser, asked for an export. Only a page of the app or a program can |
+| 403 | `cross_origin` | The page of another site asked for an export |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

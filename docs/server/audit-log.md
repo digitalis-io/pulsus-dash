@@ -125,7 +125,7 @@ Everything goes through `views`, the one place that decides what may be said, th
 - The log says `audit_export_cut` with a `reason`: `stopped_reading`, `server_stopping`, or `failed` with the error. It says nothing when whoever asked went away.
 - **A server that stops cuts a running export at once** (`Deps.Stopping`, `zipped.endWith`), also one that waits for its caller, so it holds no roll up. The caller goes on with `before`.
 
-A `Sec-Fetch-Site` other than `same-origin` is refused, since the check for other sites lets every GET pass, and this one writes. Programs don't send it.
+A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check for other sites lets every GET pass, and this one writes. `none` may ask, as for writes: somebody typed the address or kept it. Programs don't send the header.
 
 ## A new action
 

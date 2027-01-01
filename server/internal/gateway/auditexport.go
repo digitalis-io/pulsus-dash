@@ -133,7 +133,8 @@ func (a *auditRoutes) export(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" { // a GET, which the check for writes lets pass, but it leaves an entry and takes the only place
+	// A GET, which the check for writes lets pass, but it leaves an entry and takes the only place. As there, "none" may: the address was typed, or kept as a bookmark.
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 		WriteErrorBody(w, http.StatusForbidden, api.ErrorBody{Code: api.Forbidden, Message: "the request comes from another site", Hint: hint("reason", "cross_origin")})
 		return
 	}

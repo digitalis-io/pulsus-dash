@@ -14789,7 +14789,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A browser asked, and not for a page of the app: Sec-Fetch-Site is something else than same-origin (hint.reason cross_origin) */
+            /** @description The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin) */
             403: {
                 headers: {
                     [name: string]: unknown;

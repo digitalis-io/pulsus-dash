@@ -1361,7 +1361,7 @@ paths:
       responses:
         '200': { description: 'The file', headers: { Content-Disposition: { description: 'attachment, with a file name', schema: { type: string } } }, content: { text/csv: { schema: { type: string } }, application/x-ndjson: { schema: { oneOf: [ { $ref: '#/components/schemas/AuditEntry' }, { $ref: '#/components/schemas/AuditExportEnd' } ] } } } }
         '400': { description: 'An invalid parameter (/<parameter> audit.<parameter>.invalid); limit is one', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '403': { description: 'A browser asked, and not for a page of the app: Sec-Fetch-Site is something else than same-origin (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: 'Another export is running on this server (hint.reason audit.export.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/audit/{id}:
