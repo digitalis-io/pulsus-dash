@@ -22,7 +22,7 @@ func TestBoardReturnRoutes(t *testing.T) {
 		preview: core.BoardRestorePreview{Version: 1, Private: true, Changes: []byte(`{"items":[],"more":0}`), RulesHidden: true, Rules: []core.RestoredRule{
 			{UID: "r1", Title: "Errors", State: core.StateFiring, Panel: "p", PanelTitle: "Panel", After: core.LinkUnlinked, Reason: "panelRemoved"}, {UID: "r2", Title: "Busy", State: core.StateNormal, Panel: "q", After: core.LinkDrifted}}},
 		saved: core.SaveResult{Board: head, Changed: true},
-		deleted: []core.DeletedBoard{{UID: "d1", Title: "One", BoardPlace: core.BoardPlace{Folder: "shop", Titles: []string{"Shop"}}, FolderGone: []string{"Shop", "Pay"}, LinkTaken: true, LinkOpens: &core.BoardRef{UID: "x", Title: "X"}, DeletedAt: at, DeletedBy: &ada},
+		deleted: []core.DeletedBoard{{UID: "d1", Title: "One", BoardPlace: core.BoardPlace{Folder: "shop", Titles: []string{"Shop"}}, FolderGone: []string{"Shop", "Pay"}, Private: true, LinkTaken: true, LinkOpens: &core.BoardRef{UID: "x", Title: "X"}, DeletedAt: at, DeletedBy: &ada},
 			{UID: "d2", Title: "Two", BoardPlace: core.BoardPlace{Folder: "personal", Personal: true}, DeletedAt: at}},
 		next: &core.DeletedBoardCursor{At: at, ID: uuid.UUID{7}},
 		back: core.BoardReturned{UID: "d1", Title: "One", Version: 3, ETag: 5, BoardPlace: core.BoardPlace{Folder: "root"}, Changed: true, LinkTaken: true},
@@ -51,12 +51,13 @@ func TestBoardReturnRoutes(t *testing.T) {
 			{"uid":"r1","title":"Errors","state":"firing","panel":"p","panelTitle":"Panel","after":"unlinked","reason":"panelRemoved"},{"uid":"r2","title":"Busy","state":"normal","panel":"q","panelTitle":"","after":"drifted"}]}}`},
 		{req{"POST", restore, `{}`, `"7"`}, "restore abc 1 7 {Message: ShowPrivate:false}", ""},
 		{req{"POST", restore, `{"message":"why","showPrivate":true}`, `"7"`}, "restore abc 1 7 {Message:why ShowPrivate:true}", ""},
-		{req{"GET", dead, "", ""}, `deleted "" 50`, `{"nextCursor":"` + cursor + `","items":[{"uid":"d1","title":"One","folder":"shop","place":["Shop"],"area":"shared","folderGone":["Shop","Pay"],"linkTaken":true,"linkOpens":{"uid":"x","title":"X"},
+		{req{"GET", dead, "", ""}, `deleted "" 50`, `{"nextCursor":"` + cursor + `","items":[{"uid":"d1","title":"One","folder":"shop","place":["Shop"],"area":"shared","private":true,"folderGone":["Shop","Pay"],"linkTaken":true,"linkOpens":{"uid":"x","title":"X"},
 			"deletedAt":"2027-01-01T10:00:00.123456Z","deletedBy":{"id":"09000000-0000-0000-0000-000000000000","kind":"user","name":"Ada"}},
-			{"uid":"d2","title":"Two","folder":"personal","place":[],"area":"personal","linkTaken":false,"deletedAt":"2027-01-01T10:00:00.123456Z"}]}`},
+			{"uid":"d2","title":"Two","folder":"personal","place":[],"area":"personal","private":false,"linkTaken":false,"deletedAt":"2027-01-01T10:00:00.123456Z"}]}`},
 		{req{"GET", dead + "?q=sh%25&limit=200&cursor=" + cursor, "", ""}, `deleted "sh%" 200 2027-01-01T10:00:00.123456Z 07000000-0000-0000-0000-000000000000`, ""},
-		{req{"POST", dead + "/d1/restore", `{}`, ""}, `return d1 ""`, `{"uid":"d1","title":"One","version":3,"etag":"5","folder":"root","place":[],"changed":true,"linkTaken":true}`},
-		{req{"POST", dead + "/d1/restore", `{"folder":"personal"}`, ""}, `return d1 "personal"`, ""},
+		{req{"POST", dead + "/d1/restore", `{}`, ""}, `return d1 "" false`, `{"uid":"d1","title":"One","version":3,"etag":"5","folder":"root","place":[],"changed":true,"linkTaken":true}`},
+		{req{"POST", dead + "/d1/restore", `{"folder":"personal"}`, ""}, `return d1 "personal" false`, ""},
+		{req{"POST", dead + "/d1/restore", `{"showPrivate":true}`, ""}, `return d1 "" true`, ""},
 	} {
 		f.calls = nil
 		r := do(h, x.req)

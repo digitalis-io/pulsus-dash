@@ -131,7 +131,7 @@ func TestBoardUndeleteLinks(t *testing.T) {
 			}
 			bring := func(uid string) {
 				t.Helper()
-				if r, err := e.boards.ReturnBoard(ctx, rc, uid, ""); err != nil || !r.Changed {
+				if r, err := e.boards.ReturnBoard(ctx, rc, uid, core.BoardReturn{}); err != nil || !r.Changed {
 					t.Fatalf("bring back %s: %+v, %v", uid, r, err)
 				}
 			}

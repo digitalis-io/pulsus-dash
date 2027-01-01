@@ -33,7 +33,7 @@ const returnAttempts = 3
 var errReturnAgain = errors.New("boards: the deleted board changed while it was brought back")
 
 // ReturnBoard implements core.BoardHistory.
-func (s *Service) ReturnBoard(ctx context.Context, rc *core.RequestCtx, uid, folder string) (core.BoardReturned, error) {
+func (s *Service) ReturnBoard(ctx context.Context, rc *core.RequestCtx, uid string, r core.BoardReturn) (core.BoardReturned, error) {
 	edits, err := s.authz.BoardAllowed(ctx, rc, core.PermBoardWrite, uid)
 	if err != nil {
 		return core.BoardReturned{}, err
@@ -42,7 +42,7 @@ func (s *Service) ReturnBoard(ctx context.Context, rc *core.RequestCtx, uid, fol
 	for range returnAttempts {
 		err = s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
 			var err error
-			out, err = s.returnBoard(ctx, tx, rc, uid, folder, edits)
+			out, err = s.returnBoard(ctx, tx, rc, uid, r, edits)
 			return err
 		})
 		if !errors.Is(err, errReturnAgain) {
@@ -56,8 +56,9 @@ func (s *Service) ReturnBoard(ctx context.Context, rc *core.RequestCtx, uid, fol
 }
 
 // returnBoard is one attempt. It holds the folder before the board, as every board write does, and asks for the board again under both.
-func (s *Service) returnBoard(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, uid, asked string, edits bool) (core.BoardReturned, error) {
+func (s *Service) returnBoard(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, uid string, r core.BoardReturn, edits bool) (core.BoardReturned, error) {
 	var none core.BoardReturned
+	asked := r.Folder
 	viewer := rc.Actor.Viewer()
 	// boardFolder sets it for a folder only; the board's row is waited for in both cases.
 	if err := tx.FolderLockTimeout(ctx); err != nil {

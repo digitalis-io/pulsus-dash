@@ -110,9 +110,9 @@ type BoardHistory interface {
 	RestoreBoardVersion(ctx context.Context, rc *RequestCtx, uid string, version, ifMatch int64, r BoardRestore) (SaveResult, error)
 	// ListDeletedBoards is at most f.Limit deleted boards, the last deleted first, and where the next page starts, nil for the last one.
 	ListDeletedBoards(ctx context.Context, rc *RequestCtx, f DeletedBoardFilter) ([]DeletedBoard, *DeletedBoardCursor, error)
-	// ReturnBoard brings a deleted board back into folder, or for "" into the one it is in. A live board is ErrBoardNotDeleted, unless coming back was the last that
+	// ReturnBoard brings a deleted board back. One that was deleted in private and is in Shared is ErrVersionPrivate without a word. A live board is ErrBoardNotDeleted, unless coming back was the last that
 	// happened to it: then Changed is false.
-	ReturnBoard(ctx context.Context, rc *RequestCtx, uid, folder string) (BoardReturned, error)
+	ReturnBoard(ctx context.Context, rc *RequestCtx, uid string, r BoardReturn) (BoardReturned, error)
 }
 
 // BoardRestore is what goes with a restore: the note of the new version, and that everybody who can open the board may see a version that was
@@ -167,10 +167,18 @@ type DeletedBoard struct {
 	UID, Title string
 	BoardPlace
 	FolderGone []string
-	LinkTaken  bool
-	LinkOpens  *BoardRef
-	DeletedAt  time.Time
-	DeletedBy  *Actor
+	// Private: it is in Shared, but its deletion isn't everybody's. Whoever brings it back shows it to all.
+	Private   bool
+	LinkTaken bool
+	LinkOpens *BoardRef
+	DeletedAt time.Time
+	DeletedBy *Actor
+}
+
+// BoardReturn is what goes with a return: the folder, "" for the one the board is in, and that everybody may see a board that was deleted in private.
+type BoardReturn struct {
+	Folder      string
+	ShowPrivate bool
 }
 
 // BoardReturned is a board that came back. Changed is false when it had already.

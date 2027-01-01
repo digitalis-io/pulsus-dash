@@ -8737,6 +8737,9 @@ type BoardRestorePreview struct {
 type BoardReturn struct {
 	// Folder A folder uid of the same area, root or personal; absent, the folder it is in
 	Folder *string `json:"folder,omitempty"`
+
+	// ShowPrivate Everyone may see a board that was deleted in private and is in Shared now
+	ShowPrivate *bool `json:"showPrivate,omitempty"`
 }
 
 // BoardReturned defines model for BoardReturned.
@@ -9324,7 +9327,10 @@ type DeletedBoard struct {
 
 	// Place The titles on the way to that folder, from the top
 	Place []string `json:"place"`
-	Title string   `json:"title"`
+
+	// Private It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then
+	Private bool   `json:"private"`
+	Title   string `json:"title"`
 
 	// Uid Its uid now, by which it is brought back
 	Uid string `json:"uid"`

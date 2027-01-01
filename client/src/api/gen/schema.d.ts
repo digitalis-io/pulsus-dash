@@ -5659,6 +5659,8 @@ export interface components {
             place: string[];
             /** @enum {string} */
             area: "shared" | "personal";
+            /** @description It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then */
+            private: boolean;
             /** @description The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it */
             folderGone?: string[];
             /** @description Another board got its uid: it comes back under a new one */
@@ -5681,6 +5683,8 @@ export interface components {
         BoardReturn: {
             /** @description A folder uid of the same area, root or personal; absent, the folder it is in */
             folder?: string;
+            /** @description Everyone may see a board that was deleted in private and is in Shared now */
+            showPrivate?: boolean;
         };
         BoardReturned: {
             uid: string;
@@ -11854,7 +11858,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The board isn't deleted (hint.reason not_deleted) */
+            /** @description Nothing was written: the board isn't deleted (hint.reason not_deleted), or it was deleted in private and everyone would see it (private), which needs showPrivate */
             409: {
                 headers: {
                     [name: string]: unknown;

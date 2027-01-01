@@ -45,8 +45,8 @@ func (f *fakeHistory) ListDeletedBoards(_ context.Context, _ *core.RequestCtx, q
 	return f.deleted, f.next, f.err
 }
 
-func (f *fakeHistory) ReturnBoard(_ context.Context, _ *core.RequestCtx, uid, folder string) (core.BoardReturned, error) {
-	f.calls = append(f.calls, fmt.Sprintf("return %s %q", uid, folder))
+func (f *fakeHistory) ReturnBoard(_ context.Context, _ *core.RequestCtx, uid string, r core.BoardReturn) (core.BoardReturned, error) {
+	f.calls = append(f.calls, fmt.Sprintf("return %s %q %v", uid, r.Folder, r.ShowPrivate))
 	return f.back, f.err
 }
 

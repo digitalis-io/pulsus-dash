@@ -115,7 +115,7 @@ func (h *boardHistory) ListDeletedBoards(ctx context.Context, req api.ListDelete
 	out := api.ListDeletedBoards200JSONResponse{Items: make([]api.DeletedBoard, 0, len(items))}
 	for _, b := range items {
 		x := api.DeletedBoard{Uid: b.UID, Title: b.Title, Folder: b.Folder, Place: titlesOf(b.BoardPlace), Area: api.DeletedInShared, FolderGone: way(b.FolderGone),
-			LinkTaken: b.LinkTaken, DeletedAt: b.DeletedAt.UTC()}
+			Private: b.Private, LinkTaken: b.LinkTaken, DeletedAt: b.DeletedAt.UTC()}
 		if b.Personal {
 			x.Area = api.DeletedInPersonal
 		}
@@ -152,7 +152,7 @@ func (h *boardHistory) ReturnBoard(ctx context.Context, req api.ReturnBoardReque
 			return folderRefusal(&core.FolderError{Pointer: "/folder", Key: core.BoardFolderUnknown}), nil
 		}
 	}
-	r, err := h.b.deps.BoardHistory.ReturnBoard(ctx, rcFrom(ctx), req.Uid, folder)
+	r, err := h.b.deps.BoardHistory.ReturnBoard(ctx, rcFrom(ctx), req.Uid, core.BoardReturn{Folder: folder, ShowPrivate: confirmed(req.Body.ShowPrivate)})
 	if err != nil {
 		return h.failed(ctx, "bring back", err), nil
 	}

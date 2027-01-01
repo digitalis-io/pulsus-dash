@@ -432,7 +432,7 @@ func TestBoardHistoryCases(t *testing.T) {
 			t.Errorf("(h) what Cleo deleted, to Cy: %v", err)
 		}
 		folder(cleo, left, core.PersonalFolder)
-		_, err := e.svc.ReturnBoard(ctx, cleo, h, "")
+		_, err := e.svc.ReturnBoard(ctx, cleo, h, core.BoardReturn{})
 		ok(err)
 		e.saveAs(t, cleo, h, titled(t, "v3"), "")
 		e.saveAs(t, cleo, h, titled(t, "v4"), "")
@@ -447,7 +447,7 @@ func TestBoardHistoryCases(t *testing.T) {
 		// (c) Deleted in Shared, and nothing else of it since: the old event of a board that came back says nothing of its next deletion.
 		b := e.boardAs(t, ada, "c", core.RootFolder)
 		ok(e.svc.DeleteBoard(ctx, ada, b, 1))
-		_, err = e.svc.ReturnBoard(ctx, ada, b, "")
+		_, err = e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{})
 		ok(err)
 		f := e.folderAs(t, ada, "C", core.PersonalFolder)
 		move(ada, b, f)
@@ -495,7 +495,7 @@ func TestBoardHistoryCases(t *testing.T) {
 		if got := e.deletedAs(t, ada, "")[0]; got.UID != x || got.Folder != core.PersonalFolder || len(got.Titles) != 0 || !got.Personal {
 			t.Errorf("(e) in Ada's list: %+v", got)
 		}
-		if got := back(e.svc.ReturnBoard(ctx, ada, x, "")); got != "e in personal, changed true, taken false" {
+		if got := back(e.svc.ReturnBoard(ctx, ada, x, core.BoardReturn{})); got != "e in personal, changed true, taken false" {
 			t.Errorf("(e) back: %s", got)
 		}
 	})
@@ -527,7 +527,7 @@ func TestBoardHistoryOfAreaOfAll(t *testing.T) {
 		if p := e.historyAs(t, ada, b, 0, 50); numbers(p) != "2 1" || p.Items[0].Message != "note" || p.Items[0].Changes == nil || p.Items[0].Private || len(p.Events) != 1 {
 			t.Errorf("afterwards: %+v", p)
 		}
-		if r, err := e.svc.ReturnBoard(itestCtx(t), ada, b, ""); err != nil || !r.Changed || r.Personal {
+		if r, err := e.svc.ReturnBoard(itestCtx(t), ada, b, core.BoardReturn{}); err != nil || !r.Changed || r.Personal {
 			t.Errorf("a second person brings it back: %+v, %v", r, err)
 		}
 	})

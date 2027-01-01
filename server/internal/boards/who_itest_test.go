@@ -48,6 +48,8 @@ type place struct {
 	uid    string
 	parent *place
 	owner  *somebody
+	// lost: a folder deleted with its area, whose boards are at the top of that.
+	lost bool
 }
 
 func (p *place) area() *somebody {
@@ -167,8 +169,10 @@ func visible(p *somebody, b *modelBoard, at *place) bool {
 // place names a place for a request by p.
 func (m *model) uidOf(p *place) string {
 	switch {
-	case p == m.shared:
+	case p == m.shared, p.lost && p.area() == nil:
 		return core.RootFolder
+	case p.lost:
+		return core.PersonalFolder
 	case p.parent == nil:
 		return core.PersonalFolder
 	}
@@ -449,11 +453,19 @@ func (m *model) bring(p *somebody) {
 	if len(dead) == 0 {
 		return
 	}
-	m.bringBoard(p, dead[m.r.IntN(len(dead))], true)
+	m.bringBoard(p, dead[m.r.IntN(len(dead))], true, m.r.IntN(2) == 0)
 }
 
-// bringBoard asks for one of them, into the folder it is in unless it may be another.
-func (m *model) bringBoard(p *somebody, b *modelBoard, another bool) {
+// asks reports whether bringing b back shows everybody what isn't theirs: it is in Shared, but its deletion isn't everybody's. sure: no older server can have made that unknown.
+func asks(b *modelBoard, at *place) (ask, sure bool) {
+	if b.deletion != nil {
+		return at.area() == nil && !b.deletion.public, true
+	}
+	return at.area() == nil && !b.head().public && !b.head().live, !b.loose
+}
+
+// bringBoard asks for one of them, into the folder it is in unless it may be another, with or without a word that everybody may see it.
+func (m *model) bringBoard(p *somebody, b *modelBoard, another, word bool) {
 	at := b.at
 	if b.loose {
 		at = m.where(b)
@@ -462,8 +474,9 @@ func (m *model) bringBoard(p *somebody, b *modelBoard, another bool) {
 	if other := m.placeFor(p); another && !b.loose && m.r.IntN(2) == 0 {
 		to, asked = other, m.uidOf(other)
 	}
-	m.say("%s brings %s back into %q", p.name, b.uid, asked)
-	r, err := m.e.svc.ReturnBoard(m.ctx(p), p.rc, b.uid, asked)
+	m.say("%s brings %s back into %q (with a word: %v)", p.name, b.uid, asked, word)
+	r, err := m.e.svc.ReturnBoard(m.ctx(p), p.rc, b.uid, core.BoardReturn{Folder: asked, ShowPrivate: word})
+	ask, sure := asks(b, at)
 	var fe *core.FolderError
 	switch want := visible(p, b, at); {
 	case errors.Is(err, core.ErrNotFound):
@@ -476,8 +489,15 @@ func (m *model) bringBoard(p *somebody, b *modelBoard, another bool) {
 			m.fatal("%s brings %s back into the other area: %+v, %v", p.name, b.uid, r, err)
 		}
 		return
+	case want && errors.Is(err, core.ErrVersionPrivate):
+		if word || sure && !ask {
+			m.fatal("%s is asked about %s", p.name, b.uid)
+		}
+		return
 	case err != nil:
 		m.fatal("%s brings %s back: %v", p.name, b.uid, err)
+	case want && sure && ask && !word:
+		m.fatal("%s shows %s to everybody and isn't asked", p.name, b.uid)
 	case !want:
 		m.fatal("%s brings %s back, which isn't theirs to see", p.name, b.uid)
 	case !r.Changed || r.Version != int64(len(b.versions)) || !b.loose && r.Folder != m.uidOf(to):
@@ -498,7 +518,15 @@ func (m *model) bringBoard(p *somebody, b *modelBoard, another bool) {
 			}
 		}
 	}
+	if to.lost {
+		if to = m.shared; at.area() != nil {
+			to = at.area().home
+		}
+	}
 	b.at, b.deleted, b.deletion = to, false, nil
+	if at.area() == nil {
+		b.head().live = true
+	}
 	b.events = append(b.events, modelEvent{kind: store.EventUndelete, version: len(b.versions), by: p, public: !at.private()})
 }
 
@@ -559,8 +587,15 @@ func (m *model) away(p *somebody) {
 	m.saveBoard(p, b, false)
 	m.removeBoard(p, b, false)
 	m.moveFolder(p, true)
-	m.moveFolder(p, false)
-	if m.bringBoard(p, b, false); b.deleted {
+	there := m.r.IntN(2) == 0 // in Shared, where it needs a word
+	if there {
+		if m.bringBoard(p, b, false, false); !b.deleted {
+			m.fatal("%s shows what they deleted in private and isn't asked", p.name)
+		}
+	} else {
+		m.moveFolder(p, false)
+	}
+	if m.bringBoard(p, b, false, there); b.deleted {
 		m.fatal("%s can't bring back what they deleted in private", p.name)
 	}
 	m.saveBoard(p, b, false)
@@ -584,13 +619,16 @@ func (m *model) turnOn() {
 	m.signIn, local.gone, local.home.owner, local.home.parent = true, true, nil, m.shared
 }
 
-// leave: Ben leaves, and Ada shares his area or deletes what is in it.
+// leave: Ben leaves, and Ada shares his area or deletes what is in it. If he had left he is enabled again.
 func (m *model) leave() {
 	ada, ben := m.people[1], m.people[2]
 	if ben.gone {
+		m.say("Ben is enabled again")
+		storetest.Exec(m.t, m.e.db.SuperURL, "UPDATE users SET active = true WHERE id = $1", ben.rc.Actor.ID)
+		ben.gone = false
 		return
 	}
-	storetest.Exec(m.t, m.e.db.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, $2::uuid::text || '@example.org', 'Ben', 'editor', false)", uuid.UUID(m.e.org), ben.rc.Actor.ID)
+	storetest.Exec(m.t, m.e.db.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, $2::uuid::text || '@example.org', 'Ben', 'editor', false) ON CONFLICT (org_id, id) DO UPDATE SET active = false", uuid.UUID(m.e.org), ben.rc.Actor.ID)
 	share := m.r.IntN(2) == 0
 	m.say("Ben leaves; his area is shared: %v", share)
 	m.must(m.e.svc.db.Tx(m.ctx(ada), m.e.org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -609,12 +647,16 @@ func (m *model) leave() {
 		case !b.at.in(ben.home):
 		case share && !b.deleted:
 			m.went(ada, b, ben, nil, false, true)
-		case !share && !b.deleted:
+		case !share:
 			b.deleted = true
+			if b.at != ben.home {
+				b.at = &place{parent: ben.home, lost: true}
+			}
 		}
 	}
 	if share {
 		ben.home.owner, ben.home.parent = nil, m.shared
+		ben.home = &place{owner: ben}
 	} else if m.shop.in(ben.home) {
 		m.shopAnew(ada)
 	}
@@ -675,6 +717,9 @@ func (m *model) checkDeleted(p *somebody) {
 		want := b.deleted && visible(p, b, at)
 		if listed && !want || want && !listed && !b.loose {
 			m.fatal("%s has %s in the list of deleted boards: %v, want %v", p.name, b.uid, listed, want)
+		}
+		if ask, sure := asks(b, at); listed && sure && d.Private != ask {
+			m.fatal("%s: the deleted board %s is private: %v", p.name, b.uid, d.Private)
 		}
 		if listed && (d.Title != b.head().title || b.deletion != nil && d.DeletedBy.ID != b.deletion.by.rc.Actor.ID || b.deletion == nil && d.DeletedBy != nil || d.Personal != (at.area() != nil) || !b.loose && d.Folder != m.uidOf(b.at)) {
 			m.fatal("%s: the deleted board %s: %+v", p.name, b.uid, d)
@@ -858,7 +903,7 @@ func TestBoardHistoryWho(t *testing.T) {
 							m.deleteFolder(p)
 						case k < 19 && m.r.IntN(3) == 0:
 							m.turnOn()
-						case k == 19 && m.r.IntN(3) == 0:
+						case k == 19 && m.r.IntN(2) == 0:
 							m.leave()
 						}
 						m.check(false)

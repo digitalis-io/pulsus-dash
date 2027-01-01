@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -45,6 +46,9 @@ func gone(b core.DeletedBoard) string {
 	if b.FolderGone != nil {
 		s += ", gone " + strings.Join(b.FolderGone, "/")
 	}
+	if b.Private {
+		s += ", private"
+	}
 	if b.LinkTaken {
 		s += ", link taken"
 	}
@@ -65,6 +69,8 @@ func back(r core.BoardReturned, err error) string {
 		return fmt.Sprintf("%s in %s, changed %v, taken %v", r.Title, strings.Join(append([]string{r.Folder}, r.Titles...), "/"), r.Changed, r.LinkTaken)
 	case errors.As(err, &fe):
 		return fe.Pointer + " " + fe.Key
+	case errors.Is(err, core.ErrVersionPrivate):
+		return "private"
 	case errors.Is(err, core.ErrBoardNotDeleted):
 		return "not deleted"
 	case errors.Is(err, core.ErrNotFound):
@@ -95,7 +101,7 @@ func TestBoardUndelete(t *testing.T) {
 		if len(got) != 1 || gone(got[0]) != "Checkout 3 in Shared/Shop/Payments" || got[0].UID != b || got[0].Folder != pay || got[0].DeletedBy.ID != ada.Actor.ID || got[0].DeletedAt.IsZero() {
 			t.Fatalf("the list: %+v", got)
 		}
-		r, err := e.svc.ReturnBoard(ctx, ben, b, "")
+		r, err := e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{})
 		if s := back(r, err); s != "Checkout 3 in "+pay+"/Shop/Payments, changed true, taken false" || r.UID != b || r.Version != 3 || r.ETag != 5 {
 			t.Fatalf("brought back: %s, %+v", s, r)
 		}
@@ -118,18 +124,18 @@ func TestBoardUndelete(t *testing.T) {
 		}
 		// Sent again.
 		before := e.written(t)
-		if r, err := e.svc.ReturnBoard(ctx, ben, b, ""); back(r, err) != "Checkout 3 in "+pay+"/Shop/Payments, changed false, taken false" || r.ETag != 5 {
+		if r, err := e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{}); back(r, err) != "Checkout 3 in "+pay+"/Shop/Payments, changed false, taken false" || r.ETag != 5 {
 			t.Errorf("sent again: %s", back(r, err))
 		}
 		if e.written(t) != before {
 			t.Error("the second request wrote something")
 		}
 		live := e.boardAs(t, ada, "Live", core.RootFolder)
-		if s := back(e.svc.ReturnBoard(ctx, ben, live, "")); s != "not deleted" {
+		if s := back(e.svc.ReturnBoard(ctx, ben, live, core.BoardReturn{})); s != "not deleted" {
 			t.Errorf("a live board: %s", s)
 		}
 		ok(e.svc.MoveBoard(ctx, ada, b, core.BoardMove{Folder: shop}))
-		if s := back(e.svc.ReturnBoard(ctx, ben, b, "")); s != "not deleted" {
+		if s := back(e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{})); s != "not deleted" {
 			t.Errorf("a board that was moved since it came back: %s", s)
 		}
 		ok(e.svc.MoveBoard(ctx, ada, b, core.BoardMove{Folder: pay}))
@@ -150,14 +156,14 @@ func TestBoardUndelete(t *testing.T) {
 		theirs := e.folderAs(t, ada, "Theirs", core.PersonalFolder)
 		before = e.written(t)
 		for folder, want := range map[string]string{"nope": "/folder boards.folder.unknown", pay: "/folder boards.folder.unknown", theirs: "/folder boards.folder.unknown", mine: "/folder boards.folder.area", core.PersonalFolder: "/folder boards.folder.area"} {
-			if got := back(e.svc.ReturnBoard(ctx, ben, b, folder)); got != want {
+			if got := back(e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{Folder: folder})); got != want {
 				t.Errorf("into %s: %s, want %s", folder, got, want)
 			}
 		}
 		if e.written(t) != before {
 			t.Error("a refused return wrote something")
 		}
-		if got := back(e.svc.ReturnBoard(ctx, ben, b, ops)); got != "Checkout 3 in "+ops+"/Ops, changed true, taken false" {
+		if got := back(e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{Folder: ops})); got != "Checkout 3 in "+ops+"/Ops, changed true, taken false" {
 			t.Errorf("into another folder: %s", got)
 		}
 		if got := storetest.QueryString(t, e.db.SuperURL, last, b); !strings.Contains(got, `"/folder"`) || !strings.Contains(got, ops) {
@@ -176,11 +182,11 @@ func TestBoardUndelete(t *testing.T) {
 		if gone(d) != "Checkout 3 in Shared/Ops, link taken by Successor" || d.LinkOpens.UID != b || d.UID == b {
 			t.Errorf("its link taken: %s, %+v", gone(d), d)
 		}
-		if s := back(e.svc.ReturnBoard(ctx, ben, b, "")); s != "not found" {
+		if s := back(e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{})); s != "not found" {
 			t.Errorf("under the uid of the board that Ben may not see: %s", s)
 		}
 		for _, changed := range []bool{true, false} {
-			if s := back(e.svc.ReturnBoard(ctx, ben, d.UID, "")); s != fmt.Sprintf("Checkout 3 in %s/Ops, changed %v, taken true", ops, changed) {
+			if s := back(e.svc.ReturnBoard(ctx, ben, d.UID, core.BoardReturn{})); s != fmt.Sprintf("Checkout 3 in %s/Ops, changed %v, taken true", ops, changed) {
 				t.Errorf("its link taken: %s", s)
 			}
 		}
@@ -192,7 +198,7 @@ func TestBoardUndelete(t *testing.T) {
 		reader := e.rc(e.org)
 		reader.Actor, reader.Principal.Role = ben.Actor, core.RoleViewer
 		e.deleteAs(t, ada, d.UID)
-		if s := back(e.svc.ReturnBoard(ctx, reader, d.UID, "")); s != "not found" {
+		if s := back(e.svc.ReturnBoard(ctx, reader, d.UID, core.BoardReturn{})); s != "not found" {
 			t.Errorf("by a reader: %s", s)
 		}
 	})
@@ -214,7 +220,7 @@ func TestBoardUndeleteBeside(t *testing.T) {
 			var changed [2]core.BoardReturned
 			var errs [3]error
 			for k := range changed {
-				run(func() { changed[k], errs[k] = e.svc.ReturnBoard(ctx, ben, b, "") })
+				run(func() { changed[k], errs[k] = e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{}) })
 			}
 			run(func() { _, errs[2] = e.svc.DeleteFolder(ctx, ada, f, core.FolderDelete{}) })
 			wg.Wait()
@@ -260,7 +266,7 @@ func TestBoardUndeleteAgain(t *testing.T) {
 			e.deleteAs(t, ada, b)
 			free := storetest.InTx(t, e.db.SuperURL, x.sql, b)
 			done := make(chan string, 1)
-			go func() { done <- back(e.svc.ReturnBoard(ctx, ada, b, "")) }()
+			go func() { done <- back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{})) }()
 			lockWaiters(t, e, 1)
 			free()
 			if got := <-done; got != x.want {
@@ -350,13 +356,13 @@ func TestBoardUndeletePrivate(t *testing.T) {
 		drafts := e.folderAs(t, ada, "Drafts", core.PersonalFolder)
 		b := e.boardAs(t, ada, "a", drafts)
 		e.deleteAs(t, ada, b)
-		if s := back(e.svc.ReturnBoard(ctx, ben, b, "")); s != "not found" {
+		if s := back(e.svc.ReturnBoard(ctx, ben, b, core.BoardReturn{})); s != "not found" {
 			t.Errorf("by Ben: %s", s)
 		}
-		if s := back(e.svc.ReturnBoard(ctx, ada, b, core.RootFolder)); s != "/folder boards.folder.area" {
+		if s := back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{Folder: core.RootFolder})); s != "/folder boards.folder.area" {
 			t.Errorf("into Shared: %s", s)
 		}
-		if s := back(e.svc.ReturnBoard(ctx, ada, b, core.PersonalFolder)); s != "a in personal, changed true, taken false" {
+		if s := back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{Folder: core.PersonalFolder})); s != "a in personal, changed true, taken false" {
 			t.Errorf("by Ada: %s", s)
 		}
 		a := " by " + who(ada)
@@ -376,20 +382,104 @@ func TestBoardUndeletePrivate(t *testing.T) {
 	})
 }
 
+// What was deleted in private and came to Shared with its folder is in nobody else's list, and comes back only with a word, as everybody sees it then: after a leaver's area was
+// shared, was emptied and then shared, and after an older server shared the folder.
+func TestBoardUndeleteShows(t *testing.T) {
+	forClusters(t, func(t *testing.T, e *env) {
+		ctx, cleo, ada, cy := itestCtx(t), e.someone(), e.someone(), e.someone()
+		storetest.Exec(t, e.db.SuperURL, "INSERT INTO users (org_id, id, email, display_name, role, active) VALUES ($1, $2, 'cleo@example.org', 'Cleo', 'editor', false)", uuid.UUID(e.org), cleo.Actor.ID)
+		leaver := func(share bool) {
+			t.Helper()
+			if err := e.svc.db.Tx(store.WithViewer(ctx, ada.Actor.ID), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+				u := core.User{ID: cleo.Actor.ID, Name: "Cleo"}
+				if !share {
+					_, err := e.svc.DeleteLeaver(ctx, tx, u)
+					return err
+				}
+				_, err := e.svc.ShareLeaver(ctx, tx, ada.Actor, u)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for what, hide := range map[string]func(b, folder string){
+			"a leaver":                func(b, _ string) { e.deleteAs(t, cleo, b); leaver(true) },
+			"a leaver's emptied area": func(string, string) { leaver(false); leaver(true) },
+			"a folder by an older one": func(b, folder string) {
+				e.deleteAs(t, cleo, b)
+				storetest.Exec(t, e.db.SuperURL, "UPDATE folders SET parent_id = (SELECT id FROM folders WHERE uid = 'root'), path = '/' || uid || '/' WHERE uid = $1", folder)
+				storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET shared_version = head_version WHERE uid = $1", b)
+			},
+		} {
+			f := e.folderAs(t, cleo, "Of "+what, core.PersonalFolder)
+			b := e.boardAs(t, cleo, "v1", f)
+			e.saveAs(t, cleo, b, titled(t, "SECRET"), "")
+			hide(b, f)
+			for _, rc := range []*core.RequestCtx{ada, cy} {
+				if got := e.deletedAs(t, rc, "SECRET"); len(got) != 0 {
+					t.Errorf("%s: somebody else's list has %+v", what, got)
+				}
+				if got := back(e.svc.ReturnBoard(ctx, rc, b, core.BoardReturn{ShowPrivate: true})); got != "not found" {
+					t.Errorf("%s: brought back by somebody else: %s", what, got)
+				}
+			}
+			if got := e.deletedAs(t, cleo, "SECRET"); len(got) != 1 || !got[0].Private || got[0].Personal {
+				t.Errorf("%s: Cleo's list: %+v", what, got)
+			}
+			before := e.written(t)
+			for _, r := range []core.BoardReturn{{}, {Folder: core.RootFolder}} {
+				if got := back(e.svc.ReturnBoard(ctx, cleo, b, r)); got != "private" {
+					t.Errorf("%s: without a word: %s", what, got)
+				}
+			}
+			if e.written(t) != before {
+				t.Errorf("%s: a refusal wrote something", what)
+			}
+			if got := back(e.svc.ReturnBoard(ctx, cleo, b, core.BoardReturn{Folder: core.RootFolder, ShowPrivate: true})); got != "SECRET in root, changed true, taken false" {
+				t.Errorf("%s: with a word: %s", what, got)
+			}
+			if got := numbers(e.historyAs(t, cy, b, 0, 50)); got != "2b" {
+				t.Errorf("%s: Cy sees %s", what, got)
+			}
+			// Everybody's now: once deleted in Shared, it asks no more.
+			e.deleteAs(t, cy, b)
+			if got := e.deletedAs(t, ada, "SECRET"); len(got) != 1 || got[0].Private {
+				t.Errorf("%s: deleted in Shared: %+v", what, got)
+			}
+			if got := back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{})); got != "SECRET in root, changed true, taken false" {
+				t.Errorf("%s: deleted in Shared: %s", what, got)
+			}
+			if err := e.svc.DeleteBoard(ctx, ada, b, storetest.QueryInt(t, e.db.SuperURL, "SELECT etag FROM boards WHERE uid = $1", b)); err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET title = 'done' WHERE uid = $1", b)
+		}
+		// In her own Personal nobody is asked.
+		b := e.boardAs(t, cleo, "mine", core.PersonalFolder)
+		e.deleteAs(t, cleo, b)
+		if got := e.deletedAs(t, cleo, "mine"); len(got) != 1 || got[0].Private {
+			t.Errorf("in Personal: %+v", got)
+		}
+		if got := back(e.svc.ReturnBoard(ctx, cleo, b, core.BoardReturn{})); got != "mine in personal, changed true, taken false" {
+			t.Errorf("in Personal: %s", got)
+		}
+	})
+}
+
 // (f) of itest:board-history-cases: returned, then deleted by an older server, which writes no event: it is listed without a name, and comes back.
 func TestBoardUndeleteOfOlderServer(t *testing.T) {
 	forClusters(t, func(t *testing.T, e *env) {
 		ctx, ada, ben := itestCtx(t), e.someone(), e.someone()
 		b := e.boardAs(t, ada, "f", core.RootFolder)
 		e.deleteAs(t, ada, b)
-		if s := back(e.svc.ReturnBoard(ctx, ada, b, "")); s != "f in root, changed true, taken false" {
+		if s := back(e.svc.ReturnBoard(ctx, ada, b, core.BoardReturn{})); s != "f in root, changed true, taken false" {
 			t.Fatal(s)
 		}
 		storetest.Exec(t, e.db.SuperURL, "UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE uid = $1", b)
 		if got := e.deletedAs(t, ben, ""); len(got) != 1 || gone(got[0]) != "f in Shared, by nobody" {
 			t.Errorf("the list: %+v", got)
 		}
-		if s := back(e.svc.ReturnBoard(context.WithoutCancel(ctx), ben, b, "")); s != "f in root, changed true, taken false" {
+		if s := back(e.svc.ReturnBoard(context.WithoutCancel(ctx), ben, b, core.BoardReturn{})); s != "f in root, changed true, taken false" {
 			t.Errorf("brought back: %s", s)
 		}
 	})
