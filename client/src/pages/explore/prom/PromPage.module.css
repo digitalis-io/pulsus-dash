@@ -1,24 +1,4 @@
-/* The PromQL page (T09 §4.9): the lists, the query under them and its result fill the window; only what is in them scrolls. */
-.page {
-  display: flex;
-  flex-direction: column;
-  height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
-  );
-  /* As dense as its lists: closer to the edges of the window than other pages. */
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
-  min-height: calc(var(--space-16) * 10);
-  min-width: 0;
-}
-
-/* The line about the chart engine takes its height from the page, not from the bottom of the chart. */
-:global(body:has([data-engine-mode-banner])) .page {
-  height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
-      var(--space-6)
-  );
-}
-
+/* What only the PromQL page has in the frame of the query pages (`browse/frame.module.css`). */
 .srOnly {
   position: absolute;
   width: var(--border-hairline);
@@ -27,79 +7,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.top {
-  display: flex;
-  flex: none;
-  gap: calc(var(--space-1) + var(--space-0-5));
-  align-items: center;
-  margin-bottom: calc(var(--space-2) - var(--border-hairline));
-}
-
-.all {
-  display: flex;
-  flex: 1;
-  gap: var(--space-2);
-  align-items: center;
-  min-width: 0;
-  height: calc(var(--space-8) - var(--space-0-5));
-  padding: 0 var(--space-2);
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
-}
-
-.all:focus-within {
-  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--focus);
-}
-
-.all > span {
-  width: calc(var(--space-3) + var(--space-0-5));
-  height: calc(var(--space-3) + var(--space-0-5));
-  color: var(--accent);
-}
-
-.all input {
-  flex: 1;
-  align-self: stretch;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--text);
-  font-size: var(--font-size-md);
-}
-
-.all input::placeholder {
-  color: var(--text-muted);
-  opacity: 1;
-}
-
-.all kbd {
-  padding: 0 calc(var(--space-1) + var(--border-hairline));
-  border-radius: var(--radius-tag);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-}
-
-.undo {
-  width: var(--size-control);
-  padding: 0;
-}
-
-.undoIcon {
-  width: calc(var(--space-3) + var(--space-0-5));
-  height: calc(var(--space-3) + var(--space-0-5));
-  background: currentcolor;
-  mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
-}
-
-.undo[data-disabled] .undoIcon {
-  opacity: 0.45;
 }
 
 /* The functions of the query, over the list of all. */
@@ -781,11 +688,6 @@
 
 /* A narrower window, then a phone: the page scrolls. */
 @media (width < 1000px) {
-  .page {
-    height: auto;
-    min-height: 0;
-  }
-
   .result {
     grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr);
@@ -805,26 +707,6 @@
 }
 
 @media (width < 700px) {
-  .page {
-    margin: 0 calc(-1 * var(--space-2));
-  }
-
-  .top > .clear {
-    display: none;
-  }
-
-  .all {
-    height: calc(var(--space-8) + var(--space-0-5));
-  }
-
-  .all input {
-    font-size: var(--font-size-lg);
-  }
-
-  .all kbd {
-    display: none;
-  }
-
   .query {
     margin-top: var(--space-2);
   }

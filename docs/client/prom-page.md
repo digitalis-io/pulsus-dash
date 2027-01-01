@@ -8,7 +8,7 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 
 | Module | What it does |
 |---|---|
-| `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the search over all lists, keys, what is said |
+| `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the words of the search over all lists, what is said. It stands in [the frame of the query pages](query-frame.md), which has the keys and the actions |
 | `pages/explore/prom/useSave.tsx` | *Save*: an alert, a panel of a board, a link; what is said before and after |
 | `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
 | `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
@@ -21,7 +21,8 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `explore/prom/nowDrawn.ts` | Pure: what is drawn of each query now, and on which axis. The chart, the limit, *Alert me* and *Add to a board* go by this alone |
 | `explore/prom/view.ts` | Pure: the functions of a query as rows (below) |
 | `explore/prom/second.ts`, `lent.ts`, `parts.ts` | Pure: what is asked about a second metric, which labels can be brought over, parts of a value |
-| `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**; the log page can use them |
+| `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**: [the frame](query-frame.md) |
+| `explore/prom/chosenWords.ts` | Pure: what is chosen in each list in a few words, for the strip and the tabs |
 | `explore/prom/asked.ts`, `lists.ts`, `metrics.ts`, `names.ts`, `words.ts` | Pure: what a text asks for, what stands in which list and in which order, histograms as one row, finding names by words |
 | `explore/prom/reads.ts` | The reads and their keys, the gate's order, the pause while typing |
 | `explore/prom/facts.ts`, `usePress.ts` | What has been read, for the edits; a press |

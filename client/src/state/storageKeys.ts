@@ -10,8 +10,9 @@ export const DEVICE_KEYS = [
   'pulsus-dash.patterns',
   'pulsus-dash.sidebar',
   'pulsus-dash.sidebarWidth',
-  'pulsus-dash.promLists',
   'pulsus-dash.mapView',
+  'pulsus-dash.queryColumns',
+  'pulsus-dash.queryFolded',
   'pulsus-dash.traceBox',
 ] as const;
 
