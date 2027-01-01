@@ -722,11 +722,12 @@ Tests: `unit:logql-reader`, `unit:log-page`.
 1. **What is read whole:** one function over one list of lines, with one of `sum`, `avg`, `min`, `max`, `count` and a `topk` or `bottomk` round it, each of these or not, and one grouping. Every edit of the lines MUST work within it as
    without it. In any other form round one list of lines, that form is written by hand and the lines keep their controls. With several lists of lines they are shown, and a change MUST be refused, as nobody can tell which is meant.
 2. **Lines that can't be read.** One of them is enough for the source to refuse a count. So a count made here MUST drop their errors at the end of the lines, with `keep` of just the labels it groups by, and counts them too. Of a number only the lines
-   that have one are taken: `| unwrap f | __error__=""`, the errors of the parsers dropped before, so that a number beside an unreadable line counts. Both MUST be said beside the count. They come when an edit brings the first stage that can fail, and go
-   with the last. What a person typed without them stays so, is said, and can be mended by a press.
-3. **Curves.** A count made here has one curve, or one for each value of the labels it is grouped by; never one for each set of labels. A parser MUST NOT be added to a typed count that has one for each set, since each field would part it further: refused.
-4. **Set for the person:** grouping lines counts them by rate; grouping by a label with many values shows the ten highest. What was set goes with what it was set for, and that with it. Once the person has chosen it, it is theirs.
-5. Leaving the count gives the lines as they were, without the parsers that only it needed. A condition after the number is written by hand, and MUST NOT be lost with the function: it is taken out first.
+   that have one are taken: `| unwrap f | __error__=""`, the errors of the parsers dropped before, so that a number beside an unreadable line counts. Both MUST be said beside the count. They come when an edit brings a stage that can fail, and stay
+   until the lines are shown again. What a person typed without them stays so, and is said.
+3. **Curves.** A count made here has one curve, or one for each value of the labels it is grouped by; never one for each set of labels. A parser MUST NOT be added to a typed count that has one for each set, since each field would part it further: refused. Labels are taken away inside (`keep`) only under a `sum` of what
+   can be added up, and another function takes the place of the old one by its name alone only where the aggregation round it still fits: a sum of averages isn't an average.
+4. **Set for the person:** grouping lines counts them by rate; grouping by labels with many values shows the ten highest. What was set goes with the last of what it was set for, and that with it. Once the person has chosen it, it is theirs.
+5. Leaving the count gives the lines as they were, without the parsers that only it needed. A `drop` or `keep` that may be a person's stays: which are of a press is known from the presses, and for a text alone only where the name that no line has stands. A condition after the number is written by hand, and MUST NOT be lost with the function: it is taken out first.
 
 Tests: `unit:logql-count`, `prop:logql-count`, `bench:logql-count`, `itest:logql-count`.
 

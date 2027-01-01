@@ -7,7 +7,7 @@
 import type { Token } from './lexer';
 import { numberKind } from './literals';
 import { readWithin, readQuery, tokensOf } from './read';
-import type { Condition, Filter, LogQuery, Span, Stage } from './read';
+import type { Condition, Filter, FilterStage, LogQuery, Span, Stage } from './read';
 
 /** How the number is written in the field: plain, or as a duration or a size. */
 export type NumberAs = 'number' | 'duration' | 'bytes';
@@ -111,9 +111,14 @@ const OVER_TIME = new Set(
     'stdvar_over_time stddev_over_time quantile_over_time first_over_time last_over_time absent_over_time'
   ).split(' '),
 );
+/** Whose curves, added up, give what the function gives for all their lines together. */
+const ADDS = new Set(['count_over_time', 'rate', 'bytes_over_time', 'bytes_rate', 'sum_over_time']);
 const ACROSS = new Set(['sum', 'avg', 'min', 'max', 'count']);
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+
+/** `{name}` or `{name:format}` of a variable. */
+const CURLY = /^\{[A-Za-z_]\w*(?::\w+)?\}/;
 
 /** What a function may look back over: a duration, or a variable for one. */
 export const isRange = (s: string): boolean => numberKind(s) === 'duration' || VARIABLE.test(s);
@@ -130,11 +135,18 @@ function wordsOf(text: string, tokens: readonly Token[]): Word[] {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t === undefined) break;
-    const [a, b, c] = [tokens[i + 1], tokens[i + 2], tokens[i + 3]];
+    const a = tokens[i + 1];
     let last = i;
     if (t.kind === 'error' && text.charAt(t.from) === '$' && a?.from === t.to) {
       if (a.kind === 'ident') last = i + 1;
-      else if (a.kind === 'lbrace' && b?.kind === 'ident' && c?.kind === 'rbrace') last = i + 3;
+      else if (a.kind === 'lbrace') {
+        const [name] = CURLY.exec(text.slice(a.from, a.from + 200)) ?? [];
+        // As many tokens as the brackets hold.
+        if (name !== undefined) {
+          last = i + 1;
+          while ((tokens[last]?.to ?? Infinity) < a.from + name.length) last++;
+        }
+      }
     }
     const to = tokens[last]?.to ?? t.to;
     out.push({ kind: last > i ? 'variable' : t.kind, from: t.from, to, first: i, last });
@@ -170,13 +182,16 @@ class Counting {
   readonly #tokens: readonly Token[];
   readonly #words: readonly Word[];
   readonly #partner: ReadonlyMap<number, number>;
+  readonly #own: number | null;
 
   constructor(
     text: string,
     tokens: readonly Token[],
     words: readonly Word[],
     partner: ReadonlyMap<number, number>,
+    own: number | null,
   ) {
+    this.#own = own;
     this.#text = text;
     this.#tokens = tokens;
     this.#words = words;
@@ -261,7 +276,7 @@ class Counting {
     const first = words[a]?.first ?? 0;
     const all = readWithin(this.#text, this.#tokens.slice(first, (words[end - 1]?.last ?? 0) + 1));
     const close = this.#is(end, 'lbracket') ? this.#partner.get(end) : undefined;
-    const split = (group: Grouping | null = null) => splitLines(this.#text, all, group);
+    const split = (group: Grouping | null = null) => splitLines(this.#text, all, group, this.#own);
     if (close === undefined) {
       const part = { ...split(), range: null, call: null, across: null };
       return { part, first: a, last: end - 1, next: end };
@@ -362,13 +377,24 @@ const isClean = (s: Stage | undefined): boolean =>
   s.filter.value.kind === 'string' &&
   s.filter.value.text === '';
 
+/** `| __error__!=""`. */
+const isOnlyErrors = (s: FilterStage): boolean =>
+  s.filter.kind === 'condition' &&
+  s.filter.name === ERROR &&
+  s.filter.op === '!=' &&
+  s.filter.value.text === '';
+
 const UNWRAP = /^\|\s*unwrap\s+([A-Za-z_]\w*)\s*(?:\(\s*([A-Za-z_]\w*)\s*\))?$/i;
 
-/** Takes the stages for the function, and for its group, off those of the lines. */
+/**
+ * Takes the stages for the function, and for its group, off those of the lines: as many as `own` says, or those that have the
+ * form.
+ */
 function splitLines(
   text: string,
   all: LogQuery,
   group: Grouping | null,
+  own: number | null,
 ): Pick<Part, 'lines' | 'guard' | 'number' | 'clean' | 'after'> {
   const { stages } = all;
   const u = stages.findIndex((s) => s.kind === 'other' && s.name === 'unwrap');
@@ -398,18 +424,30 @@ function splitLines(
   let k = end;
   const last = stages[k - 1];
   let keep: Guard['keep'] = null;
-  if (last?.kind === 'other' && last.name === 'keep' && last.keeps !== null && !last.conditional) {
+  if (
+    own !== 0 &&
+    last?.kind === 'other' &&
+    last.name === 'keep' &&
+    last.keeps !== null &&
+    !last.conditional
+  ) {
     // Any other `keep` is a person's: it says what the lines have.
-    const read = new Set([NO_FIELD, number?.field, ...(group?.how === 'by' ? group.names : [])]);
-    const own = isErrorDrop(stages[k - 2]) || last.keeps.some((name) => name === number?.field);
-    if (own && last.keeps.every((name) => read.has(name))) {
+    const names = group?.how === 'by' ? group.names : [];
+    const read = new Set([NO_FIELD, number?.field, ...names]);
+    const kept = new Set(last.keeps);
+    const serves = isErrorDrop(stages[k - 2]) || last.keeps.some((name) => name === number?.field);
+    if (
+      serves &&
+      last.keeps.every((name) => read.has(name)) &&
+      names.every((name) => kept.has(name))
+    ) {
       keep = { from: last.from, to: last.to, names: last.keeps };
       k--;
     }
   }
   const before = stages[k - 1];
   let drop: Span | null = null;
-  if (before !== undefined && isErrorDrop(before)) {
+  if (before !== undefined && isErrorDrop(before) && (own === null || end - k < own)) {
     drop = { from: before.from, to: before.to };
     k--;
   }
@@ -419,8 +457,11 @@ function splitLines(
   return { lines: { ...all, stages: stages.slice(0, k) }, guard, number, clean, after };
 }
 
-/** What a query counts, and of which lines. */
-export function readCount(text: string): CountReading {
+/**
+ * What a query counts, and of which lines. `own`: how many stages at the end of the lines are there for the count; null when
+ * only their form tells.
+ */
+export function readCount(text: string, own: number | null = null): CountReading {
   const tokens = tokensOf(text);
   const at = { from: tokens[0]?.from ?? 0, to: tokens.at(-1)?.to ?? 0 };
   if (tokens.length === 0 || tokens[0]?.kind === 'lbrace') {
@@ -443,7 +484,7 @@ export function readCount(text: string): CountReading {
     const { from, to } = partner;
     return { text, kind: 'hand', parts: [], top: null, at: { from, to } };
   }
-  return new Counting(text, tokens, words, partner).read(at);
+  return new Counting(text, tokens, words, partner, own).read(at);
 }
 
 const OF_LINES: Readonly<Record<string, 'lines' | 'rate'>> = {
@@ -457,9 +498,16 @@ const OF_NUMBERS: Readonly<Record<string, 'avg' | 'min' | 'max' | 'sum'>> = {
   sum_over_time: 'sum',
 };
 
-/** What is counted; null for lines alone, and for a function that no control sets: `call.fn` has its name. */
-export function measureOf({ call, number }: Part, text: string): Measure | null {
-  if (call === null) return null;
+/** Whether curves that labels part are added up again to the same: `sum` of what can be added. */
+export const addsUp = (p: Part): boolean => p.across?.fn === 'sum' && ADDS.has(p.call?.fn ?? '');
+
+/**
+ * What is counted; null for lines alone, and for what no control sets: another function, whose name `call.fn` has, or one with
+ * an aggregation round it that makes something else of it, such as the highest rate or a sum of averages (`across.fn`).
+ */
+export function measureOf(part: Part, text: string): Measure | null {
+  const { call, number, across } = part;
+  if (call === null || (across !== null && !addsUp(part))) return null;
   if (number === null) {
     const of = OF_LINES[call.fn];
     return of === undefined ? null : { of };
@@ -477,48 +525,61 @@ export function measureOf({ call, number }: Part, text: string): Measure | null 
 export const groupOf = ({ call, across }: Part): Grouping | null =>
   across === null ? (call?.group ?? null) : across.group;
 
+const some = (f: Filter, test: (c: Condition) => boolean): boolean =>
+  f.kind === 'group' ? f.items.some((i) => some(i, test)) : test(f);
+
+const looksAtErrors = (s: Stage): boolean =>
+  s.kind === 'hand' || (s.kind === 'filter' && some(s.filter, (c) => ERRORS.has(c.name)));
+
 const CANT_FAIL = new Set(['drop', 'keep', 'decolorize']);
 
-/**
- * What becomes of lines with an error after these stages: they stay with it, they are left out, they stay without it, or there
- * are none. `unknown`: the query looks at the errors in some other way.
- */
-export function errorsOf(
-  stages: readonly Stage[],
-): 'stay' | 'out' | 'counted' | 'none' | 'unknown' {
-  let errors: ReturnType<typeof errorsOf> = 'none';
-  const some = (f: Filter, test: (c: Condition) => boolean): boolean =>
-    f.kind === 'group' ? f.items.some((i) => some(i, test)) : test(f);
+/** What becomes of lines with an error after these stages. */
+export interface Errors {
+  /** Some stay with their error: a count is refused for them. */
+  readonly stay: boolean;
+  /** Some are left out. */
+  readonly out: boolean;
+  /** Some stay without their error. */
+  readonly counted: boolean;
+  /** The query looks at the errors in a way of its own, so that maybe none stay. */
+  readonly unknown: boolean;
+  /** How many of the stages can fail. */
+  readonly risks: number;
+}
+
+export function errorsOf(stages: readonly Stage[]): Errors {
+  let [stay, out, counted, unknown, risks] = [false, false, false, false, 0];
   for (const s of stages) {
-    if (isErrorDrop(s)) errors = errors === 'none' ? 'none' : 'counted';
-    else if (isClean(s)) errors = errors === 'none' ? 'none' : 'out';
-    else if (s.kind === 'filter' && some(s.filter, (c) => ERRORS.has(c.name))) errors = 'unknown';
+    if (isErrorDrop(s)) [stay, counted] = [false, counted || stay];
+    else if (isClean(s)) [stay, out] = [false, out || stay];
+    else if (s.kind === 'filter' && looksAtErrors(s)) unknown ||= !isOnlyErrors(s);
     else if (
       s.kind === 'parser' ||
       s.kind === 'hand' ||
       (s.kind === 'other' && !CANT_FAIL.has(s.name)) ||
       (s.kind === 'filter' && some(s.filter, (c) => c.value.kind !== 'string'))
     ) {
-      errors = 'stay';
+      stay = true;
+      risks++;
     }
   }
-  return errors;
+  return { stay, out, counted, unknown, risks };
 }
 
 /**
  * What the count does with lines that it can't read: it counts them too, it leaves out those without a number, or one of them
- * is enough for the source to refuse it. Null: there can't be any, or the query deals with them in a way of its own.
+ * is enough for the source to refuse it. Null: there can't be any, or no one sentence holds for all of them.
  */
 export function unreadOf(p: Part): 'counted' | 'left-out' | 'refused' | null {
   if (p.call === null) return null;
   if (p.number !== null) {
     if (p.clean !== null) return 'left-out';
-    return p.after.length > 0 ? null : 'refused';
+    return p.after.some(looksAtErrors) ? null : 'refused';
   }
-  const errors = errorsOf(p.lines.stages);
-  if (errors === 'none' || errors === 'unknown') return null;
-  if (errors === 'stay') return p.guard?.drop ? 'counted' : 'refused';
-  return errors === 'out' ? 'left-out' : 'counted';
+  const { stay, out, counted, unknown } = errorsOf(p.lines.stages);
+  if (stay && !p.guard?.drop) return unknown ? null : 'refused';
+  if (stay || counted) return out ? null : 'counted';
+  return out ? 'left-out' : null;
 }
 
 export const isName = (s: string): boolean => NAME.test(s);

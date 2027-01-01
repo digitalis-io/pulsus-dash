@@ -88,13 +88,13 @@ function expectHonest(before: string, e: CountEdited): void {
 }
 
 /** The text round the lines, in two pieces. */
-const round = (text: string): [string, string] => {
-  const [p] = readCount(text).parts;
+const round = (text: string, own: number | null = null): [string, string] => {
+  const [p] = readCount(text, own).parts;
   const end = p?.lines.stages.at(-1)?.to ?? p?.lines.selector?.to ?? 0;
   return [text.slice(0, p?.lines.selector?.from), text.slice(end)];
 };
-const linesIn = (text: string): string => {
-  const [a, b] = round(text);
+const linesIn = (text: string, own: number | null = null): string => {
+  const [a, b] = round(text, own);
   return text.slice(a.length, text.length - b.length);
 };
 
@@ -180,7 +180,7 @@ describe('prop:logql-count', () => {
       if (!q.ok || readCount(q.text).kind !== 'count') continue;
       const edit = inside(r, lines);
       if ('at' in edit) continue;
-      const own = linesIn(q.text);
+      const own = linesIn(q.text, q.made.own);
       const alone = editQuery({ text: own, added: q.added }, edit, options);
       const e = editCount(q, edit, options);
       if (!alone.ok || !e.ok) {
@@ -190,8 +190,8 @@ describe('prop:logql-count', () => {
       done++;
       // A parser that the count reads stays.
       if (e.added.length === alone.added.length)
-        expect([q.text, linesIn(e.text)]).toEqual([q.text, alone.text]);
-      const [[a, b], [c, d]] = [round(q.text), round(e.text)];
+        expect([q.text, linesIn(e.text, e.made.own)]).toEqual([q.text, alone.text]);
+      const [[a, b], [c, d]] = [round(q.text, q.made.own), round(e.text, e.made.own)];
       const rest = (s: string) =>
         s
           .replace(' | drop __error__, __error_details__', '')
@@ -269,8 +269,11 @@ describe('prop:logql-count', () => {
         seen.filter++;
         const [q, was] = [readQuery(linesIn(filtered.text)), readQuery(linesIn(text))];
         const left = lines.filter((l) => run(q, l).passes);
-        // Only where the edit has taken lines out.
-        if (left.every((l) => run(was, l).passes)) {
+        // Only where the edit has taken lines out, and no new parser finds what the count reads.
+        const typed = readCount(text).parts[0];
+        const reads = [typed?.number?.field, ...((typed && groupOf(typed)?.names) ?? [])];
+        const finds = filtered.added.length > 0 && reads.some((x) => x && x !== 'level');
+        if (!finds && left.every((l) => run(was, l).passes)) {
           const about = [text, filtered.text];
           expect([...about, counted(filtered.text, lines)]).toEqual([
             ...about,
@@ -285,12 +288,16 @@ describe('prop:logql-count', () => {
       // A curve for each set of labels is what was typed.
       if (!m.ok || p === undefined || (p.across === null && groupOf(p) === null && !p.guard?.keep))
         continue;
+      // The source forgets the label that it took the number of.
+      if (groupOf(p)?.names.includes('a_b')) continue;
       seen.measure++;
       const curves = new Map<string, number[]>();
       for (const l of lines) {
         const { passes, labels } = run(readQuery(linesIn(m.text)), l);
         const v = labels.get('a_b') ?? '';
-        if (!passes || !/^\d+$/.test(v)) continue;
+        // A typed one without the drop leaves these out, too.
+        const odd = labels.has('__error__') && !p.guard?.drop;
+        if (!passes || odd || !/^\d+$/.test(v)) continue;
         const key = (groupOf(p)?.names ?? [])
           .map((name) => `${name}=${labels.get(name) ?? ''}`)
           .join();
@@ -360,7 +367,7 @@ describe('prop:logql-count', () => {
       if (reads && on.added.length > 0) continue;
       done++;
       // One space before a bracket is all that can be lost.
-      const same = (t: string) => t.replace(/^(\s*(?:topk\(\s*3,\s*)?(?:sum|max)) \(/, '$1(');
+      const same = (t: string) => t.replace(/^(\s*(?:topk\(\s*3,\s*)?(?:sum|max|count)) \(/, '$1(');
       // And what a count needs for the parser that came and went.
       const harmless =
         / \| drop __error__, __error_details__(?: \| keep [\w, ]+?)?(?=\s*(?:\[|\| (?:keep|unwrap)))/;
