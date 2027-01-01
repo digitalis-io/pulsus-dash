@@ -94,7 +94,7 @@ func (s *Service) views(ctx context.Context, tx *store.OrgTx, rows []store.Audit
 			v.Withheld = err != nil
 		}
 		if v.Withheld {
-			v.Exists, v.HasDiff, v.Diff = false, false, nil
+			v.Exists, v.HasDiff, v.Diff = new(bool), false, nil
 			out = append(out, v)
 			continue
 		}

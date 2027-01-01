@@ -28,8 +28,9 @@ UNION ALL SELECT 'incident', i.id, 'INC-' || i.number, i.title, false FROM incid
 UNION ALL SELECT 'notification_template', n.id, n.name, n.name, false FROM notification_templates n WHERE n.org_id = sqlc.arg(org_id) AND n.name = ANY (sqlc.arg(uids)::text[]);
 
 -- name: AuditFacts :many
--- What versions of boards changed, of more versions than are asked for. None of a version that was written in private or of which nobody said, nor of the one after it: that would tell
+-- What versions of boards changed: ids and versions are pairs. None of a version that was written in private or of which nobody said, nor of the one after it: that would tell
 -- what was there before.
-SELECT v.board_id, v.version, v.changes FROM board_versions v
- WHERE v.org_id = sqlc.arg(org_id) AND v.board_id = ANY (sqlc.arg(ids)::uuid[]) AND v.version = ANY (sqlc.arg(versions)::bigint[]) AND v.private IS FALSE AND v.changes IS NOT NULL
+SELECT v.board_id, v.version, v.changes FROM (SELECT unnest(sqlc.arg(ids)::uuid[]) AS board_id, unnest(sqlc.arg(versions)::bigint[]) AS version) k
+ JOIN board_versions v ON v.board_id = k.board_id AND v.version = k.version
+ WHERE v.org_id = sqlc.arg(org_id) AND v.private IS FALSE AND v.changes IS NOT NULL
    AND EXISTS (SELECT 1 FROM board_versions p WHERE p.org_id = v.org_id AND p.board_id = v.board_id AND p.version = v.version - 1 AND p.private IS FALSE);

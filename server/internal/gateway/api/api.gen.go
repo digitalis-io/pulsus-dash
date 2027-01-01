@@ -8803,8 +8803,8 @@ type AuditList struct {
 
 // AuditResource defines model for AuditResource.
 type AuditResource struct {
-	// Exists It is there and not deleted
-	Exists bool `json:"exists"`
+	// Exists It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up
+	Exists *bool `json:"exists,omitempty"`
 
 	// Id Its uid at that moment, or its id for a kind without one
 	Id string `json:"id"`

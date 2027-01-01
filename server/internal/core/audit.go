@@ -155,9 +155,10 @@ var ErrAuditSlow = errors.New("the audit log took too long to read")
 type AuditView struct {
 	AuditEvent // Actor with its names; Diff is masked, and there in AuditLog.AuditEntry alone
 	Change     AuditChange
-	// Name is the thing's name now, "" if it has none or nobody can tell. Exists: it isn't deleted, so that a link leads somewhere.
+	// Name is the thing's name now, "" if it has none or nobody can tell. Exists: it isn't deleted, so that a link leads somewhere; nil for a kind that isn't
+	// looked up, of which nobody can say.
 	Name   string
-	Exists bool
+	Exists *bool
 	// Withheld: the thing isn't for everybody to see now, or nobody can tell. Then there is no Name, Facts, Values and Diff, and HasDiff is false.
 	Withheld, HasDiff bool
 	// Facts is what the version of a board changed, as BoardVersionInfo.Changes. Values is the members of the diff that AuditValues names. Both are JSON or nil.

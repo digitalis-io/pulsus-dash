@@ -16,6 +16,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -78,7 +79,7 @@ func auditSaid(x api.AuditEntry) string {
 	if x.Resource.Name != nil {
 		s += " " + *x.Resource.Name
 	}
-	for word, is := range map[string]bool{" gone": !x.Resource.Exists, " withheld": x.Withheld} {
+	for word, is := range map[string]bool{" gone": !*x.Resource.Exists, " withheld": x.Withheld} {
 		if is && (word != " gone" || !x.Withheld) {
 			s += word
 		}
@@ -195,7 +196,7 @@ func TestAuditPersonalStaysPrivate(t *testing.T) {
 		for _, x := range entries {
 			if x.Withheld {
 				withheld++
-				if x.Resource.Name != nil || x.Resource.Exists || x.Facts != nil || x.Values != nil || x.Diff != nil || x.HasDiff || x.Actor.Name == "" {
+				if x.Resource.Name != nil || *x.Resource.Exists || x.Facts != nil || x.Values != nil || x.Diff != nil || x.HasDiff || x.Actor.Name == "" {
 					t.Errorf("withheld, and yet: %+v", x)
 				}
 			} else {
@@ -314,6 +315,39 @@ func TestAuditAnswers(t *testing.T) {
 		}
 		if v := entries[1]; v.Action != "user.update" || v.Values == nil || string(*v.Values) != `{"name":true,"role":["viewer","editor"]}` || *v.Resource.Name != "Vic M" {
 			t.Errorf("a user's role: %+v", v)
+		}
+		if u := entries[1].Resource.Exists; u == nil || !*u {
+			t.Errorf("a user that is there: %+v", entries[1].Resource)
+		}
+		// Of what isn't looked up it isn't said whether it is there.
+		for _, kind := range []string{"annotation", "secret", "data_key", "alert_instance"} {
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, resource_kind, resource_id, hash) SELECT $1, 13, clock_timestamp(), gen_random_uuid(), 'local', 'test.x', $2, 'x', sha256('x')`, uuid.UUID(e.org), kind)
+			if x := e.may(ada, "GET", "/audit?limit=1", ""); !strings.Contains(x, `"resource":{"id":"x","kind":"`+kind+`"}`) {
+				t.Errorf("%s: %s", kind, x)
+			}
+		}
+		// The facts of the versions asked for alone.
+		other := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM boards WHERE uid = $1", b.UID))
+		if err := json.Unmarshal([]byte(e.may(ada, "POST", "/boards", auditBoard("root", "1"))), &b); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 {
+			e.may(ada, "PUT", "/boards/"+b.UID, `{"spec":`+auditSpec(fmt.Sprint(i+2))+`}`, "If-Match", fmt.Sprintf(`"%d"`, i+1))
+		}
+		id := uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM boards WHERE uid = $1", b.UID))
+		db, err := store.Open(t.Context(), e.tdb.AppURL, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if err := db.Tx(t.Context(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
+			facts, err := tx.AuditFacts(ctx, []store.BoardVersionKey{{Board: other, Version: 3}, {Board: id, Version: 2}})
+			if len(facts) != 2 {
+				t.Errorf("the facts of %d versions, want those of the 2", len(facts))
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
 		}
 		for _, secret := range []string{adaPass, vicPass, ada.text, ada.text[11:], "mailhost", "@example.org"} {
 			if strings.Contains(text, secret) {

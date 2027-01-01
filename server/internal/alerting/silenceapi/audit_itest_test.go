@@ -80,7 +80,7 @@ func TestAuditSilenceMasked(t *testing.T) {
 			if c, _ := json.Marshal(d.Scope.Conditions); string(c) != string(shown) || !strings.Contains(string(c), "[redacted]") || !strings.Contains(string(c), "of [redacted-cust]") {
 				t.Errorf("%s has\n%s\nthe silence\n%s", entry, c, shown)
 			}
-			if v.Withheld || !v.Exists || !strings.Contains(string(v.Values), "until") {
+			if v.Withheld || !*v.Exists || !strings.Contains(string(v.Values), "until") {
 				t.Errorf("%s: %+v", entry, v)
 			}
 		}
@@ -100,7 +100,7 @@ func TestAuditSilenceMasked(t *testing.T) {
 		}
 		for entry, v := range got {
 			silence := v.ResourceKind == "silence"
-			if v.Name != "" || v.Withheld != silence || v.HasDiff == silence || silence && (v.Exists || v.Diff != nil || v.Values != nil) {
+			if v.Name != "" || v.Withheld != silence || v.HasDiff == silence || silence && (*v.Exists || v.Diff != nil || v.Values != nil) {
 				t.Errorf("without a policy that can be used, %s: %+v", entry, v)
 			}
 		}

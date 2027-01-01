@@ -5661,8 +5661,8 @@ export interface components {
             subject?: string;
             /** @description Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used */
             name?: string;
-            /** @description It is there and not deleted */
-            exists: boolean;
+            /** @description It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up */
+            exists?: boolean;
         };
         AuditEntry: {
             /** @description The entry's time in microseconds since 1970, which no other entry has */

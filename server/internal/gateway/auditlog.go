@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -112,7 +113,7 @@ func auditQuery(q url.Values) (core.AuditFilter, int, *reqError) {
 	one("resource", func(s string) bool {
 		kind, id, ok := strings.Cut(s, ":")
 		f.Resource = &core.AuditResource{Kind: kind, ID: id}
-		return ok && id != "" && len(id) <= 200 && !strings.ContainsRune(id, 0) &&
+		return ok && id != "" && len(id) <= 200 && utf8.ValidString(id) && !strings.ContainsRune(id, 0) &&
 			slices.ContainsFunc(core.AuditActions, func(a core.AuditAction) bool { return a.Resource == kind })
 	})
 	one("from", ms(&f.From))

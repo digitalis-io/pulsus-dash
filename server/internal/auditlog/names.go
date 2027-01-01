@@ -98,21 +98,25 @@ func (n names) name(v *core.AuditView) {
 	}
 	v.Actor.TokenName = n.tokens[v.Actor.Token]
 	id, _ := uuid.Parse(v.ResourceID)
+	there := false
 	switch kind := v.ResourceKind; {
 	case kind == "user" || kind == "service_account":
-		v.Name, v.Exists = n.people[id], n.people[id] != ""
+		v.Name, there = n.people[id], n.people[id] != ""
 	case kind == "token":
-		v.Name, v.Exists = n.tokens[id], n.tokens[id] != ""
+		v.Name, there = n.tokens[id], n.tokens[id] != ""
+	case kind == "annotation" || kind == "secret" || kind == "data_key" || kind == "alert_instance": // no statement asks for them
+		return
 	case alwaysThere(kind):
-		v.Exists = true
+		there = true
 	default:
 		t, ok := n.of(v)
 		v.Withheld = hasArea(kind) && !ok
 		if ok {
-			v.Name, v.Exists = t.Name, !t.Deleted
+			v.Name, there = t.Name, !t.Deleted
 			if masked(kind) {
 				v.Name = maskName(n.pol, t.Name)
 			}
 		}
 	}
+	v.Exists = &there
 }

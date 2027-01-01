@@ -1,10 +1,15 @@
 package gateway
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,11 +73,36 @@ func TestAuditQuery(t *testing.T) {
 		}
 	}
 	for q, param := range map[string]string{"actor=ada": "actor", "actor=": "actor", "token=" + uuid.Nil.String(): "token", "subject=1": "subject", "change=burn": "change", "kind=": "kind", "kind=boards": "kind",
-		"resource=board": "resource", "resource=x:1": "resource", "resource=board:": "resource", "from=-1": "from", "to=soon": "to", "before=0": "before", "before=01": "before", "before=99999999999999999999": "before",
+		"resource=board": "resource", "resource=x:1": "resource", "resource=board:": "resource", "resource=board:%ff": "resource", "resource=board:%00": "resource", "actor=%ff": "actor", "subject=%ff": "subject", "token=%ff": "token", "kind=%ff": "kind", "change=%ff": "change", "before=%ff": "before", "from=-1": "from", "to=soon": "to", "before=0": "before", "before=01": "before", "before=99999999999999999999": "before",
 		"limit=0": "limit", "limit=201": "limit", "limit=1&limit=2": "limit"} {
 		v, _ := url.ParseQuery(q)
 		if _, _, e := auditQuery(v); e == nil || (*e.body.Fields)[0].MessageKey != "audit."+param+".invalid" || (*e.body.Fields)[0].Pointer != "/"+param {
 			t.Errorf("%s: %+v, want audit.%s.invalid", q, e, param)
+		}
+	}
+}
+
+// auditStub answers every read with err.
+type auditStub struct{ err error }
+
+func (s auditStub) AuditEntries(context.Context, *core.RequestCtx, core.AuditFilter, int) ([]core.AuditView, bool, error) {
+	return nil, false, s.err
+}
+
+func (s auditStub) AuditEntry(context.Context, *core.RequestCtx, time.Time) (core.AuditView, error) {
+	return core.AuditView{}, s.err
+}
+
+// Both routes say when a read took too long, and nothing else of why one failed.
+func TestAuditUnavailable(t *testing.T) {
+	for reason, err := range map[string]error{`"hint":{"reason":"audit.slow"}`: fmt.Errorf("auditlog: %w: %w", core.ErrAuditSlow, errors.New("57014")), `"message":"` + msgUnavailable + `"`: errors.New("57014")} {
+		h := New(Deps{AuditLog: auditStub{err}, Org: core.OrgID(uuid.New())})
+		for _, path := range []string{auditRoute, auditRoute + "/1767225600123456"} {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			if w.Code != 503 || !strings.Contains(w.Body.String(), reason) || strings.Contains(w.Body.String(), "57014") {
+				t.Errorf("%s: %d %s, want %s", path, w.Code, w.Body, reason)
+			}
 		}
 	}
 }

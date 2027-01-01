@@ -12,15 +12,16 @@ import (
 )
 
 const auditFacts = `-- name: AuditFacts :many
-SELECT v.board_id, v.version, v.changes FROM board_versions v
- WHERE v.org_id = $1 AND v.board_id = ANY ($2::uuid[]) AND v.version = ANY ($3::bigint[]) AND v.private IS FALSE AND v.changes IS NOT NULL
+SELECT v.board_id, v.version, v.changes FROM (SELECT unnest($1::uuid[]) AS board_id, unnest($2::bigint[]) AS version) k
+ JOIN board_versions v ON v.board_id = k.board_id AND v.version = k.version
+ WHERE v.org_id = $3 AND v.private IS FALSE AND v.changes IS NOT NULL
    AND EXISTS (SELECT 1 FROM board_versions p WHERE p.org_id = v.org_id AND p.board_id = v.board_id AND p.version = v.version - 1 AND p.private IS FALSE)
 `
 
 type AuditFactsParams struct {
-	OrgID    pgtype.UUID
 	Ids      []pgtype.UUID
 	Versions []int64
+	OrgID    pgtype.UUID
 }
 
 type AuditFactsRow struct {
@@ -29,10 +30,10 @@ type AuditFactsRow struct {
 	Changes []byte
 }
 
-// What versions of boards changed, of more versions than are asked for. None of a version that was written in private or of which nobody said, nor of the one after it: that would tell
+// What versions of boards changed: ids and versions are pairs. None of a version that was written in private or of which nobody said, nor of the one after it: that would tell
 // what was there before.
 func (q *Queries) AuditFacts(ctx context.Context, arg AuditFactsParams) ([]AuditFactsRow, error) {
-	rows, err := q.db.Query(ctx, auditFacts, arg.OrgID, arg.Ids, arg.Versions)
+	rows, err := q.db.Query(ctx, auditFacts, arg.Ids, arg.Versions, arg.OrgID)
 	if err != nil {
 		return nil, err
 	}

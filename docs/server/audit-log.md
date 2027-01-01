@@ -87,6 +87,7 @@ Everything goes through `views`, the one place that decides what may be said. An
 
 - **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
   Of an `*.uid.free` without one nobody can tell.
+- **`exists`** is left out for annotations, secrets, data keys and instances of alerts: no statement looks them up, so nobody can say. A new kind needs its place in `AuditThings` or there (`names.name`).
 - **Withheld** is an entry about a board, folder or saved query that `AuditThings` doesn't give: it isn't in Shared now, or nobody can tell which it was. Then there is no name, `facts`, `values` and
   diff, and `hasDiff` is false. It is the same **for everybody, the owner too**: no statement asks who is reading.
 - **Deleted things.** When the area of somebody who left is shared, what was deleted in it comes along into Shared. So a deleted board has a name only if everybody could see its deletion
