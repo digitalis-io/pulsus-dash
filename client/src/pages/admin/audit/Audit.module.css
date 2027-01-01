@@ -9,6 +9,67 @@
   position: absolute;
 }
 
+/* How long the log is kept, if that was changed, and the way back from a shorter time; it takes no room without either. */
+.kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.kept[data-empty='true'] {
+  position: absolute;
+}
+
+.kept > p {
+  margin: 0;
+}
+
+/* On a phone the three buttons of the row on top fit beside each other without their signs. */
+@media (width < 480px) {
+  button > .sign {
+    display: none;
+  }
+}
+
+/* What a check says; a hash is one long word. */
+.check {
+  display: grid;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.check p {
+  margin: 0;
+}
+
+/* As the notices of the other pages of Admin. */
+.verdict {
+  display: flex;
+  gap: var(--space-2);
+  color: var(--state-text);
+}
+
+/* The entries to look at, each a button. */
+.looks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A hash fits. */
+.compare {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: calc(var(--space-16) * 10);
+}
+
+.compare > :first-child {
+  width: 100%;
+}
+
 /* All below the filters; it takes the focus when what had it goes. */
 .found {
   display: grid;

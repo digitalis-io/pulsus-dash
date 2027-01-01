@@ -219,13 +219,16 @@ func (d *Db) InstallState(ctx context.Context) (InstallState, error) {
 
 // MaintainAuditPartitions runs public.pulsus_audit_partitions_maintain (plan #61 §4.4): it creates
 // the class-13 audit leaves for the current month and monthsAhead months after it, and detaches
-// and drops leaves whose whole range is older than 13 months. It runs outside Tx: the definer
-// function reads no tenant row. A relation with a leaf's name that is not the expected partition
+// and drops leaves that are over for every organisation, or holds them if the database's clock may
+// have jumped (Held). It runs outside Tx: the definer function returns counts only. A relation with a leaf's name that is not the expected partition
 // fails with SQLSTATE PD001 (audit_partition_collision).
 func (d *Db) MaintainAuditPartitions(ctx context.Context, monthsAhead int) (PartitionReport, error) {
 	var r PartitionReport
 	err := d.pool.QueryRow(ctx, "SELECT created, dropped, horizon FROM public.pulsus_audit_partitions_maintain($1)", monthsAhead).
 		Scan(&r.Created, &r.Dropped, &r.Horizon)
+	if err == nil {
+		err = d.pool.QueryRow(ctx, "SELECT coalesce((SELECT audit_held FROM public.install_state), 0)").Scan(&r.Held)
+	}
 	if err != nil {
 		return PartitionReport{}, scrub(fmt.Errorf("store: audit partitions: %w", err), d.password)
 	}

@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   'alert.policy.write',
   'user.manage',
   'audit.read',
+  'retention.write',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];

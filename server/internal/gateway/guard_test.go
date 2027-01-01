@@ -203,6 +203,7 @@ admin
 	GET /api/dash/v1/audit
 	GET /api/dash/v1/audit/export
 	GET /api/dash/v1/audit/{id}
+	POST /api/dash/v1/audit/check
 	GET /api/dash/v1/service-accounts
 	POST /api/dash/v1/service-accounts
 	GET /api/dash/v1/service-accounts/{id}

@@ -68,12 +68,13 @@ the file as the `third-party-notices` artifact.
 | `secrets recover` | `--config PATH`, `--lost-kek ID` or `--data-key ID`, `--replace-server-keys` | `retired N data keys` | an organisation failed, a data key opens with a configured KEK, or a runtime failure | configuration error, the id is malformed, unknown or still usable, a DSN of the wrong role, a standby, or two databases |
 | `users add`, `users set-password`, `users set-role`, `users list`, `sign-in status` | `--config PATH` and each command's own ([sign-in](../operations/sign-in.md#the-commands)) | done | refused (weak password, the last administrator, no such user) or a runtime failure | configuration error, a missing or malformed flag, no terminal and no `--password-stdin` |
 | `service-accounts add`, `list`, `disable`, `enable`, `set-role`; `tokens add`, `list`, `revoke` | `--config PATH` and each command's own ([access tokens](../operations/access-tokens.md#the-commands)) | done; `tokens add` prints the token alone on standard output | refused (a name taken, the role above the account's, an older node) or a runtime failure | bad or missing flag, configuration error |
+| `audit check` | `--config PATH`, `--expect HASH` | the audit log is [as it was written](../operations/audit-log.md#is-the-log-as-it-was-written); 3 if it is, but has entries to look at | it isn't, and it says where; or no entry has the hash | it couldn't be read, a malformed hash, or a configuration error |
 | `version` | `--json` | prints the version | — | bad flag |
 
 The `secrets` commands belong to the [KEK runbook](../operations/secrets-kek.md#rotating-the-kek).
 
 Errors go to stderr, prefixed `pulsus-dash: `. With no command or an unknown one, the binary
-prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|service-accounts add|service-accounts list|service-accounts disable|service-accounts enable|service-accounts set-role|tokens add|tokens list|tokens revoke|sign-in status|sign-in on|sign-in off|version> [flags]` and exits 2.
+prints `usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|service-accounts add|service-accounts list|service-accounts disable|service-accounts enable|service-accounts set-role|tokens add|tokens list|tokens revoke|sign-in status|sign-in on|sign-in off|audit check|version> [flags]` and exits 2.
 
 **`version`** prints `pulsus-dash 0.1.0-dev (commit <sha>, go1.27.4, schema 2)`. With `--json` it
 prints `{"version":…,"commit":…,"go":…,"schema":2}`, where `schema` is the latest migration

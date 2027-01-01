@@ -1,7 +1,7 @@
 # The audit log
 
 For administrators: who changed what, and when (#992). Every change of a board, a rule, a user or a setting is there, every sign-in, silence and acknowledgement. Nobody can change or delete an entry. The log
-keeps 13 months.
+keeps 13 months, or [longer](#how-long-it-is-kept).
 
 Open it from **Admin**, then **Open the audit log**. It shows the last 30 days; the time at the top of the page is for another.
 
@@ -65,6 +65,28 @@ Many refused sign-ins as one person from one address may be somebody guessing. T
 The file is only saved when it is whole. If the export was broken off, the page says so: export again, or choose a shorter time. Two people can't export at once on the same server. Each export is an entry itself.
 
 What the columns are, and how a program does the same, is in [the API guide](../api/audit-log.md#all-of-it-as-a-file).
+
+## How long it is kept
+
+**Keep for 13 months…** above the list says how long entries are kept now, and changes it to 13, 25, 37, 61 or 84 months. It is there for whoever may change that: administrators.
+
+- **Longer** holds from now on. What was deleted before doesn't come back.
+- **Shorter** first tells you what goes: from before which day and time, how many entries that is now, and for how many days you can bring them back. Only **Hide these entries** does it. If somebody else has changed it meanwhile, you are told again how it is now.
+- **For 7 days a shorter time can be taken back.** The entries are hidden at once. Until then every administrator sees a line above the list that says so and until when, with **Bring them back…**: choose a longer time, and they are in the list again, as far as that time goes back. After the 7 days they are deleted for good.
+
+If the page says that no answer came, send it again; that does no harm. Each change is an entry itself, "Changed how long the audit log is kept". How a program reads it is in [the API guide](../api/audit-log.md#how-long-it-is-kept).
+
+## Is it as it was written?
+
+Each entry has a hash over what it says and over the one before, so a change of the log behind the server's back shows. **Check** above the list follows them from the oldest entry to the newest. It changes nothing, and **Stop** ends it; **Go on** takes it up again. It says one of these:
+
+- **Unbroken**, from when to when and how many entries.
+- **Unbroken, but for what follows:** entries of an earlier release of which nobody can tell. Each is a button that shows it. [What they are](../operations/audit-log.md#entries-of-earlier-releases) is in the guide for operators.
+- **Broken:** which entry isn't as it was written, or between which two something is missing or was put in. What comes after wasn't looked at. **Show this entry** leads there; then [read on](../operations/audit-log.md#audit_chain_broken). If the entry is too old to be shown, the page says that it isn't there.
+
+Somebody who owns the database could write the whole log anew, and it would be unbroken. So **note the last hash and its time somewhere else**, say once a month. Later, **Compare with a noted hash** says whether an entry still has it: then all up to it is as it was. If none has, the entry has gone by its age, or the log was cut off or written anew.
+
+One check runs at a time on each server. If another is running, try again in a moment.
 
 ## While sign-in is off
 

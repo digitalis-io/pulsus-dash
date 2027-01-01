@@ -112,8 +112,8 @@ SELECT pg_advisory_xact_lock(hashtext($1::uuid::text));
 SELECT last_at, last_hash FROM audit_chain_heads WHERE org_id = $1 FOR UPDATE;
 
 -- name: UpsertAuditChainHead :exec
-INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, $3, $4)
-ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash;
+INSERT INTO audit_chain_heads AS h (org_id, last_at, last_id, last_hash, new_since) VALUES ($1, $2, $3, $4, $2)
+ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash, new_since = coalesce(h.new_since, excluded.new_since);
 
 -- name: InsertAudit :exec
 INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, actor_id, action, resource_kind, resource_id, diff, request_id, token_id, prev_hash, hash, subject_id, subject_version, ip)

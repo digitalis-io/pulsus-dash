@@ -1,9 +1,14 @@
 package retention
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
@@ -22,7 +27,7 @@ func TestSetRetentionInvalid(t *testing.T) {
 		{core.RetentionAlertHistory, 7, core.ErrRetentionClass},
 		{core.RetentionEvalHealth, 60, core.ErrRetentionClass},
 	} {
-		if _, changed, err := s.Set(context.Background(), rc, tc.d, tc.class); !errors.Is(err, tc.want) || changed {
+		if _, changed, err := s.Set(context.Background(), rc, tc.d, tc.class, ""); !errors.Is(err, tc.want) || changed {
 			t.Errorf("Set(%s, %d) = %v, changed %v; want %v", tc.d, tc.class, err, changed, tc.want)
 		}
 	}
@@ -41,5 +46,31 @@ func TestEvalHealthOffers90(t *testing.T) {
 	}
 	if spec.Default != 30 {
 		t.Errorf("default %d, want 30", spec.Default)
+	}
+}
+
+// The months of the audit log that wait are on the gauge, and in the log while there are any.
+func TestRecordAuditHeld(t *testing.T) {
+	var out bytes.Buffer
+	reg := prometheus.NewRegistry()
+	s := New(nil, slog.New(slog.NewJSONHandler(&out, nil)), reg)
+	gauge := func() float64 {
+		all, err := reg.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range all {
+			if f.GetName() == "dash_retention_audit_held_months" {
+				return f.GetMetric()[0].GetGauge().GetValue()
+			}
+		}
+		return -1
+	}
+	if s.RecordAuditHeld(t.Context(), 24); gauge() != 24 || !strings.Contains(out.String(), `"msg":"audit_drop_waits","months":24`) {
+		t.Errorf("24 wait: %v, %s", gauge(), out.String())
+	}
+	out.Reset()
+	if s.RecordAuditHeld(t.Context(), 0); gauge() != 0 || out.Len() != 0 {
+		t.Errorf("none wait: %v, %s", gauge(), out.String())
 	}
 }

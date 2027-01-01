@@ -2,7 +2,7 @@
  * The audit log (ENT-018, #992), for administrators: who changed what, newest first and by day, within the time of the header.
  * The filters and the entry that is open are in the address (`useAuditParams`).
  */
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import type { AuditEntry, AuditFilter, AuditWindow } from '../../../api/audit';
 import { isApiError } from '../../../api/types';
@@ -30,13 +30,16 @@ import { Linked } from './Linked';
 import { AuditRow, type AuditContext } from './AuditRows';
 import { reasonOf } from './auditText';
 import { tau, thing } from './words';
+import { useAuditCheck } from './useAuditCheck';
 import { useAuditExport } from './useAuditExport';
+import { KEPT, useAuditKeep } from './useAuditKeep';
 
 const timeOf = (e: AuditEntry): number => Date.parse(e.at);
 
 export function AuditPage(): JSX.Element {
   usePageTitle(t('nav.audit'));
   const api = useApi();
+  const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
   const { user, canSignOut } = useSession();
   const { search, window: w, timeZone, anchorMs, manualEpoch, refreshEpoch } = useTimeContext();
@@ -75,8 +78,12 @@ export function AuditPage(): JSX.Element {
     const isByHand = was.manualEpoch !== manualEpoch;
     const isTick = was.refreshEpoch !== refreshEpoch || was.anchorMs !== anchorMs;
     // Another time is read by itself.
-    if (isByHand || (isTick && was.asked === asked && !isReading)) void refetch();
-  }, [manualEpoch, refreshEpoch, anchorMs, asked, isReading, refetch]);
+    if (isByHand || (isTick && was.asked === asked && !isReading)) {
+      void refetch();
+      for (const key of [KEPT, ['auditEntry']])
+        void queryClient.invalidateQueries({ queryKey: key });
+    }
+  }, [manualEpoch, refreshEpoch, anchorMs, asked, isReading, refetch, queryClient]);
 
   const entries = useMemo(() => all?.flatMap((p) => p.items) ?? [], [all]);
   const days = useMemo(
@@ -106,6 +113,15 @@ export function AuditPage(): JSX.Element {
     },
     toList,
   };
+  const keep = useAuditKeep(timeZone);
+  const check = useAuditCheck(timeZone, (id) => {
+    toList();
+    set({ entry: id });
+    // It may be far down; one that the list doesn't have stands over it.
+    requestAnimationFrame(() => {
+      room.current?.querySelector(`[data-entry="${id}"]`)?.scrollIntoView({ block: 'center' });
+    });
+  });
   const everything = (
     <Button
       onPress={() => {
@@ -147,10 +163,18 @@ export function AuditPage(): JSX.Element {
         isExporting={exporting.isBusy}
         onExport={(format) => void exporting.run(filter, read, format)}
         onStop={exporting.stop}
+        others={
+          <>
+            {check.button}
+            {keep.button}
+          </>
+        }
       />
       <p role="status" className={cx(pages['muted'], styles['said'])}>
         {exporting.said}
       </p>
+      {keep.line}
+      {check.result}
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       <div
         ref={room}

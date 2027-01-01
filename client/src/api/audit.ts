@@ -14,6 +14,8 @@ export interface AuditList {
   /** There are older ones. */
   readonly more: boolean;
 }
+export type AuditCheck = Readonly<S['AuditCheck']>;
+export type AuditKept = Readonly<S['RetentionPolicy']>;
 export type AuditAction = S['AuditAction'];
 export type AuditChange = S['AuditChange'];
 export type AuditKind = S['AuditKind'];
@@ -59,4 +61,19 @@ export interface AuditApi {
    * the hint `audit.export.busy` while the server writes another.
    */
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat, signal?: AbortSignal): Promise<Blob>;
+  /** How long the log is kept; for who holds `retention.write`, as is `keep`. */
+  kept(signal?: AbortSignal): Promise<AuditKept>;
+  /**
+   * Keeps it for so many months. A shorter time is a `conflict` first, whose hint (`askedOf`) says what goes and has the text that
+   * confirms just that.
+   */
+  keep(months: number, confirm?: string): Promise<AuditKept>;
+  /**
+   * Whether a part of the log is as it was written: from the oldest entry, or after `next` of the part before. `expect`: a hash that
+   * somebody noted. Errors besides: `invalid`, when that entry isn't there any more, and the hint `audit.check.busy`.
+   */
+  check(
+    q: { readonly after?: string | undefined; readonly expect?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<AuditCheck>;
 }
