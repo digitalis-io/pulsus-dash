@@ -67,9 +67,10 @@ import { Icon } from '../../../kit/Icon';
 import { Popover } from '../../../kit/Popover';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
 import { leftOf, useListNote } from '../browse/listWords';
+import { OneList } from '../browse/OneList';
 import { Stack, type Folds, type Stacked, type StackHandle } from '../browse/Stack';
 import { Tip, useTip } from '../browse/Tip';
-import { afterGone, toSearch, TraysContext, type TraysControl } from '../browse/traysContext';
+import { afterGone } from '../browse/traysContext';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
 import { FunctionsTray, hasFunction } from './FunctionsTray';
@@ -833,45 +834,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
 /** Elsewhere on the page. */
 const In = (p: { readonly at: HTMLElement; readonly children: ReactNode }) =>
   createPortal(p.children, p.at);
-
-/** A list by itself: the keys go from its search into it and back, and nowhere else. */
-function OneList({ children }: { readonly children: ReactNode }): JSX.Element {
-  const root = useRef<HTMLDivElement>(null);
-  const enter = useRef<(() => boolean) | null>(null);
-  const control = useMemo<TraysControl>(
-    () => ({
-      enter: (_id, focus) => {
-        enter.current = focus;
-        return () => {
-          if (enter.current === focus) enter.current = null;
-        };
-      },
-      cross: () => false,
-      into: () => enter.current?.() === true,
-      search: (id) => {
-        toSearch(root.current, id);
-      },
-    }),
-    [],
-  );
-  // One comes to look for something: its search is open, and takes the focus after the box itself.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const el = root.current?.querySelector('[data-tray]');
-      if (el instanceof HTMLElement) toSearch(root.current, el.dataset['tray'] ?? '');
-    }, 0);
-    return () => {
-      clearTimeout(t);
-    };
-  }, []);
-  return (
-    <TraysContext.Provider value={control}>
-      <div ref={root} className={cx(styles['oneList'])}>
-        {children}
-      </div>
-    </TraysContext.Provider>
-  );
-}
 
 /** Over the page: the functions of the query, and the button that opens the list of all. */
 function Above(p: {
