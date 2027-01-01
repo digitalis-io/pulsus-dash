@@ -3,6 +3,7 @@ package boards
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -78,11 +79,22 @@ func (s *Service) asked(ctx context.Context, rc *core.RequestCtx, err error) err
 	return out
 }
 
+// areaMove is a folder's move to the other area: by whom, the ids of the roots of Shared and of the mover's Personal, the folder's own
+// new path, whether that is in Personal, and then the ways that the folders had in Shared.
+type areaMove struct {
+	by         core.Actor
+	root, mine uuid.UUID
+	path       string
+	personal   bool
+	left       map[uuid.UUID]string
+}
+
 // moveArea is the rest of a folder's move to the other area, once the rows of its folders have their new
-// paths, and so their new owner: path is the folder's own. It returns the patch of the audit event: the
+// paths, and so their new owner. It returns the patch of the audit event: the
 // areas and the uids of the boards and rules, no title and no personal folder.
-func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID, path string, personal bool, a answer) ([]map[string]any, error) {
-	folders, err := tx.SubtreeFolders(ctx, path)
+func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, m areaMove, a answer) ([]map[string]any, error) {
+	personal := m.personal
+	folders, err := tx.SubtreeFolders(ctx, m.path)
 	if err != nil {
 		return nil, err
 	}
@@ -104,11 +116,24 @@ func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID,
 		for _, r := range rules {
 			ids = append(ids, r.ID)
 		}
-		if err := tx.RefileRules(ctx, ids, root); err != nil {
+		if err := tx.RefileRules(ctx, ids, m.root); err != nil {
+			return nil, err
+		}
+	}
+	if !personal && m.by.Viewer() != core.LocalPrincipalID {
+		if boards, err = stayBehind(ctx, tx, boards, m.mine); err != nil {
 			return nil, err
 		}
 	}
 	if err := s.moveBoards(ctx, tx, boards, rules, personal, a); err != nil {
+		return nil, err
+	}
+	if personal {
+		err = moved(ctx, tx, m.by, false, true, boards, folderOf(m.left), func(store.MovedBoard) string { return "" })
+	} else {
+		err = shared(ctx, tx, m.by, folders, boards)
+	}
+	if err != nil {
 		return nil, err
 	}
 	ops := replaced("/area", areaName(!personal), areaName(personal))
@@ -128,6 +153,41 @@ func (s *Service) moveArea(ctx context.Context, tx *store.OrgTx, root uuid.UUID,
 		ops = append(ops, map[string]any{"op": "add", "path": "/rules", "value": refiled})
 	}
 	return ops, nil
+}
+
+// stayBehind puts the boards that were deleted in private at the top of the area that their folder leaves, the folder mine, and returns the others:
+// in Shared nobody would see them, and nobody could bring them back (T11-031).
+func stayBehind(ctx context.Context, tx *store.OrgTx, boards []store.MovedBoard, mine uuid.UUID) ([]store.MovedBoard, error) {
+	var dead []uuid.UUID
+	for _, b := range boards {
+		if !b.Live {
+			dead = append(dead, b.ID)
+		}
+	}
+	if dead == nil {
+		return boards, nil
+	}
+	kept, err := tx.KeepPrivateDeleted(ctx, dead, mine)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(boards, func(b store.MovedBoard) bool { return kept[b.ID] }), nil
+}
+
+// shared writes the moves of the live boards of folders that have come from a Personal area to Shared. A deleted one gets none: the event says that
+// its version was there for everybody to see, and it never was.
+func shared(ctx context.Context, tx *store.OrgTx, by core.Actor, folders []uuid.UUID, boards []store.MovedBoard) error {
+	ways, err := tx.FolderWays(ctx, folders)
+	if err != nil {
+		return err
+	}
+	live := make([]store.MovedBoard, 0, len(boards))
+	for _, b := range boards {
+		if b.Live {
+			live = append(live, b)
+		}
+	}
+	return moved(ctx, tx, by, true, false, live, func(store.MovedBoard) string { return "" }, folderOf(ways))
 }
 
 // moveBoards is what follows for boards whose rows the transaction holds and whose folder is now in the
@@ -203,12 +263,13 @@ func (s *Service) ShareLocalArea(ctx context.Context, tx *store.OrgTx) (core.Are
 	if err != nil || !ok {
 		return core.AreaShared{}, false, err
 	}
-	out, err := s.areaShared(ctx, tx, a, false)
+	out, err := s.areaShared(ctx, tx, a, nil)
 	return out, err == nil, err
 }
 
 // ShareLeaver moves the Personal area of a disabled user to Shared, as the folder "From ‹name›". What was written before the
-// move stays private, as in any move to Shared.
+// move stays private, as in any move to Shared; the move of each live board is by whom it is asked. What she deleted goes along, since the area itself goes:
+// nobody sees it there.
 func (s *Service) ShareLeaver(ctx context.Context, tx *store.OrgTx, by core.Actor, u core.User) (core.AreaShared, error) {
 	if err := tx.LockFolderTree(ctx); err != nil {
 		return core.AreaShared{}, err
@@ -218,7 +279,7 @@ func (s *Service) ShareLeaver(ctx context.Context, tx *store.OrgTx, by core.Acto
 	if err != nil || !ok {
 		return core.AreaShared{}, err
 	}
-	return s.areaShared(ctx, tx, a, true)
+	return s.areaShared(ctx, tx, a, &by)
 }
 
 // DeleteLeaver deletes the boards and folders in the Personal area of a disabled user. No alert rule knows them (ALR-101).
@@ -230,8 +291,9 @@ func (s *Service) DeleteLeaver(ctx context.Context, tx *store.OrgTx, u core.User
 	return n, err
 }
 
-// areaShared is what follows once an area's folders are shared, as after any move between the areas.
-func (s *Service) areaShared(ctx context.Context, tx *store.OrgTx, a store.SharedArea, private bool) (core.AreaShared, error) {
+// areaShared is what follows once an area's folders are shared, as after any move between the areas: one by somebody, of an area that was
+// private, unless by is nil.
+func (s *Service) areaShared(ctx context.Context, tx *store.OrgTx, a store.SharedArea, by *core.Actor) (core.AreaShared, error) {
 	folders, err := tx.SubtreeFolders(ctx, a.Path)
 	if err != nil {
 		return core.AreaShared{}, err
@@ -263,8 +325,11 @@ func (s *Service) areaShared(ctx context.Context, tx *store.OrgTx, a store.Share
 	if err != nil {
 		return core.AreaShared{}, err
 	}
-	if private {
+	if by != nil {
 		if err := tx.ShareBoards(ctx, ids); err != nil {
+			return core.AreaShared{}, err
+		}
+		if err := shared(ctx, tx, *by, folders, boards); err != nil {
 			return core.AreaShared{}, err
 		}
 	}

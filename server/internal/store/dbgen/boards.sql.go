@@ -253,8 +253,10 @@ func (q *Queries) InsertBoard(ctx context.Context, arg InsertBoardParams) (pgtyp
 }
 
 const insertBoardVersion = `-- name: InsertBoardVersion :exec
-INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $8)
+INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source, changes, restored_from, private)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, $8, $11, $12,
+  (SELECT f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001' FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+   WHERE b.org_id = $1 AND b.id = $2))
 `
 
 type InsertBoardVersionParams struct {
@@ -268,8 +270,13 @@ type InsertBoardVersionParams struct {
 	Source        string
 	AuthorID      pgtype.UUID
 	Message       pgtype.Text
+	Changes       []byte
+	RestoredFrom  pgtype.Int8
 }
 
+// audience: system
+// private: written in the Personal area of a person, not in the local principal's, which is everybody's (T11-031). The database says it, so that no
+// writer can forget. The caller holds the board's row, or has just made it in a folder it holds.
 func (q *Queries) InsertBoardVersion(ctx context.Context, arg InsertBoardVersionParams) error {
 	_, err := q.db.Exec(ctx, insertBoardVersion,
 		arg.OrgID,
@@ -282,6 +289,8 @@ func (q *Queries) InsertBoardVersion(ctx context.Context, arg InsertBoardVersion
 		arg.Source,
 		arg.AuthorID,
 		arg.Message,
+		arg.Changes,
+		arg.RestoredFrom,
 	)
 	return err
 }
@@ -607,18 +616,19 @@ func (q *Queries) SharedBoardPromQueries(ctx context.Context, orgID pgtype.UUID)
 }
 
 const softDeleteBoard = `-- name: SoftDeleteBoard :exec
-UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true, delete_event = $3::uuid WHERE org_id = $1 AND id = $2
 `
 
 type SoftDeleteBoardParams struct {
 	OrgID pgtype.UUID
 	ID    pgtype.UUID
+	Event pgtype.UUID
 }
 
 // audience: system
-// The caller marks the links to the board (MarkGoneLinks).
+// The caller marks the links to the board (MarkGoneLinks) and writes the event (InsertBoardEvents).
 func (q *Queries) SoftDeleteBoard(ctx context.Context, arg SoftDeleteBoardParams) error {
-	_, err := q.db.Exec(ctx, softDeleteBoard, arg.OrgID, arg.ID)
+	_, err := q.db.Exec(ctx, softDeleteBoard, arg.OrgID, arg.ID, arg.Event)
 	return err
 }
 

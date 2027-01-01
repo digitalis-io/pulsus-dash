@@ -280,7 +280,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 		}
 		if freed != nil && !freed.LinksGone {
 			// Deleted before migration 52: nobody knows which links are older than the deletion, so none binds.
-			if err := tx.MarkGoneLinks(ctx, uid); err != nil {
+			if err := tx.MarkGoneLinks(ctx, uid, uuid.Nil); err != nil {
 				return err
 			}
 		}
@@ -313,7 +313,7 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 }
 
 // SaveBoard saves spec as the next version when ifMatch equals the board's ETag (plan #61 §4.1),
-// and recomputes the board's link rows (#579). An unchanged spec is a no-op (Changed false); a stale ifMatch is a *core.ConflictError with the
+// keeps what changed beside it (ADR-0104), and recomputes the board's link rows (#579). An unchanged spec is a no-op (Changed false); a stale ifMatch is a *core.ConflictError with the
 // current head; a spec stored by a newer server is spec.ErrSchemaTooNew and nothing is written. A
 // clock zone the head does not hold must exist in this build (spec.Board.CheckZones, T24-003); one
 // the head holds is kept even if this build no longer knows it.
@@ -373,9 +373,13 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if err != nil {
 			return err
 		}
+		changes, err := facts(old, b)
+		if err != nil {
+			return err
+		}
 		next := head.Version + 1
 		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: at.ID, Version: next, SchemaVersion: spec.BoardSchemaVersion,
-			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message, Source: sourceOf(i)}); err != nil {
+			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message, Source: sourceOf(i), Changes: changes}); err != nil {
 			return err
 		}
 		if i != nil {
@@ -410,7 +414,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 	return res, nil
 }
 
-// DeleteBoard soft-deletes a board when ifMatch equals its ETag, with a board.delete audit event;
+// DeleteBoard soft-deletes a board when ifMatch equals its ETag, with a board.delete audit event and its own (T11-029);
 // its link rows become unlinked · boardDeleted (#579), and no rule changes (T16-033).
 func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64) error {
 	return s.db.Tx(ctx, rc.Org, func(ctx context.Context, tx *store.OrgTx) error {
@@ -429,14 +433,14 @@ func (s *Service) DeleteBoard(ctx context.Context, rc *core.RequestCtx, uid stri
 			}
 			return &core.ConflictError{Current: cur}
 		}
-		if err := tx.SoftDeleteBoard(ctx, at.ID); err != nil {
+		if err := softDelete(ctx, tx, rc.Actor, at); err != nil {
 			return err
 		}
 		locks, err := tx.LockLinkBoards(ctx, []string{uid})
 		if err != nil {
 			return err
 		}
-		if err := tx.MarkGoneLinks(ctx, uid); err != nil {
+		if err := tx.MarkGoneLinks(ctx, uid, at.ID); err != nil {
 			return err
 		}
 		if err := linkstate.RecomputeLocked(ctx, tx, locks, uid); err != nil {
