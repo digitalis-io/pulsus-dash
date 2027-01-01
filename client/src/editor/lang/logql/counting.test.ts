@@ -70,7 +70,17 @@ describe('unit:logql-count reading', () => {
       ['| n > 5'],
     ]);
     // A `keep` alone is a person's.
-    expect(only('sum(rate({a="b"} | json | keep x [5m]))').guard).toBeNull();
+    for (const own of [
+      'sum(rate({a="b"} | json | keep x [5m]))',
+      'sum(rate({a="b"} | json | drop __error__ | keep x [5m]))',
+      'avg_over_time({a="b"} | json | keep x, n | unwrap n [5m])',
+    ]) {
+      expect(only(own).guard?.keep ?? null).toBeNull();
+      expect(only(own).lines.stages.map((s) => 'name' in s && s.name)).toContain('keep');
+    }
+    expect(
+      only('sum by (x) (rate({a="b"} | json | drop __error__ | keep x [5m]))').guard?.keep,
+    ).not.toBeNull();
   });
 
   it('marks the place where reading ends', () => {

@@ -261,9 +261,9 @@ class Counting {
     const first = words[a]?.first ?? 0;
     const all = readWithin(this.#text, this.#tokens.slice(first, (words[end - 1]?.last ?? 0) + 1));
     const close = this.#is(end, 'lbracket') ? this.#partner.get(end) : undefined;
-    const split = splitLines(this.#text, all);
+    const split = (group: Grouping | null = null) => splitLines(this.#text, all, group);
     if (close === undefined) {
-      const part = { ...split, range: null, call: null, across: null };
+      const part = { ...split(), range: null, call: null, across: null };
       return { part, first: a, last: end - 1, next: end };
     }
     const bad = words[close + 1];
@@ -271,7 +271,7 @@ class Counting {
     if (bad !== undefined && ['pipe', 'lineFilter', 'matchOp'].includes(bad.kind)) return bad;
     const at = this.#span(end, close);
     const text = this.#text.slice(at.from + 1, at.to - 1).trim();
-    const part = { ...split, range: { ...at, text }, call: null, across: null };
+    const part = { ...split(), range: { ...at, text }, call: null, across: null };
     const alone = { part, first: a, last: close, next: close + 1 };
     if (!isRange(text) || !this.#is(close + 1, 'rparen')) return alone;
     let open = a - 1;
@@ -286,11 +286,13 @@ class Counting {
     ) {
       return alone;
     }
-    const around = { ...alone, ...call, part: { ...part, call: call.call } };
+    const own = { ...part, ...split(call.call.group), call: call.call };
+    const around = { ...alone, ...call, part: own };
     if (this.#partner.get(call.first - 1) !== call.last + 1) return around;
     const across = this.#call(call.first - 1, null);
     if (across === null || !ACROSS.has(across.call.fn)) return around;
-    return { ...around, ...across, part: { ...around.part, across: across.call } };
+    const group = across.call.group ?? call.call.group;
+    return { ...around, ...across, part: { ...own, ...split(group), across: across.call } };
   }
 
   /** `topk(5, …)` round the words from `first` to `last`. */
@@ -362,10 +364,11 @@ const isClean = (s: Stage | undefined): boolean =>
 
 const UNWRAP = /^\|\s*unwrap\s+([A-Za-z_]\w*)\s*(?:\(\s*([A-Za-z_]\w*)\s*\))?$/i;
 
-/** Takes the stages for the function off those of the lines. */
+/** Takes the stages for the function, and for its group, off those of the lines. */
 function splitLines(
   text: string,
   all: LogQuery,
+  group: Grouping | null,
 ): Pick<Part, 'lines' | 'guard' | 'number' | 'clean' | 'after'> {
   const { stages } = all;
   const u = stages.findIndex((s) => s.kind === 'other' && s.name === 'unwrap');
@@ -397,7 +400,9 @@ function splitLines(
   let keep: Guard['keep'] = null;
   if (last?.kind === 'other' && last.name === 'keep' && last.keeps !== null && !last.conditional) {
     // Any other `keep` is a person's: it says what the lines have.
-    if (isErrorDrop(stages[k - 2]) || (number !== null && last.keeps.includes(number.field))) {
+    const read = new Set([NO_FIELD, number?.field, ...(group?.how === 'by' ? group.names : [])]);
+    const own = isErrorDrop(stages[k - 2]) || last.keeps.some((name) => name === number?.field);
+    if (own && last.keeps.every((name) => read.has(name))) {
       keep = { from: last.from, to: last.to, names: last.keeps };
       k--;
     }

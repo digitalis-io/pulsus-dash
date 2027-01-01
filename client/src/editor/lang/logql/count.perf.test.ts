@@ -44,7 +44,10 @@ function best(run: () => unknown): number {
 
 describe('bench:logql-count', () => {
   it.each(Object.entries(TEXTS))('%s', (_name, text) => {
-    const ms = [() => readCount(text), ...EDITS.map((e) => () => editCount(text, e))].map(best);
-    expect(ms.filter((t) => t >= 50)).toEqual([]);
+    const ms = {
+      read: best(() => readCount(text)),
+      ...Object.fromEntries(EDITS.map((e, k) => [`${k} ${e.do}`, best(() => editCount(text, e))])),
+    };
+    expect(Object.entries(ms).filter(([, t]) => t >= 50)).toEqual([]);
   });
 });

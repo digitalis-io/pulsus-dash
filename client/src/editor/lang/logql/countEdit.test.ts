@@ -163,6 +163,13 @@ describe('unit:logql-count one stretch', () => {
     );
   });
 
+  it('a `keep` with more than the count needs is a person’s, and stays', () => {
+    const text = `avg_over_time(${LINES} | json | keep pod, took | unwrap took [5m])`;
+    expect(last(text, back)).toBe(`${LINES} | json | keep pod, took`);
+    expect(last(text, by(app))).toBe('taken-away');
+    expect(last(text, by(pod))).toBe(`${text} by (pod)`);
+  });
+
   it('a number in another way', () => {
     const text = `avg_over_time(${LINES} | unwrap took | __error__="" [5m]) by (pod)`;
     const as = (measure: Measure): CountEdit => ({ do: 'measure', measure });
