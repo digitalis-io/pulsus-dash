@@ -60,7 +60,15 @@ const passesFilter = (f: Filter, labels: ReadonlyMap<string, string>): boolean =
       ? f.items.every((i) => passesFilter(i, labels))
       : f.items.some((i) => passesFilter(i, labels));
 
-/** Runs the stages over one line. */
+const ERROR = '__error__';
+const NUMBER = /^[0-9]+(?:\.[0-9]+)?(?:KB)?$/;
+/** Whether a line has a text where a number is asked for: it passes, with an error. */
+const isOdd = (f: Filter, labels: ReadonlyMap<string, string>): boolean =>
+  f.kind === 'group'
+    ? f.items.some((i) => isOdd(i, labels))
+    : f.value.kind === 'number' && !NUMBER.test(labels.get(f.name) ?? '0');
+
+/** Runs the stages over one line. What can't be read leaves the label `__error__`. */
 export function run(q: LogQuery, line: MadeLine): Outcome {
   const labels = new Map([...Object.entries(line.labels), ...Object.entries(line.metadata)]);
   // A name that was taken away is not found again by a parser that takes all it finds.
@@ -74,8 +82,10 @@ export function run(q: LogQuery, line: MadeLine): Outcome {
   };
   for (const s of q.stages) {
     if (s.kind === 'hand') throw new Error(`written by hand: ${q.text}`);
-    if (s.kind === 'filter') passes &&= passesFilter(s.filter, labels);
-    else if (s.kind === 'line') {
+    if (s.kind === 'filter') {
+      passes &&= passesFilter(s.filter, labels);
+      if (isOdd(s.filter, labels)) labels.set(ERROR, 'LabelFilterErr');
+    } else if (s.kind === 'line') {
       const text = sameLine ? line.text : 'x';
       const found = s.values.some((v) =>
         s.op.endsWith('~') ? new RegExp(v.text, 's').test(text) : text.includes(v.text),
@@ -102,11 +112,19 @@ export function run(q: LogQuery, line: MadeLine): Outcome {
             if (!labels.has(to) && !gone.has(to)) labels.set(to, v);
           }
         }
+      } else if (name === 'json') labels.set(ERROR, 'JSONParserErr');
+      else if (name === 'unwrap') {
+        const own = labels.get(args[0] ?? '');
+        if (own === undefined) passes = false;
+        else if (!NUMBER.test(own)) labels.set(ERROR, 'SampleExtractionErr');
       } else if (name === 'drop') {
         for (const [, k = '', v] of parts) if (v === undefined || labels.get(k) === v) take(k);
       } else if (name === 'keep') {
         for (const k of [...labels.keys()]) {
-          if (!parts.some(([, n, v]) => n === k && (v === undefined || labels.get(k) === v)))
+          if (
+            k !== ERROR &&
+            !parts.some(([, n, v]) => n === k && (v === undefined || labels.get(k) === v))
+          )
             take(k);
         }
       } else if (name === 'label_format') {
@@ -129,7 +147,7 @@ export function fieldsOf(q: LogQuery, line: MadeLine): { field: FieldRef; value:
   const source = (name: string): FieldRef['source'] =>
     name in line.labels ? 'label' : name in line.metadata ? 'metadata' : 'query';
   const out = [...labels]
-    .filter(([, value]) => value !== '')
+    .filter(([name, value]) => value !== '' && name !== ERROR)
     .map(([name, value]) => ({
       field: { name, source: source(name), parsers: [] as const },
       value,
