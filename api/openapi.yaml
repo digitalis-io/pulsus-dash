@@ -2311,7 +2311,7 @@ paths:
       operationId: postListNames
       summary: 'List metrics or labels, of any number, page by page'
       tags: [query]
-      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. Served so far: `lang: promql`; the others are 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
+      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. With `lang: traceql` these are the attributes of all the time that the source keeps (`window: null`), each with its `scope`, without `query` and `filters`; what the language itself has (`name`, `kind`, `status`, `duration`) is not among them. Served so far: `promql` and `traceql`; `logql` is 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListNamesRequest' } } } }
@@ -2323,7 +2323,7 @@ paths:
       operationId: postListValues
       summary: 'List the values of a label, or look for one in all labels'
       tags: [query]
-      description: "Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). Served so far: `lang: promql`. Hand-written handler; excluded from server generation."
+      description: "Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). With `lang: traceql`, `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. Without `query` the values are those of all the time that the source keeps (`window: null`). With it each has the number of steps that began in exactly `from` to `to` (`counted: steps`), whatever the query asks of the attribute itself; so it always is for `name`, and where `find` or `only` needs PulsusDB. Over 1,000 values cannot be counted: then they are those of the newest steps (`basis.of: newest`), never `all` and without numbers. Served so far: `promql` and `traceql`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListValuesRequest' } } } }
@@ -3888,7 +3888,7 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 1024 }
-        scope: { $ref: '#/components/schemas/TraceScope' }
+        scope: { $ref: '#/components/schemas/TraceScope', description: 'traceql: left out for `name`, `kind` and `status`' }
         source: { type: string, enum: [label, metadata, line] }
     ListCount:
       description: 'A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.'
@@ -3953,7 +3953,7 @@ components:
         label: { type: string, description: 'In a search through all labels' }
         type: { $ref: '#/components/schemas/TraceValueType' }
         uses: { type: integer, format: int64 }
-        checked: { type: boolean }
+        checked: { type: boolean, description: 'false: not looked up. Known from boards; or for traceql a word of the language that maybe no step has, or a value of the newest steps that may not meet the query' }
         count: { $ref: '#/components/schemas/ListCount', description: 'Of what `counted` says. Left out where nobody counted: ask with `only`' }
     ListValuesResponse:
       type: object

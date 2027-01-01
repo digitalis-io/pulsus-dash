@@ -37,8 +37,8 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
-| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` | 20 s |
-| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | `ListValuesResponse`; so far `promql` | 20 s; a search 48 s with its waiting |
+| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` and `traceql` | 20 s |
+| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | `ListValuesResponse`; so far `promql` and `traceql` | 20 s; a search 48 s with its waiting |
 | `GET /api/dash/v1/prom/start` | `tenant`, `want` (`metrics` or `labels`) | `PromStartMetrics` or `PromStartLabels` ([Lists](#lists-of-the-promql-page-t07-036)) | 20 s |
 | `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
 | `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
@@ -1752,7 +1752,7 @@ Refusals, all before any read: 400 with the place in the body (`/matchers/2/valu
 ### Lists of any size (T07-041)
 
 `POST …/lists/{names,values}` (`internal/gateway/lists.go`, `listkeep.go`, `listlong.go`, `listmetrics.go`, `listlabels.go`, `listvalues.go`; why it is so: [ADR-0103](../../designs/adr/0103-lists-of-any-size-stay-on-the-server.md)). How to use it is in
-[the API guide](../api/queries.md#lists-of-any-size). So far they have the lists of PromQL; the other languages follow. The reads go the way of the section above, with these rules in addition:
+[the API guide](../api/queries.md#lists-of-any-size). So far they have the lists of PromQL, and those of [traces](traces-api.md#attributes-and-their-values), which keep to the rules below but for the time; logs follow. The reads go the way of the section above, with these rules in addition:
 
 | Matter | Rule |
 |---|---|

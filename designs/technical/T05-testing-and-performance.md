@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.264-rc · 2027-01-01 |
+| **Version** | 1.265-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -768,6 +768,7 @@ the merge train), nightly (release blocker).
 | `itest:trace-guards` | T06-031: over real connections, without a database: two browsers that stop reading are cut off and a third is served; sixteen traces at once, half of them large and of two tenants: one of each is read, two of each wait, one of each is refused at once, at most 320 MB held; a tenant's programs that hold all it may have keep no other tenant from large traces; twelve traces made to break the bounds (keys, names, values and events with escapes, parts that don't fill their place, very deep, very full): at most 96 MB and 8 MB of room held, the first line at most 8 MB; traces that hang keep neither the tenant's other reads nor another tenant's traces; tokens have half; a cancel, a panic, the deadline while lines are written and within one, a source that says nothing or never ends: the place is free again |
 | `unit:trace-lists` | T06-031, T07-039, over the made-up source: what is refused before anything is asked; a board's filters in every read; two tenants, a restricted scope, a log without values; the place of a fault in the text as written; two people at once, at most four reads of a tenant and two of a request, one read for what both ask; deadline and cancel; whichever read the source stopped early, the list isn't shown as complete; a step that can't be used costs itself alone; a name in the data that no query may have |
 | `unit:traces-splits`, `unit:splits-parity` | T23-041: the server chooses as the page does, over `wire/fixtures/trace-splits` and against a plain count; by 15 reads; a trace that hangs costs its time and nothing else; a kept answer is of the same tenant and question, and never one without traces or that may be better the next time. 160 MB of answers with thousands of keys: at most 64 MB live |
+| `itest:lists-traces` | T07-041: attributes and values of all time kept by one read each; under a query each number is that of a search for the value, with what is chosen of it left out; of very many values the newest, never whole, and any of them found by a text; a count that stopped, events, lists and texts in numbers are never whole; a late or silent source makes a pause; fifty people are one read, of whom those who leave take nothing away; nothing of another tenant, scope or kind of access; pages over long values have each once |
 | `unit:traces-groups` | T07-039: each number equals what a search finds in just that time, now and a day before; types kept, a missing attribute and the text `nil` told apart where that is possible, what couldn't be read is said |
 | `unit:compare-requests` | SRF-041: 400 made-up requests of which one inner step carries the value: 98 % and 6 % of requests, `has` marks the same ones; requests that aren't answered aren't counted. 190 MB of answers: at most 30 MB live |
 | `unit:trace-steps` | T06-031: steps by ids: attributes with the key of what every step has, a list, a missing parent, a step without an id or a beginning, a search that stopped early; each trace handed on and let go |
@@ -2382,3 +2383,4 @@ Meta-testing:
 | 1.262-rc | 2027-01-01 | §7.1 the gates of the query pages' frame: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch` |
 | 1.263-rc | 2027-01-01 | §7.1 the gates of the map of calls: `unit:map-layout`, `unit:sentences`, `prop:map-truth`, `unit:map-ways`, `unit:map-page`, `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` |
 | 1.264-rc | 2027-01-01 | §7.1 `unit:map-scene`, `e2e:landscape` |
+| 1.265-rc | 2027-01-01 | §7.1 `itest:lists-traces` |

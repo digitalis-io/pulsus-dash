@@ -377,7 +377,33 @@ ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].v
 - Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
 - With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part, and values of over 256 bytes are left out (`listed: some`).
 
-Logs and traces come later under the same two addresses; until then they are refused with `lists.not_yet`.
+### Attributes of traces
+
+With `lang: "traceql"` the same two routes list the attributes of traces and their values. `uses` is always 0, and `metric` and `matchers` are refused.
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "traceql", what: "labels", from: $from, to: $to, find: "method"}' |
+  api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '{listed, window, items: [.items[] | {scope, name}]}'
+steps() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "traceql", from: $from, to: $to, of: {scope: "span", name: "http.request.method"}} + '"$1" |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @-; }
+steps '{}' | jq -c '{window, values: [.items[] | {type, value}]}'
+steps '{query: "{ kind = server }"}' | jq -c '{listed, counted, values: [.items[] | {value, count}]}'
+```
+
+```json
+{"listed":"all","window":null,"items":[{"scope":"span","name":"http.request.method"}]}
+{"window":null,"values":[{"type":"string","value":"GET"},{"type":"string","value":"POST"}]}
+{"listed":"all","counted":"steps","values":[{"value":"GET","count":{"n":2645,"is":"exact"}},{"value":"POST","count":{"n":228,"is":"exact"}}]}
+```
+
+- **The list of attributes is of all the time that PulsusDB keeps,** whatever `from` and `to` say; `window` is `null`. An attribute in it may have no step in your time range. One key may stand there in several scopes. `query` and `filters` are refused. What the language itself has (`name`, `kind`, `status`, `duration`) isn't in the list.
+- **Values without `query`** are of all that time, too, and have no numbers. `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. For `kind` and `status` they are the words of the language (`checked: false`): maybe no step has them.
+- **With `query` each value has the number of steps with it** (`counted: steps`), the highest first. The numbers hold exactly from `from` to `to`; nothing is rounded to hours, and steps that came after `as_of` aren't in them. What the query asks of this attribute itself is left out, so a chosen value leaves the others their numbers. `name` is always counted like this.
+- **Over 1,000 values can't be counted.** Then the values are those of the newest steps: `basis.of` is `newest`, `listed` is `some` and there are no numbers. Under a query with conditions they are `checked: false`, since some conditions aren't looked at for them. Use `find` with three letters or more, or `only`: what is found is counted from `from` to `to`, also without `query`.
+- **Never `all`** are also: a count that PulsusDB stopped early (`reason: slow`) and the values of attributes of events, of which only the first one of a step is counted (both `at_least`); attributes with lists as values; and a `find` that could be a part of a number, such as `50`, since only text is searched.
+- A query of two steps is refused with `traces.two_steps`, one that chooses steps by more than `{ … }` with `traces.by_hand`.
+
+Logs come later under the same two addresses; until then they are refused with `lists.not_yet`.
 
 ## Finding metrics, labels and values
 
@@ -669,7 +695,7 @@ jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: tr
 - With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
 - **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
 - `stopped` is true when the source didn't count to the end: then the numbers of all rows are too small. When only rows were left out it is false, the numbers of the others are whole, and `completeness` says what is missing.
-- For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
+- For a few attributes the source writes the text `nil` for steps without them. That is `null` here. Steps that really have this text are then counted there, too.
 
 **What is different about some requests**: those that began in a time and took a length, against all others of the query.
 

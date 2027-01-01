@@ -9877,6 +9877,7 @@ type ListReason string
 
 // ListValue defines model for ListValue.
 type ListValue struct {
+	// Checked false: not looked up. Known from boards; or for traceql a word of the language that maybe no step has, or a value of the newest steps that may not meet the query
 	Checked bool `json:"checked"`
 
 	// Count Of what `counted` says. Left out where nobody counted: ask with `only`
@@ -9891,7 +9892,9 @@ type ListValue struct {
 
 // ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
 type ListValuesOf struct {
-	Name   string              `json:"name"`
+	Name string `json:"name"`
+
+	// Scope traceql: left out for `name`, `kind` and `status`
 	Scope  *TraceScope         `json:"scope,omitempty"`
 	Source *ListValuesOfSource `json:"source,omitempty"`
 }
