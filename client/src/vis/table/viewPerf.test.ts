@@ -154,14 +154,20 @@ describe('unit:table-view-perf', () => {
     expect(next !== null && 'shown' in next && next.shown).toBe(5_000);
     expect(old.next()).toEqual({ done: true, value: null });
 
+    // Nor does it go on when nothing else is asked for.
+    const left = ask(3, { ...NO_QUERY, filters });
+    expect(left.next().done).toBe(false);
+    atOnce(onTableMessage(st, { type: 'stop' }));
+    expect(left.next()).toEqual({ done: true, value: null });
+
     // So does the script itself: both questions come before it is done with the first.
     const posted: TableReply[] = [];
     const answer = answering(st, (r) => posted.push(r));
     const both = [
-      answer({ type: 'view', runId: 3, modelId: 1, q: { ...NO_QUERY, filters } }),
-      answer({ type: 'view', runId: 4, modelId: 1, q: NO_QUERY }),
+      answer({ type: 'view', runId: 4, modelId: 1, q: { ...NO_QUERY, filters } }),
+      answer({ type: 'view', runId: 5, modelId: 1, q: NO_QUERY }),
     ];
     await Promise.all(both);
-    expect(posted.map((r) => r.runId)).toEqual([4]);
+    expect(posted.map((r) => r.runId)).toEqual([5]);
   });
 });

@@ -435,6 +435,87 @@ describe('unit:table-filter-state', () => {
     expect(ended).toHaveBeenCalledTimes(1);
   });
 
+  /** What is shown of the column `host`, from above. */
+  const hosts = () =>
+    [...document.querySelectorAll('[role="row"][data-index]')]
+      .sort((a, b) => Number(a.getAttribute('data-index')) - Number(b.getAttribute('data-index')))
+      .map((r) => r.querySelectorAll('[role="gridcell"]')[0]?.textContent);
+
+  it('the rows shown last stay until the worker has the new ones, also in a small table', async () => {
+    const workers = fakeWorkers();
+    const init = (s: TableState): TableState => ({
+      ...by('(\\w+\\s?)+(a|a)*a{50}:|^api$')(s),
+      sort: [{ field: 'host', dir: 'desc' }],
+    });
+    const m = model();
+    const { rerender } = render(<Harness {...base(m)} init={init} />);
+    const before = hosts();
+    expect(before[0]).toBe('h-38');
+    const more = {
+      ...m,
+      num: new Map(m.num),
+      dict: m.dict.map((x) => (x === 'web' ? 'web'.repeat(200_000) : x)),
+    };
+    rerender(<Harness {...base(more)} init={init} />);
+    expect(screen.getByText('Filtering 40 rows…')).toBeInTheDocument();
+    expect(hosts()).toEqual(before);
+    await workers[0]?.say({ order: Uint32Array.from([4, 2]), total: 40, shown: 2 });
+    expect(hosts()).toEqual(['h-04', 'h-02']);
+    // And so at each refresh.
+    rerender(<Harness {...base({ ...more, num: new Map(m.num) })} init={init} />);
+    expect(hosts()).toEqual(['h-04', 'h-02']);
+  });
+
+  it('new data wait for the run that is under way, the newest alone; another filter doesn’t', async () => {
+    const workers = fakeWorkers();
+    const views = () => workers[0]?.asked.filter((x) => x.type === 'view').length;
+    const { rerender } = render(<Harness {...base(large())} init={by('api')} />);
+    for (let i = 0; i < 3; i++) rerender(<Harness {...base(large(2_002 + i))} init={by('api')} />);
+    expect(views()).toBe(1);
+    await workers[0]?.say({ order: Uint32Array.from([7]), total: 2_001, shown: 1 });
+    // What was found in the data of before is shown, and the newest are asked for.
+    expect(hosts()).toEqual(['7']);
+    expect(screen.getByText('Filtering 2,004 rows…')).toBeInTheDocument();
+    expect(views()).toBe(2);
+    expect(workers[0]?.asked.filter((x) => x.type === 'model')).toHaveLength(2);
+    await workers[0]?.say({ order: Uint32Array.from([2_003]), total: 2_004, shown: 1 });
+    expect(hosts()).toEqual(['2003']);
+    expect(screen.getByText('1 of 2,004 rows')).toBeInTheDocument();
+    expect(views()).toBe(2);
+  });
+
+  it('a filter that is too much work is told also while the next data are filtered', async () => {
+    const workers = fakeWorkers();
+    const { rerender } = render(<Harness {...base(large())} init={by('api')} />);
+    rerender(<Harness {...base(large(2_002))} init={by('api')} />);
+    const order = Uint32Array.from({ length: 2_001 }, (_, i) => i);
+    const issues = [{ index: 0, id: 'table.filter.regexWork', values: {} }];
+    await workers[0]?.say({ order, total: 2_001, shown: 2_001, issues });
+    expect(
+      within(head()).getByRole('button', { name: /^Not filtered: .*too much work/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/, 1 filter isn’t used$/)).toBeInTheDocument();
+  });
+
+  it('a filter that is cleared on a small table tells the worker that nobody waits', async () => {
+    const workers = fakeWorkers();
+    const m = model();
+    const dear = { ...m, dict: m.dict.map((x) => `${x}${'a'.repeat(500_000)}`) };
+    render(<Harness {...base(dear)} init={by('(\\w+\\s?)+(a|a)*a{50}:')} />);
+    expect(workers[0]?.asked.at(-1)?.type).toBe('view');
+    act(() => {
+      head().focus();
+    });
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Filter…' }),
+    );
+    const box = await screen.findByRole('dialog', { name: 'Filter job' });
+    await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('40 of 40 rows')).toBeInTheDocument();
+    expect(workers[0]?.asked.at(-1)?.type).toBe('stop');
+  });
+
   it('while the worker filters anew, the open box doesn’t show the fault of before', async () => {
     const workers = fakeWorkers();
     const m = large();

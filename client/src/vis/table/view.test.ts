@@ -183,6 +183,10 @@ describe('unit:table-view', () => {
     const long = of((i) => `${'a'.repeat(4_000)}${String(i)}`);
     expect(tableViewHere(names, by('name'))?.shown).toBe(n);
     expect(tableViewHere(long, by('a+b'))).toBeNull();
+    // All filters together have the page's time.
+    const one = { field: 'host', op: 'regex' as const, pattern: '(\\w?){45}:' };
+    expect(tableViewHere(names, q({ filters: [one] }))).not.toBeNull();
+    expect(tableViewHere(names, q({ filters: [one, one] }))).toBeNull();
   });
 
   it('cmp and between on numbers; nulls never match', () => {
