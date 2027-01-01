@@ -592,8 +592,9 @@ export async function logqlLoop(s: Script): Promise<void> {
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
     await s.goto(LOGS_RESULT);
+    // Back to the lines of everything.
     await s.on('button "Clear"');
-    await expect.poll(() => s.search()['q']).toBeUndefined();
+    await expect.poll(() => s.search()['q']).toBe('{service_name=~".+", service_name!="edge"}');
     await s.on('button "Undo"');
     await expect.poll(() => s.search()['q']).toBe('{service_name="stub"}');
     await switchLoop(s, LOGS_RESULT);

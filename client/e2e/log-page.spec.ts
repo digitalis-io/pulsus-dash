@@ -25,34 +25,6 @@ async function result(page: Page): Promise<void> {
 }
 
 test.describe('e2e:log-page', () => {
-  test('a place whose name is cut shows it whole on focus, and nothing moves', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
-    });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await open(page, '/t/demo/query/logql');
-    const place = page.locator('[data-log-places] li button').first();
-    const name = place.locator('span').first();
-    await expect(place).toBeVisible();
-    const long = 'a-service-with-a-name-that-is-far-too-long-for-its-column';
-    await name.evaluate((e, long) => {
-      e.textContent = long;
-    }, long);
-    const fits = () => name.evaluate((e) => e.scrollWidth <= e.clientWidth);
-    // The card's own height: the focus may scroll the page, and the name lies over what is below.
-    const height = () => page.locator('[data-log-places]').evaluate((e) => e.clientHeight);
-    const before = await height();
-    expect(await fits()).toBe(false);
-    await page.getByRole('combobox', { name: 'Search the logs' }).focus();
-    await place.focus();
-    // The ring and the whole name are for the keyboard.
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Tab');
-    await expect(place).toBeFocused();
-    expect(await fits()).toBe(true);
-    expect(await height()).toBe(before);
-  });
-
   test('a click changes the text, which lights up, and Back undoes it', async ({ page }) => {
     await result(page);
     const value = page.locator('[data-field="status"]').getByRole('row').filter({ hasText: '504' });
@@ -110,9 +82,8 @@ test.describe('e2e:log-page', () => {
   test('the signs of a query are shown as typed, and the suggestions wait for a key', async ({
     page,
   }) => {
-    await open(page, '/t/demo/query/logql');
-    await page.getByRole('button', { name: /^stub/ }).click();
-    await expect(rows(page)).toHaveCount(30);
+    await result(page);
+    await page.keyboard.press('/');
     await expect(box(page)).toBeFocused();
     const list = page.getByRole('listbox', { name: 'Suggestions' });
     await expect(list).toBeHidden();
@@ -220,10 +191,7 @@ test.describe('e2e:log-page', () => {
       await expect(rows(page)).toHaveCount(30);
       expect(await violations(page)).toEqual([]);
       await open(page, '/t/demo/query/logql');
-      await expect(page.getByRole('button', { name: /^stub/ })).toContainText('48.2k');
-      // Its numbers in words, beside it.
-      await page.getByRole('button', { name: /^stub/ }).hover();
-      await expect(page.getByRole('tooltip')).toHaveText('9,160 errors in 48,210 lines');
+      await expect(rows(page)).toHaveCount(30);
       expect(await violations(page)).toEqual([]);
     });
   }
@@ -267,7 +235,7 @@ test.describe('e2e:log-page', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await open(page, '/t/demo/query/logql');
-    await expect(page.getByRole('button', { name: /^stub/ })).toBeVisible();
+    await expect(rows(page).first()).toBeVisible();
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('main *')]
@@ -282,6 +250,54 @@ test.describe('e2e:log-page', () => {
 test.describe('e2e:log-page no lines', () => {
   test.skip(PREVIEW, NEEDS_BFF);
   test.use({ baseURL: HTTP_BFF });
+
+  test('without a query for everything: why, and places, whose name shows whole on focus', async ({
+    page,
+  }) => {
+    await page.route(
+      (u) => u.pathname === '/api/dash/v1/query/logql/begin',
+      (route) =>
+        route.fulfill({
+          json: {
+            text: null,
+            label: null,
+            without: [],
+            covers: 'unknown',
+            measured: { from: 0, to: 1 },
+            pending: false,
+            reason: 'refused',
+            as_of: 1,
+          },
+        }),
+    );
+    await page.addInitScript(() => {
+      localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/t/demo/query/logql');
+    const place = page.locator('[data-log-places] li button').first();
+    const name = place.locator('span').first();
+    await expect(place).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Too much for the source' })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    const long = 'a-service-with-a-name-that-is-far-too-long-for-its-column';
+    await name.evaluate((e, long) => {
+      e.textContent = long;
+    }, long);
+    const fits = () => name.evaluate((e) => e.scrollWidth <= e.clientWidth);
+    // The card's own height: the focus may scroll the page, and the name lies over what is below.
+    const height = () => page.locator('[data-log-places]').evaluate((e) => e.clientHeight);
+    const before = await height();
+    expect(await fits()).toBe(false);
+    await page.getByRole('combobox', { name: 'Search the logs' }).focus();
+    await place.focus();
+    // The ring and the whole name are for the keyboard.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(place).toBeFocused();
+    expect(await fits()).toBe(true);
+    expect(await height()).toBe(before);
+  });
 
   for (const [what, words] of [
     ['of many words', 'the payment of the order was refused by the bank '.repeat(4).trim()],

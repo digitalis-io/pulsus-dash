@@ -76,7 +76,7 @@ When an edit can't be made, `ok` is `false`, with a `reason`:
 
 | `reason` | |
 |---|---|
-| `needs-label` | The database refuses a query without a label that has a value: choose a service first, or keep the last one |
+| `needs-label` | The database refuses a query without a label that has a value, and the one for everything isn’t there (`everything`), or is what would be taken away |
 | `taken-away` | A stage takes the field away, and a condition before it would change what later stages see, or nobody can tell what it would find |
 | `metric`, `by-hand` | The query counts lines (for `countQuery` also one with `unwrap`), or doesn't begin with a selector: change its text |
 | `unfinished` | The selector isn't closed, or words that are no stage are in the way |

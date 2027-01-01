@@ -19,6 +19,8 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
+| `explore/logs/useBegin.ts` | The query for everything, and what the page says of it |
+| `editor/lang/logql/everything.ts` | Puts that query into one without a place to look in, and finds it again |
 | `explore/logs/useLogFields.ts` | The reads of fields, values and labels |
 | `explore/query/readGate.ts`, `explore/logs/gatedApi.ts` | At most four reads at once, and which comes first |
 | `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
@@ -29,6 +31,19 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 
 The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
 load or a board.
+
+## The query for everything
+
+[T09-030](../../designs/technical/T09-query-editors.md#t09-030--nothing-has-to-be-chosen-first). `useBegin` asks `POST query/logql/begin` ([T07-042](../server/pulsusdb.md#a-query-of-everything-t07-042)) when the
+query or the typed text has no label with a value, when some label has any value (`=~".+"`), and when an edit wants one. A query with a place of its own asks nothing. While the answer is `pending` it
+asks again every 2 s, 30 times at most. Each range, label filter, tenant and **Refresh now** is a question of its own.
+
+- **`fill` puts it into the address** in place of an empty query, or of an older one for everything (`given`), without a step: Undo never stops at an empty page. A text that was typed
+  meanwhile stays in the field (`LogQueryControl.value` holds the field back).
+- **`editQuery` takes it as `everything`.** It is put into a text without a place, and when an edit takes the last label away. The first *is* on a label takes its matchers out, if the one with any value
+  is among them. Without it such an edit is refused with `needs-label`.
+- **What waits:** a row of a text in `LineTexts` (`waits`), the words in the box (`waits: 'place'`), any other press (`later`). Each runs once the query is there, unless the text has been changed since.
+- **What the page says** follows from the query's text and the answer alone (`everythingNote`), so a reload and a link have it too. An alert made of it gets the sentence in its `prefill.note`.
 
 ## A click
 
@@ -67,11 +82,11 @@ that makes an edit and says whether it could, and what the source said of the qu
 ## The box
 
 - While the fields of the query aren't known, words run at once and `field:value` stays in the box. It goes on by itself when the fields are there.
-- Before any query only the labels are known. Other names wait until a place is chosen, since they may be fields.
+- Before the query for everything is there only the labels are known. Other names wait for the fields, since they may be some.
 - `level:` means the field that the server names as the level's. Before that is known it waits; it is never taken for a label called `level`.
 - The suggestions open on a press into the box, on typing and on the arrow keys, not when a click elsewhere or `/` puts the focus there: they would cover the query and the fields.
 - Suggestions come from the fields of the sample; the values of the field that is typed are asked for (`field-values`, or the label's values before any query).
-- **A slash before the first word** is left out when a filter follows (`/level:error`): the box has the focus after a place is chosen, and `/` is its key. A path stays text.
+- **A slash before the first word** is left out when a filter follows (`/level:error`): `/` is the key to the box, which may have the focus already. A path stays text.
 
 ## The fields
 
@@ -102,12 +117,13 @@ that makes an edit and says whether it could, and what the source said of the qu
 
 | Read | When | Rank |
 |---|---|---|
+| The query for everything (`logql/begin`) | Without a place to look in, or for what is said of one about everything | 0 |
 | Lines (`logql/range`) | Each run; pages while scrolling | 0 |
 | Volume | Each run, but not for a query that counts | 1 |
 | Fields | Once the lines are there | 1 |
 | Values of an open field: the level, one with values taken in, one with more values than the sample gives, one opened by hand. Of a typed field | With the fields; on opening; on typing `field:` | 2 |
-| Names and values of labels | Once a visit and range; for the places and the box | 2 |
-| Lines and errors of the places (`logql/places`, one read) | At the start, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
+| Names and values of labels | Once a visit and range; values only for the places and the box | 2 |
+| Lines and errors of the places (`logql/places`, one read) | With the places, up to a day; again when an auto-refresh has moved the range by a minute, and on the next visit when the count wasn't finished. Cancelled when a place is chosen | 2 |
 | Lines without one of the filters (`fields`) | When nothing was found: one after the other from the last, four at most, until there are lines | 1 |
 
 - **`ReadGate` lets four run at once.** The others wait by rank. A read that is cancelled gives its place back at once, and never starts if it was still waiting. Reads of alerts
@@ -123,11 +139,12 @@ that makes an edit and says whether it could, and what the source said of the qu
 | Another query | The lines, bars and fields from before, dimmed (`data-old`), never across tenants or label filters |
 | Slow, from 3 s | How long, "Last 15 minutes", Stop, over the lines |
 | Stopped | The lines from before, "Read again" |
-| Too many streams | Values of a label to look in: the best of `PLACES` that the query doesn't pin down. No shorter time, as that doesn't help |
+| Too many streams | Values of a label to look in: the best of `PLACES` that the query doesn't pin down. No shorter time, as that doesn't help. *Leave out* the values that `begin` found too large, unless the query names that label itself |
 | Too much for other reasons, or too late | A shorter time, errors only, or again |
 | No lines | `inTheWay` looks for the filter that leaves none: how many lines there are without it, and a button for that. When none alone does, a longer range is the main button. The buttons come with the answer, so none changes under the pointer |
 | An error in the text | Underlined and said below; "Add the closing bracket" when that is it. Lines from before stay |
-| No query | The same places as above, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list, and as of when the numbers are once they are 5 minutes behind the range |
+| No query yet | Grey rows; from 3 s on how long |
+| No query for everything | Why, *Try again* if that can help, and the same places as above, of any label, with their errors and lines. A place without says why: none in this time, too many streams, or not counted yet. In short beside the name, in words for screen readers and as a hint on hover and focus. A count that failed, or a range over a day, is said above the list, and as of when the numbers are once they are 5 minutes behind the range |
 | Too many streams, in a query that a click can't change | What to change in its text, and no places (`takesPlace`) |
 | Stopped or failed on the first read | No grey rows, and nothing says that it is read |
 
@@ -138,9 +155,11 @@ that makes an edit and says whether it could, and what the source said of the qu
 | Gate | |
 |---|---|
 | `unit:log-page` | `explore/logs/*.test.ts`, `logs/lineField.test.ts`, `pages/explore/LogsPage.query.test.tsx` |
+| `unit:logs-open`, `unit:logql-everything` | `pages/explore/LogsPage.open.test.tsx`, `editor/lang/logql/everything.test.ts` |
 | `unit:log-page truth` | `pages/explore/LogsPage.truth.test.tsx`: whose numbers show, Undo, nothing typed is lost, buttons that work |
 | `unit:editor-typed-on` | `editor/typedOn.test.tsx` |
 | `unit:log-fields-page` | `api/http/logFields.test.ts` |
 | `unit:logs-page` | `pages/explore/LogsPage*.test.tsx`: the run, the address, the cards |
 | `e2e:log-page` | `e2e/log-page.spec.ts`: the lit change, nothing moves, axe in both themes, the sheet on a phone |
+| `e2e:logs-open` | `e2e/logs-open.spec.ts`: lines at once, wide and on a phone; a text that waits |
 | `e2e:keyboard` L33 | `e2e/keyboardExplore.ts` |
