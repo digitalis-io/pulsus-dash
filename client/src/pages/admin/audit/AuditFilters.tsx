@@ -13,7 +13,7 @@ import { Menu, MenuItem } from '../../../kit/Menu';
 import { Popover } from '../../../kit/Popover';
 import { Select, type SelectOption } from '../../../kit/Select';
 import { AUDIT_CHANGES, AUDIT_KINDS } from '../../../state/useAuditParams';
-import { tau, thing } from './auditText';
+import { tau, thing } from './words';
 
 const ALL = 'all';
 

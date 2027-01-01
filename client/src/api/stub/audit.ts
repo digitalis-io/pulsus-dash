@@ -42,16 +42,23 @@ const CHANGE: Readonly<Record<string, AuditChange>> = {
   open: 'access',
   close: 'access',
   export: 'access',
+  refused: 'access',
   kek_rewrap: 'system',
 };
 const OWN_ID: readonly string[] = ['board', 'folder', 'contact_point', 'saved_query'];
 const NOT_LOOKED_UP: readonly string[] = ['annotation', 'secret', 'data_key', 'alert_instance'];
 
-function made(self: Person): readonly StubAuditEntry[] {
+function made(self: Person, now: number): readonly StubAuditEntry[] {
   const ben: Person = { kind: 'user', id: 'u-ben', name: 'Ben Falk' };
   const robot: Person = { kind: 'service_account', id: 's-terraform', name: 'terraform' };
   const server: Person = { kind: 'system', name: 'System' };
+  const nobody: Person = { kind: 'nobody', name: 'Unknown' };
+  const vic: Person = { kind: 'user', id: 'u-vic', name: 'Vic Marsh' };
   const plan = { token: { id: 't-prod', name: 'production' }, address: '192.0.2.17' };
+  const span = (minutesAgo: number) => {
+    const to = now - (minutesAgo + 1) * 60_000;
+    return { from: to - 190_000, to };
+  };
   const set = (path: string, from: unknown, value: unknown) => [
     { op: 'test', path, value: from },
     { op: 'replace', path, value },
@@ -155,6 +162,49 @@ function made(self: Person): readonly StubAuditEntry[] {
       values: { role: ['viewer', 'editor'] },
       diff: { role: ['viewer', 'editor'] },
     },
+    {
+      minutesAgo: 6 * H,
+      by: nobody,
+      action: 'sign_in.refused',
+      on: 'user:u-ben',
+      name: 'Ben Falk',
+      exists: true,
+      values: {
+        count: 1412,
+        ...span(6 * H),
+        reasons: { failed: 9, throttled: 1403 },
+        addresses: [
+          { address: '203.0.113.9', atLeast: 1390 },
+          { address: '2001:db8:7::/64', atLeast: 12 },
+        ],
+        moreAddresses: true,
+      },
+    },
+    {
+      minutesAgo: 6 * H + 1,
+      by: vic,
+      action: 'access.refused',
+      on: 'organisation:o-1',
+      exists: true,
+      values: {
+        count: 5,
+        ...span(6 * H + 1),
+        reasons: { 'board.write': 5 },
+        addresses: [{ address: '192.0.2.44', atLeast: 5 }],
+      },
+    },
+    {
+      minutesAgo: 6 * H + 2,
+      by: nobody,
+      action: 'token.refused',
+      on: 'token:',
+      values: {
+        count: 40,
+        ...span(6 * H + 2),
+        reasons: { 'token.invalid': 40 },
+        addresses: [{ address: '203.0.113.9', atLeast: 40 }],
+      },
+    },
     { minutesAgo: D, by: self, action: 'board.update', on: 'board:b-priv', withheld: true },
     {
       minutesAgo: D + 30,
@@ -252,7 +302,7 @@ export class StubAudit implements AuditApi {
     private readonly now: () => number,
     self: { readonly id: string; readonly name: string },
   ) {
-    this.reset(made({ kind: 'user', id: self.id, name: self.name }));
+    this.reset(made({ kind: 'user', id: self.id, name: self.name }, this.now()));
   }
 
   /** Newest first. */
@@ -293,7 +343,7 @@ export class StubAudit implements AuditApi {
       const at = Date.parse(e.at);
       return (
         at >= w.fromMs &&
-        at < w.toMs &&
+        (w.toMs === null || at < w.toMs) &&
         isOne(f.actor, e.actor.id) &&
         isOne(f.token, e.token?.id) &&
         isOne(f.change, e.change) &&

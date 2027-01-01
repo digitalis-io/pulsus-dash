@@ -4,7 +4,7 @@
  */
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, type JSX } from 'react';
-import type { AuditEntry, AuditFilter } from '../../../api/audit';
+import type { AuditEntry, AuditFilter, AuditWindow } from '../../../api/audit';
 import { useApi, useSession } from '../../../app/providers';
 import { formatDate, formatMoment } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
@@ -25,7 +25,8 @@ import rows from '../../shared/history/Rows.module.css';
 import styles from './Audit.module.css';
 import { AuditFilters } from './AuditFilters';
 import { AuditRow, type AuditContext } from './AuditRows';
-import { reasonOf, tau, thing } from './auditText';
+import { reasonOf } from './auditText';
+import { tau, thing } from './words';
 import { useAuditExport } from './useAuditExport';
 
 const timeOf = (e: AuditEntry): number => Date.parse(e.at);
@@ -41,13 +42,15 @@ export function AuditPage(): JSX.Element {
   const { entry: open, ...chosen } = params;
   const filter: AuditFilter = chosen;
   const heading = useId();
-  const { fromMs, toMs } = w;
+  // "Now" is when the page was opened or refreshed. What was done since is there too: somebody comes here to see what they just did.
+  const read: AuditWindow = { fromMs: w.fromMs, toMs: search.to === 'now' ? null : w.toMs };
   const exporting = useAuditExport();
   const q = useInfiniteQuery({
-    queryKey: ['audit', filter, fromMs, toMs],
+    // By the time as it was asked for: of "the last 30 days" the list stays while it is read again, also when that fails.
+    queryKey: ['audit', filter, search.from, search.to],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
-      (await api.audit()).list(filter, { fromMs, toMs }, pageParam, signal),
+      (await api.audit()).list(filter, read, pageParam, signal),
     getNextPageParam: (last) => (last.more ? last.items.at(-1)?.id : undefined),
     // The list stays until the next one is there.
     placeholderData: keepPreviousData,
@@ -61,8 +64,8 @@ export function AuditPage(): JSX.Element {
     void refetch();
   }, [manualEpoch, refetch]);
 
-  const read = q.data?.pages;
-  const entries = useMemo(() => read?.flatMap((p) => p.items) ?? [], [read]);
+  const all = q.data?.pages;
+  const entries = useMemo(() => all?.flatMap((p) => p.items) ?? [], [all]);
   const days = useMemo(
     () => byDay(entries, timeOf, (ms) => formatDate(ms, timeZone)),
     [entries, timeZone],
@@ -73,7 +76,7 @@ export function AuditPage(): JSX.Element {
     <LoadFailed
       load={{ busy: q.isFetching, again: q.errorUpdateCount > 1, retry: () => void refetch() }}
     >
-      {tau(reasonOf(q.error) === 'audit.slow' ? 'slow' : read === undefined ? 'failed' : 'old')}
+      {tau(reasonOf(q.error) === 'audit.slow' ? 'slow' : all === undefined ? 'failed' : 'old')}
     </LoadFailed>
   );
   const context: AuditContext = {
@@ -87,8 +90,8 @@ export function AuditPage(): JSX.Element {
     },
   };
   const span = {
-    from: formatMoment(fromMs, now, timeZone),
-    to: formatMoment(toMs, now, timeZone),
+    from: formatMoment(w.fromMs, now, timeZone),
+    to: formatMoment(w.toMs, now, timeZone),
   };
   const nameOf = (what: 'actor' | 'token' | 'thing'): string | undefined => {
     const [e] = entries;
@@ -104,7 +107,7 @@ export function AuditPage(): JSX.Element {
         nameOf={nameOf}
         hasPeople={canSignOut}
         isExporting={exporting.isBusy}
-        onExport={(format) => void exporting.run(filter, { fromMs, toMs }, format)}
+        onExport={(format) => void exporting.run(filter, read, format)}
         onStop={exporting.stop}
       />
       <p role="status" className={cx(pages['muted'], styles['said'])}>
@@ -112,7 +115,7 @@ export function AuditPage(): JSX.Element {
       </p>
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       {q.isError && !q.isFetchNextPageError && failed}
-      {read === undefined ? (
+      {all === undefined ? (
         !q.isError && (
           <p className={cx(pages['muted'])} aria-busy="true">
             {tau('loading')}

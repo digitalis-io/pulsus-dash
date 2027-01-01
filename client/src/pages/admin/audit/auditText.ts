@@ -5,13 +5,11 @@
 import type { AuditEntry } from '../../../api/audit';
 import { ApiError } from '../../../api/types';
 import { formatMoment } from '../../../i18n/format';
-import { auditActions, auditMessages, auditThings } from '../../../i18n/messages.audit';
+import { auditActions } from '../../../i18n/messages.audit';
 import { fill, t, type MessageId } from '../../../i18n/t';
 import type { When } from '../../shared/history/changeText';
-
-export type AuditTextId = keyof typeof auditMessages;
-export const tau = (id: AuditTextId, values?: Readonly<Record<string, string | number>>): string =>
-  fill(auditMessages[id], values);
+import { refusedFrom, refusedOf, refusedSentence } from './refused';
+import { own, tau, thing } from './words';
 
 /** The `hint.reason` of a refusal, or ''. */
 export function reasonOf(e: unknown): string {
@@ -20,18 +18,12 @@ export function reasonOf(e: unknown): string {
   return typeof reason === 'string' ? reason : '';
 }
 
-const own = <V>(of: Readonly<Record<string, V>>, key: string): V | undefined =>
-  Object.hasOwn(of, key) ? of[key] : undefined;
-
-/** "the board Checkout", or "a board" when nobody can say which. */
-export function thing({ kind, name }: { readonly kind: string; readonly name?: string }): string {
-  const [named, some] = own(auditThings, kind) ?? [kind, kind];
-  return name === undefined || name === '' ? some : fill(named, { name });
-}
-
 /** What was done, without who. An action that only a newer server knows is named as it is. */
-export const sentence = (e: AuditEntry): string =>
-  fill(own(auditActions, e.action) ?? `${e.action}: {it}`, { it: thing(e.resource) });
+export function sentence(e: AuditEntry): string {
+  const refused = refusedOf(e);
+  if (refused !== null) return refusedSentence(e, refused);
+  return fill(own(auditActions, e.action) ?? `${e.action}: {it}`, { it: thing(e.resource) });
+}
 
 const roleName = (r: unknown): string => {
   const id = `role.${String(r)}`;
@@ -42,6 +34,8 @@ const roleName = (r: unknown): string => {
 
 /** What stands beside the sentence, from the few parts of the diff that a list has. */
 export function beside(e: AuditEntry, { now, timeZone }: When): string {
+  const refused = refusedOf(e);
+  if (refused !== null) return refusedFrom(refused);
   const v: Readonly<Record<string, unknown>> = e.values ?? {};
   const pair = (k: string): readonly [unknown, unknown] | null =>
     Array.isArray(v[k]) ? (v[k] as [unknown, unknown]) : null;

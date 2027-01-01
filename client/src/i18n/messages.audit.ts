@@ -84,6 +84,45 @@ export const auditActions: Readonly<Record<AuditAction, string>> = {
   'secret.dek_retire': 'Retired a key that no secret needs',
 };
 
+/** Attempts that were refused, summed up by the server: one and many. `{name}` is the user, the token or whoever was refused. */
+export const auditRefused = {
+  'signIn.known': ['A sign-in as {name} was refused', '{n} sign-ins as {name} were refused'],
+  'signIn.unknown': [
+    'A sign-in with an unknown e-mail was refused',
+    '{n} sign-ins with an unknown e-mail were refused',
+  ],
+  'signIn.others': ['A sign-in of {others} was refused', '{n} sign-ins of {others} were refused'],
+  'token.known': ['The token {name} was refused once', 'The token {name} was refused {n} times'],
+  'token.gone': ['A token was refused once', 'A token was refused {n} times'],
+  'token.unknown': [
+    'A request with an unknown token was refused',
+    '{n} requests with an unknown token were refused',
+  ],
+  'token.others': [
+    'A request with the tokens of {others} was refused',
+    '{n} requests with the tokens of {others} were refused',
+  ],
+  'access.known': ['{name} was refused once: {why}', '{name} was refused {n} times: {why}'],
+  'access.others': [
+    'A request of {others} was refused: {why}',
+    '{n} requests of {others} were refused: {why}',
+  ],
+} as const satisfies Readonly<Record<string, readonly [string, string]>>;
+
+/** Why; of `access.refused` every other reason is the name of a permission. */
+export const auditReasons: Readonly<Record<string, string>> = {
+  failed: 'wrong password or unknown person',
+  throttled: 'too many attempts',
+  'token.invalid': 'unknown token',
+  'token.malformed': 'a token in a wrong form',
+  'token.misplaced': 'a token where none belongs',
+  'token.expired': 'the token had ended',
+  'token.revoked': 'the token was revoked',
+  'token.throttled': 'too many unknown tokens',
+  'bearer.unknown': 'not a token of ours',
+  'token.not_allowed': 'not allowed with a token',
+};
+
 /** A thing with its name, and without. */
 export const auditThings: Readonly<Record<AuditKind, readonly [string, string]>> = {
   board: ['the board {name}', 'a board'],
@@ -204,6 +243,19 @@ export const auditMessages = {
   added: '{what} was added: {to}',
   yes: 'yes',
   no: 'no',
+
+  // What was refused.
+  span: 'From {from} to {to}',
+  reason: '{what}: {n}',
+  permission: 'without the permission {name}',
+  atLeast: 'From {address}: at least {n}',
+  moreAddresses: 'And from other addresses',
+  'why.role': 'the role isn’t enough',
+  'why.token': 'not allowed with a token',
+  others: '{n} others',
+  other: '1 other',
+  fromOne: 'from {address}',
+  fromMany: 'from several addresses',
 
   // Beside the sentence.
   until: 'until {time}',

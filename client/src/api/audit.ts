@@ -42,10 +42,10 @@ export interface AuditFilter {
 
 export type AuditFormat = 'csv' | 'jsonl';
 
-/** From `fromMs` on, before `toMs`. */
+/** From `fromMs` on, before `toMs`; null: up to the newest. */
 export interface AuditWindow {
   readonly fromMs: number;
-  readonly toMs: number;
+  readonly toMs: number | null;
 }
 
 /** Errors: `unavailable` (`audit.slow` in the detail: it took too long), `forbidden`, `notFound`, `network`. */

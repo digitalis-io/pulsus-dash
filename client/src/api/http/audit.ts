@@ -19,7 +19,7 @@ const query = ({ change, kind, ...one }: AuditFilter, w: AuditWindow) => ({
   ...(change === '' ? {} : { change: [change] }),
   ...(kind === '' ? {} : { kind: [kind] }),
   from: Math.floor(w.fromMs),
-  to: Math.ceil(w.toMs),
+  ...(w.toMs === null ? {} : { to: Math.ceil(w.toMs) }),
 });
 
 export class HttpAudit implements AuditApi {

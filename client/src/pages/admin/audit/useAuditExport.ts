@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { AuditFilter, AuditFormat, AuditWindow } from '../../../api/audit';
 import { useApi } from '../../../app/providers';
 import { download } from '../../alerts/download';
-import { reasonOf, tau, type AuditTextId } from './auditText';
+import { reasonOf } from './auditText';
+import { tau, type AuditTextId } from './words';
 
 const SAYS: Readonly<Record<string, AuditTextId>> = {
   'audit.slow': 'slow',

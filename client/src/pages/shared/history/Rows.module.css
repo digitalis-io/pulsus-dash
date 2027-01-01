@@ -65,7 +65,7 @@
   --hue: var(--query-value);
 }
 
-.item[data-kind='delete'] {
+.item:is([data-kind='delete'], [data-kind='refused']) {
   --hue: var(--series-6);
 }
 

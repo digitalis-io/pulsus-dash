@@ -9,9 +9,13 @@ import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { locationOf, renderApp, T } from '../../../test/renderApp';
 import { seedWith } from '../../../test/seeds';
 
+let now = T;
 const MONTH = '?from=now-30d&to=now&refresh=off';
 let close = (): void => undefined;
-beforeEach(installResizeObserver);
+beforeEach(() => {
+  installResizeObserver();
+  now = T;
+});
 afterEach(() => {
   close();
   vi.restoreAllMocks();
@@ -31,7 +35,7 @@ async function start(query = '', o: { off?: boolean; permissions?: string[] } = 
     list,
     entry,
     open: () => {
-      const app = renderApp(`/t/demo/admin/audit${MONTH}${query}`, { api });
+      const app = renderApp(`/t/demo/admin/audit${MONTH}${query}`, { api, now: () => now });
       close = app.view.unmount;
       return app;
     },
@@ -71,7 +75,7 @@ describe('unit:audit-page: the list', () => {
     expect(row('Changed the contact point Payments on call')).toHaveTextContent('terraform');
     expect(row('Deleted the board Old capacity')).toHaveTextContent('Ben Falk');
     expect(list).toHaveBeenCalledTimes(1);
-    expect(list.mock.calls[0]?.[1]).toEqual({ fromMs: T - 30 * 86_400_000, toMs: T });
+    expect(list.mock.calls[0]?.[1]).toEqual({ fromMs: T - 30 * 86_400_000, toMs: null });
   });
 
   it('reads older ones when asked, each once, and says so when it can’t', async () => {
@@ -92,14 +96,27 @@ describe('unit:audit-page: the list', () => {
     expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
   });
 
-  it('asks again on Refresh, once', async () => {
+  it('asks again on Refresh, once, and has what was done since', async () => {
     const { user, list } = await open();
+    now += 60_000;
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     await waitFor(() => {
       expect(list).toHaveBeenCalledTimes(2);
     });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(list).toHaveBeenCalledTimes(2);
+    expect(list.mock.calls[1]?.[1]).toEqual({ fromMs: now - 30 * 86_400_000, toMs: null });
+  });
+
+  it('reads a time in the past to its end', async () => {
+    const { open: go, list } = await start();
+    const { router } = go();
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const [from, to] = [T - 3 * 86_400_000, T - 86_400_000];
+    await act(() => router.navigate(`/t/demo/admin/audit?from=${iso(from)}&to=${iso(to)}`));
+    await waitFor(() => {
+      expect(list.mock.calls.at(-1)?.[1]).toEqual({ fromMs: from, toMs: to });
+    });
   });
 
   it.each([
@@ -118,6 +135,7 @@ describe('unit:audit-page: the list', () => {
   it('keeps the list when it can’t be read again, and says that it may be old', async () => {
     const { user, list } = await open();
     list.mockRejectedValue(failure());
+    now += 60_000;
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     expect(await screen.findByText(/What you see may be old/)).toBeInTheDocument();
     expect(rows()).toHaveLength(50);
@@ -127,9 +145,9 @@ describe('unit:audit-page: the list', () => {
 describe('unit:audit-page: the filters', () => {
   it('asks the server once for each, and has them in the address', async () => {
     const { user, router, list } = await open();
-    await pick(user, / Who$/, 'terraform');
-    await pick(user, / Change$/, 'Changed');
-    await pick(user, / Kind$/, 'Contact points');
+    await pick(user, /^Who /, 'terraform');
+    await pick(user, /^Change /, 'Changed');
+    await pick(user, /^Kind /, 'Contact points');
     await waitFor(() => {
       expect(rows()).toHaveLength(1);
     });
@@ -137,10 +155,10 @@ describe('unit:audit-page: the filters', () => {
       '/t/demo/admin/audit?from=now-30d&to=now&refresh=off&actor=s-terraform&change=change&kind=contact_point',
     );
     expect(list).toHaveBeenCalledTimes(4);
-    await pick(user, / Who$/, 'All');
+    await pick(user, /^Who /, 'All');
     expect(locationOf(router)).not.toContain('actor');
     await act(() => router.navigate(-1));
-    expect(screen.getByRole('button', { name: / Who$/ })).toHaveTextContent('terraform');
+    expect(screen.getByRole('button', { name: /^Who / })).toHaveTextContent('terraform');
   });
 
   it('shows only one thing, one person or one token, and everything again', async () => {
@@ -185,19 +203,19 @@ describe('unit:audit-page: the filters', () => {
     let late: (l: AuditList) => void = () => undefined;
     const old = await store.list(NO_AUDIT_FILTER, { fromMs: 0, toMs: T });
     list.mockImplementationOnce(() => new Promise<AuditList>((r) => (late = r)));
-    await pick(user, / Kind$/, 'Folders');
+    await pick(user, /^Kind /, 'Folders');
     await waitFor(() => {
       expect(screen.getByRole('region', { name: /Changes/ })).toHaveAttribute('aria-busy', 'true');
     });
-    await pick(user, / Kind$/, 'Users');
+    await pick(user, /^Kind /, 'Users');
     await waitFor(() => {
-      expect(rows()).toHaveLength(2);
+      expect(rows()).toHaveLength(3);
     });
     await act(async () => {
       late(old);
       await Promise.resolve();
     });
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
   });
 });
 
@@ -245,6 +263,20 @@ describe('unit:audit-page: a row', () => {
     expect(entry).not.toHaveBeenCalled();
   });
 
+  it('says of refused attempts when, why and from where, without asking', async () => {
+    const { user, entry } = await open();
+    const r = row('1,412 sign-ins as Ben Falk were refused');
+    expect(r).toHaveAttribute('data-kind', 'refused');
+    await unfold(user, r);
+    expect(r).toHaveTextContent(/Too many attempts: 1,403.*at least 1,390.*other addresses/);
+    expect(entry).not.toHaveBeenCalled();
+    // Nobody has the e-mail or the token: there is nothing to show more of.
+    const unknown = row('40 requests with an unknown token were refused');
+    await user.click(within(unknown).getByRole('button', { name: /^Show what changed/ }));
+    await within(unknown).findByText('Unknown token: 40');
+    expect(within(unknown).queryByRole('button', { name: /^Only/ })).toBeNull();
+  });
+
   it('says so when the exact change can’t be read, and keeps the rest', async () => {
     const { user, entry } = await open();
     entry.mockRejectedValue(failure());
@@ -290,7 +322,7 @@ describe('unit:audit-page: who may', () => {
     const { user, api } = await open('', { off: true });
     const people = vi.spyOn(api, 'users');
     expect(screen.getByText('Sign-in is off: every entry says Local user.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: / Who$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Who / })).toBeNull();
     await unfold(user, row('Deleted the board Old capacity'));
     expect(screen.queryByRole('button', { name: /^Only Ben/ })).toBeNull();
     expect(people).not.toHaveBeenCalled();
@@ -329,11 +361,11 @@ describe('unit:audit-page: the export', () => {
     await choose(user, 'As a table (CSV)');
     expect(await screen.findByText('Saved as audit-log.csv.')).toBeInTheDocument();
     expect(ask.mock.calls[0]?.[0]).toMatchObject({ kind: 'user', actor: '' });
-    expect(ask.mock.calls[0]?.[1]).toEqual({ fromMs: T - 30 * 86_400_000, toMs: T });
+    expect(ask.mock.calls[0]?.[1]).toEqual({ fromMs: T - 30 * 86_400_000, toMs: null });
     await choose(user, 'As lines of JSON');
     await screen.findByText('Saved as audit-log.jsonl.');
     expect(saved.map((s) => s.name)).toEqual(['audit-log.csv', 'audit-log.jsonl']);
-    expect(await saved[1]?.file.text()).toMatch(/"end":true,"entries":2\}\n$/);
+    expect(await saved[1]?.file.text()).toMatch(/"end":true,"entries":3\}\n$/);
   });
 
   it.each([

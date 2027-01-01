@@ -14,7 +14,9 @@ import { At, Fact, More, Who } from '../../shared/history/Parts';
 import rows from '../../shared/history/Rows.module.css';
 import type { AuditParams } from '../../../state/useAuditParams';
 import styles from './Audit.module.css';
-import { beside, exactly, pageOf, sentence, tau } from './auditText';
+import { refusedLines, refusedOf } from './refused';
+import { beside, exactly, pageOf, sentence } from './auditText';
+import { tau } from './words';
 
 export interface AuditContext extends When {
   /** The id of who looks. */
@@ -52,7 +54,9 @@ function What({
 }): JSX.Element | null {
   const api = useApi();
   const facts = sentences(e.facts?.items ?? [], context);
-  const isAsked = !e.withheld && facts.length === 0 && e.hasDiff;
+  // The list has all of it.
+  const refused = refusedOf(e);
+  const isAsked = !e.withheld && refused === null && facts.length === 0 && e.hasDiff;
   const q = useQuery({
     queryKey: ['auditEntry', e.id],
     queryFn: async ({ signal }) => (await api.audit()).entry(e.id, signal),
@@ -68,7 +72,8 @@ function What({
     ) : (
       <p aria-busy="true">{tau('loading')}</p>
     );
-  const words = exactly(q.data?.diff, context);
+  const words =
+    refused === null ? exactly(q.data?.diff, context) : refusedLines(refused, context.timeZone);
   const more = e.facts?.more ?? 0;
   if (facts.length === 0 && words.length === 0) return null;
   return (
@@ -94,9 +99,11 @@ function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContex
   const page = pageOf(resource);
   const about: readonly (readonly [string, ReactNode])[] = [
     [tau('when'), `${formatDate(ms, context.timeZone)}, ${formatTime(ms, context.timeZone)}`],
-    ...(e.address === undefined ? [] : [[tau('from'), e.address] as const]),
+    ...(e.address === undefined || refusedOf(e) !== null
+      ? []
+      : [[tau('from'), e.address] as const]),
     ...(token === undefined ? [] : [[tau('withToken'), token.name ?? token.id] as const]),
-    [tau('id'), resource.id],
+    ...(resource.id === '' ? [] : [[tau('id'), resource.id] as const]),
     ...(e.requestId === undefined ? [] : [[tau('request'), e.requestId] as const]),
   ];
   const { id: who } = actor;
@@ -113,17 +120,19 @@ function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContex
       </dl>
       <div className={cx(styles['does'])}>
         {page !== null && <ButtonLink to={context.to(page)}>{tau('openIt')}</ButtonLink>}
-        <Button
-          onPress={() => {
-            const isOwn = resource.subject !== undefined;
-            context.filter({
-              subject: resource.subject ?? '',
-              resource: isOwn ? '' : `${resource.kind}:${resource.id}`,
-            });
-          }}
-        >
-          {tau('onlyThis')}
-        </Button>
+        {resource.id !== '' && (
+          <Button
+            onPress={() => {
+              const isOwn = resource.subject !== undefined;
+              context.filter({
+                subject: resource.subject ?? '',
+                resource: isOwn ? '' : `${resource.kind}:${resource.id}`,
+              });
+            }}
+          >
+            {tau('onlyThis')}
+          </Button>
+        )}
         {context.hasPeople && who !== undefined && (
           <Button
             onPress={() => {
@@ -154,10 +163,11 @@ export function AuditRow({
   const [first] = facts;
   const left = facts.length - 1 + (e.facts?.more ?? 0);
   const aside = beside(e, context);
+  const kind = e.action.endsWith('.refused') ? 'refused' : MARKS[e.change];
   return (
     <li
       className={cx(rows['item'])}
-      data-kind={MARKS[e.change]}
+      data-kind={kind}
       data-entry={e.id}
       data-open={isOpen ? '' : undefined}
     >
@@ -172,7 +182,7 @@ export function AuditRow({
         >
           <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} />
         </Button>
-        <Mark kind={MARKS[e.change]} />
+        <Mark kind={kind} />
         <span />
         <div className={cx(rows['what'])}>
           <span className={cx(rows['fact'], rows['main'], rows['plain'])}>

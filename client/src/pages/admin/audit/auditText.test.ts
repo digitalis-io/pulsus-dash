@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { AuditAction, AuditEntry } from '../../../api/audit';
 import { auditActions, auditKinds, auditThings } from '../../../i18n/messages.audit';
 import { AUDIT_KINDS } from '../../../state/useAuditParams';
-import { beside, exactly, pageOf, reasonOf, sentence, thing } from './auditText';
+import { beside, exactly, pageOf, reasonOf, sentence } from './auditText';
+import { thing } from './words';
 import { ApiError } from '../../../api/types';
 
 const WHEN = { now: Date.UTC(2026, 10, 19, 13, 3), timeZone: 'Europe/London' };

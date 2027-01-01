@@ -45,13 +45,17 @@ describe('unit:audit-api', () => {
   it('asks with the filters that are set, for the whole of the time, and page after page', async () => {
     const { api, asked, client } = audit(() => json({ items: [], more: false }));
     await api.list(NONE, W);
-    await api.list({ ...NONE, actor: 'u-1', change: 'delete', kind: 'board' }, W, '77');
+    await api.list(
+      { ...NONE, actor: 'u-1', change: 'delete', kind: 'board' },
+      { ...W, toMs: null },
+      '77',
+    );
     await api.list({ ...NONE, token: 't-1', resource: 'alert_rule:a b' }, W);
     await (await new HttpApi(client).audit()).list({ ...NONE, subject: 's-1' }, W);
     await api.entry('77');
     expect(asked).toEqual([
       '?from=1000&to=2001',
-      '?actor=u-1&change=delete&kind=board&from=1000&to=2001&before=77',
+      '?actor=u-1&change=delete&kind=board&from=1000&before=77',
       '?token=t-1&resource=alert_rule:a b&from=1000&to=2001',
       '?subject=s-1&from=1000&to=2001',
       '/77',

@@ -36,6 +36,8 @@ export function Who({
           <Icon name="key" />
         ) : author.kind === 'system' ? (
           <Icon name="server" />
+        ) : author.kind === 'nobody' ? (
+          <Icon name="lock" />
         ) : (
           initials(author.name)
         )}
