@@ -140,6 +140,7 @@ export const promPageMessages = {
   'chart.failed': 'The small chart couldn’t be read.',
 
   // What is chosen in a column, in short.
+  'said.hand': 'written by hand',
   'said.metric': 'none yet',
   'said.by': 'by {labels}',
   'said.without': 'by all but {labels}',

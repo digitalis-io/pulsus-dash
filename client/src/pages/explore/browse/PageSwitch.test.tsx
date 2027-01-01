@@ -46,6 +46,20 @@ describe('unit:query-switch', () => {
       );
     });
 
+  for (const p of PAGES)
+    it(`${p.path}: a press on the page that one is on changes nothing`, async () => {
+      const { router } = renderApp(
+        `/t/demo/query/${p.path}?${TIME}&q=${encodeURIComponent(p.q)}&f=region%3Deu`,
+      );
+      await screen.findByRole('navigation', { name: 'What to query' });
+      const before = router.state.location;
+      const here = pages().getByRole('link', { name: new RegExp(`^${p.word}`) });
+      expect(here).toHaveAttribute('href', `${before.pathname}${before.search}`);
+      fireEvent.click(here);
+      await act(() => Promise.resolve());
+      expect(router.state.location).toBe(before);
+    });
+
   it('goes from page to page with the time, and is there on each', async () => {
     const { router } = renderApp(`/t/demo/query/promql?${TIME}&q=up`);
     await screen.findByRole('navigation', { name: 'What to query' });

@@ -1,6 +1,6 @@
 /** Metrics, logs and traces beside each other, in the header in place of the page's title (SRF-093). The time goes along. */
 import { useEffect, useRef, type JSX } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { preloadRoute } from '../../../app/routeModules';
 import { tw } from '../../../i18n/messages.queryFrame';
 import { cx } from '../../../kit/cx';
@@ -33,6 +33,7 @@ export function PageSwitch(p: { readonly page: QueryPage }): JSX.Element {
 function Pages({ page }: { readonly page: QueryPage }): JSX.Element {
   const { tenant } = useShellRoute();
   const { search } = useTimeContext();
+  const now = useLocation();
   const here = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (isFollowed && document.activeElement === document.body) here.current?.focus();
@@ -44,7 +45,12 @@ function Pages({ page }: { readonly page: QueryPage }): JSX.Element {
         <Link
           key={id}
           ref={id === page ? here : undefined}
-          to={{ pathname: `/t/${tenant}/query/${path}`, search: contextSearchString(search) }}
+          // The page that one is on keeps its query and all else.
+          to={
+            id === page
+              ? { pathname: now.pathname, search: now.search }
+              : { pathname: `/t/${tenant}/query/${path}`, search: contextSearchString(search) }
+          }
           // The menu's entry is the one that is the page.
           aria-current={id === page ? 'true' : undefined}
           onPointerEnter={() => {
@@ -53,8 +59,11 @@ function Pages({ page }: { readonly page: QueryPage }): JSX.Element {
           onFocus={() => {
             preloadRoute(id);
           }}
-          onClick={() => {
-            isFollowed = id !== page;
+          onClick={(e) => {
+            // Into another tab or window: this page stays.
+            if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            if (id === page) e.preventDefault();
+            else isFollowed = true;
           }}
         >
           <Icon name={icon} />

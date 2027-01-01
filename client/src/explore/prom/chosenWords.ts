@@ -53,12 +53,20 @@ export function chosenWords(
   nameIn: (metric: string) => string,
   steps: readonly string[],
 ): ChosenWords {
+  // By hand, and not to be taken apart.
+  if (r.deep || (r.root === null && r.text.trim() !== '')) {
+    const hand = tq('said.hand');
+    return { metric: hand, label: hand, value: hand, function: hand };
+  }
+  const named = selectors.some(
+    (s) => s.metric === null && s.matchers.some((m) => m.label === '__name__'),
+  );
   const metrics = new Set(selectors.flatMap((s) => (s.metric === null ? [] : [nameIn(s.metric)])));
   const by = groupsOf(r.root);
   const without = by.length > 0 ? [] : leftOutOf(r.root);
   const values = [...filtersOf(selectors).values()].flatMap(filterWords);
   return {
-    metric: [...metrics].join(', ') || tq('said.metric'),
+    metric: [...metrics].join(', ') || tq(named ? 'said.hand' : 'said.metric'),
     label:
       by.length > 0
         ? tq('said.by', { labels: by.join(', ') })

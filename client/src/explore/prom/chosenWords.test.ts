@@ -33,6 +33,9 @@ describe('unit:query-frame the words of what is chosen', () => {
     ['up{a!="",b=""}', ['up', 'not grouped', 'a is there, b is missing', 'none']],
     ['up{a=~"|1"}', ['up', 'not grouped', 'a is missing, 1', 'none']],
     ['a{x="1"} / b{x="1"}', ['a, b', 'not grouped', 'x is 1', '/']],
+    // What can't be taken apart isn't "none".
+    ['sum(up', ['written by hand', 'written by hand', 'written by hand', 'written by hand']],
+    ['{__name__=~"http.*"}', ['written by hand', 'not grouped', 'any', 'none']],
   ] as const)
     it(q === '' ? 'nothing' : q, () => {
       expect(said(q)).toEqual(want);

@@ -5,7 +5,7 @@
 
 ## From one page to another
 
-**Metrics | Logs | Traces** stand at the top of each page, in place of its title. Press one to go there. The time range and the refresh go along; the query stays behind, and the browser's Back brings it back. In a narrow window only the
+**Metrics | Logs | Traces** stand at the top of each page, in place of its title. Press one to go there. The time range and the refresh go along; the query that ran stays behind with its board's filters, and the browser's Back brings both back; text that you typed and didn't run is not kept. Pressing the page that you are on changes nothing. In a narrow window only the
 signs of the three are there. The menu at the left has the same three.
 
 ## What you can do

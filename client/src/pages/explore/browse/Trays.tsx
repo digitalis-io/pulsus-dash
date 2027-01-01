@@ -155,7 +155,13 @@ export function Trays(p: TraysProps): JSX.Element {
   useEffect(() => {
     const id = goTo.current;
     goTo.current = null;
-    if (id !== null && !isFolded && !context.into(id)) context.search(id);
+    if (id === null || isFolded || context.into(id)) return;
+    context.search(id);
+    // Nothing in it takes the focus: the column itself does.
+    const column = root.current?.querySelector<HTMLElement>(`[data-tray="${id}"]`) ?? null;
+    if (column === null || column.contains(document.activeElement)) return;
+    column.tabIndex = -1;
+    column.focus();
   }, [isFolded, context]);
 
   const tip = useTip();

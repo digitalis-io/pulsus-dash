@@ -49,6 +49,27 @@ test.describe('e2e:query-frame', () => {
     await expect.poll(() => height(page)).toBeLessThan(before + 2);
   });
 
+  test('the lists are where they were left, and nothing takes the focus from nowhere', async ({
+    page,
+  }) => {
+    await open(page, url('promql', Q));
+    const list = card(page, 'metric').locator('[role="grid"]').locator('xpath=..');
+    const top = () =>
+      card(page, 'metric').evaluate((c) =>
+        Math.max(0, ...[...c.querySelectorAll('*')].map((e) => e.scrollTop)),
+      );
+    await list.hover();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(top).toBeGreaterThan(100);
+    const was = await top();
+    await page.getByRole('button', { name: 'Fold the columns' }).click();
+    await expect(strip(page)).toBeVisible();
+    // Another query, by the keys: its first step is a metric.
+    await page.keyboard.press('\\');
+    await expect(strip(page)).toBeHidden();
+    expect(await top()).toBe(was);
+  });
+
   test('by keys: the focus stays with the column, and a letter in a field is a letter', async ({
     page,
   }) => {

@@ -303,9 +303,9 @@
   }
 }
 
-/* With the menu open in a window hardly wider than a phone's, that is all there is room for. */
+/* With the menu open in a window hardly wider than a phone's: the sign of this page; the menu has the others. */
 @container (width < 104px) {
-  .switch {
+  .switch > a:not([aria-current]) {
     display: none;
   }
 }
