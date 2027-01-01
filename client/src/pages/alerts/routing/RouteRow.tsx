@@ -1,17 +1,10 @@
 /** The routes (#764 §4.2): what each takes, where it sends, how many rules, and its menu. */
-import type { JSX, ReactNode } from 'react';
+import { Fragment, type JSX, type ReactNode } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import type { PolicyRoute, RoutingDestinations } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
 import { effectiveIn, type Effective } from '../../../alerts/routing/form';
-import {
-  matchersText,
-  numberOf,
-  onePer,
-  routeText,
-  whyText,
-  type Point,
-} from '../../../alerts/routing/text';
+import { matchersText, numberOf, onePer, whyText, type Point } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { cx } from '../../../kit/cx';
 import { IconButton } from '../../../kit/IconButton';
@@ -133,15 +126,24 @@ export function RouteList(p: {
                 <button
                   type="button"
                   className={cx(styles['open'])}
-                  aria-label={tr('route', { n, what: routeText(r) })}
+                  // All that it shows, as who speaks to the page says what they see.
+                  aria-label={tr('route', {
+                    n,
+                    what: [r.name, matchersText(r.matchers)].filter(Boolean).join(', '),
+                  })}
                   disabled={blocked || list.fixed}
                   onClick={verb('edit')}
                 >
-                  {r.name && <strong>{r.name}</strong>}
+                  {r.name && (
+                    <>
+                      <strong>{r.name}</strong>{' '}
+                    </>
+                  )}
                   {(r.matchers?.length ? r.matchers : [undefined]).map((m, j) => (
-                    <code key={j} className={cx(base['chip'])}>
-                      {matchersText(m && [m])}
-                    </code>
+                    <Fragment key={j}>
+                      {j > 0 && ' '}
+                      <code className={cx(base['chip'])}>{matchersText(m && [m])}</code>
+                    </Fragment>
                   ))}
                 </button>
                 <span className={cx(base['meta'])}>

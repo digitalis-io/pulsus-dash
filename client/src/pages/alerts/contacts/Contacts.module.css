@@ -58,6 +58,15 @@
   width: 27%;
 }
 
+.colUsed {
+  width: calc(var(--space-16) * 1.5);
+}
+
+/* A day, a year and a time. */
+.colUpdated {
+  width: calc(var(--space-16) * 2.5);
+}
+
 .nameCell {
   display: flex;
   flex-wrap: wrap;
@@ -764,6 +773,16 @@
   }
 }
 
+@container (width < 1000px) {
+  .colName {
+    width: 26%;
+  }
+
+  .colKinds {
+    width: 24%;
+  }
+}
+
 /* With little room: the name, where it sends to and its health; the rest is on its own page. */
 @container (width < 680px) {
   .table :is(thead th, tbody td) {
@@ -780,5 +799,11 @@
 
   .colKinds {
     width: 38%;
+  }
+}
+
+@container (width < 330px) {
+  .table :is(thead th, tbody td) {
+    padding-inline: var(--space-1);
   }
 }

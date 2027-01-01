@@ -279,9 +279,13 @@ export function ContactPointsPage(): JSX.Element {
                 <th scope="col" className={cx(styles['colKinds'])}>
                   {tc('contacts.list.sendsTo')}
                 </th>
-                <th scope="col">{tc('contacts.list.usedBy')}</th>
+                <th scope="col" className={cx(styles['colUsed'])}>
+                  {tc('contacts.list.usedBy')}
+                </th>
                 <th scope="col">{tc('contacts.list.health')}</th>
-                <th scope="col">{tc('contacts.list.updated')}</th>
+                <th scope="col" className={cx(styles['colUpdated'])}>
+                  {tc('contacts.list.updated')}
+                </th>
               </tr>
             </thead>
             <tbody>{found.slice(0, shown).map(row)}</tbody>
