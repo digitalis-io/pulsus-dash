@@ -226,3 +226,12 @@ func TestLogBeginGoesOnByItself(t *testing.T) {
 		t.Errorf("read again: %s", strings.Join(got, "\n"))
 	}
 }
+
+func TestKindsAddUpTheirLevels(t *testing.T) {
+	of := func(level string, n int64) pulsusdb.Pattern {
+		return pulsusdb.Pattern{Template: "a", Level: level, Samples: []pulsusdb.PatternSample{{Ms: 1, Count: n}}}
+	}
+	if rows, _ := mergeRows([]pulsusdb.Pattern{of("info", 50), of("warn", 40), of("warning", 40)}, 0, 60); rows[0].level != "warn" || rows[0].total != 130 {
+		t.Errorf("%+v", rows[0])
+	}
+}
