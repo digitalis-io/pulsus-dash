@@ -270,7 +270,8 @@ worst state of its instances in the order `firing`, `error`, `nodata`, `pending`
 rule tells of missing data or not. `counts` holds the number of its instances in each non-normal state (`pending`,
 `firing`, `resolved`, `nodata`, `error`, `paused`); `lastEvalAt` (ms since the epoch) and
 `lastEvalStatus` (`ok`, `error`, `noData`) are the rule's last evaluation, absent when it was never
-evaluated; the rule's own read has the two as well. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
+evaluated; the rule's own read has the two as well. So it has `dataStopped` (`{count, since}`), and the overlays too: the alerts of the rule that fired, weren't seen
+fine since and have had no data for three checks or more, and since when the first; absent when there is none. `state` filters by a comma-separated list of those seven values (`rules.state.invalid`
 otherwise); the facets ignore it. Because the items carry instance counts, the list needs a
 full-tenant data scope (`403 scope_denied`, `hint.reason` `scope.restricted` otherwise). The
 page, its facets and the redaction policy are read in one `READ ONLY` snapshot with a 5 s

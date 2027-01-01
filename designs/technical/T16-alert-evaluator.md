@@ -587,12 +587,13 @@ States as [07](../product/07-alerting.md) Table 3.2.
  per tick, per instance:
    result = Value(v) | NoSeries | QueryError(e)
    NoSeries   → T16-003: nothing until the data is gone for pending_for and 3 ticks; then NoData if the rule tells of it,
-                else Pending → Normal, and Firing → Normal after 60 min, as gone
+                else Pending → Normal, and Firing → Normal after 60 min, unseen; Error after Firing as Firing
    QueryError → apply rule.error   (Alert → Error after 2 consecutive errors, the first not evaluated;
                                     Ignore → tick not evaluated; KeepLast → last state + Stale flag;
                                     Ok → condition false; these from the first error)
    cond(v) true : Normal→Pending(active_at=t), or →Firing when pending_for = 0
                   · Pending→Firing if t−active_at ≥ pending_for · Resolved→Pending (or →Firing)
+                  · Error, NoData or Paused → Firing at once if the alert fired before (T16-003)
    cond(v) false: Pending→Normal · Firing→ (false for keep_firing_for ? Resolved : Firing)
    Resolved → Normal after 15 min unless re-triggered
    flags: Acked (user), Flapping (below); Silenced and InMaintenance are never set (ADR-0098: silences are the dispatcher's)
@@ -641,9 +642,21 @@ evaluations in a row found none and x has passed since the first; evaluations th
 - **`alert`:** an instance MUST enter NoData once its data is gone for `for`, and not before, and leave it when data returns.
 - **`ignore`:** missing data MUST NOT be recorded: no transition, no outbox event, no incident. An instance in NoData (the rule was changed) MUST leave it at the next tick.
 - **Pending** keeps its clock through a gap and is given up once the data is gone for `for`.
-- **Firing** under `ignore` MUST stay as it is until the data is gone for the larger of 60 min and `for`, and then go to Normal as *gone*. Nobody saw the condition turn
-  false, so neither this end nor that of the NoData above MUST be told as resolved: the event names the state (`quietEnd`), the dispatcher takes the episode out of its groups, and a group left empty
-  closes its lineage (§4.8). The same goes for an alert that was open before a pause when there is no data after it. No other transition goes from Firing to Normal, and the history shows it as its own end (T16-043).
+- **Firing** under `ignore` MUST stay as it is until the data is gone for the larger of 60 min and `for`, and then go to Normal *unseen*. No other transition goes from Firing to Normal, and the history
+  shows it as its own end (T16-043).
+- A single failed evaluation between those without data is left out of the count, with its time; the second in a row starts it again.
+
+**An alert that fired is over only when an evaluation saw it fine** (owner, 2027-01-01): a value that doesn't meet the condition, or a failed evaluation under the error policy *OK*. Until then
+
+- it MUST go on through Error, NoData and a pause: an Error without data after it is held as Firing is, and when the condition holds again the alert is Firing at once, with its activation of before;
+  after a pause it is what it was before, NoData and Error included, until an evaluation says otherwise;
+- no transition that leaves it MUST be told as a recovery: the record and the event have `unseen` (`firing`, or `nodata` for an open NoData whose rule no longer tells of it), also when damping
+  held them back, and the value that sees it fine later is told too;
+- nothing that it opened outside MUST be closed by itself. Its episodes keep that they ended unseen (`notify_alerts.unseen`), and the lineage stays open: it is used again when the alert fires, so the
+  incident or ticket is the same one, and resolved when it is seen fine. After 7 days with nothing else in the group both are forgotten here, and a person closes what is open. Deleting the rule or
+  switching its notifications off closes it as it does for an alert that fires (§4.8).
+
+An open NoData of a rule that no longer tells of missing data ends at the next evaluation without a message; a group left empty closes its lineage (§4.8).
 
 Error MUST have the per-rule policies *alert*, *ignore*, *keep last* or *OK*, and under *alert*
 MUST be entered after 2 consecutive failed evaluations. Neither missing data nor an error MUST map to
@@ -3526,7 +3539,7 @@ credentials.
 | 1.89-rc | 2026-12-29 | #883: §4.17 a re-sync is refused where it would misuse an All that the board no longer sends, and what holds after one, and raises a replaced query's data interval; the marks of a batch are locked in byte order of the uids; §5.1 and §5.3 the title of an alert's rule, `etag` in the list of rules |
 | 1.96-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11: §4.8 what was muted when is recorded, and how long it is kept |
 | 1.95-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md): the API of silences: §4.8 who may, what is broad, the confirmed count, an end that always works, rules that cannot be judged now, masks that are no values, nothing told of rules that the caller cannot read; §5.1 the routes; the simulator's `silencedBy` |
-| 1.97-rc | 2027-01-01 | Owner decision: T16-003 a rule tells of missing data only if asked to, after its `for` and 3 evaluations; a firing alert without data is held for an hour and then gone, without a message; §4.4, T16-043 and the API schema follow |
+| 1.97-rc | 2027-01-01 | Owner decision: T16-003 a rule tells of missing data only if asked to, after its `for` and 3 evaluations; a firing alert without data is held for an hour and then gone, without a message; §4.4, T16-043 and the API schema follow; an alert that fired is over only when an evaluation saw it fine: it goes on through Error, NoData and a pause, and what it opened outside stays open until then |
 | 1.94-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.9 nothing older than what was sent, checked at the mark of every notification; T16-015 a digest needs no rule of its own |
 | 1.93-rc | 2026-12-31 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4 built: T16-015 half of each limit and a digest of their own for messages after a silence; §4.8 what a ticket hears at its end |
 | 1.92-rc | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §1 to §3 built: §4.8 silences read at each deadline and look, `unmuted`, looks beside the regular deadlines; an edited contact point hears the ends of what it was told; §4.9 a silence never ends an episode |

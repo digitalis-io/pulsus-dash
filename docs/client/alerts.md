@@ -726,7 +726,7 @@ Each row of the Rules room shows the rule's **State** and **Last evaluated** col
 item (`AlertRuleListItem`, [alert rules API](../server/alert-rules-api.md)): `RuleStateTag` draws
 the state's glyph and name, with the count of instances in that state when there are any (`■
 firing · 3`), in the state's colour from `theme/stateEncoding` (normal and resolved ok, pending
-watch, error degraded, firing failing, no data and paused unknown), never colour alone, and **no data now** when the last evaluation found none and the
+watch, error degraded, firing failing, no data and paused unknown), never colour alone, and **data stopped since …** when that goes for alerts that fire (`alerts/dataStopped.ts`, `dataStopped` of the API; also on the rule's page, in the panel's rows and, as ⊘, on its badge), **no data now** when the last evaluation found none and the
 state isn't `nodata` itself; the cell
 carries `data-rule-state`. **Last evaluated** is the age, with the exact date and time in its
 tooltip, or **Never** (`data-last-eval`). It and **Updated** count from the moment the list was read

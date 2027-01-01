@@ -117,7 +117,7 @@ Every instance is in exactly one state:
 | Firing | the condition held for `for` | it has been false for `keepFiringFor`: Resolved. A true tick restarts the keep-firing clock |
 | Resolved | Firing ended | 15 minutes pass: Normal; the condition is true again: Pending |
 | NoData | the rule [tells of missing data](#missing-data), and its data has been gone for long enough | data returns |
-| Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds |
+| Error | the query failed on two consecutive ticks and the rule's `error` policy is `alert` | a query succeeds: an alert that was firing is Firing again if the condition is still met, without a new `for` |
 | Paused | the rule is paused: no query runs | the rule is resumed |
 
 ### Pausing a rule
@@ -148,13 +148,12 @@ While a rule is paused:
   when you paused it, and a notification already queued or being retried waits (it is sent after
   the resume, unless a newer message of the group arrived meanwhile or its delivery lifetime ends first).
 
-When you resume it, the next tick runs the query again and every alert starts again from Normal.
-With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
-Firing and is the same alert to your receivers: it is **not** sent again. With a `for`, the alert
-must hold for `for` again: it passes through Pending, so it is sent as resolved at the next group
-interval and as firing again once it has held. An alert that stopped firing is sent as resolved (one without data then ends without a message), and
-a new or changed alert is sent as usual
-([when a notification is sent](#when-a-notification-is-sent)).
+When you resume it, the next tick runs the query again, and every alert goes on from where it was:
+
+- one that was firing and still meets the condition is Firing, without waiting for `for` again. It is the same alert to your receivers, and is **not** sent again;
+- one that stopped firing is sent as resolved;
+- while the query fails, or finds [no data](#missing-data), nobody knows, and the alert stays as it was before the pause;
+- one that was Pending starts anew, and a new or changed alert is sent as usual ([when a notification is sent](#when-a-notification-is-sent)).
 
 ### Missing data
 
@@ -163,24 +162,42 @@ A rule tells you when its condition is met. Its data stopping is another matter,
 (or `noData: ignore`) doesn't.
 
 **When it is off**, which is how a rule starts, missing data makes no alert, no message, no incident and no line in the history.
-The rule is never shown as healthy meanwhile: the list of rules, its page and the boards it is linked to say **No data** for as long as the
+The rule is never shown as healthy meanwhile: when no alert of it fires or failed, the list of rules, its page and the boards it is linked to say **No data** for as long as the
 last check found none. What its alerts do:
 
 | The alert is | While the data is missing |
 |---|---|
 | Normal or Resolved | nothing; Resolved becomes Normal after its 15 minutes |
 | Pending | its time goes on, so a gap doesn't hold it up: it fires when a check finds the condition met and `for` has passed since the first. Once the data has been gone for `for` itself, and for three checks at least, it goes back to Normal |
-| Firing | it goes on firing. If the data is back within the hour, the alert goes on as if nothing had been, or is resolved by what the data says. After **an hour** (longer if `for` is, and three checks at least) it ends as **Data stopped** |
+| Firing | it goes on firing. If the data is back within the hour, the alert goes on as if nothing had been, or is resolved by what the data says. After **an hour** (longer if `for` is, and three checks at least) it ends here as **Data stopped** |
+| Error, after it was firing | the same: it stays in Error for the hour |
 
-An alert that ends as **Data stopped** isn't told as resolved, since nobody knows that it is. Nothing is sent for it; an incident in PagerDuty
-or incident.io and a Jira ticket that had no other alert are closed. In the history it is under **Interrupted**. If the data
-comes back and the condition is met, it is a new alert, and you are told.
+While a firing alert has no data, the list of rules, the rule's page and the boards say **data stopped** and since when, from the third check on, also when that
+goes for some of the rule's alerts only.
+
+**An alert that fired is over only when a check found it fine.** So nothing tells you that one which ended as **Data stopped** is resolved, and nothing closes
+what it opened:
+
+| What happened | In chat and email | The incident in PagerDuty or incident.io, the Jira ticket | In the history |
+|---|---|---|---|
+| The data stopped; the hour isn't over | nothing | stays open | firing |
+| The hour is over | nothing | stays open | **Data stopped**, under **Interrupted** |
+| The data is back, and the condition is met | firing, as a new alert | the same one goes on. If a person closed it meanwhile, it is a new one | a new event |
+| The data is back, and all is fine | resolved | closed | nothing more |
+| It doesn't come back within 7 days | nothing | stays open, for a person to close: the alert is forgotten here. While others of its group fire, it is remembered for longer | nothing more |
+| You pause or edit the rule, acknowledge or silence | nothing | stays open | as they are |
+| You delete the rule, or switch its notifications off | resolved, when the rule is deleted | closed, as for an alert that fires | the deletion |
+| Its group goes to another contact point | nothing | stays open. Should the alert fire again, the new contact point is told, and this one is closed | as they are |
+
+An alert that fires with a query that fails, and then finds nothing, is no different: it is told as Error, and as nothing else until somebody knows more.
 
 **When it is on**, an alert whose data is gone becomes **NoData** after the rule's own waiting time, `for`, and after three checks in a row at
-least, and you are told like of any alert. One or two missed checks never do that. It ends when the data is back. A series that is gone for
-good, such as that of a server you took away, keeps its NoData until you switch this off or take the series out of the query.
+least, and you are told like of any alert. One or two missed checks never do that. A single query that fails between them neither counts nor starts the count again; two in
+a row do. NoData ends when the data is back. A series that is gone for good, such as that of a server you took away, keeps its NoData until you switch this off or take
+the series out of the query.
 
-When you switch it off, alerts that are open in NoData end at the next check without a message.
+When you switch it off, alerts that are open in NoData end at the next check without a message. What they opened outside is closed, unless the alert was firing before:
+then it stays open as above.
 
 A [No data condition](#rule-kinds-and-conditions) is the other way to hear of missing data: the whole rule is then about that, with a time of its own. This
 setting doesn't apply to it.
@@ -189,10 +206,10 @@ setting doesn't apply to it.
 
 A rate needs two samples, so `rate(…[1m])` of data that is recorded every 30 seconds often finds only one, and then the rule has no data at that check. By a query
 with such a window the editor says so, and **Use 5m** makes the window hold at least four samples. Nothing is changed unless
-you press it. A rule made on a panel gets the longer window alone: the chart keeps its own query, and the link then says that
+you press it; with several such windows in a query the button is **Use longer windows**, and changes them all. A rule made on a panel gets the longer window alone: the chart keeps its own query, and the link then says that
 the two [differ](#link-states).
 
-How often the data is recorded is counted from its last ten minutes. Only windows written as a time, under ten minutes, in PromQL functions such as
+How often the data is recorded is counted from its last ten minutes. Of series that began or went on the way nothing is said. Only windows written as a time, under ten minutes, in PromQL functions such as
 `rate` and `increase` are looked at; for the built-in intervals there is the [data interval](#data-interval).
 
 ### When the query fails
@@ -206,7 +223,7 @@ How often the data is recorded is counted from its last ten minutes. Only window
 | `keepLast` | Keep the state, marked as stale | the state is kept as it is and marked **stale** |
 | `ok` | Take the condition as not met | treated as "condition false" |
 
-Error is never shown as healthy unless the policy is `ok`. For an `absence` rule a failed query restarts its `over` clock, because absence must be observed without a gap.
+Error is never shown as healthy unless the policy is `ok`. For an `absence` rule a failed query restarts its `over` clock, because absence must be observed without a gap. That never ends an alert that fires: it does so when the series is there again.
 
 **Which alert gets the state.** When a query fails or returns no series, every instance the
 rule already has gets that result. When only some of its series are missing, those are without data. A rule with no instance yet gets one rule-level instance (the
@@ -2080,7 +2097,7 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 |---|---|
 | **● Firing**, **⊘ No data**, **✖ Error**, lit | it is so now; the colour is the severity's, strongest at SEV1 |
 | **✓ Resolved 12:11** | it ended by itself. Nothing else is called resolved |
-| **Data stopped**, **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted**. **Data stopped** is a firing alert whose data was gone [for an hour](#missing-data) |
+| **Data stopped**, **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted**. **Data stopped** is a firing alert whose data was gone [for an hour](#missing-data): what it opened outside is still open |
 | **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
 

@@ -176,14 +176,16 @@ timestamps.
 NoData and Error MUST be states of their own. Whether a rule tells of **missing data** is its author's choice and MUST be off unless
 chosen (owner, 2027-01-01). Off, missing data MUST NOT make an alert, a notification, an incident or a line of history. On, NoData is entered and
 notified as its own kind once the data has been gone for the rule's `for`, and for 3 evaluations in a row at least: one missed evaluation MUST
-never alert. A firing alert whose data stops MUST NOT be told as resolved for that, nor fire for ever. **Errors** have a per-rule policy: *alert* (enter the state and notify
+never alert. A firing alert whose data stops MUST NOT be told as resolved for that, nor fire for ever, and MUST NOT close
+the incident or ticket that it opened: that stays open until the data is back and fine, or a person closes it. Wherever such an alert shows as firing, its data MUST be said to have stopped, and since when. **Errors** have a per-rule policy: *alert* (enter the state and notify
 as its own kind), *ignore*, *keep last state*, or *OK*. Neither missing data nor an error MUST ever be shown as Normal or
 healthy, whatever is told of it, unless the error policy is explicitly *OK*; in all spatial views they MUST render as
 Unknown (hatched), consistent with "missing data is never shown as healthy"
 ([01a](01a-audiences-and-perspectives.md)).
 
 *Acceptance:* Given a new rule, when its source stops reporting, then nobody is told, nothing is added to its history, and the list of rules and the
-boards say ⊘ No data; an alert of it that was firing goes on for an hour and then ends as "Data stopped", without a notification.
+boards say ⊘ No data; an alert of it that was firing goes on for an hour and then ends as "Data stopped", without a notification, its PagerDuty incident still open; when the data is back and the condition holds, the same incident is used, and when it
+is fine, that is resolved.
 Given a rule that tells of missing data with `for` 10 min, when its source stops reporting for 5 min, then nothing is told; when for longer than 10 min, then the
 alert enters ⊘ NoData, a notification of kind NoData is sent, and the entity renders hatched Unknown
 in Map, Segments and Infra views. Given the error policy *keep last*, the last state is kept and marked
@@ -1906,7 +1908,7 @@ alerting test suite runs, then every test passes.
 | 1.0-rc14 | 2026-12-29 | #888 part D5: ALR-098, a text variable is bound to its text of that moment, and the editors show it |
 | 1.0-rc15 | 2026-12-30 | [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md), owner decisions: ALR-078 planned work is a silence, without an object, state or calendar of its own; ALR-076 quiet hours on the route; ALR-077 who may, the notice in the app, no lost alert; Table 3.2 without In maintenance |
 | 1.0-rc16 | 2026-12-31 | The screens of silences (owner, mockup of 30 December): ALR-077 the mark on every page, the notice before the end for everybody who may extend it, Save without a reason, what isn't known, and the server's clock; ALR-078 the week in the form |
-| 1.0-rc17 | 2027-01-01 | Owner decision: ALR-007, a rule tells of missing data only if asked to, and then after its `for` and 3 evaluations; what a firing alert does without data; ALR-105 "Data stopped" |
+| 1.0-rc17 | 2027-01-01 | Owner decision: ALR-007, a rule tells of missing data only if asked to, and then after its `for` and 3 evaluations; what a firing alert does without data, and that its incident or ticket stays open; ALR-105 "Data stopped" |
 | 1.0-rc12 | 2026-12-26 | #879: ALR-101 a personal board is a missing board; rules lie in shared folders only |
 | 1.0-rc8 | 2026-12-17 | #647: ALR-040 draws the threshold line only when the viewport's query is the one the threshold compares; otherwise the lane and the list row name the threshold's query (no query text). Acceptance unchanged |
 

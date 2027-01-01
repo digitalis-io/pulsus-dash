@@ -343,9 +343,8 @@ are the state for a flag-only record.
 
 A re-run of the same tick therefore writes nothing new.
 
-`quietEnd` is in the body when the event ends an open alert without a message (T16-003), and lists the alert's state: `["firing"]` when its data is
-gone, `["nodata"]` when the rule doesn't tell of missing data (from NoData, or from Paused, since the alert may have been open before the pause), and both
-when there is no data at the end of a pause.
+`unseen` is in the body of an event to `normal`, `pending` or `resolved` when nobody saw the alert fine that was open (T16-003): `firing`, or `nodata` for one of missing data. When the value comes that
+says it is, an event from `normal` to `normal` without it tells the dispatcher, with no row in the history. An instance with such an alert is kept for 7 days after its data went, not for 15 minutes.
 
 **Event body v1** (the input of the [dispatcher](alert-dispatcher.md)):
 

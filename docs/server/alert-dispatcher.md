@@ -90,15 +90,35 @@ episodes in id order (`Fold`):
 | open | inactive | the episode ends at t |
 | open | a move to `paused` | held: the episode stays open (#616); only its event id moves |
 | none, or ended | a move to `paused` | unchanged |
-| open in s | any move out of s with s in its `quietEnd` | the episode is taken out, in every group, with those of other states that it followed without a gap; then as with no open episode |
+| open | inactive, `unseen: firing` | the episode ends at t, and every episode of the fingerprint gets the mark `unseen = open` |
+| open | inactive, `unseen: nodata` | the episode is taken out, in every group, with those of other states that it followed without a gap |
+| marked `open` or `back` | normal or resolved, without `unseen` | the mark is `fine` |
+| marked `open` | active in firing | the mark is `back`; then as with an ended one |
 | any | its id is not newer than the latest episode's event | ignored (a replay) |
 
-**An end without a message (T16-003).** An alert whose data is gone, or a NoData one whose rule no longer tells of missing data, isn't told as resolved. Its copies are
-deleted instead of ended, in the ingest's transaction, and its inhibition source closes. So are those of its whole unbroken run: an alert that was told
-as Firing, turned NoData under a [silence](#silences) and then ended so would else be told as resolved for its Firing. The [marks](#silences) of a silence are kept: they end with the run. A latest member without a copy is withdrawn: in no set of the
-window, so the group goes on with its other alerts, and one that is left empty closes its lineage with a `reset` row (reason
-`emptied`), which closes a PagerDuty or incident.io incident and a Jira ticket; every other kind gets nothing. An alert that ends so before its first message went out is never
-told.
+**An end that nobody saw (T16-003).** An alert that fired and whose data stopped ends here after an hour, and nobody knows whether it is over. So nobody is told that it is, and no incident
+of PagerDuty or incident.io and no Jira ticket is closed for it. `notify_alerts.unseen` keeps that on its copies, in Postgres, so it outlasts a restart and a change of leader:
+
+| `unseen` | The alert | At a deadline, for a copy that was told |
+|---|---|---|
+| `open` | nobody saw it since | kept as sent, like a muted one (`Carried`, and `Left`): the group and its lineage stay, `all_resolved` waits, an ordered integration gets no resolve. An Error or NoData of it that runs here is told in its place |
+| `back` | it fires again | told as firing (`new_alerts`), in the same lineage and so in the same incident or ticket, and not as resolved. If it runs in no episode here, its end is told: another group has it |
+| `fine` | a check found it fine, or its rule was deleted | resolved, as of the deadline |
+
+- **Where it fires again** is decided as at a policy switch: it keeps the groups where it was told whose receiver the policy still gives it (`Place`), also when it would be grouped otherwise now.
+  At a node that groups by incident its new incident takes over the group of the old one.
+- **7 days** after its end (`UnseenHoldMs`; the evaluator keeps the instance as long), a group that has nothing but such alerts is deleted, and its lineage closed with a `reset` row that resolves nothing (`resetLeft`).
+  While another alert of the group runs, all stay.
+- **Another contact point.** A lineage with such an alert isn't retired while nothing else is active. When something is, it is closed at the old contact point without a resolve. An edited one goes on as with
+  muted alerts: its new lineage takes them over.
+- A rule that stops notifying, or is deleted, closes what it has open, as it does for an alert that fires.
+- Its inhibition source closes with the episode, and the [marks](#silences) of a silence end with the run.
+
+A **NoData** whose rule no longer tells of missing data ends without a message, too. Its copies are deleted in the ingest's transaction, with its whole unbroken run, since the alert went on from there. A
+latest member without a copy is withdrawn: in no set of the window, so the group goes on with its other alerts, and one that is left empty closes its lineage with a `reset` row (reason
+`emptied`), which closes a PagerDuty or incident.io incident and a Jira ticket; every other kind gets nothing.
+
+`TestNobodyHearsAnUnseenEnd` checks this with random runs against a model of what each receiver must have been told; `DASH_GONE_RUNS` and `DASH_GONE_FIRST` set how many, and the first seed.
 
 **Human events (#640).** An ack or unack writes a `flag` event from the API replica that took it
 (fencing NULL, visible at once; [Acknowledging](alert-history-api.md#acknowledging)), its body the

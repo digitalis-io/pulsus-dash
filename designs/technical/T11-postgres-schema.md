@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.76-rc · 2026-12-31 |
+| **Version** | 1.77-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1037,6 +1037,9 @@ CREATE TABLE nflog (org_id uuid, lineage_id uuid, seq bigint, idem_key bytea NOT
   jobs bigint NOT NULL, window_start timestamptz NOT NULL, sent_at timestamptz NOT NULL, fence bigint NOT NULL,
   PRIMARY KEY (org_id, lineage_id, seq), UNIQUE (org_id, idem_key));
 ```
+
+**Ends that nobody saw** (migration 55, [T16](T16-alert-evaluator.md) T16-003): `notify_alerts.unseen text`, NULL but on a copy that ended since its alert's data stopped: `open` while what it opened outside
+waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told. Expand only, metadata only.
 
 **Silences** (migration 53, [ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the three tables above, under the RLS template.
 Windows are exact instants, so "active" is `starts_at <= t AND ends_at > t` on the database's clock. The statements never rewrite or delete a
@@ -2681,3 +2684,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.76-rc | 2026-12-31 | §4.6 how long `silenced_alerts` and `silences` are kept ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11); no migration |
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
+| 1.77-rc | 2027-01-01 | Migration 55: §4.6 `notify_alerts.unseen` (T16-003) |
