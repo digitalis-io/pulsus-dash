@@ -468,6 +468,32 @@ test.describe('e2e:lazy-load retry', () => {
     });
   }
 
+  // The words are one file that the page imports; PromQL, asked for beside the page and once only, must not need it too.
+  test('Retry after the words of the pages failed brings the whole board', async ({
+    page,
+    request,
+  }, info) => {
+    const words = /\/assets\/t-[^/]+\.js$/;
+    await page.route(words, (r) => r.abort('failed'));
+    let uid: string | null = null;
+    try {
+      uid = await createBoard(request, `LW ${info.project.name} ${crypto.randomUUID()}`, [
+        { id: 'p-1', title: 'Rate', text: 'up', grid: [0, 0, 6, 8], vis: { kind: 'line' } },
+      ]);
+      await page.goto(`/t/demo/board/${uid}`);
+      const retry = page.getByRole('button', { name: 'Retry' });
+      await expect(retry).toBeVisible();
+      await page.unroute(words);
+      const query = page.waitForRequest((r) => r.url().endsWith('/query/promql/range'));
+      await retry.click();
+      await expect(page.getByRole('heading', { level: 3, name: 'Rate' })).toBeVisible();
+      await query;
+      await expect(page.getByText('PromQL support could not be loaded')).toHaveCount(0);
+    } finally {
+      await deleteBoard(request, uid);
+    }
+  });
+
   // #752 review r4: opening an editor loads both editors' chunks, so the second try after a failure is
   // two retries at once. Each must settle: the panel editor opens, whoever asked for its stylesheet.
   test('after a failure and Close, opening the editor again loads it', async ({

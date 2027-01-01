@@ -24,6 +24,14 @@ function importedBy(entries: readonly string[]): ReadonlyMap<string, string> {
   return from;
 }
 
+it('the query languages, which load beside a page, need no words of the pages: Retry of the page would not load them again', () => {
+  const all = importedBy(
+    ['promql', 'logql', 'traceql'].map((lang) => `editor/lang/${lang}/${lang}.ts`),
+  );
+  expect(all.get('i18n/messages.en-GB.ts')).toBeUndefined();
+  expect(all.get('i18n/t.ts')).toBeUndefined();
+});
+
 it('the start and the list of boards import no rules of boards, no words and no colours of the pages', () => {
   const all = importedBy(['main.tsx', 'pages/boards/BoardsPage.tsx']);
   expect(all.size).toBeGreaterThan(100);
