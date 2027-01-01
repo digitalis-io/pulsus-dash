@@ -30,7 +30,7 @@ test('e2e:landscape stands up, is pressed and turned, and lies down with what wa
     await page.getByRole('radio', { name: '3D' }).click();
     await stands(page);
     await page.waitForTimeout(1_000);
-    const name = scene(page).locator('[aria-hidden]').getByText('fraud', { exact: false }).first();
+    const name = scene(page).locator('canvas[data-engine] ~ div > span', { hasText: /^fraud/ });
     await expect(name).toBeVisible();
     const b = await name.boundingBox();
     if (b === null) throw new Error('no name');
