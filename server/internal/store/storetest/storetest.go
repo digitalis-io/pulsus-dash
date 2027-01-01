@@ -137,17 +137,20 @@ func newDB(t testing.TB, c Cluster, options string) *TestDB {
 	t.Cleanup(func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if got := unlistedActions(t, withUserDB(t, c.SuperURL, "", name)); got != nil {
-			t.Errorf("%s: actions in the audit log that core.AuditActions doesn't have: %v", c.Name, got)
-		}
 		dc, err := pgx.Connect(cctx, c.SuperURL)
 		if err != nil {
 			t.Errorf("%s: cleanup connect: %v", c.Name, err)
 			return
 		}
 		defer func() { _ = dc.Close(context.Background()) }()
-		if _, err := dc.Exec(cctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
-			t.Errorf("%s: drop %s: %v", c.Name, name, err)
+		// In a defer, since the check ends this function if it can't read the database.
+		defer func() {
+			if _, err := dc.Exec(cctx, "DROP DATABASE "+name+" WITH (FORCE)"); err != nil {
+				t.Errorf("%s: drop %s: %v", c.Name, name, err)
+			}
+		}()
+		if got := unlistedActions(t, withUserDB(t, c.SuperURL, "", name)); got != nil {
+			t.Errorf("%s: actions in the audit log that core.AuditActions doesn't have: %v", c.Name, got)
 		}
 	})
 	return &TestDB{

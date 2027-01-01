@@ -44,9 +44,12 @@ same chain. A new column must do the same.
 
 - every string at or below `to`, `cc`, `from`, `email` and `username` in the `settings` of a **contact point's** integration, whatever it looks like: `"Ada Lovelace" <…>`,
   `root@mailhost` and a plain account name too. It goes by the place, which is the patch's `path` and the way inside its `value` together;
-- what a contact point's password or token is bound to, as `[redacted-hash]`: `auth.relay` of e-mail and `binding` of Jira and webhooks. They are hashes over the account, so whoever
-  guesses it could confirm it. That one changed still shows, since its place stays in the patch;
+- what a contact point's password or token is bound to, as `[redacted-hash]`: `auth.relay` of e-mail and `binding` of Jira are hashes over the account, so whoever
+  guesses it could confirm it. The `binding` of a webhook is over its token URL and certificates; it is masked too, since a patch doesn't always say which kind it is about. That one changed still shows, since its place stays in the patch;
 - everything that looks like an e-mail address in **any** diff, also in a name or a path. The pattern is that of [redaction](redaction.md).
+
+**In free text only what fits that pattern is masked.** In the name of a contact point, the value of a webhook's header or a board's text, `ada@example.test` is, but `root@mailhost` and
+`ops@bücher.example.test` stay.
 
 Queries such as `rate(x[5m] @ end())` and numbers stay as they were written. The contact point itself keeps its addresses. So do entries from before this was
 there, since an entry can't be changed: whatever answers with a diff masks it again.

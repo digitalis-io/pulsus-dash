@@ -235,7 +235,8 @@ func maskValue(v any, at []string, places bool) any {
 
 // maskAt is what stands for a string at a place in a contact point, "" if the place holds no address. At or below one of the settings that hold
 // an address or an account, those of e-mail (from, to, cc, auth.username) and of Jira (email), it is MaskedEmail; for what a secret is bound
-// to, which is a hash over the account (auth.relay of e-mail, binding of Jira and of a webhook), maskedHash.
+// to, maskedHash: a hash over the account (auth.relay of e-mail, binding of Jira). The binding of a webhook, over its token's URL and
+// certificates, goes with them, since the place alone doesn't tell the kind.
 func maskAt(at []string) string {
 	if len(at) < 4 || at[0] != "integrations" || at[2] != "settings" {
 		return ""
