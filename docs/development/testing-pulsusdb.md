@@ -194,7 +194,7 @@ that held each series (`TestAnswersAreTrue` compares them). Three sources are re
 | `Skewed` | 20,000, each of over 500 series | 50 million | 200 |
 
 **Each read takes its time.** What it costs is reckoned from single reads of a source of 433,000 series in December 2026, by how much it goes through
-(`cost.go`); nothing larger was measured. All names of `Large` take 30 s, the values of `env` 4.5 s, a part of a name in `user` 8.4 s, and the values of `pod` 90 s.
+(`cost.go`); nothing larger was measured. **Assumed, not measured:** that these costs grow in proportion; that the types and the largest metrics, which the source has in memory, take 150 and 50 ms at any size; that a read costs no more when others run beside it; and that a read with little to go through is almost free, where a real source took at least 0.1 s. All names of `Large` take 30 s, the values of `env` 4.5 s, a part of a name in `user` 8.4 s, and the values of `pod` 90 s.
 
 **It refuses and stays silent as the source does:** a pattern of names that finds over 1,000, or looks at over 200,000 names and series, is 422; `limit` cuts the answer and not the
 work; a read ends with 503 after two minutes; values of logs come without a limit, and labels whose values are all numbers or ids have no number; values of an attribute under a query are

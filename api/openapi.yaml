@@ -2306,6 +2306,30 @@ paths:
       responses:
         '200': { description: 'The labels, the one with the most values first', content: { application/json: { schema: { $ref: '#/components/schemas/PromMetricCardinalityResponse' } } } }
         default: { description: 'Error (400, 404, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/lists/names:
+    post:
+      operationId: postListNames
+      summary: 'List metrics, of any number, page by page'
+      tags: [query]
+      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). Served so far: `lang: promql` with `what: metrics`; anything else is 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListNamesRequest' } } } }
+      responses:
+        '200': { description: 'A page of the list', content: { application/json: { schema: { $ref: '#/components/schemas/ListNamesResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/lists/values:
+    post:
+      operationId: postListValues
+      summary: 'List the values of a label (being built)'
+      tags: [query]
+      description: "The form is settled, the answers come with the next version: until then a request that is in order is 400 `lists.not_yet`. Use prom/label-heads, prom/values, query/logql/field-values and traces/tag/{tag}/values meanwhile (T07-041). Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListValuesRequest' } } } }
+      responses:
+        '200': { description: 'A page of the list', content: { application/json: { schema: { $ref: '#/components/schemas/ListValuesResponse' } } } }
+        default: { description: 'Error (400, 403, 404, 413, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/prom/start:
     get:
       operationId: getPromStart
@@ -3774,6 +3798,140 @@ components:
         traces: { type: integer, minimum: 0, description: How many it was counted from }
         completeness: { $ref: '#/components/schemas/Completeness' }
     # ---- End of the traces.
+    # The lists of the query pages (T07-041): one form for metrics, logs and traces.
+    ListNamesRequest:
+      type: object
+      additionalProperties: false
+      required: [lang, what, from, to]
+      properties:
+        what: { type: string, enum: [metrics, labels], description: 'labels: for traceql its attributes' }
+        lang: { type: string, enum: [promql, logql, traceql] }
+        from: { type: integer, format: int64, minimum: 0 }                     # ms since the epoch. `window` of the answer says what was read: whole hours, over 7 days whole days
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        metric: { type: string, minLength: 1, maxLength: 256, description: 'promql: of the series of this metric only' }
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
+        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
+        wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged' }
+    ListValuesRequest:
+      type: object
+      additionalProperties: false
+      required: [lang, from, to]
+      properties:
+        of: { $ref: '#/components/schemas/ListValuesOf' }
+        lang: { type: string, enum: [promql, logql, traceql] }
+        from: { type: integer, format: int64, minimum: 0 }                     # ms since the epoch. `window` of the answer says what was read: whole hours, over 7 days whole days
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        metric: { type: string, minLength: 1, maxLength: 256, description: 'promql: of the series of this metric only' }
+        matchers: { $ref: '#/components/schemas/PromMatchers' }
+        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
+        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
+        limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
+        wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged' }
+    ListValuesOf:
+      description: 'The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.'
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 1024 }
+        scope: { $ref: '#/components/schemas/TraceScope' }
+        source: { type: string, enum: [label, metadata, line] }
+    ListCount:
+      description: 'A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.'
+      type: object
+      additionalProperties: false
+      required: [n, is]
+      properties:
+        n: { type: integer, format: int64, minimum: 0 }
+        is: { type: string, enum: [exact, about, at_least] }
+    ListWindow: { type: object, additionalProperties: false, required: [from, to], properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 } } }
+    ListBasis:
+      type: object
+      additionalProperties: false
+      required: [of]
+      properties:
+        of: { type: string, enum: [source, sample, newest], description: 'What the list is made from: all there is, a sample, or the newest alone' }
+        looked_at: { type: integer, format: int64, description: 'How many were looked at, of a sample' }
+    ListListed: { type: string, enum: [all, some], description: 'all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same' }
+    ListReason: { type: string, enum: [many, reading, slow, refused], description: 'Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad' }
+    ListMissing: { type: string, enum: [types, series, uses] }
+    ListMetricType: { type: string, enum: [counter, gauge, histogram, summary, unknown] }
+    ListName:
+      type: object
+      additionalProperties: false
+      required: [name, uses, checked, many]
+      properties:
+        name: { type: string }
+        scope: { $ref: '#/components/schemas/TraceScope' }
+        uses: { type: integer, format: int64, description: 'Queries on shared boards that name it; 0 without the right to read boards' }
+        checked: { type: boolean, description: 'false: known from boards, or from what there is now, and not looked up in this time range' }
+        values: { $ref: '#/components/schemas/ListCount' }                     # of a label
+        many: { type: boolean, description: 'Of a label: it has over 1,000 values, or probably so' }
+        type: { $ref: '#/components/schemas/ListMetricType' }                  # of a metric, from here on
+        help: { type: string, description: 'At most 300 bytes; left out when not known' }
+        unit: { type: string }
+        series: { $ref: '#/components/schemas/ListCount', description: 'Of the whole metric, now: `matchers`, `filters` and the time range do not count' }
+        parts: { type: array, items: { type: string }, description: 'A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known' }
+    ListNamesResponse:
+      type: object
+      additionalProperties: false
+      required: [items, listed, min_find, window, basis, as_of, missing, completeness]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListName' } }
+        listed: { $ref: '#/components/schemas/ListListed' }
+        reason: { $ref: '#/components/schemas/ListReason' }
+        total: { $ref: '#/components/schemas/ListCount' }                      # of all pages
+        next: { type: string, description: 'Send it as `after` for the next page. Left out on the last one' }
+        min_find: { type: integer, enum: [1, 3], description: 'The fewest characters of `find`' }
+        retry_at: { type: integer, format: int64, description: 'When asking again may bring more; ms since the epoch' }
+        window: { description: 'The time that the list is of; null: all that the source keeps', oneOf: [ { $ref: '#/components/schemas/ListWindow' }, { type: 'null' } ] }
+        basis: { $ref: '#/components/schemas/ListBasis' }
+        as_of: { type: integer, format: int64, description: 'When the oldest part of it was read; ms since the epoch' }
+        missing: { type: array, items: { $ref: '#/components/schemas/ListMissing' }, description: 'What could not be read about the entries' }
+        changed: { type: boolean, description: 'true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again' }
+        completeness: { $ref: '#/components/schemas/Completeness' }
+    ListValue:
+      type: object
+      additionalProperties: false
+      required: [value, uses, checked]
+      properties:
+        value: { type: string }
+        label: { type: string, description: 'In a search through all labels' }
+        type: { $ref: '#/components/schemas/TraceValueType' }
+        uses: { type: integer, format: int64 }
+        checked: { type: boolean }
+        count: { $ref: '#/components/schemas/ListCount' }                      # of what `counted` says
+    ListValuesResponse:
+      type: object
+      additionalProperties: false
+      required: [items, listed, min_find, window, basis, as_of, missing, completeness]
+      properties:
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListValue' } }
+        counted: { type: string, enum: [series, metrics, lines] }
+        listed: { $ref: '#/components/schemas/ListListed' }
+        reason: { $ref: '#/components/schemas/ListReason' }
+        total: { $ref: '#/components/schemas/ListCount' }                      # of all pages
+        next: { type: string, description: 'Send it as `after` for the next page. Left out on the last one' }
+        min_find: { type: integer, enum: [1, 3], description: 'The fewest characters of `find`' }
+        retry_at: { type: integer, format: int64, description: 'When asking again may bring more; ms since the epoch' }
+        window: { description: 'The time that the list is of; null: all that the source keeps', oneOf: [ { $ref: '#/components/schemas/ListWindow' }, { type: 'null' } ] }
+        basis: { $ref: '#/components/schemas/ListBasis' }
+        as_of: { type: integer, format: int64, description: 'When the oldest part of it was read; ms since the epoch' }
+        missing: { type: array, items: { $ref: '#/components/schemas/ListMissing' }, description: 'What could not be read about the entries' }
+        changed: { type: boolean, description: 'true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again' }
+        completeness: { $ref: '#/components/schemas/Completeness' }
     PromMatcher:
       type: object
       additionalProperties: false
