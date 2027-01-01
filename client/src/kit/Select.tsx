@@ -105,9 +105,12 @@ export function Select<K extends string>({
         {...(isChip ? { 'aria-labelledby': `${id}-name ${id}-value` } : {})}
       >
         {isChip && (
-          <span id={`${id}-name`} className={chipLabel}>
-            {label}
-          </span>
+          // The space is for who hears it, as in `FieldChip`.
+          <>
+            <span id={`${id}-name`} className={chipLabel}>
+              {label}
+            </span>{' '}
+          </>
         )}
         <span id={`${id}-value`} className={cx(styles['value'])}>
           <SelectValue className={cx(styles['value'])} />
