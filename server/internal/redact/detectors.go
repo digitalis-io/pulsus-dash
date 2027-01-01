@@ -5,13 +5,15 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // The built-in detectors of the floor (T18-024, plan #604 §3.5 steps 3 to 8). Each adds its
 // spans on the original value to the value's union; Apply then writes the merged masks.
 
-// emailPattern matches an e-mail address anywhere in a value (#572's pattern).
-var emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+// emailPattern matches an e-mail address anywhere in a value.
+var emailPattern = regexp.MustCompile(core.EmailPattern)
 
 // builtinKeys are the (lower-cased) label and annotation names whose whole value is masked (#572).
 var builtinKeys = []string{"password", "passwd", "secret", "token", "api_key", "apikey", "authorization", "cookie", "session",

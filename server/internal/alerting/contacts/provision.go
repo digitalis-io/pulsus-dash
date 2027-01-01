@@ -212,7 +212,7 @@ func (s *Service) hbCreate(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 	if err := tx.SetContactPointIntegrations(ctx, id, integs); err != nil {
 		return err
 	}
-	return s.hbAudit(ctx, tx, rc, "contact_point.create", nil, integs, true)
+	return s.hbAudit(ctx, tx, rc, "contact_point.create", id, nil, integs, true)
 }
 
 func (s *Service) hbRestore(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, row store.ContactPointRow, hs *HeartbeatSpec) error {
@@ -223,7 +223,7 @@ func (s *Service) hbRestore(ctx context.Context, tx *store.OrgTx, rc *core.Reque
 	if err := tx.RestoreContactPoint(ctx, store.ContactPointRow{ID: row.ID, Integrations: integs}); err != nil {
 		return err
 	}
-	return s.hbAudit(ctx, tx, rc, "contact_point.restore", nil, integs, true)
+	return s.hbAudit(ctx, tx, rc, "contact_point.restore", row.ID, nil, integs, true)
 }
 
 func (s *Service) hbUpdate(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, row store.ContactPointRow, hs *HeartbeatSpec) error {
@@ -243,12 +243,12 @@ func (s *Service) hbUpdate(ctx context.Context, tx *store.OrgTx, rc *core.Reques
 		Delivery: delivery, IsHeartbeat: true}); err != nil {
 		return err
 	}
-	return s.hbAudit(ctx, tx, rc, "contact_point.update", before, integs, !row.IsHeartbeat)
+	return s.hbAudit(ctx, tx, rc, "contact_point.update", row.ID, before, integs, !row.IsHeartbeat)
 }
 
 // hbAudit audits action with the diff from before to the image of integs, and wakes the
 // evaluators when the point became the heartbeat point.
-func (s *Service) hbAudit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action string, before, integs []byte, wake bool) error {
+func (s *Service) hbAudit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action string, subject uuid.UUID, before, integs []byte, wake bool) error {
 	after, err := hbAuditView(integs)
 	if err != nil {
 		return err
@@ -257,7 +257,7 @@ func (s *Service) hbAudit(ctx context.Context, tx *store.OrgTx, rc *core.Request
 	if err != nil {
 		return err
 	}
-	if err := s.audit(ctx, tx, rc, action, core.DeploymentHeartbeatUID, diff); err != nil {
+	if err := s.audit(ctx, tx, rc, action, core.DeploymentHeartbeatUID, subject, diff); err != nil {
 		return err
 	}
 	if wake {

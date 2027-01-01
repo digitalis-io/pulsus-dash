@@ -274,7 +274,7 @@ func (r *testRun) enqueue(ctx context.Context, tx *store.OrgTx, row store.Contac
 	if err != nil {
 		return err
 	}
-	return r.s.audit(ctx, tx, &core.RequestCtx{Org: r.org, Actor: r.actor, RequestID: r.requestID}, "contact_point.test", row.UID, diff)
+	return r.s.audit(ctx, tx, &core.RequestCtx{Org: r.org, Actor: r.actor, RequestID: r.requestID}, "contact_point.test", row.UID, row.ID, diff)
 }
 
 // beforeCommit is step 2: the work's CAS. Lost (the caller's timer won), the transaction rolls

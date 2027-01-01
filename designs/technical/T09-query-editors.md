@@ -1092,5 +1092,5 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
 | 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
 | 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
-| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
+| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if it is a list of texts; on a label's value the browser runs one only as a flat row with two repeats at the most |
 | 1.54-rc | 2027-01-01 | T09-029: patterns are lit too, matched by our own matcher in counted steps |
