@@ -298,11 +298,41 @@ func TestBoardRestoreChecks(t *testing.T) {
 		if p := e.historyAs(t, ben, mine, 0, 50); numbers(p) != "3 2b" {
 			t.Errorf("Ben sees %s", numbers(p))
 		}
-		// A deleted board is brought back first.
-		if err := e.svc.DeleteBoard(ctx, ada, mine, 3); err != nil {
+		// Sent again it needs no word, as nothing is written; nor does it say that one is needed.
+		if got := restored(e.svc.RestoreBoardVersion(ctx, ada, mine, 1, 2, core.BoardRestore{})); got != "3 same" {
+			t.Errorf("sent again without a word: %s", got)
+		}
+		if p, err := e.svc.PreviewBoardRestore(ctx, ada, mine, 1); err != nil || !p.Same || p.Private {
+			t.Errorf("the preview of what the board already is: %+v, %v", p, err)
+		}
+		// Version 2 came to Shared: everybody has seen it, so nobody is asked. So it stays after the board was away.
+		for i, rc := range []*core.RequestCtx{ben, ada} {
+			if p, err := e.svc.PreviewBoardRestore(ctx, rc, mine, 2); err != nil || p.Private || p.Same {
+				t.Errorf("the preview of what was live in Shared: %+v, %v", p, err)
+			}
+			if got := restored(e.svc.RestoreBoardVersion(ctx, rc, mine, 2, int64(3+2*i), core.BoardRestore{})); got != fmt.Sprint(4+2*i, " changed") {
+				t.Errorf("what was live in Shared: %s", got)
+			}
+			e.saveAs(t, ben, mine, titled(t, fmt.Sprint("after ", i)), "")
+		}
+		if err := e.svc.MoveBoard(ctx, ada, mine, core.BoardMove{Folder: core.PersonalFolder, Confirm: true}); err != nil {
 			t.Fatal(err)
 		}
-		if got := restored(e.svc.RestoreBoardVersion(ctx, ada, mine, 2, 4, core.BoardRestore{ShowPrivate: true})); got != "not found" {
+		e.saveAs(t, ada, mine, titled(t, "private again"), "")
+		e.saveAs(t, ada, mine, titled(t, "shared again"), "")
+		if err := e.svc.MoveBoard(ctx, ada, mine, core.BoardMove{Folder: core.RootFolder, Shares: &one}); err != nil {
+			t.Fatal(err)
+		}
+		for n, want := range map[int64]bool{1: true, 2: false, 8: true} {
+			if p, err := e.svc.PreviewBoardRestore(ctx, ada, mine, n); err != nil || p.Private != want {
+				t.Errorf("after the board was away, version %d: %+v, %v", n, p, err)
+			}
+		}
+		// A deleted board is brought back first.
+		if err := e.svc.DeleteBoard(ctx, ada, mine, 9); err != nil {
+			t.Fatal(err)
+		}
+		if got := restored(e.svc.RestoreBoardVersion(ctx, ada, mine, 2, 10, core.BoardRestore{ShowPrivate: true})); got != "not found" {
 			t.Errorf("of a deleted board: %s", got)
 		}
 	})

@@ -541,6 +541,9 @@ func (m *model) restore(p *somebody) {
 	m.say("%s restores version %d of %s (with a word: %v)", p.name, n, b.uid, show)
 	r, err := m.e.svc.RestoreBoardVersion(m.ctx(p), p.rc, b.uid, int64(n), m.etag(b), core.BoardRestore{ShowPrivate: show})
 	sees := edits(p, v) != "" || n == len(b.versions)
+	// A word is needed for what nobody else has seen yet, if anything is written at all.
+	same := v.title == b.head().title
+	ask := !v.public && !v.live && b.at.area() == nil && !same
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		if sees && !b.loose {
@@ -548,7 +551,7 @@ func (m *model) restore(p *somebody) {
 		}
 		return
 	case errors.Is(err, core.ErrVersionPrivate):
-		if show || b.at.private() || v.public && !b.loose {
+		if show || same || b.at.area() != nil || !ask && !b.loose {
 			m.fatal("%s is asked about version %d of %s", p.name, n, b.uid)
 		}
 		return
@@ -556,9 +559,9 @@ func (m *model) restore(p *somebody) {
 		m.fatal("%s restores version %d of %s: %v", p.name, n, b.uid, err)
 	case !sees:
 		m.fatal("%s restores version %d of %s, which is hidden", p.name, n, b.uid)
-	case !show && !v.public && !b.at.private() && !b.loose:
+	case !show && ask && !b.loose:
 		m.fatal("%s isn't asked about version %d of %s", p.name, n, b.uid)
-	case r.Changed != (v.title != b.head().title):
+	case r.Changed == same:
 		m.fatal("%s restores version %d of %s: changed %v", p.name, n, b.uid, r.Changed)
 	}
 	if r.Changed {
