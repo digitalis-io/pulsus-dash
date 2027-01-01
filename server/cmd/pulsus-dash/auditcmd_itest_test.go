@@ -40,6 +40,7 @@ func TestAuditCheckCommand(t *testing.T) {
 			is("a hash that was kept", 0, sound+`The hash that you gave is that of `+entry+`: all up to it is as it was then\.\n`+last, "", "check", "--expect", hash)
 			is("a hash that nobody has", 1, sound+gone+last, "", "check", "--expect", strings.Repeat("0a", 32))
 			is("no hash", 2, "", "--expect is a hash as this command prints it", "check", "--expect", hash[1:])
+			is("an empty hash, as of a file that is gone", 2, "", "--expect is a hash as this command prints it", "check", "--expect", "")
 			// An entry of the release before, of which nobody can tell.
 			storetest.Exec(t, db.SuperURL, "UPDATE audit_events SET hash = sha256('x'), diff = '1' WHERE at = (SELECT max(at) FROM audit_events)")
 			storetest.Exec(t, db.SuperURL, "UPDATE audit_chain_heads SET last_hash = sha256('x')")
