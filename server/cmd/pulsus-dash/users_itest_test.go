@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -38,6 +39,33 @@ type stoppedTyping struct{}
 
 func (stoppedTyping) Ask(context.Context, string) (string, bool, error) {
 	return "", true, context.Canceled
+}
+
+// The commands for people, sign-in and tokens say that the database's schema is older than theirs, and change nothing.
+func TestUsersCommandOldSchema(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db := storetest.NewDB(t, c)
+			cfg, env := dbConfig(t, db, seedYAML)
+			seed := func() (core.BootstrapSeed, error) {
+				return core.BootstrapSeed{OrgSlug: "default", OrgName: "Default organisation", Binding: core.BindingSeed{Slug: "default", DatasourceURL: "http://localhost:9"}}, nil
+			}
+			if _, err := store.Migrate(itestCtx(t), db.OwnerURL, store.MigrateOptions{FS: storetest.AheadFS(t, store.SchemaLatest()-1), Seed: seed}); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"users", "add", "--email", adaMail, "--name", "Ada", "--role", "admin", "--password-stdin"}, {"sign-in", "status"},
+				{"service-accounts", "add", "--name", "terraform", "--role", "admin"}} {
+				var out, errb lockedBuffer
+				code := run(itestCtx(t), runEnv{Args: append(args, "--config", cfg), Environ: env, Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(adaPass + "\n")})
+				if code != 1 || !strings.Contains(errb.String(), "is older than this binary requires") || !strings.Contains(errb.String(), "run pulsus-dash migrate") {
+					t.Errorf("%v: exit %d, %q", args, code, errb.String())
+				}
+			}
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM service_accounts)"); n != 0 {
+				t.Errorf("%d people and accounts", n)
+			}
+		})
+	}
 }
 
 // itest:users-command (#60 §4).

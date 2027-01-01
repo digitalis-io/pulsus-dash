@@ -149,14 +149,14 @@ func fits(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, a core.Save
 	return nil
 }
 
-// audit appends the event of a write. diff is nil for what is personal: that says who did what to which uid and when.
-func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, diff []byte) error {
+// audit appends the event of a write of the query subject, which has the uid. diff is nil for what is personal: that says who did what to which uid and when.
+func (s *Service) audit(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, action, uid string, subject uuid.UUID, diff []byte) error {
 	id, err := core.NewID()
 	if err != nil {
 		return fmt.Errorf("savedqueries: new audit id: %w", err)
 	}
 	_, err = tx.AppendAudit(ctx, core.AuditEvent{ID: id, At: s.now(), Actor: rc.Actor, Action: action, ResourceKind: "saved_query",
-		ResourceID: uid, RequestID: rc.RequestID, Diff: diff})
+		ResourceID: uid, RequestID: rc.RequestID, Diff: diff, Subject: subject})
 	return err
 }
 
@@ -279,7 +279,7 @@ func (s *Service) Create(ctx context.Context, rc *core.RequestCtx, n core.SavedQ
 		if err := fits(ctx, tx, rc, n.Area); err != nil {
 			return err
 		}
-		if err := s.audit(ctx, tx, rc, "saved_query.create", uid, diff); err != nil {
+		if err := s.audit(ctx, tx, rc, "saved_query.create", uid, id, diff); err != nil {
 			return err
 		}
 		r, err := tx.SavedQuery(ctx, rc.Actor.Viewer(), uid)
@@ -399,7 +399,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 				return err
 			}
 		}
-		if err := s.audit(ctx, tx, rc, "saved_query.update", uid, diff); err != nil {
+		if err := s.audit(ctx, tx, rc, "saved_query.update", uid, r.ID, diff); err != nil {
 			return err
 		}
 		if r, err = tx.SavedQuery(ctx, rc.Actor.Viewer(), uid); err != nil {
@@ -443,6 +443,6 @@ func (s *Service) Delete(ctx context.Context, rc *core.RequestCtx, uid string, e
 		if err := tx.DeleteSavedQuery(ctx, rc.Actor.Viewer(), r.ID); err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, rc, "saved_query.delete", uid, diff)
+		return s.audit(ctx, tx, rc, "saved_query.delete", uid, r.ID, diff)
 	})
 }

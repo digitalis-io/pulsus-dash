@@ -211,9 +211,9 @@ func sameAs(f store.FolderRow) func(store.FolderRow) bool {
 	return func(c store.FolderRow) bool { return c.Fold == f.Fold }
 }
 
-// change appends the audit event of a folder change; ops is its RFC 6902 patch, none for a change in a
+// change appends the audit event of a change of the board or folder subject that makes no version; ops is its RFC 6902 patch, none for a change in a
 // Personal area.
-func (s *Service) change(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, uid string, ops ...map[string]any) error {
+func (s *Service) change(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, kind, action, uid string, subject uuid.UUID, ops ...map[string]any) error {
 	var diff []byte
 	if len(ops) > 0 {
 		var err error
@@ -221,7 +221,7 @@ func (s *Service) change(ctx context.Context, tx *store.OrgTx, rc *core.RequestC
 			return err
 		}
 	}
-	ev, err := s.event(rc, action, uid, diff)
+	ev, err := s.event(rc, action, uid, subject, 0, diff)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,7 @@ func (s *Service) freeFolder(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 		}
 		ops = append(ops, map[string]any{"op": "add", "path": "/rules", "value": uids})
 	}
-	return s.change(ctx, tx, rc, "folder", "folder.uid.free", uid, unless(f.Personal, ops)...)
+	return s.change(ctx, tx, rc, "folder", "folder.uid.free", uid, f.ID, unless(f.Personal, ops)...)
 }
 
 // CreateFolderAs implements core.Folders.
@@ -355,7 +355,7 @@ func (s *Service) CreateFolderAs(ctx context.Context, rc *core.RequestCtx, title
 			}
 			if ok {
 				out.UID, out.ETag = uid, folderTag(id, title, parent)
-				return s.change(ctx, tx, rc, "folder", "folder.create", uid,
+				return s.change(ctx, tx, rc, "folder", "folder.create", uid, id,
 					unless(p.Personal, []map[string]any{{"op": "add", "path": "", "value": map[string]any{"title": title, "parent": parent}}})...)
 			}
 			if asked != "" {
@@ -463,7 +463,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			}
 		}
 		if renamed {
-			if err := s.change(ctx, tx, rc, "folder", "folder.rename", uid, unless(hidden, replaced("/title", f.Title, title))...); err != nil {
+			if err := s.change(ctx, tx, rc, "folder", "folder.rename", uid, f.ID, unless(hidden, replaced("/title", f.Title, title))...); err != nil {
 				return err
 			}
 		}
@@ -471,9 +471,9 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		case !moved:
 			return nil
 		case crossed != nil:
-			return s.change(ctx, tx, rc, "folder", "folder.move", uid, crossed...)
+			return s.change(ctx, tx, rc, "folder", "folder.move", uid, f.ID, crossed...)
 		}
-		return s.change(ctx, tx, rc, "folder", "folder.move", uid, unless(hidden, replaced("/parent", from.UID, to.UID))...)
+		return s.change(ctx, tx, rc, "folder", "folder.move", uid, f.ID, unless(hidden, replaced("/parent", from.UID, to.UID))...)
 	})
 	if err != nil {
 		return core.Folder{}, s.asked(ctx, rc, err)
@@ -536,7 +536,7 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			boards = append(boards, b.UID)
 		}
 		out = core.FolderDeleted{Parent: to.UID, Boards: int64(len(boards)), Folders: int64(len(folders))}
-		return s.change(ctx, tx, rc, "folder", "folder.delete", uid, unless(f.Personal, []map[string]any{
+		return s.change(ctx, tx, rc, "folder", "folder.delete", uid, f.ID, unless(f.Personal, []map[string]any{
 			{"op": "test", "path": "", "value": map[string]any{"title": f.Title, "parent": to.UID, "boards": boards, "folders": folders}},
 			{"op": "remove", "path": ""}})...)
 	})
@@ -598,12 +598,12 @@ func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 			return err
 		}
 		if at.Personal == personal {
-			return s.change(ctx, tx, rc, "board", "board.move", uid, unless(personal, replaced("/folder", at.Folder, m.Folder))...)
+			return s.change(ctx, tx, rc, "board", "board.move", uid, at.ID, unless(personal, replaced("/folder", at.Folder, m.Folder))...)
 		}
 		if err := s.moveBoards(ctx, tx, []store.MovedBoard{board}, nil, personal, answer{m.Confirm, m.Shares}); err != nil {
 			return err
 		}
-		return s.change(ctx, tx, rc, "board", "board.move", uid, replaced("/area", areaName(at.Personal), areaName(personal))...)
+		return s.change(ctx, tx, rc, "board", "board.move", uid, at.ID, replaced("/area", areaName(at.Personal), areaName(personal))...)
 	})
 	return s.asked(ctx, rc, err)
 }

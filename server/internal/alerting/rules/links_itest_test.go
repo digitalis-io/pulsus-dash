@@ -786,8 +786,9 @@ func TestPinNewPanel(t *testing.T) {
 					g["w"] != float64(12) || g["h"] != float64(8) || g["y"] != float64(12) || g["x"] != float64(0) || len(qs) != 3 {
 					t.Errorf("board %s v%d new panel %v", tc.board, cur.Version, last)
 				}
-				if a := storetest.QueryString(t, e.db.SuperURL, "SELECT action FROM audit_events WHERE resource_id = $1 ORDER BY at DESC LIMIT 1", tc.board); a != "board.update" {
-					t.Errorf("board audit %q, want board.update", a)
+				if a := storetest.QueryString(t, e.db.SuperURL, `SELECT concat_ws(' ', action, a.subject_id = b.id, a.subject_version) FROM audit_events a JOIN boards b ON b.uid = a.resource_id
+					WHERE resource_id = $1 ORDER BY at DESC LIMIT 1`, tc.board); a != "board.update t 2" {
+					t.Errorf("board audit %q, want board.update of the board, version 2", a)
 				}
 				// Its history says what came, as after a save on the board's page.
 				if got := storetest.QueryString(t, e.db.SuperURL, `SELECT private || ' ' || (changes->'items') FROM board_versions v JOIN boards b ON b.id = v.board_id

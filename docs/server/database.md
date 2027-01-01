@@ -79,7 +79,7 @@ leads with `org_id`, and every integer column is `bigint`.
 | `folders` | `(org_id, id)`; `(org_id, uid)` unique | `uid`, `title`, `path`, `parent_id`, `deleted_at` ([migration 46](#schema-migration-46)), `owner_id` ([migration 47](#schema-migration-47)), `owner_team_id`, `managed_by`. Every organisation has a root folder (`uid` `root`, path `/`), written by the seed and ensured by the first board |
 | `boards` | `(org_id, id)`; `(org_id, uid)` unique | the head: `uid` (`^[a-z0-9-]{1,40}$`), `folder_id`, `title` (1–200 characters), `head_version`, `etag`, `deleted_at` (soft delete) |
 | `board_versions` | `(org_id, board_id, version)` | immutable versions (T11-006): `spec` (canonical JSON, `jsonb`), `schema_version`, `content_hash` (SHA-256, 32 bytes), `author_kind` (`local`, `user`, `service_account`), `author_id`, `message` (≤ 500), `source` (`ui` for now), `source_ref`, `created_at` |
-| `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`. Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
+| `audit_events` | `(org_id, rclass, at, id)` | partitioned, see [audit partitions](#audit-partitions): `actor_kind`, `actor_id`, `on_behalf_of`, `action`, `resource_kind`, `resource_id`, `reason`, `diff` (an RFC 6902 patch), `ip`, `request_id`, `prev_hash`, `hash`; what they mean is on [the audit log's page](audit-log.md); `token_id` since [migration 51](#schema-migration-51), the subject since [migration 57](#schema-migration-57). Indexed on `(org_id, actor_id, at)`, `(org_id, action, at)` and `(org_id, resource_kind, resource_id, at)` |
 | `audit_chain_heads` | `org_id` | the organisation's hash-chain head: `last_at`, `last_id`, `last_hash` (T11-017) |
 | `stars` | `(org_id, user_id, kind, object_id)` | starred objects (`kind` `board`), `created_at` |
 | `recent_views` | `(org_id, user_id, kind, id)` | `viewed_at`: the client's navigation time when given (clamped to `now()` − 1 day … `now()` + 5 min), else `now()`; an upsert keeps the greater time; on a tie (a time in the same millisecond as other rows of the user) those rows are renumbered, in order, to the millisecond's microseconds 998, 997, … and the new time becomes its microsecond 999 (the later write first, never leaving the millisecond); indexed on `(org_id, user_id, kind, viewed_at)`; kept to 200 per user (each view's upsert and trim hold `pg_advisory_xact_lock(hashtext(org_id ‖ ':' ‖ user_id))`) |
@@ -1594,6 +1594,25 @@ Ends of alerts that nobody saw ([dispatcher](alert-dispatcher.md#ingest-events-i
 - NULL on every copy but those of an alert that fired and whose data stopped: `open` while what it opened outside waits for somebody to see it fine, `back` once it fires again, `fine` once it was seen so, until that is told.
 - A schema-55 server beside it names its columns and writes such an end as any other.
 - There is no Down section; the reverse drops the column.
+
+## Schema (migration 57)
+
+What an entry of the [audit log](audit-log.md) is about, and the indexes that its page will read by (ENT-018). Additive: two columns that may be null, and four indexes. No row is read or
+rewritten, and nothing is filled in.
+
+| Object | What it is |
+|---|---|
+| `audit_events.subject_id` | The id of the board, folder, contact point or saved query. Null for other kinds, and for an entry from before or by an older server |
+| `audit_events.subject_version` | The version of a board that the change made |
+| `audit_events_subject` | Index `(org_id, subject_id, at)` where there is a subject |
+| `audit_events_actor_action` | Index `(org_id, actor_id, action, at)` |
+| `audit_events_token`, `audit_events_token_action` | Indexes `(org_id, token_id, at)` and `(org_id, token_id, action, at)` where there is a token |
+
+- **Size first.** The builds are plain ones, for which every audited change waits. If the months without all of the last three indexes are over 1 GB together, the migration stops with
+  `audit_index_size` (SQLSTATE `PD001`) and has changed nothing; [the operator builds them month by month](../operations/audit-log.md).
+- **Its lock** is `ACCESS EXCLUSIVE` on `audit_events` and every month of it, with a wait of 1.2 s; else it lets go and tries again, 35 times, as in [migration 52](#schema-migration-52).
+- A schema-56 server beside it writes entries without the two columns, in the same chain (`TestAuditHashNewFields`).
+- There is no Down section; the reverse drops the indexes and the columns.
 
 ## Row-level security
 

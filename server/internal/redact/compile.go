@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
 
 // The masks.
 const (
 	MaskValue    = "[redacted]"
-	MaskEmail    = "[redacted-email]"
+	MaskEmail    = core.MaskedEmail
 	MaskSecret   = "[redacted-secret]"
 	MaskCard     = "[redacted-card]"
 	MaskIBAN     = "[redacted-iban]"
