@@ -59,7 +59,7 @@ type valueAndName struct {
 // heldOf works out who held a trace, by the path that its page draws.
 func heldOf(s heldSteps) heldTrace {
 	t := tracefacts.NewTree(s.n, s.step)
-	out := heldTrace{durationNs: t.Length}
+	out := heldTrace{durationNs: t.Length, strip: []json.RawMessage{}} // no stretch, when the first step has no length
 	for i := range s.n {
 		if s.step(i).Status == pulsusdb.StatusFailed {
 			out.errors++
