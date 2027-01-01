@@ -91,16 +91,16 @@ describe('unit:query-switch', () => {
 });
 
 describe('unit:query-switch the order of the actions', () => {
-  const ORDER = ['Undo', 'Fold the columns', 'Clear', 'Saved queries', /^Save\b(?! changes)/];
+  const ORDER = ['Undo', 'Clear', 'Saved queries', /^Save\b(?! changes)/];
   for (const p of PAGES)
-    it(`${p.path}: Undo, fold, Clear, Saved, Save`, async () => {
+    it(`${p.path}: Undo, Clear, Saved, Save`, async () => {
       renderApp(`/t/demo/query/${p.path}?${TIME}&q=${encodeURIComponent(p.q)}`);
       const clear = await screen.findByRole('button', { name: 'Clear' });
       expect(clear).toBeEnabled();
       const main = within(screen.getByRole('main'));
       const there = ORDER.flatMap((name) => main.queryAllByRole('button', { name }).slice(0, 1));
-      // Traces can't be saved yet, and only metrics have columns to fold.
-      expect(there).toHaveLength({ promql: 5, logql: 4, traceql: 2 }[p.path]);
+      // Traces can't be saved yet.
+      expect(there).toHaveLength({ promql: 4, logql: 4, traceql: 2 }[p.path]);
       for (const [i, b] of there.slice(1).entries())
         expect(
           (there[i] as HTMLElement).compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,

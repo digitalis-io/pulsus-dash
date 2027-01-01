@@ -23,6 +23,8 @@ export interface SectionProps extends Omit<
   readonly heading?: 'h2' | 'h3';
   /** Beside the title. */
   readonly count?: ReactNode;
+  /** A small button about what `count` says, right behind it. */
+  readonly undo?: ReactNode;
   /** At the right of the strip. */
   readonly actions?: ReactNode;
   readonly isFolded?: boolean;
@@ -43,6 +45,7 @@ export function Section({
   title,
   heading: H = 'h2',
   count,
+  undo,
   actions,
   isFolded = false,
   onToggle,
@@ -93,6 +96,7 @@ export function Section({
           {count != null && count !== '' && (
             <span className={cx(styles['sectionCount'])}>{count}</span>
           )}
+          {undo != null && <div className={cx(styles['sectionUndo'])}>{undo}</div>}
           {actions != null && actions !== false && (
             <div className={cx(styles['sectionActions'])}>{actions}</div>
           )}
