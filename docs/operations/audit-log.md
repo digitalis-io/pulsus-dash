@@ -72,10 +72,29 @@ the clock right within that day: afterwards all that is too old by the wrong clo
 
 Backups have what the database had when they were made.
 
-## `audit_chain_broken`
-
-Somebody checked the log, and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). The application can't do that, as it may only add entries; whoever owns the database can. Compare that entry with
-a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same.
-
 `audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
 without new ones no change could be saved.
+
+## Is the log as it was written?
+
+```console
+$ pulsus-dash audit check --config pulsus.yaml
+Unbroken from 1 January 2026, 00:00:00 UTC to 27 December 2026, 09:00:00 UTC, 12,345 entries. It begins with the very first entry.
+Last hash: 5f0c…
+```
+
+It follows the hashes of all entries that are kept, and changes nothing. It may run beside the servers, as often as you like, and connects as the owner of the database, like the commands for users. A million entries take a minute or two.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Unbroken |
+| 1 | Broken: it says which entry was changed, or between which two something is missing or was put in. What comes after the first fault isn't looked at |
+| 2 | It couldn't be read |
+
+**It can't find everything.** Whoever owns the database can work out all hashes anew, or take the newest entries away and set the end of the log back. Keep the last hash and its date somewhere else, for instance with each backup: the same log must still lead to it.
+During an update use the command of the newest release, since an older one doesn't know new fields.
+
+## `audit_chain_broken`
+
+Somebody checked the log [by the API](../api/audit-log.md#is-it-as-it-was-written), and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). The application can't do that, as it may only add entries; whoever owns the database can. Compare that entry with
+a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same.

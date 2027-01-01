@@ -155,7 +155,17 @@ func (c *chain) end(ctx context.Context, tx *store.OrgTx) error {
 	return err
 }
 
-// AuditCheckAll checks the whole log, part after part.
+// AuditCheckAll checks the whole log, part after part, and puts them together.
 func (s *Service) AuditCheckAll(ctx context.Context, rc *core.RequestCtx) (core.AuditCheck, error) {
-	return s.AuditCheck(ctx, rc, time.Time{})
+	all, err := s.AuditCheck(ctx, rc, time.Time{})
+	for err == nil && !all.Next.IsZero() {
+		var part core.AuditCheck
+		part, err = s.AuditCheck(ctx, rc, all.Next)
+		if part.Checked > 0 {
+			all.To, all.Hash = part.To, part.Hash
+		}
+		all.Checked += part.Checked
+		all.Next, all.Broken = part.Next, part.Broken
+	}
+	return all, err
 }
