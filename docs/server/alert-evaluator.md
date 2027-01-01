@@ -282,6 +282,9 @@ No series is ever matched to it.
 | no series | — | `noSeries` | — | if known: `noSeries`; created only when the rule has no instance |
 | series | `value` | `noSeries` | created, then `value` | if known: `value` NaN (condition false); never created |
 
+`Answer.Counts` says that the query counts log lines without which a series is 0, and `Answer.PastOnly` has the series of a change condition that had a value then and have none now. Both only matter for
+an alert that fired ([alert core](alert-core.md#an-end-that-nobody-saw)).
+
 A paused rule runs no query: every known instance gets `paused`. Each instance is stepped by
 `alertcore.Step` at the tick. Silenced and maintenance inputs are not built yet.
 

@@ -263,6 +263,12 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	status := statusOK
 	var inputs []input
 	known := len(insts) > 0
+	rule := r.Core
+	rule.Counts = ans.Counts
+	past := make(map[instKey]*float64, len(ans.PastOnly)) // the older values of the series that have none now
+	for _, s := range ans.PastOnly {
+		past[instKey{hash: hash8(keyhash.Labels(s.Labels))}] = s.Past
+	}
 	switch {
 	case paused:
 		for k, in := range insts {
@@ -275,7 +281,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			kind, status = alertcore.ResultError, statusError
 		}
 		for k, in := range insts {
-			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind}})
+			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind, Past: past[k]}})
 		}
 		if !known {
 			in, err := newInstance(r, nil, tick)
@@ -305,7 +311,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			if seen[k] {
 				continue
 			}
-			res := alertcore.Result{Kind: alertcore.ResultNoSeries}
+			res := alertcore.Result{Kind: alertcore.ResultNoSeries, Past: past[k]}
 			if k.placeholder {
 				res = alertcore.Result{Kind: alertcore.ResultValue, Value: math.NaN()}
 			}
@@ -315,7 +321,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	out.next = make(map[instKey]*instance, len(inputs))
 	tms := tick.UnixMilli()
 	for _, x := range inputs {
-		if err := e.stepInstance(out, x, tms); err != nil {
+		if err := e.stepInstance(out, rule, x, tms); err != nil {
 			return nil, err
 		}
 	}
@@ -326,12 +332,12 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	return out, nil
 }
 
-// stepInstance steps one instance and adds its rows to out (steps 3–6).
-func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
+// stepInstance steps one instance by rule, the rule's core with what the answer says of it, and adds its rows to out (steps 3–6).
+func (e *Evaluator) stepInstance(out *result, rule alertcore.CoreRule, x input, tms int64) error {
 	r, j := out.j.rule, out.j
 	tick := j.tick
 	prev := x.in.st
-	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, r.Core)
+	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, rule)
 	ni := *x.in
 	ni.st, ni.force = st, false
 	relabelled := false
@@ -342,8 +348,8 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		relabelled = !bytes.Equal(ni.labelsJSON, x.in.labelsJSON)
 	}
 	var value *float64
-	if x.res.Kind == alertcore.ResultValue {
-		v := x.res.Value
+	if res := prev.Read(x.res, rule); res.Kind == alertcore.ResultValue {
+		v := res.Value
 		value = finite(&v)
 	}
 	first := len(out.b.Transitions)

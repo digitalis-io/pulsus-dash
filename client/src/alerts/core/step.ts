@@ -85,11 +85,8 @@ export function step(
   const s: Mut = { ...prev };
   const from = s.state;
   if (s.unseen === '' && (from === 'firing' || from === 'nodata')) s.unseen = from;
-  // A value that says nothing of an alert that fired is no more than no data.
-  const r = tick.result;
-  const mute =
-    s.unseen === 'firing' && rule.kind !== 'absence' && r.kind === 'value' && unknown(rule.cond, r);
-  const input: TickInput = mute ? { ...tick, result: { kind: 'noSeries', value: 0 } } : tick;
+  const result = readOf(s, tick.result, rule);
+  const input: TickInput = result === tick.result ? tick : { ...tick, result };
   const fromFlags = s.flags;
   const fromData = toldData(s);
   const fromUnseen = toldUnseen(s);
@@ -171,6 +168,22 @@ export function step(
 /** The state told last, and before a pause that was told. */
 function toldOpen(s: Pick<InstanceState, 'notified' | 'toldOpen'>): State | '' {
   return s.notified === 'paused' ? s.toldOpen : s.notified;
+}
+
+/**
+ * A tick's result as the instance takes it (Go's `Read`). For an alert that fired and wasn't seen
+ * fine since, a count of log lines without a sample is 0, and so is an older value that is missing,
+ * unless the rule tells of missing data (T27-002); and any other value that says nothing of the
+ * condition is no more than no data. For any other instance it is `r`.
+ */
+function readOf(s: Pick<InstanceState, 'unseen'>, r: Result, rule: CoreRule): Result {
+  if (s.unseen !== 'firing' || rule.kind === 'absence') return r;
+  let read = r;
+  if (rule.counts === true && !rule.noDataAlert && rule.kind === 'threshold') {
+    if (r.kind === 'noSeries') read = { ...r, kind: 'value', value: 0 };
+    if (read.kind === 'value') read = { ...read, past: r.past ?? 0 };
+  }
+  return read.kind === 'value' && unknown(rule.cond, read) ? { kind: 'noSeries', value: 0 } : read;
 }
 
 /**

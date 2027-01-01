@@ -647,7 +647,8 @@ evaluations in a row found none and x has passed since the first; evaluations th
 - A single failed evaluation between those without data is left out of the count, with its time; the second in a row starts it again.
 
 **An alert that fired is over only when an evaluation saw it fine** (owner, 2027-01-01): a value that doesn't meet the condition, or a failed evaluation under the error policy *OK*. A value that says nothing of the condition (NaN, a `change` whose older value is unknown, or that has
-no size) MUST count as an evaluation without data for such an alert, and for no other instance. Until then
+no size) MUST count as an evaluation without data for such an alert, and for no other instance. Where the
+query certainly counts log lines (T27-002), and the rule isn't `noData: alert`, an evaluation that found no sample MUST count as the value 0 for such an alert, and for no other instance; a failed one never. Until then
 
 - it MUST go on through Error, NoData and a pause: an Error without data after it is held as Firing is, and when the condition holds again the alert is Firing at once, with its activation of before;
   after a pause it is what it was before, NoData and Error included, until an evaluation says otherwise;

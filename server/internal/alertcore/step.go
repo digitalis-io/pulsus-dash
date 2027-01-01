@@ -50,9 +50,7 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	if s.Unseen == "" && (s.State == Firing || s.State == NoData) {
 		s.Unseen = s.State
 	}
-	if s.Unseen == Firing && rule.Kind != KindAbsence && in.Result.Kind == ResultValue && unknown(rule.Cond, in.Result) {
-		in.Result = Result{Kind: ResultNoSeries} // it says nothing of an alert that fired, no more than no data does
-	}
+	in.Result = s.Read(in.Result, rule)
 	from, fromFlags, fromData, fromUnseen := s.State, s.Flags, s.ToldData(), s.ToldUnseen()
 	notified, notifiedFlags, notifiedData, notifiedUnseen := s.Notified, s.NotifiedFlags, s.NotifiedData, s.NotifiedUnseen
 
@@ -137,6 +135,27 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 		}
 	}
 	return s, recs
+}
+
+// Read is a tick's result as the instance takes it. For an alert that fired and wasn't seen fine since, a count of log lines without a sample is 0,
+// and so is an older value that is missing, unless the rule tells of missing data (T27-002); and any other value that says nothing of the condition is no
+// more than no data. For any other instance it is r.
+func (s InstanceState) Read(r Result, rule CoreRule) Result {
+	if s.Unseen != Firing && stateOr(s.State) != Firing || rule.Kind == KindAbsence {
+		return r
+	}
+	if rule.Counts && !rule.NoDataAlert && rule.Kind == KindThreshold {
+		if r.Kind == ResultNoSeries {
+			r.Kind, r.Value = ResultValue, 0
+		}
+		if r.Kind == ResultValue && r.Past == nil {
+			r.Past = new(float64)
+		}
+	}
+	if r.Kind == ResultValue && unknown(rule.Cond, r) {
+		return Result{Kind: ResultNoSeries}
+	}
+	return r
 }
 
 // Restart ends an instance at t because its rule was deleted and is back: what was before says nothing about what the rule finds

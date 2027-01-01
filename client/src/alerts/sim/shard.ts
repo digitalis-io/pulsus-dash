@@ -91,8 +91,12 @@ function movedBounds(a: CoreRule, b: CoreRule): [number, number][] | null {
   return out;
 }
 
-/** Whether series k has a value in [lo, hi]: some block's least ≤ hi and greatest ≥ lo. */
+/**
+ * Whether series k has a value in [lo, hi]: some block's least ≤ hi and greatest ≥ lo. Of a count of
+ * log lines 0 is a value of every series (`BacktestData.counts`).
+ */
 function touches(p: Prepared, k: number, lo: number, hi: number): boolean {
+  if (p.data.counts === true && lo <= 0 && hi >= 0) return true;
   const mn = p.bmin[k];
   const mx = p.bmax[k];
   if (mn === undefined || mx === undefined) return true;

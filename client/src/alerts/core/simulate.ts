@@ -391,12 +391,16 @@ function uniformAt(tr: Track, b: number): boolean | null {
 const NO_SERIES: Result = { kind: 'noSeries', value: 0 };
 const PLACEHOLDER_VALUE: Result = { kind: 'value', value: NaN };
 
-/** Series k's input at tick i (it exists): its value and past, or noSeries. */
+/** The rule as the data's query makes it (`BacktestData.counts`). */
+const ruleFor = (d: BacktestData, rule: CoreRule): CoreRule =>
+  d.counts === true ? { ...rule, counts: true } : rule;
+
+/** Series k's input at tick i (it exists): its value, or noSeries, and its past. */
 function seriesInput(d: BacktestData, k: number, i: number): Result {
   const s = d.series[k];
   const v = s?.values[i] ?? NaN;
-  if (Number.isNaN(v)) return NO_SERIES;
   const past = s?.past?.[i] ?? NaN;
+  if (Number.isNaN(v)) return Number.isNaN(past) ? NO_SERIES : { ...NO_SERIES, past };
   return Number.isNaN(past) ? { kind: 'value', value: v } : { kind: 'value', value: v, past };
 }
 
@@ -574,7 +578,7 @@ export function simulateSeries(p: Prepared, rule: CoreRule, k: number): Transiti
   if (start < 0) return null;
   const d = p.data;
   const input = (i: number): Result => seriesInput(d, k, i);
-  return runEvents(d, seriesTrack(p, rule, k), start, input, rule);
+  return runEvents(d, seriesTrack(p, rule, k), start, input, ruleFor(d, rule));
 }
 
 /** The event-driven simulation of `rule` over prepared data (§4.3). */
@@ -627,7 +631,7 @@ export function simulateNaive(d: BacktestData, rule: CoreRule): Simulation {
     const [st, recs] = step(
       r.st,
       { t: x.t, result: x.result, silenced: false, maintenance: false },
-      rule,
+      ruleFor(d, rule),
     );
     r.st = st;
     r.records.push(...recs);
