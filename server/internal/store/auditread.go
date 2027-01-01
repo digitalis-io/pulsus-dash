@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +25,8 @@ import (
 // AuditReadTimeout is the most that one read of the audit log takes; then IsTimeout.
 const AuditReadTimeout = 5 * time.Second
 
-// AuditRow is an entry of the audit log as it is read: Actor has no names, and HasDiff says that there is a diff, which only AuditEntry reads.
+// AuditRow is an entry of the audit log as it is read: Actor has no names, and HasDiff says that there is a diff. A page has the diff of those actions alone
+// that core.AuditValues names, which have small ones.
 type AuditRow struct {
 	core.AuditEvent
 	HasDiff bool
@@ -31,6 +34,9 @@ type AuditRow struct {
 
 const auditColumns = `at, id, actor_kind, actor_id, token_id, host(ip), action, coalesce(resource_kind, ''), coalesce(resource_id, ''), coalesce(request_id, ''),
 	subject_id, coalesce(subject_version, 0), diff IS NOT NULL`
+
+// pageColumns are those of a page; $1 is the actions whose diff it has.
+const pageColumns = auditColumns + `, CASE WHEN action = ANY ($1::text[]) THEN diff::text END AS diff`
 
 // auditSQL puts the statement of a page together: every value is an argument, and the text is ours.
 type auditSQL struct {
@@ -50,7 +56,7 @@ func (q *auditSQL) with(cond string, value any) string {
 // newest is the newest limit entries that hold for the conditions and for more. Ordered by at alone, so that an index that ends in it is
 // read from its end and no further than the page is long.
 func (q *auditSQL) newest(limit string, more ...string) string {
-	return "SELECT " + auditColumns + " FROM audit_events WHERE " + strings.Join(append(q.where[:len(q.where):len(q.where)], more...), " AND ") +
+	return "SELECT " + pageColumns + " FROM audit_events WHERE " + strings.Join(append(q.where[:len(q.where):len(q.where)], more...), " AND ") +
 		" ORDER BY at DESC LIMIT " + limit
 }
 
@@ -64,7 +70,7 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
 		return nil, false, err
 	}
-	q := &auditSQL{}
+	q := &auditSQL{args: []any{slices.Collect(maps.Keys(core.AuditValues))}}
 	q.and("org_id = $", pgUUID(t.org))
 	q.and("rclass = $", auditClass)
 	for _, c := range []struct {
@@ -113,7 +119,12 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 	if err != nil {
 		return nil, false, fmt.Errorf("store: audit entries: %w", err)
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditRow, error) { return auditRow(r) })
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (AuditRow, error) {
+		var diff []byte
+		row, err := auditRow(r, &diff)
+		row.Diff = diff
+		return row, err
+	})
 	if err != nil {
 		return nil, false, fmt.Errorf("store: audit entries: %w", err)
 	}
@@ -128,12 +139,12 @@ func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int)
 // after the new thing's id was made, and is about the one before.
 func (q *auditSQL) ofThing(r core.AuditResource, id uuid.UUID, lim string) string {
 	with := q.newest(lim, q.with("subject_id = $", pgUUID(id)))
-	if id.Version() != 7 {
+	made, ok := core.MadeAt(id)
+	if !ok {
 		return with
 	}
-	sec, nsec := id.Time().UnixTime()
 	without := q.newest(lim, "subject_id IS NULL", q.with("resource_kind = $", r.Kind), q.with("resource_id = $", r.ID),
-		q.with("action <> $", r.Kind+".uid.free"), q.with("at >= $", time.Unix(sec, nsec).UTC()))
+		q.with("action <> $", r.Kind+".uid.free"), q.with("at >= $", made))
 	return "SELECT * FROM ((" + with + ") UNION ALL (" + without + ")) e ORDER BY at DESC LIMIT " + lim
 }
 
@@ -169,4 +180,47 @@ func auditRow(r pgx.Row, more ...any) (AuditRow, error) {
 		e.Actor.Address = a
 	}
 	return e, nil
+}
+
+// AuditThing is what an entry is about as it is now: Kind is the entry's kind of resource.
+type AuditThing struct {
+	Kind, UID, Name string
+	ID              uuid.UUID
+	Deleted         bool
+}
+
+// AuditThings are those of the ids or uids that an entry may name; see the statement. It is the same for everybody.
+func (t *OrgTx) AuditThings(ctx context.Context, ids []uuid.UUID, uids []string) ([]AuditThing, error) {
+	rows, err := t.q.AuditThings(ctx, dbgen.AuditThingsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids), Uids: uids})
+	if err != nil {
+		return nil, fmt.Errorf("store: audit things: %w", err)
+	}
+	out := make([]AuditThing, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, AuditThing{Kind: r.Kind, UID: r.Uid, Name: r.Name, ID: uuid.UUID(r.ID.Bytes), Deleted: r.Deleted})
+	}
+	return out, nil
+}
+
+// BoardVersionKey is a version of a board.
+type BoardVersionKey struct {
+	Board   uuid.UUID
+	Version int64
+}
+
+// AuditFacts is what the versions changed as it is stored (spec.DecodeChanges), of those where it may be told to everybody who may see the board.
+func (t *OrgTx) AuditFacts(ctx context.Context, keys []BoardVersionKey) (map[BoardVersionKey][]byte, error) {
+	p := dbgen.AuditFactsParams{OrgID: pgUUID(t.org)}
+	for _, k := range keys {
+		p.Ids, p.Versions = append(p.Ids, pgUUID(k.Board)), append(p.Versions, k.Version)
+	}
+	rows, err := t.q.AuditFacts(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: audit facts: %w", err)
+	}
+	out := make(map[BoardVersionKey][]byte, len(rows))
+	for _, r := range rows {
+		out[BoardVersionKey{uuid.UUID(r.BoardID.Bytes), r.Version}] = r.Changes
+	}
+	return out, nil
 }
