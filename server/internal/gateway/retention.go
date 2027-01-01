@@ -24,7 +24,7 @@ import (
 // RetentionPolicies is the retention service the routes use (retention.Service).
 type RetentionPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) ([]core.RetentionPolicy, error)
-	Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error)
+	Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm string) (core.RetentionPolicy, bool, error)
 }
 
 const (
@@ -78,7 +78,7 @@ type (
 	}
 	retentionPutJSON struct {
 		Class   *int64 `json:"class"`
-		Confirm bool   `json:"confirm"`
+		Confirm string `json:"confirm"`
 	}
 )
 

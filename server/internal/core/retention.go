@@ -92,11 +92,15 @@ type RetentionPolicy struct {
 // AuditRetentionBack is how long a shorter class of the audit log can be taken back: until then nothing that it hides is dropped.
 const AuditRetentionBack = 7 * 24 * time.Hour
 
-// RetentionConfirmError asks before a shorter class of the audit log hides entries: those older than Floor, Entries of them, or More than that.
+// RetentionConfirmError asks before a shorter class of the audit log hides entries: those older than Floor, Entries of them, or More than that. Confirm is what
+// confirms just that.
 type RetentionConfirmError struct {
+	Confirm string
 	Floor   time.Time
 	Entries int64
 	More    bool
 }
 
-func (*RetentionConfirmError) Error() string { return "a shorter retention of the audit log needs a confirmation" }
+func (*RetentionConfirmError) Error() string {
+	return "a shorter retention of the audit log needs a confirmation"
+}

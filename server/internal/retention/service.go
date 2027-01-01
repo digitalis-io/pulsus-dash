@@ -28,7 +28,7 @@ const (
 	heldAlertAge    = 7 * 24 * time.Hour
 	// maxGoing is how far the entries are counted that a shorter class of the audit log would hide.
 	maxGoing = 1_000_000
-	unitJobs        = "notification_jobs"
+	unitJobs = "notification_jobs"
 )
 
 // Service reads and changes retention policies and converges their rows.
@@ -105,7 +105,7 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) ([]core.Retentio
 //
 // A shorter class of the audit log needs confirm, else it is a *core.RetentionConfirmError, which says what would go; nothing is written. It hides that at once, and for
 // core.AuditRetentionBack nothing of it is dropped and a longer class brings it back.
-func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error) {
+func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm string) (core.RetentionPolicy, bool, error) {
 	spec, err := core.RetentionSpec(d)
 	if err != nil {
 		return core.RetentionPolicy{}, false, err
@@ -129,7 +129,7 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			return nil
 		}
 		from = cur.Class
-		if d == core.RetentionAudit && class < from && !confirm {
+		if d == core.RetentionAudit && class < from && confirm == "" {
 			floor, n, err := tx.AuditEntriesGoing(ctx, class, maxGoing+1)
 			if err != nil {
 				return err

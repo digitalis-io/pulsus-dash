@@ -37,7 +37,7 @@ func (f *fakeRetention) Get(context.Context, *core.RequestCtx) ([]core.Retention
 	}, nil
 }
 
-func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error) {
+func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.RetentionDomain, class int64, confirm string) (core.RetentionPolicy, bool, error) {
 	f.calls = append(f.calls, "set")
 	f.class = class
 	spec, err := core.RetentionSpec(d)
@@ -47,8 +47,8 @@ func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.Retent
 	if err == nil {
 		err = f.err
 	}
-	if err == nil && d == core.RetentionAudit && !confirm {
-		err = fmt.Errorf("wrapped: %w", &core.RetentionConfirmError{Floor: time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC), Entries: 1_000_000, More: true})
+	if err == nil && d == core.RetentionAudit && confirm != "37@1764547200000" {
+		err = fmt.Errorf("wrapped: %w", &core.RetentionConfirmError{Confirm: "37@1764547200000", Floor: time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC), Entries: 1_000_000, More: true})
 	}
 	if err != nil {
 		return core.RetentionPolicy{}, false, err
@@ -126,14 +126,17 @@ func TestRetentionRoutes(t *testing.T) {
 	// A shorter time for the audit log asks first, with what goes.
 	st, body = doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13}`)
 	b, _ = json.Marshal(body)
-	if want := `{"error":{"code":"conflict","hint":{"back_days":7,"entries":1000000,"floor":"2025-12-01T00:00:00Z","more":true,"reason":"retention.audit.confirm"},"message":"entries of the audit log would go: send \"confirm\": true to do it"}}`; st != http.StatusConflict || string(b) != want {
+	if want := `{"error":{"code":"conflict","hint":{"back_days":7,"confirm":"37@1764547200000","entries":1000000,"floor":"2025-12-01T00:00:00Z","more":true,"reason":"retention.audit.confirm"},"message":"entries of the audit log would go: send hint.confirm as \"confirm\" to do it"}}`; st != http.StatusConflict || string(b) != want {
 		t.Errorf("PUT audit without confirm = %d %s, want %s", st, b, want)
 	}
-	if st, body := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":true}`); st != http.StatusOK || body["changed"] != true {
+	if st, body := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":"37@1764547200000"}`); st != http.StatusOK || body["changed"] != true {
 		t.Errorf("PUT audit with confirm = %d %v", st, body)
 	}
-	if st, _ := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":"true"}`); st != http.StatusBadRequest {
-		t.Errorf("confirm as a string = %d, want 400", st)
+	if st, _ := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":true}`); st != http.StatusBadRequest {
+		t.Errorf("a confirm that names nothing = %d, want 400", st)
+	}
+	if st, _ := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":"25@1764547200000"}`); st != http.StatusConflict {
+		t.Errorf("the confirm of something else = %d, want 409", st)
 	}
 	failing := &fakeRetention{err: errors.New("store down")}
 	if st, _ := doRetention(t, failing, http.MethodPut, route+"/alert_history", `{"class":6}`); st != http.StatusServiceUnavailable {

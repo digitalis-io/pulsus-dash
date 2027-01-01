@@ -22,7 +22,7 @@ func TestSetRetentionInvalid(t *testing.T) {
 		{core.RetentionAlertHistory, 7, core.ErrRetentionClass},
 		{core.RetentionEvalHealth, 60, core.ErrRetentionClass},
 	} {
-		if _, changed, err := s.Set(context.Background(), rc, tc.d, tc.class, false); !errors.Is(err, tc.want) || changed {
+		if _, changed, err := s.Set(context.Background(), rc, tc.d, tc.class, ""); !errors.Is(err, tc.want) || changed {
 			t.Errorf("Set(%s, %d) = %v, changed %v; want %v", tc.d, tc.class, err, changed, tc.want)
 		}
 	}
