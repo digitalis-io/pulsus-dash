@@ -1,0 +1,85 @@
+/**
+ * `e2e:board-history` (SRF-023): the ways to a board's history, its rows with the mouse and the keyboard, and the note of a
+ * save, on the stub.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { animationsDone, open } from './helpers.ts';
+
+const list = (page: Page) =>
+  page.getByRole('region', { name: 'Versions of the board, newest first' });
+const row = (page: Page, n: number) => list(page).locator(`[data-version="${String(n)}"]`);
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+test.describe('e2e:board-history', () => {
+  test('from the board’s button, and back to the board', async ({ page }) => {
+    await open(page, '/t/demo/board/b-1');
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await expect(page).toHaveURL(/\/board\/b-1\/history\?from=now-6h/);
+    await expect(row(page, 14)).toContainText('Changed the query of Request rate');
+    await expect(row(page, 14)).toContainText('Live');
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await crumbs.getByRole('link', { name: 'Service overview' }).click();
+    await expect(page).toHaveURL(/\/board\/b-1\?from=now-6h/);
+  });
+
+  test('from the menu of a board in the list', async ({ page }) => {
+    await open(page, '/t/demo/boards');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Actions for Checkout latency' }).click();
+    await page.getByRole('menuitem', { name: 'History' }).click();
+    await expect(page).toHaveURL(/\/board\/b-2\/history\?/);
+    await expect(row(page, 1)).toContainText('Made the board');
+  });
+
+  test('the saves of one person open and close with the keyboard', async ({ page }) => {
+    await open(page, '/t/demo/board/b-1/history');
+    await list(page).getByRole('button', { name: 'Show the 5 saves' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(row(page, 12)).toContainText('Made Request latency a heatmap (was a line chart)');
+    await expect(row(page, 8)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(row(page, 12)).toHaveCount(0);
+  });
+
+  test('a save with a note is the newest row', async ({ page }) => {
+    await open(page, '/t/demo/board/b-1');
+    await page.getByRole('button', { name: 'Edit board' }).click();
+    const note = page.getByLabel('What changed? (optional)');
+    const discard = page.getByRole('button', { name: 'Discard' });
+    await expect(note).toBeHidden();
+    const before = await discard.boundingBox();
+    await page.getByRole('button', { name: 'Add section' }).click();
+    await expect(note).toBeVisible();
+    // The first change moves nothing in the toolbar.
+    expect(await discard.boundingBox()).toEqual(before);
+    await note.fill('room for the hosts');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
+    await expect(note).toBeHidden();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'History', exact: true }).click();
+    await expect(row(page, 15)).toContainText('Added the section');
+    await expect(row(page, 15)).toContainText('room for the hosts');
+    await expect(row(page, 15)).toContainText('Live');
+    await expect(row(page, 14)).not.toContainText('Live');
+  });
+
+  for (const theme of ['dark', 'light'] as const)
+    for (const width of [1440, 390])
+      test(`reads well for everyone: ${theme}, ${String(width)} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript((t) => {
+          localStorage.setItem('pulsus-dash.theme', t);
+        }, theme);
+        await open(page, '/t/demo/board/b-1/history');
+        await list(page).getByRole('button', { name: 'Show the 5 saves' }).click();
+        await animationsDone(page);
+        const r = await new AxeBuilder({ page }).include('main').withTags(TAGS).analyze();
+        expect(r.violations.map((v) => `${v.id}: ${v.nodes[0]?.html ?? ''}`)).toEqual([]);
+        const wider = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(wider).toBe(0);
+      });
+});

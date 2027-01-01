@@ -51,6 +51,7 @@ import type { StubContacts } from './stub/contacts';
 import type { StubTokens } from './stub/tokens';
 import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
+import type { StubBoardHistory, StubEntry, StubPlace } from './stub/boardHistory';
 import type { StubSavedQueries } from './stub/savedQueries';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
@@ -176,6 +177,8 @@ import type { AlertRuleSpec } from '../alerts/spec';
 export interface StubBoard {
   uid: string;
   title: string;
+  /** Set: its version, with the made-up past of `stub/boardHistory.ts`. */
+  version?: number;
   /** ISO-8601 UTC. */
   updatedAt: string;
   spec: BoardSpec;
@@ -543,8 +546,11 @@ export class StubApi implements Api {
   private savedQueriesStore: Promise<StubSavedQueries> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
   private eventsStore: Promise<StubEvents> | null = null;
-  /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
-  private readonly deletedBoards = new Map<string, number>();
+  private historyStore: Promise<StubBoardHistory> | null = null;
+  /** What happened to the boards since the page was opened, oldest first. */
+  private readonly journal: StubEntry[] = [];
+  /** Deleted boards: a link to one is unlinked `boardDeleted` (#674). */
+  private readonly deletedBoards = new Map<string, Board>();
 
   constructor(seed: StubSeed = defaultSeed, now: () => number = Date.now) {
     void loadPlanners();
@@ -555,7 +561,7 @@ export class StubApi implements Api {
     this.boards = this.seed.boards.map((b) => ({
       uid: b.uid,
       title: b.title,
-      version: 1,
+      version: b.version ?? 1,
       updatedAt: b.updatedAt,
       updatedBy: this.seed.session.user.name,
       etag: '1',
@@ -646,6 +652,7 @@ export class StubApi implements Api {
       };
       this.boards.push(board);
       this.folders.place(board.uid, folder);
+      this.noteSave(board);
       return structuredClone(board);
     });
   }
@@ -708,14 +715,18 @@ export class StubApi implements Api {
     const ask = await this.askMove();
     return settle(() => {
       this.checkTenant(tenant);
-      return this.folders.update(uid, change, ask);
+      // Only a folder that goes to the other area is a move of its boards.
+      return this.noteMoves(
+        () => this.folders.update(uid, change, ask),
+        (from, to) => from.area !== to.area,
+      );
     });
   }
 
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted> {
     return settle(() => {
       this.checkTenant(tenant);
-      return this.folders.remove(uid);
+      return this.noteMoves(() => this.folders.remove(uid));
     });
   }
 
@@ -729,11 +740,20 @@ export class StubApi implements Api {
     const ask = await this.askMove();
     return settle(() => {
       this.find(tenant, uid);
-      this.folders.move(uid, folder, { confirm, ...(shares === undefined ? {} : { shares }) }, ask);
+      const how = { confirm, ...(shares === undefined ? {} : { shares }) };
+      this.noteMoves(() => {
+        this.folders.move(uid, folder, how, ask);
+      });
     });
   }
 
-  saveBoard(tenant: string, uid: string, etag: string, spec: BoardSpec): Promise<SaveResult> {
+  saveBoard(
+    tenant: string,
+    uid: string,
+    etag: string,
+    spec: BoardSpec,
+    message?: string,
+  ): Promise<SaveResult> {
     return settle(() => {
       const b = this.find(tenant, uid);
       if (failOnce(STUB_FAIL_SAVE_KEY)) throw new ApiError('network', 'stub: save failed');
@@ -746,7 +766,7 @@ export class StubApi implements Api {
       if (canonicalJson(spec) === canonicalJson(b.spec)) {
         return { board: structuredClone(b), changed: false };
       }
-      this.bump(b, structuredClone(spec));
+      this.bump(b, structuredClone(spec), message);
       return { board: structuredClone(b), changed: true };
     });
   }
@@ -756,8 +776,10 @@ export class StubApi implements Api {
       const b = this.find(tenant, uid);
       if (etag !== b.etag) throw new BoardConflictError(structuredClone(b));
       this.boards.splice(this.boards.indexOf(b), 1);
+      const from = this.folders.placeOf(uid);
+      this.journal.push({ ...this.noted(b), kind: 'delete', from });
       this.folders.place(uid, ROOT_FOLDER);
-      this.deletedBoards.set(uid, b.version);
+      this.deletedBoards.set(uid, b);
     });
   }
 
@@ -1110,12 +1132,40 @@ export class StubApi implements Api {
   }
 
   /** A new version: version and etag + 1, `updatedAt` now. */
-  private bump(b: Board, spec: BoardSpec): void {
+  private bump(b: Board, spec: BoardSpec, message?: string): void {
     b.version += 1;
     b.etag = String(Number(b.etag) + 1);
     b.updatedAt = this.stamp();
     b.title = spec.title;
     b.spec = spec;
+    this.noteSave(b, message);
+  }
+
+  /** What every entry of the journal says of the board. */
+  private noted({ uid, version }: Board): Pick<StubEntry, 'uid' | 'version' | 'at' | 'isPrivate'> {
+    const isPrivate = this.folders.private && this.folders.isPersonal(uid);
+    return { uid, version, at: this.stamp(), isPrivate };
+  }
+
+  private noteSave(b: Board, message?: string): void {
+    const note = message === undefined ? {} : { message };
+    this.journal.push({ ...this.noted(b), kind: 'save', spec: b.spec, ...note });
+  }
+
+  /** `change`, with a note of each board that `counts` as moved by it. */
+  private noteMoves<T>(
+    change: () => T,
+    counts: (from: StubPlace, to: StubPlace) => boolean = () => true,
+  ): T {
+    const before = this.boards.map((b) => this.folders.placeOf(b.uid));
+    const out = change();
+    this.boards.forEach((b, i) => {
+      const [from, to] = [before[i], this.folders.placeOf(b.uid)];
+      if (from === undefined || JSON.stringify(from) === JSON.stringify(to) || !counts(from, to))
+        return;
+      this.journal.push({ ...this.noted(b), kind: 'move', from, to });
+    });
+    return out;
   }
 
   /** The stored starred uids: absent → the seed's default, invalid → none. */
@@ -1296,7 +1346,9 @@ export class StubApi implements Api {
           const b = this.boards.find((x) => x.uid === uid);
           if (b !== undefined) return { status: 'live', version: b.version, spec: b.spec };
           const v = this.deletedBoards.get(uid);
-          return v === undefined ? { status: 'missing' } : { status: 'deleted', version: v };
+          return v === undefined
+            ? { status: 'missing' }
+            : { status: 'deleted', version: v.version };
         },
         (uid) => this.folders.titleOf(uid),
       );
@@ -1491,6 +1543,27 @@ export class StubApi implements Api {
       return new m.StubSavedQueries(this.now, { id, author }, isPrivate);
     });
     return this.savedQueriesStore;
+  }
+
+  /** Of every board, also of deleted ones. */
+  boardHistory(): Promise<StubBoardHistory> {
+    this.historyStore ??= import('./stub/boardHistory').then((m) => {
+      const { id, name } = this.seed.session.user;
+      return new m.StubBoardHistory({
+        seed: this.seed.boards,
+        journal: this.journal,
+        person: { kind: 'user', id, name },
+        head: (uid) => {
+          const live = this.boards.find((b) => b.uid === uid);
+          const b = live ?? this.deletedBoards.get(uid);
+          if (b === undefined) return null;
+          const { title, version, etag } = b;
+          return { title, version, etag, deleted: live === undefined };
+        },
+        importName: async (uid, version) => (await this.imports)?.nameOf(uid, version),
+      });
+    });
+    return this.historyStore;
   }
 
   traces(): Promise<TracesApi> {
