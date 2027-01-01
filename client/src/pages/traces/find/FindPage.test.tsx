@@ -44,6 +44,8 @@ describe('unit:traces-find-page', () => {
 
   it('a place, failed only, the slowest: four presses to the slowest failed request of one place', async () => {
     const { user, query, router } = await open();
+    // What the list is by comes of the data.
+    await screen.findByRole('region', { name: /^How each/ });
     await user.click(await list().findByRole('button', { name: /^made-up-fraud/ }));
     expect(query()).toBe('{ resource.service.name = "made-up-fraud" }');
     await user.click(screen.getByRole('button', { name: 'Failed only' }));

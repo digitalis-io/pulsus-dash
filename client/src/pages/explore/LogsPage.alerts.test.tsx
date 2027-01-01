@@ -19,6 +19,7 @@ import {
   ready,
   rowsOf,
   runButton,
+  runKey,
   scriptedLogsPageApi,
   seriesAnswer,
   setDraft,
@@ -152,7 +153,7 @@ describe('Explore › Logs alerts', () => {
       expect(badge()).not.toBeNull();
     });
     // Run, the text unchanged: a new pager generation, pending.
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });
@@ -163,7 +164,7 @@ describe('Explore › Logs alerts', () => {
     await s.logs[1]?.reject(new ApiError('unavailable', 'down'));
     expect(badge()).toBeNull();
     // Again, and it answers: shown.
-    fireEvent.click(runButton());
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(3);
     });

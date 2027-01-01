@@ -3,7 +3,8 @@
  * colour outside the generated tokens and `theme/stateEncoding`; in CSS, drop shadows come only
  * from the elevation tokens (`shadow-token`, VL-004 as amended); reduced motion is read only
  * through `theme/motion` (`motion-source`, T08-029: no `prefers-reduced-motion` media query in a
- * style sheet, no such query string in TypeScript elsewhere). Parsers only, no regex over
+ * style sheet, no such query string in TypeScript elsewhere); boxes and the heads of sections are drawn
+ * in `src/kit` alone (`kit-surface`, T08 §4.7; `scripts/lib/kitSurfaces.ts`). Parsers only, no regex over
  * source text: CSS through `postcss` and `scripts/lib/tokenValue.ts`; TypeScript through ESLint with
  * the rules of `eslint/tokens-plugin.ts`.
  *
@@ -14,9 +15,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
-import postcss from 'postcss';
+import postcss, { type Root } from 'postcss';
+import valueParser from 'postcss-value-parser';
 import tseslint from 'typescript-eslint';
 import tokens, { TOKEN_RULE_IDS } from '../eslint/tokens-plugin.ts';
+import { BOX, DRAW_THEIR_OWN, HEAD, type KitSurfaceLists } from './lib/kitSurfaces.ts';
 import { InputError, runCli, type Finding } from './lib/report.ts';
 import {
   breaksShadowToken,
@@ -59,14 +62,67 @@ export function sourceFiles(root: string): string[] {
     .sort();
 }
 
-/** The CSS pass: every declaration value and every at-rule's params. */
-export function lintCss(file: string, text: string): Finding[] {
-  let root;
+const parse = (file: string, text: string): Root => {
   try {
-    root = postcss.parse(text, { from: file });
+    return postcss.parse(text, { from: file });
   } catch (e) {
     throw new InputError(`${file}: ${e instanceof Error ? e.message : String(e)}`);
   }
+};
+
+/** The custom properties that a value reads, in fallbacks and functions too. */
+function read(value: string): string[] {
+  const names: string[] = [];
+  valueParser(value).walk((n) => {
+    if (n.type === 'word' && n.value.startsWith('--')) names.push(n.value);
+  });
+  return names;
+}
+
+/** Boxes and heads that a page draws by itself, and files that are listed for it and don't (`kit-surface`). */
+export function lintSurfaces(
+  sheets: readonly { readonly file: string; readonly text: string }[],
+  lists: KitSurfaceLists,
+): Finding[] {
+  const findings: Finding[] = [];
+  const kinds = [
+    [BOX, lists.boxes, 'a card or a panel is drawn in src/kit: use Card, Panel or Section'],
+    [HEAD, lists.hues, 'the head of a section is drawn in src/kit: use Section with its hue'],
+  ] as const;
+  const needed = kinds.map(() => new Set<string>());
+  for (const { file, text } of sheets) {
+    if (file.startsWith('src/kit/')) continue;
+    parse(file, text).walkDecls((d) => {
+      const names = read(d.value);
+      kinds.forEach(([what, listed, message], k) => {
+        if (!names.some((n) => what.test(n))) return;
+        needed[k]?.add(file);
+        if (listed.includes(file)) return;
+        const line = d.source?.start?.line;
+        findings.push({
+          rule: 'kit-surface',
+          file,
+          ...(line === undefined ? {} : { line }),
+          message,
+        });
+      });
+    });
+  }
+  kinds.forEach(([, listed], k) => {
+    for (const file of listed)
+      if (needed[k]?.has(file) !== true)
+        findings.push({
+          rule: 'kit-surface',
+          file,
+          message: 'it draws none of its own any more: take it from scripts/lib/kitSurfaces.ts',
+        });
+  });
+  return findings;
+}
+
+/** The CSS pass: every declaration value and every at-rule's params. */
+export function lintCss(file: string, text: string): Finding[] {
+  const root = parse(file, text);
   const findings: Finding[] = [];
   const add = (
     rules: Set<TokenRule>,
@@ -145,13 +201,17 @@ export async function lintTs(root: string, files: readonly string[]): Promise<Fi
   return findings;
 }
 
-export async function lintTokens(rootDir: string): Promise<Finding[]> {
+export async function lintTokens(
+  rootDir: string,
+  lists: KitSurfaceLists = DRAW_THEIR_OWN,
+): Promise<Finding[]> {
   const root = resolve(rootDir);
   const files = sourceFiles(root);
-  const findings: Finding[] = [];
-  for (const f of files.filter((x) => x.endsWith('.css'))) {
-    findings.push(...lintCss(f, readFileSync(join(root, f), 'utf8')));
-  }
+  const sheets = files
+    .filter((x) => x.endsWith('.css'))
+    .map((file) => ({ file, text: readFileSync(join(root, file), 'utf8') }));
+  const findings = sheets.flatMap((s) => lintCss(s.file, s.text));
+  findings.push(...lintSurfaces(sheets, lists));
   findings.push(
     ...(await lintTs(
       root,

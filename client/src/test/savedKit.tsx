@@ -8,7 +8,7 @@ import { ApiError } from '../api/types';
 import { personalApi } from './boardTree';
 import { openExplore, url } from './exploreTestKit';
 import { resizeAll } from './fakeResizeObserver';
-import { logsUrl, openLogs, resizeColumn } from './logsPageKit';
+import { flush, logsUrl, openLogs, resizeColumn } from './logsPageKit';
 
 export const LANGS = ['promql', 'logql'] as const;
 export type Lang = (typeof LANGS)[number];
@@ -72,9 +72,10 @@ export async function ready(lang: Lang): Promise<void> {
   await screen.findByRole('textbox', { name: field(lang) });
   if (lang === 'logql') {
     await waitFor(() => {
-      expect(document.querySelector('[data-logs-results]')).not.toBeNull();
+      expect(document.querySelector('[data-explorer-results]')).not.toBeNull();
     });
     resizeColumn();
+    await flush();
   } else
     act(() => {
       resizeAll(1000, 240);
@@ -82,7 +83,6 @@ export async function ready(lang: Lang): Promise<void> {
   const run = () => screen.queryByRole('button', { name: 'Run' });
   await waitFor(() => {
     expect(run() ?? document.querySelector('[data-run-ready]')).not.toBeNull();
-    if (lang === 'logql') expect(run()).toBeEnabled();
   });
 }
 
@@ -172,11 +172,8 @@ export const noDialog = (): Promise<void> =>
   waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-export async function openSave(user: User, lang: Lang): Promise<HTMLElement> {
-  if (lang === 'promql') {
-    await user.click(await screen.findByRole('button', { name: 'Save' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Save query…' }));
-  } else await user.click(await screen.findByRole('button', { name: 'Save query…' }));
+export async function openSave(user: User): Promise<HTMLElement> {
+  await user.click(await screen.findByRole('button', { name: 'Save query…' }));
   return around(await screen.findByRole('textbox', { name: 'Name' }));
 }
 export const nameIn = (d: HTMLElement) =>

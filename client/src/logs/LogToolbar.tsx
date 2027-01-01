@@ -4,7 +4,7 @@
  * the patterns route (T26-040, #376) Show (Lines, Patterns) comes first; Patterns replaces the rest
  * with Baseline and Sort (T26-048, T26-051).
  */
-import type { JSX, ReactNode } from 'react';
+import type { JSX } from 'react';
 import { createPortal } from 'react-dom';
 import type { PatternBaseline } from '../api/types';
 import { t, type MessageId } from '../i18n/t';
@@ -53,8 +53,6 @@ export interface LogToolbarProps {
   readonly display: LogDisplayMenuProps;
   /** On a phone: two rows, with the order and Wrap lines in the Display menu; Patterns has one, with Baseline and Sort in it. */
   readonly compact?: boolean;
-  /** What the page says of the lines, in the same row. */
-  readonly status?: ReactNode;
   /** Absent: no Show control (no patterns route), the stream is Lines. */
   readonly patterns?: LogToolbarPatterns;
 }
@@ -119,7 +117,6 @@ function Tools(p: LogToolbarProps & { readonly isInHead: boolean }): JSX.Element
         data-in-head={p.isInHead ? '' : undefined}
       >
         <ShowControl p={pt} />
-        {p.status}
         <InlineSelect c={baseline} />
         <InlineSelect c={sort} />
       </div>
@@ -153,7 +150,6 @@ function Tools(p: LogToolbarProps & { readonly isInHead: boolean }): JSX.Element
       data-in-head={p.isInHead ? '' : undefined}
     >
       {pt !== undefined && <ShowControl p={pt} />}
-      {p.status}
       {find}
       <SegmentedControl
         label={t('logs.order')}
