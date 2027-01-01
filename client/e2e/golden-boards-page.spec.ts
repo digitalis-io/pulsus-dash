@@ -1,6 +1,6 @@
 /**
  * `golden:boards-page` (#877 parts 3 and 4), on the stub in both themes: the Boards page at the top level, in a
- * folder, for a folder that isn't there and with a search, a board's way in the header, the dialog for a copy, and the boards beside the
+ * folder, for a folder that isn't there and with a search, the deleted boards, a board's way in the header, the dialog for a copy, and the boards beside the
  * collapsed menu. Chromium only (T05-005).
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -49,6 +49,25 @@ const SCENES: Readonly<Record<string, Scene>> = {
   gone: {
     url: 'boards?folder=nope',
     act: (page) => page.getByText('This folder can’t be opened').waitFor(),
+    of: 'page',
+  },
+  deleted: {
+    url: 'boards',
+    act: async (page) => {
+      const table = page.getByRole('table', { name: 'Boards in Shared' });
+      for (const name of ['Release health', 'Company overview']) {
+        await table.getByRole('button', { name: `Actions for ${name}` }).click();
+        await page.getByRole('menuitem', { name: 'Delete…' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+        await table.getByRole('link', { name }).waitFor({ state: 'detached' });
+      }
+      await page.getByRole('button', { name: 'Deleted boards' }).click();
+      const back = page.getByRole('button', { name: 'Bring back' });
+      await expect(back).toHaveCount(2);
+      await back.first().click();
+      await page.getByRole('button', { name: 'Open' }).waitFor();
+      await page.mouse.move(0, 0);
+    },
     of: 'page',
   },
   copy: {

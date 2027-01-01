@@ -178,6 +178,8 @@ export function createBoardPrefs(
       channels.add(ch);
       ch.onMessage((m) => {
         void qc.invalidateQueries({ queryKey: [m.kind] });
+        // Where a deleted board goes changes with the folders.
+        if (m.kind === 'boardTree') void qc.invalidateQueries({ queryKey: ['deletedBoards'] });
       });
       return () => {
         if (channel === ch) channel = null;

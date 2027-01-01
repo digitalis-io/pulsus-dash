@@ -32,6 +32,7 @@ import styles from './BoardDialogs.module.css';
 import { invalidateBoardFolders, invalidateBoardLists } from '../../boards/queries';
 import { useBoardTree } from '../../shell/SidebarBoards';
 import { NotPrivate } from '../../shell/NotPrivate';
+import { ChangeDialog } from '../../shell/tree/ChangeDialog';
 import {
   buildModel,
   chosen,
@@ -340,55 +341,41 @@ function DeleteBoardDialog({
 }) {
   const api = useApi();
   const queryClient = useQueryClient();
-  const live = useLive();
-  const [failure, setFailure] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  /** Somebody saved it meanwhile. */
+  const [isOther, setOther] = useState(false);
 
-  const done = (): void => {
+  const remove = async (): Promise<void> => {
+    setFailure('');
+    setOther(false);
+    try {
+      const head = await api.getBoard(tenant, board.uid);
+      await api.deleteBoard(tenant, board.uid, head.etag);
+    } catch (e) {
+      if (!isApiError(e, 'notFound')) {
+        if (e instanceof BoardConflictError) setOther(true);
+        else setFailure(t('boards.failed'));
+        throw e;
+      }
+    }
     onDeleted();
     queryClient.removeQueries({ queryKey: ['board', tenant, board.uid] });
     void invalidateBoardLists(queryClient);
-    if (live.current) onClose();
-  };
-
-  const remove = (): void => {
-    if (busy) return;
-    setFailure(null);
-    setBusy(true);
-    api
-      .getBoard(tenant, board.uid)
-      .then((head) => api.deleteBoard(tenant, board.uid, head.etag))
-      .then(
-        () => {
-          setBusy(false);
-          done();
-        },
-        (e: unknown) => {
-          setBusy(false);
-          if (e instanceof BoardConflictError) setFailure(t('boards.deleteConflict'));
-          else if (isApiError(e, 'notFound')) done();
-          else setFailure(t('boards.failed'));
-        },
-      );
   };
 
   return (
-    <ModalDialog
+    <ChangeDialog
       title={t('boards.deleteTitle')}
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+      icon="trash-2"
+      primary={isOther ? tt('delete.anyway') : t('boards.deleteConfirm')}
+      question={isOther ? t('boards.deleteConflict') : null}
+      send={remove}
+      onSent={onClose}
+      onClose={onClose}
     >
       <p className={cx(styles['body'])}>{t('boards.deleteBody', { title: board.title })}</p>
       <Failure text={failure} />
-      <Actions
-        onCancel={onClose}
-        primary={t('boards.deleteConfirm')}
-        onPrimary={remove}
-        busy={busy}
-      />
-    </ModalDialog>
+    </ChangeDialog>
   );
 }
 

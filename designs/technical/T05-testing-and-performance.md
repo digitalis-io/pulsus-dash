@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.292-rc · 2027-01-01 |
+| **Version** | 1.296-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1220,7 +1220,7 @@ the merge train), nightly (release blocker).
 | `unit:board-tree-flyout` | #877: The tree beside the collapsed menu: the filter focused, Escape, Enter, the one current row, a dialog in it | PR | yes |
 | `e2e:boards-page-folders` | #877: A board five folders down by typing, an arrow and Enter; a folder and a search over a reload; Move, Undo and a copy from the board; name, star and folder button in the header from 640 to 1440 px; 390 px: nothing wider, targets of 24 px | PR | yes |
 | `e2e:board-tree-flyout` | #877: By mouse and by keyboard; a menu, a dialog and a drag in it leave it open; a low window | PR | yes |
-| `golden:boards-page` | #877: Both themes: the top level, a folder, Personal, a search, the header's way, the copy dialog, the tree beside the rail; a folder that can't be opened; the page and the header at 390 px too, the header at 768 px | PR | yes |
+| `golden:boards-page` | #877: Both themes: the top level, a folder, Personal, a search, the header's way, the copy dialog, the tree beside the rail; a folder that can't be opened; the deleted boards, one of them back; the page and the header at 390 px too, the header at 768 px | PR | yes |
 | `e2e:board-tree` | #877: Open, reload, open a board by pointer and by keyboard, Back, a middle click; folders made, renamed, deleted; a row's menu and dialog by keyboard | PR | yes |
 | `e2e:board-tree-http` | #877: Against the BFF and PostgreSQL: three levels, a move, a delete in the middle; a drop kept and one refused; link and star stay; a second browser sees it; a slow board's first query goes before the tree | PR | yes |
 | `e2e:board-tree-selection` | #877: One fill in the menu, by computed styles and by pixels, also with the current row scrolled out in every frame of an unfold; a board in closed folders comes into view from a link, by Back and as Boards opens; a click on a row in view moves nothing | PR | yes |
@@ -1261,9 +1261,14 @@ the merge train), nightly (release blocker).
 | `unit:change-text-random` | #990, SRF-023: 4000 random runs of saves on a small board, whose ids come again: what the page says of all of them is what a comparison of the first board and the last says; the same with a save that nothing is known of, for what that save didn't touch | PR | yes |
 | `unit:version-fold` | #990, SRF-023: the saves that are one row, at 5:00 and 5:01 and at the hour; never a note, an import, a restore, the live version, or over a move, a day or a hidden version; 200 random histories, every version in exactly one row, and a second page changes the last row at most; which versions were written in Personal | PR | yes |
 | `unit:board-history-page` | #990, SRF-023: the rows by day, what opens, a long note; older versions, after a failure too; a list that can't be read again, and a board that isn't there, also once its list was; after a rename and a deletion from a list; from the board and back with its address; the note of a save, kept over a failure and gone with a discard; `unit:board-history-http`, `unit:stub-board-history` | PR | yes |
-| `e2e:board-history` | #990, SRF-023: to the history from the board and from a board's menu; the saves of one person by the keyboard; a save with a note, which moves nothing in the toolbar; axe and nothing wider at 1440 and 390 px in both themes | PR | yes |
-| `e2e:board-history-http` | #990, SRF-023: through the BFF and PostgreSQL: what three saves changed, a note and a move, in words; 60 versions in two pages | PR | yes |
-| `golden:board-history` | #990: Both themes, 1440 and 390 px: a row of every kind, with the saves of one person open | PR | yes |
+| `unit:restore-text` | #990, SRF-023: what a restore will change, in words: panels that go and come back, a changed one under its name of now, sections, variables and settings | PR | yes |
+| `unit:board-restore` | #990, SRF-023, T16-032: what is said before a restore, with the alert rules that lose their panel; a save meanwhile is told before anything goes over it, and after each refusal a second click, a held Enter and a press begun before agree to nothing; a lost answer; the focus when the row goes into a fold; what was written in Personal; refusals; who may; Undo, also too late. `unit:dialog-body`: what scrolls in a dialog | PR | yes |
+| `e2e:board-history` | #990, SRF-023: to the history from the board and from a board's menu; the saves of one person by the keyboard; a save with a note, which moves nothing in the toolbar; a restore and its Undo by the keyboard; axe and nothing wider at 1440 and 390 px in both themes | PR | yes |
+| `e2e:board-history-http` | #990, SRF-023: through the BFF and PostgreSQL: what three saves changed, a note and a move, in words; a restore that takes the panel of an alert rule, over a save made meanwhile, and its Undo, which links the rule again; 50 changes with the buttons in sight; 60 versions in two pages | PR | yes |
+| `golden:board-history` | #990: Both themes, 1440 and 390 px: a row of every kind, with the saves of one person open; the dialog of a restore | PR | yes |
+| `unit:deleted-boards` | #990, SRF-092: the way to the list, for who may edit; what a row says beforehand; a board that comes back at once and keeps its row; where to when its folder is gone, and that folder made again once; the question before everyone sees it; each refusal; one that is deleted again; where the focus goes; a folder whose making got no answer; the search, more of the list and a cursor that is too old | PR | yes |
+| `e2e:board-deleted` | #990, SRF-092: on the stub: back by the keyboard and opened from its row; a folder that is gone and made again; axe and nothing wider at 1440 and 390 px in both themes; the Boards page and the list at 500 to 1280 px, with nothing cut | PR | yes |
+| `e2e:board-deleted-http` | #990, SRF-092: through the BFF and PostgreSQL: a board comes back with its versions at its link, and one of them is restored; a link that is taken; a folder that is gone and made again | PR | yes |
 | `unit:board-query-audience` | #879: `TestBoardQueryAudience`, `TestNoBoardSQLInCode`: every statement on boards, folders or saved queries (T11-028) names its audience and has its filter; planted ones without fail; none outside `server/queries` | PR | yes |
 | `unit:saved-query-spec` | `TestSavedQuerySpec`, `TestSavedQueryCanonical` (SRF-083): each refusal of a saved query's spec with its pointer and key; 65,536 bytes of text pass, one more doesn't; an earlier time as the page's address reads it; one form for the same spec, whatever its order and numbers. `TestSavedQueryExamples`, `TestSavedQuerySchema` and the client's `spec.test.ts` take and refuse the same specs, `api/fixtures/saved-queries` | PR | yes |
 | `unit:saved-query-routes` | `TestSavedQueryRoutes`, `TestSavedQueryDenialCounts` (T06-030): status, headers and body of each answer of the five routes, and in which order a request is checked; 256 KiB pass, a byte more doesn't; a refusal by the service is logged and counted | PR | yes |
@@ -2467,7 +2472,11 @@ Meta-testing:
 | 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
-| 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.290-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.291-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.292-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.291-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
+| 1.292-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
+| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.294-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.295-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.296-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
