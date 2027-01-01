@@ -123,8 +123,9 @@ func readOp(text string, j int) string {
 	return ""
 }
 
-// readSelector reads the selector whose '{' is at text[i] and returns it and its end. named, if not nil, gets the name of each matcher.
-func readSelector(text string, i int, named func(string)) (Selector, int) {
+// readSelector reads the selector whose '{' is at text[i] and returns it and its end. each, if not nil, gets the matchers; false: its value
+// can't be read.
+func readSelector(text string, i int, each func(m Matcher, ok bool)) (Selector, int) {
 	s := Selector{From: i}
 	st, name, op := selS0, "", ""
 	for j := i + 1; j < len(text); {
@@ -141,6 +142,9 @@ func readSelector(text string, i int, named func(string)) (Selector, int) {
 			if st == selS2 {
 				if ok && name == "source" && op == "=" && v == "pulsus-dash" {
 					s.Reserved = true
+				}
+				if each != nil {
+					each(Matcher{name, op, v}, ok)
 				}
 				st = selS0
 				continue
@@ -161,9 +165,6 @@ func readSelector(text string, i int, named func(string)) (Selector, int) {
 			if o := readOp(text, j); o != "" {
 				if st == selS1 {
 					st, op = selS2, o
-					if named != nil {
-						named(name)
-					}
 				} else {
 					st = selS0
 				}

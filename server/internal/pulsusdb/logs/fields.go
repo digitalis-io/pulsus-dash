@@ -81,7 +81,11 @@ func CountValues(p Planned, f FieldRef, top int, rangeMs int64) (query string, o
 		// The errors of the query's own stages say nothing about this field.
 		stage = ` | drop __error__, __error_details__` + stage
 	}
-	q := "topk(" + strconv.Itoa(top) + ", sum by (" + name + ") (count_over_time(" + p.Query + stage + " | " + name + `!="" | keep ` + name +
+	fits := `!=""`
+	if f.Like != "" {
+		fits = `=~"` + encodeDQ(f.Like) + `"`
+	}
+	q := "topk(" + strconv.Itoa(top) + ", sum by (" + name + ") (count_over_time(" + p.Query + stage + " | " + name + fits + " | keep " + name +
 		" [" + FormatDuration(rangeMs) + "])))"
 	return q, len(q) <= MaxSentBytes
 }
