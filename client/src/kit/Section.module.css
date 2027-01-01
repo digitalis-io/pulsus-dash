@@ -312,18 +312,13 @@
   visibility: hidden;
 }
 
-/* On a phone the tools of a chart go on a line of their own where they have no room beside the title. */
-@media (width < 480px) {
-  .section[data-filled][data-padded] .sectionBar {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
+/* The tools of a chart go on a line of their own where they have no room beside the title. */
+.section[data-filled][data-padded] .sectionBar {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
 
-  .section[data-filled][data-padded] .sectionCount {
-    flex: 1 1 0;
-  }
-
-  .section[data-filled][data-padded] .sectionActions {
-    flex: 0 1 auto;
-  }
+/* It takes the room that is left, and never sends them there. */
+.section[data-filled][data-padded] .sectionCount {
+  flex: 1 1 0;
 }

@@ -16,7 +16,12 @@ import type { Diagnostic } from '../../../editor/lang/types';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
-import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
+import {
+  TEXT_ALONE,
+  useTextQuery,
+  type SetQuery,
+  type Whole,
+} from '../../../explore/query/useTextQuery';
 import { traceName } from '../../../explore/saved/traceName';
 import { overQueryLimit } from '../../../explore/querySize';
 import { refusalText } from '../../../explore/statusText';
@@ -57,7 +62,7 @@ import {
   uncounted,
   type Press,
 } from './asks';
-import { countOf, timeOf } from './bucketGrid';
+import { countOf, isInTime, timeOf } from './bucketGrid';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
@@ -74,6 +79,8 @@ const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** What the picture has beside its cells, px. */
 const BESIDE = 80;
 
+/** A blank text is all requests before it is a step: Undo and the address have the same. */
+const ASKED: Whole = { ...TEXT_ALONE, withText: (_, text) => asked(text) };
 const nameOfSpec = (s: SavedQuerySpec): string => traceName(s.queries[0]?.text ?? '');
 const readAsked = (search: URLSearchParams): string => asked(search.get('q') ?? '');
 
@@ -123,7 +130,9 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [set, q],
   );
-  const query = useTextQuery(q, saved, setQuery, editor, tenant, undefined, readAsked);
+  const query = useTextQuery(q, saved, setQuery, editor, tenant, ASKED, readAsked);
+  // From a link, or saved over another one: nothing is read for it.
+  const isTooLong = useMemo(() => overQueryLimit(q), [q]);
   const { draft, act, run: runText, undo, redo } = query;
   const isDirty = useDraft(draft, (d) => asked(d) !== q);
   const typed = useDraft(draft, (d) => d);
@@ -169,23 +178,6 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     [change, draft],
   );
 
-  const savedQueries = useSavedQueries({
-    lang: 'traceql',
-    tenant,
-    saved,
-    names: query.names,
-    settle: query.settle,
-    dirty: isDirty,
-    pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
-    nameOf: nameOfSpec,
-    // Where it can't be counted there is no button for the durations.
-    leftOut:
-      sel === null ? null : tf(uncounted(reading) === null ? 'sel.notSaved' : 'sel.notSaved.only'),
-    onOpen: () => {
-      setRefused(null);
-    },
-  });
-
   // --- the reads ---
 
   const [gate] = useState(() => new ReadGate(PAGE_READS));
@@ -220,7 +212,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const [first] = useState(q);
   const [isMenuOpen, setMenuOpen] = useState(false);
   const own = asks.by ?? liked;
-  const splits = useSplits(scope, first, own === null || isMenuOpen);
+  const splits = useSplits(scope, first, !isTooLong && (own === null || isMenuOpen));
   const by: TraceAttribute | null =
     own ??
     splits.data?.items[0]?.attribute ??
@@ -233,6 +225,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     sel,
     by,
     isLongWanted: longWanted === range,
+    isStopped: isTooLong,
   });
   const { groups, picture } = found;
   if (!isTried && liked !== null && groups?.by === attributeText(liked)) {
@@ -251,6 +244,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const isWrong =
     isApiError(error, 'queryInvalid') &&
     !error.fields.some((f) => f.messageKey.startsWith('traces.'));
+  const isStopped = isWrong || isTooLong;
   const { lang } = modules;
   const diagnostics = useMemo(() => {
     if (!isWrong || isDirty || lang === null) return NO_DIAGNOSTICS;
@@ -315,6 +309,29 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   // --- the selection ---
 
   const held = picture === null || found.pictureState.isOld ? null : picture.grid;
+  const savedQueries = useSavedQueries({
+    lang: 'traceql',
+    tenant,
+    saved,
+    names: query.names,
+    settle: query.settle,
+    dirty: isDirty,
+    pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
+    nameOf: nameOfSpec,
+    // The hint is at a button, which isn't there for what can't be counted or is out of the time range.
+    leftOut:
+      sel === null
+        ? null
+        : tf(
+            why === null && held !== null && isInTime(held, sel)
+              ? 'sel.notSaved'
+              : 'sel.notSaved.only',
+          ),
+    onOpen: () => {
+      setRefused(null);
+    },
+  });
+
   const select = (s: TraceSelected | null, o: { readonly replace: boolean }): void => {
     set({ sel: s }, o);
   };
@@ -379,7 +396,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
               }
             : null,
         onClear:
-          q === START && !isDirty
+          q === START && !isDirty && saved === null
             ? null
             : () => {
                 setRefused(null);
@@ -419,7 +436,9 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
             editorRef={editor}
           >
             {refused !== null && <p role="alert">{refused}</p>}
-            {isWrong && !isDirty && refused === null && <p role="alert">{errorWords(error)}</p>}
+            {isStopped && !isDirty && refused === null && (
+              <p role="alert">{isTooLong ? refusalText('queryTooLarge') : errorWords(error)}</p>
+            )}
             {tail?.kind === 'count' && (
               <p role="status">{tf('tail', { text: reading.text.slice(tail.from, tail.to) })}</p>
             )}
@@ -433,7 +452,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         onOpenChange: setListOpen,
         lists: (
           <GroupList
-            found={{ ...found, groupsState: without(found.groupsState, isWrong) }}
+            found={{ ...found, groupsState: without(found.groupsState, isStopped) }}
             by={by}
             range={range}
             splits={splits.data ?? null}
@@ -464,7 +483,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
       chart={
         <Durations
           picture={picture}
-          state={without(found.pictureState, isWrong)}
+          state={without(found.pictureState, isStopped)}
           ofRequests={isOfRequests(reading)}
           uncounted={why}
           sel={sel}
@@ -503,8 +522,8 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         // What stops the picture is said there.
         state={
           why === null
-            ? without(found.listState, isWrong)
-            : { ...without(found.listState, isWrong), error: null }
+            ? without(found.listState, isStopped)
+            : { ...without(found.listState, isStopped), error: null }
         }
         isSelected={sel !== null}
         slowest={canSlowest ? slowest : null}

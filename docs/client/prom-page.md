@@ -409,11 +409,11 @@ press: all or none.
 | `e2e:prom-page-reads`, `e2e:prom-page-charts` | `e2e/prom-page-reads.spec.ts`: 500 rows scrolled past; `e2e/prom-page.spec.ts`: rows and charts keep their place |
 | `bench:prom-browse` | `browse.perf.test.ts`: a key in the search over 10,000 metrics in 16 ms |
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
-| `unit:query-steps`, `unit:saved-line`, `unit:saved-dialogs` | `explore/query/steps.test.ts`, `pages/explore/saved/*.test.tsx`, on both pages: whose name each step has, which state is sent, that nothing is written over another query or a newer one; saving, finding, renaming, deleting, by role |
+| `unit:query-steps`, `unit:saved-line`, `unit:saved-dialogs` | `explore/query/steps.test.ts`, `pages/explore/saved/*.test.tsx`, on every query page: whose name each step has, which state is sent, that nothing is written over another query or a newer one; saving, finding, renaming, deleting, by role |
 | `unit:saved-own` | `explore/saved/own.test.ts`: what is remembered of one's own changes, for whom and how much |
 | `unit:saved-traces` | `pages/explore/saved/traces.test.tsx`: what is its own on the page of traces; the rest of the tests run on all three pages |
 | `unit:saved-once`, `unit:saved-query-http` | `explore/saved/saving.test.ts`: lost answers; `api/http/savedQueries.test.ts` |
-| `e2e:saved-queries` | `e2e/saved-queries.spec.ts`, on the real server: both pages, a reload, by keys, on a phone, in both themes, and between people |
+| `e2e:saved-queries` | `e2e/saved-queries.spec.ts`, on the real server: every query page, a reload, by keys, on a phone, in both themes, and between people |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |
 | `unit:prom-reader-chunk` | `readerChunk.test.ts`: the grammar and nothing of the editor |
 | `bench:prom-edit` | `reader.perf.test.ts`: 2 kB read and changed in 4 ms |
