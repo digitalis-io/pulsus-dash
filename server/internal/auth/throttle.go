@@ -26,6 +26,9 @@ var (
 const (
 	maxBackoff    = 5 * time.Minute
 	forgetBackoff = 15 * time.Minute
+	// undecidedWait is the wait while the attempts that set a hold aren't all known to have failed, undecidedFor how long that can last: an
+	// attempt that waits for its places and the database has ended by then, or its server has.
+	undecidedWait, undecidedFor = time.Second, 10 * time.Second
 )
 
 // after is the wait that follows the nth failure.
@@ -89,7 +92,7 @@ func (l limit) takeBack(c, counted store.FailureCounter, at time.Time) store.Fai
 	return c
 }
 
-// sum hashes the parts of a counter's key. The kind keeps the keys of the four counters apart, the 0 the parts.
+// sum hashes the parts of a counter's key. The kind keeps the keys of the counters apart, the 0 the parts.
 func sum(kind string, parts ...string) [32]byte {
 	h := sha256.New()
 	h.Write([]byte(kind))
@@ -103,23 +106,34 @@ func sum(kind string, parts ...string) [32]byte {
 // accountKey names all counters of one account, whether it exists or not.
 func accountKey(email string) [32]byte { return sum("account", email) }
 
-// counted is one counter of an attempt: its limit, and whether a success clears it whole.
+// counted is one counter of an attempt: its limit, and whether a success clears it whole. A counter with a hold counts attempts before
+// they are decided; the one behind it, with failed, counts those of them that did fail, and has the same First.
 type counted struct {
 	limit
 	store.FailureCounter
-	clears bool
+	clears, failed bool
+}
+
+// holds is the wait of a hold that is set for wait: a short one while the attempts that set it may still turn out right.
+func (l limit) holds(wait time.Duration, c, failed store.FailureCounter, now time.Time) time.Duration {
+	stands := failed.Failures >= l.free && failed.First.Equal(c.First)
+	if stands || !now.Before(c.Next.Add(undecidedFor-l.hold)) {
+		return wait
+	}
+	return min(wait, undecidedWait)
 }
 
 // countersOf are the counters that an attempt is held to: on a known device only the device's.
 func countersOf(email string, addr netip.Addr, device *[32]byte) []counted {
 	account := accountKey(email)
 	if device != nil {
-		return []counted{{limitDevice, store.FailureCounter{Key: sum("device", email, string(device[:])), Account: account[:]}, true}}
+		return []counted{{limit: limitDevice, FailureCounter: store.FailureCounter{Key: sum("device", email, string(device[:])), Account: account[:]}, clears: true}}
 	}
 	a := addressKey(addr)
 	return []counted{
-		{limitAccountAddress, store.FailureCounter{Key: sum("account-address", email, a), Account: account[:]}, true},
-		{limitAddress, store.FailureCounter{Key: sum("address", a)}, false},
-		{limitAccount, store.FailureCounter{Key: sum("account-total", email), Account: account[:]}, false},
+		{limit: limitAccountAddress, FailureCounter: store.FailureCounter{Key: sum("account-address", email, a), Account: account[:]}, clears: true},
+		{FailureCounter: store.FailureCounter{Key: sum("account-address-failed", email, a), Account: account[:]}, clears: true, failed: true},
+		{limit: limitAddress, FailureCounter: store.FailureCounter{Key: sum("address", a)}},
+		{limit: limitAccount, FailureCounter: store.FailureCounter{Key: sum("account-total", email), Account: account[:]}},
 	}
 }

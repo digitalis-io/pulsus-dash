@@ -11,7 +11,7 @@ address.
 
 - **There is no "forgotten password" mail.** An administrator can give you a new one.
 - **After three wrong passwords** you wait for 15 minutes: "Too many wrong passwords. Try again in 14 minutes." Until then the right one doesn't work either, and
-  trying doesn't make it longer. An administrator can let you in earlier. On a browser that you have signed in on before you have ten tries before the first, short wait, and attempts
+  trying doesn't make it longer. An administrator can let you in earlier: then just sign in, the button is there again after 5 seconds. On a browser that you have signed in on before you have ten tries before the first, short wait, and attempts
   that others make elsewhere don't make you wait. On a new one they can, for up to an hour.
 - **A temporary password** from an administrator works once. The form then asks for a password of your own: 12
   characters or more. Several words are good. Your name, the name in your e-mail, or a run such as `1234` or `qwerty` are not.

@@ -193,7 +193,7 @@ func TestSignInThrottle(t *testing.T) {
 		for range 2 {
 			fail(t, a, "failure", adaMail, home, "")
 		}
-		if got := counters(); got != "2,2,2" {
+		if got := counters(); got != "2,2,2,2" {
 			t.Errorf("after two failures: %s", got)
 		}
 		// Both slots taken and the wait over: no password was looked at.
@@ -202,8 +202,8 @@ func TestSignInThrottle(t *testing.T) {
 		_, err := signIn(t, a, adaMail, adaPass, home, "")
 		wantErr(t, "a full gate", err, ErrBusy)
 		<-a.gate.open
-		if got := counters(); got != "2,2,2" {
-			t.Errorf("after a refusal for want of a slot: %s, want 2,2,2", got)
+		if got := counters(); got != "2,2,2,2" {
+			t.Errorf("after a refusal for want of a slot: %s, want 2,2,2,2", got)
 		}
 		// A success clears its account and address, and takes back only itself from the totals.
 		mustSignIn(t, a, adaMail, adaPass)
@@ -225,6 +225,11 @@ func TestSignInThrottle(t *testing.T) {
 				as = append(as, x)
 			}
 			a.takeBack(itestCtx(t), as[undecided], false)
+			for i, x := range as {
+				if i != undecided {
+					a.failed(itestCtx(t), x)
+				}
+			}
 			fail(t, b, fmt.Sprintf("one more when attempt %d was taken back", undecided+1), adaMail, from, "")
 			_, err := signIn(t, b, adaMail, adaPass, from, "")
 			wantWait(t, "then", err, 15*time.Minute)
@@ -246,6 +251,51 @@ func TestSignInThrottle(t *testing.T) {
 		if _, err := signIn(t, b, benMail, benPass, home, ""); err != nil {
 			t.Errorf("after two: %v", err)
 		}
+	})
+
+	// Three that are still being looked at aren't three failures: they may all be right.
+	sub("undecided", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		three := func(email string) (as []*attempt) {
+			t.Helper()
+			for range 3 {
+				x, err := a.begin(itestCtx(t), email, home, Device{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				as = append(as, x)
+			}
+			return as
+		}
+		refused := func(what, email string, wait time.Duration) {
+			t.Helper()
+			for _, s := range []*Service{a, a, b, b} { // from memory, too
+				_, err := s.begin(itestCtx(t), email, home, Device{})
+				wantWait(t, what, err, wait)
+			}
+		}
+		as := three(adaMail)
+		refused("three undecided", adaMail, time.Second)
+		a.takeBack(itestCtx(t), as[2], true)
+		clock.add(time.Second)
+		if _, err := signIn(t, a, adaMail, adaPass, home, ""); err != nil {
+			t.Errorf("one of them was right: %v", err)
+		}
+		const nobody = "nobody@example.org"
+		for _, email := range []string{benMail, nobody} {
+			as = three(email)
+			a.failed(itestCtx(t), as[2])
+			a.failed(itestCtx(t), as[0])
+			refused("two failures and one undecided", email, time.Second)
+			a.failed(itestCtx(t), as[1])
+			clock.add(time.Second)
+			refused("three failures", email, 15*time.Minute-time.Second)
+		}
+		// One that is never decided, since its server was killed, counts as a failure.
+		three(adaMail)
+		clock.add(10*time.Second - time.Millisecond)
+		refused("undecided for nearly 10 s", adaMail, time.Second)
+		clock.add(time.Second)
+		refused("never decided", adaMail, 15*time.Minute-11*time.Second+time.Millisecond)
 	})
 
 	sub("unlock", func(t *testing.T, tdb *storetest.TestDB, a, b *Service, clock *setClock) {

@@ -242,7 +242,7 @@ me -X PATCH "$PULSUSIX/api/dash/v1/service-accounts/$ACCOUNT" -H "If-Match: \"$E
 | Status | `hint.reason`, or the key in `fields` | Meaning |
 |---|---|---|
 | 400 | `service_accounts.name`, `service_accounts.role`; `tokens.name`, `tokens.role`, `tokens.expiry` | At the field that `pointer` names. `tokens.role` is also a role above the owner's |
-| 400 | `password.required`, `password.wrong` | Your own password is missing or wrong. **Five wrong ones hold back your next tries, as at signing in.** Don't repeat it |
+| 400 | `password.required`, `password.wrong` | Your own password is missing or wrong. **Three wrong ones hold back your next tries for 15 minutes, as at signing in.** Don't repeat it |
 | 401 | `signed_out` | Your session has ended, or your password was changed meanwhile |
 | 403 | `token.not_allowed` | You sent an access token |
 | 404 | none | No such account or token |
@@ -324,7 +324,7 @@ What to know about a session:
 | 503 | `sign_in.trusted_proxies` | The server isn't set up for signing in: tell whoever runs it |
 
 **Don't repeat a failed sign-in in a loop.** After 3 failures for one account from one address nothing more is
-accepted for the two for 15 minutes, not even the right password. Tries meanwhile don't make it longer. After 30 failures in 15 minutes, for any accounts, the address is
+accepted for the two for 15 minutes, not even the right password. Tries meanwhile don't make it longer. While three are still being looked at, one more gets 429 with a `Retry-After` of 1. After 30 failures in 15 minutes, for any accounts, the address is
 shut out until the 15 minutes are over, and that can hit other people behind the same address.
 
 ### What ends a session early

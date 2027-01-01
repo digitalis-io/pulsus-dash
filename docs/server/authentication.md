@@ -177,7 +177,8 @@ rows, so guesses at the same time count one after another on all nodes. Each tra
 without these locks several sign-ins of one account at once ended in a deadlock and a 503 (`TestSignInAtOnce`). An attempt that has to wait counts nothing.
 What wasn't a guess is taken back: a success, a refusal for want of a place, an error. A success also clears the
 counter of its account and address, or of its device, but not the totals. The third failure of an account and address holds the two back for 15 minutes (`limit.hold`); if one of the three is taken
-back, so is the hold (`TestSignInThrottle`). `users unlock` (`Service.Unlock`) deletes all counters of the account, as a new password does, and writes `user.unlock` into the audit log. The limits are in
+back, so is the hold (`TestSignInThrottle`). As attempts count before they are decided, a second counter behind it has those that did fail (`Service.failed`, in a transaction of its own before the answer):
+until it has three, the wait that is told and remembered is 1 s, or else people whose passwords are right would read 15 minutes. An attempt that isn't decided after 10 s, since its server was killed, counts as failed. `users unlock` (`Service.Unlock`) deletes all counters of the account, as a new password does, and writes `user.unlock` into the audit log. The limits are in
 [the operator's page](../operations/sign-in.md#limits). The keys are hashes, as people type passwords into the wrong field.
 
 **Connections.** Anyone can send sign-ins and made-up session cookies, and boards and the evaluation of alert rules use

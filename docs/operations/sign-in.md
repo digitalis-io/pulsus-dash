@@ -254,6 +254,8 @@ The page says how long to wait: "Too many wrong passwords. Try again in 14 minut
 - **Trying meanwhile doesn't make it longer.** Otherwise anybody at the same address could keep a colleague out for ever without a pause, and a
   program with an old password would never get out.
 - A success clears the count of its account and address, or of its browser.
+- **Several attempts at the same moment:** while three are still being looked at, one more is told to wait for a second. The 15 minutes are said only once three have failed.
+- The button to sign in is off for 5 seconds, or until the password is changed. Then the page asks the server again, so somebody who was let in early needn't reload.
 
 **To let somebody in early** run `users unlock`, or `users set-password` if they have forgotten it; a new temporary password
 [on the Users page](../user/users.md) does it too. They can also use a browser they have signed in on before. If the address itself is held back, for

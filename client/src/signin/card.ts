@@ -46,6 +46,9 @@ function h<K extends keyof HTMLElementTagNameMap>(
 
 const style = (name: string): { class: string } => ({ class: cx(styles[name]) });
 
+/** How long the button is off in a longer wait. Then the server is asked again, which costs nothing: an administrator may have let them in. */
+const OFF_MS = 5000;
+
 let ids = 0;
 
 interface Field {
@@ -156,7 +159,8 @@ export function signInCard(o: CardOptions): Card {
   };
   /** Counts down in sight; a screen reader hears it once. */
   const wait = (why: 'wait' | 'many', seconds: number): void => {
-    const end = Date.now() + seconds * 1000;
+    const from = Date.now();
+    const end = from + seconds * 1000;
     const now = (): string => {
       const left = Math.max(1, Math.ceil((end - Date.now()) / 1000));
       return say(text[why], { time: waitTime(left) });
@@ -169,6 +173,7 @@ export function signInCard(o: CardOptions): Card {
     timer = window.setInterval(() => {
       if (Date.now() < end) {
         seen.textContent = now();
+        if (Date.now() >= from + OFF_MS) submit.disabled = false;
         return;
       }
       clear();
@@ -295,8 +300,9 @@ export function signInCard(o: CardOptions): Card {
   form.addEventListener('input', (e) => {
     o.onTyping?.();
     if (!globalThis.isSecureContext) return;
-    // Another account needn't wait.
+    // Another account needn't wait, and another password may be a new one; the time stays in sight.
     if (timer === 0 || e.target === email.input) clear();
+    else submit.disabled = false;
   });
 
   const { other } = o;

@@ -101,8 +101,6 @@ describe('unit:sign-in-card', () => {
       }),
     ).toBeInTheDocument();
     expect(submit()).toBeDisabled();
-    await user.type(password(), 'x');
-    expect(submit()).toBeDisabled();
     await user.type(email(), 'x');
     expect(submit()).toBeEnabled();
 
@@ -127,6 +125,56 @@ describe('unit:sign-in-card', () => {
     expect(
       await screen.findAllByText('Too many wrong passwords. Try again in 14 minutes.'),
     ).toHaveLength(2);
+  });
+
+  // An administrator may have let them in meanwhile, which this page can't know.
+  describe.each([
+    ['on the sign-in page', {}],
+    ['over an open page', { email: 'ada@example.org' }],
+  ])('a long wait %s', (_, o: Partial<CardOptions>) => {
+    const held = async () => {
+      answers = [
+        refuse(429, 'sign_in.throttled', {}, { 'Retry-After': '900' }),
+        new Response('{"user_id":"ada"}'),
+      ];
+      const shown = show(o);
+      if (o.email === undefined) await shown.user.type(email(), 'ada@example.org');
+      await shown.user.type(password(), 'first{Enter}');
+      await screen.findAllByText(/Try again in 15 minutes/);
+      expect(submit()).toBeDisabled();
+      return shown;
+    };
+
+    it('another password can be tried at once', async () => {
+      const { user, onSignedIn } = await held();
+      await user.clear(password());
+      await user.type(password(), 'right one');
+      expect(screen.getAllByText(/Try again in 15 minutes/)).toHaveLength(2);
+      await user.keyboard('{Enter}');
+      await waitFor(() => {
+        expect(onSignedIn).toHaveBeenCalledExactlyOnceWith('ada');
+      });
+      expect(posts.at(-1)).toEqual({ email: 'ada@example.org', password: 'right one' });
+    });
+
+    it('the same one after some seconds', async () => {
+      const { user, onSignedIn } = await held();
+      const now = Date.now();
+      const late = vi.spyOn(Date, 'now').mockImplementation(() => now + 4000);
+      await user.keyboard('{Enter}');
+      expect(submit()).toBeDisabled();
+      late.mockImplementation(() => now + 5100);
+      await waitFor(() => {
+        expect(submit()).toBeEnabled();
+      });
+      expect(screen.getAllByText(/Try again in 15 minutes/)).toHaveLength(2);
+      late.mockRestore();
+      await user.click(submit());
+      await waitFor(() => {
+        expect(onSignedIn).toHaveBeenCalledExactlyOnceWith('ada');
+      });
+      expect(posts).toHaveLength(2);
+    });
   });
 
   it('the time never goes up or skips a minute', () => {

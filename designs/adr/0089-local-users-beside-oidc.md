@@ -34,7 +34,7 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    address, and per account. A browser the user has signed in on has a counter of its own instead, so wrong
    passwords tried elsewhere don't make it wait. *(2027-01-01:)* After the third wrong password for an account from an address the two together are refused for 15 minutes from
    then on. While they are, the right password MUST be refused with the same answer, an e-mail that nobody has MUST be treated alike, and attempts MUST NOT make it
-   longer, or a colleague at a shared address could be kept out without a pause. Fewer are forgotten 15 minutes after the last one. A command clears an account's counters. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
+   longer, or a colleague at a shared address could be kept out without a pause. Fewer are forgotten 15 minutes after the last one. Attempts that are still undecided count, too, but until three have failed only a second of waiting is said. A command clears an account's counters. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
    know all clients share one address, and one of them could shut out all.
 5. **Password hashes and sessions are reached only through definer functions** (T11-027). A session is opened only with
    the version of the password that was checked.
