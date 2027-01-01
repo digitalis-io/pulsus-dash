@@ -82,13 +82,14 @@ interface Overrides {
 /**
  * The editor entries E1, E2 and their shared chunk S (plan #63 Part C §5 (h)–(k)), the LogQL
  * language entry E3 (plan #66 Part A §3.11) and the Logs page's editor entry E4 (Part C); the
- * TraceQL language entry E5.
+ * TraceQL language entry E5 and the editor of the page that finds traces E6.
  */
 const E1 = 'assets/editor-e1.js';
 const E2 = 'assets/editor-e2.js';
 const E3 = 'assets/editor-e3.js';
 const E4 = 'assets/editor-e4.js';
 const E5 = 'assets/editor-e5.js';
+const E6 = 'assets/editor-e6.js';
 const S = 'assets/editor-s.js';
 const R = 'assets/PromPage-r.js';
 /** The engine per mode (plan #68 C2d2 §3.4): wasm and worker (with its glue) of MT and ST. */
@@ -147,6 +148,11 @@ function makeDist(o: Overrides = {}): string {
       isDynamicEntry: true,
       imports: ['_editor-s.js'],
     },
+    'src/editor/traceqlEditor.ts': {
+      file: E6,
+      isDynamicEntry: true,
+      imports: ['_editor-s.js'],
+    },
     'src/editor/logqlEditor.ts': { file: E4, isDynamicEntry: true, imports: ['_editor-s.js'] },
     '_editor-s.js': { file: S, imports: ['index.html'] },
     'virtual:dash-engine': { file: MT_GLUE, isDynamicEntry: true },
@@ -198,6 +204,7 @@ function makeDist(o: Overrides = {}): string {
     [E3]: Buffer.from('export const e3 = 1'),
     [E4]: Buffer.from('export const e4 = 1'),
     [E5]: Buffer.from('export const e5 = 1'),
+    [E6]: Buffer.from('export const e6 = 1'),
     [S]: Buffer.from('export const s = 1'),
     // The engine (plan #68 C1): its wasm and a worker entry.
     [ENGINE_WASM]: Buffer.from('wasm'),
@@ -309,7 +316,7 @@ describe('bundle-size editor closure (PRF-009)', () => {
     expect(r.findings.map((f) => f.rule)).toEqual(['over-budget:editorChunk']);
     const editor = r.rows.filter((x) => x.cls === 'editorChunk');
     expect(editor).toHaveLength(1);
-    expect(editor[0]?.file).toBe('editor closure (6 files)');
+    expect(editor[0]?.file).toBe('editor closure (7 files)');
     expect(editor[0]?.bytes).toBeGreaterThan(180_000);
     expect(r.rows.some((x) => x.cls === 'lazyChunk' && x.file === S)).toBe(false);
     const route = r.rows.find((x) => x.cls === 'lazyChunk' && x.file === R);
