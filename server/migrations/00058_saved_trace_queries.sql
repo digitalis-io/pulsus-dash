@@ -6,5 +6,7 @@
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '1min';
 
+-- Replaced in the same transaction by one that allows more.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE saved_queries DROP CONSTRAINT saved_queries_lang_check;
 ALTER TABLE saved_queries ADD CONSTRAINT saved_queries_lang_check CHECK (lang IN ('promql', 'logql', 'traceql')) NOT VALID;
