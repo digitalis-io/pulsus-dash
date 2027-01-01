@@ -93,14 +93,27 @@ export function StepSheet(p: {
   useLayoutEffect(() => {
     const el = sheet.current;
     if (el !== null) placeZoom(el, zoomRect(lastZoomOrigin()));
-    if (pressed && el !== null) return passDoubleClick(el, null, onSettled);
     const back = document.activeElement;
-    heading.current?.focus({ preventScroll: true });
-    onSettled();
+    let stop: (() => void) | null = null;
+    if (pressed && el !== null) stop = passDoubleClick(el, null, onSettled);
+    else {
+      heading.current?.focus({ preventScroll: true });
+      onSettled();
+    }
     return () => {
+      stop?.();
+      const at = document.activeElement;
+      if (at !== document.body && el?.contains(at) !== true) return;
       if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
     };
   }, [pressed, onSettled]);
+  // What had the focus in here went with the last step.
+  const shown = useRef(i);
+  useLayoutEffect(() => {
+    if (shown.current !== i && document.activeElement === document.body)
+      heading.current?.focus({ preventScroll: true });
+    shown.current = i;
+  }, [i]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;

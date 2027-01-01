@@ -156,7 +156,31 @@ test.describe('e2e:trace-page', () => {
     const b = await box(page);
     await page.mouse.dblclick(b.at(2.2 / 2.84), b.y + b.height * 0.72);
     await expect.poll(() => view(page)[0]).toBeGreaterThan(1_700_000);
-    await expect(details(page)).toBeVisible();
+    await expect(aside(page)).toBeVisible();
+    // Esc closes them first, then shows all.
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+    expect(view(page)[0]).toBeGreaterThan(1_700_000);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => searchOf(page)['view']).toBeUndefined();
+  });
+
+  test('from a caller and a finding the details go on, and the keys still work after them', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    await page.mouse.click(b.at(2.2 / 2.84), b.y + b.height * 0.72);
+    await expect(aside(page)).toBeVisible();
+    await details(page)
+      .getByRole('button', { name: /^made-up-fraud load features/ })
+      .press('Enter');
+    await expect(details(page).getByRole('heading', { name: 'load features' })).toBeFocused();
+    await page.getByRole('button', { name: /^18 in a row/ }).click();
+    await expect(details(page).getByRole('heading', { name: 'SELECT stock' })).toBeVisible();
+    await details(page).getByRole('button', { name: 'Close' }).click();
+    await expect(details(page)).toHaveCount(0);
+    await expect(lanes(page)).toBeFocused();
   });
 
   test('under reduced motion every move is a cut', async ({ page }) => {

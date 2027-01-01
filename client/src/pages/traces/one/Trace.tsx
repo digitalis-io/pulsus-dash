@@ -157,7 +157,11 @@ export function Trace(p: {
     (i: number, byPress = false) => {
       const step = i < 0 ? '' : idOf(cols, i);
       setOpened({ of: cols, i });
-      if (step === '') return;
+      // One without an id has no address: nothing of another stays open.
+      if (step === '') {
+        if (isOpen) set({ step: null }, { replace: false });
+        return;
+      }
       if (!isOpen) {
         setPressed(byPress);
         setSettled(false);
@@ -187,6 +191,7 @@ export function Trace(p: {
     setAt({ selected: i, cursor: ns, pinned: true });
     say(i, ns);
     lanes.current?.show(i);
+    if (isOpen) openStep(i);
   };
 
   // Shift+T anywhere on the page but in a field (T22-013).
@@ -246,6 +251,7 @@ export function Trace(p: {
           silhouettes={read.silhouettes}
           usual={before.usual}
           selected={at.selected}
+          opened={isOpen}
           cursor={at.cursor}
           view={asks.view}
           onView={(view) => {
@@ -296,10 +302,7 @@ export function Trace(p: {
           logs={openLogs}
           pressed={pressed}
           onSettled={settle}
-          onGo={(i) => {
-            go(i);
-            openStep(i);
-          }}
+          onGo={go}
           onClose={closeStep}
         />
       )}

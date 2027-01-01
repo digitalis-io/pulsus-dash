@@ -267,6 +267,14 @@ describe('says nothing that the trace doesn’t', () => {
     expect(moment()).not.toHaveTextContent(/warm cache|Nothing else/);
   });
 
+  it('names no caller of a step whose caller wasn’t received', async () => {
+    const { user } = renderApp(page(4));
+    await sentence();
+    const sheet = await openFromTable(user, 'POST /quote', 10);
+    expect(within(sheet).getByText('The step that called it wasn’t received.')).toBeVisible();
+    expect(within(sheet).queryByText('Called by')).toBeNull();
+  });
+
   it('the logs in a step’s sheet are of that step, not of who held then', async () => {
     const at = (name: string) => ({ resource: { 'service.name': name } });
     const root = step(null, 'root', 0, 60_000, { kind: 3, ...at('made-up-shop') });

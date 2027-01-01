@@ -6,7 +6,7 @@ const DOUBLE_CLICK_PX = 8;
  * The click that opens or expands the sheet may be the first of a double-click on the chart, and the
  * sheet then lies under the pointer: until the double-click's time is over or the pointer has left
  * `press`, `el` takes no pointer (`data-opening`), so the second click reaches the chart, which
- * zooms out (INT §4.1; #847). Returns its early end; `onEnd` hears of any end.
+ * zooms out (INT §4.1; #847). Returns its early end; `onEnd` hears of every other.
  */
 export function passDoubleClick(
   el: HTMLElement,
@@ -21,13 +21,16 @@ export function passDoubleClick(
   const id = setTimeout(() => {
     end();
   }, DOUBLE_CLICK_MS);
-  const end = (): void => {
+  const stop = (): void => {
     clearTimeout(id);
     document.removeEventListener('pointermove', onMove, true);
     el.removeAttribute('data-opening');
+  };
+  const end = (): void => {
+    stop();
     onEnd?.();
   };
   el.setAttribute('data-opening', '');
   document.addEventListener('pointermove', onMove, true);
-  return end;
+  return stop;
 }

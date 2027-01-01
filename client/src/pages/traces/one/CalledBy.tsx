@@ -2,7 +2,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { count, to } from '../../../i18n/messages.tracesOne';
 import { cx } from '../../../kit/cx';
-import { chainOf } from '../../../traces/draw/find';
+import { callersOf } from '../../../traces/draw/find';
 import type { Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { hue } from './hue';
@@ -22,7 +22,7 @@ export function CalledBy(p: {
 }): JSX.Element {
   const { scene, i } = p;
   const { cols, facts } = scene;
-  const callers = useMemo(() => chainOf(scene, i).slice(0, -1), [scene, i]);
+  const { callers, known } = useMemo(() => callersOf(scene, i), [scene, i]);
   const [opened, setOpened] = useState(false);
   const open = opened || callers.length <= FIRST + LAST;
   const head = callers.slice(0, open ? Math.max(0, MOST - LAST) : FIRST);
@@ -44,6 +44,7 @@ export function CalledBy(p: {
   );
   return (
     <ol className={cx(styles['callers'])}>
+      {!known && <li className={cx(styles['quiet'])}>{to('callers.lost')}</li>}
       {head.map(item)}
       {left > 0 && (
         <li>
@@ -66,4 +67,5 @@ export function CalledBy(p: {
 }
 
 /** Whether anybody is known to have called it. */
-export const hasCallers = (scene: Scene, i: number): boolean => chainOf(scene, i).length > 1;
+export const hasCallers = (scene: Scene, i: number): boolean =>
+  callersOf(scene, i).callers.length > 0;

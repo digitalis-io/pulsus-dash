@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeStep, MadeTrace } from '../../../api/stub/traces/build';
 import { readSteps, step, type ReadTrace } from '../../../test/traceKit';
-import { stretchAt } from '../../../traces/draw/find';
+import { callersOf, stretchAt } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { waitedFor } from '../../../traces/read/path';
 import { oddities } from './StepTip';
@@ -264,6 +264,41 @@ describe('what is said of one step', () => {
     expect(of([job, step(job, 'on', 50, 200, { kind: 1 })])('on')).toEqual([
       'Went on after the first step had ended',
     ]);
+  });
+});
+
+describe('who called a step', () => {
+  const callers = (steps: readonly MadeStep[], name: string) => {
+    const { cols, facts } = readSteps(steps);
+    const named = (i: number): string => cols.names[cols.name[i] ?? 0] ?? '';
+    const i = Array.from({ length: cols.n }, (_, k) => k).find((k) => named(k) === name) ?? -1;
+    const c = callersOf(sceneOf(cols, facts, 'dark'), i);
+    return { callers: c.callers.map(named), known: c.known };
+  };
+  const top = step(null, 'top', 0, 500, { kind: 2 });
+  const lost = step(null, 'lost', 100, 400, { kind: 2, parent: 'f'.repeat(16) });
+
+  it('from the first step down', () => {
+    const in1 = step(top, 'in', 10, 400);
+    expect(callers([top, in1, step(in1, 'x', 20, 300)], 'x')).toEqual({
+      callers: ['top', 'in'],
+      known: true,
+    });
+    expect(callers([top], 'top')).toEqual({ callers: [], known: true });
+  });
+
+  it('nobody where the caller wasn’t received, and below it only down from there', () => {
+    const steps = [top, lost, step(lost, 'below', 150, 300)];
+    expect(callers(steps, 'lost')).toEqual({ callers: [], known: false });
+    expect(callers(steps, 'below')).toEqual({ callers: ['lost'], known: false });
+  });
+
+  it('a ring has no first caller', () => {
+    const a = step(null, 'a', 100, 400);
+    const b = step(a, 'b', 120, 300);
+    const got = callers([top, { ...a, parent: b.id }, b], 'b');
+    expect(got.known).toBe(false);
+    expect(got.callers).not.toContain('top');
   });
 });
 
