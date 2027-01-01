@@ -153,7 +153,8 @@ func (c *callCount) add(x *pulsusdb.StepsOf, matched int) {
 		return
 	}
 	tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
-	whole := x.Matched <= len(x.Steps)
+	part, _ := partOf(x)
+	whole := !part
 	step := func(i int32) *pulsusdb.StepOf { return &x.Steps[tree.Order[i]] }
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -368,8 +369,8 @@ type callNumbers struct {
 	seconds     float64
 	exact       bool // now, and before if there was a day before, are of all calls
 	now, before groupsRead
-	counted     bool       // else found is how many steps the query finds in all
-	found       int64      //
+	counted     bool       // else found is known
+	found       int64      // how many steps the query finds in all
 	usual       *callCount // the sample of a day before
 }
 
@@ -689,7 +690,7 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 // say says what the sample doesn't tell.
 func (c *callCount) say(s *leftOut) {
 	if c.parts > 0 {
-		s.info(counted(c.parts, "trace has over 100 steps, of which 100 were looked at", "traces have over 100 steps each, of which 100 were looked at") + "; calls between the others aren't here")
+		s.info(counted(c.parts, "trace has over 100 steps or reaches far beyond the time, so a part of it was looked at", "traces have over 100 steps or reach far beyond the time, so a part of each was looked at") + "; calls of the others aren't here")
 	}
 	if c.orphans > 0 {
 		s.info(counted(c.orphans, "call was taken from a step that wasn't received, so who made it isn't known", "calls were taken from steps that weren't received, so who made them isn't known"))
