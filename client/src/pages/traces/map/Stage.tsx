@@ -24,7 +24,7 @@ import { cx } from '../../../kit/cx';
 import { reducedMotion, subscribeMotion } from '../../../theme/motion';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
-import { around, isBad, type MapBox, type MapLine } from './boxes';
+import { around, isBad, isHinted, isMaybe, type MapBox, type MapLine } from './boxes';
 import { curve, nearest, pointAt, width } from './curves';
 import { placed, type Column, type Placed, type Rect } from './layout';
 import { DASH_LENGTH, paintLines, type DrawnLine, type LineState } from './paintLines';
@@ -50,6 +50,9 @@ const REACH = 7;
 const CHIPS = 12;
 /** Px a second. */
 const SPEED = 42;
+
+/** The sign of what may fail: nobody is known to have taken the calls. */
+export const MAYBE = '?';
 
 export interface Chosen {
   /** Of a box, or where a line begins. */
@@ -421,7 +424,7 @@ function Box(p: {
   if (rect === undefined) return null;
   const name = nameOf(b, p.by);
   const sub = subWords(b);
-  const state = b.look === 'failed' ? 'failing' : b.look === 'slow' ? 'degraded' : null;
+  const state = b.look === null ? null : b.look === 'slow' ? 'degraded' : 'failing';
   return (
     <button
       ref={el}
@@ -430,11 +433,12 @@ function Box(p: {
         styles['box'],
         styles[`hue${String(p.hue)}`],
         state !== null && StateEncoding[state].className,
-        b.few && StateEncoding.failing.className,
+        isHinted(b) && StateEncoding.failing.className,
       )}
       data-box={b.key}
       data-look={b.look ?? undefined}
-      data-few={b.few ? '' : undefined}
+      data-maybe={isMaybe(b) ? '' : undefined}
+      data-few={isHinted(b) ? '' : undefined}
       data-kind={b.gone ? 'gone' : b.of.length > 0 ? 'joined' : b.recorded ? undefined : 'outside'}
       data-dim={p.isDim ? '' : undefined}
       aria-pressed={p.isChosen}
@@ -448,7 +452,11 @@ function Box(p: {
       }}
     >
       <b>
-        {state !== null && <i aria-hidden="true">{StateEncoding[state].glyph}</i>}
+        {(state !== null || isMaybe(b)) && (
+          <i aria-hidden="true">
+            {state === null || b.look === 'untold' ? MAYBE : StateEncoding[state].glyph}
+          </i>
+        )}
         <span>{shortName(b, p.by, p.start)}</span>
       </b>
       <small data-state={stateWords(b) === '' ? undefined : ''}>
@@ -487,6 +495,12 @@ function Key({
         <li className={StateEncoding.failing.className}>
           <i data-key="state">{StateEncoding.failing.glyph}</i>
           {tm('key.failed')}
+        </li>
+      )}
+      {has(isMaybe) && (
+        <li className={StateEncoding.failing.className}>
+          <i data-key="state">{MAYBE}</i>
+          {tm('key.untold')}
         </li>
       )}
       {has((b) => b.look === 'slow') && (

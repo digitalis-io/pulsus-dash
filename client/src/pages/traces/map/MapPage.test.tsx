@@ -117,6 +117,47 @@ describe('unit:map-page', () => {
     );
   });
 
+  it('calls that only their caller sees fail are said, on the map and at the side', async () => {
+    const api = answers(madeCalls({ shop: {}, bank: {} }, { 'shop>bank': { failed: 0.28 } }));
+    const { user } = renderApp(page(), { api });
+    await map();
+    expect(sentence()).toHaveTextContent('28 % of the calls from shop to bank fail.');
+    await user.click(box(/^bank, 28 % fail for callers, 1\/s$/));
+    await settled();
+    expect(side().getByText(/^Its callers see 28 % of these calls fail/)).toBeInTheDocument();
+  });
+
+  it('a box that may be worse off than it looks says so, and what is missing is said above', async () => {
+    const api = answers({
+      ...madeCalls(
+        {
+          shop: {},
+          bank: { untold: { count: 300, failed: 0.9 } },
+          lost: { value: null, recorded: false, failed: 0.9, count: 300 },
+        },
+        { 'shop>bank': {}, 'shop>lost': { failed: 0.9, count: 300 } },
+      ),
+      completeness: {
+        truncated: false,
+        warnings: [],
+        infos: [
+          "300 calls have no step of who took them, and it isn't known who was called; 270 failed",
+        ],
+      },
+    });
+    const { user } = renderApp(page(), { api });
+    await map();
+    expect(sentence()).toHaveTextContent(
+      '90 % of the calls that nobody is known to have taken fail. They may have been to bank.',
+    );
+    expect(screen.getByText(/^300 calls have no step of who took them/)).toBeInTheDocument();
+    await user.click(box(/^bank, 67 % may fail, 1\/s$/));
+    await settled();
+    expect(
+      side().getByText(/^300 more calls may have been to it, and 90 % of them failed/),
+    ).toBeInTheDocument();
+  });
+
   it('a message is only sent: nobody is said to wait for it', async () => {
     renderApp(page('&focus="made-up-orders"&into="made-up-events"'));
     await map();
@@ -239,8 +280,8 @@ describe('unit:map-page', () => {
     const { user } = renderApp(page('&by=resource.k8s.pod.name'));
     const m = within(await map());
     expect(m.getAllByRole('button').length).toBeLessThanOrEqual(60);
-    expect(screen.getByText(/^262 joined in 20 boxes$/)).toBeInTheDocument();
-    expect(sentence()).toHaveTextContent('Nothing stands out, but 2 fail often in few calls.');
+    expect(screen.getByText(/^261 joined in 20 boxes$/)).toBeInTheDocument();
+    expect(sentence()).toHaveTextContent('Nothing stands out, but 3 fail often in few calls.');
     await user.click(m.getByRole('button', { name: /^made-up-identity, 14 boxes/ }));
     await settled();
     await user.click(side().getByRole('button', { name: /^made-up-identity-03/ }));

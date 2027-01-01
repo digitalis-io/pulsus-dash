@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-31); the server answers it, the page follows |
+| **Status** | Proposed (2026-12-31); built |
 | **Applies** | [ADR-0015](0015-go-bff.md), [ADR-0021](0021-query-planning-is-server-side.md) |
 | **Leaves** | [ADR-0040](0040-service-map-api-snapshot-and-stream.md), the snapshot and stream of the estate's map, as it is |
 | **See** | [04](../product/04-surfaces.md) SRF-044, SRF-085, SRF-087; [T07](../technical/T07-scene-query-planner.md) T07-039; [T23](../technical/T23-graph-trace-profile-and-hierarchy-panels.md) T23-047 |
@@ -23,6 +23,7 @@ told apart by *that* attribute.
    A box doesn't carry its value of that one, as most maps have under 60. The page asks for it only then: `groups` of the same query and time, by the chosen attribute and the second one. A box joins where most of its
    steps are; one that isn't recorded has no steps of its own, and joins the others that aren't.
 4. **What records nothing** is shown by what its callers say of it, or as "not recorded". It is never left out in silence. Which of their attributes says it is found by a rule (T07-039); who reads the map can name one to be tried first.
+   A call that nobody recorded taking is drawn to a value only by proof. Where that is missing, the values that it may have been to carry the number of such calls, so that one that is down doesn't look well in silence.
 5. **Who waits** is told for each call (`waited`, by T23-040), so that no sentence says that somebody waits for a message that was only sent.
 
 ## Consequences

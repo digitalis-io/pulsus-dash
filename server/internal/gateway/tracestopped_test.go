@@ -213,10 +213,118 @@ func TestTraceHeldRangeHangs(t *testing.T) {
 	a, _, ask := clocked(t, up, listTo+3_600_000)
 	a.within, a.quickIn = 3*time.Second, 0
 	body := slicedBody(firstSteps, listFrom, listTo, 12, "")
-	if x := ask(body); len(x.Slices) != 2 {
-		t.Fatalf("%d slices: nothing hangs", len(x.Slices))
+	for again := range 3 {
+		if x := ask(body); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "1 of 12 parts of the time couldn't be read in time") {
+			t.Errorf("request %d: %d of 12 slices, %+v", again+1, len(x.Slices), x.Completeness)
+		}
 	}
-	if x := ask(body); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "in time") {
-		t.Errorf("%d of 12 slices at the second request, %+v", len(x.Slices), x.Completeness)
+}
+
+// Only one slice is new, as at each refresh of a panel, and older ones hang: the new one is there each time.
+func TestTraceHeldRangeNewest(t *testing.T) {
+	for _, hang := range []int{1, 3} {
+		up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			if ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64); isSearch(r) && ns < (listFrom+int64(hang)*300_000)*1e6 {
+				<-r.Context().Done()
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+		a, _, ask := clocked(t, up, listTo+60_000)
+		a.within = 3 * time.Second
+		for again := range 4 {
+			x := ask(slicedBody(firstSteps, listFrom, listTo, 12, ""))
+			if n := len(x.Slices); n != 12-hang || x.Slices[n-1].At != listTo-300_000 || !mentions(x.Completeness.Warnings, strconv.Itoa(hang)+" of 12 parts of the time couldn't be read in time") {
+				t.Errorf("%d hang, request %d: %d slices, %+v", hang, again+1, n, x.Completeness)
+			}
+		}
+	}
+}
+
+// The newest two hang: the others are there at the first request already.
+func TestTraceHeldRangeNewestHang(t *testing.T) {
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64); isSearch(r) && ns >= (listTo-600_000)*1e6 {
+			<-r.Context().Done()
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	a, _, ask := clocked(t, up, listTo+3_600_000)
+	a.within = 4 * time.Second
+	for again := range 2 {
+		if x := ask(slicedBody(firstSteps, listFrom, listTo, 12, "")); len(x.Slices) != 10 {
+			t.Errorf("request %d: %d slices, %+v", again+1, len(x.Slices), x.Completeness)
+		}
+	}
+}
+
+// Reads of the steps of several slices always fail, and those of one don't: then each is read alone, at the first request.
+func TestTraceHeldRangeTogether(t *testing.T) {
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if x := idsIn.FindStringSubmatch(r.Form.Get("q")); x != nil && strings.Count(x[1], "|") >= 25 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	_, _, ask := clocked(t, up, listTo+3_600_000)
+	if x := ask(slicedBody(firstSteps, listFrom, listTo, 12, "")); len(x.Slices) != 12 || x.Completeness.Truncated {
+		t.Errorf("%d slices, %+v", len(x.Slices), x.Completeness)
+	}
+}
+
+// What the source stopped early is read again in groups, as the first time; of what it failed for it isn't said that there was no time, also when it wasn't
+// tried this time.
+func TestTraceHeldRangeAgain(t *testing.T) {
+	up := altered(t, isSearch, stop)
+	_, _, ask := clocked(t, up, listTo+3_600_000)
+	for again := range 3 {
+		up.reset()
+		ask(slicedBody(firstSteps, listFrom, listTo, 30, ""))
+		if n := len(up.requests()); n != 38 && n != 39 {
+			t.Errorf("request %d: %d reads", again+1, n)
+		}
+	}
+	up = proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64); isSearch(r) && ns < (listFrom+15*120_000)*1e6 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	_, _, ask = clocked(t, up, listTo+3_600_000)
+	for again := range 3 {
+		x := ask(slicedBody(firstSteps, listFrom, listTo, 30, ""))
+		if len(x.Slices) != 15 || !mentions(x.Completeness.Warnings, "failed for 15 of 30") || len(x.Completeness.Warnings) != 1 {
+			t.Errorf("request %d: %d slices, %q", again+1, len(x.Slices), x.Completeness.Warnings)
+		}
+	}
+}
+
+// What is noted of a slice never takes the place of the slice, and a read that was never sent is no try.
+func TestTraceHeldRangeNotes(t *testing.T) {
+	now := time.UnixMilli(listTo)
+	k := newKeptSlices(func() time.Time { return now })
+	key := sliceKey{timeSlice: timeSlice{1, 2}}
+	k.note(key, sliceNote{tries: 1, alone: true})
+	if s, n := k.get(key); s != nil || n.tries != 1 || !n.alone {
+		t.Errorf("%+v %+v", s, n)
+	}
+	k.put(key, &heldSlice{traces: 5})
+	k.note(key, sliceNote{tries: 2})
+	if s, _ := k.get(key); s == nil || s.traces != 5 {
+		t.Errorf("a slice that is kept is gone: %+v", s)
+	}
+
+	up := plainFake(t)
+	a, _, _ := clocked(t, up, listTo+3_600_000)
+	a.wait = 50 * time.Millisecond
+	full := make(chan struct{}, 1)
+	full <- struct{}{}
+	a.places.Store(demoBindingID, full)
+	wantError(t, "no place", a.ask(t.Context(), a.serveHeldRange, listPath("held/range", "demo"), slicedBody(firstSteps, listFrom, listTo, 12, "")), 429, "budget_exhausted", "-", "")
+	if len(a.slices.m) != 0 || len(up.requests()) != 0 {
+		t.Errorf("%d slices are noted after %d reads", len(a.slices.m), len(up.requests()))
 	}
 }

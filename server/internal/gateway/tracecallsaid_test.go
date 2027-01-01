@@ -99,3 +99,46 @@ func TestTraceCallsUntilNow(t *testing.T) {
 		}
 	}
 }
+
+// With an attribute that was asked for, one of those that the rule found has no room. Then nobody is called by the name of the step alone.
+func TestTraceCallsNinth(t *testing.T) {
+	entry := callStep{place: "a", under: -1, kind: "server"}
+	traces := slices.Repeat([][]callStep{{entry, {place: "a", under: 0, kind: "client", name: "POST"}, {place: "b", under: 1, kind: "server"}}}, 20)
+	traces = append(traces, slices.Repeat([][]callStep{{entry, {place: "a", under: 0, kind: "client", name: "POST", fail: true}}}, 5)...)
+	var names []string
+	for i := range 8 {
+		names = append(names, senders(fmt.Sprintf("k%d", i), "x", "y"))
+	}
+	src := callSource{weight: 1, traces: traces, outside: strings.Join(names, ",")}
+	h, _ := queryGateway(t, newLogUpstream(t, src.serve).URL, pulsusdb.Options{})
+	for extra, want := range map[string]string{"": "a 0, b 1, a>b 5/25 0.00694", `,"outside":{"scope":"span","key":"z"}`: "? 1, a 0, b 1 +5/5, a>? 5/5 0.00139, a>b 0/20 0.00556"} {
+		if got := mapText(t, ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, extra))); got != want {
+			t.Errorf("%s: %s, want %s", extra, got, want)
+		}
+	}
+}
+
+// What names calls is remembered also for a time that ends later than now.
+func TestTraceCallsRemembered(t *testing.T) {
+	src := callSource{weight: 1, traces: slices.Repeat([][]callStep{{{place: "a", under: -1, kind: "server"}}}, 60)}
+	up := newLogUpstream(t, src.serve)
+	a := analysisServer(up.URL, pulsusdb.Options{})
+	now := listFrom + 1_800_000
+	a.q.d.Now = func() time.Time { return time.UnixMilli(now) }
+	for again := range 3 {
+		up.reset()
+		if rec := a.ask(t.Context(), a.serveCalls, listPath("calls", "demo"), callsBody(`{ }`, "")); rec.Code != 200 {
+			t.Fatal(rec.Body)
+		}
+		n := 0
+		for _, r := range up.requests() {
+			if strings.Contains(r.Form.Get("q"), "| compare(") {
+				n++
+			}
+		}
+		if (n == 1) != (again == 0) {
+			t.Errorf("request %d: asked %d times what names calls", again+1, n)
+		}
+		now += 1000
+	}
+}

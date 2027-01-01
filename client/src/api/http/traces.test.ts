@@ -355,12 +355,20 @@ describe('unit:traces-stub', () => {
   });
 
   it('a box of the map has what is usual for it', async () => {
-    const { nodes } = await stubTraces.calls('demo', { ...HOUR, split: SPLIT, traces: 100 });
+    const { nodes } = await stubTraces.calls('demo', {
+      ...HOUR,
+      split: { scope: 'resource', key: 'service.name' },
+      traces: 100,
+    });
+    // What records nothing has the numbers of its callers, and no day before.
     for (const n of nodes) {
-      expect(n.usual).toMatchObject({ count: expect.any(Number) as number });
-      expect(n.value?.type).toBe('string');
+      if (n.recorded) expect(n.usual).toMatchObject({ count: expect.any(Number) as number });
+      else expect(n).toMatchObject({ sampled: true });
+      if (n.value !== null) expect(n.value.type).toBe('string');
     }
-    const bad = nodes.filter((n) => n.failed > 0.05 && n.failed > 2 * (n.usual?.failed ?? 0));
+    const bad = nodes.filter(
+      (n) => n.recorded && n.failed > 0.05 && n.failed > 2 * (n.usual?.failed ?? 0),
+    );
     expect(bad.map((n) => n.value?.value)).toEqual(['made-up-fraud']);
   });
 });

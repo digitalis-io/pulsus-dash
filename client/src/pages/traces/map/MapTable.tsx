@@ -6,7 +6,7 @@ import { count, tm } from '../../../i18n/messages.tracesMap';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import { took } from '../../../traces/draw/took';
-import { byNeed, isBad, type MapData } from './boxes';
+import { byNeed, isBad, isMaybe, type MapData } from './boxes';
 import { columnWords, nameOf, percent, rateWords, timesWords, waitWords } from './words';
 import { attributeWords } from '../one/words';
 import type { Chosen } from './Stage';
@@ -72,7 +72,15 @@ export function MapTable(p: {
           b.p95 === null ? '' : took(b.p95),
           b.times === null ? '' : tm('box.times', { n: timesWords(b.times) }),
           [
-            b.look !== null ? tm(`state.${b.look}`) : b.few ? tm('state.few') : '',
+            b.look !== null
+              ? tm(`state.${b.look}`)
+              : b.seen !== null
+                ? tm('state.seen')
+                : b.few
+                  ? tm('state.few')
+                  : isMaybe(b)
+                    ? tm('state.untold')
+                    : '',
             b.recorded ? '' : tm('key.outside'),
             b.gone ? tm('box.gone') : '',
           ]

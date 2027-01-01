@@ -4,7 +4,15 @@
  */
 import type { Groups, TraceAttribute, TraceValue } from '../../../api/traces';
 import { attributeText } from '../../../api/traces';
-import { byNeed, byRate, type JoinedBy, type MapBox, type MapData, type MapLine } from './boxes';
+import {
+  byNeed,
+  byRate,
+  isHinted,
+  type JoinedBy,
+  type MapBox,
+  type MapData,
+  type MapLine,
+} from './boxes';
 import { tiersOf } from './tiers';
 
 export const MOST_BOXES = 60;
@@ -84,7 +92,9 @@ function joined(j: JoinedBy, of: readonly MapBox[]): MapBox {
     sampled: of.some((b) => b.sampled),
     times: null,
     look: sorted[0]?.look ?? null,
-    few: sorted[0]?.look === null && of.some((b) => b.few),
+    few: sorted[0]?.look === null && of.some(isHinted),
+    seen: null,
+    untold: null,
     of: sorted,
     joined: j,
     gone: false,
@@ -140,7 +150,7 @@ export function fold(
     place.get(b.key) ??
     (b.look !== null
       ? place.size
-      : b.few
+      : b.few || b.seen !== null
         ? place.size + 1
         : was.has(b.key)
           ? place.size + 2

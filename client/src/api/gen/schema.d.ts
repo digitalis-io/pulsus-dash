@@ -4058,6 +4058,13 @@ export interface components {
             /** Format: int64 */
             p95_ns: number | null;
         };
+        /** @description Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name. One call may be counted at several values (T07-039). */
+        TraceCallUntold: {
+            /** Format: int64 */
+            count: number;
+            /** @description Share of them that failed */
+            failed: number;
+        };
         TraceCallNode: {
             /** @description What the calls name it by */
             id: number;
@@ -4081,6 +4088,8 @@ export interface components {
             p95_ns: number | null;
             /** @description Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two */
             usual?: components["schemas"]["TraceCallUsual"];
+            /** @description Calls that may have been to it, so it may look better than it is. Not there when there are none */
+            untold?: components["schemas"]["TraceCallUntold"];
             /** @description true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet */
             sampled?: boolean;
             /** @description false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is */

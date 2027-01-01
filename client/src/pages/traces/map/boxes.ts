@@ -42,10 +42,25 @@ export interface MapBox {
   readonly sampled: boolean;
   /** How many times the usual its 95th percentile is; null: there is nothing to compare with. */
   readonly times: number | null;
-  /** Why it needs a look. */
-  readonly look: 'failed' | 'slow' | null;
+  /** Why it needs a look. `untold`: it would if the calls that may have been to it were. */
+  readonly look: 'failed' | 'slow' | 'untold' | null;
   /** It fails as much, but there were too few calls to say that it needs one. */
   readonly few: boolean;
+  /**
+   * Share of its calls that those who made them saw fail, where it says nothing of that itself: an answer that came too late,
+   * or none. There is no usual to compare it with.
+   */
+  readonly seen: number | null;
+  /**
+   * Calls of the sample that nobody recorded taking and that may have been to it, and the share of them that failed. They
+   * aren't in its numbers, and one may stand at several boxes: never add them up. `most`: how many of its calls would
+   * have failed if all of these were its own.
+   */
+  readonly untold: {
+    readonly count: number;
+    readonly failed: number;
+    readonly most: number;
+  } | null;
   /** The boxes in it, none when it is one itself. */
   readonly of: readonly MapBox[];
   readonly joined: JoinedBy | null;
@@ -112,6 +127,8 @@ function boxOf(n: Node): MapBox {
     times,
     look: isEnough && fails ? 'failed' : isSlow ? 'slow' : null,
     few: !isEnough && fails,
+    seen: null,
+    untold: null,
     of: [],
     joined: null,
     gone: false,
@@ -135,11 +152,52 @@ export function mapOf(a: Calls): MapData {
       },
     ];
   });
-  return { boxes, lines };
+  const into = new Map<string, { count: number; failed: number }>();
+  for (const l of lines) {
+    const was = into.get(l.to) ?? { count: 0, failed: 0 };
+    into.set(l.to, { count: was.count + l.count, failed: was.failed + l.count * l.failed });
+  }
+  const untold = new Map(
+    a.nodes.flatMap((n, i) => (n.untold === undefined ? [] : [[boxes[i], n.untold] as const])),
+  );
+  return {
+    boxes: boxes.map((b) => {
+      const own = into.get(b.key) ?? { count: 0, failed: 0 };
+      return withUntold(withSeen(b, own), own, untold.get(b));
+    }),
+    lines,
+  };
+}
+
+interface Taken {
+  readonly count: number;
+  readonly failed: number;
+}
+
+/** `own`: its calls in the sample, as those who made them have them. */
+function withSeen(b: MapBox, own: Taken): MapBox {
+  const share = own.count === 0 ? 0 : own.failed / own.count;
+  const isTold = b.look !== null || b.few || share < TWICE * b.failed;
+  return isTold || own.count < LEAST || share <= FAILED ? b : { ...b, seen: share };
+}
+
+function withUntold(b: MapBox, own: Taken, u: Taken | undefined): MapBox {
+  if (u === undefined || u.count === 0) return b;
+  const count = own.count + u.count;
+  const most = (own.failed + u.count * u.failed) / count;
+  const isHigh =
+    count >= LEAST && u.failed > 0 && most > FAILED && most >= TWICE * (b.usual?.failed ?? 0);
+  return {
+    ...b,
+    untold: { ...u, most },
+    look: b.look ?? (isHigh ? 'untold' : null),
+  };
 }
 
 /** So many of its calls fail that the line says so. */
 export const isBad = (l: MapLine): boolean => l.failed > FAILED;
+/** And there were enough of them to speak of it. */
+export const isSurelyBad = (l: MapLine): boolean => isBad(l) && l.count >= LEAST;
 
 /** What needs a look most comes first: failures by how many there are, then by how much slower. */
 export const byNeed = (a: MapBox, b: MapBox): number =>
@@ -151,9 +209,18 @@ export const byNeed = (a: MapBox, b: MapBox): number =>
       : failures(b) - failures(a)) ||
   byRate(a, b);
 const rank = (b: MapBox): number =>
-  b.look === 'failed' ? 3 : b.look === 'slow' ? 2 : b.few ? 1 : 0;
+  b.look === null ? (b.seen !== null ? 1.5 : b.few ? 1 : isMaybe(b) ? 0.5 : 0) : RANK[b.look];
+const RANK = { failed: 4, untold: 3, slow: 2 };
 /** Failed calls a second. */
-export const failures = (b: MapBox): number => b.failed * (b.rate ?? 0);
+export const failures = (b: MapBox): number =>
+  Math.max(b.seen ?? b.failed, b.untold?.most ?? 0) * (b.rate ?? 0);
+/** It may fail, by calls of which it isn't known who was called; nothing more is known against it. */
+export const isMaybe = (b: MapBox): boolean =>
+  b.look === 'untold' ||
+  (b.look === null && !b.few && b.seen === null && (b.untold?.failed ?? 0) > 0);
+/** It fails, or may, by what it or its callers say, and isn't among those that need a look. */
+export const isHinted = (b: MapBox): boolean =>
+  b.look === null && (b.few || b.seen !== null || isMaybe(b));
 export const byRate = (a: MapBox, b: MapBox): number =>
   (b.rate ?? 0) - (a.rate ?? 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 

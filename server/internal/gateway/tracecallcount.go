@@ -71,7 +71,8 @@ type sendKind struct {
 // takenKind is calls that are alike and went to one place.
 type takenKind struct {
 	sendKind
-	to int32
+	to   int32
+	fine bool // the step that sent them didn't fail
 }
 
 // What a step has instead of the number of a text: nothing, or one that isn't held, as it is too long, no text, or one too many.
@@ -82,13 +83,15 @@ const (
 
 // outsideText is what is known of an attribute that may name what records nothing.
 type outsideText struct {
-	known      map[pulsusdb.TraceValue]int16
-	texts      []pulsusdb.TraceValue
-	sent       map[int16]int64           // calls that nobody recorded taking, by text
-	fresh      int64                     // of these, those with a text that the step above doesn't have
-	inner      int64                     // the same of steps within a place that send nothing
-	placed     map[int16]map[int32]int64 // recorded calls by text and by who took them
-	have, fine int64                     // steps that sent and have one, and those of them that didn't fail
+	known    map[pulsusdb.TraceValue]int16
+	texts    []pulsusdb.TraceValue
+	sent     map[int16]int64           // calls that nobody recorded taking, by text
+	fresh    int64                     // of these, those with a text that the step above doesn't have
+	inner    int64                     // the same of steps within a place that send nothing
+	placed   map[int16]map[int32]int64 // recorded calls by text and by who took them
+	fineSent map[int16]bool            // those of calls that nobody recorded taking and that didn't fail
+	fine     int64                     // steps that sent, have one and didn't fail
+	taken    int64                     // those that have one and whose call was recorded
 }
 
 // callCount counts the calls of a sample of traces, one trace after the other, by reads that run at once.
@@ -100,9 +103,10 @@ type callCount struct {
 
 	mu                                                  sync.Mutex
 	traces, parts, orphans, unnamed, otherSide, dropped int
-	seen                                                int // traces that were answered
-	unusable                                            int // steps
-	refused                                             int // calls that nobody took, with a text of the attribute that was asked for that can't be held
+	seen                                                int      // traces that were answered
+	unusable                                            int      // steps
+	nobody                                              callLuck // calls of which it isn't known who was called
+	refused                                             int      // calls that nobody took, with a text of the attribute that was asked for that can't be held
 	matched, matchedWhole                               int64
 	at                                                  map[pulsusdb.TraceValue]int32
 	places                                              []*callPlace
@@ -110,7 +114,7 @@ type callCount struct {
 	pairs                                               map[[2]int32]*callSum
 	sent                                                map[sendKind]*callSum // that nobody recorded taking
 	taken                                               map[takenKind]int64   // that somebody did
-	sending, fine                                       int64                 // steps that sent a call, and those of them that didn't fail
+	fine                                                int64                 // steps that sent a call and didn't fail
 	// blind: an attribute that may tell who was called couldn't be looked at.
 	blind             bool
 	texts             []outsideText
@@ -119,9 +123,9 @@ type callCount struct {
 
 func newCallCount(split traceplan.Attribute, names []traceplan.Attribute, fixed bool) *callCount {
 	c := &callCount{split: split, names: names, fixed: fixed, seed: maphash.MakeSeed(), at: map[pulsusdb.TraceValue]int32{}, pairs: map[[2]int32]*callSum{},
-		sent: map[sendKind]*callSum{}, taken: map[takenKind]int64{}, texts: make([]outsideText, len(names))}
+		sent: map[sendKind]*callSum{}, taken: map[takenKind]int64{}, texts: make([]outsideText, callOutside)}
 	for i := range c.texts {
-		c.texts[i] = outsideText{known: map[pulsusdb.TraceValue]int16{}, sent: map[int16]int64{}, placed: map[int16]map[int32]int64{}}
+		c.texts[i] = outsideText{known: map[pulsusdb.TraceValue]int16{}, sent: map[int16]int64{}, fineSent: map[int16]bool{}, placed: map[int16]map[int32]int64{}}
 	}
 	return c
 }
@@ -322,8 +326,8 @@ func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
 		return
 	}
 	s = &steps[call.Sent]
-	c.hasSent(s)
-	c.taken[takenKind{sendKind{from: from, name: s.name, texts: s.texts}, to}]++
+	c.hasSent(s, true)
+	c.taken[takenKind{sendKind{from: from, name: s.name, texts: s.texts}, to, s.status != tracefacts.Failed}]++
 	for i, v := range s.texts {
 		if v >= 0 {
 			if c.texts[i].placed[v] == nil {
@@ -335,15 +339,23 @@ func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
 }
 
 // hasSent looks at which names a step that sent a call has, and whether it failed.
-func (c *callCount) hasSent(s *callStepOf) {
-	fine := int64(1)
-	if s.status == tracefacts.Failed {
-		fine = 0
+func (c *callCount) hasSent(s *callStepOf, taken bool) {
+	fine := s.status != tracefacts.Failed
+	if fine {
+		c.fine++
 	}
-	c.sending, c.fine = c.sending+1, c.fine+fine
 	for i, v := range s.texts {
-		if v != noText {
-			c.texts[i].have, c.texts[i].fine = c.texts[i].have+1, c.texts[i].fine+fine
+		x := &c.texts[i]
+		if v == noText {
+			continue
+		}
+		if fine {
+			x.fine++
+		}
+		if taken {
+			x.taken++
+		} else if fine {
+			x.fineSent[v] = true
 		}
 	}
 }
@@ -354,7 +366,7 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 	if s.in < 0 {
 		return
 	}
-	c.hasSent(s)
+	c.hasSent(s, false)
 	if c.fixed && s.texts[0] == refusedText {
 		c.refused++
 	}
@@ -377,11 +389,6 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 	}
 }
 
-// ofFailures: nearly all steps that have the attribute failed, and others that send didn't. So it says what went wrong, not who was called.
-func (c *callCount) ofFailures(k int) bool {
-	return c.fine > 0 && c.texts[k].fine*20 < c.texts[k].have
-}
-
 // naming are the places in names of the attributes that name what records nothing, in the order in which they are tried: as T23-041 chooses what
 // splits, a text is to be new at a call to elsewhere and not within a place. An attribute whose texts go to several places that did record is none: it
 // says how somebody was called, not who. One with a single text comes after all others, since it tells nothing apart.
@@ -399,7 +406,7 @@ func (c *callCount) naming() []int {
 		}
 		if i == 0 && c.fixed {
 			one.score = math.Inf(1)
-		} else if one.texts == 0 || one.texts > tracefacts.MaxSplitValues || one.score <= 0 || !x.oneSided() || c.ofFailures(i) {
+		} else if one.texts == 0 || one.texts > tracefacts.MaxSplitValues || one.score <= 0 || !x.oneSided() || c.ofReasons(i) {
 			continue
 		}
 		out = append(out, one)
@@ -474,7 +481,11 @@ type callBox struct {
 	p95           *int64
 	rate          *float64 // calls a second
 	usual         *api.TraceCallUsual
+	untold        callLuck // calls that may have been to it
 }
+
+// callLuck is how many calls there were and how many of them failed.
+type callLuck struct{ n, failed int64 }
 
 func (b *callBox) compare(o *callBox) int {
 	rate := func(b *callBox) float64 {
@@ -534,7 +545,7 @@ func (c *callCount) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftO
 		}
 	}
 	links := c.links(boxes[:len(c.places)], &boxes, out, scale)
-	c.say(s)
+	c.say(s, boxes[:len(c.places)])
 
 	used := map[*callBox]bool{}
 	for _, l := range links {
@@ -583,6 +594,9 @@ func (c *callCount) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftO
 		}
 		if b.sampled {
 			x.Sampled = &b.sampled
+		}
+		if b.untold.n > 0 {
+			x.Untold = &api.TraceCallUntold{Count: b.untold.n, Failed: float32(shareOf(b.untold.failed, b.untold.n))}
 		}
 		out.Nodes[i] = x
 	}
@@ -686,7 +700,7 @@ func times(scale *float64, n int64) *float64 {
 	return &v
 }
 
-// links are the calls between boxes. A call that nobody recorded taking goes to who was called (placeLost), whose side must be late, lost or
+// links are the calls between boxes. A call that nobody recorded taking goes to who was called (whose), whose side must be late, lost or
 // down; else to a box for the text that names it, or to one for all of which nobody says where they went. Those boxes are added to all.
 func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCallsResponse, scale func(whole bool) *float64) []*callLink {
 	at := map[[2]*callBox]*callLink{}
@@ -728,19 +742,25 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 		text int16
 	}
 	outside := map[outsideKey]*callBox{}
-	placed := c.placeLost()
+	called, may := c.whose()
+	like := c.likes()
 	for k, sum := range c.sent {
-		if to, ok := placed[k]; ok {
+		if to, ok := called[k]; ok {
 			c.otherSide += int(sum.n)
 			add(k.from, places[to], &callSum{n: sum.n, failed: sum.failed, waited: sum.waited, told: sum.told}, true)
 			continue
 		}
 		key := outsideKey{-1, -1}
 		for _, i := range naming {
-			// A text with which somebody was reached who recorded it doesn't name somebody who doesn't.
-			if k.texts[i] >= 0 && (i == 0 && c.fixed || len(c.texts[i].placed[k.texts[i]]) == 0) {
+			if c.mayName(i, k, like[lostName{k.from, k.name}]) {
 				key = outsideKey{i, k.texts[i]}
 				break
+			}
+		}
+		if key.name < 0 {
+			c.nobody.n, c.nobody.failed = c.nobody.n+sum.n, c.nobody.failed+sum.failed
+			for _, to := range may[k] {
+				places[to].untold.n, places[to].untold.failed = places[to].untold.n+sum.n, places[to].untold.failed+sum.failed
 			}
 		}
 		b := outside[key]
@@ -788,8 +808,29 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 	return links
 }
 
+// mayHaveBeen writes the places to which calls of nobody may have been, those with the most of them first.
+func mayHaveBeen(places []*callBox) string {
+	places = slices.DeleteFunc(slices.Clone(places), func(b *callBox) bool { return b.untold.n == 0 })
+	slices.SortFunc(places, func(x, y *callBox) int { return cmp.Or(cmp.Compare(y.untold.n, x.untold.n), x.compare(y)) })
+	var names []string
+	for _, b := range places[:min(len(places), 3)] {
+		name := b.value.Value
+		if b.value.Type == "" {
+			name = "steps without the attribute"
+		}
+		if cut := strings.ToValidUTF8(name[:min(len(name), 60)], ""); cut != name {
+			name = cut + "…"
+		}
+		names = append(names, name)
+	}
+	if n := len(places) - len(names); n > 0 {
+		names = append(names, counted(n, "other", "others"))
+	}
+	return strings.Join(names, ", ")
+}
+
 // say says what the sample doesn't tell.
-func (c *callCount) say(s *leftOut) {
+func (c *callCount) say(s *leftOut, places []*callBox) {
 	if c.parts > 0 {
 		s.info(counted(c.parts, "trace has over 100 steps or reaches far beyond the time, so a part of it was looked at", "traces have over 100 steps or reach far beyond the time, so a part of each was looked at") + "; calls of the others aren't here")
 	}
@@ -798,6 +839,16 @@ func (c *callCount) say(s *leftOut) {
 	}
 	if c.otherSide > 0 {
 		s.info(counted(c.otherSide, "call has no step of who took it, and is counted for where others like it go", "calls have no step of who took them, and are counted for where others like them go"))
+	}
+	if c.nobody.n > 0 {
+		text := counted(int(c.nobody.n), "call has no step of who took it, and it isn't known who was called", "calls have no step of who took them, and it isn't known who was called")
+		if c.nobody.failed > 0 {
+			text += "; " + strconv.FormatInt(c.nobody.failed, 10) + " of them failed"
+		}
+		if may := mayHaveBeen(places); may != "" {
+			text += "; some may have been to " + may
+		}
+		s.info(text)
 	}
 	if c.refused > 0 {
 		s.info(counted(c.refused, "call has a value of the attribute that was asked for which can't name a box: it is too long, a list, or one of too many", "calls have values of the attribute that was asked for which can't name a box: they are too long, lists, or too many"))
@@ -866,7 +917,8 @@ func pickOutside(ns []pulsusdb.TraceNumber) []traceplan.Attribute {
 		// With 24 values of the same weight the ten listed would have ten parts of 24. One with more can't name boxes, but if its texts are
 		// short, as addresses are, they tell who was called and who wasn't.
 		many := x.values >= compareValues && x.listed < 0.4*c.have[0]
-		if c.rest = c.score <= 0 || many; c.rest && (2*c.have[0] < float64(all[0]) || many && x.long > callShortText*x.values) {
+		// One of which each call has its own, such as a number of a request, tells nothing and would only make calls differ.
+		if c.rest = c.score <= 0 || many; c.rest && (2*c.have[0] < float64(all[0]) || many && (x.long > callShortText*x.values || x.listed < float64(2*x.values))) {
 			continue
 		}
 		list = append(list, c)

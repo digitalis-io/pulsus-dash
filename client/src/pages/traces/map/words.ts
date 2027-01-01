@@ -4,7 +4,7 @@ import { count, tm } from '../../../i18n/messages.tracesMap';
 import { took } from '../../../traces/draw/took';
 import { valueWords } from '../../../traces/query/chips';
 import { attributeWords } from '../one/words';
-import type { MapBox, MapLine } from './boxes';
+import { isMaybe, type MapBox, type MapLine } from './boxes';
 import type { Column } from './layout';
 import type { Said } from './said';
 
@@ -67,11 +67,19 @@ export function stateWords(b: MapBox): string {
   if (b.gone) return tm('box.gone');
   if (b.of.length > 0) {
     const n = b.of.filter((x) => x.look !== null).length;
-    const few = b.of.filter((x) => x.few).length;
+    const few = b.of.filter((x) => x.few || x.seen !== null).length;
+    const maybe = b.of.filter(isMaybe).length;
     if (n > 0) return n === 1 ? tm('box.look.one') : tm('box.look', { n: count(n) });
-    return few === 0 ? '' : few === 1 ? tm('box.few.one') : tm('box.few', { n: count(few) });
+    if (few > 0) return few === 1 ? tm('box.few.one') : tm('box.few', { n: count(few) });
+    return maybe === 0
+      ? ''
+      : maybe === 1
+        ? tm('box.maybe.one')
+        : tm('box.maybe', { n: count(maybe) });
   }
   if (b.look === 'failed' || b.few) return tm('box.failed', { n: percent(b.failed) });
+  if (isMaybe(b)) return tm('box.untold', { n: percent(b.untold?.most ?? 0) });
+  if (b.seen !== null) return tm('box.seen', { n: percent(b.seen) });
   if (b.look === 'slow') return tm('box.times', { n: timesWords(b.times ?? 0) });
   return '';
 }
@@ -85,6 +93,28 @@ export function subParts(b: MapBox): readonly string[] {
 }
 export const subWords = (b: MapBox): string => subParts(b).join(', ');
 
+function lookWords(s: Extract<Said, { t: 'look' }>, who: string, by: TraceAttribute): string {
+  const { box } = s;
+  const n = percent(box.failed);
+  if (box.look === 'slow')
+    return tm('said.slow', { who, ns: took(box.p95 ?? 0), n: timesWords(box.times ?? 0) });
+  if (box.look === 'untold') return tm('said.untold', { who, n: percent(box.untold?.most ?? 0) });
+  if (box.recorded || box.value !== null) return tm('said.failed', { who, n });
+  if (s.maybe.length === 0) return tm('said.unnamed', { n });
+  return tm('said.unnamed.to', { n, who: anyOf(s.maybe.map((b) => nameOf(b, by))) });
+}
+
+const OR = 3;
+/** "a, b or c", the rest as a number. */
+function anyOf(names: readonly string[]): string {
+  const shown =
+    names.length <= OR
+      ? names
+      : [...names.slice(0, OR - 1), tm('said.others', { n: count(names.length - OR + 1) })];
+  const last = shown.at(-1) ?? '';
+  return shown.length < 2 ? last : tm('said.or', { a: shown.slice(0, -1).join(', '), b: last });
+}
+
 export function saidWords(s: Said, by: TraceAttribute): string {
   if (s.t === 'nothing')
     return s.few === 0
@@ -92,14 +122,17 @@ export function saidWords(s: Said, by: TraceAttribute): string {
       : s.few === 1
         ? tm('said.few.one')
         : tm('said.few', { n: count(s.few) });
+  if (s.t === 'calls') {
+    const [a, b, n] = [nameOf(s.from, by), nameOf(s.to, by), percent(s.line.failed)];
+    const first = s.from === s.to ? tm('said.calls.own', { n, a }) : tm('said.calls', { n, a, b });
+    if (s.more === 0) return first;
+    const more =
+      s.more === 1 ? tm('said.calls.more.one') : tm('said.calls.more', { n: count(s.more) });
+    return `${first} ${more}`;
+  }
   const { box } = s;
   const who = nameOf(box, by);
-  const first =
-    box.look === 'slow'
-      ? tm('said.slow', { who, ns: took(box.p95 ?? 0), n: timesWords(box.times ?? 0) })
-      : !box.recorded && box.value === null
-        ? tm('said.unnamed', { n: percent(box.failed) })
-        : tm('said.failed', { who, n: percent(box.failed) });
+  const first = lookWords(s, who, by);
   const [a, b, c] = s.waits.map((w) => nameOf(w, by));
   const waits =
     a === undefined

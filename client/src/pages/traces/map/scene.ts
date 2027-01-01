@@ -7,7 +7,7 @@ import type { BoxesSpec, BoxFrame, BoxLabel, Point3 } from '../../../engine/boxe
 import { tm } from '../../../i18n/messages.tracesMap';
 import { colour } from '../../../styles/tokens';
 import { StateColours } from '../../../theme/stateColours';
-import { isBad, type MapBox, type MapLine } from './boxes';
+import { isBad, isHinted, type MapBox, type MapLine } from './boxes';
 import { curve, width } from './curves';
 import type { Column, Placed } from './layout';
 import { columnWords } from './words';
@@ -60,9 +60,12 @@ const pack = (c: Rgb, alpha = 1): number =>
 /** The colour of a box, the same as in 2D. */
 function fillOf(b: MapBox, column: number, theme: ThemeName): number {
   const c = colour[theme];
+  // It may fail: half of the colour, as its stripes have in 2D.
+  if (b.look === 'untold')
+    return pack(mix(rgb(c['surface-2']), rgb(StateColours.failing.colour[theme]), 0.45));
   if (b.look !== null)
     return pack(rgb(StateColours[b.look === 'failed' ? 'failing' : 'degraded'].colour[theme]));
-  if (!b.recorded || b.gone) return pack(mix(rgb(c['surface-1']), rgb(c['text-muted']), 0.14));
+  if (!b.recorded || b.gone) return pack(mix(rgb(c['surface-1']), rgb(c['text-muted']), 0.1));
   const hue = rgb(c[HUES[column % HUES.length] ?? HUES[0]]);
   return pack(mix(rgb(c['surface-2']), hue, 0.2));
 }
@@ -235,7 +238,7 @@ export function specOf(
         ...(state === '' ? {} : { sub: state }),
         at: [(r.x + r.w / 2) * unit, TALL, (r.y + r.h / 2) * unit],
         stand: [p.x, p.y + TALL, p.z],
-        keep: b.look !== null || b.few || b.key === o.chosen,
+        keep: b.look !== null || isHinted(b) || b.key === o.chosen,
       };
     });
   const { x, y, w, h } = o.sight;
