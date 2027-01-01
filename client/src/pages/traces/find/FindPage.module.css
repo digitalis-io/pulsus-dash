@@ -226,6 +226,11 @@
   --query-editor-font-size: var(--font-size-md);
   --query-editor-max-height: calc(var(--space-10) * 3);
   --query-editor-bracket: transparent;
+  --syn-func: var(--query-function);
+  --syn-keyword: var(--query-function);
+  --syn-label: var(--query-label);
+  --syn-string: var(--query-value);
+  --syn-number: var(--text-muted);
 
   flex: 1;
   min-width: 0;
