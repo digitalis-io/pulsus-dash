@@ -1,0 +1,42 @@
+# The audit log's indexes
+
+The audit log has an entry for every change, and its table has one partition for each month. This page is for whoever upgrades a server whose log is large. What an
+entry holds is on [the server's page](../server/audit-log.md).
+
+## Migration 57 stops: `audit_index_size`
+
+Migration 57 builds indexes on the audit log. While it does, no change can be saved. It does so only if the months that still lack an index are 1 GB or less together, which is some
+million entries. Else `migrate` stops before it has changed anything:
+
+```text
+audit_index_size: 1480 MB of audit_events lack an index of migration 57; build them month by month first (docs/operations/audit-log.md)
+```
+
+The server of the release before goes on working. Build the indexes beside it; nobody waits for these builds. Connect with `psql` as `pulsus_owner` and run:
+
+```sql
+SELECT format('CREATE INDEX CONCURRENTLY ON public.%I %s', c.relname, i.def)
+  FROM pg_inherits h JOIN pg_class c ON c.oid = h.inhrelid,
+       (VALUES ('(org_id, actor_id, action, at)'),
+               ('(org_id, token_id, at) WHERE token_id IS NOT NULL'),
+               ('(org_id, token_id, action, at) WHERE token_id IS NOT NULL')) AS i (def)
+ WHERE h.inhparent = 'public.audit_events_r13'::regclass
+ ORDER BY c.relname \gexec
+```
+
+Then run `migrate` again. It takes these indexes as they are and builds only what is missing.
+
+- **Not inside a transaction**: `CREATE INDEX CONCURRENTLY` refuses that.
+- **Run it once.** Each run makes another set of indexes.
+- **If a build is broken off**, it leaves an index that isn't valid, and that month still counts. This finds them; drop each with `DROP INDEX CONCURRENTLY` and build it again:
+
+  ```sql
+  SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;
+  ```
+
+Each later month gets its indexes when it is made.
+
+## E-mail addresses in older entries
+
+From this release on, addresses are masked before an entry is written. Entries from before keep the addresses of contact points that they were written with, in the database and in
+its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month after 13 months.

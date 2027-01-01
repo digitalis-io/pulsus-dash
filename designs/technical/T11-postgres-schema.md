@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.78-rc · 2027-01-01 |
+| **Version** | 1.79-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -112,7 +112,7 @@ conventions of §4.0.
 | [ENT-014](../product/11-enterprise.md#ent-014--group-to-team-and-role-mapping) | §4.2 `idp_group_mappings`; `grants.source='idp'` read-only | `itest:idp-managed-grants` |
 | [ENT-015](../product/11-enterprise.md#ent-015--api-tokens) | §4.2 `api_tokens.expires_at NOT NULL`, `permissions`, `scope_id` | `itest:token-expiry-scope` |
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.2 `kiosks`, `kiosk_pairings` | `itest:kiosk-pairing` |
-| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain` |
+| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email` |
 | [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `bench:pg-audit-filter` (10⁴ events, ≤ 50 ms) |
 | [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors` | `itest:audit-export-cursor` |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.1 RLS on every table (from #59: `orgs`, `tenant_bindings`; from #61: `folders`, `boards`, `board_versions`, `audit_events` and its partitions, `audit_chain_heads`, `stars`, `recent_views`; from #64: `annotations`; partial, roadmap Table 2.1c); §4.11 drop-partition retention; T11-001 no extensions | `itest:rls-isolation`; `itest:retention-drop`; `itest:no-extensions` (vanilla PG 15) |
@@ -1630,10 +1630,15 @@ GRANT SELECT (org_id, id, kek_ref) ON data_keys TO pulsus_maint;
 CREATE TABLE audit_events (org_id uuid, rclass smallint NOT NULL, at timestamptz NOT NULL, id uuid,
   actor_kind text, actor_id uuid, on_behalf_of uuid, action text NOT NULL, resource_kind text, resource_id text,
   reason jsonb, diff jsonb, ip inet, request_id text, prev_hash bytea, hash bytea NOT NULL,
+  token_id uuid, subject_id uuid, subject_version bigint,                -- migrations 51, 57
   PRIMARY KEY (org_id, rclass, at, id)) PARTITION BY LIST (rclass);    -- each class RANGE (at) monthly
 CREATE INDEX ON audit_events (org_id, actor_id, at);
 CREATE INDEX ON audit_events (org_id, action, at);
 CREATE INDEX ON audit_events (org_id, resource_kind, resource_id, at);
+CREATE INDEX ON audit_events (org_id, subject_id, at) WHERE subject_id IS NOT NULL;    -- migration 57, with the next three
+CREATE INDEX ON audit_events (org_id, actor_id, action, at);
+CREATE INDEX ON audit_events (org_id, token_id, at) WHERE token_id IS NOT NULL;
+CREATE INDEX ON audit_events (org_id, token_id, action, at) WHERE token_id IS NOT NULL;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM pulsus_app, pulsus_ro;
 CREATE TABLE audit_export_cursors (org_id uuid, sink text, last_at timestamptz, last_id uuid, PRIMARY KEY (org_id, sink));
 CREATE TABLE git_repos (org_id uuid, id uuid, url text, branch text, path text, direction text,
@@ -1655,6 +1660,14 @@ which serialises inserts per org; the expected rate (≤ 100/s per org) is far b
 point. The previous hash is read from `audit_chain_heads` (`FOR UPDATE`), never from the newest
 visible event, which may be below the retention floor (T11-010).
 
+- *Subject (#992, migration 57).* An event of a board, folder, contact point or saved query MUST carry the thing's own id in `subject_id`, since its uid can pass on to
+  another one; `*.uid.free` carries the id of the one that gave the uid up. `subject_version` is the version of a board that the change made. Other kinds have neither.
+- *Later fields.* `token_id`, `subject_id`, `subject_version` and `ip` are part of `canonical(event)` only when they are set, so a chain holds from before them and with
+  a server of the release before beside this one.
+- *Mask.* No e-mail address MUST reach `diff`: before the lock and the hash, `[redacted-email]` stands for every string at or below `to`, `cc`, `from`, `email` and
+  `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds. Events from before can't be
+  changed, so an answer with a diff masks it again.
+- *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
 - The SIEM exporter (ENT-019) reads by `(org_id, at, id)` after `audit_export_cursors` and is
@@ -1685,6 +1698,9 @@ partition and attached.
 `squawk-ignore require-concurrent-index-creation`: `alert_events` is small (consumed rows are pruned
 after 7 days), the build runs under the migration's 5 s `lock_timeout`, and an evaluator commit it
 blocks fails and is retried, while the migration stays one transaction with its triggers.
+
+*Note (#992):* migration 57 builds three indexes of `audit_events` without `CONCURRENTLY`, and one that is empty at first. It stops before it changes anything if the
+partitions that lack a valid matching index are over 1 GB together; an operator then builds them `CONCURRENTLY` on each partition, and the migration attaches them.
 
 *Note (2026-12-04, #575):* an index that a migration needs only for speed MAY be left out of the
 migration and built by `pulsus-dash migrate` after the migrations, as maintenance: `CREATE INDEX
@@ -2727,3 +2743,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
 | 1.78-rc | 2027-01-01 | Migration 56: §4.6 `notify_alerts.unseen` (T16-003) |
+| 1.79-rc | 2027-01-01 | #992 (migration 57): §4.7 `audit_events.subject_id`, `subject_version` and four indexes; T11-017 the subject, the fields in the hash, the mask, the list of actions; T11-013 note on the builds |
