@@ -255,8 +255,8 @@ func TestAuditRetentionOldRelease(t *testing.T) {
 		// A class that is taken back at the last moment: a drop that begins just after it waits for the change, and goes by it.
 		h.put(t, h.a, 13)
 		storetest.Exec(t, h.db.SuperURL, "UPDATE retention_policies SET back_until = now() + interval '500 milliseconds' WHERE domain = 'audit'")
-		dropped := make(chan int, 1)
-		if err := h.app.Tx(itestCtx(t), h.a, func(ctx context.Context, tx *store.OrgTx) error {
+		dropped, ctx := make(chan int, 1), itestCtx(t)
+		if err := h.app.Tx(ctx, h.a, func(ctx context.Context, tx *store.OrgTx) error {
 			if err := tx.LockAuditPartitions(ctx); err != nil {
 				return err
 			}
@@ -265,7 +265,7 @@ func TestAuditRetentionOldRelease(t *testing.T) {
 			}
 			time.Sleep(700 * time.Millisecond)
 			go func() {
-				r, err := h.app.MaintainAuditPartitions(context.Background(), 3)
+				r, err := h.app.MaintainAuditPartitions(itestCtx(t), 3)
 				if err != nil {
 					t.Error(err)
 				}
