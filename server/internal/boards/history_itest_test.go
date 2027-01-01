@@ -315,7 +315,7 @@ type elsewhere struct {
 	asked [][]int64
 }
 
-func (s *elsewhere) Read(_ context.Context, _ *core.RequestCtx, _ uuid.UUID, versions []int64) (map[int64]storedSpec, error) {
+func (s *elsewhere) Read(_ context.Context, _ *core.RequestCtx, _ uuid.UUID, versions []int64) (map[int64]store.StoredSpec, error) {
 	s.asked = append(s.asked, versions)
 	return nil, s.err
 }

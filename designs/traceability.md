@@ -166,7 +166,7 @@
 | [SRF-020](product/04-surfaces.md#srf-020--edit-mode) | Edit mode | MUST | M-UI5 | — | — |
 | [SRF-021](product/04-surfaces.md#srf-021--build-boards-by-collecting) | Build boards by collecting | MUST | M-UI5 | — | — |
 | [SRF-022](product/04-surfaces.md#srf-022--entity-relative-viewports) | Entity-relative viewports | MUST | M-UI5 | — | — |
-| [SRF-023](product/04-surfaces.md#srf-023--board-versions-and-diff) | Board versions and diff | MUST | M-UI5 | T11 §4.3 `board_versions.changes`, `board_events`; T11-006, T11-029 to T11-031 | `unit:board-changes`; `itest:board-version-facts`; `itest:board-events`; `itest:versions-diff-restore` |
+| [SRF-023](product/04-surfaces.md#srf-023--board-versions-and-diff) | Board versions and diff | MUST | M-UI5 | T11 §4.3 `board_versions.changes`, `board_events`; T11-006, T11-029 to T11-031 | `unit:board-changes`; `itest:board-version-facts`; `itest:board-events`; `itest:versions-diff-restore`; `itest:board-history-who`; `itest:board-history-cost` |
 | [SRF-024](product/04-surfaces.md#srf-024--board-schema-git-sync-and-terraform) | Board schema, Git sync and Terraform | MUST | M-UI6 | — | — |
 | [SRF-025](product/04-surfaces.md#srf-025--legacy-dashboard-import) | Legacy dashboard import | MUST | M-UI5 | T11 §4.3 `board_imports`: recognition of a second import, the report | `itest:board-import-record`; `itest:board-import-again`; `itest:board-import-replace`; `itest:board-import-shared` |
 | [SRF-026](product/04-surfaces.md#srf-026--board-library) | Board library | MUST | M-UI5 | T24 §4.1 (T24-021, T24-023, T24-029), §5.6, §6 | `itest:board-find`; `itest:board-tags`; `unit:board-list-rows` |

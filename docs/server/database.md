@@ -1584,7 +1584,7 @@ indexes. Nothing is filled in, so for a board that was deleted before nobody is 
   clock and not the start of the transaction, so that of two that waited for one board the later one is later.
 - `private` is worked out in the two `INSERT` statements from the board's folder, so no writer can forget it.
 - **The migration's locks** come first, as in [migration 52](#schema-migration-52): `boards` alone with a wait of 1.2 s, then `board_versions` and `alert_rule_links` only if they are free; else it lets go and tries again, 35 times.
-- A schema-54 server beside it works as before. What it saves has no facts and no mark, and what it deletes names no event; then [less is shown](boards-api.md#history), never more.
+- A schema-54 server beside it works as before. What it saves has no facts and no mark, and what it deletes names no event; then [less may show](boards-api.md#history), never more.
 - There is no Down section; the reverse drops the table and the columns.
 
 ## Row-level security

@@ -11,6 +11,210 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const boardEvents = `-- name: BoardEvents :many
+SELECT e.kind, e.version, e.at, e.author_kind, e.author_id, e.private, e.from_area, e.to_area, e.from_titles, e.to_titles FROM board_events e
+WHERE e.org_id = $1 AND e.board_id = $2 AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = $3::uuid)
+  AND e.version >= $4::bigint AND ($5::bigint IS NULL OR e.version < $5::bigint)
+ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT $6::int
+`
+
+type BoardEventsParams struct {
+	OrgID       pgtype.UUID
+	Board       pgtype.UUID
+	Viewer      pgtype.UUID
+	FromVersion int64
+	Before      pgtype.Int8
+	Lim         int32
+}
+
+type BoardEventsRow struct {
+	Kind       string
+	Version    int64
+	At         pgtype.Timestamptz
+	AuthorKind string
+	AuthorID   pgtype.UUID
+	Private    bool
+	FromArea   pgtype.Text
+	ToArea     pgtype.Text
+	FromTitles []string
+	ToTitles   []string
+}
+
+// After HistoryBoard. What happened from version from_version on and before the version before, newest first, each if it isn't private or the viewer did it.
+func (q *Queries) BoardEvents(ctx context.Context, arg BoardEventsParams) ([]BoardEventsRow, error) {
+	rows, err := q.db.Query(ctx, boardEvents,
+		arg.OrgID,
+		arg.Board,
+		arg.Viewer,
+		arg.FromVersion,
+		arg.Before,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardEventsRow
+	for rows.Next() {
+		var i BoardEventsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Version,
+			&i.At,
+			&i.AuthorKind,
+			&i.AuthorID,
+			&i.Private,
+			&i.FromArea,
+			&i.ToArea,
+			&i.FromTitles,
+			&i.ToTitles,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const boardVersionSpecs = `-- name: BoardVersionSpecs :many
+SELECT v.version, v.spec, v.schema_version FROM board_versions v JOIN boards b ON b.org_id = v.org_id AND b.id = v.board_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE v.org_id = $1 AND v.board_id = $2 AND v.version = ANY($3::bigint[]) AND (f.owner_id IS NULL OR f.owner_id = $4::uuid)
+`
+
+type BoardVersionSpecsParams struct {
+	OrgID    pgtype.UUID
+	Board    pgtype.UUID
+	Versions []int64
+	Viewer   pgtype.UUID
+}
+
+type BoardVersionSpecsRow struct {
+	Version       int64
+	Spec          []byte
+	SchemaVersion int64
+}
+
+// audience: viewer
+// The specs of versions that showed to the viewer.
+func (q *Queries) BoardVersionSpecs(ctx context.Context, arg BoardVersionSpecsParams) ([]BoardVersionSpecsRow, error) {
+	rows, err := q.db.Query(ctx, boardVersionSpecs,
+		arg.OrgID,
+		arg.Board,
+		arg.Versions,
+		arg.Viewer,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardVersionSpecsRow
+	for rows.Next() {
+		var i BoardVersionSpecsRow
+		if err := rows.Scan(&i.Version, &i.Spec, &i.SchemaVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const boardVersions = `-- name: BoardVersions :many
+WITH s AS NOT MATERIALIZED (
+  SELECT v.version, v.schema_version, v.created_at, v.author_kind, v.author_id, v.source, v.message, v.restored_from, v.changes,
+    coalesce(v.author_id = $4::uuid, false) AS mine,
+    (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND (b.shared_version IS NULL OR v.version > b.shared_version OR EXISTS (
+      SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+        AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) AS everybodys,
+    (coalesce(v.version = b.shared_version, false) OR b.deleted_at IS NULL AND v.version = b.head_version OR coalesce((
+      SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'personal' AND m.to_area = 'shared'
+        AND m.version = v.version LIMIT 1), false)) AS was_live
+  FROM board_versions v JOIN boards b ON b.org_id = v.org_id AND b.id = v.board_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+  WHERE v.org_id = $5 AND v.board_id = $6 AND (f.owner_id IS NULL OR f.owner_id = $4::uuid))
+SELECT s.version, s.schema_version, s.created_at, s.author_kind, s.author_id, s.source, s.message, s.restored_from, s.changes,
+  (s.mine OR s.everybodys)::boolean AS whole, (NOT s.everybodys)::boolean AS private,
+  coalesce((SELECT true FROM s p WHERE p.version = s.version - 1 AND (p.mine OR p.everybodys OR p.was_live) LIMIT 1), false)::boolean AS after_shown
+FROM s
+WHERE (s.mine OR s.everybodys OR s.was_live)
+  AND ($1::bigint IS NULL OR s.version < $1::bigint)
+  AND ($2::bigint[] IS NULL OR s.version = ANY($2::bigint[]))
+ORDER BY s.version DESC LIMIT $3::int
+`
+
+type BoardVersionsParams struct {
+	Before  pgtype.Int8
+	Numbers []int64
+	Lim     int32
+	Viewer  pgtype.UUID
+	OrgID   pgtype.UUID
+	Board   pgtype.UUID
+}
+
+type BoardVersionsRow struct {
+	Version       int64
+	SchemaVersion int64
+	CreatedAt     pgtype.Timestamptz
+	AuthorKind    string
+	AuthorID      pgtype.UUID
+	Source        string
+	Message       pgtype.Text
+	RestoredFrom  pgtype.Int8
+	Changes       []byte
+	Whole         bool
+	Private       bool
+	AfterShown    bool
+}
+
+// audience: viewer
+// The versions of a board that show to the viewer, newest first, without their specs: those older than before, or those of numbers. was_live is one that was
+// live when the board came to Shared, by the number that the board keeps of the last time or by an event, or that is live now: it shows to whoever may see the
+// board. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row, "LIMIT 1" and not EXISTS, which
+// PostgreSQL may turn into a read of all versions and of all events.
+func (q *Queries) BoardVersions(ctx context.Context, arg BoardVersionsParams) ([]BoardVersionsRow, error) {
+	rows, err := q.db.Query(ctx, boardVersions,
+		arg.Before,
+		arg.Numbers,
+		arg.Lim,
+		arg.Viewer,
+		arg.OrgID,
+		arg.Board,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoardVersionsRow
+	for rows.Next() {
+		var i BoardVersionsRow
+		if err := rows.Scan(
+			&i.Version,
+			&i.SchemaVersion,
+			&i.CreatedAt,
+			&i.AuthorKind,
+			&i.AuthorID,
+			&i.Source,
+			&i.Message,
+			&i.RestoredFrom,
+			&i.Changes,
+			&i.Whole,
+			&i.Private,
+			&i.AfterShown,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const folderWays = `-- name: FolderWays :many
 SELECT f.id, coalesce((SELECT string_agg(a.title, E'\x1f' ORDER BY char_length(a.path)) FROM folders a
   WHERE a.org_id = f.org_id AND a.uid <> 'root' AND a.owner_id IS NULL AND a.deleted_at IS NULL AND starts_with(f.path, a.path)), '')::text AS way
@@ -47,6 +251,63 @@ func (q *Queries) FolderWays(ctx context.Context, arg FolderWaysParams) ([]Folde
 		return nil, err
 	}
 	return items, nil
+}
+
+const historyBoard = `-- name: HistoryBoard :one
+
+SELECT b.id, b.uid, b.title, b.head_version, b.etag, (b.deleted_at IS NOT NULL)::boolean AS deleted
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = $1 AND b.uid = $2 AND (f.owner_id IS NULL OR f.owner_id = $3::uuid)
+  AND (b.deleted_at IS NULL OR $4::boolean AND CASE WHEN b.delete_event IS NOT NULL THEN
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event
+        AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = $3::uuid))
+    ELSE b.shared_version IS NULL OR b.shared_version < b.head_version
+      OR EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+        AND (v.author_id = $3::uuid OR v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
+          SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+            AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END)
+`
+
+type HistoryBoardParams struct {
+	OrgID  pgtype.UUID
+	Uid    string
+	Viewer pgtype.UUID
+	Edits  bool
+}
+
+type HistoryBoardRow struct {
+	ID          pgtype.UUID
+	Uid         string
+	Title       string
+	HeadVersion int64
+	Etag        int64
+	Deleted     bool
+}
+
+// Who sees what (T11-031). A version is everybody's if it wasn't written in private, and a person's own if they wrote it. "Not in private" is said by
+// private; for a version without it, from before migration 55 or by an older server, by the author, if that is the local principal, or by the
+// versions that the board had in Shared: all of a board that never came from Personal (shared_version null), those above shared_version, and those that could be read when the
+// board left Shared, which the event of that move tells. The same words stand in KeepPrivateDeleted, HistoryBoard and BoardVersions.
+// audience: viewer
+// The board whose history is asked for: a live one that the viewer may see, or a deleted one for those who may edit boards, when its deletion shows. Of a deletion without an
+// event the head decides: it must be everybody's or the viewer's own, by more than having been live.
+func (q *Queries) HistoryBoard(ctx context.Context, arg HistoryBoardParams) (HistoryBoardRow, error) {
+	row := q.db.QueryRow(ctx, historyBoard,
+		arg.OrgID,
+		arg.Uid,
+		arg.Viewer,
+		arg.Edits,
+	)
+	var i HistoryBoardRow
+	err := row.Scan(
+		&i.ID,
+		&i.Uid,
+		&i.Title,
+		&i.HeadVersion,
+		&i.Etag,
+		&i.Deleted,
+	)
+	return i, err
 }
 
 const insertBoardEvents = `-- name: InsertBoardEvents :exec

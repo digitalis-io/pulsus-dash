@@ -20,6 +20,9 @@ func TestBoardHistoryCost(t *testing.T) {
 			d := openApp(t, db)
 			org := newOrg(t, db, "org-h")
 			viewer := uuid.New()
+			if err := d.Tx(itestCtx(t), org, func(ctx context.Context, tx *OrgTx) error { _, err := tx.EnsureRootFolder(ctx); return err }); err != nil {
+				t.Fatal(err)
+			}
 			for uid, size := range map[string]int{"small": 5_000, "large": 500_000} {
 				storetest.Exec(t, db.SuperURL, `INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT org_id, gen_random_uuid(), $2, id, $2, 1000, 1000 FROM folders WHERE org_id = $1 AND uid = 'root'`, uuid.UUID(org), uid)
 				storetest.Exec(t, db.SuperURL, `INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source, changes, private)

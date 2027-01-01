@@ -82,6 +82,11 @@ type ChangeList struct {
 	More  int      `json:"more"`
 }
 
+// UnreadableChanges is all there is to say of a version when the one before can't be read: "other", with the name unreadable.
+func UnreadableChanges() ChangeList {
+	return ChangeList{Items: []Change{{What: ChangeOther, Did: DidChange, Name: "unreadable"}}}
+}
+
 // storedChanges is a ChangeList as a version keeps it.
 type storedChanges struct {
 	V     int      `json:"v"`

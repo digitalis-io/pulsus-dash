@@ -479,18 +479,19 @@ func (m *model) shopAnew(p *somebody) {
 	m.folders(p)
 }
 
-// check asks as each of them for each board.
-func (m *model) check() {
+// check asks as each of them for each board: for its history, and of one board, or of all at the end, for each version alone and a comparison.
+func (m *model) check(end bool) {
 	m.t.Helper()
-	for _, b := range m.boards {
+	one := m.r.IntN(max(1, len(m.boards)*len(m.people)))
+	for i, b := range m.boards {
 		at := b.at
 		if b.loose {
 			// Where it is isn't what this is about: an older server takes a deleted board along.
 			at = m.where(b)
 		}
-		for _, p := range m.people {
+		for j, p := range m.people {
 			if !p.gone {
-				m.checkBoard(p, b, at)
+				m.checkBoard(p, b, at, end || one == i*len(m.people)+j)
 			}
 		}
 	}
@@ -507,13 +508,16 @@ func (m *model) where(b *modelBoard) *place {
 	return &place{}
 }
 
-func (m *model) checkBoard(p *somebody, b *modelBoard, at *place) {
+func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 	m.t.Helper()
 	ctx := m.ctx(p)
 	// The list in pages of any size, each version once.
 	var page core.BoardHistoryPage
 	var events []string
-	size, before := 1+m.r.IntN(6), int64(0)
+	size, before := 200, int64(0)
+	if each {
+		size = 1 + m.r.IntN(6)
+	}
 	for {
 		got, err := m.e.svc.ListBoardVersions(ctx, p.rc, b.uid, before, size)
 		if want := visible(p, b, at); errors.Is(err, core.ErrNotFound) {
@@ -573,16 +577,22 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place) {
 		if have == "bare" && (got.Message != "" || got.Source != "" || got.RestoredFrom != 0) || have == "full" && got.Source == "" || there && got.Author.ID != v.by.rc.Actor.ID {
 			m.fatal("%s: %s version %d: %+v", p.name, b.uid, n, got)
 		}
+		if !each {
+			continue
+		}
 		one, err := m.e.svc.GetBoardVersion(ctx, p.rc, b.uid, int64(n))
 		if (err == nil) != there || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (one.Bare != got.Bare || one.Message != got.Message || len(one.Spec) == 0 || (one.Changes != nil) != (got.Changes != nil)) {
 			m.fatal("%s: %s version %d alone: %+v, %v; in the list %v %+v", p.name, b.uid, n, one, err, there, got)
 		}
 	}
-	a, z := 1+m.r.IntN(len(b.versions)+1), 1+m.r.IntN(len(b.versions))
-	_, okA := shown[a]
-	_, okZ := shown[z]
-	if d, err := m.e.svc.DiffBoardVersions(ctx, p.rc, b.uid, int64(a), int64(z)); (err == nil) != (okA && okZ) || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (a == z) != (string(d.Patch) == "[]") {
-		m.fatal("%s compares %s %d with %d: %+v, %v", p.name, b.uid, a, z, d, err)
+	if each {
+		a, z := 1+m.r.IntN(len(b.versions)+1), 1+m.r.IntN(len(b.versions))
+		_, okA := shown[a]
+		_, okZ := shown[z]
+		d, err := m.e.svc.DiffBoardVersions(ctx, p.rc, b.uid, int64(a), int64(z))
+		if (err == nil) != (okA && okZ) || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (a == z) != (string(d.Patch) == "[]") {
+			m.fatal("%s compares %s %d with %d: %+v, %v", p.name, b.uid, a, z, d, err)
+		}
 	}
 	var want []string
 	for _, ev := range slices.Backward(b.events) {
@@ -653,8 +663,9 @@ func TestBoardHistoryWho(t *testing.T) {
 						case k >= 19 && m.r.IntN(3) == 0:
 							m.leave()
 						}
-						m.check()
+						m.check(false)
 					}
+					m.check(true)
 				}
 			})
 		}

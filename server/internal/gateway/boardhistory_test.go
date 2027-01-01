@@ -38,7 +38,7 @@ func (f *fakeHistory) DiffBoardVersions(_ context.Context, _ *core.RequestCtx, u
 
 func historyServer(f *fakeHistory, role string) http.Handler {
 	d := Deps{Probe: &fakeProbe{version: 1}, SchemaLatest: 1, Org: testOrg, Identify: func(*http.Request) (core.Principal, core.Actor) {
-		return core.Principal{Role: role}, core.Actor{Kind: core.ActorUser, ID: uuid.UUID{9}, Name: "Ada"}
+		return core.Principal{ID: "ada", Name: "Ada", Role: role}, core.Actor{Kind: core.ActorUser, ID: uuid.UUID{9}, Name: "Ada"}
 	}}
 	if f != nil {
 		d.BoardHistory = f
@@ -93,7 +93,7 @@ func TestBoardHistoryRoutes(t *testing.T) {
 	f.calls = nil
 	for path, want := range map[string]string{
 		base + "?limit=0": "400 /limit boards.limit.invalid", base + "?limit=201": "400 /limit boards.limit.invalid", base + "?before=0": "400 /before boards.before.invalid",
-		base + "?limit=x": "400 ", base + "?before=-1": "400 /before boards.before.invalid", boardsPath + "/NOPE/versions": "404 ", boardsPath + "/NOPE/versions/1": "404 ", boardsPath + "/NOPE/versions/1/diff/2": "404 ",
+		base + "?limit=x": "400 /limit field.type", base + "?before=-1": "400 /before boards.before.invalid", boardsPath + "/NOPE/versions": "404 ", boardsPath + "/NOPE/versions/1": "404 ", boardsPath + "/NOPE/versions/1/diff/2": "404 ",
 	} {
 		if r := call(t, h, http.MethodGet, path, nil); fmt.Sprint(r.code, " ", fieldList(r)) != want || len(f.calls) != 0 {
 			t.Errorf("GET %s: %d %s, asked %v, want %s", path, r.code, r.raw, f.calls, want)

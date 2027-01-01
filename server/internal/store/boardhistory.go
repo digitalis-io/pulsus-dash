@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -86,14 +85,97 @@ type HistoryBoard struct {
 	ID uuid.UUID
 }
 
-// HistoryBoard is TODO.
-func (t *OrgTx) HistoryBoard(context.Context, uuid.UUID, string, bool) (HistoryBoard, error) {
-	return HistoryBoard{}, errTODO
+// HistoryBoard is the board with the uid, or core.ErrNotFound when there is none whose history the viewer may see (T11-031). edits says that they may
+// edit boards: a deleted one is for those alone.
+func (t *OrgTx) HistoryBoard(ctx context.Context, viewer uuid.UUID, uid string, edits bool) (HistoryBoard, error) {
+	r, err := t.q.HistoryBoard(ctx, dbgen.HistoryBoardParams{OrgID: pgUUID(t.org), Uid: uid, Viewer: pgUUID(viewer), Edits: edits})
+	if err != nil {
+		return HistoryBoard{}, notFound("history board", err)
+	}
+	return HistoryBoard{ID: uuid.UUID(r.ID.Bytes), HistoryBoard: core.HistoryBoard{UID: r.Uid, Title: r.Title, Version: r.HeadVersion, ETag: r.Etag, Deleted: r.Deleted}}, nil
 }
 
-var errTODO = errors.New("not yet")
+// ShownVersion is a version that shows to the viewer. Changes is as it is stored (spec.DecodeChanges). AfterShown says that the version before shows too, without which nobody is
+// told what changed.
+type ShownVersion struct {
+	core.BoardVersionInfo
+	AfterShown bool
+}
 
-// BoardVersions is TODO.
-func (t *OrgTx) BoardVersions(context.Context, uuid.UUID, uuid.UUID, int64, int) ([]core.BoardVersionInfo, bool, error) {
-	return nil, false, errTODO
+// BoardVersions is at most limit versions older than before, 0 for the newest, that the viewer may see of a board that HistoryBoard gave, newest first, and
+// whether there are more.
+func (t *OrgTx) BoardVersions(ctx context.Context, viewer, board uuid.UUID, before int64, limit int) ([]ShownVersion, bool, error) {
+	out, err := t.boardVersions(ctx, dbgen.BoardVersionsParams{Viewer: pgUUID(viewer), Board: pgUUID(board), Before: pgtype.Int8{Int64: before, Valid: before > 0},
+		Lim: int32(limit + 1)}) //nolint:gosec // the caller's limit is at most 200
+	if len(out) > limit {
+		return out[:limit], true, err
+	}
+	return out, false, err
+}
+
+// BoardVersionsOf is those of the versions that the viewer may see, by number.
+func (t *OrgTx) BoardVersionsOf(ctx context.Context, viewer, board uuid.UUID, versions []int64) (map[int64]ShownVersion, error) {
+	vs, err := t.boardVersions(ctx, dbgen.BoardVersionsParams{Viewer: pgUUID(viewer), Board: pgUUID(board), Numbers: versions, Lim: int32(len(versions))}) //nolint:gosec // one or two
+	out := make(map[int64]ShownVersion, len(vs))
+	for _, v := range vs {
+		out[v.Version] = v
+	}
+	return out, err
+}
+
+func (t *OrgTx) boardVersions(ctx context.Context, p dbgen.BoardVersionsParams) ([]ShownVersion, error) {
+	p.OrgID = pgUUID(t.org)
+	rows, err := t.q.BoardVersions(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("store: board versions: %w", err)
+	}
+	out := make([]ShownVersion, 0, len(rows))
+	authors := make([]*core.Actor, len(rows))
+	for i, r := range rows {
+		v := ShownVersion{AfterShown: r.AfterShown, BoardVersionInfo: core.BoardVersionInfo{Version: r.Version, SchemaVersion: r.SchemaVersion, CreatedAt: r.CreatedAt.Time,
+			Author: actorOf(r.AuthorKind, r.AuthorID), Private: r.Private, Bare: !r.Whole}}
+		if r.Whole {
+			v.Source, v.Message, v.RestoredFrom, v.Changes = r.Source, text(r.Message), r.RestoredFrom.Int64, r.Changes
+		}
+		out = append(out, v)
+		authors[i] = &out[i].Author
+	}
+	return out, t.NameActors(ctx, authors...)
+}
+
+// BoardEvents is what happened to a board that HistoryBoard gave, from a version on and before another, 0 for no such bound, newest first and at most
+// core.BoardEventsMax, as far as the viewer may see it.
+func (t *OrgTx) BoardEvents(ctx context.Context, viewer, board uuid.UUID, from, before int64) ([]core.BoardHistoryEvent, error) {
+	rows, err := t.q.BoardEvents(ctx, dbgen.BoardEventsParams{OrgID: pgUUID(t.org), Board: pgUUID(board), Viewer: pgUUID(viewer), FromVersion: from,
+		Before: pgtype.Int8{Int64: before, Valid: before > 0}, Lim: core.BoardEventsMax})
+	if err != nil {
+		return nil, fmt.Errorf("store: board events: %w", err)
+	}
+	out := make([]core.BoardHistoryEvent, 0, len(rows))
+	authors := make([]*core.Actor, len(rows))
+	for i, r := range rows {
+		out = append(out, core.BoardHistoryEvent{Kind: r.Kind, Version: r.Version, At: r.At.Time, Author: actorOf(r.AuthorKind, r.AuthorID), Private: r.Private,
+			FromArea: text(r.FromArea), ToArea: text(r.ToArea), From: r.FromTitles, To: r.ToTitles})
+		authors[i] = &out[i].Author
+	}
+	return out, t.NameActors(ctx, authors...)
+}
+
+// StoredSpec is the spec of a version as it was written.
+type StoredSpec struct {
+	Spec          []byte
+	SchemaVersion int64
+}
+
+// BoardVersionSpecs reads the specs of versions that the viewer may see, by number.
+func (t *OrgTx) BoardVersionSpecs(ctx context.Context, viewer, board uuid.UUID, versions []int64) (map[int64]StoredSpec, error) {
+	rows, err := t.q.BoardVersionSpecs(ctx, dbgen.BoardVersionSpecsParams{OrgID: pgUUID(t.org), Board: pgUUID(board), Versions: versions, Viewer: pgUUID(viewer)})
+	if err != nil {
+		return nil, fmt.Errorf("store: board version specs: %w", err)
+	}
+	out := make(map[int64]StoredSpec, len(rows))
+	for _, r := range rows {
+		out[r.Version] = StoredSpec{Spec: r.Spec, SchemaVersion: r.SchemaVersion}
+	}
+	return out, nil
 }

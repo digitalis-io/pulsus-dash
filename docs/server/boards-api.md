@@ -1510,6 +1510,9 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | `PUT /api/dash/v1/boards/{uid}` | `If-Match`; `{"spec":{…},"message":"…","import":{…}}` (`message` optional, at most 500 characters; `import` for the replace of an [imported board](#imported-boards)) | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
 | `DELETE /api/dash/v1/boards/{uid}` | `If-Match` | 204 | 400, 404, 409, 428, 503 |
 | `PUT /api/dash/v1/boards/{uid}/folder` | `{"folder":"…","confirm":true,"shares":1}` (the last two optional) | 204; the board's version and ETag stay | 400, 404, 409, 503 |
+| `GET /api/dash/v1/boards/{uid}/versions?before=…&limit=…` | `limit` 1–200, default 50 | 200 `BoardVersionList` `{"board","items","events","more"}`, newest first ([history](#history)) | 400, 404, 503 |
+| `GET /api/dash/v1/boards/{uid}/versions/{n}` | — | 200 `BoardVersion`, with `spec` or `unreadable` | 404, 503 |
+| `GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other}` | — | 200 `{"from","to","changes","patch"}` | 404, 409, 503 |
 | `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
 | `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
@@ -1781,8 +1784,34 @@ events stay. A deleted board answers 404 and leaves the list, the starred list a
 
 ### History
 
-Every version stays, those of deleted boards too. Beside its spec a version keeps what it changed, and beside the versions stand the moves and deletions, which make none (migration 55, [the tables](database.md#schema-migration-55)). No route
-shows them yet.
+Every version stays, those of deleted boards too. Beside its spec a version keeps what it changed, and beside the versions stand the moves and deletions, which make none (migration 55, [the tables](database.md#schema-migration-55)).
+The code is in `boards/history.go`, `boards/specs.go` and `queries/board_history.sql`.
+
+**Reading.** `GET …/versions` has a page of versions and in `events` what happened from the oldest of them on and before `before`, on the last page also what is older; at most 200, the newest. `GET …/versions/{n}` has the spec in
+the newest schema; `schemaVersion` is the one it was written in. `GET …/versions/{n}/diff/{other}` works out every fact between the two, uncut, and the RFC 6902 patch. All three also answer for a deleted board, to
+callers with `board.write`; to others it is unknown.
+
+**Who sees what** ([T11-031](../../designs/technical/T11-postgres-schema.md#t11-031--what-was-written-in-private-stays-private)). Everything here is for a caller who may open the board:
+
+| | Everybody | Its author |
+|---|---|---|
+| A version written in Shared, or in the one area of all while sign-in is off | yes | yes |
+| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `restoredFrom` and `changes` | yes, with `private` true |
+| What a version changed | if the version before shows too | the same |
+| A move, a deletion | unless it was inside somebody's Personal | yes |
+| A deleted board | unless it was deleted in somebody's Personal | yes, if they may edit boards |
+
+- What is hidden is a number that was never used: 404 `board not found`, the same bytes. `more` counts only what shows.
+- The conditions are in the `WHERE` of `HistoryBoard`, `BoardVersions` and `BoardEvents`; `itest:board-history-who` holds them by random sequences against a model.
+- Of a version without the mark, from before migration 55 or by an older server, those show that were readable when the board left Shared, or above `shared_version`. Of a deletion without an event the head
+  decides. So less may show than there was, never more.
+
+**Specs are read apart** (T11-030). The rows are read in one snapshot, without a spec. Then `versionSpecs.Read` gets those that are asked for, outside any transaction; today from the database (`dbSpecs`). When the
+source is away the answer is 503 with the reason `versions_away`. A list reads specs only for facts that are missing or have another `v`: newest first, until 4 MiB are read, from the database alone. What is left has
+no `changes`, and nothing is written back. A page of 50 reads about 200 blocks, whatever the versions weigh and however many there are (`itest:board-history-cost`).
+
+A spec that can't be read leaves its row in the list. `unreadable` says `newer` (a newer release wrote it), `invalid` (today's rules refuse it) or `gone` (its source no longer has it); what the next version changed is then
+`other` with the name `unreadable`. A diff with it is 409 with `hint` `{"reason": "version_unreadable", "why", "version"}`.
 
 **What a save changed** (`spec.Changes`, [ADR-0104](../../designs/adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)) is a list of facts, at most 50, the most telling first, and how many `more` there are. A save, an import over a board and an alert
 rule pinned to a new panel write them; the first version has none.
@@ -1881,6 +1910,7 @@ role cannot update or delete audit events (T11-017).
 |---|---|---|---|
 | 400 | `invalid` | `invalid board` (with `fields`) | the spec is refused ([validation](#validation)) |
 | 400 | `invalid` | `invalid request` (with `fields`) | the envelope is refused ([request bodies](#request-bodies)), or a list's `q` (`boards.q.invalid`) or `tag` (`boards.tag.invalid`) is ([listing and search](#listing-and-search)) |
+| 400 | `invalid` | `invalid request` (with `fields`) | `before` (`boards.before.invalid`) or `limit` (`boards.limit.invalid`) of a [history](#history) |
 | 400 | `invalid` | `bad request` | the body cannot be read, or a parameter does not parse |
 | 400 | `invalid` | `message must be valid text of at most 500 characters` | `message` too long or containing U+0000 |
 | 400 | `invalid` | `If-Match must be an ETag from this API` | see [concurrency](#concurrency-etag-and-if-match) |
@@ -1888,9 +1918,11 @@ role cannot update or delete audit events (T11-017).
 | 409 | `conflict` | `the uid is taken` | see [ids of the caller's choice](#ids-of-the-callers-choice) |
 | 409 | `conflict` | `folder is managed from its source`, `a folder with this title is here already`, `folder changed since it was read`, `folder is not empty` | see [folders](#folders) |
 | 409 | `conflict` | `the move needs to be confirmed`, `the move shows boards to everyone and needs their number` | see [Shared and Personal](#shared-and-personal) (body `MoveConflict`) |
+| 409 | `conflict` | `version 3 can't be read` | see [history](#history) |
 | 409 | `conflict` | `board changed since it was read` | stale `If-Match` (body `BoardConflict`) |
 | 413 | `invalid` | `request body too large` | a body over 2 MiB |
 | 428 | `invalid` | `If-Match is required` | `PUT` or `DELETE` without `If-Match` |
+| 503 | `unavailable` | `the earlier versions of boards can't be read now` | the source of their specs doesn't answer (`hint.reason` `versions_away`) |
 | 503 | `unavailable` | `board saved by a newer server version` | the head was written by a newer schema version; logged at `warn` |
 | 503 | `unavailable` | `configuration store unavailable` | no store, or Postgres failed (logged at `error` as `msg=boards` with `op` and `error`), including a save whose month has no audit partition |
 
