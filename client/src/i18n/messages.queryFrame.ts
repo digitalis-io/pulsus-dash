@@ -15,6 +15,7 @@ export const queryFrameMessages = {
   clear: 'Clear',
   share: 'Share this query',
   close: 'Close',
+  of: '{n} of {all}',
 } as const satisfies Record<string, string>;
 
 export const tw = (

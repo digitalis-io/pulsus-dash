@@ -22,6 +22,7 @@ import {
   flush,
   installLogsLayout,
   listItems,
+  fieldsAnswer,
   logsUrl,
   runKey,
   setDraft,
@@ -55,6 +56,18 @@ const opened = async () => {
 };
 
 describe('unit:logs-open', () => {
+  it('a query narrows the fields: the head says of how many', async () => {
+    const s = await opened();
+    const head = () =>
+      screen.getByRole('region', { name: 'Fields' }).querySelector('[class*="sectionCount"]')
+        ?.textContent;
+    expect(head()).toBe('5');
+    await addText('timeout');
+    const some = fieldsAnswer();
+    await answer(s, { ...some, fields: some.fields.slice(0, 2) });
+    expect(head()).toBe('2 of 5');
+  });
+
   it('opens with the newest lines, the volume and the fields of everything, and says which', async () => {
     const s = await open(undefined);
     expect(screen.queryByRole('heading', { name: /look/ })).toBeNull();
