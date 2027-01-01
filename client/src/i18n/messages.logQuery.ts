@@ -44,6 +44,7 @@ export const logQueryMessages = {
   noCount: 'Choose first what to count.',
   noGroup:
     'With the fields of the lines, almost every line would be a curve of its own. Group by a label first.',
+  noOwnNumber: 'A sum can’t be grouped by the number that it adds up.',
   noTop: 'Write a whole number from 1 to 1,000.',
 
   // What the search box says.

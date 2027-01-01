@@ -14,6 +14,7 @@ import {
   isName,
   isRange,
   isTop,
+  looksAtErrors,
   measureOf,
   NO_FIELD,
   readCount,
@@ -161,15 +162,26 @@ interface Ending {
 
 /** The stages before the range, for a function over these lines. `names`: null when nothing says what the curves are of. */
 function endingOf(part: Part, names: readonly string[] | null, m: Measure): Ending {
-  const drop = errorsOf(part.lines.stages).stay ? DROP : '';
+  const { stages } = part.lines;
+  const { stay } = errorsOf(stages);
   if (!ofNumber(m)) {
-    const keep = drop === '' || names === null ? '' : keepText(names);
+    // With any stage the lines may have fields of their own, each a series for the source to add up.
+    const keep = stages.length === 0 || names === null ? '' : keepText(names);
+    const drop = stay || keep !== '' ? DROP : '';
     return { text: drop + keep, own: count(drop, keep) };
   }
+  const drop = stay && !leavesOut(part) ? DROP : '';
   const keep = names === null ? '' : keepText([...new Set([...names, m.field])]);
   const field = m.as === 'number' ? m.field : `${m.as}(${m.field})`;
   return { text: `${drop}${keep} | unwrap ${field}${CLEAN}`, own: count(drop, keep) };
 }
+
+/** The lines with an error are left out after the number, those that a parser can't read among them: a person wrote it so. */
+const leavesOut = ({ number, clean, guard, after, lines }: Part): boolean =>
+  number !== null &&
+  !guard?.drop &&
+  (clean !== null || after.some(looksAtErrors)) &&
+  errorsOf(lines.stages).stay;
 
 const count = (...texts: readonly string[]) => texts.filter((t) => t !== '').length;
 
@@ -309,6 +321,8 @@ class Counter {
       throw new NoCount(typed ? 'by-hand' : 'ungrouped');
     }
     const { stay, risks } = errorsOf(now.lines.stages);
+    // Dropping the errors would bring back the lines that were left out for them.
+    if (leavesOut(part)) return;
     if (stay && (!before.stay || risks > before.risks)) this.#protect(now, names);
   }
 
@@ -388,6 +402,7 @@ class Counter {
     const last = endOf(part);
     const window = range?.text ?? this.#options.range ?? STEP;
     if (!isRange(window)) throw new Refused('number');
+    if (m.of === 'sum' && names?.includes(m.field) === true) throw new NoCount('own-number');
     const by = byText(names ?? []);
     const summed = names !== null && (!ofNumber(m) || m.of === 'sum');
     const param = m.of === 'quantile' ? `${numberText(m.at) ?? ''}, ` : '';
@@ -442,6 +457,10 @@ class Counter {
     const there = groupOf(this.#counted());
     if (there?.how === 'without') throw new Refused('by-hand');
     if (there?.names.includes(field.name) === true) return;
+    const { call, across, number } = this.#counted();
+    if (number?.field === field.name && (across !== null || !GROUPED.has(call.fn))) {
+      throw new NoCount('own-number');
+    }
     if (!isName(field.name)) throw new Refused('name');
     this.#inside({ do: 'find', field });
     this.#know(field);
@@ -500,6 +519,10 @@ class Counter {
     const splices = left.length === 0 ? this.#noGroup(part, group) : cutItems(group, gone);
     const { guard, number } = part;
     let { own } = this.made;
+    // A condition after the number may need the label, which `keep` then takes away.
+    if (guard?.keep && part.after.some((s) => gone.some((n) => mentions(s, n)))) {
+      throw new Refused('by-hand');
+    }
     if (guard?.keep && group.how === 'by') {
       const field = number?.field;
       const names = guard.keep.names.filter((n) => n === field || !gone.includes(n));

@@ -239,7 +239,8 @@ describe('prop:logql-count', () => {
         options,
       );
       if (!e.ok) {
-        expect(e.reason).toBe('taken-away');
+        const own = of === 'sum' && field.name === 'level' && grouped.ok;
+        expect(e.reason).toBe(own ? 'own-number' : 'taken-away');
         continue;
       }
       seen.number++;
@@ -273,9 +274,15 @@ describe('prop:logql-count', () => {
       if (filtered.ok) {
         seen.filter++;
         const [q, was] = [readQuery(linesIn(filtered.text)), readQuery(linesIn(text))];
-        const left = lines.filter((l) => run(q, l).passes);
         // Only where the edit has taken lines out, and no new parser finds what the count reads.
         const typed = readCount(text).parts[0];
+        // What a typed count leaves out for its errors stays out, those of the new filter as well.
+        const out =
+          typed?.clean && !typed.guard?.drop && !readCount(filtered.text).parts[0]?.guard?.drop;
+        const left = lines.filter((l) => {
+          const { passes, labels } = run(q, l);
+          return passes && !(out && labels.has('__error__'));
+        });
         const reads = [typed?.number?.field, ...((typed && groupOf(typed)?.names) ?? [])];
         const finds = filtered.added.length > 0 && reads.some((x) => x && x !== 'level');
         if (!finds && left.every((l) => run(was, l).passes)) {

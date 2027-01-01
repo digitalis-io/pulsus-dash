@@ -158,10 +158,16 @@ function wordsOf(text: string, tokens: readonly Token[]): Word[] {
 const CLOSES = { rparen: 'lparen', rbracket: 'lbracket', rbrace: 'lbrace' } as const;
 
 /** For each bracket its partner; or the place that makes the text unreadable. */
-function pairs(text: string, tokens: readonly Token[], words: readonly Word[]) {
-  const partner = new Map<number, number>();
+function pairs(
+  text: string,
+  tokens: readonly Token[],
+  words: readonly Word[],
+): Word | (number | undefined)[] {
+  const partner = words.map((): number | undefined => undefined);
   const open: number[] = [];
-  for (const [k, w] of words.entries()) {
+  for (let k = 0; k < words.length; k++) {
+    const w = words[k];
+    if (w === undefined) break;
     const closed = tokens[w.first]?.closed !== false;
     // The language has no comments.
     if (!closed || (w.kind === 'error' && text.charAt(w.from) === '#')) return w;
@@ -169,8 +175,8 @@ function pairs(text: string, tokens: readonly Token[], words: readonly Word[]) {
     else if (w.kind === 'rparen' || w.kind === 'rbracket' || w.kind === 'rbrace') {
       const o = open.pop();
       if (o === undefined || words[o]?.kind !== CLOSES[w.kind]) return w;
-      partner.set(o, k);
-      partner.set(k, o);
+      partner[o] = k;
+      partner[k] = o;
     }
   }
   const left = words[open.at(-1) ?? -1];
@@ -181,14 +187,14 @@ class Counting {
   readonly #text: string;
   readonly #tokens: readonly Token[];
   readonly #words: readonly Word[];
-  readonly #partner: ReadonlyMap<number, number>;
+  readonly #partner: readonly (number | undefined)[];
   readonly #own: number | null;
 
   constructor(
     text: string,
     tokens: readonly Token[],
     words: readonly Word[],
-    partner: ReadonlyMap<number, number>,
+    partner: readonly (number | undefined)[],
     own: number | null,
   ) {
     this.#own = own;
@@ -219,7 +225,7 @@ class Counting {
   #grouping(k: number): { group: Grouping; last: number } | null {
     const how = this.#word(k);
     if ((how !== 'by' && how !== 'without') || !this.#is(k + 1, 'lparen')) return null;
-    const last = this.#partner.get(k + 1) ?? k;
+    const last = this.#partner[k + 1] ?? k;
     const names: string[] = [];
     const items: Span[] = [];
     for (let i = k + 2; i < last; i++) {
@@ -236,13 +242,13 @@ class Counting {
 
   /** The call whose brackets open at the word `open`: with a grouping before or after them. */
   #call(open: number, param: number | null): { call: Call; first: number; last: number } | null {
-    const close = this.#partner.get(open);
+    const close = this.#partner[open];
     if (close === undefined) return null;
     let name = open - 1;
     let group: Grouping | null = null;
     let last = close;
     if (this.#is(name, 'rparen')) {
-      const before = (this.#partner.get(name) ?? 0) - 1;
+      const before = (this.#partner[name] ?? 0) - 1;
       group = this.#grouping(before)?.group ?? null;
       if (group === null) return null;
       name = before - 1;
@@ -267,15 +273,15 @@ class Counting {
   /** The list of lines that begins at the word `a`, with what is round it; and where reading goes on. */
   #part(a: number): { part: Part; first: number; last: number; next: number } | Word {
     const words = this.#words;
-    let end = (this.#partner.get(a) ?? a) + 1;
+    let end = (this.#partner[a] ?? a) + 1;
     for (; end < words.length && !this.#is(end, 'lbracket') && !this.#is(end, 'rparen'); end++) {
-      if (this.#is(end, 'lparen')) end = this.#partner.get(end) ?? end;
+      if (this.#is(end, 'lparen')) end = this.#partner[end] ?? end;
       // Two lists of lines with nothing between them that could part them.
       else if (this.#is(end, 'lbrace')) return words[end] as Word;
     }
     const first = words[a]?.first ?? 0;
     const all = readWithin(this.#text, this.#tokens.slice(first, (words[end - 1]?.last ?? 0) + 1));
-    const close = this.#is(end, 'lbracket') ? this.#partner.get(end) : undefined;
+    const close = this.#is(end, 'lbracket') ? this.#partner[end] : undefined;
     const split = (group: Grouping | null = null) => splitLines(this.#text, all, group, this.#own);
     if (close === undefined) {
       const part = { ...split(), range: null, call: null, across: null };
@@ -292,7 +298,7 @@ class Counting {
     let open = a - 1;
     let param: number | null = null;
     if (this.#is(open, 'comma') && this.#is(open - 1, 'number')) [param, open] = [a - 2, a - 3];
-    if (this.#partner.get(open) !== close + 1) return alone;
+    if (this.#partner[open] !== close + 1) return alone;
     const call = this.#call(open, param);
     if (
       call === null ||
@@ -303,7 +309,7 @@ class Counting {
     }
     const own = { ...part, ...split(call.call.group), call: call.call };
     const around = { ...alone, ...call, part: own };
-    if (this.#partner.get(call.first - 1) !== call.last + 1) return around;
+    if (this.#partner[call.first - 1] !== call.last + 1) return around;
     const across = this.#call(call.first - 1, null);
     if (across === null || !ACROSS.has(across.call.fn)) return around;
     const group = across.call.group ?? call.call.group;
@@ -315,7 +321,7 @@ class Counting {
     const open = first - 3;
     const n = Number(this.#source(first - 2));
     if (!this.#is(first - 1, 'comma') || !this.#is(first - 2, 'number') || !isTop(n)) return null;
-    if (this.#partner.get(open) !== last + 1) return null;
+    if (this.#partner[open] !== last + 1) return null;
     const top = this.#call(open, first - 2);
     if (top === null || top.call.group !== null) return null;
     if (top.call.fn !== 'topk' && top.call.fn !== 'bottomk') return null;
@@ -480,7 +486,7 @@ export function readCount(text: string, own: number | null = null): CountReading
   }
   const words = wordsOf(text, tokens);
   const partner = pairs(text, tokens, words);
-  if (!(partner instanceof Map)) {
+  if (!Array.isArray(partner)) {
     const { from, to } = partner;
     return { text, kind: 'hand', parts: [], top: null, at: { from, to } };
   }
@@ -528,7 +534,7 @@ export const groupOf = ({ call, across }: Part): Grouping | null =>
 const some = (f: Filter, test: (c: Condition) => boolean): boolean =>
   f.kind === 'group' ? f.items.some((i) => some(i, test)) : test(f);
 
-const looksAtErrors = (s: Stage): boolean =>
+export const looksAtErrors = (s: Stage): boolean =>
   s.kind === 'hand' || (s.kind === 'filter' && some(s.filter, (c) => ERRORS.has(c.name)));
 
 const CANT_FAIL = new Set(['drop', 'keep', 'decolorize']);

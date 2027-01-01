@@ -28,6 +28,8 @@ export function whyNotCounted(reason: CountRefusal): string | null {
       return tq('noCount');
     case 'ungrouped':
       return tq('noGroup');
+    case 'own-number':
+      return tq('noOwnNumber');
     case 'top':
       return tq('noTop');
     default:
