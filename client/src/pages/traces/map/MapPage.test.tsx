@@ -594,7 +594,8 @@ describe('unit:map-page, what is down, late, filtered or moves', () => {
     await settled();
     const menu = within(await screen.findByRole('dialog', { name: 'Tell the steps apart by' }));
     expect(await menu.findByRole('button', { name: /^cloud\.region/ })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
+    // Out of its search, and out of it.
+    await user.keyboard('{Escape}{Escape}');
     await settled();
     isDown = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
