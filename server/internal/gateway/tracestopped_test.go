@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
@@ -149,5 +150,73 @@ func TestTraceHeldRangeUnfound(t *testing.T) {
 	ill.Store(false)
 	if x := ask(body); x.Slices[0].Traces != 20 {
 		t.Errorf("an empty slice is kept: %+v", x.Slices[0])
+	}
+}
+
+// A read that always fails, whatever it is asked with, costs its own slice. All older ones are read all the same, at the first request or at one of the
+// next, and what failed is said to have failed, not to have taken too long.
+func TestTraceHeldRangeAlwaysFails(t *testing.T) {
+	const bad = listTo - 27*60_000 // in the slice that begins at 33 minutes past
+	slice := strconv.FormatInt((bad-120_000)/120_000*120_000*1e6, 10)
+	ofBad := func(r *http.Request) bool { // a trace of that slice
+		if x := idsIn.FindStringSubmatch(r.Form.Get("q")); x != nil {
+			for _, id := range strings.Split(x[1], "|") {
+				sec, _ := strconv.ParseInt(id[16:], 16, 64)
+				if sec*1000 >= bad-120_000 && sec*1000 < bad-60_000 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, c := range []struct {
+		name  string
+		meant func(r *http.Request) bool
+		left  int // slices that are missing
+		quick time.Duration
+	}{
+		{"steps, two at a time", ofBad, 1, 0},
+		{"steps, four at a time", ofBad, 1, time.Hour},
+		{"a search", func(r *http.Request) bool { return isSearch(r) && r.Form.Get("start") == slice }, 1, 0},
+		{"two slices of one round", func(r *http.Request) bool {
+			ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+			return isSearch(r) && ns >= (listTo-240_000)*1e6
+		}, 2, 0},
+	} {
+		up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+			if c.meant(r) {
+				writeJSONBody(w, `{"traces":"not a list"}`)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+		a, _, ask := clocked(t, up, listTo+3_600_000)
+		a.quickIn = c.quick
+		for again := range 2 {
+			x := ask(slicedBody(firstSteps, listFrom, listTo, 30, ""))
+			if len(x.Slices) != 30-c.left || !x.Completeness.Truncated || !mentions(x.Completeness.Warnings, "failed") || mentions(x.Completeness.Warnings, "in time") {
+				t.Errorf("%s, request %d: %d slices, %+v", c.name, again+1, len(x.Slices), x.Completeness)
+			}
+		}
+	}
+}
+
+// What failed or hung before is asked for last, so that it can't keep the same older slices away at every request.
+func TestTraceHeldRangeHangs(t *testing.T) {
+	up := proxied(t, func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		if ns, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64); isSearch(r) && ns == (listTo-900_000)*1e6 {
+			<-r.Context().Done()
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+	a, _, ask := clocked(t, up, listTo+3_600_000)
+	a.within, a.quickIn = 2*time.Second, 0
+	body := slicedBody(firstSteps, listFrom, listTo, 12, "")
+	if x := ask(body); len(x.Slices) != 2 {
+		t.Fatalf("%d slices: nothing hangs", len(x.Slices))
+	}
+	if x := ask(body); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "in time") {
+		t.Errorf("%d of 12 slices at the second request, %+v", len(x.Slices), x.Completeness)
 	}
 }
