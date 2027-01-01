@@ -17,6 +17,7 @@ import type { PromBrowseApi } from './promBrowse';
 import type { TracesApi } from './traces';
 import type { UsersApi } from './users';
 import type { SilencesApi } from './silences';
+import type { BoardHistoryApi } from './boardHistory';
 import type { SavedQueriesApi } from './savedQueries';
 import type { components, paths } from './gen/schema';
 import {
@@ -806,14 +807,20 @@ export class HttpApi implements Api {
     await call(() => this.client.PUT('/api/dash/v1/boards/{uid}/folder', init), 204);
   }
 
-  async saveBoard(tenant: string, uid: string, etag: string, spec: BoardSpec): Promise<SaveResult> {
+  async saveBoard(
+    tenant: string,
+    uid: string,
+    etag: string,
+    spec: BoardSpec,
+    message?: string,
+  ): Promise<SaveResult> {
     this.checkTenant(tenant);
     const r = required(
       await call(
         () =>
           this.client.PUT('/api/dash/v1/boards/{uid}', {
             params: { path: { uid }, header: ifMatch(etag) },
-            body: { spec },
+            body: message === undefined ? { spec } : { spec, message },
           }),
         200,
       ),
@@ -927,6 +934,10 @@ export class HttpApi implements Api {
 
   savedQueries(): Promise<SavedQueriesApi> {
     return import('./http/savedQueries').then((m) => new m.HttpSavedQueries(this.client));
+  }
+
+  boardHistory(): Promise<BoardHistoryApi> {
+    return import('./http/boardHistory').then((m) => new m.HttpBoardHistory(this.client));
   }
 
   tokens(): Promise<TokensApi> {

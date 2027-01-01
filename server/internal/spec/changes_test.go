@@ -87,7 +87,7 @@ func TestChanges(t *testing.T) {
 			`[{"what":"section","did":"removed","id":"pay","name":"Payments"},{"what":"panel","did":"removed","id":"lat","name":"Latency"},{"what":"panel","did":"removed","id":"err","name":"Errors"}]`},
 		{"variables", func(b *Board) {
 			b.Variables = []Variable{{Name: "country", Label: "Land", Kind: "custom", Values: []string{"de"}}, {Name: "zone", Kind: "constant", Values: []string{"a"}}}
-		}, `[{"what":"variable","did":"removed","name":"host"},{"what":"variable","did":"added","name":"zone"},{"what":"variable","did":"changed","name":"Land"}]`},
+		}, `[{"what":"variable","did":"removed","id":"host","name":"host"},{"what":"variable","did":"added","id":"zone","name":"zone"},{"what":"variable","did":"changed","id":"country","name":"Land"}]`},
 		{"the order of the variables", func(b *Board) { slices.Reverse(b.Variables) }, `[{"what":"variable","did":"changed","parts":["order"]}]`},
 		{"the settings", func(b *Board) {
 			b.Time.From, b.Refresh, b.TimeZone = "now-6h", nil, sp("UTC")
@@ -100,7 +100,11 @@ func TestChanges(t *testing.T) {
 		{"tags taken off", func(b *Board) { b.Tags = nil }, `[{"what":"tags","did":"removed","n":2}]`},
 		{"tags in another order", func(b *Board) { slices.Reverse(b.Tags) }, `[{"what":"tags","did":"changed"}]`},
 		{"no rule says why", func(b *Board) { slices.Reverse(b.Sections[0].Panels) }, `[{"what":"other","did":"changed"}]`},
-		{"only other ids", func(b *Board) { lat(b).ID = "p-9" }, `[{"what":"other","did":"changed"}]`},
+		{"only other ids", func(b *Board) { lat(b).ID = "p-9" }, `[{"what":"other","did":"changed"},{"what":"panel","did":"changed","id":"p-9","was":"lat","name":"Latency"}]`},
+		{"another id and another place", func(b *Board) { lat(b).ID = "p-9"; lat(b).Grid.W = 4 },
+			`[{"what":"layout","did":"changed","n":1},{"what":"panel","did":"changed","id":"p-9","was":"lat","name":"Latency"}]`},
+		{"a section's other id", func(b *Board) { b.Sections[1].ID = "s-9"; b.Title = "Checkout" },
+			`[{"what":"title","did":"changed","from":"Shop","to":"Checkout"},{"what":"section","did":"changed","id":"s-9","was":"hosts","name":"Hosts"}]`},
 		{"the most telling first", func(b *Board) {
 			b.Title, b.Tags = "Checkout", nil
 			b.Panels[0].Vis.Legend = &Legend{Mode: "hidden"}
@@ -110,7 +114,7 @@ func TestChanges(t *testing.T) {
 			b.Variables = b.Variables[:1]
 		}, `[{"what":"title","did":"changed","from":"Shop","to":"Checkout"},{"what":"panel","did":"removed","id":"lat","name":"Latency"},
 			{"what":"panel","did":"changed","id":"err","name":"Errors","parts":["query"]},{"what":"panel","did":"changed","id":"cpu","name":"CPU Usage","parts":["look"]},
-			{"what":"variable","did":"removed","name":"host"},{"what":"tags","did":"removed","n":2},{"what":"layout","did":"changed","n":1}]`},
+			{"what":"variable","did":"removed","id":"host","name":"host"},{"what":"tags","did":"removed","n":2},{"what":"layout","did":"changed","n":1}]`},
 	} {
 		from, to := parsed(t, shopBoard), parsed(t, shopBoard)
 		c.do(&to)
@@ -177,16 +181,27 @@ func TestChangesCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, ok := DecodeChanges(raw)
-	if !ok || !reflect.DeepEqual(back, got) || !strings.Contains(string(raw), `"v":1`) {
+	if !ok || !reflect.DeepEqual(back, got) || !strings.Contains(string(raw), `"v":2`) {
 		t.Errorf("read back %v %+v of %s", ok, back, raw)
 	}
-	for _, bad := range []string{"", "null", "{}", `{"v":2,"items":[],"more":0}`, `{"v":`} {
+	for _, bad := range []string{"", "null", "{}", `{"v":1,"items":[],"more":0}`, `{"v":`} {
 		if l, ok := DecodeChanges([]byte(bad)); ok {
 			t.Errorf("%q is read as %+v", bad, l)
 		}
 	}
+	// What only got another id doesn't count as left out.
+	from, to = Board{Title: "a"}, Board{Title: "a"}
+	for i := range 80 {
+		p := Panel{ID: fmt.Sprint("p-", i), Title: fmt.Sprint(i), Vis: Vis{Kind: "line"}}
+		from.Panels = append(from.Panels, p)
+		p.ID = fmt.Sprint("q-", i)
+		to.Panels = append(to.Panels, p)
+	}
+	if got := Changes(from, to); len(got.Items) != 50 || got.Items[0].What != ChangeOther || got.More != 0 {
+		t.Errorf("80 other ids: %d facts, the first %+v, and %d more", len(got.Items), got.Items[0], got.More)
+	}
 	// None is a list too: a save that says nothing is told from a version without facts.
-	if raw, err := Changes(from, from).Encode(); err != nil || string(raw) != `{"items":[],"more":0,"v":1}` {
+	if raw, err := Changes(from, from).Encode(); err != nil || string(raw) != `{"items":[],"more":0,"v":2}` {
 		t.Errorf("no change is kept as %s, %v", raw, err)
 	}
 }
@@ -257,6 +272,9 @@ func TestChangesSectionsByPlace(t *testing.T) {
 	} {
 		var got []string
 		for _, x := range AllChanges(c.from, c.to) {
+			if x.onlyID() {
+				continue // That only its number is another is no news.
+			}
 			got = append(got, strings.TrimSpace(strings.Join([]string{x.What, x.Did, x.ID, x.Name, strings.Join(x.Parts, "+")}, " ")))
 		}
 		if s := strings.Join(got, ", "); s != c.want {

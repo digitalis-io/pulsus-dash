@@ -36,13 +36,13 @@ export async function invalidateMoved(qc: QueryClient, areas: boolean): Promise<
 }
 
 /**
- * After a change to the folders (#877): the tree, here and in other tabs, and the rule list's Board
- * filter, which shows a board's folder.
+ * After a change to the folders (#877) or in them: the tree, here and in other tabs, the rule list's Board
+ * filter, which shows a board's folder, and the history of a board that is open, which may have one row more.
  */
 export async function invalidateBoardFolders(qc: QueryClient): Promise<void> {
   announceBoardTree();
   await Promise.all(
-    ['boardTree', 'ruleFilterOption', 'ruleFilterOptionValue'].map((key) =>
+    ['boardTree', 'boardHistory', 'ruleFilterOption', 'ruleFilterOptionValue'].map((key) =>
       qc.invalidateQueries({ queryKey: [key] }),
     ),
   );

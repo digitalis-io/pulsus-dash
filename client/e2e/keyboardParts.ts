@@ -241,6 +241,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Edit board"'),
     onBoard('none › button "Filter"'),
     onBoard('none › button "Share"'),
+    onBoard('none › button "History"'),
     // The redundant-drain rule (#888): K7 ran past its 30-minute timeout once its drains reached the
     // legend's swatches. It operates those on the board; their colours, those in the editor's
     // preview and the rest here it leaves.
@@ -265,6 +266,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Add panel"'),
     // Operated by K3 and K4 and K7.
     onBoard('none › button "Share"'),
+    onBoard('none › button "History"'),
     // Operated by K4 and K7.
     onBoard('none › button "Full screen: Edge p99"'),
     // The coverage-gap rule (#130 plan §3.1): every other key K2 operates that an earlier part
@@ -283,6 +285,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Variables"'),
     onBoard('none › button "Move or resize: Pods"'),
     onBoard('none › button "Save"'),
+    onBoard('none › textbox "What changed? (optional)"'),
     onBoard('none › checkbox "Save current time range"'),
     onBoard('none › checkbox "Save refresh and time zone"'),
     // Operated by K3 and K4.
@@ -385,6 +388,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     // Drain failures.
     // Operated by K3 and K4 and K7.
     onBoard('none › button "Share"'),
+    onBoard('none › button "History"'),
     // The coverage-gap rule (#130 plan §3.1), from a webkit run: every other key K5 operates that
     // an earlier part operates too, so K5's drains explore no more than L28–L33's did in the
     // single test.
@@ -403,6 +407,7 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('none › button "Move or resize: Request rate"'),
     onBoard('none › button "Remove section Latency"'),
     onBoard('none › button "Save"'),
+    onBoard('none › textbox "What changed? (optional)"'),
     onBoard('none › checkbox "Save current time range"'),
     onBoard('none › checkbox "Save refresh and time zone"'),
     onBoard('none › textbox "Section 1 title"'),

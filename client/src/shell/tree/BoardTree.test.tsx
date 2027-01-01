@@ -186,7 +186,15 @@ describe('unit:board-tree-keys', () => {
       within(other)
         .getAllByRole('menuitem')
         .map((x) => x.textContent),
-    ).toEqual(['Open in new tab', '☆Star', 'Rename', 'Move to…', 'Make a copy…', 'Delete…']);
+    ).toEqual([
+      'Open in new tab',
+      '☆Star',
+      'History',
+      'Rename',
+      'Move to…',
+      'Make a copy…',
+      'Delete…',
+    ]);
   });
 });
 

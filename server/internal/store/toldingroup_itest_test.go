@@ -141,10 +141,13 @@ func TestToldInGroupPlan(t *testing.T) {
 					$3::timestamptz, 'firing', 'firing' FROM m, generate_series(1, $4::int) r`, uuid.UUID(org), cp, start, toldRules, here[:])
 			// The trigger only copies a job's flag, and these have no job.
 			storetest.Exec(t, db.SuperURL, "ALTER TABLE notification_deliveries DISABLE TRIGGER notification_deliveries_template_fallback")
-			storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
-				SELECT $1, 13, now() - s * (interval '30 days' / $3::int), gen_random_uuid(), k.keys[1 + s % 100], 'default', '{}', $2, 1, 'delivered', gen_random_uuid(), 1
-				FROM generate_series(0, $3::int - 1) s, (SELECT array_agg(sha256(convert_to('busy' || i, 'UTF8'))) AS keys FROM generate_series(1, 100) i) k`,
-				uuid.UUID(org), cp, toldElsewhere)
+			// In parts: each statement has a limit of its own.
+			for part := range 6 {
+				storetest.Exec(t, db.SuperURL, `INSERT INTO notification_deliveries (org_id, rclass, at, id, group_key, route_id, route_path, contact_point_id, attempt, status, job_id, fencing)
+					SELECT $1, 13, now() - s * (interval '30 days' / $3::int), gen_random_uuid(), k.keys[1 + s % 100], 'default', '{}', $2, 1, 'delivered', gen_random_uuid(), 1
+					FROM generate_series($4::int, $4::int + $3::int / 6 - 1) s, (SELECT array_agg(sha256(convert_to('busy' || i, 'UTF8'))) AS keys FROM generate_series(1, 100) i) k`,
+					uuid.UUID(org), cp, toldElsewhere, part*toldElsewhere/6)
+			}
 			for _, x := range []string{"notification_job_log", "alert_notifications", "notification_deliveries"} {
 				storetest.Exec(t, db.SuperURL, "ANALYZE "+x)
 			}

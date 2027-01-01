@@ -5472,9 +5472,9 @@ export interface components {
             what: "title" | "panel" | "section" | "variable" | "layout" | "time" | "refresh" | "zone" | "tags" | "other";
             /** @enum {string} */
             did: "added" | "removed" | "changed";
-            /** @description Of a panel or section: in the newer board, in the older one when it was removed */
+            /** @description Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name */
             id?: string;
-            /** @description Its id in the older board, if that was another */
+            /** @description Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn't count them */
             was?: string;
             /** @description The title of a panel or section; the label of a variable, else its name */
             name?: string;
@@ -5512,6 +5512,8 @@ export interface components {
             schemaVersion: number;
             /** @description Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared */
             private: boolean;
+            /** @description Others who may open the board see this version too; false for all of a board in the caller's Personal area */
+            others: boolean;
             /**
              * @description Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
              * @enum {string}
@@ -5542,6 +5544,7 @@ export interface components {
              */
             schemaVersion: number;
             private: boolean;
+            others: boolean;
             /** @enum {string} */
             source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
             message?: string;
