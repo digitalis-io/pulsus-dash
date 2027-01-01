@@ -1,4 +1,5 @@
 {
+<<<<<<< HEAD
 "about": "LogQL texts: count, whether they count log lines (T27-002, the charts); zero, whether a series without a sample is certainly 0 (T16-003, alerts). The first are written by hand, the others put together at random. Read by client/src/data/logCount.test.ts and server/internal/pulsusdb/logs/count_test.go",
 "cases": [
 {"query":"count_over_time({job=\"x\"} |= \"error\" [5m])","count":true,"zero":true},
@@ -468,4 +469,12 @@
 {"query":" > rate(rate( and  + (sort()60","count":false,"zero":false},
 {"query":"count_over_time({a=\"b\"}[1m])bytes_rate({a=\"b\"} |= \"x\" [1m])#|","count":true,"zero":false}
 ]
+=======
+  "refused": "avg_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | unwrap n [1m])",
+  "lines": "sum(count_over_time({svc=\"shop\"} | line_format \"x\" | json | drop __error__, __error_details__ | keep pulsus_dash_field [1m]))",
+  "avg": "avg_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m])",
+  "max": "max_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m])",
+  "sum": "sum(sum_over_time({svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n | unwrap n | __error__=\"\" [1m]))",
+  "grouped": "topk(10, quantile_over_time(0.95, {svc=\"shop\"} | regexp \"(?P<n>[0-9]+[a-z]?)\" | drop __error__, __error_details__ | keep n, svc | unwrap n | __error__=\"\" [1m]) by (svc))"
+>>>>>>> origin/main
 }

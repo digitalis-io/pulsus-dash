@@ -405,6 +405,17 @@ is a string and every sample a `[int, int]` pair, that a pipeline (`<selector> |
 the client maps to `KindQueryInvalid`, and that a verification count (`|~ "a[\\s\\v]+b"`) at a time
 1 ns before a whole second is accepted.
 
+## The logql count contract test
+
+`itest:logql-count` (`internal/pulsusdb/logcount_itest_test.go`) asks a real deployment for the counts that the client writes (`wire/fixtures/logql/counts.json`), with seven small reads over one minute of the selector's lines, and compares them with these lines:
+lines that can't be read are counted, lines without a number are left out of an average, and without the stages for that the source refuses. The selector needs fewer than 5 000 lines a minute, some whose first number has a letter right behind it; else the
+test is skipped, and a skipped test is no evidence. No line is shown.
+
+```bash
+DASH_CONTRACT_PULSUSDB_URL=<base URL> DASH_CONTRACT_LOGQL_SELECTOR='{service_name="<a service>"}' \
+  go -C server test -tags itest -count=1 -run TestLogCountContract -v ./internal/pulsusdb/
+```
+
 ## The logql-lexer contract subtest
 
 `itest:pulsusdb-contract` has a second LogQL subtest, `logql-lexer` (#121,
@@ -491,6 +502,7 @@ with the `captured`, `pulsusdb`, `method` and `sanitised` header, and run the `l
 | `itest:logql-hash-refused` | `internal/gateway/logplan_test.go` (`TestLogqlHashRefused`) |
 | `unit:lexer-record` | `internal/pulsusdb/lexer_record_test.go` (`TestLexerRecord`, `TestLexerRunPath`) |
 | `itest:pulsusdb-contract` | `internal/pulsusdb/contract_itest_test.go`, only with `DASH_CONTRACT_PULSUSDB_URL` (the `logql` subtest also with `DASH_CONTRACT_LOGQL_SELECTOR`; `logql-lexer` in `lexer_itest_test.go`) |
+| `itest:logql-count` | `internal/pulsusdb/logcount_itest_test.go`, only with `DASH_CONTRACT_PULSUSDB_URL` and `DASH_CONTRACT_LOGQL_SELECTOR` |
 
 ## Designs
 
