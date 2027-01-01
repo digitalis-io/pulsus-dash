@@ -11,6 +11,7 @@ const Failed uint8 = 2
 // Call is one call between two places, which steps are told apart by (T23-047, ADR-0101). Both sides of it are one call.
 type Call struct {
 	From   int32 // the step that called: the one above, or the one that sent, when nobody recorded taking it
+	Sent   int32 // the step that sent it, which may be further up in the same place; -1: none was recorded
 	To     int32 // the step that took the call; -1: none did
 	Failed bool  // one of the sides did
 	Waited Waited
@@ -21,81 +22,132 @@ type Call struct {
 //
 // A call was taken by a step that is somewhere else than the one above it, or that is the other side of one that sends, which may be in the
 // same place. A step that sends and has nothing below it that was taken or sends itself made a call that nobody recorded taking. So
-// a client within a client is one call, and three attempts are three. A step that came twice counts once.
-func (t *Tree) Calls(value func(i int32) int32, ranThere bool) []Call {
+// a client within a client is one call, and three attempts are three. A step that came twice counts once: the later one is among again, by
+// its place.
+func (t *Tree) Calls(value func(i int32) int32, ranThere bool) (calls []Call, again []bool) {
 	n := int32(len(t.Order)) //nolint:gosec // at most as many as steps
 	again, shared := t.twins()
+	above := t.Parent
+	if len(shared) > 0 {
+		above = make([]int32, n)
+		for i := range n {
+			above[i] = t.caller(i, value, shared)
+		}
+	}
 	var out []Call
 	reached := make([]bool, n) // the step itself, or one below it in the same place, called somebody who is known
-	last := make([]int32, n)   // of the calls that a step sent the last one, in out; its own failure is of that one
+	reach := func(i int32) {   // all that are above i did
+		for p := above[i]; p >= 0 && !reached[p]; p = above[p] {
+			reached[p] = true
+		}
+	}
+	last := make([]int32, n) // of the calls that a step sent the last one, in out; its own failure is of that one
 	taken := make([]bool, n)
 	for i := range n {
 		last[i] = -1
-		p := t.Parent[i]
-		if p >= 0 && len(shared) > 0 {
-			// All that is below two steps of one id hangs below the first of them. What is where the other one is belongs to that.
-			for _, k := range shared[t.Step(p).ID] {
-				if value(k) == value(i) && k != i {
-					p = k
-					break
-				}
-			}
-		}
-		if p < 0 || again[t.Order[i]] || value(i) == value(p) && t.remote(i) == 0 {
+	}
+	for i := range n {
+		p := above[i]
+		if p < 0 || again[i] || value(i) == value(p) && !(t.sends(p) && t.receives(i)) {
 			continue
 		}
 		taken[i] = true
-		if t.remote(i) == 1 {
-			last[p] = int32(len(out)) //nolint:gosec // as above
+		reach(i)
+		c := Call{From: p, Sent: p, To: i, Failed: t.Step(i).Status == Failed, Waited: t.waitedBy(p, i)}
+		for range n { // steps of one id could make a ring
+			if c.Sent < 0 || t.sends(c.Sent) {
+				break
+			}
+			if up := above[c.Sent]; up >= 0 && !t.receives(c.Sent) && value(up) == value(p) {
+				c.Sent = up
+			} else {
+				c.Sent = -1
+			}
 		}
-		out = append(out, Call{From: p, To: i, Failed: t.Step(i).Status == Failed, Waited: t.Waited(i)})
+		if c.Sent >= 0 {
+			last[c.Sent] = int32(len(out)) //nolint:gosec // as above
+		}
+		out = append(out, c)
 	}
 	for i, k := range last {
 		if k >= 0 && t.Step(int32(i)).Status == Failed { //nolint:gosec // as above
 			out[k].Failed = true
 		}
 	}
-	for i := n - 1; i > 0; i-- { // each step comes after the one above it
-		if p := t.Parent[i]; p >= 0 && (taken[i] || reached[i] || t.sends(i)) {
-			reached[p] = true
+	for i := range n {
+		if t.sends(i) {
+			reach(i)
 		}
 	}
 	for i := range n {
 		s := t.Step(i)
-		if !t.sends(i) || reached[i] || again[t.Order[i]] || len(shared[s.ID]) > 0 || taken[i] && !ranThere {
+		if !t.sends(i) || reached[i] || again[i] || taken[i] && !ranThere {
 			continue
 		}
-		c := Call{From: i, To: -1, Failed: s.Status == Failed, Waited: Yes}
+		c := Call{From: i, Sent: i, To: -1, Failed: s.Status == Failed, Waited: Yes}
 		if s.Kind == Producer {
 			c.Waited = No
 		}
 		out = append(out, c)
 	}
-	return out
+	return out, again
+}
+
+// caller is the place of the step that called the one at place i, or of the one that it is within. Where both sides of a call have one id, the tree has
+// all that is below either of them below the one that came first. The side that took the call was called by the one that sent it; and what is below
+// belongs to the side in its own place, or else to the one that took the call, since that is who went on.
+func (t *Tree) caller(i int32, value func(i int32) int32, shared map[uint64][]int32) int32 {
+	if t.receives(i) {
+		for _, k := range shared[t.Step(i).ID] {
+			if t.sends(k) {
+				return k
+			}
+		}
+	}
+	p := t.Parent[i]
+	if p < 0 {
+		return p
+	}
+	best, most := p, -1
+	for _, k := range shared[t.Step(p).ID] {
+		if k == i {
+			continue
+		}
+		fits := 0
+		if value(k) == value(i) {
+			fits += 2
+		}
+		if t.receives(k) {
+			fits++
+		}
+		if fits > most {
+			best, most = k, fits
+		}
+	}
+	return best
 }
 
 // Took reports whether the step at place i took a call from elsewhere or began a trace, by what it says itself. It is what a source
 // can count of single steps.
-func (t *Tree) Took(i int32) bool {
-	s := t.Step(i)
-	return s.Kind == Server || s.Kind == Consumer || s.Parent == 0
-}
+func (t *Tree) Took(i int32) bool { return t.receives(i) || t.Began(i) }
+
+// Began reports whether the step at place i says that nobody called it.
+func (t *Tree) Began(i int32) bool { s := t.Step(i); return s.Parent == 0 && s.Flags&Orphan == 0 }
 
 func (t *Tree) sends(i int32) bool { k := t.Step(i).Kind; return k == Client || k == Producer }
 
-// twins finds steps with one id. again are those that came twice, by their numbers: one of the same kind was there before. shared are the
+func (t *Tree) receives(i int32) bool { k := t.Step(i).Kind; return k == Server || k == Consumer }
+
+// twins finds steps with one id. again tells by place which came twice: one of the same kind was there before. shared are the
 // places of those that have an id in common where one took a call and another sent it, as some libraries have it: that is one call, too.
-func (t *Tree) twins() (again map[int32]bool, shared map[uint64][]int32) {
+func (t *Tree) twins() (again []bool, shared map[uint64][]int32) {
+	again = make([]bool, len(t.Order))
 	twice := map[uint64][]int32{}
 	for i := range t.Order {
 		if s := t.at(i); s.Flags&Twice != 0 {
 			twice[s.ID] = nil
 		}
 	}
-	if len(twice) == 0 {
-		return nil, nil
-	}
-	again = map[int32]bool{}
 	for i := range int32(len(t.Order)) { //nolint:gosec // at most as many as steps
 		s := t.Step(i)
 		same, ok := twice[s.ID]
@@ -103,13 +155,13 @@ func (t *Tree) twins() (again map[int32]bool, shared map[uint64][]int32) {
 			continue
 		}
 		if slices.ContainsFunc(same, func(k int32) bool { return t.Step(k).Kind == s.Kind }) {
-			again[t.Order[i]] = true
+			again[i] = true
 		} else {
 			twice[s.ID] = append(same, i)
 		}
 	}
 	for id, same := range twice {
-		if !slices.ContainsFunc(same, func(k int32) bool { return t.Step(k).Kind == Server || t.Step(k).Kind == Consumer }) {
+		if !slices.ContainsFunc(same, t.receives) || !slices.ContainsFunc(same, t.sends) {
 			delete(twice, id)
 		}
 	}

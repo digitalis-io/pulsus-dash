@@ -46,7 +46,8 @@ func callsText(steps []placed, ranThere bool) string {
 	}
 	t := treeOf(made)
 	var out []string
-	for _, c := range t.Calls(func(i int32) int32 { return int32(steps[t.Order[i]].at[0]) }, ranThere) {
+	calls, _ := t.Calls(func(i int32) int32 { return int32(steps[t.Order[i]].at[0]) }, ranThere)
+	for _, c := range calls {
 		x := steps[t.Order[c.From]].at + ">"
 		if c.To >= 0 {
 			x += steps[t.Order[c.To]].at

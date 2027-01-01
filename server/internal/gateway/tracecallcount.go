@@ -167,6 +167,7 @@ type callStepOf struct {
 	texts               [callOutside]int16
 	kind, status, flags uint8
 	took, begins        bool
+	again               bool // it came twice, and this is the later one
 }
 
 // take reads off a trace what is counted of it later: only when a read has ended it is known whether its traces are whole.
@@ -187,7 +188,7 @@ func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
 			v, out.unnamed = pulsusdb.TraceValue{}, true
 		}
 		one := callStepOf{in: c.place(v), parent: tree.Parent[i], name: maphash.String(c.seed, s.Name), ns: s.End - s.Start,
-			kind: s.Kind, status: s.Status, flags: s.Flags, took: tree.Took(at), begins: s.Parent == 0}
+			kind: s.Kind, status: s.Status, flags: s.Flags, took: tree.Took(at), begins: tree.Began(at)}
 		for k := range one.texts {
 			if one.texts[k] = -1; k < len(c.names) {
 				one.texts[k] = c.text(s, k)
@@ -196,7 +197,11 @@ func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
 		out.steps[i] = one
 	}
 	c.mu.Unlock()
-	out.calls = tree.Calls(func(i int32) int32 { return out.steps[i].in }, c.split.Scope == "resource")
+	calls, again := tree.Calls(func(i int32) int32 { return out.steps[i].in }, c.split.Scope == "resource")
+	out.calls = calls
+	for i := range out.steps {
+		out.steps[i].again = again[i]
+	}
 	return out
 }
 

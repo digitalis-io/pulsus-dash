@@ -89,8 +89,7 @@ func (s *Splits) Add(t *Tree, text func(k int, i int32) (string, bool)) {
 
 // remote is 1 when the step at place i, which has a parent, is the other side of a call: the parent sends and it receives.
 func (t *Tree) remote(i int32) int {
-	c, p := t.Step(i).Kind, t.Step(t.Parent[i]).Kind
-	if (p == Client || p == Producer) && (c == Server || c == Consumer) {
+	if t.sends(t.Parent[i]) && t.receives(i) {
 		return 1
 	}
 	return 0
