@@ -97,6 +97,8 @@ func TestCountParsed(t *testing.T) {
 		" |= `x` | y=\"1\" |logfmt a=\"b\"": "sum(count_over_time({a=\"b\"} |= `x` | y=\"1\" [1h]))",
 		` | pattern "<a> <b>"`:              `sum(count_over_time({a="b"} [1h]))`,
 		` | regexp "(?P<a>x)" | json`:       `sum(count_over_time({a="b"} [1h]))`,
+		` | JSON | x="1"`:                   `sum(count_over_time({a="b"} [1h]))`,
+		` |LogFmt`:                          `sum(count_over_time({a="b"} [1h]))`,
 		` | unpack`:                         `sum(count_over_time({a="b"} [1h]))`,
 	} {
 		if got, ok := CountParsed(`{a="b"}`, stages, 3_600_000); got != want || ok != (want != "") {

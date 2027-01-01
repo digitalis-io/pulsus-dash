@@ -269,17 +269,80 @@ func TestListsLogOwnCondition(t *testing.T) {
 	v.want("pressed", shortNames(v.names("labels", `{app="a1"}`, "")), "all: app=3 env=2")
 }
 
-// With one place a slow sample takes longer than a request may: that is an answer, too.
+// With one place a slow sample takes longer than a request may: that is an answer, too, and the source isn't asked anew by each.
 func TestListsLogOnePlace(t *testing.T) {
 	v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(400 * time.Millisecond); return 0 }})
 	v.a.within = 500 * time.Millisecond
-	l := v.names("fields", `{env=~".+"}`, "")
-	if l.Listed != "some" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {
-		t.Errorf("%+v", l)
+	for range 3 {
+		if l := v.names("fields", `{env=~".+"}`, ""); l.Listed != "some" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {
+			t.Errorf("%+v", l)
+		}
 	}
+	eventually(t, "the run is over", func() bool {
+		return v.a.flights.waitingFor() == 0 && v.a.flights.over(v.sampleKey(`{env=~".+"}`)) == nil
+	})
 	v.b.forget()
 	v.names("fields", `{env=~".+"}`, "")
+	v.now = v.now.Add(50 * time.Second) // another minute of the grid
+	v.names("fields", `{env=~".+"}`, "")
 	v.read("it rests")
+}
+
+// sampleKey is that of the run of a sample of the last hour.
+func (v *bookVisit) sampleKey(query string) string {
+	for k := range v.a.flights.m {
+		if strings.HasPrefix(k, "fields") && strings.Contains(k, query) {
+			return k
+		}
+	}
+	return ""
+}
+
+// A list that is asked for first takes nothing from the page that shows the same sample: it only stops waiting for it.
+func TestListsLogThePageHasItsSample(t *testing.T) {
+	const query = `{env=~".+"}`
+	page := func(v *bookVisit) int {
+		t.Helper()
+		return getJSON[api.LogqlFieldsResponse](t, v.ask(v.a.serveFields, fieldsPath, fieldsBody(query, `,"shared":true`))).Sample.Lines
+	}
+	visit := func() *bookVisit {
+		v := visitBook(t, &logBook{places: 4, fails: func(string, string) int { time.Sleep(430 * time.Millisecond); return 0 }})
+		v.a.within = time.Second
+		return v
+	}
+	alone := page(visit())
+	v := visit()
+	if l := v.names("fields", query, ""); orNone(l.Reason) != api.ListReasonSlow {
+		t.Errorf("the list: %s", shortNames(l))
+	}
+	if got := page(v); got != alone {
+		t.Errorf("%d lines for the page, not %d", got, alone)
+	}
+	v.b.forget()
+	if l := v.names("fields", query, ""); l.Sample == nil || l.Sample.Lines != alone {
+		t.Errorf("then the list has it, too: %+v", l)
+	}
+	v.read("nobody reads again")
+}
+
+// One text that is always late is asked for less and less often, though the time moves on.
+func TestListsLogOneLateSearch(t *testing.T) {
+	v := visitBook(t, &logBook{more: map[string][]string{"pod": numbered("p", 1001)}, fails: failing("values", "(?i)", 504)})
+	v.values("pod", "label", "", "")
+	v.b.forget()
+	for range 720 {
+		v.values("pod", "label", "", `,"find":"p00"`)
+		v.now = v.now.Add(5 * time.Second)
+	}
+	searches := 0
+	for _, x := range v.b.asked {
+		if strings.HasPrefix(x, "values ") && strings.Contains(x, "(?i)") {
+			searches++
+		}
+	}
+	if searches != 6 { // at 0, 1, 3, 7, 15 and 31 minutes
+		t.Errorf("%d searches in an hour", searches)
+	}
 }
 
 // itest:lists-pages (T07-041): a page ends at its bytes, too, and the next one goes on, in lists with no more entries than a page may have.
