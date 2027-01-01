@@ -157,7 +157,7 @@ initial JS takes `t` from `i18n/start`, and `tsc` says so if it asks for a strin
 move it there, or take t from i18n/t outside the initial JS". Move the string then, don't copy it. A catalogue of its own takes `fill`
 from `./start`, so that it doesn't bring all the words with it.
 
-`on-demand-in-route` fails a build whose initial JS has `i18n/t.ts` or `messages.en-GB.ts`. The chunk that imported it is named;
+`unit:start-imports` and, in a build, `on-demand-in-route` fail if the initial JS has `messages.en-GB.ts`. Who imported it is named;
 give that module `t` from `i18n/start`. Nothing waits longer for its words: a page's import asks for all the files it
 needs at once, and the page is drawn when they are in, as before.
 
@@ -165,7 +165,17 @@ needs at once, and the page is drawn when they are in, as before.
 
 The DOM takes its colours from `tokens.css`; only charts read them in script. So the initial JS takes `space`, `size` and `motion` from
 `styles/measures.ts`, not from `styles/tokens.ts`, which has each colour of both themes, and the states' glyphs and labels from
-`theme/stateEncoding.ts`, which has no colours; charts take `StateColours`. `on-demand-in-route` checks that, too.
+`theme/stateEncoding.ts`, which has no colours; charts take `StateColours`. `on-demand-in-route` and `unit:start-imports` check that, too.
+
+The words and the colours together (brotli, `http` build, the initial chunk and all that a page imports statically):
+
+| | Before | After |
+|---|---|---|
+| Initial JS | 216 136 | 196 149 |
+| The Boards page | 234 529 in 23 files | 214 628 in 23 files |
+| The rules, the history of alerts, silences, users | 233 018 to 284 941 | 19 900 less each, as many files |
+| A board | 611 693 in 63 files | 612 268 in 64 files |
+| The query pages | 347 654 to 620 671 | 500 to 600 more, one file more |
 
 ## Failed stylesheets (#769)
 
