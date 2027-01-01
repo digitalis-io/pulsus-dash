@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -392,5 +393,69 @@ func TestListsPartThatFailsRests(t *testing.T) {
 	v.later(promPartialAge)
 	if l := v.metrics(""); len(l.Missing) != 0 {
 		t.Errorf("15 seconds later %v are missing", l.Missing)
+	}
+}
+
+// Types and descriptions that weren't read make a list by them a part: it has no number that may be wrong, and says what is missing.
+func TestListsByTypeWithoutTheTypes(t *testing.T) {
+	for what, c := range map[string]struct {
+		status int
+		cost   time.Duration
+		why    string
+	}{"failing": {502, 0, "reading"}, "refused": {422, 0, "refused"}, "late": {200, time.Minute, "slow"}} {
+		var well atomic.Bool
+		v := visitLists(t, listgen.Small(), listgen.Options{On: func(r *listgen.Read) {
+			if r.Kind == "metadata" && !well.Load() {
+				r.Status, r.Cost = c.status, c.cost
+			}
+		}})
+		for _, wait := range []string{"", `,"wait":false`} {
+			for _, by := range []string{`,"types":["gauge"]`, `,"types":["unknown"]`, `,"find":"made up"`, `,"find":"made up","types":["counter"]`, `,"types":["histogram"],"limit":1`} {
+				l := v.metrics(by + wait)
+				v.want(what+by+wait, l, "some "+c.why+" -")
+				if !slices.Equal(l.Missing, []api.ListMissing{"types"}) || l.RetryAt == nil {
+					t.Errorf("%s%s%s: without %v, again at %v", what, by, wait, l.Missing, l.RetryAt)
+				}
+				if l.Next != nil {
+					v.want("its next page", v.metrics(by+wait+`,"after":"`+*l.Next+`"`), "some "+c.why+" -")
+				}
+			}
+			// All names are there, and what has the text in its name is there for sure.
+			if l := v.metrics(wait); l.Listed != "all" || l.Total.Is != "exact" || !slices.Equal(l.Missing, []api.ListMissing{"types"}) {
+				t.Errorf("%s%s: %s without %v", what, wait, state(l), l.Missing)
+			}
+			if l := v.metrics(`,"find":"seconds"` + wait); l.Listed != "some" || l.Total == nil || l.Total.Is != "at_least" || l.MinFind != 1 {
+				t.Errorf("%s%s, by name: %s", what, wait, state(l))
+			}
+		}
+		well.Store(true)
+		v.later(time.Minute)
+		if l := v.metrics(`,"types":["gauge"]`); l.Listed != "all" || l.Total.N != 2100 || len(l.Missing) != 0 {
+			t.Errorf("%s, a minute later: %s", what, state(l))
+		}
+	}
+}
+
+// Of a part of the types those that it has are counted.
+func TestListsByTypeWithAPartOfTheTypes(t *testing.T) {
+	src := (&promSource{meta: `"a":[{"type":"gauge","help":"one"}]`}).add("a", "x", "1").add("b", "x", "1")
+	src.warnOn.Store("/api/v1/metadata")
+	v := visitProm(t, src, pulsusdb.Options{})
+	ask := func(more string) api.ListNamesResponse {
+		rec := httptest.NewRecorder()
+		v.a.prom.serveNames(rec, v.request(listNamesPath, sel("", `,"lang":"promql","what":"metrics"`+more)))
+		return getJSON[api.ListNamesResponse](t, rec)
+	}
+	for more, want := range map[string]string{`,"types":["gauge"]`: "some reading at_least 1", `,"types":["unknown"]`: "some reading -", `,"find":"one"`: "some reading at_least 1", `,"find":"two"`: "some reading -"} {
+		if l := ask(more); state(l) != want || !slices.Equal(l.Missing, []api.ListMissing{"types"}) {
+			t.Errorf("%s: %s, without %v", more, state(l), l.Missing)
+		}
+	}
+	v.later(promPartialAge)
+	src.warnOn.Store("")
+	for more, want := range map[string]string{`,"types":["gauge"]`: "all - exact 1", `,"types":["unknown"]`: "all - exact 1", `,"find":"two"`: "all - exact 0"} {
+		if l := ask(more); state(l) != want || len(l.Missing) != 0 {
+			t.Errorf("later, %s: %s, without %v", more, state(l), l.Missing)
+		}
 	}
 }
