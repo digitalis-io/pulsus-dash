@@ -25,6 +25,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   boxesRefused,
   NO_BOX,
@@ -41,7 +42,7 @@ import { SegmentedControl } from '../kit/SegmentedControl';
 import { space } from '../styles/tokens';
 import { reducedMotion, subscribeMotion } from '../theme/motion';
 import { useResolvedTheme } from '../theme/useResolvedTheme';
-import { placeNames, type NameBox } from './boxLabels';
+import { placeNames, stemOf, type NameBox } from './boxLabels';
 import { BoxRun, type BoxState } from './boxRun';
 import styles from './BoxScene.module.css';
 
@@ -57,6 +58,10 @@ export interface BoxSceneProps {
   readonly onSelect?: (id: number | null) => void;
   /** The engine put a picture on the canvas. */
   readonly onDrawn?: () => void;
+  /** Where the page has the switch, null: it isn't there yet; absent: in the scene's corner. */
+  readonly switchIn?: Element | null;
+  /** Whether it can stand, each time that changes: the page's own keys and words go by it. */
+  readonly onCan?: (can: boolean) => void;
   /** The id of what says the same in words. */
   readonly describedBy?: string;
 }
@@ -88,6 +93,8 @@ export function BoxScene({
   onHover,
   onSelect,
   onDrawn,
+  switchIn,
+  onCan,
   describedBy,
 }: BoxSceneProps) {
   const engine = useContext(ChartEngineContext);
@@ -105,6 +112,9 @@ export function BoxScene({
   const refused = useMemo(() => boxesRefused(spec, frame), [spec, frame]);
   const available = off === null && refused === null;
   const pose = available ? spec.pose : 'plan';
+  useEffect(() => {
+    onCan?.(available);
+  }, [available, onCan]);
 
   const sizes = useRef<NameBox[]>([]);
   const last = useRef<readonly [BoxPlaces, number]>([[], 0]);
@@ -121,7 +131,15 @@ export function BoxScene({
       const el = all[i];
       if (!(el instanceof HTMLElement)) return;
       el.style.visibility = p === null ? 'hidden' : 'inherit';
-      if (p !== null) el.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`;
+      if (p === null) return;
+      el.style.transform = `translate(${p[0].toFixed(1)}px, ${p[1].toFixed(1)}px)`;
+      const [name, its] = [sizes.current[i], shown[i]];
+      if (name?.side !== 'over' || its === undefined) return;
+      // One that stands further from its box than others do has a line to it.
+      const { x, y, h } = stemOf(name, p, its);
+      el.style.setProperty('--stem-x', `${x.toFixed(1)}px`);
+      el.style.setProperty('--stem-y', `${y.toFixed(1)}px`);
+      el.style.setProperty('--stem-h', `${h.toFixed(1)}px`);
     });
   };
   const live = useRef({ place, onHover, onSelect, onDrawn, onPose });
@@ -222,6 +240,29 @@ export function BoxScene({
     if (up && own.current?.contains(document.activeElement) === true)
       host.current?.focus({ preventScroll: true });
   }, [up]);
+  const control = (
+    <>
+      {!available && (
+        <span id={`${id}why`} className={cx(styles['refused'])}>
+          {why}
+        </span>
+      )}
+      <SegmentedControl
+        label={t('chart.view3d')}
+        options={[
+          { id: 'plan', label: tb('flat') },
+          {
+            id: 'stand',
+            label: tb('stand'),
+            isDisabled: !available,
+            ...(available ? {} : { describedBy: `${id}why` }),
+          },
+        ]}
+        value={pose}
+        onChange={onPose}
+      />
+    </>
+  );
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keys of the scene
     <div
@@ -263,26 +304,14 @@ export function BoxScene({
         </div>
       </div>
       <div className={cx(styles['tools'])}>
-        {up && pose === 'stand' && <span className={cx(styles['height'])}>{spec.heightOf}</span>}
-        {!available && (
-          <span id={`${id}why`} className={cx(styles['refused'])}>
-            {why}
-          </span>
+        {up && pose === 'stand' && spec.heightOf !== '' && (
+          <span className={cx(styles['height'])}>{spec.heightOf}</span>
         )}
-        <SegmentedControl
-          label={t('chart.view3d')}
-          options={[
-            { id: 'plan', label: tb('flat') },
-            {
-              id: 'stand',
-              label: tb('stand'),
-              isDisabled: !available,
-              ...(available ? {} : { describedBy: `${id}why` }),
-            },
-          ]}
-          value={pose}
-          onChange={onPose}
-        />
+        {switchIn === undefined
+          ? control
+          : switchIn === null
+            ? null
+            : createPortal(control, switchIn)}
       </div>
     </div>
   );

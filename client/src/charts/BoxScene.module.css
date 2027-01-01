@@ -95,6 +95,17 @@
   text-shadow: none;
 }
 
+/* To its box, where others took the place above it. */
+.keep::after {
+  position: absolute;
+  top: var(--stem-y, 0);
+  left: var(--stem-x, 0);
+  width: var(--border-hairline);
+  height: var(--stem-h, 0);
+  background: var(--text-muted);
+  content: '';
+}
+
 .back {
   opacity: 0.35;
 }
