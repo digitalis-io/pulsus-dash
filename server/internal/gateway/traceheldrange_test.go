@@ -271,7 +271,8 @@ func TestTraceHeldRangeSlow(t *testing.T) {
 				<-r.Context().Done()
 				return
 			}
-			ids := []string{fmt.Sprintf("%032s", r.Form.Get("start"))}
+			start, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+			ids := []string{fmt.Sprintf("%032x", start)}
 			if x := idsIn.FindStringSubmatch(r.Form.Get("q")); x != nil {
 				ids = strings.Split(x[1], "|")
 			}
@@ -279,7 +280,8 @@ func TestTraceHeldRangeSlow(t *testing.T) {
 			for _, id := range ids {
 				out = append(out, fmt.Sprintf(`{"traceID":%q,"startTimeUnixNano":"%d","durationMs":5,"spanSets":[{"matched":1,"spans":[%s]}]}`, id, listFrom*1e6, madeStep("1", "", listFrom, 5)))
 			}
-			writeJSONBody(w, `{"traces":[`+strings.Join(out, ",")+`]}`)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"traces":[%s]}`, strings.Join(out, ",")) //nolint:gosec // ids of a test
 		})
 		a, _, ask := clocked(t, up, listTo+60_000)
 		a.within, a.quickIn = time.Second, c.quick
