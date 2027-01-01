@@ -210,7 +210,7 @@ A `change` by percent from 0 in that direction (`fromNothing`) has data, and is 
 **Counts of log lines** (`CoreRule.Counts`, T27-002). The caller says that the rule's query counts log lines and that a series without a sample is certainly 0; `FromSpec` doesn't know it. Then, unless the
 rule is `noData: alert`, `noSeries` is the value 0 for an alert that fired, and an older value that is missing is 0. For every other instance nothing changes. `InstanceState.Read` is where a result is taken
 so; the evaluator writes the value that it gives. `pulsusdb/logs.ZeroWithoutLines` and the client's `zeroWithoutLines` tell such a query by its planned text, in LogQL only, and read the same cases
-(`wire/fixtures/logql/counts.json`). They are stricter than the charts' `isLogCountQuery`: no `topk` or `bottomk`, whose series can go though their lines go on, no arithmetic but `* number`, `number *` and
+(`wire/fixtures/logql/line-counts.json`). They are stricter than the charts' `isLogCountQuery`: no `topk` or `bottomk`, whose series can go though their lines go on, no arithmetic but `* number`, `number *` and
 `/ number`, and nothing that the scanner can't read.
 
 ±Inf in the other conditions is a value like any other. For every other instance all of these only don't meet the condition, so none of them makes a NoData.

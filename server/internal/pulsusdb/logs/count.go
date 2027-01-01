@@ -7,7 +7,7 @@ import (
 )
 
 // Which LogQL texts count log lines (T27-002): the twin of the client's data/logCount.ts over its scanner (editor/lang/logql/lexer.ts), token by
-// token. Both read wire/fixtures/logql/counts.json. Nothing here decides whether a text is valid.
+// token. Both read wire/fixtures/logql/line-counts.json. Nothing here decides whether a text is valid.
 
 // The token kinds that decide; every other one is tokOther.
 type tokKind uint8

@@ -8,7 +8,7 @@ import (
 
 // unit:log-counts (T16-003, T27-002): the server tells a count of log lines, and one whose missing series are certainly 0, as the client does.
 func TestCounts(t *testing.T) {
-	raw, err := os.ReadFile("../../../../wire/fixtures/logql/counts.json")
+	raw, err := os.ReadFile("../../../../wire/fixtures/logql/line-counts.json")
 	if err != nil {
 		t.Fatal(err)
 	}

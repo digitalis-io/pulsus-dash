@@ -92,7 +92,7 @@ const RANKING = new Set(['topk', 'bottomk']);
  * that fired is judged by, where a wrong 0 would close its incident. Stricter than
  * `isLogCountQuery`, which only picks how a chart draws: no `topk` or `bottomk`, no arithmetic but
  * `* number`, `number *` and `/ number` (without lines `100 - count` is 100), and nothing that the
- * scanner can't read. The server's twin is `ZeroWithoutLines`; both read `wire/fixtures/logql/counts.json`.
+ * scanner can't read. The server's twin is `ZeroWithoutLines`; both read `wire/fixtures/logql/line-counts.json`.
  */
 export function zeroWithoutLines(text: string): boolean {
   if (!isLogCountQuery(text)) return false;

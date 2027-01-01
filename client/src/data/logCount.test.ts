@@ -3,7 +3,7 @@ import { resolveStyle, stackedOf } from '../vis/style';
 import { zeroNulls } from '../vis/interpolation';
 import { decodeLogs } from '../api/http/logs';
 import type { SeriesFrame } from './frames';
-import cases from '../../../wire/fixtures/logql/counts.json?raw';
+import cases from '../../../wire/fixtures/logql/line-counts.json?raw';
 import { isLogCountQuery, onGrid, zeroWithoutLines } from './logCount';
 
 describe('unit:logql-count-detect (T27-002, owner decision 2026-12-01)', () => {
