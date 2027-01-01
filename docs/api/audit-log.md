@@ -43,12 +43,12 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 | `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off) or the `system`. With an access token there is a `token` too |
 | `address` | The network address it came from. Absent where the server doesn't know it, as today |
 | `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
-| `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`. No `name`: it has none, or nobody can tell which thing it was |
+| `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists |
 | `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |
 | `version`, `facts` | Of a board the version that was made, and what it changed, as in [its history](boards.md) |
 | `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts |
-| `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry has it, the list doesn't. E-mail addresses read `[redacted-email]` |
-| `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too** |
+| `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry has it, the list doesn't. E-mail addresses read `[redacted-email]`. The labels in the scope of a silence are masked as [the silence](silences.md#masked) shows them, and an alert that it names reads `[redacted-hash]` |
+| `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too**. So it is with a silence while the redaction policy can't be used; save that policy again to mend it |
 
 ## Ask for less
 

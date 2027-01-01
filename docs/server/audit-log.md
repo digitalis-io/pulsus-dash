@@ -95,6 +95,11 @@ Everything goes through `views`, the one place that decides what may be said. An
 - **Facts** are those of the board's history (`board_versions.changes`), if that version and the one before were written in Shared.
 - **Values** are the members of the diff that `core.AuditValues` lists for the action.
 - **Every diff is masked again** (`core.MaskAuditDiff`), for entries from before the mask.
+- **Labels are masked as the API of their own thing masks them**, by the organisation's [redaction policy](redaction.md) of now, for everybody and in old entries too (`auditlog/mask.go`): the conditions in the scope
+  of a silence by `silences.Scope.Masked`, which the silences use as well, and the names of alert rules and incidents. An alert that a silence names is stored as a hash over its labels, which a guess could confirm: it always reads `[redacted-hash]`.
+  What their own API shows as it is stays so here: the spec of a rule, the routes of the notification policy with their quiet hours, templates, annotations and the reason of a silence; of contact points see [the mask](#the-mask).
+- **If the policy can't be used**, as a newer release wrote it, every entry about a silence is withheld, and rules and incidents have no name. The rest of the log is answered: it says who changed the policy. If the database
+  fails to give the policy, the whole answer is a 503. Nothing is ever shown unmasked instead.
 - Tokens have a name until 90 days after their end.
 
 ## A new action
@@ -103,7 +108,7 @@ Everything goes through `views`, the one place that decides what may be said. An
    that begin with `test` are for tests.
 2. Add it to `AuditAction` in `api/openapi.yaml`, a new kind to `AuditKind`; `TestAuditEnums` compares them.
 3. Use the audit helper of the package. In `boards`, `contacts` and `savedqueries` the subject is a parameter; `uuid.Nil` is for a kind that has none.
-4. Put no secret into the diff, and only what may be read by every administrator.
+4. Put no secret into the diff, and only what may be read by every administrator. Labels of alerts are masked by the redaction policy wherever they are shown: if the diff has some, `auditlog/mask.go` must mask them.
 
 | Kind of change | For |
 |---|---|
@@ -117,7 +122,7 @@ Everything goes through `views`, the one place that decides what may be said. An
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`.
 
 ## Designs
 

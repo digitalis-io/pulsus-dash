@@ -206,6 +206,26 @@ func (s Scope) CheckMasked(alerts []map[string]string, p redact.Policy) error {
 	return nil
 }
 
+// Masked is the scope with its conditions as people may see them: each label and value masked by the policy. Its alerts stay as they are.
+func (s Scope) Masked(p redact.Policy) (Scope, error) {
+	conditions := s.Conditions
+	s.Conditions = nil
+	for _, c := range conditions {
+		label, err := p.Apply("", c.Label)
+		if err != nil {
+			return Scope{}, err
+		}
+		values := make([]string, len(c.Values))
+		for i, v := range c.Values {
+			if values[i], err = p.Apply(c.Label, v); err != nil {
+				return Scope{}, err
+			}
+		}
+		s.Conditions = append(s.Conditions, Condition{Label: label, Op: c.Op, Values: values})
+	}
+	return s, nil
+}
+
 // Matcher is a scope made ready for many alerts.
 type Matcher struct {
 	scope                  Scope

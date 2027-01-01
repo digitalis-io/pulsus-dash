@@ -10,17 +10,21 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
 // Service implements core.AuditLog.
-type Service struct{ db *store.Db }
+type Service struct {
+	db  *store.Db
+	pol redact.Loader
+}
 
 var _ core.AuditLog = (*Service)(nil)
 
-// New returns the service over the application's pool.
-func New(db *store.Db) *Service { return &Service{db: db} }
+// New returns the service over the application's pool; pol is the process's redaction policies.
+func New(db *store.Db, pol redact.Loader) *Service { return &Service{db: db, pol: pol} }
 
 // AuditEntries implements core.AuditLog.
 func (s *Service) AuditEntries(ctx context.Context, rc *core.RequestCtx, f core.AuditFilter, limit int) ([]core.AuditView, bool, error) {
@@ -32,7 +36,7 @@ func (s *Service) AuditEntries(ctx context.Context, rc *core.RequestCtx, f core.
 			return err
 		}
 		more = m
-		if out, err = views(ctx, tx, rows); err != nil {
+		if out, err = s.views(ctx, tx, rows); err != nil {
 			return err
 		}
 		for i := range out {
@@ -51,7 +55,7 @@ func (s *Service) AuditEntry(ctx context.Context, rc *core.RequestCtx, at time.T
 		if err != nil {
 			return err
 		}
-		vs, err := views(ctx, tx, []store.AuditRow{row})
+		vs, err := s.views(ctx, tx, []store.AuditRow{row})
 		if err != nil {
 			return err
 		}
@@ -71,8 +75,12 @@ func (s *Service) read(ctx context.Context, rc *core.RequestCtx, fn func(ctx con
 }
 
 // views is the entries as anybody may be told them: the only way from a stored entry to an answer. Every diff in it is masked, and what is withheld has none.
-func views(ctx context.Context, tx *store.OrgTx, rows []store.AuditRow) ([]core.AuditView, error) {
-	about, err := lookUp(ctx, tx, rows)
+func (s *Service) views(ctx context.Context, tx *store.OrgTx, rows []store.AuditRow) ([]core.AuditView, error) {
+	pol, err := s.policy(ctx, tx, rows)
+	if err != nil {
+		return nil, err
+	}
+	about, err := lookUp(ctx, tx, pol, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +89,12 @@ func views(ctx context.Context, tx *store.OrgTx, rows []store.AuditRow) ([]core.
 	for _, r := range rows {
 		v := core.AuditView{AuditEvent: r.AuditEvent, Change: core.ChangeOf(r.Action), HasDiff: r.HasDiff}
 		about.name(&v)
+		if v.ResourceKind == "silence" {
+			v.Diff, err = maskSilence(pol, v.Diff)
+			v.Withheld = err != nil
+		}
 		if v.Withheld {
-			v.HasDiff, v.Diff = false, nil
+			v.Exists, v.HasDiff, v.Diff = false, false, nil
 			out = append(out, v)
 			continue
 		}

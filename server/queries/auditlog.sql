@@ -24,7 +24,7 @@ UNION ALL SELECT 'contact_point', c.id, c.uid, c.name, c.deleted_at IS NOT NULL 
  WHERE c.org_id = sqlc.arg(org_id) AND (c.id = ANY (sqlc.arg(ids)::uuid[]) OR c.uid = ANY (sqlc.arg(uids)::text[]))
 UNION ALL SELECT 'alert_rule', r.id, r.uid, r.title, r.deleted_at IS NOT NULL FROM alert_rules r WHERE r.org_id = sqlc.arg(org_id) AND r.uid = ANY (sqlc.arg(uids)::text[])
 UNION ALL SELECT 'silence', s.id, s.uid, '', false FROM silences s WHERE s.org_id = sqlc.arg(org_id) AND s.uid = ANY (sqlc.arg(uids)::text[])
-UNION ALL SELECT 'incident', i.id, i.id::text, i.title, false FROM incidents i WHERE i.org_id = sqlc.arg(org_id) AND i.id = ANY (sqlc.arg(ids)::uuid[])
+UNION ALL SELECT 'incident', i.id, 'INC-' || i.number, i.title, false FROM incidents i WHERE i.org_id = sqlc.arg(org_id) AND i.number = ANY (sqlc.arg(incidents)::bigint[])
 UNION ALL SELECT 'notification_template', n.id, n.name, n.name, false FROM notification_templates n WHERE n.org_id = sqlc.arg(org_id) AND n.name = ANY (sqlc.arg(uids)::text[]);
 
 -- name: AuditFacts :many

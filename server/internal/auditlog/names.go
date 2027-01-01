@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
@@ -15,6 +16,7 @@ type names struct {
 	byUID  map[[2]string]store.AuditThing // by kind and uid
 	people map[uuid.UUID]string           // and service accounts
 	tokens map[uuid.UUID]string
+	pol    redact.Policy // nil: none that can be used
 }
 
 // hasArea reports whether things of the kind can be in a Personal area.
@@ -29,10 +31,11 @@ func alwaysThere(kind string) bool {
 	return false
 }
 
-func lookUp(ctx context.Context, tx *store.OrgTx, rows []store.AuditRow) (names, error) {
-	n := names{byID: map[uuid.UUID]store.AuditThing{}, byUID: map[[2]string]store.AuditThing{}, tokens: map[uuid.UUID]string{}}
+func lookUp(ctx context.Context, tx *store.OrgTx, pol redact.Policy, rows []store.AuditRow) (names, error) {
+	n := names{pol: pol, byID: map[uuid.UUID]store.AuditThing{}, byUID: map[[2]string]store.AuditThing{}, tokens: map[uuid.UUID]string{}}
 	var ids []uuid.UUID
 	var people []*uuid.UUID
+	var incidents []int64
 	uids, tokens := []string{}, false
 	for i := range rows {
 		r := &rows[i]
@@ -43,13 +46,15 @@ func lookUp(ctx context.Context, tx *store.OrgTx, rows []store.AuditRow) (names,
 			ids = append(ids, r.Subject)
 		case err == nil && (r.ResourceKind == "user" || r.ResourceKind == "service_account"):
 			people = append(people, &id)
-		case err == nil && r.ResourceKind == "incident":
-			ids = append(ids, id)
+		case r.ResourceKind == "incident":
+			if n, ok := core.ParseIncidentID(r.ResourceID); ok {
+				incidents = append(incidents, n)
+			}
 		default:
 			uids = append(uids, r.ResourceID)
 		}
 	}
-	things, err := tx.AuditThings(ctx, ids, uids)
+	things, err := tx.AuditThings(ctx, ids, uids, incidents)
 	if err != nil {
 		return n, err
 	}
@@ -105,6 +110,9 @@ func (n names) name(v *core.AuditView) {
 		v.Withheld = hasArea(kind) && !ok
 		if ok {
 			v.Name, v.Exists = t.Name, !t.Deleted
+			if masked(kind) {
+				v.Name = maskName(n.pol, t.Name)
+			}
 		}
 	}
 }

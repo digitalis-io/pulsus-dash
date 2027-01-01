@@ -8762,7 +8762,7 @@ type AuditEntry struct {
 	At      time.Time        `json:"at"`
 	Change  AuditEntryChange `json:"change"`
 
-	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked. Only from GET /audit/{id}
+	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id}
 	Diff *json.RawMessage `json:"diff,omitempty"`
 
 	// Facts What that version changed. Absent when it isn't known
@@ -8783,7 +8783,7 @@ type AuditEntry struct {
 	// Version The version of a board that the change made
 	Version *int64 `json:"version,omitempty"`
 
-	// Withheld It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell: no name, facts, values and diff
+	// Withheld It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff
 	Withheld bool `json:"withheld"`
 }
 
@@ -8812,7 +8812,7 @@ type AuditResource struct {
 	// Kind An AuditKind
 	Kind string `json:"kind"`
 
-	// Name Its name now. Absent when it has none, or when nobody can tell
+	// Name Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used
 	Name *string `json:"name,omitempty"`
 
 	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries

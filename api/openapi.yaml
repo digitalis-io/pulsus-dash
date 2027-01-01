@@ -5340,7 +5340,7 @@ components:
         kind: { type: string, description: 'An AuditKind' }
         id: { type: string, description: 'Its uid at that moment, or its id for a kind without one' }
         subject: { type: string, format: uuid, description: 'Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries' }
-        name: { type: string, description: 'Its name now. Absent when it has none, or when nobody can tell' }
+        name: { type: string, description: 'Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can''t be used' }
         exists: { type: boolean, description: 'It is there and not deleted' }
     AuditEntry:
       type: object
@@ -5359,9 +5359,9 @@ components:
         facts: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What that version changed. Absent when it isn''t known' }
         values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update' }
         hasDiff: { type: boolean, description: 'GET /audit/{id} has the diff' }
-        withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell: no name, facts, values and diff' }
+        withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, or about a silence while the redaction policy can''t be used: no name, facts, values and diff' }
         requestId: { type: string }
-        diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked. Only from GET /audit/{id}' }
+        diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id}' }
     AuditList: { type: object, additionalProperties: false, required: [items, more], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }, more: { type: boolean, description: 'There are older ones: ask again with before, the id of the last' } } }
     BoardVersionInfo:
       type: object

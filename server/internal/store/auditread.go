@@ -189,9 +189,9 @@ type AuditThing struct {
 	Deleted         bool
 }
 
-// AuditThings are those of the ids or uids that an entry may name; see the statement. It is the same for everybody.
-func (t *OrgTx) AuditThings(ctx context.Context, ids []uuid.UUID, uids []string) ([]AuditThing, error) {
-	rows, err := t.q.AuditThings(ctx, dbgen.AuditThingsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids), Uids: uids})
+// AuditThings are those of the ids, the uids and the numbers of incidents that an entry may name; see the statement. It is the same for everybody.
+func (t *OrgTx) AuditThings(ctx context.Context, ids []uuid.UUID, uids []string, incidents []int64) ([]AuditThing, error) {
+	rows, err := t.q.AuditThings(ctx, dbgen.AuditThingsParams{OrgID: pgUUID(t.org), Ids: pgUUIDs(ids), Uids: uids, Incidents: incidents})
 	if err != nil {
 		return nil, fmt.Errorf("store: audit things: %w", err)
 	}

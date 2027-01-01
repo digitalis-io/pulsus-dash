@@ -14,6 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
 	"github.com/digitalis-io/pulsus-dash/server/internal/auditlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -62,12 +63,16 @@ func TestAuditMasksEmail(t *testing.T) {
 				}
 			}
 			// What an administrator is answered has no secret either.
-			vs, _, err := auditlog.New(e.db).AuditEntries(itestCtx(t), &core.RequestCtx{Org: e.org}, core.AuditFilter{}, 50)
+			pol, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			vs, _, err := auditlog.New(e.db, pol).AuditEntries(itestCtx(t), &core.RequestCtx{Org: e.org}, core.AuditFilter{}, 50)
 			if err != nil || len(vs) < 6 {
 				t.Fatalf("%d entries, %v", len(vs), err)
 			}
 			for _, v := range vs {
-				one, err := auditlog.New(e.db).AuditEntry(itestCtx(t), &core.RequestCtx{Org: e.org}, v.At)
+				one, err := auditlog.New(e.db, pol).AuditEntry(itestCtx(t), &core.RequestCtx{Org: e.org}, v.At)
 				if err != nil {
 					t.Fatal(err)
 				}

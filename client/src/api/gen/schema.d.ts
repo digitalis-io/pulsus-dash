@@ -5659,7 +5659,7 @@ export interface components {
              * @description Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
              */
             subject?: string;
-            /** @description Its name now. Absent when it has none, or when nobody can tell */
+            /** @description Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used */
             name?: string;
             /** @description It is there and not deleted */
             exists: boolean;
@@ -5688,10 +5688,10 @@ export interface components {
             values?: Record<string, never>;
             /** @description GET /audit/{id} has the diff */
             hasDiff: boolean;
-            /** @description It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell: no name, facts, values and diff */
+            /** @description It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff */
             withheld: boolean;
             requestId?: string;
-            /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked. Only from GET /audit/{id} */
+            /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} */
             diff?: unknown;
         };
         AuditList: {

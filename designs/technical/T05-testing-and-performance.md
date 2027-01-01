@@ -1383,6 +1383,7 @@ the merge train), nightly (release blocker).
 | `itest:audit-administrators` | #992: The two routes of the audit log for each role, with a session and with a token | PR | yes |
 | `itest:audit-personal` | #992: Boards, folders and saved queries in Personal now, of a past in either area, and what was deleted in the area of somebody who left: no title or text of any time; the same bytes for the owner, for who deleted it and for a program | PR | yes |
 | `itest:audit-reused-uid`, `itest:audit-answers` | #992: No entry has the name of the thing that has its uid now, with subjects and without; facts as in the board's history, values, names of tokens, old addresses masked, no password or token | PR | yes |
+| `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2471,4 +2472,4 @@ Meta-testing:
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
 | 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
-| 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers` |
+| 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |

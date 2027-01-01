@@ -71,14 +71,15 @@ UNION ALL SELECT 'contact_point', c.id, c.uid, c.name, c.deleted_at IS NOT NULL 
  WHERE c.org_id = $1 AND (c.id = ANY ($2::uuid[]) OR c.uid = ANY ($3::text[]))
 UNION ALL SELECT 'alert_rule', r.id, r.uid, r.title, r.deleted_at IS NOT NULL FROM alert_rules r WHERE r.org_id = $1 AND r.uid = ANY ($3::text[])
 UNION ALL SELECT 'silence', s.id, s.uid, '', false FROM silences s WHERE s.org_id = $1 AND s.uid = ANY ($3::text[])
-UNION ALL SELECT 'incident', i.id, i.id::text, i.title, false FROM incidents i WHERE i.org_id = $1 AND i.id = ANY ($2::uuid[])
+UNION ALL SELECT 'incident', i.id, 'INC-' || i.number, i.title, false FROM incidents i WHERE i.org_id = $1 AND i.number = ANY ($4::bigint[])
 UNION ALL SELECT 'notification_template', n.id, n.name, n.name, false FROM notification_templates n WHERE n.org_id = $1 AND n.name = ANY ($3::text[])
 `
 
 type AuditThingsParams struct {
-	OrgID pgtype.UUID
-	Ids   []pgtype.UUID
-	Uids  []string
+	OrgID     pgtype.UUID
+	Ids       []pgtype.UUID
+	Uids      []string
+	Incidents []int64
 }
 
 type AuditThingsRow struct {
@@ -96,7 +97,12 @@ type AuditThingsRow struct {
 // in it: a board must have been deleted where everybody saw it (as everybodys in HistoryBoard, T11-031), and a folder's deletion have a diff, which it has in Shared alone. One without
 // a subject may be that of another folder with the uid, so it doesn't count.
 func (q *Queries) AuditThings(ctx context.Context, arg AuditThingsParams) ([]AuditThingsRow, error) {
-	rows, err := q.db.Query(ctx, auditThings, arg.OrgID, arg.Ids, arg.Uids)
+	rows, err := q.db.Query(ctx, auditThings,
+		arg.OrgID,
+		arg.Ids,
+		arg.Uids,
+		arg.Incidents,
+	)
 	if err != nil {
 		return nil, err
 	}
