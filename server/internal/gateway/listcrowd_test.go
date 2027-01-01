@@ -512,3 +512,11 @@ func TestListsSecondSample(t *testing.T) {
 		t.Errorf("%d ms for a sample", most)
 	}
 }
+
+// With a single place the sample is read before the names. When both are late there is still an answer.
+func TestListsAllLateInOnePlace(t *testing.T) {
+	v := visitListsWith(t, halves(), listgen.Options{On: func(r *listgen.Read) { r.Cost = time.Minute }}, pulsusdb.Options{TenantConcurrency: 4, Timeouts: pulsusdb.Timeouts{Metadata: time.Minute}})
+	if l := v.labels(""); !strings.HasPrefix(state(l), "some slow") || l.RetryAt == nil || !slices.Equal(l.Missing, []api.ListMissing{"series"}) {
+		t.Errorf("%s, without %v", state(l), l.Missing)
+	}
+}
