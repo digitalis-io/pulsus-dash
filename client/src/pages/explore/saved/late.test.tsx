@@ -1,5 +1,5 @@
 // unit:saved-late (T09-022): an answer belongs to the place that it was asked for at. When the page has gone on it changes nothing
-// there: no name, no query, no refusal, no focus. On both pages.
+// there: no name, no query, no refusal, no focus. On every query page.
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/types';
@@ -42,6 +42,7 @@ import {
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 vi.mock('../../../editor/logqlEditor', () => import('../../../test/fakeLogqlEditor'));
+vi.mock('../../../editor/traceqlEditor', () => import('../../../test/fakeTraceqlEditor'));
 
 let restore: () => void = () => undefined;
 beforeEach(() => {
@@ -121,7 +122,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     async (when) => {
       const { s, p, was } = await onto(lang);
       const answer = when === 'after' ? hold(s, 'create') : null;
-      const d = await openSave(p.user, lang);
+      const d = await openSave(p.user);
       if (when === 'before') await go(p, -1);
       await asNew(p, lang, d);
       if (when === 'after') await go(p, -1);
@@ -145,7 +146,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
 
   it('Back and Forward again: it is the place that was saved, and has the name', async () => {
     const { p } = await onto(lang);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await go(p, 1);
     await asNew(p, lang, d);
@@ -162,7 +163,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     await openOne(p.user, 'Alpha');
     await openOne(p.user, 'Twin');
     await says('Twin · Personal');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await says('Alpha · Personal');
     await asNew(p, lang, d);
@@ -175,14 +176,14 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
   it('Back to the same text of another look: it gets no name', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
-    const look = lang === 'promql' ? 'vis=bars' : 'dir=forward';
+    const look = { promql: 'vis=bars', logql: 'dir=forward', traceql: 'by=name' }[lang];
     const { pathname, search } = p.router.state.location;
     // In the order in which the page writes it.
     await go(
       p,
       pathname + (lang === 'promql' ? `${search}&${look}` : search.replace('&q=', `&${look}&q=`)),
     );
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await asNew(p, lang, d);
     await noDialog();
@@ -194,7 +195,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     const answer = hold(s, 'create');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await asNew(p, lang, d);
     await go(p, elsewhere(p, 'sandbox'));
     await answer.go();
@@ -210,7 +211,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     await openOne(p.user, 'Beta');
     await edit(lang, p, other);
     const answer = hold(s, 'update');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await save(p.user, d);
     await go(p, -2);
     await answer.go();
@@ -240,7 +241,9 @@ describe.each(LANGS)('unit:saved-late %s: opening', (lang) => {
     await answer.go();
     await settled();
     expect([p.text(), p.saved()]).toEqual([a, was]);
-    expect(screen.getByRole('textbox', { name: /QL query$/, hidden: true })).toHaveValue(a);
+    expect(
+      screen.getByRole('textbox', { name: /QL query$|^The query in TraceQL$/, hidden: true }),
+    ).toHaveValue(a);
     // Pressed again it opens, from here.
     await p.user.click(await rowIn(d, 'Beta'));
     await noDialog();
@@ -315,7 +318,7 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
   it('so it is for a new one: it is saved, and the page is left', async () => {
     const { s, p } = await onto(lang);
     const answer = hold(s, 'create');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await asNew(p, lang, d);
     const boards = toBoards(p);
     await answer.go();

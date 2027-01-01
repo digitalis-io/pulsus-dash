@@ -1,5 +1,5 @@
 // unit:saved-line (SRF-083, T09-022): which saved query is open, and that none is ever written over another, or over a
-// colleague's newer one. On both pages.
+// colleague's newer one. On every query page.
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/types';
@@ -33,6 +33,7 @@ import {
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 vi.mock('../../../editor/logqlEditor', () => import('../../../test/fakeLogqlEditor'));
+vi.mock('../../../editor/traceqlEditor', () => import('../../../test/fakeTraceqlEditor'));
 
 let restore: () => void = () => undefined;
 beforeEach(() => {
@@ -146,7 +147,11 @@ describe.each(LANGS)('unit:saved-line %s', (lang) => {
           spec: specOf(
             lang,
             b,
-            lang === 'promql' ? { chart: { vis: 'bars' } } : { lines: { order: 'oldest' } },
+            lang === 'promql'
+              ? { chart: { vis: 'bars' } }
+              : lang === 'logql'
+                ? { lines: { order: 'oldest' } }
+                : { traces: { by: 'name' } },
           ),
         },
       ],
@@ -184,7 +189,10 @@ describe.each(LANGS)('unit:saved-line %s', (lang) => {
     expect(textOf(await s.store.get('a'))).toBe(other);
     expect(p.saved()).toBe(`a.${await etagOf(s, 'a')}`);
   });
+});
 
+describe.each(['promql', 'logql'] as const)('unit:saved-line %s: blank', (lang) => {
+  const { a } = TEXTS[lang];
   it('nothing is no query: it isn’t saved', async () => {
     const s = await savedApi({ seeds: seeds(lang) });
     const update = vi.spyOn(s.store, 'update');
@@ -395,14 +403,17 @@ describe.each(LANGS)('unit:saved-line %s: who may', (lang) => {
 });
 
 describe('unit:saved-line Clear', () => {
-  it('is a step without the name; Undo brings both back', async () => {
-    const { p } = await both('promql');
-    await p.user.click(screen.getByRole('button', { name: 'Clear' }));
-    await shows(p, '');
-    await says(null);
-    expect(p.saved()).toBeNull();
-    undo();
-    await shows(p, TEXTS.promql.b);
-    await says('Beta · Shared');
-  });
+  it.each(['promql', 'traceql'] as const)(
+    '%s: is a step without the name; Undo brings both back',
+    async (lang) => {
+      const { p } = await both(lang);
+      await p.user.click(screen.getByRole('button', { name: 'Clear' }));
+      await shows(p, '');
+      await says(null);
+      expect(p.saved()).toBeNull();
+      undo();
+      await shows(p, TEXTS[lang].b);
+      await says('Beta · Shared');
+    },
+  );
 });

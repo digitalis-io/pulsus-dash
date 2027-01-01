@@ -1,0 +1,88 @@
+/* The variable chip (plan #289 §4.4): a 28 px field, a muted label, the value ellipsised; its corner
+   is on the radius scale (VL-019: no capsules). */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--size-control);
+  max-width: calc(var(--size-crumb-max) * 2);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius-md);
+  background: var(--field);
+  overflow: hidden;
+}
+
+.chipLabel {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.chipValue {
+  min-width: 0;
+  max-width: var(--size-crumb-max);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: var(--font-weight-medium);
+}
+
+.chipMuted {
+  color: var(--text-muted);
+  font-weight: var(--font-weight-regular);
+}
+
+/* Loading: a shimmer over the capsule; still under reduced motion. */
+.loading {
+  background: linear-gradient(90deg, var(--field) 0%, var(--hairline) 50%, var(--field) 100%);
+  background-size: 200% 100%;
+  animation: shimmer calc(var(--motion-standard) * 5) linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+:global(:where(:root[data-motion='reduced'])) .loading {
+  animation: none;
+}
+
+/* Two presses in one field: its words and its ×. */
+.set {
+  gap: 0;
+  padding: 0;
+}
+
+.part,
+.out {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 0;
+  height: calc(var(--size-control) - var(--border-hairline) * 2);
+  border-radius: 0;
+}
+
+.part {
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.out {
+  flex: none;
+  width: var(--size-target-min);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.out > span {
+  width: var(--space-3);
+  height: var(--space-3);
+}

@@ -2,15 +2,17 @@
  * The log lines (SRF-036): the merged completeness of the pages read (in Patterns, the patterns answer's, #376) and
  * `LogStream`. While another query is read the lines before stay, dimmed; the first time grey rows stand where lines will.
  */
-import { useMemo, type JSX, type ReactNode } from 'react';
+import { useMemo, useState, type JSX, type ReactNode } from 'react';
 import type { Api } from '../../../api/Api';
 import type { EverythingNote } from '../../../explore/logs/useBegin';
-import { usePhone } from '../../../explore/query/useNarrow';
+import { usePhone, useRoomy } from '../../../explore/query/useNarrow';
 import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';
 import { cx } from '../../../kit/cx';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../browse/hues';
 import type { LogPager, LogPagerState } from '../../../logs/logPager';
 import { LogStream, type LogStreamProps } from '../../../logs/LogStream';
 import { patternsCompleteness, usePatternEntry } from '../../../logs/patternCache';
@@ -52,6 +54,8 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
   const { params, onParams, state, everything } = p;
   const { tip, on } = useTip();
   const phone = usePhone();
+  const roomy = useRoomy();
+  const [tools, setTools] = useState<HTMLElement | null>(null);
   // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
   const patterns = usePatternEntry(p.pager, params.patternBaseline);
   const patternNotice = useMemo(() => patternsCompleteness(patterns), [patterns]);
@@ -92,77 +96,89 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     [onParams],
   );
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
+  const said =
+    everything === null
+      ? undefined
+      : [
+          `${tl('every.head', { label: everything.label })}.`,
+          everything.others ? tl('every.others', { label: everything.label }) : tl('every.hint'),
+        ].join(' ');
+  const about = (
+    <span className={cx(styles['about'])} {...on}>
+      {p.status !== null && (
+        // What it is about may have no room beside it: then it is said here on pointing.
+        <span role="status" className={cx(styles['status'])} data-tip={said}>
+          {p.status}
+        </span>
+      )}
+      {everything !== null && (
+        <span className={cx(styles['status'])} data-log-everything="" data-tip={said}>
+          {tl('every.head', { label: everything.label })}
+          {everything.others && `. ${tl('every.others', { label: everything.label })}`}
+          {!everything.others && <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>}
+        </span>
+      )}
+      <Tip tip={tip} />
+    </span>
+  );
   return (
-    <section className={cx(styles['card'])} aria-labelledby="log-lines-title">
-      <header className={cx(styles['head'])} {...on}>
-        <h2 id="log-lines-title" className={cx(styles['title'])}>
-          {t('explore.logs.stream.card')}
-        </h2>
-        {everything !== null && (
-          <span
-            className={cx(styles['status'])}
-            data-log-everything=""
-            data-tip={everything.others ? undefined : tl('every.hint')}
-          >
-            {tl('every.head', { label: everything.label })}
-            {everything.others && `. ${tl('every.others', { label: everything.label })}`}
-            {!everything.others && (
-              <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>
-            )}
-          </span>
-        )}
-        <Tip tip={tip} />
-        {p.status !== null && (
-          <span role="status" className={cx(styles['status'])}>
-            {p.status}
-          </span>
-        )}
-      </header>
-      {everything?.without != null && (
-        <p className={cx(styles['without'])} data-log-without="">
-          {everything.without}
-        </p>
-      )}
-      {completeness !== null && (
-        <CompletenessNotice completeness={completeness} onNarrow={p.onNarrow} />
-      )}
-      <div
-        className={cx(styles['stream'])}
-        aria-busy={waits || p.busy}
-        data-old={p.old ? '' : undefined}
-      >
-        {p.pager !== null && (
-          <LogStream
-            pager={p.pager}
-            label={t('explore.logs.stream.label')}
-            compact={phone}
-            wrap={params.wrap}
-            onWrapChange={(wrap) => {
-              onParams({ wrap });
-            }}
-            minimap={params.minimap}
-            prettify={params.prettify}
-            dedupe={params.dedupe}
-            mode={params.mode}
-            patternBaseline={params.patternBaseline}
-            {...change}
-            patternsApi={p.patternsApi}
-            onDirectionChange={(dir) => {
-              onParams({ dir });
-            }}
-            onRerun={p.onRerun}
-            empty={p.empty}
-            {...(onInspect === undefined ? {} : { onInspect })}
-          />
-        )}
-        {waits && params.mode === 'lines' && <LinesSkeleton />}
-        {p.pager === null && waits && (
-          <p role="status" className={cx(styles['srOnly'])}>
-            {t('logs.loading')}
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
+      title={t('explore.logs.stream.card')}
+      count={about}
+      actions={roomy && <div ref={setTools} className={cx(styles['tools'])} />}
+      data-lines=""
+    >
+      <div className={cx(styles['lines'])}>
+        {everything?.without != null && (
+          <p className={cx(styles['without'])} data-log-without="">
+            {everything.without}
           </p>
         )}
-        {p.over}
+        {completeness !== null && (
+          <CompletenessNotice completeness={completeness} onNarrow={p.onNarrow} />
+        )}
+        <div
+          className={cx(styles['stream'])}
+          aria-busy={waits || p.busy}
+          data-old={p.old ? '' : undefined}
+        >
+          {p.pager !== null && (
+            <LogStream
+              pager={p.pager}
+              label={t('explore.logs.stream.label')}
+              compact={phone}
+              toolsIn={roomy ? tools : null}
+              wrap={params.wrap}
+              onWrapChange={(wrap) => {
+                onParams({ wrap });
+              }}
+              minimap={params.minimap}
+              prettify={params.prettify}
+              dedupe={params.dedupe}
+              mode={params.mode}
+              patternBaseline={params.patternBaseline}
+              {...change}
+              patternsApi={p.patternsApi}
+              onDirectionChange={(dir) => {
+                onParams({ dir });
+              }}
+              onRerun={p.onRerun}
+              empty={p.empty}
+              {...(onInspect === undefined ? {} : { onInspect })}
+            />
+          )}
+          {waits && params.mode === 'lines' && <LinesSkeleton />}
+          {p.pager === null && waits && (
+            <p role="status" className={cx(styles['srOnly'])}>
+              {t('logs.loading')}
+            </p>
+          )}
+          {p.over}
+        </div>
       </div>
-    </section>
+    </Section>
   );
 }

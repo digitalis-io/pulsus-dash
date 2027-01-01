@@ -204,7 +204,7 @@ property) and answers `{"policy": RetentionPolicy, "changed": bool}`. The same c
 and answers `changed: false`.
 
 For `audit`, a class shorter than the one now needs a `"confirm"` beside it. Without it nothing is written, and the answer is a 409 with `hint.confirm`, the text to send back, and what would go: `hint.floor`, the time before which entries are hidden, and `hint.entries`, how many, counted up to 1,000,000
-(`hint.more` is `true` beyond that), and `hint.back_days`. The text names the class that it has now and the floor: with another class by then, or after a day, it is refused again.
+(`hint.more` is `true` beyond that), and `hint.back_days`. The text names the class that it has now and the floor: with another class by then, or after a day, it is refused again. So it is if the class in the request would by then be a longer one: nobody was asked about that, and it would undo what somebody else has chosen. A longer class without `confirm` goes through.
 
 | Status | When |
 |---|---|
@@ -212,6 +212,7 @@ For `audit`, a class shorter than the one now needs a `"confirm"` beside it. Wit
 | 400 `/confirm retention.confirm.invalid` | `confirm` isn't a text |
 | 403 `token.not_allowed` | an access token changes `audit` |
 | 409 `retention.audit.confirm` | a shorter class of `audit` without the `confirm` for it |
+| 409 `retention.audit.changed` | a longer class of `audit` with a `confirm` for another class than it has now, which is in `hint.class` |
 | 400 `/class retention.class.invalid` | a non-integer class, or a class the domain does not offer |
 | 404 `retention.domain.unknown` | an unknown domain |
 | 413 | a body over 1 KiB |

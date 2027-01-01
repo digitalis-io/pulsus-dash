@@ -23,6 +23,7 @@ import { isApplePlatform } from '../../theme/platform';
 import { StateEncoding } from '../../theme/stateEncoding';
 import styles from './Alerts.module.css';
 import { LinkChip } from './RulesPage';
+import { relativeTime } from './shared/relativeTime';
 import { SilenceButton } from './silences/SilenceButton';
 
 /** How often the rule page asks what the last evaluation found. */
@@ -90,6 +91,29 @@ function NoDataChip({ head }: { readonly head: AlertRule }): JSX.Element | null 
   );
 }
 
+/** When the rule was changed and last evaluated: the list has no column for them in a narrow window. */
+function Times({ head }: { readonly head: AlertRule }): JSX.Element {
+  const { timeZone } = useTimeContext();
+  const { data: seen, dataUpdatedAt: readAt } = useSeen(head);
+  const updated = Date.parse(head.updatedAt);
+  const evaluated = seen.lastEvalAt;
+  const exact = (ms: number): string => `${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)}`;
+  return (
+    <span className={cx(styles['version'], styles['times'])} data-rule-times="">
+      <span data-relative-time="" title={exact(updated)}>
+        {ta('alerts.editor.updated', { time: relativeTime(updated, readAt, timeZone) })}
+      </span>
+      {evaluated === undefined ? (
+        <span>{ta('alerts.editor.neverEvaluated')}</span>
+      ) : (
+        <span data-relative-time="" title={exact(evaluated)}>
+          {ta('alerts.editor.evaluated', { time: relativeTime(evaluated, readAt, timeZone) })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function RuleEditorHead(p: {
   readonly head: AlertRule | null;
   readonly linkCount: number;
@@ -118,6 +142,7 @@ export function RuleEditorHead(p: {
         </span>
       )}
       {head !== null && <NoDataChip head={head} />}
+      {head !== null && <Times head={head} />}
       <span className={cx(styles['spacer'])} />
       {head !== null && (
         <SilenceButton

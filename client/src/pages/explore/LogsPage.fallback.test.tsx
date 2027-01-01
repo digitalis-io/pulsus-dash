@@ -50,14 +50,12 @@ describe('unit:logs-page', () => {
     expect(textbox().tagName).toBe('TEXTAREA');
     expect(textbox()).toHaveValue('{app="a"}');
     await waitFor(() => {
-      expect(runButton()).toBeEnabled();
-    });
-    await waitFor(() => {
       expect(s.logs).toHaveLength(1);
       expect(s.volume).toHaveLength(1);
     });
 
-    fireEvent.click(runButton());
+    expect(runButton()).toBeDisabled();
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });
@@ -69,6 +67,9 @@ describe('unit:logs-page', () => {
     });
 
     fireEvent.change(textbox(), { target: { value: '{app="b"}' } });
+    await waitFor(() => {
+      expect(runButton()).toBeEnabled();
+    });
     runKey({ ctrlKey: true });
     await waitFor(() => {
       expect(s.logs).toHaveLength(4);

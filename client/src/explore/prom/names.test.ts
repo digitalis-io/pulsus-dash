@@ -4,7 +4,7 @@ import type { ListedName } from '../../api/lists';
 import type { MetricKind } from '../metricKind';
 import { pickMetrics } from './lists';
 import { metricOf, metricsOf } from './metrics';
-import { familyOf, findNames, marked } from './names';
+import { cutsOf, familyOf, findNames, marked } from './names';
 
 const entry = (name: string, type: MetricKind, more: Partial<ListedName> = {}): ListedName => ({
   ...{ name, type, uses: 0, checked: true, many: false, series: { n: 3, is: 'exact' } },
@@ -110,5 +110,40 @@ describe('unit:prom-lists metrics', () => {
       90,
       null,
     ]);
+  });
+});
+
+describe('unit:prom-lists cuts', () => {
+  const cut = (all: readonly string[], room = 22) => {
+    const at = cutsOf(all, room);
+    return all.map((n) => n.slice(at.get(n) ?? 0));
+  };
+
+  it('a name that fits has no second part, a long one begins it at a word', () => {
+    expect([...cutsOf(['up', 'http_requests_total'], 22)]).toEqual([]);
+    expect(cut(['kube_pod_container_status_restarts_total'])).toEqual(['restarts_total']);
+  });
+
+  it('two that differ in the middle keep what tells them apart', () => {
+    expect(
+      cut([
+        'container_network_receive_bytes_total',
+        'container_network_transmit_bytes_total',
+        'container_network_receive_errors_total',
+      ]),
+    ).toEqual(['receive_bytes_total', 'transmit_bytes_total', 'errors_total']);
+  });
+
+  it('a part too long for the room begins with what differs', () => {
+    const [a, b] = cut([
+      'workload_running_first_aaaaaaaaaaaaaaaaa_bytes_total',
+      'workload_running_other_aaaaaaaaaaaaaaaaa_bytes_total',
+    ]);
+    expect(a).toMatch(/^first_/);
+    expect(b).toMatch(/^other_/);
+  });
+
+  it('one word without an end of its own is cut before its last letters', () => {
+    expect(cut(['abcdefghijklmnopqrstuvwxyz'])).toEqual(['stuvwxyz']);
   });
 });

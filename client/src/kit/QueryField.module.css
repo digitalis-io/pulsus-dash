@@ -1,0 +1,92 @@
+.queryField {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/*
+ * The query editor (owner decision 2026-12-01): 3 lines tall at least, it grows with its text up
+ * to 40 % of the left column (of the workspace when narrow), then scrolls; long lines wrap. Its
+ * foot drags to resize it: once dragged, its own height holds and the cap no longer applies.
+ */
+.queryEditor {
+  --query-editor-max-height: none;
+
+  display: grid;
+  min-height: calc(var(--font-size-md) * var(--line-height-normal) * 3 + 2 * var(--space-2));
+  max-height: max(
+    calc(var(--font-size-md) * var(--line-height-normal) * 3 + 2 * var(--space-2)),
+    40cqh
+  );
+  overflow: hidden auto;
+  border: var(--border-hairline) solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  resize: vertical;
+}
+
+.queryEditor:focus-within {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+/* On a query page: as high as its text, and one line of it at least. */
+.queryEditor.low {
+  --syn-metric: var(--query-metric);
+
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(var(--space-16) * 2);
+  font-variant-ligatures: none;
+  resize: none;
+}
+
+.line {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.row {
+  display: flex;
+  gap: var(--space-1);
+  align-items: flex-start;
+}
+
+.waits {
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+  overflow-wrap: anywhere;
+}
+
+.waits > span {
+  color: var(--text-muted);
+}
+
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.said:not(:has(*)) {
+  display: none;
+}
+
+.said p {
+  margin: 0;
+}
+
+.said [role='alert'] {
+  color: var(--text);
+}

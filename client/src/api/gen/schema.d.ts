@@ -6179,11 +6179,11 @@ export interface components {
             current?: components["schemas"]["SavedQuery"];
         };
         /** @enum {string} */
-        SavedQueryLang: "promql" | "logql";
+        SavedQueryLang: "promql" | "logql" | "traceql";
         /** @description What the address of a query page says, in named fields. All texts together have at most 65,536 bytes. The syntax of a query is not checked. */
         SavedQuerySpec: {
             lang: components["schemas"]["SavedQueryLang"];
-            /** @description Their refs ascend. LogQL has one, A */
+            /** @description Their refs ascend. LogQL and TraceQL have one, A */
             queries: components["schemas"]["SavedQueryText"][];
             filters?: components["schemas"]["LabelFilters"];
             /** @description PromQL only */
@@ -6228,6 +6228,11 @@ export interface components {
                  * @enum {string}
                  */
                 baseline?: "prev" | "1d";
+            };
+            /** @description TraceQL only */
+            traces?: {
+                /** @description What the rows of the list are told apart by, as TraceQL writes it: `name`, `kind`, `status`, or an attribute with its scope such as `resource.service.name`; absent: the page chooses */
+                by?: string;
             };
         };
         SavedQueryText: {
@@ -7671,7 +7676,7 @@ export interface components {
         RetentionPut: {
             /** Format: int64 */
             class: number;
-            /** @description For a shorter class of the audit log: hint.confirm of the 409 that says what would go */
+            /** @description For a shorter class of the audit log: hint.confirm of the 409 that says what would go. Leave it out for a longer one */
             confirm?: string;
         };
         RetentionSaveResult: {
@@ -12573,8 +12578,8 @@ export interface operations {
     listSavedQueries: {
         parameters: {
             query?: {
-                /** @description Only those of this language; absent, of both */
-                lang?: "promql" | "logql";
+                /** @description Only those of this language; absent, of all */
+                lang?: "promql" | "logql" | "traceql";
             };
             header?: never;
             path?: never;
@@ -15094,7 +15099,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written */
+            /** @description A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Or a confirm for another class than it has now, which would make the time longer (hint.reason retention.audit.changed): hint.class is the class now. Nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;

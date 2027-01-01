@@ -11,7 +11,8 @@ const WITHOUT = 'Without edge, about 40 % of the log data: too many streams to r
 const q = (page: Page) => searchOf(page)['q'];
 const rows = (page: Page) =>
   page.getByRole('list', { name: 'Log lines' }).locator('[data-log-row]');
-const add = (page: Page) => page.getByRole('button', { name: 'Text', exact: true });
+/** The empty row, which is always there. */
+const add = (page: Page) => page.locator('input[data-line-new]');
 
 test.describe('e2e:logs-open', () => {
   for (const width of [1440, 390])
@@ -69,9 +70,9 @@ test.describe('e2e:logs-open looks', () => {
         await expect.poll(() => q(page)).toBe(ALL);
         expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
         // The hint of the pointer is there for a screen reader too, and how many lines there are is said.
-        const card = page.locator('section[aria-labelledby="log-lines-title"]');
+        const card = page.locator('section[data-lines]');
         await expect(card).toContainText('Others may exist. The source can’t say.');
-        await expect(card.getByRole('status').first()).toContainText('newest first');
+        await expect(card.getByRole('status').first()).toContainText(/^[\d,]+ (loaded|log lines)$/);
         if (width === 390) {
           await page.getByRole('button', { name: 'Fields', exact: true }).click();
           await expect(page.getByRole('dialog', { name: 'Fields' })).toBeVisible();

@@ -455,7 +455,10 @@
   position: relative;
   flex: 1;
   min-height: calc(var(--space-16) * 5);
+  /* Inside the ring of its section. */
+  margin: 0 var(--border-hairline) var(--border-hairline);
   overflow: hidden;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   border-top: var(--border-hairline) solid var(--hairline);
   background: var(--code-surface);
   user-select: none;

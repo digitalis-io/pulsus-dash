@@ -32,7 +32,7 @@ func savedQueryArea(personal bool) core.SavedQueryArea {
 	return core.SavedQueryShared
 }
 
-// SavedQueryWrite is what a create and a change write. Owner is uuid.Nil for Shared.
+// SavedQueryWrite is what a create and a change write. Owner is uuid.Nil for Shared. Spec is nil in a change that leaves the stored one.
 type SavedQueryWrite struct {
 	ID    uuid.UUID
 	Owner uuid.UUID

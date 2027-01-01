@@ -49,6 +49,7 @@ import { compactRowPx } from './compactRow';
 import { DerivedLogList, type DerivedLogListHandle } from './DerivedLogList';
 import { lineRowsOf, type LogRow } from './logBuffer';
 import { LogToolbar } from './LogToolbar';
+import { LineRoomContext } from './lineParts';
 import { LogMinimap, type ErrorStep, type LogMinimapHandle } from './LogMinimap';
 import { LogScrollbar, type LogScrollbarHandle } from './LogScrollbar';
 import { heldSource, sequenceSource } from './minimap';
@@ -125,6 +126,8 @@ export interface LogStreamProps {
   readonly onWrapChange: (wrap: boolean) => void;
   /** On a phone the tools take two rows (`LogToolbar`). */
   readonly compact?: boolean;
+  /** Where the tools stand instead of over the lines: the head of a page's box. */
+  readonly toolsIn?: HTMLElement | null;
   /** The minimap column (T26-001); default true. */
   readonly minimap?: boolean;
   /** The Display menu's Minimap item (T26-010); absent: no Minimap item. */
@@ -179,6 +182,7 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
     level: levelDisplay = 'tag',
     onWrapChange,
     compact = false,
+    toolsIn = null,
     minimap = true,
     onMinimapChange,
     prettify = false,
@@ -789,152 +793,157 @@ export function LogStream(props: LogStreamProps): JSX.Element | null {
 
   const nothing = nothingIn(state) && !patterns;
   return (
-    <div
-      className={cx(styles['root'])}
-      data-wrap={wrap ? 'true' : 'false'}
-      data-compact={compact ? (wrapLines ? 'whole' : 'cut') : undefined}
-      data-log-stream=""
-      data-empty={nothing ? '' : undefined}
-    >
-      <LogToolbar
-        filterText={filterText}
-        onFilterText={onFilterText}
-        count={
-          filter === null
-            ? null
-            : t('logs.filter.count', {
-                n: COUNT.format(matchCount),
-                total: COUNT.format(heldCount),
-              })
-        }
-        scanning={filtering && !filterDone}
-        direction={pager.input.direction}
-        onDirectionChange={onDirectionChange}
-        wrap={wrapLines}
-        onWrapChange={onWrapChange}
-        compact={compact}
-        display={{
-          minimap,
-          prettify,
-          dedupe,
-          context,
-          onContextChange: setContext,
-          contextDisabled: !filtering,
-          ...(onMinimapChange === undefined ? {} : { onMinimapChange }),
-          ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
-          ...(onDedupeChange === undefined ? {} : { onDedupeChange }),
-        }}
-        {...(onModeChange === undefined || patternsApi === undefined
-          ? {}
-          : {
-              patterns: {
-                mode: shownMode,
-                onModeChange,
-                baseline: patternBaseline,
-                onBaselineChange: onPatternBaselineChange ?? noBaselineChange,
-                sort,
-                onSortChange: setSort,
-              },
-            })}
-      />
-      <div className={cx(styles['body'])}>
-        <div
-          className={cx(styles['lists'])}
-          data-log-lists=""
-          inert={patterns}
-          data-fade={!patterns && modeFade ? '' : undefined}
-        >
-          {/* Enter on the region focuses its first visible row (T25 §4.2). */}
-          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+    <LineRoomContext.Provider value={wrap ? null : perLine}>
+      <div
+        className={cx(styles['root'])}
+        data-wrap={wrap ? 'true' : 'false'}
+        data-compact={compact ? (wrapLines ? 'whole' : 'cut') : undefined}
+        data-log-stream=""
+        data-empty={nothing ? '' : undefined}
+      >
+        <LogToolbar
+          place={toolsIn}
+          filterText={filterText}
+          onFilterText={onFilterText}
+          count={
+            filter === null
+              ? null
+              : t('logs.filter.count', {
+                  n: COUNT.format(matchCount),
+                  total: COUNT.format(heldCount),
+                })
+          }
+          scanning={filtering && !filterDone}
+          direction={pager.input.direction}
+          onDirectionChange={onDirectionChange}
+          wrap={wrapLines}
+          onWrapChange={onWrapChange}
+          compact={compact}
+          display={{
+            minimap,
+            prettify,
+            dedupe,
+            context,
+            onContextChange: setContext,
+            contextDisabled: !filtering,
+            ...(onMinimapChange === undefined ? {} : { onMinimapChange }),
+            ...(onPrettifyChange === undefined ? {} : { onPrettifyChange }),
+            ...(onDedupeChange === undefined ? {} : { onDedupeChange }),
+          }}
+          {...(onModeChange === undefined || patternsApi === undefined
+            ? {}
+            : {
+                patterns: {
+                  mode: shownMode,
+                  onModeChange,
+                  baseline: patternBaseline,
+                  onBaselineChange: onPatternBaselineChange ?? noBaselineChange,
+                  sort,
+                  onSortChange: setSort,
+                },
+              })}
+        />
+        <div className={cx(styles['body'])}>
           <div
-            ref={viewportRef}
-            className={cx(styles['scroller'])}
-            data-log-scroller=""
-            inert={derived}
-            role="region"
-            aria-label={label}
-            // A scrollable region is a tab stop (as SeriesTable).
-            // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-            tabIndex={0}
-            onKeyDown={onScrollerKey}
+            className={cx(styles['lists'])}
+            data-log-lists=""
+            inert={patterns}
+            data-fade={!patterns && modeFade ? '' : undefined}
           >
+            {/* Enter on the region focuses its first visible row (T25 §4.2). */}
+            {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
             <div
-              ref={listRef}
-              className={cx(styles['list'])}
-              role="list"
+              ref={viewportRef}
+              className={cx(styles['scroller'])}
+              data-log-scroller=""
+              inert={derived}
+              role="region"
               aria-label={label}
-              data-log-rows=""
+              // A scrollable region is a tab stop (as SeriesTable).
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              onKeyDown={onScrollerKey}
             >
-              <div ref={layerRef} className={cx(styles['layer'])} data-log-layer="">
-                {rows}
+              <div
+                ref={listRef}
+                className={cx(styles['list'])}
+                role="list"
+                aria-label={label}
+                data-log-rows=""
+              >
+                <div ref={layerRef} className={cx(styles['layer'])} data-log-layer="">
+                  {rows}
+                </div>
               </div>
             </div>
+            {derived && (
+              <DerivedLogList
+                pager={pager}
+                state={state}
+                seq={seq}
+                version={shown.version}
+                stages={shown.stages}
+                dedupe={dedupe}
+                resetKey={stage.key}
+                anchorOrd={stage.anchor}
+                label={filtering ? t('logs.filter.listLabel', { label, q: filterText }) : label}
+                wrap={wrap}
+                compact={!compact ? null : wrapLines ? 'whole' : 'cut'}
+                prettify={prettify}
+                perLine={perLine}
+                tz={tz}
+                selection={selection}
+                onRerun={onRerun}
+                level={levelDisplay}
+                rowLabels={rowLabels}
+                enabled={!patterns}
+                onView={onDerivedView}
+                onShown={setDerivedShown}
+                ref={derivedRef}
+                {...(onFrame === undefined ? {} : { onFrame })}
+                {...(onInspect === undefined ? {} : { onInspect })}
+              />
+            )}
           </div>
-          {derived && (
-            <DerivedLogList
+          {nothing && (
+            <div className={cx(styles['noData'])}>
+              {empty ?? <NoData detail={t('logs.empty')} />}
+            </div>
+          )}
+          {minimap ? (
+            <LogMinimap
+              ref={minimapRef}
+              source={minimapSource}
+              onJump={onMinimapJump}
+              onPress={onPress}
+              onErrorStep={onMinimapStep}
+              fadeIn={minimapFade}
+              inert={patterns}
+            />
+          ) : (
+            <LogScrollbar
+              ref={scrollbarRef}
+              onSeek={onSeek}
+              onPage={onPage}
+              onPress={onPress}
+              inert={patterns}
+            />
+          )}
+          {patterns && patternsApi !== undefined && (
+            <PatternLayer
               pager={pager}
-              state={state}
-              seq={seq}
-              version={shown.version}
-              stages={shown.stages}
-              dedupe={dedupe}
-              resetKey={stage.key}
-              anchorOrd={stage.anchor}
-              label={filtering ? t('logs.filter.listLabel', { label, q: filterText }) : label}
-              wrap={wrap}
-              compact={!compact ? null : wrapLines ? 'whole' : 'cut'}
-              prettify={prettify}
-              perLine={perLine}
-              tz={tz}
-              selection={selection}
-              onRerun={onRerun}
-              level={levelDisplay}
-              rowLabels={rowLabels}
-              enabled={!patterns}
-              onView={onDerivedView}
-              onShown={setDerivedShown}
-              ref={derivedRef}
-              {...(onFrame === undefined ? {} : { onFrame })}
-              {...(onInspect === undefined ? {} : { onInspect })}
+              api={patternsApi}
+              baseline={patternBaseline}
+              sort={sort}
+              fade={modeFade}
+              compact={compact}
             />
           )}
         </div>
-        {nothing && (
-          <div className={cx(styles['noData'])}>{empty ?? <NoData detail={t('logs.empty')} />}</div>
-        )}
-        {minimap ? (
-          <LogMinimap
-            ref={minimapRef}
-            source={minimapSource}
-            onJump={onMinimapJump}
-            onPress={onPress}
-            onErrorStep={onMinimapStep}
-            fadeIn={minimapFade}
-            inert={patterns}
-          />
-        ) : (
-          <LogScrollbar
-            ref={scrollbarRef}
-            onSeek={onSeek}
-            onPage={onPage}
-            onPress={onPress}
-            inert={patterns}
-          />
-        )}
-        {patterns && patternsApi !== undefined && (
-          <PatternLayer
-            pager={pager}
-            api={patternsApi}
-            baseline={patternBaseline}
-            sort={sort}
-            fade={modeFade}
-            compact={compact}
-          />
-        )}
+        <span className={cx(styles['srOnly'])} aria-live="polite" data-log-filter-live="">
+          {filterLive}
+        </span>
       </div>
-      <span className={cx(styles['srOnly'])} aria-live="polite" data-log-filter-live="">
-        {filterLive}
-      </span>
-    </div>
+    </LineRoomContext.Provider>
   );
 }

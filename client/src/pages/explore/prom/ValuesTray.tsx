@@ -2,7 +2,7 @@
  * The values (T09 §4.9): of the label in hand, those ticked on top, each with its series; without one the first of each
  * label. Typing finds any value, however many there are.
  */
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useContext, useEffect, useMemo, useState, type JSX } from 'react';
 import type { ListCount, ListedValue } from '../../../api/lists';
 import type { FacetValues } from '../../../api/promBrowse';
 import type { Refusal } from '../../../editor/lang/promql/edit';
@@ -15,17 +15,19 @@ import { useNumbers } from '../../../explore/lists/useNumbers';
 import { filtersOf, matchersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
 import { GROUP_VALUES, type LabelNumbers } from '../../../explore/prom/lists';
-import { marked } from '../../../explore/prom/names';
+import { cutsOf, marked } from '../../../explore/prom/names';
 import { conditionWords } from '../../../explore/prom/words';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
+import { CutName } from '../browse/CutName';
 import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
+import { afterGone, TraysContext } from '../browse/traysContext';
 import { useEnter } from '../browse/useEnter';
 import { atOf, hasMetric, type Browsing } from './browsing';
 import { PatternForm } from './fields/PatternForm';
@@ -75,6 +77,8 @@ export interface ValuesTrayProps {
   readonly labels: readonly LabelNumbers[] | null;
   /** The metric has the label in hand; true without a metric. */
   readonly has: boolean;
+  /** Without a metric, how many have what is chosen; null: nothing is, or nobody knows. */
+  readonly nMetrics: ListCount | null;
   /** The values of the label in hand on the metric, those with the words when there are some; null while they are read. */
   readonly values: FacetValues | null;
   /** Without a label in hand, the first values of the labels on the metric. */
@@ -109,7 +113,50 @@ function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | 
   return (n) => (n === null ? undefined : n / most);
 }
 
+/** About as many letters of a name stand beside the title, and of its end. */
+const ROOM = 16;
+const END = 9;
+
+/** Of what the values are: of the label in hand; else of the metric, or of those that have what is chosen. */
+function Within({
+  label,
+  named,
+  n,
+}: {
+  readonly label: string | null;
+  readonly named: readonly string[];
+  readonly n: ListCount | null;
+}): JSX.Element {
+  const name = label ?? (named.length === 1 ? named[0] : undefined);
+  if (name === undefined) {
+    const of = named.length === 0 ? n : ({ n: named.length, is: 'exact' } as const);
+    return (
+      <>
+        {of === null
+          ? tq('values.any')
+          : of.n === 1 && of.is === 'exact'
+            ? tq('values.in.one')
+            : tq('values.in.n', { n: countWords(of) })}
+      </>
+    );
+  }
+  const text =
+    label === null ? tq('values.in', { metric: name }) : tq('values.of', { label: name });
+  const word = cutsOf([name], ROOM).get(name);
+  // A long last word is cut too: both ends of it would leave nothing to read.
+  const at = word === undefined ? undefined : Math.max(word, name.length - END);
+  return (
+    <span className={cx(styles['beside'], styles['twoParts'])} data-tip={text} data-tip-cut="">
+      <CutName
+        pieces={[{ text, hit: false }]}
+        at={at === undefined ? undefined : text.length - name.length + at}
+      />
+    </span>
+  );
+}
+
 export function ValuesTray(p: ValuesTrayProps): JSX.Element {
+  const trays = useContext(TraysContext);
   const { b, own, hand, labels, values, examples, numbers, ofMetric, onSight, failedGroups } = p;
   const h = usePhone() ? 38 : 28;
   // A search over everything looks in every label.
@@ -563,28 +610,22 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   return (
     <Tray
       kind="value"
-      name={tq('values')}
-      title={
-        label === null ? (
-          <span>{tq('values')}</span>
-        ) : (
-          <>
-            <span data-tip={label} data-tip-cut="">
-              {label}
-            </span>
-            <SmallButton
-              icon="x"
-              aria-label={tq('values.all')}
-              data-tip={tq('values.all')}
-              onClick={() => {
-                p.onHand(null);
-              }}
-            />
-          </>
+      name={label === null ? tq('values') : tq('values.of.name', { label })}
+      title={<span>{tq('values')}</span>}
+      count={<Within label={label} named={b.named} n={p.nMetrics} />}
+      undo={
+        label === null ? null : (
+          <SmallButton
+            icon="x"
+            aria-label={tq('values.all')}
+            data-tip={tq('values.all')}
+            onClick={() => {
+              p.onHand(null);
+              afterGone(() => trays.into('value'));
+            }}
+          />
         )
       }
-      // The label's own row has the number; beside its name there is seldom room for one.
-      count={label === null ? tq('values.any') : null}
       search={{
         value: own,
         onChange: (w) => {

@@ -375,7 +375,7 @@ describe('disabled buttons (#763 review r1)', () => {
   };
 
   it.each(['dark', 'light'] as const)('%s: a disabled primary button can be read', (theme) => {
-    const fill = fillOf('.primary[data-disabled]') ?? fillOf('.primary') ?? '';
+    const fill = fillOf(".primary:is([data-disabled], [aria-disabled='true'])") ?? '';
     const got = ratio(stack(theme, 'text-muted'), stack(theme, fill));
     expect(got, `text-muted on ${fill}`).toBeGreaterThanOrEqual(4.5);
   });

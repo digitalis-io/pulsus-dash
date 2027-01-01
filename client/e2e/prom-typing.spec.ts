@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { open, searchOf } from './helpers.ts';
+import { addFunction } from './promLists.ts';
 
 const QUERIES = [
   'up{job="shop"}',
@@ -78,10 +79,7 @@ test('e2e:prom-typing at the speed of a person, while completion offers its own'
 
 test('e2e:prom-typing after a press: "…" gives way to what is typed in it', async ({ page }) => {
   await open(page, '/t/demo/query/promql?from=now-1h&to=now&refresh=off');
-  await page
-    .locator('[data-tray="function"]')
-    .getByRole('button', { name: /^max, / })
-    .click();
+  await addFunction(page, /^max, /);
   await expect.poll(() => searchOf(page)['q']).toBe('max({})');
   const field = page.getByRole('textbox', { name: 'PromQL query' });
   await expect(field).toHaveText('max(…)');

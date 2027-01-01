@@ -147,6 +147,7 @@ isn't the one for the number 1. What can't be read says nothing.
 - **Each answer is kept with what it was asked for** (`Asked`, `useLast` in `useFind.ts`): the query, the time as it is written, a selection, and its own from and to. It stays until the next answer or failure. Is it of something else than what is asked for now, it is drawn pale (`data-old`) with its own time and rates; after a refresh it isn't. The day before is compared only with the rows that it belongs to. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.
 - What an answer says of itself (`warnings`, `infos`) stands in its own part: under the list, beside the number of the picture, above the traces, in the menu of attributes. A day before whose count stopped early (`stopped`) isn't compared with; one with values left out is, and the list says so.
 - A selection that cuts a cell or has time outside of the picture isn't counted by the picture: the search is asked for 1,000 then, and its answer says how many there are.
+- Nothing in the head of the picture may move it while somebody drags: where the head is narrower than 640 px the tools of a selection have a line of their own from the beginning, which the hint stands in until then.
 - A press on "only" drops the selection with the same step of the address, so pressing twice adds nothing.
 
 Not built yet: what is different about a selection, who held each trace, and the picture in 3D.

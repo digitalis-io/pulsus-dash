@@ -1,0 +1,34 @@
+/* A row of a list in the colour of its state (`StateEncoding`): an edge, and its light on the row. */
+.lit {
+  position: relative;
+  isolation: isolate;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: inset calc(var(--border-hairline) * 3) 0 0 var(--state-colour);
+}
+
+.lit::after,
+.litCard::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 var(--border-hairline);
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--state-colour), transparent);
+  content: '';
+  opacity: var(--opacity-threshold-area);
+  pointer-events: none;
+}
+
+/* On a card (`panelCard`), which keeps its own shadow and corners. */
+.litCard {
+  position: relative;
+  isolation: isolate;
+}
+
+.litCard::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: calc(var(--border-hairline) * 3);
+  background: var(--state-colour);
+  content: '';
+}

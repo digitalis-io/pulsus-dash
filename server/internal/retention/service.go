@@ -106,7 +106,7 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) ([]core.Retentio
 // reads use the new floor.
 //
 // A shorter class of the audit log needs the confirm of the *core.RetentionConfirmError that it is without, which says what would go; nothing is written. One of another class, or of
-// more than a day ago, is refused again. It hides that at once, and for
+// more than a day ago, is refused again; for a class that is longer than the one now by a *core.RetentionChangedError, as nobody was asked about that. It hides that at once, and for
 // core.AuditRetentionBack nothing of it is dropped and a longer class brings it back.
 func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm string) (core.RetentionPolicy, bool, error) {
 	spec, err := core.RetentionSpec(d)
@@ -132,6 +132,9 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			return nil
 		}
 		from = cur.Class
+		if of, _, _ := strings.Cut(confirm, "@"); d == core.RetentionAudit && class > from && confirm != "" && of != strconv.FormatInt(from, 10) {
+			return &core.RetentionChangedError{Class: from}
+		}
 		if d == core.RetentionAudit && class < from {
 			floor, _, err := tx.AuditEntriesGoing(ctx, class, 0)
 			if err != nil {

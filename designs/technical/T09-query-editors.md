@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.49-rc · 2027-01-01 |
+| **Version** | 1.55-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -86,7 +86,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-091](../product/04-surfaces.md#srf-091--lists-of-any-size) | §4.9 (the metrics page) | `unit:use-list`, `unit:metric-book`, `unit:prom-lists-honest`; `e2e:prom-page-reads`: of 2,000 metrics the first hundred is read, and each further page once |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
-| [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, the strip, keys, tabs, a board's filters; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
+| [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, keys, the sheet of a narrow window, a board's filters; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019, T09-027, T09-029, T09-030 | `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open`: nothing has to be chosen first; `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `e2e:log-line-texts`: text in the lines; `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches; `unit:logql-count`, `prop:logql-count`: counts are read and changed by the same presses |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -524,7 +524,7 @@ without the query (AI-031).
 
 ### 4.9 PromQL without its language: the text is the only query
 
-The PromQL page has four lists beside the text: metrics, labels, values and functions (SRF-029). There is no model behind
+The PromQL page has four lists for its text (SRF-029): metrics, labels and values at the left, and the functions behind a button over the page. There is no model behind
 them and no toggle. **The lists are a reading of the text, and every press is an edit of it.** *(Rewritten 1.27-rc; it was a
 builder with a printer, which would lose comments and what is written by hand.)*
 
@@ -572,7 +572,7 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
 
 **A label of another metric** is written as `x * on (p) group_left (n) group by (p, n) (b)`. `group` is 1 whatever the metric is, so a press for a label never changes the values. In a text, `max by (…)` round a metric named `_info`, or that metric alone, is read as the same; with any other metric it multiplies, and shows so. It is offered only if it has one value for every pair, among the labels and by name. The one side of a join keeps one line for each pair: a press that would give it several is refused.
 
-**The functions show as rows**, in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
+**The functions show over the page**, a chip each (*a row* here), in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
 a day ago. In the last two both sides are the same but for what is compared, so they show once and are changed together, also when an average is compared with before; what can't go from all of them is refused. A row can be moved where the order of work allows it; where not, it says why.
 
 **The limit of a bucket** (`le`) is a label like any other where no percentile needs it. Under one it stays, unseen.
@@ -580,6 +580,9 @@ a day ago. In the last two both sides are the same but for what is compared, so 
 **Which lines a top keeps** (SRF-079) changes what is drawn, so the page has it, in one menu in the header of the chart and in plain words: *Top 5 by average*.
 
 **The unit of a rate**, `* 60` or `* 3600`, belongs to the rate: it changes with it, and goes with it, which is said.
+
+**What the lists say of themselves.** Each keeps its title. *Metrics* and *Labels* say how many they have, and of how many where the query narrows them and that is known; *Values* says what they are of: a label, a metric, so many metrics, any label. The values of one label are
+open only if somebody pressed it or the query filters by it. With a metric chosen its list is that one, and a press or a search brings back all others, also those that the filters leave out. Two long names that differ MUST NOT read the same where they are cut: they give way in the middle, and the chosen one shows whole.
 
 **What must hold after every press**, checked in one place on the text before and after: two sides that differed don't become the same, lines paired by a label
 included; labels that pair two sides are still on both, and not asked for values that exclude each other; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
@@ -596,9 +599,9 @@ rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. The rows of labels and values stay until the next ones are there: one that went from under the pointer would take the press with it. An auto-refresh reads the query alone, a hidden tab nothing.
 
-**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first). The chosen metrics have none: they have the large chart. They are read last of all, for what is in sight once it has rested for 200 ms, one read
 at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
-Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
+Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`, `e2e:prom-page-start`,
 `bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
 
 **Several queries** (SRF-030, up to six) are in one chart, each with a letter of its own, A to F, which stays when another one goes. Whatever is kept of a query (its last answer and earlier lines until the next come, the history of the field) is kept by its letter: nothing is ever shown or written under the letter of another. One of them is worked on: the lists, the functions and the field are about that one, whose letter is filled and stands beside its metric too. The others show as text; a press takes one in
@@ -608,7 +611,7 @@ those before it. Numbers in another unit than the first query's stand on the axi
 chart. An alert is about the query in hand; a panel takes those that are shown, four at most, each in its own unit where the kind of chart can, else as plain numbers. It is made only when each of them has answered what is asked now: one that is still read is waited for, one that failed must be hidden or taken out first, since its unit isn't known. What is drawn of each query, in which unit and on which axis, is worked out once, and the chart, the limit, an alert and a panel go by that.
 
 **An earlier time and a limit** are of the page and not of the text: `cmp` and `line` in the address. The lines of the earlier time are the same query over the window moved back, asked for once the present is there, so one query is two reads. They are found by their labels, drawn dashed in the colour of the line now and moved onto its times.
-Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which *Save* says.
+Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which the hints of both buttons say.
 
 **On a board** the panel draws what the page did, since the server plans both alike. What differs between the two is written into the panel: the label filters of the address as conditions of every selector; a counter that is drawn as it is
 (`rate=off`) in brackets, since only a bare one is rated; the kind that Auto chose, because a board's Auto chooses among fewer; the unit, which a board doesn't work out; for a top the way its lines are chosen; the table of the series as its legend, sorted as it was.
@@ -645,11 +648,11 @@ data. Test: `unit:prom-generic`.
 #### T09-022 — A saved query is the address in named fields
 **MUST** —
 
-1. What the PromQL or the LogQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
-   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with. A new key of either page MUST be
+1. What the PromQL, the LogQL or the TraceQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
+   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with; of traces what the rows of the list are told apart by. A new key of any of these pages MUST be
    saved or be named here as not saved.
-2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`). Every other key that isn't the page's own stays too.
-3. A blank query isn't saved. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
+2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`) or to see the picture of traces (`show`, `view`). A selection in that picture (`sel`) is a part of its time range: it isn't saved, is no change, and goes when a saved query is opened. Every other key that isn't the page's own stays too.
+3. A blank query isn't saved; but on the page that finds traces it is all requests, and saved as the text of that. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
 4. What the server refuses (a text that is too long, U+0000) MUST be sent as it stands and the refusal shown: nothing is cut or left out to get past it.
 5. `saved=<uid>.<etag>` in the address says which one was opened and in which state. A `saved` that can't be read says nothing, and the query runs all the same.
 
@@ -660,7 +663,7 @@ data. Test: `unit:prom-generic`.
    done all the same, and the state that a change has made is remembered beyond the page, for the tenant and the person, until a reload. The page has been left as soon as another one is asked for, also while that one's code is on its way.
 
 It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
-`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`, `unit:saved-own`.
+`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`, `unit:saved-traces`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`, `unit:saved-own`.
 
 #### T09-023 — The addresses of traces
 **MUST** — What a page of traces shows MUST be in its address, beside the shared keys of time, so that a link, Undo and a saved query give the same page back:
@@ -747,7 +750,11 @@ each that runs is one step of Undo.
 3. **A new row** goes behind the texts that are there and before the parsers, and after a stage that changes the line. Rows behind such a stage say that they look at the changed line.
 4. **What is surely wrong** in a pattern or an address, and an empty text, MUST be said at its field while it is typed, and MUST NOT be sent; what was typed stays. What isn't known to be wrong is sent, and the source's answer stands at the row when it is certain which one it is about.
 
-Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `e2e:log-line-texts`.
+5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
+   lines keep their room: at least 20 at 1440 × 900.
+6. **What is looked for is lit** in the lines, for every text of a row that isn't a *not*, and for a pattern that is a list of texts. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. Any other pattern is lit nowhere, and finds the same lines at the source. On a label's value a person's pattern MUST run in the browser only as a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted.
+
+Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts`.
 
 #### T09-030 — Nothing has to be chosen first
 **MUST** — The log page MUST open with the newest lines of everything (T07-042), their volume and fields, and show the query that runs. It MUST NOT ask for a service or label first as long as the source can answer without.
@@ -798,21 +805,25 @@ Tests: `unit:traces-find`, `unit:traces-find-page`, `prop:traces-box`, `e2e:trac
 
 ### 4.12 The frame of the query pages
 
-Metrics, logs and traces share one frame (SRF-093, [ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)). It knows no language: a page gives it the search, the board's filters, the actions, the columns, the text and the result.
+Metrics, logs and traces share one skeleton (SRF-093, [ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)). It knows no language: a page gives it what is asked, the board's filters, the actions, the text, the lists, the chart and the results.
 What can't be done is given as null, and its button is pale.
 
-**The columns** are four, each with a title, what is chosen in it in a few words, and its card. The words are a reading of the text like everything else: "by route", "service is checkout", "rate, sum". They stand on the strip, on the tabs of a
-phone, and are the description of the column for a screen reader. Whoever knows what is in the columns draws them, wherever in the page that is; they find the frame by a context.
+**Built as a board is.** The parts are those of boards, from the kit ([T08](T08-dom-component-kit.md) §4.7): the row over the page with its chips and actions, a section for each list, for the chart and for the results, the field of the panel editor for the text.
+A page draws no box of its own. Widths, gaps and order are the skeleton's; only the chart's height is the page's.
 
-**Folded** the cards are hidden and not taken down: they come back at the place where they were, and read nothing for rows that nobody sees. Each head stands where its column did. The focus goes from a column to its head and back; where a
-column has no rows yet, to its search.
+**The lists** stand at the left, one below the other, each in the hue of what it has: metrics, labels, values; the fields of log lines; what traces are listed by. Functions are chips of the query, with the list of them behind a button. The head has the number: "17 of 40" when the
+query has narrowed the list and all of them are known, else the number alone. A glass opens the search over the title; with words in it, it stays. Under 1,000 px the lists are a sheet from the bottom.
 
-**Keys** are the frame's. A sign that needs AltGr counts as the sign. With Ctrl, Alt or ⌘ it is the browser's.
+**Run** is pale as long as the query that is written is the one that shows. A button that turns pale under the focus hands it to the one before.
+
+**Folding** on metrics: a list by its arrow, all by `\`. A folded list reads nothing for rows that nobody sees, and a search opens it. A list that had the focus gives it to its arrow.
+
+**Keys** never act in a text field. A sign that needs AltGr counts as the sign. With Ctrl, Alt or ⌘ it is the browser's.
 
 **The switch** stands in the header in an element that a page may fill in place of its title. The title stays the heading, out of sight, and the menu's entry stays the one that is the current page. By the room that it has, it leaves out the
 names of the languages, then the words. In a window just wider than a phone's, with the menu open, it gives way: the menu has the same three. Who follows it by the keys finds the focus on the switch of the next page.
 
-Tests: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch`, `golden:prom-page`.
+Tests: `unit:query-frame`, `unit:query-switch`, `unit:query-sheet`, `unit:query-of-all`, `e2e:query-frame`, `e2e:query-switch`, `golden:prom-page`, `golden:traces-find`.
 
 ## 5. Interfaces
 
@@ -1078,3 +1089,9 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.47-rc | 2027-01-01 | New T09-027: a log query that counts is read and changed |
 | 1.48-rc | 2027-01-01 | New T09-030: the log page opens with the lines of everything |
 | 1.49-rc | 2027-01-01 | §4.9: the lists of the PromQL page are read page by page (SRF-091, T07-041) |
+| 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
+| 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
+| 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
+| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if it is a list of texts; on a label's value the browser runs one only as a flat row with two repeats at the most |
+| 1.54-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
+| 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |

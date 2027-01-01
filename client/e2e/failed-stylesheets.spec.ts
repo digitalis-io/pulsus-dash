@@ -14,8 +14,8 @@ const FROM = '2026-01-01T12:00:00.000Z';
 const TO = '2026-01-01T13:00:00.000Z';
 const WINDOW = `from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&refresh=off`;
 /** The stylesheets that the alert dialogs of a board share with the rule editor. */
-const ALERT_SHEETS = ['SeriesMatcher', 'condition'];
-const ALERT_CSS = /\/assets\/(?:SeriesMatcher|condition)-[^/]+\.css$/;
+const ALERT_SHEETS = ['SeriesMatcher', 'Alerts'];
+const ALERT_CSS = /\/assets\/(?:SeriesMatcher|Alerts)-[^/]+\.css$/;
 const STREAM_CSS = /\/assets\/LogStream-[^/]+\.css$/;
 
 const nav = (page: Page, name: string) =>
@@ -124,7 +124,7 @@ test.describe('e2e:failed-stylesheets', () => {
     await mark(page);
     const css = await abort(page, ALERT_CSS);
     await newRule(page).hover();
-    // The rules page has loaded `condition` itself, so at least the other.
+    // The rules page has loaded `Alerts` itself, so at least the other.
     await expect.poll(css.count).toBeGreaterThan(0);
     await page.waitForLoadState('networkidle');
     await css.end();

@@ -18,3 +18,6 @@ function mediaHook(query: string): () => boolean {
 /** The fields are a sheet from the bottom then. */
 export const useNarrow = mediaHook('(width < 1000px)');
 export const usePhone = mediaHook('(width < 700px)');
+
+/** Room for a row of tools in the head of the results, beside the lists. */
+export const useRoomy = mediaHook('(width >= 1280px)');

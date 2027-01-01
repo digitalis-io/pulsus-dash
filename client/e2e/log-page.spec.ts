@@ -143,7 +143,7 @@ test.describe('e2e:log-page', () => {
     await result(page);
     const places = () =>
       page.evaluate(() =>
-        ['[data-log-query]', '[data-logs-results]', '[data-log-stream]'].map((s) => {
+        ['[data-query]', '[data-explorer-results]', '[data-log-stream]'].map((s) => {
           const r = document.querySelector(s)?.getBoundingClientRect();
           return r === undefined ? null : [r.top, r.left, r.width, r.height].map(Math.round);
         }),
@@ -152,7 +152,7 @@ test.describe('e2e:log-page', () => {
     await box(page).press('Enter');
     await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "timeout"');
     // Its row is there at once; from then on nothing moves.
-    await expect(page.getByRole('group', { name: '1 of 1, contains timeout' })).toBeVisible();
+    await expect(page.getByRole('group', { name: '1 of 2, contains timeout' })).toBeVisible();
     const before = await places();
     await expect(rows(page)).toHaveCount(30);
     expect(await places()).toEqual(before);
@@ -239,8 +239,16 @@ test.describe('e2e:log-page', () => {
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('main *')]
+          // The levels of the volume are one line that scrolls by itself.
+          .filter((e) => e.closest('[data-levels]') === null)
+          // What is said to a screen reader alone is a pixel wide, and its words go on behind it.
+          .filter((e) => {
+            let up: HTMLElement | null = e.parentElement;
+            while (up !== null && up.offsetWidth > 1) up = up.parentElement;
+            return up === null;
+          })
           .filter((e) => e.getBoundingClientRect().right > innerWidth)
-          .map((e) => e.tagName),
+          .map((e) => e.outerHTML.slice(0, 200)),
       ),
     ).toEqual([]);
   });

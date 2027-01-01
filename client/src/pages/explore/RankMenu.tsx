@@ -13,6 +13,7 @@ import { Icon } from '../../kit/Icon';
 import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { Tooltip } from '../../kit/Tooltip';
+import styles from './Explore.module.css';
 import own from './prom/PromPage.module.css';
 
 export interface RankMenuProps {
@@ -51,7 +52,7 @@ export function RankMenu(p: RankMenuProps): JSX.Element | null {
             // The reason shows by the keys too.
             // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
             tabIndex={0}
-            className={cx(own['outcome'])}
+            className={cx(styles['outcome'])}
             aria-label={why}
             data-rank-note=""
           >
