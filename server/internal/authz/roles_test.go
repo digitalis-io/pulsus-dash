@@ -47,7 +47,7 @@ var rolePermissions = map[string][]core.Permission{
 	core.RoleViewer:    {"query.read", "board.read", "annotation.read", "alert.rule.read"},
 	core.RoleResponder: {"alert.ack", "alert.silence"},
 	core.RoleEditor:    {"board.write", "annotation.write", "alert.rule.write", "alert.contact.read", "alert.policy.read"},
-	core.RoleAdmin:     {"alert.contact.write", "alert.policy.write", "redaction.write", "retention.write", "user.manage"},
+	core.RoleAdmin:     {"alert.contact.write", "alert.policy.write", "redaction.write", "retention.write", "audit.read", "user.manage"},
 }
 
 // unit TestRoles (#60, ENT-003): each role holds exactly what the table says, through every question; nobody, an

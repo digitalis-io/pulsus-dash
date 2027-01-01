@@ -244,6 +244,9 @@ same host).
   produced, and a query may run for up to 120 s (`timeout_ms`, default 30 s): allow a read timeout
   of at least 120 s and do not buffer `/api/dash/v1/query/*` and `/api/dash/v1/traces/trace/*`: their answers
   come line by line (a trace says so with `X-Accel-Buffering: no`, which not every proxy heeds).
+- **HTTP/1.1 to the server.** Some proxies speak HTTP/1.0 to what is behind them unless told otherwise (`proxy_http_version 1.1` is such a setting). In HTTP/1.0 an answer that was broken off looks like one that
+  ended, so a download may look complete when it isn't. The [export of the audit log](../api/audit-log.md#all-of-it-as-a-file) says in its last line whether it is whole. Allow it an hour: no limit on the whole
+  answer below that, and don't buffer `/api/dash/v1/audit/export`.
 - **Compression.** The client's files are served pre-compressed (`br` and `gzip`) with strong
   ETags; the proxy need not compress them again.
 - **Path.** Serve the app at the root of its host name. A path prefix is not supported, so `serve`,

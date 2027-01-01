@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.58-rc · 2027-01-01 |
+| **Version** | 1.59-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -850,6 +850,7 @@ instead; the generated table is `internal/gateway/access.gen.go`, and a comma in
 allows the operation, beside its `x-permission` (#530: detach by `alert.rule.write` or
 `board.write`).)* *(2026-12-28, #60:)* `x-token` says whether an access token may call it: `any`, `user` (a person's only) or `none`. Every `x-access: session` MUST declare it; `user.manage` is
 always `none`; another permission is `any` unless it says less. `security` MUST say the same, or the generator fails. A closed route is 403 `token.not_allowed`.
+*(2027-01-01, #992:)* a refusal goes to the log and a counter at once, and to the audit log only as a sum, by T11-017: no refused request MUST wait for it.
 
 #### T06-030 — The routes of saved queries
 **MUST** — The routes of saved queries (SRF-083) MUST declare `query.read`, since everybody may keep their own. The service MUST ask `board.write` wherever a
@@ -1168,3 +1169,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.57-rc | 2027-01-01 | §5.1 row: a query of everything (T07-042) |
 | 1.56-rc | 2027-01-01 | §5.1: labels and values in the lists of any size (T07-041) |
 | 1.58-rc | 2027-01-01 | §5.1: attributes of traces and their values in the lists of any size (T07-041) |
+| 1.59-rc | 2027-01-01 | #992: T06-023 what the audit log has of refusals |

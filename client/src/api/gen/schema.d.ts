@@ -1266,6 +1266,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who changed what, and when
+         * @description The entries of the audit log, newest first (ENT-018). All filters hold together. Everybody who may read the log gets the same: of a board, folder or saved query that isn't in Shared now, or of which nobody can tell, an entry says only that it was changed (withheld). Hand-written handler; excluded from server generation.
+         */
+        get: operations["listAuditEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries of the audit log as a file
+         * @description All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The last line of csv is end and the number of entries. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can't be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.
+         */
+        get: operations["exportAuditEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/audit/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one entry of the audit log, with exactly what changed
+         * @description The entry with its diff. Hand-written handler; excluded from server generation.
+         */
+        get: operations["getAuditEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/retention": {
         parameters: {
             query?: never;
@@ -5438,10 +5498,10 @@ export interface components {
                 order: "asc" | "desc";
             };
         };
-        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system */
+        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token */
         Author: {
             /** @enum {string} */
-            kind: "local" | "user" | "service_account" | "system";
+            kind: "local" | "user" | "service_account" | "system" | "nobody";
             name: string;
             /** Format: uuid */
             id?: string;
@@ -5587,6 +5647,86 @@ export interface components {
              * @description How many facts were left out
              */
             more: number;
+        };
+        /**
+         * @description What kind of change an action is
+         * @enum {string}
+         */
+        AuditChange: "create" | "change" | "delete" | "restore" | "alert" | "access" | "system";
+        /**
+         * @description What kind of thing an entry is about
+         * @enum {string}
+         */
+        AuditKind: "alert_instance" | "alert_rule" | "annotation" | "board" | "contact_point" | "data_key" | "folder" | "incident" | "notification_policy" | "notification_template" | "organisation" | "redaction_policy" | "retention_policy" | "saved_query" | "secret" | "service_account" | "silence" | "token" | "user";
+        /**
+         * @description Every action that the log can have
+         * @enum {string}
+         */
+        AuditAction: "board.create" | "board.update" | "board.move" | "board.uid.free" | "board.delete" | "board.restore" | "board.undelete" | "folder.create" | "folder.rename" | "folder.move" | "folder.uid.free" | "folder.delete" | "alert_rule.create" | "alert_rule.import.create" | "alert_rule.update" | "alert_rule.pause" | "alert_rule.resume" | "alert_rule.pin" | "alert_rule.detach" | "alert_rule.resync" | "alert_rule.import.update" | "alert_rule.delete" | "alert_rule.restore" | "alert_rule.import.restore" | "contact_point.create" | "contact_point.update" | "contact_point.uid.free" | "contact_point.delete" | "contact_point.restore" | "contact_point.test" | "notification_template.create" | "notification_template.update" | "notification_template.delete" | "notification_policy.create" | "notification_policy.update" | "notification_policy.import" | "redaction_policy.create" | "redaction_policy.update" | "retention_policy.update" | "retention_policy.converge" | "saved_query.create" | "saved_query.update" | "saved_query.delete" | "annotation.create" | "annotation.delete" | "silence.create" | "silence.update" | "silence.extend" | "silence.end" | "user.create" | "user.update" | "user.password_reset" | "user.password_change" | "user.boards_share" | "user.boards_delete" | "service_account.create" | "service_account.update" | "token.create" | "token.revoke" | "token.refused" | "secret.create" | "secret.set" | "secret.replace" | "secret.delete" | "alert.ack" | "alert.unack" | "incident.ack" | "incident.unack" | "incident.resolve" | "session.open" | "session.close" | "sign_in.refused" | "sign_in.on" | "sign_in.off" | "access.refused" | "audit.export" | "secret.kek_rewrap" | "secret.kek_relabel" | "secret.dek_retire";
+        AuditToken: {
+            /** Format: uuid */
+            id: string;
+            /** @description Absent for a token that ended more than 90 days ago */
+            name?: string;
+        };
+        AuditResource: {
+            /** @description An AuditKind */
+            kind: string;
+            /** @description Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
+             */
+            subject?: string;
+            /** @description Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used */
+            name?: string;
+            /** @description It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up */
+            exists?: boolean;
+        };
+        AuditEntry: {
+            /** @description The entry's time in microseconds since 1970, which no other entry has */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            actor: components["schemas"]["Author"];
+            token?: components["schemas"]["AuditToken"];
+            /** @description The network address that it came from, where the server knows it */
+            address?: string;
+            action: components["schemas"]["AuditAction"];
+            /** @enum {string} */
+            change: "create" | "change" | "delete" | "restore" | "alert" | "access" | "system";
+            resource: components["schemas"]["AuditResource"];
+            /**
+             * Format: int64
+             * @description The version of a board that the change made
+             */
+            version?: number;
+            /** @description What that version changed. Absent when it isn't known */
+            facts?: components["schemas"]["BoardChanges"];
+            /** @description A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together */
+            values?: Record<string, never>;
+            /** @description GET /audit/{id} has the diff */
+            hasDiff: boolean;
+            /** @description It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff */
+            withheld: boolean;
+            requestId?: string;
+            /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export */
+            diff?: unknown;
+        };
+        AuditExportEnd: {
+            /** @description Always true: the export is whole */
+            end: boolean;
+            /**
+             * Format: int64
+             * @description How many there are before this line
+             */
+            entries: number;
+        };
+        AuditList: {
+            items: components["schemas"]["AuditEntry"][];
+            /** @description There are older ones: ask again with before, the id of the last */
+            more: boolean;
         };
         BoardVersionInfo: {
             /** Format: int64 */
@@ -14538,6 +14678,178 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAuditEntries: {
+        parameters: {
+            query?: {
+                /** @description By this user or service account */
+                actor?: string;
+                /** @description With this access token */
+                token?: string;
+                /** @description Of these kinds of change; repeat it for more than one */
+                change?: components["schemas"]["AuditChange"][];
+                /** @description About these kinds of things; repeat it for more than one */
+                kind?: components["schemas"]["AuditKind"][];
+                /** @description About one thing, as kind:id with the id of its resource. Of a board, folder, contact point or saved query it is the one in Shared that has the uid now, not an earlier one */
+                resource?: string;
+                /** @description About the board, folder, contact point or saved query with this resource.subject */
+                subject?: string;
+                /** @description From this time on, in milliseconds since 1970 */
+                from?: number;
+                /** @description Before this time */
+                to?: number;
+                /** @description Older than the entry with this id: the next page */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Entries, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditList"];
+                };
+            };
+            /** @description An invalid parameter (/<parameter> audit.<parameter>.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    exportAuditEntries: {
+        parameters: {
+            query: {
+                format: "csv" | "jsonl";
+                /** @description This parameter and those that follow are as for GET /audit */
+                actor?: string;
+                token?: string;
+                change?: components["schemas"]["AuditChange"][];
+                kind?: components["schemas"]["AuditKind"][];
+                resource?: string;
+                subject?: string;
+                from?: number;
+                to?: number;
+                /** @description Older than the entry with this id: to go on after an export that was cut */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    /** @description attachment, with a file name */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": components["schemas"]["AuditEntry"] | components["schemas"]["AuditExportEnd"];
+                };
+            };
+            /** @description An invalid parameter (/<parameter> audit.<parameter>.invalid); limit is one */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Another export is running on this server (hint.reason audit.export.busy) */
+            429: {
+                headers: {
+                    /** @description Seconds */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAuditEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"];
+                };
+            };
+            /** @description No such entry, or it is older than the log is kept */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow) */
             503: {
                 headers: {
                     [name: string]: unknown;

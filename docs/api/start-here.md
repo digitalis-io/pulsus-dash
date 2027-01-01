@@ -160,11 +160,12 @@ If the connection breaks, you may not know whether the server got the request.
 
 ## Lists
 
-There are three kinds:
+There are several kinds:
 
 | List | How to get the rest |
 |---|---|
 | Alerts, alert rules, silences, incidents, history | The answer has `nextCursor`: send it as `cursor`. No `nextCursor`: that was the last page |
+| The audit log | `more` is `true`: send the `id` of the last entry as `before` |
 | Annotations | The answer has `next` with `at` and `id`: send them as `beforeAt` and `beforeId` |
 | Saved queries | No pages, and always all: at most 500 shared ones and 500 of your own |
 | Boards, contact points, labels | No pages. `truncated` is `true` if something was left out: ask more narrowly |

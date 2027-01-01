@@ -1280,9 +1280,145 @@ func (e AnnotationKind) Valid() bool {
 	}
 }
 
+// Defines values for AuditChange.
+const (
+	AuditChangeAccess  AuditChange = "access"
+	AuditChangeAlert   AuditChange = "alert"
+	AuditChangeChange  AuditChange = "change"
+	AuditChangeCreate  AuditChange = "create"
+	AuditChangeDelete  AuditChange = "delete"
+	AuditChangeRestore AuditChange = "restore"
+	AuditChangeSystem  AuditChange = "system"
+)
+
+// Valid indicates whether the value is a known member of the AuditChange enum.
+func (e AuditChange) Valid() bool {
+	switch e {
+	case AuditChangeAccess:
+		return true
+	case AuditChangeAlert:
+		return true
+	case AuditChangeChange:
+		return true
+	case AuditChangeCreate:
+		return true
+	case AuditChangeDelete:
+		return true
+	case AuditChangeRestore:
+		return true
+	case AuditChangeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEntryChange.
+const (
+	AuditEntryChangeAccess  AuditEntryChange = "access"
+	AuditEntryChangeAlert   AuditEntryChange = "alert"
+	AuditEntryChangeChange  AuditEntryChange = "change"
+	AuditEntryChangeCreate  AuditEntryChange = "create"
+	AuditEntryChangeDelete  AuditEntryChange = "delete"
+	AuditEntryChangeRestore AuditEntryChange = "restore"
+	AuditEntryChangeSystem  AuditEntryChange = "system"
+)
+
+// Valid indicates whether the value is a known member of the AuditEntryChange enum.
+func (e AuditEntryChange) Valid() bool {
+	switch e {
+	case AuditEntryChangeAccess:
+		return true
+	case AuditEntryChangeAlert:
+		return true
+	case AuditEntryChangeChange:
+		return true
+	case AuditEntryChangeCreate:
+		return true
+	case AuditEntryChangeDelete:
+		return true
+	case AuditEntryChangeRestore:
+		return true
+	case AuditEntryChangeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditKind.
+const (
+	AuditKindAlertInstance        AuditKind = "alert_instance"
+	AuditKindAlertRule            AuditKind = "alert_rule"
+	AuditKindAnnotation           AuditKind = "annotation"
+	AuditKindBoard                AuditKind = "board"
+	AuditKindContactPoint         AuditKind = "contact_point"
+	AuditKindDataKey              AuditKind = "data_key"
+	AuditKindFolder               AuditKind = "folder"
+	AuditKindIncident             AuditKind = "incident"
+	AuditKindNotificationPolicy   AuditKind = "notification_policy"
+	AuditKindNotificationTemplate AuditKind = "notification_template"
+	AuditKindOrganisation         AuditKind = "organisation"
+	AuditKindRedactionPolicy      AuditKind = "redaction_policy"
+	AuditKindRetentionPolicy      AuditKind = "retention_policy"
+	AuditKindSavedQuery           AuditKind = "saved_query"
+	AuditKindSecret               AuditKind = "secret"
+	AuditKindServiceAccount       AuditKind = "service_account"
+	AuditKindSilence              AuditKind = "silence"
+	AuditKindToken                AuditKind = "token"
+	AuditKindUser                 AuditKind = "user"
+)
+
+// Valid indicates whether the value is a known member of the AuditKind enum.
+func (e AuditKind) Valid() bool {
+	switch e {
+	case AuditKindAlertInstance:
+		return true
+	case AuditKindAlertRule:
+		return true
+	case AuditKindAnnotation:
+		return true
+	case AuditKindBoard:
+		return true
+	case AuditKindContactPoint:
+		return true
+	case AuditKindDataKey:
+		return true
+	case AuditKindFolder:
+		return true
+	case AuditKindIncident:
+		return true
+	case AuditKindNotificationPolicy:
+		return true
+	case AuditKindNotificationTemplate:
+		return true
+	case AuditKindOrganisation:
+		return true
+	case AuditKindRedactionPolicy:
+		return true
+	case AuditKindRetentionPolicy:
+		return true
+	case AuditKindSavedQuery:
+		return true
+	case AuditKindSecret:
+		return true
+	case AuditKindServiceAccount:
+		return true
+	case AuditKindSilence:
+		return true
+	case AuditKindToken:
+		return true
+	case AuditKindUser:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthorKind.
 const (
 	AuthorKindLocal          AuthorKind = "local"
+	AuthorKindNobody         AuthorKind = "nobody"
 	AuthorKindServiceAccount AuthorKind = "service_account"
 	AuthorKindSystem         AuthorKind = "system"
 	AuthorKindUser           AuthorKind = "user"
@@ -1292,6 +1428,8 @@ const (
 func (e AuthorKind) Valid() bool {
 	switch e {
 	case AuthorKindLocal:
+		return true
+	case AuthorKindNobody:
 		return true
 	case AuthorKindServiceAccount:
 		return true
@@ -1474,19 +1612,19 @@ func (e BoardHistoryEventFromArea) Valid() bool {
 
 // Defines values for BoardHistoryEventKind.
 const (
-	Delete   BoardHistoryEventKind = "delete"
-	Move     BoardHistoryEventKind = "move"
-	Undelete BoardHistoryEventKind = "undelete"
+	BoardHistoryEventKindDelete   BoardHistoryEventKind = "delete"
+	BoardHistoryEventKindMove     BoardHistoryEventKind = "move"
+	BoardHistoryEventKindUndelete BoardHistoryEventKind = "undelete"
 )
 
 // Valid indicates whether the value is a known member of the BoardHistoryEventKind enum.
 func (e BoardHistoryEventKind) Valid() bool {
 	switch e {
-	case Delete:
+	case BoardHistoryEventKindDelete:
 		return true
-	case Move:
+	case BoardHistoryEventKindMove:
 		return true
-	case Undelete:
+	case BoardHistoryEventKindUndelete:
 		return true
 	default:
 		return false
@@ -7811,7 +7949,7 @@ type AlertRule struct {
 	Uid           string        `json:"uid"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -8005,7 +8143,7 @@ type AlertRuleListItem struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
@@ -8204,14 +8342,14 @@ type AlertRuleSummary struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updatedBy"`
 	Version   int64  `json:"version"`
 }
 
 // AlertRuleVersion defines model for AlertRuleVersion.
 type AlertRuleVersion struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	Author        Author                 `json:"author"`
 	CreatedAt     time.Time              `json:"createdAt"`
 	SchemaVersion int64                  `json:"schemaVersion"`
@@ -8225,7 +8363,7 @@ type AlertRuleVersionSource string
 
 // AlertRuleVersionInfo defines model for AlertRuleVersionInfo.
 type AlertRuleVersionInfo struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	Author    Author                     `json:"author"`
 	CreatedAt time.Time                  `json:"createdAt"`
 	Source    AlertRuleVersionInfoSource `json:"source"`
@@ -8608,7 +8746,100 @@ type AttemptPage struct {
 	NextCursor *string   `json:"nextCursor,omitempty"`
 }
 
-// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+// AuditAction Every action that the log can have
+type AuditAction = string
+
+// AuditChange What kind of change an action is
+type AuditChange string
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	// Action Every action that the log can have
+	Action AuditAction `json:"action"`
+
+	// Actor The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
+	Actor Author `json:"actor"`
+
+	// Address The network address that it came from, where the server knows it
+	Address *string          `json:"address,omitempty"`
+	At      time.Time        `json:"at"`
+	Change  AuditEntryChange `json:"change"`
+
+	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export
+	Diff *json.RawMessage `json:"diff,omitempty"`
+
+	// Facts What that version changed. Absent when it isn't known
+	Facts *json.RawMessage `json:"facts,omitempty"`
+
+	// HasDiff GET /audit/{id} has the diff
+	HasDiff bool `json:"hasDiff"`
+
+	// Id The entry's time in microseconds since 1970, which no other entry has
+	Id        string        `json:"id"`
+	RequestId *string       `json:"requestId,omitempty"`
+	Resource  AuditResource `json:"resource"`
+	Token     *AuditToken   `json:"token,omitempty"`
+
+	// Values A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together
+	Values *json.RawMessage `json:"values,omitempty"`
+
+	// Version The version of a board that the change made
+	Version *int64 `json:"version,omitempty"`
+
+	// Withheld It is about a board, folder or saved query that isn't in Shared now, or of which nobody can tell, or about a silence while the redaction policy can't be used: no name, facts, values and diff
+	Withheld bool `json:"withheld"`
+}
+
+// AuditEntryChange defines model for AuditEntry.Change.
+type AuditEntryChange string
+
+// AuditExportEnd defines model for AuditExportEnd.
+type AuditExportEnd struct {
+	// End Always true: the export is whole
+	End bool `json:"end"`
+
+	// Entries How many there are before this line
+	Entries int64 `json:"entries"`
+}
+
+// AuditKind What kind of thing an entry is about
+type AuditKind string
+
+// AuditList defines model for AuditList.
+type AuditList struct {
+	Items []AuditEntry `json:"items"`
+
+	// More There are older ones: ask again with before, the id of the last
+	More bool `json:"more"`
+}
+
+// AuditResource defines model for AuditResource.
+type AuditResource struct {
+	// Exists It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren't looked up
+	Exists *bool `json:"exists,omitempty"`
+
+	// Id Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several
+	Id string `json:"id"`
+
+	// Kind An AuditKind
+	Kind string `json:"kind"`
+
+	// Name Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can't be used
+	Name *string `json:"name,omitempty"`
+
+	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
+	Subject *openapi_types.UUID `json:"subject,omitempty"`
+}
+
+// AuditToken defines model for AuditToken.
+type AuditToken struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Absent for a token that ended more than 90 days ago
+	Name *string `json:"name,omitempty"`
+}
+
+// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 type Author struct {
 	Id   *openapi_types.UUID `json:"id,omitempty"`
 	Kind AuthorKind          `json:"kind"`
@@ -8658,7 +8889,7 @@ type Board struct {
 	Uid           string          `json:"uid"`
 	UpdatedAt     time.Time       `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -8745,7 +8976,7 @@ type BoardCreate struct {
 type BoardHistoryEvent struct {
 	At time.Time `json:"at"`
 
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	Author Author `json:"author"`
 
 	// From The titles on the way to the folder it left, from the top; empty for the top of Shared, absent for Personal
@@ -8953,7 +9184,7 @@ type BoardSummary struct {
 	Uid       string           `json:"uid"`
 	UpdatedAt time.Time        `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updated_by"`
 	Version   int64  `json:"version"`
 }
@@ -9009,7 +9240,7 @@ type BoardVariableSort string
 
 // BoardVersion A BoardVersionInfo with either spec or unreadable
 type BoardVersion struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	Author       Author           `json:"author"`
 	Changes      *json.RawMessage `json:"changes,omitempty"`
 	CreatedAt    time.Time        `json:"createdAt"`
@@ -9046,7 +9277,7 @@ type BoardVersionDiff struct {
 
 // BoardVersionInfo defines model for BoardVersionInfo.
 type BoardVersionInfo struct {
-	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	Author Author `json:"author"`
 
 	// Changes What changed since the version before. Absent for the first version, and when it isn't known
@@ -11270,7 +11501,7 @@ type NotificationPolicy struct {
 	RoutedVersion int64      `json:"routedVersion"`
 	UpdatedAt     *time.Time `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }
@@ -12453,7 +12684,7 @@ type RedactionPolicy struct {
 	Policy    RedactionPolicyDocument `json:"policy"`
 	UpdatedAt *time.Time              `json:"updatedAt,omitempty"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy *Author `json:"updatedBy,omitempty"`
 	Version   int64   `json:"version"`
 }
@@ -12915,7 +13146,7 @@ type SavedQuery struct {
 	Uid       string          `json:"uid"`
 	UpdatedAt time.Time       `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updated_by"`
 }
 
@@ -13032,7 +13263,7 @@ type SavedQuerySummary struct {
 	Uid       string    `json:"uid"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updated_by"`
 }
 
@@ -13188,13 +13419,13 @@ type SignedIn struct {
 type Silence struct {
 	CreatedAt int64 `json:"createdAt"`
 
-	// CreatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// CreatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	CreatedBy Author `json:"createdBy"`
 
 	// EndedAt When somebody ended all of it; absent when its time ran out
 	EndedAt *int64 `json:"endedAt,omitempty"`
 
-	// EndedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// EndedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	EndedBy *Author `json:"endedBy,omitempty"`
 	Etag    string  `json:"etag"`
 
@@ -13217,7 +13448,7 @@ type Silence struct {
 	Uid       string       `json:"uid"`
 	UpdatedAt int64        `json:"updatedAt"`
 
-	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	// UpdatedBy The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token
 	UpdatedBy Author `json:"updatedBy"`
 
 	// Window The window in progress, else the next one; absent when it is over

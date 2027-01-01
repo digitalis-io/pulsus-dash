@@ -55,6 +55,7 @@ var areas = []struct {
 	{"Alert rules", []string{"/api/dash/v1/alerting/rules", "/api/dash/v1/alerting/rule-filter-options", "/api/dash/v1/alerting/backtest"}},
 	{"Contact points and routing", []string{"/api/dash/v1/alerting/contact-points", "/api/dash/v1/alerting/notification-", "/api/dash/v1/alerting/routing/",
 		"/api/dash/v1/alerting/preview", "/api/dash/v1/alerting/templates/", "/api/dash/v1/alerting/push/"}},
+	{"Audit log", []string{"/api/dash/v1/audit"}},
 	{"Masking and retention", []string{"/api/dash/v1/redaction-policy", "/api/dash/v1/retention"}},
 }
 
