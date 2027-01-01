@@ -40,16 +40,18 @@ same chain. A new column must do the same.
 
 ## The mask
 
-`core.MaskAuditDiff` puts `[redacted-email]` in place of
+`core.MaskAuditDiff` masks, as `[redacted-email]` unless it says otherwise,
 
 - every string at or below `to`, `cc`, `from`, `email` and `username` in the `settings` of a **contact point's** integration, whatever it looks like: `"Ada Lovelace" <…>`,
   `root@mailhost` and a plain account name too. It goes by the place, which is the patch's `path` and the way inside its `value` together;
+- what a contact point's password or token is bound to, as `[redacted-hash]`: `auth.relay` of e-mail and `binding` of Jira and webhooks. They are hashes over the account, so whoever
+  guesses it could confirm it. That one changed still shows, since its place stays in the patch;
 - everything that looks like an e-mail address in **any** diff, also in a name or a path. The pattern is that of [redaction](redaction.md).
 
 Queries such as `rate(x[5m] @ end())` and numbers stay as they were written. The contact point itself keeps its addresses. So do entries from before this was
 there, since an entry can't be changed: whatever answers with a diff masks it again.
 
-A contact point's setting that holds an address under another name must be added to `addressIn`.
+A contact point's setting that holds an address under another name, or a hash over one, must be added to `maskAt`.
 
 ## A new action
 

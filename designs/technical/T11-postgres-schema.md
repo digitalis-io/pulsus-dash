@@ -1665,7 +1665,7 @@ visible event, which may be below the retention floor (T11-010).
 - *Later fields.* `token_id`, `subject_id`, `subject_version` and `ip` are part of `canonical(event)` only when they are set, so a chain holds from before them and with
   a server of the release before beside this one.
 - *Mask.* No e-mail address MUST reach `diff`: before the lock and the hash, `[redacted-email]` stands for every string at or below `to`, `cc`, `from`, `email` and
-  `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds. Events from before can't be
+  `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds; `[redacted-hash]` stands for `relay` and `binding` there, hashes over the account that a guess could confirm. Events from before can't be
   changed, so an answer with a diff masks it again.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit

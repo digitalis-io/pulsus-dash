@@ -141,10 +141,13 @@ const (
 	MaskedEmail  = "[redacted-email]"
 )
 
+// maskedHash stands for a hash that an address or an account is part of: whoever guesses that could confirm it.
+const maskedHash = "[redacted-hash]"
+
 var emailPattern = regexp.MustCompile(EmailPattern)
 
 // MaskAuditDiff puts MaskedEmail for the e-mail addresses of an entry's diff: of a contact point for every string in the places that hold
-// one, whatever it looks like (addressIn), and in every kind for what EmailPattern finds. Numbers stay as they are written. What is masked
+// one, whatever it looks like, and for the hashes of them (maskAt), and in every kind for what EmailPattern finds. Numbers stay as they are written. What is masked
 // already stays as it is.
 func MaskAuditDiff(resourceKind string, diff []byte) ([]byte, error) {
 	places := resourceKind == "contact_point"
@@ -200,8 +203,10 @@ func maskOp(op any, places bool) any {
 func maskValue(v any, at []string, places bool) any {
 	switch x := v.(type) {
 	case string:
-		if places && addressIn(at) {
-			return MaskedEmail
+		if places {
+			if mask := maskAt(at); mask != "" {
+				return mask
+			}
 		}
 		return emailPattern.ReplaceAllLiteralString(x, MaskedEmail)
 	case []any:
@@ -228,17 +233,20 @@ func maskValue(v any, at []string, places bool) any {
 	return v
 }
 
-// addressIn reports whether a place in a contact point is at or below one of the settings that hold an address or an account: those of
-// e-mail (from, to, cc, auth.username) and of Jira (email).
-func addressIn(at []string) bool {
+// maskAt is what stands for a string at a place in a contact point, "" if the place holds no address. At or below one of the settings that hold
+// an address or an account, those of e-mail (from, to, cc, auth.username) and of Jira (email), it is MaskedEmail; for what a secret is bound
+// to, which is a hash over the account (auth.relay of e-mail, binding of Jira and of a webhook), maskedHash.
+func maskAt(at []string) string {
 	if len(at) < 4 || at[0] != "integrations" || at[2] != "settings" {
-		return false
+		return ""
 	}
-	return slices.ContainsFunc(at[3:], func(k string) bool {
+	for _, k := range at[3:] {
 		switch k {
 		case "to", "cc", "from", "email", "username":
-			return true
+			return MaskedEmail
+		case "relay", "binding":
+			return maskedHash
 		}
-		return false
-	})
+	}
+	return ""
 }

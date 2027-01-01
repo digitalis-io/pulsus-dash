@@ -50,12 +50,12 @@ func TestAuditMasksEmail(t *testing.T) {
 			for _, a := range storetest.AuditEntries(t, e.tdb.SuperURL, e.org) {
 				all += a.Action + " " + string(a.Diff) + "\n"
 			}
-			for _, s := range []string{"@", "Ada", "Lovelace", "relay-ada", "cher.example", "192.0.2.1", "mailhost", "grace", "linus", "otherhost", "joan", "margaret"} {
+			for _, s := range []string{"@", "Ada", "Lovelace", "relay-ada", "cher.example", "192.0.2.1", "mailhost", "grace", "linus", "otherhost", "joan", "margaret", "v1:", "v2:"} {
 				if strings.Contains(all, s) {
 					t.Errorf("the log has %q", s)
 				}
 			}
-			for _, s := range []string{"[redacted-email]", "relay.example.test", "https://jira.example.test", `"Ask [redacted-email]"`} {
+			for _, s := range []string{"[redacted-email]", `"relay": "[redacted-hash]"`, `"path": "/integrations/0/settings/binding", "value": "[redacted-hash]"`, "relay.example.test", "https://jira.example.test", `"Ask [redacted-email]"`} {
 				if !strings.Contains(all, s) {
 					t.Errorf("the log doesn't have %q", s)
 				}
