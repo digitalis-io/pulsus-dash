@@ -489,10 +489,10 @@ func (q *Queries) InsertRule(ctx context.Context, arg InsertRuleParams) (pgtype.
 
 const insertRuleLink = `-- name: InsertRuleLink :exec
 INSERT INTO alert_rule_links (org_id, rule_id, board_uid, panel_id, refs, origin, source_board_version, source_query_hash, rule_query_hash,
-  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted, board_gone)
+  link_state, drift, unlinked_reason, panel_query_hash, checked_at, checked_board_version, checked_board_deleted, board_gone, board_gone_id)
 VALUES ($1, $2, $3, $4, $9::text[], $5, $6, $7, $8, $10::text, nullif($11::text, ''),
   nullif($12::text, ''), $13::bytea,
-  CASE WHEN $10::text = 'unverified' THEN NULL ELSE now() END, $14::bigint, $15::boolean, $16::boolean)
+  CASE WHEN $10::text = 'unverified' THEN NULL ELSE now() END, $14::bigint, $15::boolean, $16::boolean, $17::uuid)
 `
 
 type InsertRuleLinkParams struct {
@@ -512,6 +512,7 @@ type InsertRuleLinkParams struct {
 	Cv                 pgtype.Int8
 	Cd                 pgtype.Bool
 	Gone               bool
+	GoneID             pgtype.UUID
 }
 
 // A link row with the state the save computed (#579): checked_at now() unless unverified, and the
@@ -534,6 +535,7 @@ func (q *Queries) InsertRuleLink(ctx context.Context, arg InsertRuleLinkParams) 
 		arg.Cv,
 		arg.Cd,
 		arg.Gone,
+		arg.GoneID,
 	)
 	return err
 }

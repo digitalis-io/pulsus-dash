@@ -356,7 +356,7 @@ func TestSharedAreaLinks(t *testing.T) {
 					return a, err
 				}, owner, "null"},
 				{leaver, func(ctx context.Context, tx *store.OrgTx) (core.AreaShared, error) {
-					return e.boards.ShareLeaver(ctx, tx, core.User{ID: leaver.Actor.ID, Name: "Cleo"})
+					return e.boards.ShareLeaver(ctx, tx, core.LocalActor(), core.User{ID: leaver.Actor.ID, Name: "Cleo"})
 				}, e.app, "1"},
 			} {
 				e.user = x.who

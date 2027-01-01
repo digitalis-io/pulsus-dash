@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.28-rc · 2027-01-01 |
+| **Version** | 1.29-rc · 2027-01-01 |
 | **Requirement area** | `IA` |
 | **Source draft** | plans/02-information-architecture.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [04](04-surfaces.md), [06](06-ai-copilot.md), [07](07-alerting.md), [11](11-enterprise.md), [13](13-core-flow-storyboard.md), [15](15-estate-navigation.md), [T11](../technical/T11-postgres-schema.md) |
@@ -421,7 +421,9 @@ Alert rules MUST treat a personal board as missing, for its owner too ([07](07-a
 
 A board MUST be movable between the areas, with its link, versions and stars. A move that takes a board, an alert
 rule's link or its folder from others MUST ask first, with their numbers and without naming what the
-mover may not see. The version history of a board moved to Shared MUST start at that move (IA-006).
+mover may not see. Of the history of a board in Shared everyone MUST see what was written and done in Shared, also after the board was in somebody's Personal area and came back. What was written in a
+Personal area MUST stay its author's, but for the version that was live when the board came to Shared, which everyone sees without its note and without what it changed. A board deleted in a Personal area MUST stay in that area when its folder
+goes to Shared. Nothing is private in the one area that all share before sign-in, nor will it be later ([T11](../technical/T11-postgres-schema.md) T11-031).
 
 The sidebar's tree MUST show both areas as its first level, told apart by glyph and colour, and one of their rows or its
 stand-in MUST stay in sight for each while the tree scrolls. In a list that holds boards of both, a personal board MUST have a mark that is read as "Personal".
@@ -666,3 +668,4 @@ tenant table, with the acceptance unchanged.
 | 1.26-rc | 2026-12-31 | #877 parts 3 and 4: IA-016 the folders in a board's breadcrumb, and the button to move or copy it; IA-021 the tree opens beside the collapsed sidebar |
 | 1.27-rc | 2026-12-31 | §3.1 TraceQL is in the menu |
 | 1.28-rc | 2027-01-01 | §3.1 the switch between the query pages in the header |
+| 1.29-rc | 2027-01-01 | #990: IA-029 what of a board's history is private: what was written in a person's Personal area, and no more; before, the history began at the move to Shared |

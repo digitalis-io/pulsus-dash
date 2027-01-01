@@ -1,0 +1,111 @@
+-- What happens to a board without a new version: moves, deletions, returns (T11-029). Every query names org_id explicitly (T11-002) in addition
+-- to the row-level security policies.
+--
+-- Private is what is written or done in the Personal area of a person. The one area for all while sign-in is off belongs to the local principal, whose
+-- id this file and boards.sql spell out as migration 50 does, and nothing in it is private, then or later (T11-031).
+
+-- name: InsertBoardEvents :exec
+-- audience: system
+-- One event of a kind for each board, whose rows the transaction holds and whose folder is already the new one. The titles of a way are joined by
+-- U+001F, which no title has; only those of a folder in Shared are kept. The database, not the caller, says what is private: what has no
+-- side in Shared, in the area of a person.
+INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, live, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
+SELECT b.org_id, b.id, e.id, sqlc.arg(kind), b.head_version, b.uid, sqlc.arg(author_kind), sqlc.narg(author_id),
+  (f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001'
+    AND coalesce(sqlc.narg(from_area)::text, '') <> 'shared' AND coalesce(sqlc.narg(to_area)::text, '') <> 'shared'), b.deleted_at IS NULL,
+  sqlc.narg(from_area)::text, sqlc.narg(to_area)::text,
+  CASE WHEN sqlc.narg(from_area)::text = 'shared' AND sqlc.narg(to_area)::text = 'personal' THEN b.shared_version END,
+  CASE WHEN sqlc.narg(from_area)::text = 'shared' THEN e.from_folder END,
+  CASE WHEN sqlc.narg(from_area)::text = 'shared' THEN string_to_array(e.from_way, E'\x1f') END,
+  CASE WHEN sqlc.narg(to_area)::text = 'shared' THEN string_to_array(e.to_way, E'\x1f') END
+FROM ROWS FROM (unnest(sqlc.arg(ids)::uuid[]), unnest(sqlc.arg(boards)::uuid[]), unnest(sqlc.arg(from_folders)::uuid[]),
+       unnest(sqlc.arg(from_ways)::text[]), unnest(sqlc.arg(to_ways)::text[])) AS e(id, board, from_folder, from_way, to_way)
+JOIN boards b ON b.org_id = sqlc.arg(org_id) AND b.id = e.board
+JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id;
+
+-- name: FolderWays :many
+-- audience: shared
+-- The titles on the way to each of the folders in Shared, from the top, joined by U+001F; '' for the top.
+SELECT f.id, coalesce((SELECT string_agg(a.title, E'\x1f' ORDER BY char_length(a.path)) FROM folders a
+  WHERE a.org_id = f.org_id AND a.uid <> 'root' AND a.owner_id IS NULL AND a.deleted_at IS NULL AND starts_with(f.path, a.path)), '')::text AS way
+FROM folders f WHERE f.org_id = sqlc.arg(org_id) AND f.id = ANY(sqlc.arg(ids)::uuid[]) AND f.owner_id IS NULL;
+
+-- name: KeepPrivateDeleted :many
+-- audience: system
+-- Of the boards on their way from a person's Personal to Shared, the deleted ones that not everybody will see there stay, at the top
+-- of that Personal: their deletion was private; or it has no event, and their head, which would be the version that was shared, isn't
+-- everybody's (T11-031). The caller holds their rows. Nobody reads the answer: it says which boards didn't move.
+UPDATE boards b SET folder_id = sqlc.arg(top)::uuid
+WHERE b.org_id = sqlc.arg(org_id) AND b.id = ANY(sqlc.arg(ids)::uuid[]) AND b.deleted_at IS NOT NULL
+  AND CASE WHEN b.delete_event IS NOT NULL THEN
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event AND e.private)
+    ELSE NOT EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+      AND (v.author_kind = 'local' OR NOT v.private OR v.private IS NULL AND EXISTS (
+        SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+          AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END
+RETURNING b.id;
+
+-- Who sees what (T11-031). A version is everybody's if it wasn't written in private, and a person's own if they wrote it. "Not in private" is said by
+-- private; for a version without it, from before migration 55 or by an older server, by the author, if that is the local principal, or by the
+-- versions that the board had in Shared: all of a board that never came from Personal (shared_version null), those above shared_version, and those that could be read when the
+-- board left Shared, which the event of that move tells. The same words stand in KeepPrivateDeleted, HistoryBoard and BoardVersions.
+
+-- name: HistoryBoard :one
+-- audience: viewer
+-- The board whose history is asked for: a live one that the viewer may see, or a deleted one for those who may edit boards, when its deletion shows. Of a deletion without an
+-- event the head decides: it must be everybody's or the viewer's own, by more than having been live.
+SELECT b.id, b.uid, b.title, b.head_version, b.etag, (b.deleted_at IS NOT NULL)::boolean AS deleted
+FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE b.org_id = sqlc.arg(org_id) AND b.uid = sqlc.arg(uid) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)
+  AND (b.deleted_at IS NULL OR sqlc.arg(edits)::boolean AND CASE WHEN b.delete_event IS NOT NULL THEN
+      EXISTS (SELECT 1 FROM board_events e WHERE e.org_id = b.org_id AND e.board_id = b.id AND e.id = b.delete_event
+        AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = sqlc.arg(viewer)::uuid))
+    ELSE b.shared_version IS NULL OR b.shared_version < b.head_version
+      OR EXISTS (SELECT 1 FROM board_versions v WHERE v.org_id = b.org_id AND v.board_id = b.id AND v.version = b.head_version
+        AND (v.author_id = sqlc.arg(viewer)::uuid OR v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND EXISTS (
+          SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+            AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) END);
+
+-- name: BoardVersions :many
+-- audience: viewer
+-- The versions of a board that show to the viewer, newest first, without their specs: those older than before, or those of numbers. was_live is one that was
+-- live when the board came to Shared, by the number that the board keeps of the last time, by the event of that move or by the number in that of a later move of the live board to Personal (a deleted
+-- one may never have been live with the number that the board has), or that is live now: it
+-- shows to whoever may see the board. after_shown says that the version before shows too, so that what changed may be told. It and the event are looked up for each row: by "LIMIT 1" and not EXISTS, which
+-- PostgreSQL may turn into a read of all versions and of all events; and by a column of a page that is made first, since under row security an index isn't asked for "version - 1".
+WITH s AS NOT MATERIALIZED (
+  SELECT v.version, v.schema_version, v.created_at, v.author_kind, v.author_id, v.source, v.message, v.restored_from, v.changes,
+    coalesce(v.author_id = sqlc.arg(viewer)::uuid, false) AS mine,
+    (v.author_kind = 'local' OR v.private IS FALSE OR v.private IS NULL AND (b.shared_version IS NULL OR v.version > b.shared_version OR EXISTS (
+      SELECT 1 FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+        AND m.version >= v.version AND (m.shared_version IS NULL OR m.shared_version < v.version)))) AS everybodys,
+    (coalesce(v.version = b.shared_version, false) OR b.deleted_at IS NULL AND v.version = b.head_version OR coalesce((
+      SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'personal' AND m.to_area = 'shared'
+        AND m.version = v.version LIMIT 1), (
+      SELECT true FROM board_events m WHERE m.org_id = b.org_id AND m.board_id = b.id AND m.kind = 'move' AND m.from_area = 'shared' AND m.to_area = 'personal'
+        AND m.live AND m.version >= v.version AND m.shared_version = v.version LIMIT 1), false)) AS was_live
+  FROM board_versions v JOIN boards b ON b.org_id = v.org_id AND b.id = v.board_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+  WHERE v.org_id = sqlc.arg(org_id) AND v.board_id = sqlc.arg(board) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid)),
+page AS MATERIALIZED (
+  SELECT s.*, s.version - 1 AS before_it FROM s
+  WHERE (s.mine OR s.everybodys OR s.was_live)
+    AND (sqlc.narg(before)::bigint IS NULL OR s.version < sqlc.narg(before)::bigint)
+    AND (sqlc.narg(numbers)::bigint[] IS NULL OR s.version = ANY(sqlc.narg(numbers)::bigint[]))
+  ORDER BY s.version DESC LIMIT sqlc.arg(lim)::int)
+SELECT g.version, g.schema_version, g.created_at, g.author_kind, g.author_id, g.source, g.message, g.restored_from, g.changes, i.source_name AS import_name,
+  (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private,
+  coalesce((SELECT true FROM s p WHERE p.version = g.before_it AND (p.mine OR p.everybodys OR p.was_live) LIMIT 1), false)::boolean AS after_shown
+FROM page g LEFT JOIN board_imports i ON i.org_id = sqlc.arg(org_id) AND i.board_id = sqlc.arg(board) AND i.version = g.version ORDER BY g.version DESC;
+
+-- name: BoardEvents :many
+-- After HistoryBoard. What happened from version from_version on and before the version before, newest first, each if it isn't private or the viewer did it.
+SELECT e.kind, e.version, e.at, e.author_kind, e.author_id, e.private, e.from_area, e.to_area, e.from_titles, e.to_titles FROM board_events e
+WHERE e.org_id = sqlc.arg(org_id) AND e.board_id = sqlc.arg(board) AND (NOT e.private OR e.author_kind = 'local' OR e.author_id = sqlc.arg(viewer)::uuid)
+  AND e.version >= sqlc.arg(from_version)::bigint AND (sqlc.narg(before)::bigint IS NULL OR e.version < sqlc.narg(before)::bigint)
+ORDER BY e.version DESC, e.at DESC, e.id DESC LIMIT sqlc.arg(lim)::int;
+
+-- name: BoardVersionSpecs :many
+-- audience: viewer
+-- The specs of versions that showed to the viewer.
+SELECT v.version, v.spec, v.schema_version FROM board_versions v JOIN boards b ON b.org_id = v.org_id AND b.id = v.board_id JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+WHERE v.org_id = sqlc.arg(org_id) AND v.board_id = sqlc.arg(board) AND v.version = ANY(sqlc.arg(versions)::bigint[]) AND (f.owner_id IS NULL OR f.owner_id = sqlc.arg(viewer)::uuid);
