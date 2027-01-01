@@ -214,6 +214,43 @@ func TestChangesPairs(t *testing.T) {
 	}
 }
 
+// An import numbers the sections by their place (s1, s2, …), so that the first one removed gives each of the others the id of the one before it. Its
+// title says which it is; the id alone only when the title is no help.
+func TestChangesSectionsByPlace(t *testing.T) {
+	// A section is written "id Title", and has one panel, whose id an import keeps.
+	board := func(sections ...string) Board {
+		b := Board{Title: "a"}
+		for _, s := range sections {
+			id, title, _ := strings.Cut(s, " ")
+			b.Sections = append(b.Sections, Section{ID: id, Title: title, Panels: []Panel{{ID: "p-" + title, Title: "In " + title, Vis: Vis{Kind: "line"}}}})
+		}
+		return b
+	}
+	renamed := board("s1 A", "s2 X")
+	renamed.Sections[1].Panels[0].ID, renamed.Sections[1].Panels[0].Title = "p-B", "In B"
+	twice := board("s1 A", "s2 A", "s3 B")
+	twice.Sections[1].Panels = nil
+	for _, c := range []struct {
+		name     string
+		from, to Board
+		want     string
+	}{
+		{"the first removed", board("s1 A", "s2 B", "s3 C", "s4 D"), board("s1 B", "s2 C", "s3 D"), "section removed s1 A, panel removed p-A In A"},
+		{"one added on top", board("s1 A", "s2 B"), board("s1 New", "s2 A", "s3 B"), "section added s1 New, panel added p-New In New"},
+		{"one renamed in its place", board("s1 A", "s2 B"), renamed, "section changed s2 X title"},
+		{"two of a title, one removed", twice, board("s1 A", "s2 B"), "section removed s2 A"},
+		{"in another order", board("s1 A", "s2 B"), board("s1 B", "s2 A"), "section changed   order"},
+	} {
+		var got []string
+		for _, x := range AllChanges(c.from, c.to) {
+			got = append(got, strings.TrimSpace(strings.Join([]string{x.What, x.Did, x.ID, x.Name, strings.Join(x.Parts, "+")}, " ")))
+		}
+		if s := strings.Join(got, ", "); s != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, s, c.want)
+		}
+	}
+}
+
 // Every member of a board has a part: a change of one that no rule knows would only be "other". This walks the types, so it fails for a member
 // that is added without one.
 func TestChangesCoverEveryMember(t *testing.T) {
