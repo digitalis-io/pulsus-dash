@@ -5414,7 +5414,7 @@ components:
         next: { type: string, description: 'The log goes on: send this as after. Absent when the check is done' }
         start: { type: string, enum: [first, continues], description: 'Of a part from the oldest entry; one that was asked for with after begins there too if that is too old by now, and counts anew. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept' }
         hash: { type: string, description: 'The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew' }
-        expected: { type: string, description: 'The id of the entry that has the hash expect; absent if none of this part has it' }
+        expected: { type: string, description: 'The id of the entry that has the hash expect; absent if none of this part has it. Of a log whose entries are all too old to be seen, the last one that was written' }
         unclear: { allOf: [ { $ref: '#/components/schemas/AuditSome' } ], description: 'Entries of a release before whose hash doesn''t fit what they say, which may be only because a number was sent in another spelling than the database keeps: nobody can tell whether they are as they were written. Absent for none' }
         late: { allOf: [ { $ref: '#/components/schemas/AuditSome' } ], description: 'Entries with a hash as the release before wrote it, more than 7 days after this one began to write. Right if that release ran then; else somebody put them in or changed them. Absent for none' }
         broken: { $ref: '#/components/schemas/AuditBreak' }

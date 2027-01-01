@@ -5765,7 +5765,7 @@ export interface components {
             start?: "first" | "continues";
             /** @description The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew */
             hash?: string;
-            /** @description The id of the entry that has the hash expect; absent if none of this part has it */
+            /** @description The id of the entry that has the hash expect; absent if none of this part has it. Of a log whose entries are all too old to be seen, the last one that was written */
             expected?: string;
             /** @description Entries of a release before whose hash doesn't fit what they say, which may be only because a number was sent in another spelling than the database keeps: nobody can tell whether they are as they were written. Absent for none */
             unclear?: components["schemas"]["AuditSome"];

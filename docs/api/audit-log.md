@@ -151,18 +151,27 @@ api -X POST "$PULSUSIX/api/dash/v1/audit/check"
 ### Is it still the same log?
 
 The check can't find somebody who owns the database and makes the rest fit: who writes all later hashes anew, takes the newest entries away and sets the log's end back, takes the oldest away and writes down a false beginning, or empties it with all that says it ever had entries.
-**So keep `hash` and `to` of the last part somewhere else**, and ask for it later:
+**So keep `hash` and `to` of the last part somewhere else**, and ask for it at the next check. This one goes through all parts; put the hash that you kept into `KEPT`, or nothing the first time:
 
 ```sh
-HASH=$(api -X POST "$PULSUSIX/api/dash/v1/audit/check" | jq -r .hash)
-api -X POST "$PULSUSIX/api/dash/v1/audit/check" -d "{\"expect\": \"$HASH\"}" | jq '{broken, found: (.expected != null)}'
+KEPT= AFTER= FOUND=
+while :; do
+  jq -n --arg after "$AFTER" --arg expect "$KEPT" '{after: $after, expect: $expect} | with_entries(select(.value != ""))' > ask.json
+  api -X POST "$PULSUSIX/api/dash/v1/audit/check" -d @ask.json > part.json
+  jq -c '{checked, broken, unclear, late}' part.json
+  FOUND=$FOUND$(jq -r '.expected // ""' part.json)
+  AFTER=$(jq -r '.next // ""' part.json)
+  [ -n "$AFTER" ] || break
+done
+jq -c --arg found "$FOUND" '{to, hash, found: ($found != "")}' part.json
 ```
 
 ```json
-{"broken": null, "found": true}
+{"checked": 1234, "broken": null, "unclear": null, "late": null}
+{"to": "2026-12-27T09:00:00.123456Z", "hash": "5f0c…", "found": false}
 ```
 
-`expected` is the `id` of the entry that has the hash, in the part that it is in: send `expect` with each part. Then all up to it is as it was that day. If no part has it, its entry is gone: because it is [too old](#how-long-it-is-kept) by now, or because the log was cut off or written anew. The time `to` that you kept tells which.
+`expected` is the `id` of the entry that has the hash, in the part that it is in: send `expect` with each part. Then all up to it is as it was that day. If no part has it, so that `found` is `false` with a `KEPT`, its entry is gone: because it is [too old](#how-long-it-is-kept) by now, or because the log was cut off or written anew. The time `to` that you kept tells which.
 
 Three things no hash shows: a change in an entry that is hidden as too old, entries that the owner of the database hides by a policy of its own, and one that somebody with the application's own password added in the right way.
 

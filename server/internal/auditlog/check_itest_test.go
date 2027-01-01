@@ -221,6 +221,12 @@ func TestAuditCheckOld(t *testing.T) {
 		e.write(1, month(-30))
 		old := e.write(2, month(-20))
 		is("all are hidden", "", 0, "")
+		log := storetest.AuditEntries(t, e.tdb.SuperURL, e.org)
+		for i, want := range []time.Time{{}, old} { // of those that nobody sees only the last one is known
+			if c, err := s.AuditCheck(ctx, &core.RequestCtx{Org: e.org}, core.AuditCheckQuery{Expect: log[i].Hash}); err != nil || c.Broken != nil || !c.Expected.Equal(want) {
+				t.Errorf("the hash of hidden entry %d: %+v, %v", i, c, err)
+			}
+		}
 		drop := func(want int) {
 			t.Helper()
 			if r, err := e.db.MaintainAuditPartitions(ctx, 3); err != nil || r.Dropped != want {

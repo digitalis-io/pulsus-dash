@@ -112,6 +112,9 @@ func (s *Service) begins(ctx context.Context, rc *core.RequestCtx, c *chain) (ag
 			return b.Hash != nil && !b.Cut && seen(b.At), nil
 		default:
 			c.out = core.AuditCheck{Hash: b.Head.Hash}
+			if c.expect != nil && bytes.Equal(c.expect, b.Head.Hash) {
+				c.out.Expected = b.Head.At
+			}
 			return false, nil
 		}
 	}
