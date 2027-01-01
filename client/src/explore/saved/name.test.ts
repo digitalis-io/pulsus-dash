@@ -41,7 +41,8 @@ describe('the name that is offered (unit:saved-name)', () => {
         '{ nestedSetParent < 0 && resource.service.name = "cart" && status = error }',
         'service.name is cart, failed',
       ],
-      ['{ name = "a" } && { duration > 1s }', 'name is a, duration over 1s'],
+      // In words it would be one step that has both.
+      ['{ name = "a" } && { duration > 1s }', '{ name = "a" } && { duration > 1s }'],
       ['{ name = "a" || kind = server }', '{ name = "a" || kind = server }'],
       ['{ name = "a" } | rate()', '{ name = "a" } | rate()'],
       ['{ }', '{ }'],

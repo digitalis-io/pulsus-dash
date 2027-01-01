@@ -35,6 +35,8 @@ export interface SaveQueryDialogProps {
     readonly spec: SavedQuerySpec;
     /** The name that is offered. */
     readonly name: string;
+    /** What isn't saved, in a sentence; null: nothing that one would miss. */
+    readonly leftOut: string | null;
     /** The one that is open, with the state that a change must be sent with; null: nobody knows it. */
     readonly open: (Omit<SavedQuery, 'etag'> & { readonly etag: string | null }) | null;
     /** A new one is wanted. */
@@ -85,7 +87,7 @@ function aboutOf({ queries, chart, traces }: SavedQuerySpec): string | null {
 }
 
 export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
-  const { spec, name, open, isNew: wantsNew } = p.what;
+  const { spec, name, leftOut, open, isNew: wantsNew } = p.what;
   const api = useApi();
   const mayShare = useMayShare();
   const isPrivate = useBoardTree(p.tenant).data?.private;
@@ -206,6 +208,7 @@ export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
         )}
         {area === 'personal' && isPrivate === false && <NotPrivate />}
         {about !== null && <p className={cx(styles['note'])}>{about}</p>}
+        {leftOut !== null && <p className={cx(styles['note'])}>{leftOut}</p>}
         {wrong !== null && !wrong.atName && (
           <p role="alert" className={cx(styles['wrong'])}>
             {wrong.text}

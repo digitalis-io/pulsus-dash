@@ -94,6 +94,8 @@ The service checks a write in this order: its body, whether the query is there, 
 A change and a delete name the ETag they read. Another one is a `*core.SavedQueryConflictError` with what is there now. **An ETag starts at the time in milliseconds** and goes up
 by 1 with each change. A delete removes the row and frees the uid, so an ETag from before a delete never fits the next query of the uid.
 
+A change without a `spec` doesn't write that column, so what a later release has put there stays.
+
 A change that leaves all as it is answers false, writes nothing and keeps the ETag.
 
 ## Bounds and locks

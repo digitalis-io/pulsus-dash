@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
 import { useDraft } from '../../../explore/query/draft';
 import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
+import { tf } from '../../../i18n/messages.tracesFind';
 import { traceName } from '../../../explore/saved/traceName';
 import { writeFind } from '../../../state/tracesParams';
 import { useFindParams } from '../../../state/useFindParams';
@@ -59,6 +60,7 @@ function Page(): JSX.Element {
     pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
     nameOf: (spec) => traceName(spec.queries[0]?.text ?? ''),
     onOpen: () => undefined,
+    leftOut: asks.sel === null ? null : tf('sel.notSaved'),
   });
   return (
     <main>
@@ -125,6 +127,7 @@ it('saves the text and what the rows are by, under a name in words; a selection 
   const dialog = name.closest<HTMLElement>('[role="dialog"]') ?? document.body;
   expect(nameIn(dialog)).toHaveValue('service.name is cart, failed');
   expect(within(dialog).getByText('Rows by resource.service.name')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/aren’t saved/)).toBeNull();
   await choose(user, dialog, 'Everybody');
   await save(user, dialog);
   await noDialog();
@@ -160,6 +163,22 @@ it('lists those of traces alone, and opens one with its rows, over the time rang
   expect(saved).toMatch(/^slow\.\d+$/);
   expect(rest).toMatchObject({ from: 'now-3h', q: '{ duration > 1s }', by: 'span."a b"' });
   expect(rest).not.toHaveProperty('sel');
+});
+
+it('says before it saves that a selection isn’t, and how to keep its durations', async () => {
+  const { user, s } = await open({ q: FAILED, sel: '1,2,3,4' });
+  await user.click(screen.getByRole('button', { name: 'Save query…' }));
+  const name = await screen.findByRole('textbox', { name: 'Name' });
+  const dialog = name.closest<HTMLElement>('[role="dialog"]') ?? document.body;
+  expect(
+    within(dialog).getByText(
+      `The selected time and durations aren’t saved. To keep the durations, press “${tf('pic.sel.add')}” first.`,
+    ),
+  ).toBeInTheDocument();
+  await save(user, dialog);
+  await noDialog();
+  const { items } = await s.store.list('traceql');
+  expect(items.map((x) => x.text)).toContain(FAILED);
 });
 
 it('a page that nothing was asked of has all requests to save', async () => {

@@ -362,7 +362,8 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 			return refuse("/spec/lang", core.SavedQueryLangFixed)
 		}
 		area := r.Area()
-		w := store.SavedQueryWrite{ID: r.ID, Title: r.Title, Spec: oldSpec, By: rc.Actor}
+		w := store.SavedQueryWrite{ID: r.ID, Title: r.Title, By: rc.Actor}
+		specNow := oldSpec
 		if c.Title != nil {
 			w.Title = title
 		}
@@ -370,10 +371,10 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 			area = *c.Area
 		}
 		if c.Spec != nil {
-			w.Spec = newSpec
+			w.Spec, specNow = newSpec, newSpec
 		}
 		w.Owner = ownerIn(rc, area)
-		if w.Title == r.Title && area == r.Area() && bytes.Equal(w.Spec, oldSpec) {
+		if w.Title == r.Title && area == r.Area() && bytes.Equal(specNow, oldSpec) {
 			out, err = answer(r)
 			return err
 		}
@@ -391,7 +392,7 @@ func (s *Service) Update(ctx context.Context, rc *core.RequestCtx, uid string, e
 			if err != nil {
 				return err
 			}
-			to, err := document(area, w.Title, w.Spec)
+			to, err := document(area, w.Title, specNow)
 			if err != nil {
 				return err
 			}

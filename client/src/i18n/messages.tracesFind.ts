@@ -144,6 +144,8 @@ export const findTracesMessages = {
   'pic.sel.under': 'up to {to}',
   'pic.sel.out': 'The selection lies outside of this time.',
   'pic.sel.add': 'Add duration to the query',
+  'sel.notSaved':
+    'The selected time and durations aren’t saved. To keep the durations, press “Add duration to the query” first.',
   'pic.sel.zoom': 'Zoom to this time',
   'pic.sel.drop': 'Drop the selection',
   'pic.table': 'Show the numbers as a table (Shift+T)',

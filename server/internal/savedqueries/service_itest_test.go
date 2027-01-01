@@ -538,6 +538,30 @@ func TestSavedQueriesTraces(t *testing.T) {
 	})
 }
 
+// A change that says nothing of the spec leaves it as it is stored, with what a later release has put there; one that has a spec replaces it.
+func TestSavedQueriesSpecStays(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		q := e.mustMake(t, ada, "one", core.SavedQueryShared)
+		storetest.Exec(t, e.tdb.SuperURL, `UPDATE saved_queries SET spec = spec || '{"later":{"a":1}}' WHERE uid = 'one'`)
+		later := func() string {
+			return storetest.QueryString(t, e.tdb.SuperURL, "SELECT coalesce(spec->>'later', 'gone') || ' ' || (spec->'queries'->0->>'text') FROM saved_queries WHERE uid = 'one'")
+		}
+		for _, x := range []struct {
+			ch   core.SavedQueryChange
+			want string
+		}{{titled("Renamed"), `{"a": 1} one`}, {to(core.SavedQueryPersonal), `{"a": 1} one`}, {core.SavedQueryChange{Spec: promql("two")}, "gone two"}} {
+			var err error
+			if q, err = e.change(ada, q, x.ch); err != nil {
+				t.Fatal(err)
+			}
+			if got := later(); got != x.want {
+				t.Errorf("stored after %+v: %s, want %s", x.ch, got, x.want)
+			}
+		}
+	})
+}
+
 // fill puts n rows into an area, uuid.Nil for Shared, without the service.
 func (e *env) fill(t *testing.T, prefix string, n int, owner uuid.UUID) {
 	t.Helper()

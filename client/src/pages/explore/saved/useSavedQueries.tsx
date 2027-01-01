@@ -72,6 +72,8 @@ export interface SavedInput {
   readonly pairsOf: (whole: string) => readonly SearchParamPair[];
   /** The name that is offered. */
   readonly nameOf: (spec: SavedQuerySpec) => string;
+  /** Said before a query is saved: what the page shows and isn't saved, where one could think it is. */
+  readonly leftOut?: string | null;
   /** Before another one opens. */
   readonly onOpen: () => void;
 }
@@ -196,6 +198,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
       what: {
         spec,
         name: p.nameOf(spec),
+        leftOut: p.leftOut ?? null,
         // Which one is changed, and from which state, is as the dialog opened.
         open: open !== null && now?.uid === open.uid ? { ...open, etag: now.etag } : null,
         isNew,

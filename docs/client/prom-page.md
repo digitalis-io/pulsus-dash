@@ -217,7 +217,7 @@ Both query pages have them (SRF-083); the log page uses the same parts. What is 
 | `state/savedParam.ts` | `saved=<uid>.<etag>` in the address |
 
 `specOf` has a reader of the address for each language, that of traces too (`traceSpecOf`): the text and `by`. An address without a text is all requests, and is saved as that text. `sel` is no change, and goes when another query is opened. Traces read their keys in
-`spec.ts` itself, so that the other two pages don't load the reader of TraceQL's conditions. `useFindParams` gives `saved`, and its `set` writes it.
+`spec.ts` itself, so that the other two pages don't load the reader of TraceQL's conditions. `useFindParams` gives `saved`, and its `set` writes it. What a page shows and doesn't save it can say in the dialog (`leftOut`).
 
 **A step of Undo has a name**: which saved query it is of, and the ETag of the state that its text came from (`Steps`). `set` writes the text and the name in one navigation, so neither is ever there without the other.
 

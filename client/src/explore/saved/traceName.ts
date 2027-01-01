@@ -8,7 +8,8 @@ export function traceName(text: string): string {
   const r = readQuery(text);
   const items = r.steps.flatMap((s) => s.items);
   const all = items.flatMap((i): Condition[] => (i.kind === 'condition' ? [i.condition] : []));
-  const isWhole = r.kind !== 'hand' && r.tail === null && all.length === items.length;
+  // Two steps would read as one that has all of it.
+  const isWhole = r.steps.length === 1 && r.tail === null && all.length === items.length;
   // That a request is looked for by its first step goes without saying beside anything else.
   const said = all.filter((c) => c.kind !== 'first');
   const fields = said.flatMap((c) => ('field' in c ? [c.field] : []));
