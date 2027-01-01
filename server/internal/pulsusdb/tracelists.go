@@ -151,6 +151,9 @@ type StepsOf struct {
 	DurationMs int64
 	Matched    int // how many steps it has in the time asked for
 	Steps      []StepOf
+	// Unusable is how many of the steps that were answered have no id or no beginning, as on the page of one trace. They aren't among Steps,
+	// of which there may be none.
+	Unusable int
 }
 
 // TraceSteps reads the steps of the traces q.IDs with one search and hands each trace to each as soon as it was read. What each
@@ -235,7 +238,7 @@ func (r *stepsReader) trace(d *upstreamDecoder) error {
 
 // step reads one step, its '{' read.
 func (r *stepsReader) step(d *upstreamDecoder) error {
-	if len(r.t.Steps) == traceSpans { // more than was asked for
+	if len(r.t.Steps)+r.t.Unusable == traceSpans { // more than was asked for
 		return protocolError()
 	}
 	n := len(r.t.Steps)
@@ -258,7 +261,7 @@ func (r *stepsReader) step(d *upstreamDecoder) error {
 		var text string
 		switch key {
 		case "spanID":
-			if text, err = readString(d); err == nil {
+			if text, err = readString(d); err == nil && text != "" {
 				s.ID, err = stepID(text)
 			}
 		case "name":
@@ -284,12 +287,14 @@ func (r *stepsReader) step(d *upstreamDecoder) error {
 	if err != nil {
 		return err
 	}
-	if s.ID == 0 || s.Start <= 0 || seen != sawParent|sawKind|sawStatus {
+	if seen != sawParent|sawKind|sawStatus { // another form of answer
 		return protocolError()
 	}
 	took = max(0, took)
-	if took > math.MaxInt64-s.Start {
-		return protocolError()
+	if s.ID == 0 || s.Start <= 0 || took > math.MaxInt64-s.Start {
+		r.t.Steps = r.t.Steps[:n]
+		r.t.Unusable++
+		return nil
 	}
 	s.End = s.Start + took
 	return nil

@@ -407,18 +407,21 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 		answered[i] = len(chunks) == 0
 	}
 	room := make([]int, len(keys))
-	parts, crowded := 0, false
+	parts, bad, crowded := 0, 0, false
 	comps := make([]pulsusdb.Completeness, len(chunks))
 	failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) (err error) {
 		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, chunks[i], keys, func(x *pulsusdb.StepsOf) {
 			n, asked := at[x.ID]
-			if !asked || len(x.Steps) == 0 {
+			if !asked {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if bad += x.Unusable; len(x.Steps) == 0 {
+				return
+			}
 			answered[n] = true
-			if x.Matched > len(x.Steps) {
+			if x.Matched > len(x.Steps)+x.Unusable {
 				parts++
 			}
 			for i := range x.Steps {
@@ -457,6 +460,7 @@ func (a *analysisRoutes) countRequests(ctx context.Context, t *turns, q tracesAs
 	if parts > 0 {
 		s.info(counted(parts, "request has over 100 steps, of which 100 were looked at", "requests have over 100 steps each, of which 100 were looked at"))
 	}
+	s.unusable(bad)
 	if crowded {
 		s.info("an attribute has very many values, of which not all were counted")
 	}

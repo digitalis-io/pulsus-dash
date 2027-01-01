@@ -48,6 +48,7 @@ type heldTrace struct {
 	strip      []json.RawMessage
 	most       *api.TraceHeldMost
 	unnamed    bool // a value on the path is one that no query can name
+	unusable   int  // steps that were left out; one makes the trace "about"
 }
 
 // valueAndName is by what who held longest is found: the same as in the sentence of the trace's page.
@@ -169,7 +170,7 @@ func intrinsicOf(key, name string, kind, status uint8) pulsusdb.TraceValue {
 }
 
 // partOf reports whether a search answered a part of a trace only: it has more steps than are answered, or reaches beyond the time
-// that was looked in. open: a step has no length, and a search doesn't say whether such a one still runs.
+// that was looked in, or has steps that can't be used. open: a step has no length, and a search doesn't say whether such a one still runs.
 func partOf(t *pulsusdb.StepsOf) (part, open bool) {
 	first, last := t.Steps[0].Start, t.Steps[0].End
 	for i := range t.Steps {
@@ -178,7 +179,7 @@ func partOf(t *pulsusdb.StepsOf) (part, open bool) {
 		first, last = min(first, s.Start), max(last, s.End)
 	}
 	const ms = int64(time.Millisecond)
-	return t.Matched > len(t.Steps) || first >= t.StartNs+ms || last-first <= (t.DurationMs-1)*ms, open
+	return t.Matched > len(t.Steps) || t.Unusable > 0 || first >= t.StartNs+ms || last-first <= (t.DurationMs-1)*ms, open
 }
 
 // wholeHeld answers the steps of a trace that was read whole.
@@ -305,12 +306,17 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	}
 	var parts []part
 	var comp pulsusdb.Completeness
+	empty, unusable := 0, 0 // traces of which no step can be used; steps
 	err := t.read(ctx, func() (err error) {
 		comp, err = a.stepsOf(ctx, rc, win, ids, as, func(x *pulsusdb.StepsOf) {
 			if len(x.Steps) == 0 {
+				if unusable += x.Unusable; x.Unusable > 0 {
+					empty++
+				}
 				return
 			}
 			h := heldOf(heldIn(x, split))
+			h.unusable = x.Unusable
 			h.about, h.open = partOf(x)
 			parts = append(parts, part{x.ID, x.StartNs, x.DurationMs * int64(time.Millisecond), x.Matched, h.about})
 			found[x.ID] = h
@@ -340,6 +346,7 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		tr, err := a.whole(ctx, rc, parts[i].id, parts[i].startNs)
 		if err == nil {
 			h := heldOf(wholeHeld(tr, split))
+			h.unusable, h.about = tr.Unusable, tr.Unusable > 0
 			wholes[i] = &h
 		}
 		return err
@@ -359,6 +366,7 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		if !ok {
 			continue
 		}
+		unusable += h.unusable
 		if h.about {
 			about++
 		}
@@ -370,7 +378,10 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		}
 		out.Traces = append(out.Traces, api.TraceHeld{TraceId: id, DurationNs: h.durationNs, Errors: h.errors, About: h.about, Strip: h.strip, Most: h.most})
 	}
-	if n := len(ids) - len(out.Traces); n > 0 && comp.Stopped {
+	if empty > 0 {
+		s.info(counted(empty, "trace has no step that can be used", "traces have no step that can be used"))
+	}
+	if n := len(ids) - len(out.Traces) - empty; n > 0 && comp.Stopped {
 		s.info(counted(n, "trace wasn't found before the search stopped", "traces weren't found before the search stopped"))
 	} else if n > 0 {
 		s.info(counted(n, "trace wasn't found in this time, or is no longer kept", "traces weren't found in this time, or are no longer kept"))
@@ -378,6 +389,7 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	if about > 0 {
 		s.info(counted(about, "trace was worked out from a part of its steps", "traces were worked out from a part of their steps"))
 	}
+	s.unusable(unusable)
 	if open > 0 {
 		s.info(counted(open, "trace has a step without a length, which may still run", "traces have steps without a length, which may still run"))
 	}

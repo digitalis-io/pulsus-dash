@@ -321,6 +321,13 @@ func (s *leftOut) missing(text string) {
 
 func (s *leftOut) info(text string) { s.c.Infos = append(s.c.Infos, text) }
 
+// unusable says how many steps of traces were left out because nothing can be worked out from them.
+func (s *leftOut) unusable(n int) {
+	if n > 0 {
+		s.info(counted(n, "step without a usable id or beginning was left out", "steps without a usable id or beginning were left out"))
+	}
+}
+
 func counted(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one

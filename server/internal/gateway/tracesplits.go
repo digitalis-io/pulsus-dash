@@ -97,6 +97,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		names  *tracefacts.Splits
 		traces int
 		parts  int // of which not all steps were answered
+		bad    int // steps that can't be used
 	}
 	each := make([]*round, len(rounds))
 	type read struct {
@@ -115,14 +116,14 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 	failed, err := a.some(ctx, t, len(reads), func(ctx context.Context, i int) (err error) {
 		r := reads[i].of
 		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, reads[i].ids, r.as, func(x *pulsusdb.StepsOf) {
-			if len(x.Steps) == 0 {
+			r.Lock()
+			defer r.Unlock()
+			if r.bad += x.Unusable; len(x.Steps) == 0 {
 				return
 			}
 			tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
-			r.Lock()
-			defer r.Unlock()
 			r.traces++
-			if x.Matched > len(x.Steps) {
+			if x.Matched > len(x.Steps)+x.Unusable {
 				r.parts++
 			}
 			r.counts.Add(tree, func(k int, i int32) (string, bool) {
@@ -176,6 +177,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 	if first.parts > 0 {
 		s.info(counted(first.parts, "trace has over 100 steps, of which 100 were looked at", "traces have over 100 steps each, of which 100 were looked at"))
 	}
+	s.unusable(first.bad)
 	unread.say(s)
 	out.Completeness = toAPI(s.c)
 	return out, all, nil
