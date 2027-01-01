@@ -410,7 +410,8 @@ export class StubAudit implements AuditApi {
     const was = this.months;
     const floor = this.floorOf(months);
     const asked = `${String(was)}@${String(Math.floor(floor / DAY))}`;
-    if (months < was && confirm !== asked) {
+    // A confirmation is of one class, also when the time is longer than it.
+    if (months !== was && (months < was || confirm !== undefined) && confirm !== asked) {
       const hint = {
         reason: 'retention.audit.confirm',
         confirm: asked,

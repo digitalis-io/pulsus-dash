@@ -5,6 +5,7 @@ import type { AuditKept } from '../../../api/audit';
 import { StubApi } from '../../../api/StubApi';
 import { ApiError } from '../../../api/types';
 import { ANSWER_MS } from '../../../shell/tree/ChangeDialog';
+import { NO_AUDIT_FILTER } from '../../../state/useAuditParams';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { renderApp, T } from '../../../test/renderApp';
 import { seedWith } from '../../../test/seeds';
@@ -87,7 +88,8 @@ describe('unit:audit-keep: a shorter time', () => {
     expect(dialog()).toHaveTextContent('Before anything changes you are told how many entries go.');
     await press(user, 'Keep for 13 months');
     const question = await within(dialog()).findByText(ASKS);
-    expect(question).toHaveTextContent(/Until 26 Nov 2026, 1[34]:0\d they can be brought back/);
+    // The server's days: its clock isn't the browser's.
+    expect(question).toHaveTextContent(/For 7 days they can be brought back/);
     expect(question.parentElement).toHaveFocus();
     expect(keep.mock.calls).toEqual([[13, undefined]]);
     const before = list.mock.calls.length;
@@ -150,6 +152,43 @@ describe('unit:audit-keep: a shorter time', () => {
     expect(sent[1]).toMatch(/^25@/);
   });
 
+  it.each([
+    ['and the page knows', true],
+    ['and only the server knows', false],
+  ])('hides and brings back nothing when somebody made it shorter still, %s', async (_, isRead) => {
+    const { user, keep, store } = await open();
+    await begin(user, 25);
+    await press(user, 'Keep for 25 months');
+    await within(dialog()).findByText(/^All entries from before 19 Oct 2024/);
+    await elsewhere(store, 13);
+    const n = keep.mock.calls.length;
+    if (isRead)
+      act(() => {
+        window.dispatchEvent(new Event('visibilitychange'));
+      });
+    else await press(user, 'Hide these entries');
+    expect(
+      await within(dialog()).findByText('It has changed meanwhile: it is kept for 13 months now.'),
+    ).toBeInTheDocument();
+    expect(within(dialog()).queryByRole('button', { name: 'Hide these entries' })).toBeNull();
+    expect(screen.queryByText(/^All entries/)).toBeNull();
+    expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+    expect((await store.kept()).class).toBe(13);
+    await press(user, 'Keep for 25 months');
+    await gone();
+    expect(keep.mock.calls.at(-1)).toEqual([25, undefined]);
+    expect(keep.mock.calls.length - n).toBe(isRead ? 1 : 2);
+  });
+
+  it('says that it has changed when a longer time has become a shorter one', async () => {
+    const { user, store } = await open();
+    await begin(user, 61);
+    expect(dialog()).toHaveTextContent('Holds from now on.');
+    await elsewhere(store, 84);
+    await press(user, 'Keep for 61 months');
+    await within(dialog()).findByText(/^It has changed meanwhile\. This is how it is now: All/);
+  });
+
   it('isn’t confirmed by an answer that it can’t read', async () => {
     const { user, keep } = await open();
     const hint = { reason: 'retention.audit.confirm' };
@@ -184,6 +223,39 @@ describe('unit:audit-keep: answers', () => {
     await press(user, 'Hide these entries');
     await gone();
     expect(keep.mock.calls[2]).toEqual(keep.mock.calls[1]);
+  });
+
+  it('a lost one whose change comes only after Cancel: the page has it a few seconds later', async () => {
+    const { user, keep, store } = await open();
+    await begin(user, 61);
+    keep.mockRejectedValueOnce(lost());
+    await press(user, 'Keep for 61 months');
+    await within(dialog()).findByText(/^No answer came/);
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    await store.keep(61);
+    expect(
+      await screen.findByRole('button', { name: 'Keep for 61 months…' }, { timeout: 8000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('a refusal, when the dialog is closed already, is told on the page', async () => {
+    const { user, keep } = await open();
+    await begin(user, 61);
+    let refuse: () => void = () => undefined;
+    keep.mockImplementationOnce(
+      () =>
+        new Promise((_, no) => {
+          refuse = () => {
+            no(new ApiError('forbidden', 'x'));
+          };
+        }),
+    );
+    await press(user, 'Keep for 61 months');
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    act(refuse);
+    expect(await screen.findByText('It wasn’t changed.')).toBeInTheDocument();
   });
 
   it('a late one, when the dialog is closed already, is told on the page', async () => {
@@ -277,15 +349,33 @@ describe('unit:audit-keep: the way back', () => {
     expect(list.mock.calls.length).toBeGreaterThan(before);
   });
 
-  it('is over when its 7 days are', async () => {
-    const over = (p: AuditKept) => ({ ...p, backUntil: new Date(T - 1).toISOString() });
+  it('is there for as long as the server says, whatever the time is here', async () => {
+    const over = (p: AuditKept) => ({ ...p, backUntil: new Date(T - 86_400_000).toISOString() });
     await open({
       before: async (s, read) => {
         read.mockResolvedValue(over(await s.kept()));
       },
     });
-    await screen.findByRole('button', { name: 'Keep for 37 months…' });
-    expect(screen.queryByRole('button', { name: 'Bring them back…' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Bring them back…' })).toBeInTheDocument();
+  });
+
+  it('hides and shows the entry of the address too', async () => {
+    const { user, store, router } = await open();
+    await screen.findByRole('button', { name: KEEP });
+    const old = { fromMs: Date.UTC(2025, 8, 1), toMs: Date.UTC(2025, 9, 1) };
+    const [e] = (await store.list(NO_AUDIT_FILTER, old)).items;
+    await act(() =>
+      router.navigate(`/t/demo/admin/audit?from=now-30d&to=now&refresh=off&entry=${e?.id ?? ''}`),
+    );
+    const linked = await screen.findByRole('region', { name: 'The entry of this address' });
+    await within(linked).findByText('Renamed the folder Archive');
+    await elsewhere(store, 13);
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await within(linked).findByText(/^It isn’t there/);
+    expect(within(linked).queryByText('Renamed the folder Archive')).toBeNull();
+    await store.keep(37);
+    await user.click(screen.getByRole('button', { name: 'Refresh now' }));
+    await within(linked).findByText('Renamed the folder Archive');
   });
 });
 
