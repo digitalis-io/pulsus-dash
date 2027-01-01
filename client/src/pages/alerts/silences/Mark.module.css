@@ -1,6 +1,7 @@
 /* The mark in the header while something is silenced, and the message after a save. Tokens only. */
 
 .mark {
+  position: relative;
   display: flex;
   flex: none;
   align-items: center;
@@ -42,6 +43,11 @@
   color: var(--section-hue-3);
 }
 
+/* In the brief form: the time until it ends. */
+.link .ends {
+  color: var(--state-text);
+}
+
 .soon {
   display: inline-flex;
   gap: var(--space-2);
@@ -64,6 +70,22 @@
 
 .short {
   display: none;
+}
+
+/* With less room in the header the words go, then all but the bell and its number: still read out. */
+.mark:not([data-room='all']) .word,
+.mark[data-room='bell'] > :not(.link) {
+  position: absolute;
+  width: var(--border-hairline);
+  min-height: 0;
+  height: var(--border-hairline);
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.mark:not([data-room='all']) .short {
+  display: inline;
 }
 
 .soon:not(:has(button)) {
@@ -112,14 +134,6 @@
 }
 
 @media (width < 720px) {
-  .word {
-    display: none;
-  }
-
-  .short {
-    display: inline;
-  }
-
   .message {
     width: calc(100vw - var(--space-6));
   }

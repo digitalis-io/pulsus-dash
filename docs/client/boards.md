@@ -47,6 +47,10 @@ widget never reaches anything on this page.
 | `TreeActions.tsx` | For a page: a row's menu, the dialog it asks for, and the note with Undo |
 | `BoardPlace.tsx` | A board's place in the header: `FolderCrumbs`, `FolderButton` |
 
+- **Its height.** `--tree-height` in `Sidebar.module.css`: 45 % of the menu, less where the entries of Query and Alerts would leave the view,
+  and never under three rows. The sidebar counts those entries (`data-entries`, `--entries`), so a new one needs nothing here.
+  With today's seven the menu itself scrolls in windows lower than 549 px; with ten it would below 633 px. Starred and Recent
+  come after them and may be out of view.
 - **The current row.** `settle(model, board, shown)` runs when the tree, the page or Boards' state changes.
   Another board opens the folders around it once, when its row exists; a refetch or a reload doesn't,
   so a folder the user closed stays closed. Its row is then `due`: once it is in the page, scrolled to the middle

@@ -176,6 +176,94 @@ test.describe('e2e:boards-page-folders', () => {
     }
   });
 
+  test('the mark of silences gives way to the name, the star and the folder button', async ({
+    page,
+  }) => {
+    const MIN = 60_000;
+    await seedTree(page, WAYS);
+    await seedSilences(page, [
+      {
+        uid: 'x',
+        scope: { rules: ['disk-full'] },
+        schedule: { from: T - 52 * MIN, until: T + 8 * MIN },
+        reason: 'Disk is being replaced',
+      },
+    ]);
+    const mark = page.locator('[data-silence-mark]');
+    const more = mark.getByRole('button', { name: '+1 hour: Disk is being replaced' });
+    for (const [width, step] of [
+      [1440, 'all'],
+      [1100, 'time'],
+      [900, 'bell'],
+      [768, 'bell'],
+      [390, 'bell'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const uid of ['w-0', 'w-9']) {
+        await open(page, `/t/demo/board/${uid}`);
+        await place(page).waitFor();
+        await mark.waitFor();
+        await animationsDone(page);
+        const at = `${uid} at ${String(width)} px`;
+        const seen = await page.evaluate(() => {
+          const h1 = document.querySelector('header h1') as HTMLElement;
+          const bar = (h1.parentElement as HTMLElement).getBoundingClientRect();
+          return {
+            shows: h1.clientWidth,
+            needs: h1.scrollWidth,
+            out: [
+              ...(h1.parentElement as HTMLElement).querySelectorAll(
+                'h1, h1 ~ button, h1 ~ * button',
+              ),
+            ]
+              .map((e) => e.getBoundingClientRect())
+              .filter((r) => r.width > 0 && (r.right > bar.right + 0.5 || r.left < bar.left - 0.5))
+              .length,
+          };
+        });
+        expect(seen.out, at).toBe(0);
+        expect(seen.shows, `${at}: the name`).toBeGreaterThanOrEqual(Math.min(seen.needs, 56) - 1);
+        await expect(page.getByRole('button', { name: 'Star board' })).toBeInViewport({ ratio: 1 });
+        await expect(place(page)).toBeInViewport({ ratio: 1 });
+        // Never gone; and whatever it shows, it says all of it.
+        const link = mark.getByRole('link', { name: '1 silence now' });
+        await expect(link).toBeInViewport({ ratio: 1 });
+        await expect(mark).toHaveAttribute('data-room', step);
+        await expect(more).toHaveCount(step === 'all' ? 1 : 0);
+        await expect(mark).toContainText('1 ends in 8 min');
+        if (step === 'bell') await expect(mark.locator('[data-brief]')).toHaveText('8 min');
+      }
+    }
+    await page.setViewportSize({ width: 900, height: 800 });
+    await mark.getByRole('link').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('tooltip')).toContainText('Disk is being replaced: ');
+    await expect(page.getByRole('tooltip')).toContainText('8 min left');
+  });
+
+  test('a search shows where a folder is without a gap', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await seedTree(page, WAYS);
+    await open(page, '/t/demo/boards');
+    await field(page).fill('topics');
+    const gaps = (): Promise<number[]> =>
+      main(page)
+        .getByRole('table')
+        .evaluate((t) =>
+          [...t.querySelectorAll('tbody td:nth-child(2) a')].flatMap((a) => {
+            const [lead, last] = [...a.querySelectorAll(':scope > span')].slice(-2);
+            if (lead === undefined || last === undefined || !lead.textContent.endsWith(' / '))
+              return [];
+            const text = document.createRange();
+            text.selectNodeContents(lead);
+            return [last.getBoundingClientRect().left - text.getBoundingClientRect().right];
+          }),
+        );
+    await expect.poll(async () => (await gaps()).length).toBeGreaterThan(1);
+    for (const gap of await gaps()) expect(gap).toBeLessThan(1);
+  });
+
   test('the menu of a folder in the tree shows it on the page', async ({ page }) => {
     await seedTree(page, DEEP);
     await open(page, '/t/demo/admin');
