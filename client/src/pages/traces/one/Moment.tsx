@@ -5,14 +5,14 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { holderAt } from '../../../traces/draw/find';
-import type { Scene } from '../../../traces/draw/scene';
+import { hueOf, type Scene } from '../../../traces/draw/scene';
 import { moment } from '../../../traces/draw/took';
 import type { SpanDetail } from '../../../traces/read/protocol';
 import type { TraceRead } from '../../../traces/read/store';
 import { hue } from './hue';
 import { StepActions } from './StepActions';
 import type { Logs } from './useLogs';
-import { laneOfStep, stepName, workWords, type WorkWords } from './words';
+import { placeOfStep, stepName, workWords, type WorkWords } from './words';
 import styles from './OnePage.module.css';
 
 /** Lanes that are named of those at work. */
@@ -40,6 +40,7 @@ export function Moment(p: MomentProps): JSX.Element {
   const { cols } = scene;
   const held = ns === null ? -1 : holderAt(scene, ns);
   const last = held >= 0 ? held : selected;
+  const place = held < 0 ? null : placeOfStep(scene, held);
   const work = useMemo(() => (ns === null ? null : workWords(scene, ns, held)), [scene, ns, held]);
   const known = details.get(last);
   const detail = typeof known === 'object' ? known : null;
@@ -54,11 +55,9 @@ export function Moment(p: MomentProps): JSX.Element {
         )}
         {held >= 0 && (
           <span className={cx(styles['holds'])}>
-            <i
-              className={cx(styles['swatch'], hue(scene.facts.laneOf[held] ?? 0))}
-              aria-hidden="true"
-            />
-            <b>{laneOfStep(scene, held)}</b> {stepName(scene, held)}
+            <i className={cx(styles['swatch'], hue(hueOf(scene.facts, held)))} aria-hidden="true" />
+            <b>{place ?? stepName(scene, held)}</b>
+            {place !== null && ` ${stepName(scene, held)}`}
           </span>
         )}
         {work !== null && <Work work={work} />}
@@ -96,9 +95,9 @@ function Work({ work }: { readonly work: WorkWords }): JSX.Element {
   return (
     <span className={cx(styles['work'])}>
       {said}
-      {lanes.slice(0, NAMED).map(({ n, l, name }) => (
+      {lanes.slice(0, NAMED).map(({ n, l, name, hue: of }) => (
         <span key={l}>
-          <i className={cx(styles['swatch'], hue(l))} aria-hidden="true" />
+          <i className={cx(styles['swatch'], hue(of))} aria-hidden="true" />
           {name}
           {n > 1 && ` ${count(n)}`}
         </span>

@@ -74,10 +74,15 @@ export function stepAt(s: Scene, r: Rows, v: Sight, w: number, x: number, y: num
   return best < 0 && holder >= 0 && facts.laneOf[holder] === lane ? holder : best;
 }
 
-/** What works at a moment beside `holder`: steps without a child at work then, and how many of them in each lane. */
-export function atWork(s: Scene, ns: number, holder: number): { n: number; lanes: Uint32Array } {
+/** What works at a moment beside `holder`: steps without a child at work then, how many of them in each lane, and one of those. */
+export function atWork(
+  s: Scene,
+  ns: number,
+  holder: number,
+): { n: number; lanes: Uint32Array; first: Uint32Array } {
   const { cols, facts } = s;
   const lanes = new Uint32Array(facts.lanes.length);
+  const first = new Uint32Array(facts.lanes.length);
   const waits = new Uint8Array(cols.n);
   let n = 0;
   // A child stands after its parent, so it is met first.
@@ -89,8 +94,9 @@ export function atWork(s: Scene, ns: number, holder: number): { n: number; lanes
     n++;
     const l = facts.laneOf[i] ?? 0;
     lanes[l] = (lanes[l] ?? 0) + 1;
+    first[l] = i;
   }
-  return { n, lanes };
+  return { n, lanes, first };
 }
 
 /**

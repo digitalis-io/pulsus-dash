@@ -1,7 +1,8 @@
 /** One trace, read once for as long as the page shows it; again when it is asked for. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useApi } from '../../../app/providers';
-import { attributeText, type TraceAttribute } from '../../../api/traces';
+import type { TraceSplit } from '../../../traces/read/protocol';
+import { splitText } from './liked';
 import { TraceStore, type TraceRead } from '../../../traces/read/store';
 
 export interface UsedTrace {
@@ -22,8 +23,8 @@ export function useTrace(
   id: string,
   at: number | null,
   run: number,
-  asked: TraceAttribute | null,
-  liked: TraceAttribute | null,
+  asked: TraceSplit | null,
+  liked: TraceSplit | null,
 ): UsedTrace {
   const api = useApi();
   /** The one that was begun last, and the last one that has a picture. */
@@ -52,7 +53,7 @@ export function useTrace(
       setShown(own);
       // What the lanes are may have been changed while this one was read.
       const now = by.current;
-      const text = (a: TraceAttribute | null): string => (a === null ? '' : attributeText(a));
+      const text = (a: TraceSplit | null): string => (a === null ? '' : splitText(a));
       if (text(now.asked) !== text(first.asked)) own.split(now.asked, now.liked);
     });
     own.start(() => api.traces(), { tenant, id, at: hint.current });

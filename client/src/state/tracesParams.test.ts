@@ -50,6 +50,9 @@ describe('unit:traces-params', () => {
       pairs({ at: '1767268800000', split: 'name', step: ID, view: '0-2500' }),
     );
     expect(readOne(writeOne(OTHERS, one))).toEqual(one);
+    const rows = { ...one, split: 'rows' } as const;
+    expect(writeOne([], rows)).toContainEqual(['split', 'rows']);
+    expect(readOne(writeOne(OTHERS, rows))).toEqual(rows);
     const two = { a: ID + ID, b: ID, split: null };
     expect(readTwo(writeTwo(OTHERS, two))).toEqual(two);
     const map = {

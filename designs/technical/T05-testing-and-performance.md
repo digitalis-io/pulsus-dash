@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.256-rc · 2027-01-01 |
+| **Version** | 1.257-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -775,6 +775,7 @@ the merge train), nightly (release blocker).
 | `unit:held` | T23-040, T23-042, T23-045: over `wire/fixtures/trace-held`, 29 traces: whether each step was waited for, the path, own time, the sentence, what stands out and the words of a moment; the server's rule is held against the same files (`unit:held-parity`) |
 | `unit:findings` | T23-045: each finding just in and just out, and the sentence made of them |
 | `unit:splits` | T23-041, SRF-085: the choice of the split over `wire/fixtures/trace-splits`; the server's rule is held against the same files (`unit:splits-parity`) |
+| `unit:trace-rows` | T23-042, T23-043: the steps of a trace as rows: their order, callers that aren't known, runs of like steps, what the colour tells; what is under the pointer, at most 4,000 shapes and only rows in sight |
 | `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
@@ -1326,7 +1327,7 @@ the merge train), nightly (release blocker).
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
-| `e2e:trace-page` | SRF-042, SRF-086, T23-044, T09-023: on the stub: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
+| `e2e:trace-page` | SRF-042, SRF-086, T23-042 to T23-044, T09-023: on the stub, lanes and rows: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
 | `e2e:trace-page-http` | SRF-042, SRF-086, T04-020: the page of one trace through the server, over the made-up source: each named trace says word for word what it says on the stub, one over the limits says so, an unknown id isn't found | PR | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
@@ -1710,7 +1711,7 @@ Go, run by `.github/workflows/bench.yml` on every pull request against
 | `bench:frame-flame-1e5` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: icicle pan, zoom and fly at 10⁵ frames, interim renderer then engine) | PR: CI report-only; lab-enforced (`FLAME_BENCH_GATE=enforce`) | median ≥ 60 fps / p99 ≤ 22.2 ms on (a) and (b); no task > 16 ms | report only in CI; enforced in the lab, where the (a)+(b) verdict is I1's PRF-021 acceptance |
 | `bench:frame-flame3d-1e5` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: 3D orbit, dolly and fly for 30 s at 10⁵ frames) | lab | as `bench:frame-flame-1e5`; worker CPU ≤ 8 ms p99 (LOD 2, labels 2, pick 0.5, upload 1) | yes (lab, enforced) |
 | `bench:trace-worker-1e5` (T23-043: 100,000 steps read and worked out, the worker's own time) | PR | ≤ 1.5 s | yes |
-| `bench:trace-lanes-1e5` (T23-043, SRF-086: 100,000 steps, zoomed and dragged; also the time to the picture, the longest task and the memory) | PR | median script of a frame ≤ 8 ms | the script; the rest is reported (T05-006) |
+| `bench:trace-lanes-1e5` (T23-043, SRF-086: 100,000 steps, zoomed and dragged, as lanes and as rows, these scrolled, too; also the time to the picture, the longest task and the memory) | PR | median script of a frame ≤ 8 ms | the script; the rest is reported (T05-006) |
 | `bench:flame-fly` ([T23](T23-graph-trace-profile-and-hierarchy-panels.md) §7, #152: fly, morph, re-root) | merge | ≤ 250 ms | yes |
 | `bench:markdown-render` ([T24](T24-geo-schematic-and-widget-panels.md) §7, #153, #198: 50 distinct 64 KiB inputs, every memo lookup a miss; the uncached p95) | PR: CI report-only | ≤ 16 ms p95 | no |
 | `bench:text-widget-render` ([T24](T24-geo-schematic-and-widget-panels.md) §7, #198 Part 3b: 6 Text panels (4 × 2 KiB, 16 KiB, 64 KiB) on the production stub build in Chromium; open, 5 variable changes, typing in the 16 KiB and 64 KiB editors; the uncached render per size bucket, the long tasks and the event latency) | PR: report-only; enforced with `LONG_TASK_GATE=enforce` | `le4k`, `le16k`: render p95 and every long task ≤ 16 ms; `le64k`: render p95 ≤ 16 ms | no (report-only) |
@@ -2344,3 +2345,4 @@ Meta-testing:
 | 1.252-rc | 2026-12-31 | §7.1 `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`; `unit:held-parity` and `unit:big-reads` wider |
 | 1.255-rc | 2027-01-01 | §7.1 `unit:listgen` |
 | 1.256-rc | 2027-01-01 | §7.1 adds `unit:saved-own` |
+| 1.257-rc | 2027-01-01 | §7.1 `unit:trace-rows`; `e2e:trace-page`, `golden:trace-lanes` and `bench:trace-lanes-1e5` have rows, too |
