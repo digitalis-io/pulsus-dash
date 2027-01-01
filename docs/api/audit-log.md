@@ -9,17 +9,17 @@ These examples use `$PULSUSIX`, `api` and `$HOUR_AGO` from [Start here](start-he
 
 ```sh
 api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&limit=3" |
-  jq -c '.items[] | {at, by: .actor.name, action, kind: .resource.kind, name: .resource.name}'
+  jq -c '.items[] | {at, by: .actor.name, action, kind: .resource.kind, id: .resource.id}'
 ```
 
 ```json
-{"at": "2026-12-27T09:00:00.123456Z", "by": "terraform", "action": "board.update", "kind": "board", "name": "Checkout"}
+{"at": "2026-12-27T09:00:00.123456Z", "by": "terraform", "action": "board.update", "kind": "board", "id": "checkout"}
 ```
 
-One entry in full:
+One entry in full, here the last service account that was made:
 
 ```sh
-ENTRY=$(api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&kind=token&limit=1" | jq -r '.items[0].id')
+ENTRY=$(api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&kind=service_account&change=create&limit=1" | jq -r '.items[0].id')
 api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 ```
 
@@ -28,9 +28,9 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
   "id": "1798362000123456",
   "at": "2026-12-27T09:00:00.123456Z",
   "actor": {"kind": "system", "name": "System"},
-  "action": "token.create",
+  "action": "service_account.create",
   "change": "create",
-  "resource": {"kind": "token", "id": "0197c1f0-7c2a-7f10-9e55-0d9b6b1b2c02", "name": "production", "exists": true},
+  "resource": {"kind": "service_account", "id": "0197c1f0-5d1e-7a53-8f0b-2f6d3f1f9a01", "name": "terraform", "exists": true},
   "hasDiff": true,
   "withheld": false,
   "diff": {"role": "admin"}
