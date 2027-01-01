@@ -806,7 +806,7 @@ its share of the selected and of the other requests.
 #### SRF-042 — Who held the request
 **MUST** · M-UI2 · SRE, Engineer
 
-One trace MUST show at sight who held the request at each moment: the path of waiting, in a lane for each value of the attribute that splits the trace, before all else that ran. A sentence
+One trace MUST show at sight who held the request at each moment: the path of waiting, in a lane for each value of the attribute that splits the trace, or, where nothing splits it, in a row for each step in the order of the calls, before all else that ran. A sentence
 above it, made by fixed rules from the numbers, MUST name who held it longest, or say that nobody stands out. The details of a step, its events and links, and the logs of the same moment MUST be
 one press away; its profile too, once the source has profiles (SRF-048).
 
@@ -848,7 +848,7 @@ the list and the picture by any attribute; taking any of it out again. The text 
 The pages of traces MUST NOT know any attribute, service or label by its name. What tells steps apart MUST be chosen from the data by one rule, MUST be named where it is used, and MUST be changeable there; a choice MUST be remembered. Fixed is only what
 every step has by definition: name, kind, status, start, duration and parent.
 
-*Acceptance:* Given traces whose steps are told apart by `hall` and have no service, when one opens, then its lanes are halls and nothing speaks of services; given steps with nothing but names, then the lanes are their names.
+*Acceptance:* Given traces whose steps are told apart by `hall` and have no service, when one opens, then its lanes are halls and nothing speaks of services; given steps with nothing but names, then each has a row under the step that called it.
 
 #### SRF-086 — A large trace is honest
 **MUST** · M-UI2 · Engineer, SRE
@@ -1395,4 +1395,5 @@ release and in the team channel.
 | 1.29-rc | 2026-12-31 | Traces: SRF-040, 041, 042, 044, 045 rewritten after the approved pictures, SRF-043 withdrawn, new SRF-084 to SRF-088 |
 | 1.30-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
 | 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
+| 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
 | 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |

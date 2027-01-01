@@ -3,6 +3,7 @@
  * attributes, where it ran, its events and links, and one row of ways on.
  */
 import {
+  Fragment,
   useEffect,
   useId,
   useLayoutEffect,
@@ -20,7 +21,7 @@ import { cx } from '../../../kit/cx';
 import { Icon, type IconName } from '../../../kit/Icon';
 import { lastZoomOrigin, placeZoom, zoomRect } from '../../../kit/zoomOrigin';
 import { StateEncoding } from '../../../theme/stateEncoding';
-import type { Scene } from '../../../traces/draw/scene';
+import { hueOf, type Scene } from '../../../traces/draw/scene';
 import { moment, took } from '../../../traces/draw/took';
 import { idOf } from '../../../traces/read/columns';
 import { FAILED, WAIT_BIT, type Pair, type SpanDetail } from '../../../traces/read/protocol';
@@ -30,7 +31,7 @@ import { hue } from './hue';
 import { StepActions } from './StepActions';
 import { oddities } from './StepTip';
 import type { Logs } from './useLogs';
-import { attributeWords, laneOfStep, ownWords, stepName } from './words';
+import { attributeWords, ownWords, placeOfStep, stepName } from './words';
 import styles from './OnePage.module.css';
 
 const TRACE_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{32})$/i;
@@ -52,15 +53,23 @@ function Section(p: {
   );
 }
 
+/** A name with places to break the line at: after the signs between its words. */
+function broken(key: string): ReactNode {
+  return key.split(/(?<=[._/-])/).map((part, k) => (
+    <Fragment key={k}>
+      {k > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
+
 function Pairs({ of }: { readonly of: readonly Pair[] }): JSX.Element {
   if (of.length === 0) return <p className={cx(inspector['empty'])}>{to('step.none')}</p>;
   return (
-    <dl className={cx(inspector['labels'])}>
+    <dl className={cx(inspector['labels'], styles['pairs'])}>
       {of.map(([key, value], j) => (
         <div key={j} className={cx(inspector['row'])}>
-          <dt title={key}>
-            <span className={cx(inspector['keyName'])}>{key}</span>
-          </dt>
+          <dt>{broken(key)}</dt>
           <dd>{value}</dd>
         </div>
       ))}
@@ -130,7 +139,8 @@ export function StepSheet(p: {
   const start = cols.start[i] ?? 0;
   const ns = (cols.end[i] ?? 0) - start;
   const held = facts.held[i] ?? 0;
-  const lane = facts.laneOf[i] ?? 0;
+  const colour = hueOf(facts, i);
+  const place = placeOfStep(scene, i);
   // Nobody knows whether it was waited for, nor of any step above it that nobody did.
   const doubt = ((facts.waited[i] ?? 0) & (WAIT_BIT.doubt | WAIT_BIT.unheard)) === WAIT_BIT.doubt;
   const hidden = cols.hidden[i] ?? 0;
@@ -151,18 +161,20 @@ export function StepSheet(p: {
           key={i}
           className={cx(
             inspector['layer'],
-            accents[`s${String((lane % seriesPalette.dark.length) + 1)}`],
+            accents[`s${String((colour % seriesPalette.dark.length) + 1)}`],
           )}
         >
           <header className={cx(inspector['section'], inspector['header'])}>
             <h2 id={id} ref={heading} tabIndex={-1} className={cx(inspector['title'])}>
               {stepName(scene, i)}
             </h2>
-            <p className={cx(inspector['meta'])}>
-              <span className={cx(styles['swatch'], hue(lane))} aria-hidden="true" />
-              {laneOfStep(scene, i)}
-              <span className={cx(inspector['subheading'])}>{attributeWords(facts.by)}</span>
-            </p>
+            {place !== null && (
+              <p className={cx(inspector['meta'])}>
+                <span className={cx(styles['swatch'], hue(colour))} aria-hidden="true" />
+                {place}
+                <span className={cx(inspector['subheading'])}>{attributeWords(facts.by)}</span>
+              </p>
+            )}
             <div className={cx(inspector['chrome'])}>
               <button
                 type="button"

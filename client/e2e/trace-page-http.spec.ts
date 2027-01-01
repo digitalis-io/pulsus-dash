@@ -21,10 +21,9 @@ async function words(page: Page, url: string): Promise<string[]> {
   const finds = page.getByRole('group', { name: 'What stands out' }).getByRole('button');
   await page.waitForTimeout(500);
   const chain = page.getByRole('region', { name: 'At this moment' });
-  const facts = (await main.getByText(/steps in|steps shown|1 step in/).allTextContents()).slice(
-    0,
-    1,
-  );
+  const facts = (
+    await main.getByText(/steps in|steps,|steps shown|1 step in/).allTextContents()
+  ).slice(0, 1);
   await page.keyboard.press('Shift+T');
   const rows = page.getByRole('grid', { name: 'Steps of the trace' }).getByRole('row');
   await expect(rows.nth(1)).toBeVisible();

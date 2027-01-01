@@ -3,10 +3,10 @@ import { useMemo, useState, type JSX } from 'react';
 import { count, to } from '../../../i18n/messages.tracesOne';
 import { cx } from '../../../kit/cx';
 import { callersOf } from '../../../traces/draw/find';
-import type { Scene } from '../../../traces/draw/scene';
+import { hueOf, type Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { hue } from './hue';
-import { laneOfStep, stepName } from './words';
+import { placeOfStep, stepName } from './words';
 import styles from './OnePage.module.css';
 
 /** Of a long chain its beginning and its end stand there. */
@@ -28,20 +28,28 @@ export function CalledBy(p: {
   const head = callers.slice(0, open ? Math.max(0, MOST - LAST) : FIRST);
   const tail = callers.slice(Math.max(head.length, callers.length - LAST));
   const left = callers.length - head.length - tail.length;
-  const item = (k: number): JSX.Element => (
-    <li key={k}>
-      <button
-        type="button"
-        className={cx(styles['caller'], hue(facts.laneOf[k] ?? 0))}
-        onClick={() => {
-          p.onGo(k);
-        }}
-      >
-        <b>{laneOfStep(scene, k)}</b> <span>{stepName(scene, k)}</span>{' '}
-        <em>{took((cols.end[k] ?? 0) - (cols.start[k] ?? 0))}</em>
-      </button>
-    </li>
-  );
+  const item = (k: number): JSX.Element => {
+    const place = placeOfStep(scene, k);
+    return (
+      <li key={k}>
+        <button
+          type="button"
+          className={cx(styles['caller'], hue(hueOf(facts, k)))}
+          onClick={() => {
+            p.onGo(k);
+          }}
+        >
+          {place !== null && (
+            <>
+              <b>{place}</b>{' '}
+            </>
+          )}
+          <span>{stepName(scene, k)}</span>{' '}
+          <em>{took((cols.end[k] ?? 0) - (cols.start[k] ?? 0))}</em>
+        </button>
+      </li>
+    );
+  };
   return (
     <ol className={cx(styles['callers'])}>
       {!known && <li className={cx(styles['quiet'])}>{to('callers.lost')}</li>}

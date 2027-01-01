@@ -4,11 +4,11 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import type { TraceAttribute } from '../../../api/traces';
 import { attributeText } from '../../../api/traces';
 import { useApi } from '../../../app/providers';
 import { to } from '../../../i18n/messages.tracesOne';
 import { took } from '../../../traces/draw/took';
+import { isName } from './words';
 import { FLAG, type TraceColumns, type TraceFacts } from '../../../traces/read/protocol';
 
 const HOUR = 3_600_000;
@@ -44,8 +44,6 @@ export function names(text: string, value: string): boolean {
   }
   return false;
 }
-
-const isName = (by: TraceAttribute): boolean => 'intrinsic' in by && by.intrinsic === 'name';
 
 export function useBefore(
   tenant: string,

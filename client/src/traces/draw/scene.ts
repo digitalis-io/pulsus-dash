@@ -5,8 +5,10 @@ import { colour, seriesPalette } from '../../styles/tokens';
 import type { Silhouette, TraceColumns, TraceFacts } from '../read/protocol';
 import { MANY } from '../read/silhouette';
 
-/** The room for the lanes' names, and what stands over the other edges, px. */
+/** The room for the lanes' names, and what stands over the other edges, px. Rows have more, where there is room. */
 export const NAMES_W = 178;
+const ROW_NAMES_W = 360;
+const ROW_NAMES = 0.36;
 export const RIGHT = 14;
 export const TOP = 30;
 const BOTTOM = 12;
@@ -14,6 +16,10 @@ const BOTTOM = 12;
 const LANE_H = 30;
 const LOW_H = 22;
 const FEW = 12;
+
+/** The room for the names on a canvas `w` wide. */
+export const namesOf = ({ rows }: Pick<TraceFacts, 'rows'>, w: number): number =>
+  rows === null ? NAMES_W : Math.round(Math.max(NAMES_W, Math.min(ROW_NAMES_W, ROW_NAMES * w)));
 
 export interface LaneColour {
   /** On the path; what works beside it; what waits. */
@@ -29,12 +35,17 @@ export interface Scene {
   readonly cols: TraceColumns;
   readonly facts: TraceFacts;
   readonly theme: ThemeName;
+  /** By `hueOf`. */
   readonly colours: readonly LaneColour[];
   /** 1: the step has children. */
   readonly waits: Uint8Array;
   /** The lane of who held longest, -1: nobody is named. */
   readonly top: number;
 }
+
+/** The place of a step's colour: its lane, or that of its row. */
+export const hueOf = ({ rows, laneOf }: Pick<TraceFacts, 'rows' | 'laneOf'>, i: number): number =>
+  (rows === null ? laneOf[i] : rows.hueOf[i]) ?? 0;
 
 export function sceneOf(cols: TraceColumns, facts: TraceFacts, theme: ThemeName): Scene {
   const waits = new Uint8Array(cols.n);
@@ -46,7 +57,7 @@ export function sceneOf(cols: TraceColumns, facts: TraceFacts, theme: ThemeName)
     theme,
     waits,
     top: facts.sentence.t === 'held' ? facts.sentence.by.lane : -1,
-    colours: facts.lanes.map((_, l) => {
+    colours: Array.from({ length: Math.max(hues.length, facts.lanes.length) }, (_, l) => {
       const ramp = strengthRamp(
         theme,
         hues[l % hues.length] ?? hues[0],
@@ -115,11 +126,11 @@ export interface Sight {
   readonly to: number;
 }
 
-/** The px of a moment on a canvas `w` wide. */
-export const pxOf = (ns: number, v: Sight, w: number): number =>
-  NAMES_W + ((ns - v.from) / (v.to - v.from)) * (w - NAMES_W - RIGHT);
-export const nsOf = (px: number, v: Sight, w: number): number =>
-  v.from + ((px - NAMES_W) / (w - NAMES_W - RIGHT)) * (v.to - v.from);
+/** The px of a moment on a canvas `w` wide, of which the names take `names`. */
+export const pxOf = (ns: number, v: Sight, w: number, names = NAMES_W): number =>
+  names + ((ns - v.from) / (v.to - v.from)) * (w - names - RIGHT);
+export const nsOf = (px: number, v: Sight, w: number, names = NAMES_W): number =>
+  v.from + ((px - names) / (w - names - RIGHT)) * (v.to - v.from);
 
 /** The best silhouette for what is in sight of a trace: of those that hold all of it the closest one. */
 export function closest(of: readonly Silhouette[], v: Sight, length: number): Silhouette | null {

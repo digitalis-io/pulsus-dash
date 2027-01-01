@@ -122,7 +122,7 @@ export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
           : (await p.changes.change(saved, changed.uid, changed.etag ?? '', asked)).q;
       p.onSaved(q, changed?.etag ?? null);
     } catch (e) {
-      setWrong(refusalOf(e));
+      setWrong(refusalOf(e, p.changes));
     } finally {
       isBusy.current = false;
       setBusy(false);
