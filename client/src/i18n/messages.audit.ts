@@ -56,6 +56,7 @@ export const auditActions: Readonly<Record<AuditAction, string>> = {
   'user.update': 'Changed {it}',
   'user.password_reset': 'Gave {it} a new password',
   'user.password_change': 'Changed the password of {it}',
+  'user.unlock': 'Let {it} sign in again without the wait',
   'user.boards_share': 'Moved the Personal boards of {it} to Shared',
   'user.boards_delete': 'Deleted the Personal boards of {it}',
   'service_account.create': 'Added {it}',

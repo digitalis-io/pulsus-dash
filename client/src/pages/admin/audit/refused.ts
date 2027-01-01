@@ -1,4 +1,4 @@
-/** Refused attempts in the audit log (ENT-017): the server sums up some minutes in one entry, and here it is said how many, of whom, why and from where. */
+/** Refused attempts in the audit log (ENT-017): the server sums up a minute, or more, in one entry, and here it is said how many, of whom, why and from where. */
 import type { AuditEntry } from '../../../api/audit';
 import { formatTime } from '../../../i18n/format';
 import { auditReasons, auditRefused } from '../../../i18n/messages.audit';

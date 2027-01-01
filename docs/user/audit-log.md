@@ -52,7 +52,7 @@ There are ways in from elsewhere, each called **Show in the audit log**:
 
 ## Refused attempts
 
-Wrong passwords, access tokens that don't work, and what a role doesn't allow are summed up every 5 minutes: "412 sign-ins as Ada were refused". The ten people or tokens with the most have a row each, and all others one together, "of 490 others".
+Wrong passwords, access tokens that don't work, and what a role doesn't allow are summed up every minute: "412 sign-ins as Ada were refused". The ten people or tokens with the most have a row each, and all others one together, "of 490 others".
 
 The open row says from when to when, how many for each reason, and from which addresses at least how many came. What somebody typed is never kept, so an e-mail that nobody has is only "an unknown e-mail".
 

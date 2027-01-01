@@ -62,8 +62,9 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
   const vic: Person = { kind: 'user', id: 'u-vic', name: 'Vic Marsh' };
   const plan = { token: { id: 't-prod', name: 'production' }, address: '192.0.2.17' };
   const span = (minutesAgo: number) => {
-    const to = now - (minutesAgo + 1) * 60_000;
-    return { from: to - 190_000, to };
+    // Within the minute before the entry, as the server sums them up.
+    const to = now - minutesAgo * 60_000 - 5_000;
+    return { from: to - 50_000, to };
   };
   const set = (path: string, from: unknown, value: unknown) => [
     { op: 'test', path, value: from },
