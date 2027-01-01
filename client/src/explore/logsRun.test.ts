@@ -249,9 +249,7 @@ describe('unit:logs-run', () => {
       ).toEqual({ kind: 'ok', text: '3 log lines' });
     });
     it('7 streams', () => {
-      expect(
-        logsStatusView({ ...base, state: { ...STREAMS, endOrd: 1000 } }),
-      ).toEqual({
+      expect(logsStatusView({ ...base, state: { ...STREAMS, endOrd: 1000 } })).toEqual({
         kind: 'ok',
         text: '1,000 loaded',
       });

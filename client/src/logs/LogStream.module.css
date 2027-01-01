@@ -699,9 +699,65 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* A terminal's codes: a copy has them, nobody sees them. */
+.line [data-code] {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Plain text in the colour that such a code names. */
+.line [data-ink='1'] {
+  color: var(--level-error);
+}
+
+.line [data-ink='2'] {
+  color: var(--query-gauge);
+}
+
+.line [data-ink='3'] {
+  color: var(--query-value);
+}
+
+.line [data-ink='4'] {
+  color: var(--query-metric);
+}
+
+.line [data-ink='5'] {
+  color: var(--query-function);
+}
+
+.line [data-ink='6'] {
+  color: var(--query-label);
+}
+
+/* What was found out of sight, over the end of the line that is in sight. */
+.found {
+  position: sticky;
+  z-index: 1;
+  right: var(--space-1);
+  flex: none;
+  height: var(--size-log-tag);
+  margin-block: calc((var(--size-log-row) - var(--size-log-tag)) / 2);
+  margin-inline-start: var(--space-2);
+  padding-inline: calc(var(--space-1) + var(--space-0-5));
+  border-radius: var(--radius-tag);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text-muted);
+  line-height: var(--size-log-tag);
+  white-space: pre;
+  user-select: none;
+}
+
+.found b {
+  color: var(--query-value);
+}
+
 /* What the query looks for. */
 .line [data-lit] {
-  border-radius: var(--space-0-5);
+  border-radius: var(--radius-tag);
   background: var(--query-value);
   color: var(--query-on);
   font-weight: var(--font-weight-semibold);
@@ -745,4 +801,16 @@
 
 .root[data-parts] .row[data-selected]:not([data-log-hit])::after {
   display: none;
+}
+
+/* On light the tints are fainter and words of an error keep the text's colour, so that all of it can be read (4.5:1). */
+:global(:root[data-theme='light'])
+  .root[data-parts]
+  .row:is([data-level='critical'], [data-level='error']):not([data-log-hit])::after {
+  opacity: var(--opacity-tint-header);
+}
+
+:global(:root[data-theme='light']) .line :is([data-part='bad'], [data-ink='1']):not([data-lit]) {
+  box-shadow: inset 0 calc(var(--border-hairline) * -1) 0 var(--level-error);
+  color: inherit;
 }

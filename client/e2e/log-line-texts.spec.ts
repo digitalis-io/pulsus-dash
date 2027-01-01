@@ -104,9 +104,10 @@ test.describe('e2e:log-line-texts', () => {
     await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c"`);
     const four = await high();
     await expect(add(page)).toBeInViewport({ ratio: 0.9 });
-    await add(page).fill('d');
+    await add(page).fill('line');
     await page.keyboard.press('Enter');
-    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c" |= "d"`);
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c" |= "line"`);
+    await expect(page.locator('[data-log-row] [data-lit]').first()).toHaveText('line');
     expect(await high()).toBeCloseTo(four, 0);
     await expect(add(page)).toBeInViewport({ ratio: 0.9 });
     expect(

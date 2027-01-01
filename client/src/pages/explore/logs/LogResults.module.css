@@ -186,10 +186,29 @@ button.level:focus-visible {
 }
 
 .card:is(.volume, .lines)::before {
-  height: calc(var(--space-16) * 2);
-  max-height: 100%;
+  /* Out before the lines begin, which have colours to be read. */
+  height: var(--space-16);
   border-radius: inherit;
   background: linear-gradient(180deg, var(--kind), transparent);
+}
+
+/* One line, whatever the number of levels: they give way, the gravest last. */
+@media (width >= 700px) {
+  .volume .head {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .volume .legend {
+    flex: 1 1 0;
+    justify-content: flex-end;
+    max-height: var(--size-target-min);
+    overflow: hidden;
+  }
+
+  .volume .level {
+    padding-inline: calc(var(--space-1) + var(--space-0-5));
+  }
 }
 
 /* The chart paints a ground of its own. */

@@ -117,6 +117,10 @@
   opacity: var(--opacity-query-chip);
 }
 
+:global(:root[data-theme='light']) .chip:is([data-kind='label'], [data-kind='field'])::before {
+  opacity: var(--opacity-tint-header-light);
+}
+
 /* Suggestions hang out of it. */
 .card {
   overflow: visible;
