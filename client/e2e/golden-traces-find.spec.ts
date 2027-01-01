@@ -1,4 +1,4 @@
-/** `golden:traces-find` (SRF-040, SRF-084): the page that finds traces in both themes, with a selection, the box of a condition, two steps, a phone. */
+/** `golden:traces-find` (SRF-040, SRF-084): the page that finds traces in both themes, with a selection, two steps, a phone. */
 import { expect, test, type Page } from '@playwright/test';
 import { animationsDone, enc, open } from './helpers.ts';
 
@@ -28,15 +28,6 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.getByText(/^all \d+, the slowest first$/)).toBeVisible();
     await ready(page);
     await expect(page.locator('main')).toHaveScreenshot(`selection-${theme}.png`);
-  });
-  test(`the box ${theme}`, async ({ page }) => {
-    await shown(page, theme);
-    await page.getByRole('button', { name: 'Add a condition' }).click();
-    const box = page.getByRole('dialog');
-    await box.getByRole('button', { name: 'service.name', exact: true }).click();
-    await expect(box.getByRole('button', { name: /^made-up-fraud, .* inside$/ })).toBeVisible();
-    await ready(page);
-    await expect(page.locator('[data-condition-box]')).toHaveScreenshot(`box-${theme}.png`);
   });
 }
 

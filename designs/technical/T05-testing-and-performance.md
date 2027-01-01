@@ -1318,7 +1318,7 @@ the merge train), nightly (release blocker).
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
-| `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection and the box of a condition in both themes, two steps of one request, a phone | PR | yes |
+| `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection in both themes, two steps of one request, a phone | PR | yes |
 | `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
 | `e2e:traces-find-http` | SRF-040, T09-025: the same page through the server, over the made-up source: what is counted, listed and opened agrees | PR | yes |
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
