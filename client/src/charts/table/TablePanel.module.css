@@ -213,18 +213,7 @@
   justify-content: flex-end;
 }
 
-.headEnd /* A filter that does nothing, in the colours of what needs a look. */
-.unused {
-  flex: none;
-  gap: var(--space-0-5);
-  min-width: var(--size-target-min);
-  min-height: var(--size-target-min);
-  padding: 0;
-  color: var(--state-text);
-  font-size: var(--font-size-xs);
-}
-
-.menuButton {
+.headEnd .menuButton {
   order: -1;
 }
 
@@ -238,6 +227,17 @@
   flex: none;
   align-items: center;
   color: var(--accent);
+  font-size: var(--font-size-xs);
+}
+
+/* A filter that does nothing, in the colours of what needs a look. */
+.unused {
+  flex: none;
+  gap: var(--space-0-5);
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  padding: 0;
+  color: var(--state-text);
   font-size: var(--font-size-xs);
 }
 

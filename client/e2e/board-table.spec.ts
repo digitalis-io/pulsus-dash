@@ -77,6 +77,37 @@ test.describe('e2e:table-panel (fake)', () => {
     uid = null;
   });
 
+  test('a saved filter that can’t be used is told at its column, which looks like the others', async ({
+    page,
+    request,
+  }, info) => {
+    const filters = [
+      { field: 'instance', op: 'regex', pattern: '(?=a)' },
+      { field: 'Last #A', op: 'cmp', cmp: '>', value: 5 },
+    ];
+    uid = await createBoard(request, `T2 ${info.project.name} ${crypto.randomUUID()}`, [
+      {
+        id: 'p-1',
+        title: 'Hosts',
+        text: 'table_cpu',
+        grid: [0, 0, 8, 10],
+        vis: { kind: 'table', options: { filters } },
+      },
+    ]);
+    await page.goto(boardUrl(uid));
+    const hosts = panel(page, 'Hosts');
+    await expect(hosts.getByText('2 of 3 rows, 1 filter isn’t used')).toBeVisible();
+    const head = hosts.getByRole('columnheader').and(page.locator('[data-field="instance"]'));
+    const why = head.getByRole('button', { name: /^Not filtered: .*can’t be used here/ });
+    const x = async (at: Locator) => (await at.boundingBox())?.x ?? NaN;
+    // The name, the mark, the menu.
+    const menu = head.getByRole('button', { name: 'Column menu: instance' });
+    expect(await x(head.locator('[data-text]'))).toBeLessThan(await x(why));
+    expect(await x(why)).toBeLessThan(await x(menu));
+    await why.click();
+    await expect(page.getByRole('dialog', { name: 'Filter instance' })).toBeVisible();
+  });
+
   test('e2e:table-panel', async ({ page, request }, info) => {
     test.setTimeout(120_000);
     uid = await createBoard(request, `T1 ${info.project.name} ${crypto.randomUUID()}`, [
