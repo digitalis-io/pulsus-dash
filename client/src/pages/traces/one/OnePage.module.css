@@ -1,8 +1,5 @@
 /* One trace: the sentence, what stands out, the lanes and the moment fill the window; nothing scrolls but a long chain. */
 .page {
-  /* The names' column and the room at the right of the lanes, as `traces/draw/scene.ts` has them. */
-  --names: calc(var(--space-16) * 2 + var(--space-12) + var(--space-0-5));
-
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-2) + var(--space-0-5));
@@ -388,7 +385,7 @@
   position: absolute;
   right: calc(var(--space-3) + var(--space-0-5));
   bottom: var(--border-hairline);
-  left: var(--names);
+  left: calc(var(--names, 0) * var(--border-hairline));
   height: calc(var(--space-3) - var(--border-hairline));
   cursor: grab;
   touch-action: none;

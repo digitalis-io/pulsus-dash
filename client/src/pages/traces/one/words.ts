@@ -91,13 +91,10 @@ export const placeOfStep = (t: Trace, i: number): string | null =>
 export const isName = (by: TraceAttribute): boolean => 'intrinsic' in by && by.intrinsic === 'name';
 
 const KIND_SAYS = ['none', 'internal', 'server', 'client', 'producer', 'consumer'] as const;
-/** The colours that are named; the rest is counted. */
-const NAMED = 8;
 
 export interface Legend {
   readonly title: string;
   readonly of: readonly { readonly hue: number; readonly name: string }[];
-  readonly more: number;
 }
 
 /** What the colours of the rows say, the most frequent first; null: lanes, which have their names. */
@@ -106,22 +103,24 @@ export function legendOf(t: Trace): Legend | null {
   const { rows } = facts;
   if (rows === null) return null;
   const all = new Map<number, { n: number; name: string }>();
+  const lanes = facts.lanes.map((_, l) => laneName(t, l));
+  const laneOfStep = (i: number): string => lanes[facts.laneOf[i] ?? 0] ?? '';
   for (let i = cols.madeUp ? 1 : 0; i < cols.n; i++) {
     const hue = hueOf(facts, i);
-    const was = all.get(hue);
-    if (was !== undefined) {
-      was.n++;
-      // The last colour may be that of several names.
-      if (rows.tells === 'name' && was.name !== '' && was.name !== stepName(t, i)) was.name = '';
-      continue;
-    }
     const name =
       rows.tells === 'split'
-        ? laneName(t, hue)
+        ? laneOfStep(i)
         : rows.tells === 'name'
           ? stepName(t, i)
           : to(`colour.${KIND_SAYS[cols.kind[i] ?? 0] ?? 'none'}`);
-    all.set(hue, { n: 1, name });
+    const was = all.get(hue);
+    if (was === undefined) {
+      all.set(hue, { n: 1, name });
+      continue;
+    }
+    was.n++;
+    // The last colour may be that of several.
+    if (was.name !== name) was.name = to('colour.rest');
   }
   const title =
     rows.tells === 'split'
@@ -130,13 +129,7 @@ export function legendOf(t: Trace): Legend | null {
   const of = [...all].sort(([x, a], [y, b]) =>
     rows.tells === 'kind' ? b.n - a.n || x - y : x - y,
   );
-  return {
-    title,
-    of: of
-      .slice(0, NAMED)
-      .map(([hue, { name }]) => ({ hue, name: name === '' ? to('colour.rest') : name })),
-    more: Math.max(0, of.length - NAMED),
-  };
+  return { title, of: of.map(([hue, { name }]) => ({ hue, name })) };
 }
 
 /** Under half of a thousandth of the whole it isn't worth a word beside a name. */

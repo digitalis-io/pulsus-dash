@@ -189,7 +189,6 @@ function Colours({ cols, facts }: HeadProps): JSX.Element | null {
             {x.name}
           </li>
         ))}
-        {legend.more > 0 && <li>{to('lane.more', { n: count(legend.more) })}</li>}
       </ul>
     </div>
   );

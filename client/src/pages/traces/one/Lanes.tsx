@@ -96,11 +96,8 @@ export function Lanes({
   };
   const onPointerMove = (e: PointerEvent<HTMLCanvasElement>): void => {
     if (e.pointerType === 'touch') return;
+    if (e.buttons !== 0) return;
     const [x, y] = placeOf(e);
-    if (e.buttons !== 0) {
-      view.drag(x, y);
-      return;
-    }
     const at = view.point(x, y);
     setTip(at === null ? null : { at, x: e.clientX, y: e.clientY });
   };
@@ -116,6 +113,12 @@ export function Lanes({
           // Over the names the wheel is the browser's: it scrolls.
           const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
           if (!e.ctrlKey && !e.metaKey && !e.shiftKey && view.onNames(x)) e.stopPropagation();
+        }}
+        onPointerMoveCapture={(e) => {
+          // A drag up or down isn't one along the time: the canvas doesn't hear of it.
+          if (e.pointerType === 'touch' || e.buttons === 0) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          if (view.drag(e.clientX - r.left, e.clientY - r.top)) e.stopPropagation();
         }}
       >
         <canvas

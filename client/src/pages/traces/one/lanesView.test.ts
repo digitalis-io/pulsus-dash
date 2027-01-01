@@ -283,6 +283,32 @@ describe('rows', () => {
     expect(l.told.onRow.mock.lastCall?.[0]).toBeGreaterThan(10);
   });
 
+  it('Page Up at the heading of an open run on the first row goes to the first below it', () => {
+    const many = Array.from({ length: 9 }, (_, k) => step(null, 'begin', k * 10, k * 10 + 5));
+    const r = readSteps(many);
+    const { rows } = r.facts;
+    if (rows === null) throw new Error('no rows');
+    const l = lanes(r, 1200);
+    l.take({ shown: shownRows(rows, new Set([0])), selected: rows.of[5] ?? 0 });
+    l.draw();
+    l.view.key('PageUp', false);
+    expect(l.told.onRow).toHaveBeenLastCalledWith(rows.of[0], -1);
+    l.take({ selected: rows.of[0] ?? 0 });
+    l.view.key('ArrowUp', false);
+    expect(l.told.onRow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a drag up or down is no press', () => {
+    const l = lanes(readSteps(single()), 1200);
+    l.draw();
+    l.view.grab(600, 300);
+    expect(l.view.drag(602, 302)).toBe(false);
+    expect(l.view.drag(603, 280)).toBe(true);
+    expect(l.view.drag(640, 260)).toBe(true);
+    l.view.press(640, 260);
+    expect(l.told.onPress).not.toHaveBeenCalled();
+  });
+
   it('along the path of a large trace each step comes into sight', () => {
     const r = readSteps(job());
     const l = lanes(r, 1200);

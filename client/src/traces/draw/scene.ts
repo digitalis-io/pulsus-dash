@@ -43,9 +43,9 @@ export interface Scene {
   readonly top: number;
 }
 
-/** The place of a step's colour: its lane, or what its row says by it. */
+/** The place of a step's colour: its lane, or that of its row. */
 export const hueOf = ({ rows, laneOf }: Pick<TraceFacts, 'rows' | 'laneOf'>, i: number): number =>
-  (rows === null || rows.tells === 'split' ? laneOf[i] : rows.hueOf[i]) ?? 0;
+  (rows === null ? laneOf[i] : rows.hueOf[i]) ?? 0;
 
 export function sceneOf(cols: TraceColumns, facts: TraceFacts, theme: ThemeName): Scene {
   const waits = new Uint8Array(cols.n);

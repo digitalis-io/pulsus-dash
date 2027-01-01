@@ -4,7 +4,7 @@
  */
 import type { BoxCanvas, Size } from '../../../charts/useBoxCanvas';
 import type { PanZoomControl } from '../../../charts/usePanZoom';
-import { to } from '../../../i18n/messages.tracesOne';
+import { count, to } from '../../../i18n/messages.tracesOne';
 import { eachInSight, firstWhere, stepAt, stretchAt } from '../../../traces/draw/find';
 import { paint, type LaneWords, type Painted } from '../../../traces/draw/paint';
 import { paintRows } from '../../../traces/draw/paintRows';
@@ -141,6 +141,8 @@ export class LanesView {
   /** The row under the pointer. */
   private over = -1;
   private room = '';
+  /** Where the names end, as the bar was told. */
+  private edge = -1;
   /** A drag up or down: where it began, and how far the rows were scrolled then. */
   private pull: {
     readonly x: number;
@@ -265,6 +267,8 @@ export class LanesView {
     const { scene } = p;
     const { rows } = scene.facts;
     if (rows === null) return;
+    // The canvas may have another width than at the last render.
+    this.place();
     const h = rowHeight(rows, size.h);
     // What there is to scroll: the canvas itself stays where it is.
     const room = String(Math.max(0, allRows(shown, h) - size.h));
@@ -284,6 +288,7 @@ export class LanesView {
       shown,
       at: { top: this.top, h },
       over: this.over,
+      count,
       selected: p.selected,
       cursor: p.cursor,
       answered: to(isAnswer(scene) ? 'lanes.answered' : 'lanes.ended'),
@@ -332,17 +337,20 @@ export class LanesView {
     this.box?.ask();
   };
 
-  /** The pointer goes down, and moves while it is: up or down it takes the rows with it, sideways the time alone. */
+  /** The pointer goes down, and moves while it is: up or down it takes the rows with it, sideways the time; never both. */
   grab(x: number, y: number): void {
     this.pull = this.p?.shown == null ? null : { x, y, top: this.top, goes: null };
   }
 
-  drag(x: number, y: number): void {
+  /** Whether it goes up or down: then the time stays. */
+  drag(x: number, y: number): boolean {
     const { pull, scroll } = this;
-    if (pull === null || scroll === null) return;
+    if (pull === null || scroll === null) return false;
     const [dx, dy] = [Math.abs(x - pull.x), Math.abs(y - pull.y)];
     if (pull.goes === null && Math.max(dx, dy) >= DRAG_PX) pull.goes = dy > dx;
-    if (pull.goes === true) scroll.scrollTop = pull.top - (y - pull.y);
+    if (pull.goes !== true) return false;
+    scroll.scrollTop = pull.top - (y - pull.y);
+    return true;
   }
 
   letGo(): void {
@@ -351,7 +359,8 @@ export class LanesView {
 
   readonly press = (x: number, y: number): void => {
     const { p } = this;
-    if (p === null) return;
+    // The canvas didn't hear of a drag up or down.
+    if (p === null || this.pull?.goes === true) return;
     const at = this.rowAt(x, y);
     if (x > this.names(this.frame().w)) {
       p.onPress(p.shown === null ? this.hit(x, y) : (at?.i ?? -1), this.nsAt(x));
@@ -498,7 +507,9 @@ export class LanesView {
     let next = Math.max(0, Math.min(last, row + by));
     // The row of an open run is only the heading of its steps.
     while (next >= 0 && shown.open.has(runAt(next))) next += Math.sign(by);
-    if (next < 0 || next === row) return true;
+    // Nothing stands over it: then the first one below. An open run has steps, so this ends.
+    if (next < 0) for (next = 0; shown.open.has(runAt(next));) next++;
+    if (next === row) return true;
     const run = Math.max(-1, runAt(next));
     const i = run < 0 ? -1 - runAt(next) : (stepsOf(rows, run)[0] ?? 0);
     p.onRow(i, run);
@@ -542,6 +553,12 @@ export class LanesView {
   /** The thumb of the bar, and whether there is more than is in sight. */
   private place(): void {
     const v = this.sight();
+    // The bar stands under the plot, whose edge the names set.
+    const names = this.names(this.frame().w);
+    if (this.thumb !== null && names !== this.edge) {
+      this.edge = names;
+      this.thumb.parentElement?.style.setProperty('--names', String(names));
+    }
     const share = (ns: number): string => String(this.within(ns) / this.length);
     this.thumb?.style.setProperty('--from', share(v.from));
     this.thumb?.style.setProperty('--to', share(v.to));

@@ -61,9 +61,14 @@ async function workerHeapOf(cdp: CDPSession): Promise<() => Promise<number>> {
   };
 }
 
-/** As rows with its 4,000 batches open, the same is scrolled, too. */
-for (const rows of [false, true])
-  test(`bench:trace-lanes-1e5${rows ? ' as rows' : ''}`, async ({ page }, info) => {
+/** As rows with its 4,000 batches open, the same is scrolled, too; and six workers with 1,000 queries each, side by side as rows. */
+const SHAPES = [
+  { n: 2, as: '', file: 'lanes', rows: false },
+  { n: 2, as: ' as rows', file: 'rows', rows: true },
+  { n: 11, as: ' full runs as rows', file: 'runs', rows: true },
+] as const;
+for (const { n, as, file, rows } of SHAPES)
+  test(`bench:trace-lanes-1e5${as}`, async ({ page }, info) => {
     test.setTimeout(180_000);
     await page.addInitScript(() => {
       const probe: Probe = { frames: [], script: [], tasks: [], sent: 0 };
@@ -100,7 +105,7 @@ for (const rows of [false, true])
         Reflect.apply(post, this, a);
       } as typeof post;
     });
-    const id = `7ace${'2'.padStart(28, '0')}`;
+    const id = `7ace${String(n).padStart(28, '0')}`;
     const cdp = await page.context().newCDPSession(page);
     const workerHeap = await workerHeapOf(cdp);
     // The clock is the real one: a fixed one takes the place of `performance`, too.
@@ -115,7 +120,9 @@ for (const rows of [false, true])
       return { picture: performance.now() - sent, tasks: [...tasks] };
     });
     await expect(
-      page.getByText(rows ? /steps folded into 1 row/ : /steps drawn as how many work at once/),
+      page.getByText(
+        rows ? /steps folded into \d+ rows?$/ : /steps drawn as how many work at once/,
+      ),
     ).toBeVisible();
     const memory = { page: await heap(cdp), worker: await workerHeap() };
 
@@ -139,7 +146,7 @@ for (const rows of [false, true])
       });
     };
     let scroll = null;
-    if (rows) {
+    if (rows && n === 2) {
       await page.mouse.click(b.x + 120, b.y + 30 + 1.5 * 30);
       await expect(page.getByText(/steps folded into/)).toHaveCount(0);
       await page.mouse.move(b.x + 120, b.y + 200);
@@ -175,10 +182,7 @@ for (const rows of [false, true])
       scroll,
     };
     mkdirSync('test-results', { recursive: true });
-    writeFileSync(
-      `test-results/bench-trace-${rows ? 'rows' : 'lanes'}.json`,
-      `${JSON.stringify(report, null, 2)}\n`,
-    );
+    writeFileSync(`test-results/bench-trace-${file}.json`, `${JSON.stringify(report, null, 2)}\n`);
     console.log(JSON.stringify(report));
     info.annotations.push({ type: 'bench:trace-lanes-1e5', description: JSON.stringify(report) });
     if (scroll !== null) expect(scroll.script.p50).toBeLessThanOrEqual(SCRIPT_MS);

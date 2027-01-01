@@ -16,7 +16,7 @@ import { inTextField } from '../../../kit/inTextField';
 import { useOneTraceParams } from '../../../state/useOneTraceParams';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
 import { holderAt } from '../../../traces/draw/find';
-import { shownRows, stepsOf } from '../../../traces/draw/rows';
+import { failuresOf, shownRows, stepsOf } from '../../../traces/draw/rows';
 import { sceneOf } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { idOf, stepOf } from '../../../traces/read/columns';
@@ -78,6 +78,13 @@ function beginning(cols: TraceColumns, facts: TraceFacts, step: string | null): 
   return { selected, cursor, pinned: true };
 }
 
+interface Unfolded {
+  readonly of: TraceColumns;
+  readonly runs: ReadonlySet<number>;
+  /** The run that was opened or folded last, -1: none. */
+  readonly last: number;
+}
+
 const NO_RUNS: ReadonlySet<number> = new Set();
 const NOTHING_JOINED: Counts = { heaped: 0, joined: 0 };
 
@@ -106,13 +113,7 @@ export function Trace(p: {
   }
   // The runs that are open, for as long as it is this trace: another split leaves their numbers as they are.
   const { rows } = facts;
-  const [unfolded, setUnfolded] = useState<{
-    readonly of: unknown;
-    readonly runs: ReadonlySet<number>;
-  }>({
-    of: cols,
-    runs: NO_RUNS,
-  });
+  const [unfolded, setUnfolded] = useState<Unfolded>({ of: cols, runs: NO_RUNS, last: -1 });
   const runs = unfolded.of === cols ? unfolded.runs : NO_RUNS;
   const shownNow = useMemo(() => (rows === null ? null : shownRows(rows, runs)), [rows, runs]);
   const [counts, setCounts] = useState(NOTHING_JOINED);
@@ -206,8 +207,19 @@ export function Trace(p: {
     if (rows === null) return;
     const n = count(stepsOf(rows, run).length);
     const [step, ns] = [stepName(scene, i), took(rows.runTook[run] ?? 0)];
-    announce(to('say.run', { run: to('rows.run', { n, step }), ns }));
+    const failed = failuresOf(rows, rows.line.indexOf(-1 - run)).length;
+    const words = { run: to('rows.run', { n, step }), ns };
+    const text = to(runs.has(run) ? 'say.run.open' : 'say.run', words);
+    announce(failed > 0 ? to('say.run.failed', { said: text, n: count(failed) }) : text);
   };
+  // Opened or folded, it says so, however often it was pressed before the page was rendered.
+  const spoken = useRef(unfolded);
+  useEffect(() => {
+    if (spoken.current === unfolded) return;
+    spoken.current = unfolded;
+    const [first] = rows === null ? [] : stepsOf(rows, unfolded.last);
+    if (unfolded.last >= 0 && first !== undefined) sayRun(unfolded.last, first);
+  });
   /** Chooses a step and the moment it held longest; `show` brings it into sight. */
   const go = (i: number): void => {
     const ns = middleOf(cols, facts, i);
@@ -287,9 +299,12 @@ export function Trace(p: {
             store.closer(from, until);
           }}
           onFold={(run) => {
-            const next = new Set(runs);
-            if (!next.delete(run)) next.add(run);
-            setUnfolded({ of: cols, runs: next });
+            // Two taps may come before the page is rendered: each goes on from the one before.
+            setUnfolded((was) => {
+              const next = new Set(was.of === cols ? was.runs : NO_RUNS);
+              if (!next.delete(run)) next.add(run);
+              return { of: cols, runs: next, last: run };
+            });
           }}
           onRow={(i, run) => {
             const ns = middleOf(cols, facts, i);

@@ -4,7 +4,15 @@
  */
 import { coverOf } from './cover';
 import { isLost, lostOf } from './path';
-import { CROWD, FAILED, RUN, type Tells, type TraceColumns, type TraceRows } from './protocol';
+import {
+  CROWD,
+  FAILED,
+  RUN,
+  type Tells,
+  type TraceColumns,
+  type TraceFacts,
+  type TraceRows,
+} from './protocol';
 import { kidsOf, type Tree } from './tree';
 
 /** A list that grows by what it is given. */
@@ -89,12 +97,27 @@ function huesOf(c: TraceColumns, held: Float64Array): { tells: Tells; hueOf: Uin
   return { tells: 'name', hueOf: Uint8Array.from(c.name, (x) => hue.get(x) ?? HUES - 1) };
 }
 
-/** `split`: an attribute tells the steps apart, and gives the colours. */
+type Split = Pick<TraceFacts, 'lanes' | 'laneOf'>;
+
+/** The hue of each step by what splits the trace: as its lane has it, or, with more values than colours, the last for the rest. */
+function splitHues({ lanes, laneOf }: Split): Uint8Array {
+  if (lanes.length <= HUES) return laneOf.slice();
+  const kept = lanes
+    .map(({ held, steps }, l) => ({ held, steps, l }))
+    .sort((a, b) => b.held - a.held || b.steps - a.steps || a.l - b.l)
+    .slice(0, HUES - 1)
+    .map(({ l }) => l)
+    .sort((a, b) => a - b);
+  const hue = lanes.map((_, l) => (kept.includes(l) ? kept.indexOf(l) : HUES - 1));
+  return laneOf.map((l) => hue[l] ?? HUES - 1);
+}
+
+/** `split`: the lanes of the attribute that tells the steps apart, and gives the colours; null: none does. */
 export function callsOf(
   c: TraceColumns,
   tree: Tree,
   held: Float64Array,
-  split: boolean,
+  split: Split | null,
 ): TraceRows {
   const runs: Runs = { of: [], at: [0] };
   const line: number[] = [];
@@ -145,10 +168,12 @@ export function callsOf(
   const until = new Float64Array(runs.of.length);
   const [runTook, runHeld] = [new Float64Array(many), new Float64Array(many)];
   const runFailed = new Uint32Array(many);
+  const failures: number[] = [];
   let closed = 0;
   let hidden = 0;
   line.forEach((x, l) => {
     if (l >= hidden) closed++;
+    if (x >= 0 && c.status[x] === FAILED) failures.push(l);
     if (x >= 0) return;
     const k = -1 - x;
     const last = end[l] ?? 0;
@@ -179,7 +204,8 @@ export function callsOf(
     runTook,
     runHeld,
     runFailed,
+    failures: Uint32Array.from(failures),
     closed,
-    ...(split ? { tells: 'split', hueOf: new Uint8Array(0) } : huesOf(c, held)),
+    ...(split === null ? huesOf(c, held) : { tells: 'split', hueOf: splitHues(split) }),
   };
 }

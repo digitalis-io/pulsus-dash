@@ -295,9 +295,19 @@ describe('a trace that nothing splits', () => {
     ).toBeInTheDocument();
     await user.keyboard(' ');
     expect(await screen.findByText('12 steps folded into 1 row')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^18 × SELECT stock, open, each in a row of its own/),
+    ).toBeInTheDocument();
     await user.keyboard('{ArrowDown}');
     expect(await screen.findByText(/: SELECT stock, /)).toBeInTheDocument();
     await user.keyboard(' ');
+    expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
+    expect(await screen.findByText(/^18 × SELECT stock, folded\./)).toBeInTheDocument();
+    // Two before the page is rendered: open, and folded again.
+    act(() => {
+      for (let k = 0; k < 2; k++)
+        rows.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
     expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
   });
 

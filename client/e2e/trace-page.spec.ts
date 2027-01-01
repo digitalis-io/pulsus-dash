@@ -208,11 +208,14 @@ test.describe('e2e:trace-page', () => {
     // A drag down brings the rows above back, and leaves the time alone.
     const was = searchOf(page)['view'];
     await page.mouse.down();
-    await page.mouse.move(b.x + b.width * 0.6, b.y + 300 + top + 40, { steps: 5 });
+    await page.mouse.move(b.x + b.width * 0.6 + 25, b.y + 300 + top + 40, { steps: 10 });
     await page.mouse.up();
     await expect.poll(() => scrolled(page)).toBe(0);
     expect(searchOf(page)['view']).toBe(was);
     await expect(details(page)).toHaveCount(0);
+    // The bar at the foot stands under the plot, its thumb under the part in sight.
+    const bar = await page.locator('[title="Drag to move through the trace"]').boundingBox();
+    expect(bar?.x).toBeCloseTo(b.x + 360, 0);
   });
 
   test('a press on a name opens the step, on that of a run its steps; by the keys, too', async ({
@@ -235,6 +238,16 @@ test.describe('e2e:trace-page', () => {
     // A finding leads to a step that is out of sight.
     await page.getByRole('button', { name: /^12 in a row/ }).click();
     await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+  });
+
+  test('six workers side by side with 1,000 queries each: it opens, and answers', async ({
+    page,
+  }) => {
+    await shown(page, 11);
+    await expect(page.getByText('6,000 steps folded into 6 rows')).toBeVisible();
+    await lanes(page).press('ArrowDown');
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(() => searchOf(page)['view']).toBeDefined();
   });
 
   test('10,000 steps of one service: who held them is in sight, and any trace can be shown so', async ({

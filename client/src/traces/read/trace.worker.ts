@@ -152,7 +152,7 @@ export class TraceWork {
           );
     this.facts = {
       by,
-      rows: rows ? callsOf(cols, tree, held, !('intrinsic' in by)) : null,
+      rows: rows ? callsOf(cols, tree, held, 'intrinsic' in by ? null : laid) : null,
       ...laid,
       path,
       waited: this.waited,

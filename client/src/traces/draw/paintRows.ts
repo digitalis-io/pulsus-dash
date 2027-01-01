@@ -18,11 +18,21 @@ import {
   MOST_SHAPES,
   round,
   stepBox,
+  thinned,
   type Canvas,
   type Colours,
   type Marks,
+  type Stretch,
 } from './paint';
-import { barBox, eachOfRun, rowOfStep, stepsOf, type RowsAt, type ShownRows } from './rows';
+import {
+  barBox,
+  eachOfRun,
+  failuresOf,
+  rowOfStep,
+  stepsOf,
+  type RowsAt,
+  type ShownRows,
+} from './rows';
 import { hueOf, namesOf, pxOf, TOP, type Scene, type Sight } from './scene';
 import { took } from './took';
 
@@ -31,6 +41,22 @@ export interface RowMarks extends Pick<Marks, 'selected' | 'cursor' | 'answered'
   readonly at: RowsAt;
   /** The row under the pointer, -1: none. */
   readonly over: number;
+  /** A number as the page writes it. */
+  readonly count: (n: number) => string;
+}
+
+/** Of the shapes of a picture so many at most are bars of runs, and marks of failures in them; the path has what is left. */
+const RUN_SHAPES = 1_200;
+const MARK_SHAPES = 800;
+/** What a step costs that is hatched or has an open end. */
+const ODD = 5;
+/** The mark of a failure, px. */
+const MARK_W = 2;
+
+interface Bar extends Stretch {
+  /** Its step; `more`: and others that joined it. */
+  readonly i: number;
+  readonly more: boolean;
 }
 
 /** A level of the calls, px; deeper than this part of the names' room no step stands, its depth is told. */
@@ -71,7 +97,8 @@ export function paintRows(
   clipped(names, TOP, () => {
     shapes += bars(c, s, v, m, ink, from, to);
     answered(c, s, v, ink);
-    shapes += baton(c, s, v, m, ink, from, to, MOST_SHAPES - shapes);
+    shapes += baton(c, s, v, m, ink, from, to, MOST_SHAPES - MARK_SHAPES - shapes);
+    shapes += failures(c, s, v, m, ink, from, to);
     chosen(c, s, v, m, ink);
   });
   clipped(names, 0, () => {
@@ -130,53 +157,110 @@ function bars(
 ): number {
   const { rows, held } = s.facts;
   if (rows === null) return 0;
-  const { start, end, status } = s.cols;
+  const { start, end, flags } = s.cols;
   const box = barBox(m.at.h);
   let shapes = 0;
-  const draw = (i: number, y: number, least: number): void => {
+  const fillOf = (i: number): string | undefined => {
+    const col = s.colours[hueOf(s.facts, i)];
+    return (s.waits[i] === 1 || (held[i] ?? 0) > 0 ? col?.waits : col?.works)?.fill;
+  };
+  const draw = (i: number, y: number, least: number, marked = true): void => {
     const x = pxOf(start[i] ?? 0, v, w, names);
     const until = Math.max(pxOf(end[i] ?? 0, v, w, names), x + least);
     if (until < names || x > w) return;
     const left = Math.max(x, names - 1);
     const col = s.colours[hueOf(s.facts, i)];
     if (col === undefined) return;
-    const step = s.waits[i] === 1 || (held[i] ?? 0) > 0 ? col.waits : col.works;
     const wide = Math.max(Math.min(until, w + 1) - left, 1);
     shapes += stepBox(
       g,
       s,
       i,
       { from: left, wide, to: until, y, h: box.h },
-      step,
+      fillOf(i) ?? ink.muted,
       col.held.fill,
       ink,
+      false,
+      marked,
     );
   };
+  const found: Bar[] = [];
   for (let r = from; r < to; r++) {
     const x = rows.line[m.shown.lines[r] ?? 0] ?? 0;
-    const y = topOf(m, r) + box.y;
     if (x >= 0) {
-      draw(x, y, LEAST_W);
+      draw(x, topOf(m, r) + box.y, LEAST_W);
       continue;
     }
     let taken = -Infinity;
-    let failed = -Infinity;
     eachOfRun(s, rows, -1 - x, v, (i) => {
-      const a = pxOf(start[i] ?? 0, v, w, names);
-      const b = pxOf(end[i] ?? 0, v, w, names);
-      if (Math.max(b, a + 1) > taken + 0.5) {
-        // A hair of room between two, where there is any.
-        draw(i, y, 1);
-        taken = Math.max(b, a + 1);
-      }
-      if (status[i] !== FAILED || b - a > 3 || a < failed + 2) return;
-      g.fillStyle = ink.failing;
-      g.fillRect(a, y, 1.5, box.h);
-      failed = a;
-      shapes++;
+      const a = Math.max(pxOf(start[i] ?? 0, v, w, names), names - 1);
+      const b = Math.max(Math.min(pxOf(end[i] ?? 0, v, w, names), w + 1), a + 1);
+      if (b <= taken + 0.5 || a > w) return;
+      taken = b;
+      found.push({ lane: r, x: a, to: b, i, more: false });
     });
   }
+  const costOf = ({ i, more }: Bar): number => (more || (flags[i] ?? 0) === 0 ? 1 : ODD);
+  const join = (one: Bar, next: Bar): Bar => ({
+    ...one,
+    to: Math.max(one.to, next.to),
+    more: true,
+  });
+  for (const { lane, x, to: until, i, more } of thinned(found, costOf, RUN_SHAPES, w, join)) {
+    const y = topOf(m, lane) + box.y;
+    if (!more) {
+      draw(i, y, 1, false);
+      continue;
+    }
+    g.fillStyle = fillOf(i) ?? ink.muted;
+    g.fillRect(x, y, until - x, box.h);
+    shapes++;
+  }
   return shapes;
+}
+
+/** Each failure in a run, its own steps' and, while it is folded, those below them: over all else in the row, or one would hide it. */
+function failures(
+  { g, w, names }: Canvas,
+  s: Scene,
+  v: Sight,
+  m: RowMarks,
+  ink: Colours,
+  from: number,
+  to: number,
+): number {
+  const { rows } = s.facts;
+  if (rows === null) return 0;
+  const { start, end } = s.cols;
+  const found: Stretch[] = [];
+  for (let r = from; r < to; r++) {
+    const line = m.shown.lines[r] ?? 0;
+    const x = rows.line[line] ?? 0;
+    if (x >= 0) continue;
+    const isOpen = m.shown.open.has(-1 - x);
+    const own = (rows.depth[line] ?? 0) + 1;
+    const at = new Set<number>();
+    for (const l of failuresOf(rows, line)) {
+      if (isOpen && rows.depth[l] !== own) continue;
+      const i = rows.line[l] ?? 0;
+      const until = pxOf(end[i] ?? 0, v, w, names);
+      const left = Math.round(Math.max(pxOf(start[i] ?? 0, v, w, names), until - MARK_W));
+      if (until >= names && left <= w) at.add(left);
+    }
+    for (const left of [...at].sort((a, b) => a - b))
+      found.push({ lane: r, x: left, to: left + MARK_W });
+  }
+  const box = barBox(m.at.h);
+  const marks = thinned(
+    found,
+    () => 1,
+    MARK_SHAPES,
+    w,
+    (one, next) => ({ ...one, to: next.to }),
+  );
+  g.fillStyle = ink.failing;
+  for (const { lane, x } of marks) g.fillRect(x, topOf(m, lane) + box.y, MARK_W, box.h);
+  return marks.length;
 }
 
 /** Who held the request, handed on from row to row. Returns how many shapes it took. */
@@ -196,8 +280,7 @@ function baton(
   const box = barBox(m.at.h);
   const rowOf = (i: number): number => rowOfStep(rows, m.shown, i);
   const seen = ({ lane }: { readonly lane: number }): boolean => lane >= from && lane < to;
-  let of = holds(s, v, c, 1, rowOf);
-  for (let grid = 2; of.filter(seen).length * 2 > room; grid *= 2) of = holds(s, v, c, grid, rowOf);
+  const of = holds(s, v, c, 1, rowOf);
 
   // Hand-overs at one px are one line, from the highest row to the lowest. One between two rows out of sight isn't drawn: in a
   // long trace they would be a grey wall.
@@ -230,9 +313,19 @@ function baton(
   g.stroke();
   g.globalAlpha = 1;
   let shapes = 1;
-  for (const hold of of) {
-    if (!seen(hold)) continue;
-    const { lane, i, x, to: until } = hold;
+  // Two for each at most. Of those that join, the one that held most gives the colour.
+  const boxes = thinned(
+    of.filter(seen),
+    () => 2,
+    room,
+    w,
+    (one, next) => ({
+      ...(next.until - next.from > one.until - one.from ? next : one),
+      x: one.x,
+      to: Math.max(one.to, next.to),
+    }),
+  );
+  for (const { lane, i, x, to: until } of boxes) {
     const col = s.colours[hueOf(s.facts, i)];
     if (col === undefined) continue;
     const y = topOf(m, lane) + box.y;
@@ -329,12 +422,13 @@ function name(c: Canvas, s: Scene, m: RowMarks, ink: Colours, row: number, stron
   const word = took(long);
   g.fillText(word, end, y);
   end -= g.measureText(word).width + 8;
-  const failed = run < 0 ? (cols.status[i] === FAILED ? 1 : 0) : (rows.runFailed[run] ?? 0);
-  if (failed > 0) {
+  const own = run < 0 ? 0 : (rows.runFailed[run] ?? 0);
+  if (run < 0 ? cols.status[i] === FAILED : failuresOf(rows, line).length > 0) {
     g.strokeStyle = ink.failing;
     g.fillStyle = ink.failing;
-    if (run >= 0) {
-      const n = String(failed);
+    // The number is of its own steps; the cross alone: only steps below them failed.
+    if (own > 0) {
+      const n = m.count(own);
       g.fillText(n, end, y);
       end -= g.measureText(n).width + 3;
     }
@@ -350,14 +444,14 @@ function name(c: Canvas, s: Scene, m: RowMarks, ink: Colours, row: number, stron
   g.textAlign = 'left';
   if (depth > most) {
     // It stands no deeper than there is room for.
-    const n = String(depth);
+    const n = m.count(depth);
     g.font = fontOf(11, 450);
     g.fillStyle = ink.muted;
     g.fillText(n, at, y);
     at += g.measureText(n).width + 6;
   }
-  const own = `${run < 0 ? '' : `${String(stepsOf(rows, run).length)} × `}${nameOf(s, i)}`;
-  const cut = boxText(g, own, fontOf(13, strong ? 650 : 500), end - at);
+  const said = `${run < 0 ? '' : `${m.count(stepsOf(rows, run).length)} × `}${nameOf(s, i)}`;
+  const cut = boxText(g, said, fontOf(13, strong ? 650 : 500), end - at);
   g.fillStyle = text;
   g.fillText(cut.text, at, y);
 }

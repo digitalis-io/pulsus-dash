@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { count, to, type OneTraceMessageId } from '../../../i18n/messages.tracesOne';
 import { cx } from '../../../kit/cx';
 import { space } from '../../../styles/tokens';
-import { stepsOf } from '../../../traces/draw/rows';
+import { failuresOf, stepsOf } from '../../../traces/draw/rows';
 import type { Scene } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { earliestEnd, grainOf } from '../../../traces/read/path';
@@ -122,6 +122,7 @@ export function RunTip(p: {
   if (rows === null) return null;
   const steps = stepsOf(rows, run);
   const failed = rows.runFailed[run] ?? 0;
+  const below = failuresOf(rows, rows.line.indexOf(-1 - run)).length - failed;
   const held = rows.runHeld[run] ?? 0;
   return (
     <Tip of={`run ${String(run)}`} x={p.x} y={p.y}>
@@ -129,6 +130,7 @@ export function RunTip(p: {
       {row(to('rows.took'), took(rows.runTook[run] ?? 0))}
       {path !== null && held > 0 && row(to('tip.held'), took(held))}
       {failed > 0 && row(to('tip.failed'), count(failed))}
+      {below > 0 && row(to('rows.failed.below'), count(below))}
       <span className={cx(styles['tipQuiet'])}>{to('rows.press')}</span>
     </Tip>
   );

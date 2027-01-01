@@ -9,6 +9,7 @@ import { allRows, barBox, rowAt, rowHeight, rowOfStep, shownRows, type ShownRows
 import { NAMES_W, namesOf, pxOf, sceneOf, TOP, type Scene } from './scene';
 
 const [W, H] = [1200, 600];
+const number = (n: number): string => n.toLocaleString('en-GB');
 
 function asRows(r: ReadTrace): ReadTrace {
   const m = r.ask({ t: 'split', asked: 'rows', liked: null }).find((x) => x.t === 'facts');
@@ -37,7 +38,15 @@ function draw(s: Scene, shown: ShownRows, more: Partial<RowMarks> = {}, part = 1
     from: 0.4 * (1 - part) * s.cols.length,
     to: (0.4 * (1 - part) + part) * s.cols.length,
   };
-  const marks = { shown, at: { top: 0, h }, over: -1, selected: -1, cursor: null, answered: '' };
+  const marks = {
+    shown,
+    at: { top: 0, h },
+    over: -1,
+    selected: -1,
+    cursor: null,
+    answered: '',
+    count: number,
+  };
   const { shapes } = paintRows(g as unknown as CanvasRenderingContext2D, { w: W, h: H }, s, v, {
     ...marks,
     ...more,
@@ -145,8 +154,11 @@ describe('unit:trace-rows', () => {
     const { s, shown, h } = of(r);
     for (const part of [1, 0.3, 0.01])
       for (const top of [0, 2 * h]) {
-        const { shapes } = draw(walked(s), shown, { at: { top, h } }, part);
+        const { shapes, ops } = draw(walked(s), shown, { at: { top, h } }, part);
         expect(shapes).toBeLessThanOrEqual(MOST_SHAPES);
+        // As counted by who draws them: with the names, the grounds and the time axis besides.
+        const drawn = ops.filter((o) => ['fillRect', 'fill', 'stroke'].includes(o.op)).length;
+        expect(drawn).toBeLessThanOrEqual(shapes + 400);
       }
   });
 
@@ -165,7 +177,7 @@ describe('unit:trace-rows', () => {
     );
     const chain = of(readSteps(deep()));
     const at = { top: 1000 * chain.h, h: chain.h };
-    expect(draw(chain.s, chain.shown, { at }).texts).toContain('1000');
+    expect(draw(chain.s, chain.shown, { at }).texts).toContain('1,000');
   });
 
   it('what held stands in full colour in its row, and a bar is never too thin to see', () => {
@@ -194,5 +206,41 @@ describe('unit:trace-rows', () => {
       draw(r.s, r.shown, { at: { top: 0, h: height }, answered: 'answered here' }).texts;
     expect(word(24)).toContain('answered here');
     expect(word(60)).not.toContain('answered here');
+  });
+
+  it('marks what failed below the steps of a folded run, and one that an earlier step covers', () => {
+    const root = step(null, 'root', 0, 1000);
+    const calls = Array.from({ length: 12 }, (_, k) => step(root, 'call', k * 50, k * 50 + 40));
+    const inside = step(calls[3] ?? null, 'query', 160, 180, { status: 2 });
+    const marks = (r: ReadTrace, open: readonly number[] = []) => {
+      const { s, shown, h } = of(r, open);
+      const box = barBox(h);
+      const { ops, texts } = draw(s, shown);
+      const at = ops.filter(
+        (o) =>
+          o.op === 'fillRect' &&
+          o.args[1] === TOP + h + box.y &&
+          o.args[2] === 2 &&
+          o.args[3] === box.h,
+      );
+      return { at: at.map((o) => o.args[0] as number), texts };
+    };
+    const r = readSteps([root, ...calls, inside]);
+    const folded = marks(r);
+    expect(folded.at).toHaveLength(1);
+    const names = namesOf(r.facts, W);
+    expect(folded.at[0]).toBeCloseTo(pxOf(180e6, { from: 0, to: r.cols.length }, W, names) - 2, -1);
+    // No number: none of the twelve failed. Open, it is marked in its own row.
+    expect(folded.texts).not.toContain('1');
+    expect(marks(r, [0]).at).toHaveLength(0);
+
+    const beside = [
+      step(root, 'call', 0, 900),
+      step(root, 'call', 10, 300, { status: 2 }),
+      ...Array.from({ length: 7 }, (_, k) => step(root, 'call', 20 + k, 500)),
+    ];
+    const hidden = marks(readSteps([root, ...beside]));
+    expect(hidden.at).toHaveLength(1);
+    expect(hidden.texts).toContain('1');
   });
 });

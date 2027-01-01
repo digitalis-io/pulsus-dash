@@ -57,12 +57,12 @@ A trace whose steps all ran in the same place has no lanes to tell apart. It is 
 - **Full colour** is the time in which the step held the request, pale is the rest. The thin lines lead from one to the next. A grey name held nothing.
 - **The colour** is the kind of step: calls another, own work, serves a call and so on. If nearly all steps are of one kind, it is their name. The line above the rows says which.
 - **18 × SELECT stock** is eight or more like steps, one after the other, in one row. Press its name to open or fold it. The time beside it is how long at least one of them was at work. If a step has called very many others by turns, like ones are together in one row, where the first of them began.
-- **A red cross** is a failure. Beside like steps stands how many failed.
+- **A red cross** is a failure. Beside like steps stands how many of them failed; a cross without a number means that only steps below them did.
 - **Hatched, at the far left** below all others: the step that called it wasn't received, so nobody is named as its caller.
 
 Of a trace with 5,000 steps or more you see first who held it longest; all others begin at the top.
 
-Any trace can be shown so, and any trace can have lanes: press **one row for each step**, or what the lanes are, and choose. If an attribute splits the trace, such as `service.name`, the colour of the rows is that.
+Any trace can be shown so, and any trace can have lanes: press **one row for each step**, or what the lanes are, and choose. If an attribute splits the trace, such as `service.name`, the colour of the rows is that. If it has more than eight values, those that held least share one, and the line says "the others".
 
 | To | With the mouse | With the keys |
 |---|---|---|

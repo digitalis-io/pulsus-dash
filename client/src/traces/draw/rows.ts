@@ -71,6 +71,13 @@ export const barBox = (h: number): { readonly y: number; readonly h: number } =>
 export const stepsOf = (rows: TraceRows, k: number): Uint32Array =>
   rows.of.subarray(rows.runsAt[k] ?? 0, rows.runsAt[k + 1] ?? 0);
 
+/** The lines of the failed steps below `line`, that of a run: its own steps and all that they called. */
+export function failuresOf({ failures, end }: TraceRows, line: number): Uint32Array {
+  const first = (l: number): number =>
+    firstWhere(0, failures.length, (at) => (failures[at] ?? 0) >= l);
+  return failures.subarray(first(line), first(end[line] ?? 0));
+}
+
 /** Calls `f` with each step of run `k` in sight, by start. */
 export function eachOfRun(
   s: Scene,

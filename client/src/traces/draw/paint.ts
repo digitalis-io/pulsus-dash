@@ -18,7 +18,6 @@ import {
   rowsOf,
   TOP,
   trackBox,
-  type LaneColour,
   type Rows,
   type Scene,
   type Sight,
@@ -216,10 +215,11 @@ export function stepBox(
   s: Scene,
   i: number,
   { from, wide, to, y, h }: StepPlace,
-  { fill }: LaneColour['held'],
+  fill: string,
   strong: string,
   ink: Colours,
   hatched = false,
+  marked = true,
 ): number {
   let shapes = 1;
   g.fillStyle = fill;
@@ -229,7 +229,7 @@ export function stepBox(
     hatch(g, from, y, wide, h, strong);
     shapes++;
   }
-  if (s.cols.status[i] === FAILED && to - from > 3) {
+  if (marked && s.cols.status[i] === FAILED && to - from > 3) {
     g.fillStyle = ink.failing;
     g.fillRect(to - 2.5, y, 2, h);
     shapes++;
@@ -293,7 +293,7 @@ function tracks(
         s,
         i,
         { from, wide, to, y, h },
-        step,
+        step.fill,
         col.held.fill,
         ink,
         level === LEVELS,
@@ -353,7 +353,50 @@ function silhouette(
   g.fill();
 }
 
-export interface Hold {
+/** What stands in a lane or a row from `x` to `to`, px. */
+export interface Stretch {
+  readonly lane: number;
+  readonly x: number;
+  to: number;
+}
+
+/**
+ * `of`, those of a lane by `x`, with neighbours joined until all cost `room` at most: first those that share 2 px, then 4, and so
+ * on. It ends at the latest where the canvas is one cell, `wide` px: then a lane has a few.
+ */
+export function thinned<T extends Stretch>(
+  of: readonly T[],
+  costOf: (one: T) => number,
+  room: number,
+  wide: number,
+  join: (one: T, next: T) => T,
+): readonly T[] {
+  let now = of;
+  const cost = (): number => now.reduce((sum, one) => sum + costOf(one), 0);
+  for (let grid = 2; cost() > room && grid < 4 * wide; grid *= 2) {
+    const last = new Map<number, number>();
+    const out: T[] = [];
+    for (const one of now) {
+      const k = last.get(one.lane);
+      const was = k === undefined ? undefined : out[k];
+      // It begins in the cell in which the one before ended, and is shorter than a cell.
+      if (
+        k !== undefined &&
+        was !== undefined &&
+        one.to - one.x < grid &&
+        Math.floor(one.x / grid) <= Math.floor(was.to / grid)
+      ) {
+        out[k] = join(was, one);
+        continue;
+      }
+      last.set(one.lane, out.push(one) - 1);
+    }
+    now = out;
+  }
+  return now;
+}
+
+export interface Hold extends Stretch {
   readonly lane: number;
   /** The step that held most of it, and its stretch, ns. */
   i: number;
@@ -410,8 +453,8 @@ function baton(
 ): number {
   const laneOf = (i: number): number => s.facts.laneOf[i] ?? 0;
   let of = holds(s, v, { w, names: NAMES_W }, 1, laneOf);
-  // Two shapes for each at most: the box, and its end where it failed.
-  for (let grid = 2; of.length * 2 > room; grid *= 2)
+  // Two shapes for each at most: the box, and its end where it failed. Past the width of the canvas nothing more joins.
+  for (let grid = 2; of.length * 2 > room && grid < 4 * w; grid *= 2)
     of = holds(s, v, { w, names: NAMES_W }, grid, laneOf);
   // Many lines side by side would be a grey wall.
   const crowded = of.length > MANY;

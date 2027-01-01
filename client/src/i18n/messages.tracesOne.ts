@@ -137,6 +137,7 @@ export const oneTraceMessages = {
     'One row for each of {n} steps, in the order of the calls. Up and down go from row to row, left and right along who held it, Space opens like steps that are folded.',
   'rows.run': '{n} × {step}',
   'rows.took': 'Together at work for',
+  'rows.failed.below': 'Failed below them',
   'rows.press': 'Press the name to open or fold them',
   'lanes.role': 'lanes of a trace',
   'lanes.all': 'Show all',
@@ -229,6 +230,8 @@ export const oneTraceMessages = {
   'table.state': 'State',
   'say.step': '{at}: {step}, {ns}',
   'say.held': '{at}: {step}, held it for {ns}',
+  'say.run.open': '{run}, open, each in a row of its own. At work for {ns}',
+  'say.run.failed': '{said}, {n} failed',
   'say.run': '{run}, folded. Space opens them. At work for {ns}',
   'say.failed': '{said}, failed',
 } as const;

@@ -150,14 +150,16 @@ export interface TraceRows {
   readonly of: Uint32Array;
   readonly until: Float64Array;
   readonly runsAt: Uint32Array;
-  /** Of each run: how long at least one of its steps was at work, how long it held with all below it, how many failed. */
+  /** Of each run: how long at least one of its steps was at work, how long it held with all below it, how many of its own failed. */
   readonly runTook: Float64Array;
   readonly runHeld: Float64Array;
   readonly runFailed: Uint32Array;
+  /** The lines of all steps that failed, from the top. */
+  readonly failures: Uint32Array;
   /** Rows while every run is folded. */
   readonly closed: number;
   readonly tells: Tells;
-  /** Of each step a place in the series colours; with `tells` `split` its lane is that. */
+  /** Of each step a place in the series colours. Of more values than colours those that held least share the last. */
   readonly hueOf: Uint8Array;
 }
 
