@@ -1,20 +1,32 @@
 # Query: LogQL
 
-**Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: choose a service, click what you want
+**Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: click what you want
 to see or not, and read the query that comes of it. If you know the language, write it. For developers: [the log page](../client/log-page.md).
 
 **Metrics | Logs | Traces** at the top, and the buttons beside the box, are the same [on all query pages](query-pages.md). The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
 
-## Start: where to look
+## Start: the newest lines of everything
 
-Without a query the page asks **Where do you want to look?** and lists the services that have logs in the time range. Click one. Or type its name into **Find a
-service** and press Enter. A moment after the names come the errors (with a red mark) and the lines of each. Rest the mouse on a service, or go to it with **Tab**, to
+The page opens with the newest lines of all logs in the time range, their volume and their fields. Nothing has to be chosen first: add a text, type into the box or click a
+field at once. What you do while the page still looks for the query waits for it, and then runs.
+
+The text shows the query that runs, such as `{service=~".+"}`. The source of data needs a label for every query, so the page takes the one that most of the log data has, and
+says so beside the lines: "Lines with service". Lines without it may exist, which the source can't always say.
+
+- **"Without edge, about 40 % of the log data: too many streams to read together."** The source refuses to read `edge` with the rest. To see its lines, ask for it: `service:edge`.
+- **The first label that you ask for** takes the place of what the page had set: after `app:shop` the query is `{app="shop"}`. Texts and fields are added to it.
+- **Another time range** may have another label. The page takes that one as long as you haven't changed the query.
+- **A query that you type without a label**, such as `|= "timeout"` or `{}`, stays as you typed it, and rows, box and fields work all the same. If you run it as it is the source refuses it, and
+  **Look in everything** puts the label in.
+
+Sometimes there is no such query: the source refuses it whatever is left out, or doesn't answer in time. The page says which, offers **Try again** when that can help, and lists the values of a
+label. Choose one, or another label in the list beside them. A moment after the names come the errors (with a red mark) and the lines of each. Rest the mouse on one, or go to it with **Tab**, to
 read its numbers in full. Where there are none it says why:
 
 | Beside the name | It means |
 |---|---|
 | **0** | No lines in this time range |
-| **too many** | The service has too many log streams to be counted. You can open it all the same |
+| **too many** | It has too many log streams to be counted. You can open it all the same |
 | **–** | Not counted yet: it is when you come back or press **Refresh now**. In a list of over 1,000 services the last ones aren't counted, nor is one whose name is very long or has a reserved word such as `ALERTS` in it |
 
 The numbers may be a minute old, and follow the auto-refresh once a minute. When that fails for some minutes the page says as of when they are. Over more than a day nothing is counted.
@@ -57,7 +69,7 @@ Under the box each text that the lines are filtered by has a row. **+ Text** add
 - **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before.
 - **Text that you typed in LogQL shows as rows too.** What no choice says exactly is "Written by hand" and stays as it is: for example `word("…")`, a variable, or a sign that the source doesn't know.
 - "Of the changed line": a stage before the row changes the line, and the row looks at the new one.
-- While no label is chosen, and in a query that counts, **+ Text** is pale and says why.
+- In a query that counts **+ Text** is pale and says why.
 
 ## The query: chips and text
 
@@ -66,12 +78,12 @@ Each other part of the query is a **chip** beside the box. Click a chip to turn 
 The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
 language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.
 
-- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again. **Clear** begins anew, with the question where to look.
+- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again. **Clear** goes back to the lines of everything.
   They change the query only: the time, the order and Wrap lines stay, and you stay on the page. The browser's **Back** goes back through all of it.
 - With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
-- One label has to stay: the database takes no query without one.
+- Take the last label away and the query is of everything again. The label that the page has set stays: the database takes no query without one.
 - The **link** button copies a link with the time fixed, so others see the same lines.
-- **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes. If they can't be counted, the page says why.
+- **Create alert** opens a new alert rule with this query. If the query lists lines, the rule counts them over 5 minutes. If they can't be counted, the page says why. What a query of everything leaves out is said there too.
 
 ## The fields
 
@@ -119,7 +131,7 @@ Letters do nothing of this while you type in a field.
 |---|---|
 | Grey rows | It is being read |
 | "Still reading, 12 seconds so far" | Wait, choose **Last 15 minutes**, or **Stop**. The lines from before stay, dimmed |
-| "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the services listed. In a query that counts, name one in the text |
+| "That is too much to read at once" | The query covers more than 100,000 streams. A shorter time doesn't help: choose one of the values listed, or **Leave out** the one that is too large, if the page knows it. In a query that counts, name one in the text |
 | "of the query before", beside the volume | The new volume could not be read; the bars are the old ones |
 | "That took too much to read" | Choose a shorter time or **Errors only** |
 | "No lines match" | The page looks for the filter that leaves no lines, from the last to the first (four at most), and says how many lines there are without it, with a button to remove it. If taking away one doesn't help, choose a longer time |

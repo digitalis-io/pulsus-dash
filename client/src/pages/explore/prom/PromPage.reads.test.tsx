@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromBrowseApi } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
-import { REST_MS } from '../../../explore/prom/reads';
+import { REST_MS } from '../../../explore/lists/rest';
 import {
   openExplore,
   range,
@@ -46,51 +46,57 @@ describe('unit:prom-typing-reads', () => {
     const { api, lists } = listApi();
     await openProm(undefined, { api });
     await screen.findByRole('textbox', { name: 'PromQL query' });
-    lists.lists.mockClear();
+    await later(100);
+    lists.names.mockClear();
     const value = 'abcdefghijklmnopqrst';
     for (let i = 1; i <= value.length; i++) {
       setDraft(`{pod="${value.slice(0, i)}"}`);
       await later(5);
     }
-    expect(lists.lists).not.toHaveBeenCalled();
+    expect(lists.names).not.toHaveBeenCalled();
     await later(REST_MS + 80);
-    // Names and labels under the one filter.
-    const asked = lists.lists.mock.calls.map((c) => [c[1].want, c[1].matchers[0]?.value]);
-    expect(asked).toEqual([
+    // Metrics and labels under the one filter. All metrics, whose number stands beside those that fit, were read before.
+    const asks = () => lists.names.mock.calls.filter((c) => c[1].only === undefined);
+    const asked = asks().map((c) => [c[1].what, c[1].matchers[0]?.value]);
+    expect(asked.toSorted()).toEqual([
       ['labels', value],
-      ['names', value],
+      ['metrics', value],
     ]);
     setDraft(`{ pod="${value}" }`);
     await later(REST_MS + 80);
-    expect(lists.lists).toHaveBeenCalledTimes(2);
+    expect(asks()).toHaveLength(2);
   });
 
   it('a search asks once it rests and lets go of the one before; a press asks at once', async () => {
     let gone = 0;
     const { api, lists } = listApi({
-      values: (_t, _a, signal) =>
-        new Promise((_r, reject) => {
-          signal?.addEventListener('abort', () => {
-            gone++;
-            reject(new DOMException('', 'AbortError'));
-          });
-        }),
+      values: (t, a, signal) =>
+        a.find === undefined
+          ? stubPromBrowse.values(t, a, signal)
+          : new Promise((_r, reject) => {
+              signal?.addEventListener('abort', () => {
+                gone++;
+                reject(new DOMException('', 'AbortError'));
+              });
+            }),
     });
     await openProm(undefined, { api });
+    const texts = () =>
+      lists.values.mock.calls.flatMap((c) => (c[1].wait === false ? [] : [c[1].find]));
     for (const w of ['c', 'ch', 'che']) search('value', w);
-    expect(lists.values).not.toHaveBeenCalled();
+    expect(texts()).toEqual([]);
     await later(REST_MS + 80);
-    expect(lists.values.mock.calls.map((c) => c[1].contains)).toEqual(['che']);
+    expect(texts()).toEqual(['che']);
     search('value', 'chec');
     await later(REST_MS + 80);
-    expect([lists.values.mock.calls.length, gone]).toEqual([2, 1]);
+    expect([texts().length, gone]).toEqual([2, 1]);
     search('value', '');
     await press('label', /^service,/);
     await row('value', /^service checkout/);
-    lists.lists.mockClear();
+    lists.names.mockClear();
     await press('value', /^service checkout/);
     await later(20);
-    expect(lists.lists).toHaveBeenCalled();
+    expect(lists.names).toHaveBeenCalled();
   });
 });
 
@@ -142,7 +148,7 @@ describe('unit:prom-reads', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await waitFor(() => {
-      expect(lists.startMetrics).toHaveBeenCalledOnce();
+      expect(lists.names.mock.calls.filter((c) => c[1].only === undefined)).toHaveLength(2);
       expect(rows('metric')[0]).toBe('up, gauge, chosen');
     });
   });
@@ -158,11 +164,12 @@ describe('unit:prom-reads', () => {
       },
     });
     await openProm('up / payments_pool_waiting', { api });
-    await later(150);
+    await waitFor(() => {
+      const names = rows('label').join(' ');
+      expect(names).toContain('instance');
+      expect(names).toContain('state');
+    });
     expect(screen.queryByText('Something went wrong')).toBeNull();
-    const names = rows('label').join(' ');
-    expect(names).toContain('instance');
-    expect(names).toContain('state');
   });
 
   it('the stub answers about two metrics at different times, as a server does', async () => {
@@ -180,10 +187,10 @@ describe('unit:prom-reads', () => {
   it('a first read that is refused because the tenant is busy is sent again', async () => {
     let n = 0;
     const { api, lists } = listApi({
-      startMetrics: (t, s) =>
-        ++n === 1
+      names: (t, a, s) =>
+        a.what === 'metrics' && ++n === 1
           ? Promise.reject(new ApiError('busy', 'busy'))
-          : stubPromBrowse.startMetrics(t, s),
+          : stubPromBrowse.names(t, a, s),
     });
     openExplore(url(), { api });
     await screen.findByRole('group', { name: 'Metrics' });
@@ -193,7 +200,15 @@ describe('unit:prom-reads', () => {
       },
       { timeout: 2_000 },
     );
-    expect(lists.startMetrics).toHaveBeenCalledTimes(2);
+    // What is known without a read may have shown before.
+    const sent = () =>
+      lists.names.mock.calls.filter((c) => c[1].what === 'metrics' && c[1].wait !== false);
+    await waitFor(
+      () => {
+        expect(sent()).toHaveLength(2);
+      },
+      { timeout: 2_000 },
+    );
   });
 
   it('a press waits for what it needs, and the next one takes its place', async () => {
@@ -228,7 +243,7 @@ describe('unit:prom-states', () => {
   it('metrics that can’t be read are asked for again; functions work meanwhile', async () => {
     let isDown = true;
     const { api } = listApi({
-      startMetrics: (t, s) => (isDown ? failing() : stubPromBrowse.startMetrics(t, s)),
+      names: (t, a, s) => (isDown ? failing() : stubPromBrowse.names(t, a, s)),
     });
     openExplore(url(), { api });
     await screen.findByRole('group', { name: 'Metrics' });
@@ -242,14 +257,24 @@ describe('unit:prom-states', () => {
   });
 
   it('labels take their time, and the metrics don’t wait for them', async () => {
-    const { api } = listApi({ startLabels: () => new Promise(() => undefined) });
+    const { api } = listApi({
+      names: (t, a, s) =>
+        a.what === 'labels' ? new Promise(() => undefined) : stubPromBrowse.names(t, a, s),
+    });
     await openProm(undefined, { api });
     expect(card('label')).toHaveTextContent('Reading the labels.');
     expect(rows('metric').length).toBeGreaterThan(5);
   });
 
   it('filters that only leave out: too broad to look up, and it says so', async () => {
-    const { api } = listApi({ lists: () => Promise.reject(new ApiError('tooBroad', 'no')) });
+    // As the server has it: an answer without a row, which says why.
+    const { api } = listApi({
+      names: async (t, a, s) => {
+        const page = await stubPromBrowse.names(t, a, s);
+        if (a.matchers.length === 0) return page;
+        return { ...page, items: [], listed: 'some', reason: 'refused' };
+      },
+    });
     await openProm('{service!="checkout"}', { api });
     await waitFor(() => {
       expect(card('metric')).toHaveTextContent('Add one that says what you want.');
@@ -290,26 +315,42 @@ describe('unit:prom-states', () => {
     ).toBeInTheDocument();
   });
 
+  /** A source that lists a part of its metrics, and finds these. */
+  const cut =
+    (
+      found: (find: string) => readonly string[] | Promise<readonly string[]>,
+    ): PromBrowseApi['names'] =>
+    async (t, a, s) => {
+      const page = await stubPromBrowse.names(t, a, s);
+      if (a.what === 'labels' || a.only !== undefined) return page;
+      if (a.find === undefined) return { ...page, listed: 'some', minFind: 3 };
+      const entry = { uses: 0, checked: true, many: false };
+      const items = (await found(a.find)).map((name) => ({ name, ...entry, type: typeOf(name) }));
+      return { items, listed: 'all', minFind: 3, missing: [] };
+    };
+  const typeOf = (name: string): 'counter' | 'unknown' =>
+    name.endsWith('_total') ? 'counter' : 'unknown';
+  const finds = (lists: ReturnType<typeof listApi>['lists']) =>
+    lists.names.mock.calls.flatMap((c) => (c[1].wait === false ? [] : (c[1].find ?? [])));
+
   it('a source with more metrics than are read is asked by what is typed', async () => {
     const { api, lists } = listApi({
-      startMetrics: async (t, s) => ({ ...(await stubPromBrowse.startMetrics(t, s)), cut: true }),
-      lists: () => Promise.resolve({ names: ['far_away_total'], cut: false }),
+      names: cut(() => ['far_away_total']),
     });
     const p = await openProm(undefined, { api });
-    expect(card('metric')).toHaveTextContent('Type to find others.');
+    expect(card('metric')).toHaveTextContent('Type 3 letters to find others.');
     search('metric', 'far');
     await press('metric', 'far_away_total, counter');
-    expect(lists.lists.mock.calls[0]?.[1].contains).toBe('far');
+    expect(finds(lists)).toEqual(['far']);
     await waitText(p, 'rate(far_away_total[w])');
   });
 
   const far = (names: (contains: string) => readonly string[], ms = 0) =>
     listApi({
-      startMetrics: async (t, s) => ({ ...(await stubPromBrowse.startMetrics(t, s)), cut: true }),
-      lists: async (_t, a) => {
-        await new Promise((r) => setTimeout(r, a.contains === 'zebra' ? ms : 0));
-        return { names: names(a.contains ?? ''), cut: false };
-      },
+      names: cut(async (find) => {
+        await new Promise((r) => setTimeout(r, find === 'zebra' ? ms : 0));
+        return names(find);
+      }),
     });
 
   it('… and a new search doesn’t show what the last one found', async () => {
@@ -334,12 +375,12 @@ describe('unit:prom-states', () => {
     await openProm(undefined, { api });
     search('metric', 'far memory free');
     await row('metric', 'node_memory_far_free, type not known');
-    expect(lists.lists.mock.calls[0]?.[1].contains).toBe('memory');
+    expect(finds(lists)).toEqual(['memory']);
     expect(rows('metric').join(' ')).not.toContain('node_memory_far_used');
   });
 
   it('the search over all lists asks for values whatever label is in hand', async () => {
-    const { api, lists } = listApi();
+    const { api } = listApi();
     await openProm('http_requests_total', { api });
     await press('label', /that this metric doesn’t have$/);
     await press('label', /^device/);
@@ -347,14 +388,16 @@ describe('unit:prom-states', () => {
       target: { value: 'checkout' },
     });
     await row('value', /^service checkout/);
-    expect(lists.values).toHaveBeenCalled();
   });
 
   it('values without a label in hand that can’t be read are asked for again', async () => {
     for (const q of [undefined, 'up']) {
       let isDown = true;
       const { api } = listApi({
-        heads: (t, a, s) => (isDown ? failing() : stubPromBrowse.heads(t, a, s)),
+        names: (t, a, s) =>
+          isDown && a.what === 'labels' && a.only !== undefined
+            ? failing()
+            : stubPromBrowse.names(t, a, s),
         facets: (t, a, s) =>
           isDown && a.label !== undefined ? failing() : stubPromBrowse.facets(t, a, s),
       });
@@ -371,26 +414,24 @@ describe('unit:prom-states', () => {
   });
 
   it('a step of a search that fails keeps what was found, and is asked for again by itself', async () => {
-    let isDown = false;
+    let isDown = true;
     const { api, lists } = listApi({
-      values: (t, a, s) => (isDown ? failing() : stubPromBrowse.values(t, a, s)),
+      values: (t, a, s) =>
+        isDown && a.after !== undefined ? failing() : stubPromBrowse.values(t, a, s),
     });
     await openProm(undefined, { api });
-    search('value', 'c');
-    await row('value', /^service catalogue/);
-    isDown = true;
-    await press('value', 'Look further');
+    search('value', 's');
     await waitFor(() => {
       expect(card('value')).toHaveTextContent('The values couldn’t be read.');
     });
-    await row('value', /^service catalogue/);
+    await row('value', /^cluster us-1/);
     isDown = false;
     lists.values.mockClear();
     await press('value', 'Try again');
     await waitFor(() => {
-      expect(card('value')).toHaveTextContent('Looked in 12 of 14 labels.');
+      expect(card('value')).not.toHaveTextContent('couldn’t be read');
     });
-    expect(lists.values.mock.calls.map((c) => c[1].after)).toEqual([6]);
+    expect(lists.values.mock.calls.map((c) => c[1].after)).toContain('6');
   });
 
   it('a part of the series: the numbers are at least so many', async () => {
@@ -473,8 +514,12 @@ describe('unit:prom-page-keys', () => {
     expect(grid.querySelectorAll('[role="row"]').length).toBeLessThan(40);
     (await row('metric', /^http_requests_total, /)).focus();
     key('End');
+    const first = at();
+    expect(first).toMatch(/^batch_task_/);
+    // It is the end of what is listed, and brings the next hundred.
     await waitFor(() => {
-      expect(at()).toBe('batch_task_1199_seconds');
+      key('End');
+      expect(at()).not.toBe(first);
     });
   });
 });

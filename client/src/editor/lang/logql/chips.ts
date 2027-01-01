@@ -64,6 +64,7 @@ function unitWords(u: Unit): string {
   if (c === null) return eitherWords(u.node) ?? tq('either');
   const { op, value } = c;
   if (value.kind === 'ip') return say(u.not ? 'notInNet' : 'inNet', value.text);
+  if (op === '=~' && value.text === '.+') return say('has');
   // A variable: what it stands for isn't known here.
   if (!op.includes('~') && value.kind === 'string') return say(u.not ? 'isNot' : 'is', value.text);
   return say(COMPARED[op] ?? (u.not ? 'matchesNot' : 'matches'), value.text);

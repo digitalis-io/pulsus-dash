@@ -10,6 +10,7 @@
       "src/pages/import/ImportDialog.tsx",
       "src/pages/import/BoardReportDialog.tsx",
       "src/pages/board/BoardPage.tsx",
+      "src/pages/board/history/HistoryPages.tsx",
       "src/pages/explore/prom/PromPage.tsx",
       "src/pages/explore/LogsPage.tsx",
       "src/api/http/logs.ts",

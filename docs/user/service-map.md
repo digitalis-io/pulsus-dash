@@ -26,6 +26,8 @@ Who calls whom among the requests of a time, how often, how many of the calls fa
 
 **The line under the sentence** says what the boxes are, how many kinds of call there are, and from how many requests they are counted. That is a sample of up to 1,000 requests, so a rare call can be missing. Without conditions the numbers of the boxes are those of all calls. With conditions they are those of the sample, and it says so. What could not be read or counted stands above the map.
 
+**At first** the map is counted from 100 requests, so that there is one soon. It then says *So far* and *counted from 100 requests so far*; a line may be missing, and the shares on the lines are rough. The map of up to 1,000 takes its place by itself. If a box would move that you point at, it waits until you point elsewhere, or the next refresh; the sentence is that of the whole map already. *1,000 are counted: show them* shows it at once. A table taken along from the first map is called *so far*.
+
 ## What you can do
 
 | To | With the mouse | With the keys |

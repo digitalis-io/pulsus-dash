@@ -4,6 +4,7 @@ import { logDecoder } from '../api/http/logDecoder';
 export const routeModules = {
   boards: () => import('../pages/boards/BoardsPage'),
   board: () => import('../pages/board/BoardPage'),
+  boardHistory: () => import('../pages/board/history/HistoryPages'),
   metrics: () => import('../pages/explore/prom/PromPage'),
   logs: () => {
     // The page's first answer needs it; a request asks for it again if this fails.

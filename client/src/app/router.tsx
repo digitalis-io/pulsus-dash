@@ -214,6 +214,11 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
                 }),
             },
             {
+              id: 'boardHistory',
+              path: 'board/:uid/history/*',
+              lazy: () => routeModules.boardHistory().then((m) => ({ Component: m.HistoryPages })),
+            },
+            {
               id: 'metrics',
               path: 'query/promql',
               // The explore keys `q`, `vis`, `rate` in canonical form (plan #63 §3.5).

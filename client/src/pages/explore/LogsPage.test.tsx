@@ -8,6 +8,7 @@ import type { VisSpec } from '../../engine/api';
 import { LogPager } from '../../logs/logPager';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import {
+  beginAnswer,
   flush,
   HOUR,
   installLogsLayout,
@@ -90,12 +91,13 @@ async function opened(q: string, o: { url?: string; now?: () => number } = {}) {
 }
 
 describe('unit:logs-page', () => {
-  it('LP1 no q: places to look in, no lines read, Run enabled once loaded', async () => {
+  it('LP1 no q and no query for everything: labels and values, no lines read', async () => {
     const s = scriptedLogsPageApi();
     openLogs(logsUrl(), { api: s.api });
     const run = await ready();
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     expect(
-      await screen.findByRole('heading', { level: 2, name: 'Where do you want to look?' }),
+      await screen.findByRole('heading', { level: 2, name: 'Too much for the source' }),
     ).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^stub/ })).toBeInTheDocument();
     expect(run).toBeEnabled();

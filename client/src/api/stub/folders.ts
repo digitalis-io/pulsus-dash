@@ -13,6 +13,8 @@ import {
   type FolderDeleted,
 } from '../types';
 
+import type { StubPlace } from './boardHistory';
+
 const DEPTH_MAX = 5;
 const FOLDERS_MAX = 500;
 const TREE_BOARDS_MAX = 2000;
@@ -215,6 +217,17 @@ export class StubFolders {
     const boards = [...this.boards].filter(([, at]) => at === uid);
     for (const [b] of boards) this.place(b, parent);
     return { parent, boards: boards.length, folders: folders.length };
+  }
+
+  /** Where `board` is. The folders of Personal have no names there, as the server keeps none. */
+  placeOf(board: string): StubPlace {
+    const titles: string[] = [];
+    let at = this.boards.get(board) ?? ROOT_FOLDER;
+    for (let f = this.byUid.get(at); f !== undefined; f = this.byUid.get(at)) {
+      titles.unshift(f.title);
+      at = f.parent;
+    }
+    return at === PERSONAL_FOLDER ? { area: 'personal' } : { area: 'shared', titles };
   }
 
   /** The title of the folder `board` is in. */

@@ -51,8 +51,11 @@ export function Header() {
   const { title, setPlace } = usePageTitleValue();
   const { routeId, tenant, uid } = useShellRoute();
   const place = useSyncExternalStore(boardPlaceLoader.subscribe, boardPlaceLoader.loaded);
-  const board = routeId === 'board' ? uid : undefined;
-  useQuiet(board !== undefined && place === null, tenant, board ?? null, loadPlace);
+  const inHistory = routeId === 'boardHistory';
+  const board = routeId === 'board' || inHistory ? uid : undefined;
+  // The history has no panels to wait for.
+  const waitsFor = inHistory ? null : (board ?? null);
+  useQuiet(board !== undefined && place === null, tenant, waitsFor, loadPlace);
   const [left, setLeft] = useState<HTMLElement | null>(null);
   // One trace has a time of its own: a range or a refresh would do nothing there.
   const isTrace = useParams()['*']?.startsWith('trace/') === true && routeId === 'traces';
@@ -66,15 +69,17 @@ export function Header() {
             tenant={tenant}
             folders={
               place &&
-              board !== undefined && <place.FolderCrumbs tenant={tenant} uid={board} bar={left} />
+              board !== undefined && (
+                <place.FolderCrumbs tenant={tenant} uid={board} bar={left} below={inHistory} />
+              )
             }
           />
           <h1 className={cx(styles['title'])} title={title}>
             {title}
           </h1>
           <div ref={setPlace} className={cx(styles['place'])} />
-          {board !== undefined && <BoardStar tenant={tenant} uid={board} />}
-          {place && board !== undefined && (
+          {board !== undefined && !inHistory && <BoardStar tenant={tenant} uid={board} />}
+          {place && board !== undefined && !inHistory && (
             <place.FolderButton key={board} tenant={tenant} uid={board} />
           )}
         </div>

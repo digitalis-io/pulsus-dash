@@ -24,7 +24,15 @@ import { findHref, isAll } from './asks';
 import { around, beside, type MapBox, type MapData } from './boxes';
 import { fold, MOST_BOXES, part } from './fold';
 import { Conditions, Head } from './Head';
-import { columnsOf, NO_PLACES, placesOf, withGone, type Column, type Places } from './layout';
+import {
+  columnsOf,
+  NO_PLACES,
+  orderOf,
+  placesOf,
+  withGone,
+  type Column,
+  type Places,
+} from './layout';
 import { MapTable } from './MapTable';
 import { saidOf } from './said';
 import { Side } from './Side';
@@ -61,10 +69,15 @@ function drawnOf(
   const some = isNear && chosen !== null ? part(all, around(all.lines, chosen)) : all;
   const folded = fold(some, second, own, singles);
   const isNew = before !== null && before.answer !== answer;
-  const data = isNew
-    ? withGone(folded, before.data.boxes, MOST_BOXES, chosen)
-    : { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] };
-  const places = before?.places ?? NO_PLACES;
+  // What the first one of few requests had wrong isn't kept: no column, and no box that isn't here.
+  const isFirst = isNew && before.answer.isPart && !answer.isPart;
+  const data = isFirst
+    ? folded
+    : isNew
+      ? withGone(folded, before.data.boxes, MOST_BOXES, chosen)
+      : { ...folded, boxes: [...folded.boxes, ...gone(before, folded)] };
+  const stood = before?.places ?? NO_PLACES;
+  const places = isFirst ? orderOf(data, stood) : stood;
   const columns = columnsOf(data, places, isNew);
   return { answer, of, chosen, data, columns, places: placesOf(columns, places, isNew) };
 }
@@ -75,11 +88,32 @@ function gone(before: Drawn | null, now: MapData): readonly MapBox[] {
   return (before?.data.boxes ?? []).filter((b) => b.gone && !here.has(b.key));
 }
 
+/** Whether the second can take the place of the first without moving a box: the lines above the map take their room from it. */
+function standsAlike(a: Drawn, b: Drawn): boolean {
+  const of = ({ columns, answer }: Drawn): string =>
+    JSON.stringify([
+      columns.map((c) => [c.tier, c.andMore, c.boxes.map((x) => x.key)]),
+      answer.isCut,
+      answer.warnings,
+      answer.infos,
+      answer.second?.failed === true,
+    ]);
+  return of(a) === of(b);
+}
+
+/** What can be read or pressed, on the map and beside it. */
+const READ = 'button, a, input, canvas, [data-line], [role="row"]';
+
+const EVENTS = ['pointerover', 'pointerout', 'focusin', 'focusout'] as const;
+
 const valueOfBox = (b: MapBox | undefined): { readonly value: Value | null } | null =>
   b === undefined || b.joined !== null ? null : { value: b.value };
 
 export function Map(p: {
   readonly answer: MapAnswer;
+  /** The map of all requests, while `answer` is that of some. */
+  readonly next: MapAnswer | null;
+  readonly onNext: () => void;
   readonly isOld: boolean;
   readonly scope: ReadScope;
   readonly search: ContextSearch;
@@ -140,6 +174,33 @@ export function Map(p: {
   );
   if (drawn !== kept) setKept(drawn);
   const { data: shown, columns } = drawn;
+  const { next, onNext } = p;
+  const alike = useMemo(
+    () => next !== null && !isTable && standsAlike(drawn, drawnOf(next, of, named, isNear, drawn)),
+    [next, isTable, drawn, of, named, isNear],
+  );
+  const room = useRef<HTMLDivElement>(null);
+  const under = useRef<Element | null>(null);
+  // The map of all requests comes when nothing that it would move is pointed at, or has the focus by the keys: a press leaves it, too.
+  useEffect(() => {
+    if (next === null) return undefined;
+    const look = (): void => {
+      const focused = document.activeElement?.matches(':focus-visible')
+        ? document.activeElement
+        : null;
+      const held = [under.current?.closest(READ) ?? null, focused].filter(
+        (e) => e !== null && e !== room.current && room.current?.contains(e) === true,
+      );
+      const isBeside = held.some((e) => side.current?.contains(e) === true);
+      if (alike ? !isBeside : held.length === 0) onNext();
+    };
+    look();
+    const later = (): void => void window.setTimeout(look, 0);
+    for (const e of EVENTS) window.addEventListener(e, later);
+    return () => {
+      for (const e of EVENTS) window.removeEventListener(e, later);
+    };
+  }, [next, onNext, alike]);
   const boxes = useMemo(
     () => new globalThis.Map([...all.boxes, ...shown.boxes].map((b) => [b.key, b])),
     [all, shown],
@@ -148,7 +209,9 @@ export function Map(p: {
     () => (key !== null && boxes.has(key) ? { key, into } : { key: null, into: null }),
     [key, into, boxes],
   );
-  const sentence = useMemo(() => saidOf(all), [all]);
+  // What stands out in the whole map is said as soon as that is known.
+  const told = (p.next ?? answer).data;
+  const sentence = useMemo(() => saidOf(told), [told]);
 
   const say = useCallback(
     (k: string): void => {
@@ -250,6 +313,8 @@ export function Map(p: {
     <div className={cx(styles['page'])} data-old={p.isOld ? '' : undefined} data-map-page="">
       <Head
         answer={answer}
+        next={next}
+        onNext={onNext}
         said={sentence}
         all={all}
         shown={shown}
@@ -270,7 +335,16 @@ export function Map(p: {
       />
       {!isAll(asks.q) && <Conditions q={asks.q} onQuery={p.onQuery} />}
       {p.notice}
-      <div className={cx(styles['body'])}>
+      <div
+        ref={room}
+        className={cx(styles['body'])}
+        onPointerOver={(e) => {
+          under.current = e.target instanceof Element ? e.target : null;
+        }}
+        onPointerLeave={() => {
+          under.current = null;
+        }}
+      >
         <Side
           scope={scope}
           search={search}
@@ -280,7 +354,7 @@ export function Map(p: {
           shown={shown}
           chosen={chosen}
           missing={
-            asks.focus === null || chosen.key !== null || p.isOld
+            asks.focus === null || chosen.key !== null || p.isOld || answer.isPart
               ? null
               : asks.focus.value === null
                 ? tm('name.unnamed')
@@ -291,7 +365,7 @@ export function Map(p: {
           ownRef={side}
           onBox={onBox}
           onLine={onLine}
-          isCut={answer.isCut}
+          isCut={answer.isCut || answer.isPart}
           onNear={(near) => {
             set({ near }, { replace: false });
           }}
@@ -301,6 +375,7 @@ export function Map(p: {
         {isTable ? (
           <MapTable
             data={all}
+            part={answer.isPart ? answer.traces : null}
             by={answer.by}
             chosen={chosen}
             onBox={onBox}

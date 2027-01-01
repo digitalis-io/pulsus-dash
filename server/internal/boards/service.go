@@ -329,11 +329,21 @@ func (s *Service) create(ctx context.Context, rc *core.RequestCtx, raw []byte, i
 // clock zone the head does not hold must exist in this build (spec.Board.CheckZones, T24-003); one
 // the head holds is kept even if this build no longer knows it.
 func (s *Service) SaveBoard(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string) (core.SaveResult, error) {
-	return s.save(ctx, rc, uid, ifMatch, raw, message, nil)
+	return s.save(ctx, rc, uid, ifMatch, raw, message, saveAs{})
 }
 
-// save is SaveBoard, of an import when i is set (#888).
-func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string, i *core.BoardImport) (core.SaveResult, error) {
+// saveAs is what a save is besides one: an import (#888), or a restore (#990), or neither.
+type saveAs struct {
+	imported *core.BoardImport
+	restored *restoring
+}
+
+// save is SaveBoard, of an import or a restore when as says so.
+func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string, as saveAs) (core.SaveResult, error) {
+	i, source, action, restoredFrom := as.imported, sourceOf(as.imported), "board.update", int64(0)
+	if r := as.restored; r != nil {
+		source, action, restoredFrom = sourceRestore, "board.restore", r.version
+	}
 	b, err := spec.ParseBoard(raw)
 	if err != nil {
 		return core.SaveResult{}, err
@@ -352,6 +362,16 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		head, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
 		if err != nil {
 			return err
+		}
+		if r := as.restored; r != nil {
+			done, err := s.restorable(ctx, tx, rc, at, head, *r, canon)
+			if err != nil {
+				return err
+			}
+			if done {
+				res.Board, err = s.toBoard(head)
+				return err
+			}
 		}
 		if at.ETag != ifMatch {
 			cur, err := s.toBoard(head)
@@ -390,7 +410,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		}
 		next := head.Version + 1
 		if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: at.ID, Version: next, SchemaVersion: spec.BoardSchemaVersion,
-			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message, Source: sourceOf(i), Changes: changes}); err != nil {
+			Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: message, Source: source, Changes: changes, RestoredFrom: restoredFrom}); err != nil {
 			return err
 		}
 		if i != nil {
@@ -404,7 +424,7 @@ func (s *Service) save(ctx context.Context, rc *core.RequestCtx, uid string, ifM
 		if err := linkstate.RecomputeBoard(ctx, tx, uid); err != nil {
 			return err
 		}
-		ev, err := s.event(rc, "board.update", uid, unless(at.Personal, diff))
+		ev, err := s.event(rc, action, uid, unless(at.Personal, diff))
 		if err != nil {
 			return err
 		}

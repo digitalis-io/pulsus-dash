@@ -63,6 +63,7 @@ export const defaultSeed: StubSeed = {
     {
       uid: 'b-1',
       title: 'Service overview',
+      version: 14,
       updatedAt: '2026-11-18T09:30:00.000Z',
       spec: {
         title: 'Service overview',

@@ -625,6 +625,12 @@ func (b *beginAsk) measureRest(ctx context.Context, c *begun) error {
 		b.reads.Store(int64(c.reads))
 	}
 	rest, err := b.sizes(ctx, c.label, logplan.Has(c.label), logplan.NotIn(c.label, c.big...))
+	if tooManyStreams(err) { // by now the source refuses the query itself
+		if now, _ := b.chosen(); now == c {
+			b.keep(b.known, c, 0, 0) // so the next request looks for another
+		}
+		return nil
+	}
 	if err == nil {
 		err = b.shares(ctx, c, d, rest.Total)
 	}

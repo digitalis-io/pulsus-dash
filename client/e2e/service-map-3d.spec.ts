@@ -58,3 +58,23 @@ test('e2e:landscape stands up, is pressed and turned, and lies down with what wa
     expect(errors).toEqual([]);
   });
 });
+
+test('e2e:landscape the key under the map is in sight below the line about the engine', async ({
+  page,
+}, info) => {
+  test.setTimeout(120_000);
+  await leg(info, async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await goTo(page, `${PAGE}&view=3d&mode=st`);
+    await stands(page);
+    const line = await page.locator('[data-engine-mode-banner]').boundingBox();
+    const key = await page
+      .getByRole('list')
+      .filter({ hasText: 'Each floor is one call further' })
+      .last()
+      .boundingBox();
+    if (line === null || key === null) throw new Error('not there');
+    expect(key.y + key.height).toBeLessThanOrEqual(900);
+    expect(key.y + key.height).toBeGreaterThan(900 - line.height);
+  });
+});

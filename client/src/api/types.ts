@@ -466,7 +466,7 @@ export interface ApiErrorExtra {
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
-  /** The spec problems; empty unless `kind` is `invalid`, or `queryInvalid` with a key of the server's. */
+  /** The spec problems; empty unless `kind` is `invalid`, or `queryInvalid` or `unknown` with a key of the server's. */
   readonly fields: readonly FieldError[];
   /** `{}` unless a query or check failed with something to say. */
   readonly detail: ApiErrorDetail;

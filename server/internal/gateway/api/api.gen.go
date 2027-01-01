@@ -1871,6 +1871,24 @@ func (e DatasourceStatusState) Valid() bool {
 	}
 }
 
+// Defines values for DeletedBoardArea.
+const (
+	DeletedInPersonal DeletedBoardArea = "personal"
+	DeletedInShared   DeletedBoardArea = "shared"
+)
+
+// Valid indicates whether the value is a known member of the DeletedBoardArea enum.
+func (e DeletedBoardArea) Valid() bool {
+	switch e {
+	case DeletedInPersonal:
+		return true
+	case DeletedInShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DestinationNobody.
 const (
 	Missing       DestinationNobody = "missing"
@@ -2848,19 +2866,25 @@ func (e ListMetricType) Valid() bool {
 
 // Defines values for ListMissing.
 const (
+	ListMissingLines  ListMissing = "lines"
 	ListMissingSeries ListMissing = "series"
 	ListMissingTypes  ListMissing = "types"
 	ListMissingUses   ListMissing = "uses"
+	ListMissingValues ListMissing = "values"
 )
 
 // Valid indicates whether the value is a known member of the ListMissing enum.
 func (e ListMissing) Valid() bool {
 	switch e {
+	case ListMissingLines:
+		return true
 	case ListMissingSeries:
 		return true
 	case ListMissingTypes:
 		return true
 	case ListMissingUses:
+		return true
+	case ListMissingValues:
 		return true
 	default:
 		return false
@@ -2890,6 +2914,7 @@ func (e ListNamesRequestLang) Valid() bool {
 
 // Defines values for ListNamesRequestWhat.
 const (
+	ListNamesRequestWhatFields  ListNamesRequestWhat = "fields"
 	ListNamesRequestWhatLabels  ListNamesRequestWhat = "labels"
 	ListNamesRequestWhatMetrics ListNamesRequestWhat = "metrics"
 )
@@ -2897,6 +2922,8 @@ const (
 // Valid indicates whether the value is a known member of the ListNamesRequestWhat enum.
 func (e ListNamesRequestWhat) Valid() bool {
 	switch e {
+	case ListNamesRequestWhatFields:
+		return true
 	case ListNamesRequestWhatLabels:
 		return true
 	case ListNamesRequestWhatMetrics:
@@ -2924,6 +2951,42 @@ func (e ListNamesResponseMinFind) Valid() bool {
 	}
 }
 
+// Defines values for ListNumbersWhy.
+const (
+	ListNumbersWhyFailed       ListNumbersWhy = "failed"
+	ListNumbersWhyManyLines    ListNumbersWhy = "many_lines"
+	ListNumbersWhyManyPlaces   ListNumbersWhy = "many_places"
+	ListNumbersWhyManyValues   ListNumbersWhy = "many_values"
+	ListNumbersWhyNotCountable ListNumbersWhy = "not_countable"
+	ListNumbersWhyReading      ListNumbersWhy = "reading"
+	ListNumbersWhyRefused      ListNumbersWhy = "refused"
+	ListNumbersWhySlow         ListNumbersWhy = "slow"
+)
+
+// Valid indicates whether the value is a known member of the ListNumbersWhy enum.
+func (e ListNumbersWhy) Valid() bool {
+	switch e {
+	case ListNumbersWhyFailed:
+		return true
+	case ListNumbersWhyManyLines:
+		return true
+	case ListNumbersWhyManyPlaces:
+		return true
+	case ListNumbersWhyManyValues:
+		return true
+	case ListNumbersWhyNotCountable:
+		return true
+	case ListNumbersWhyReading:
+		return true
+	case ListNumbersWhyRefused:
+		return true
+	case ListNumbersWhySlow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListReason.
 const (
 	ListReasonMany    ListReason = "many"
@@ -2942,27 +3005,6 @@ func (e ListReason) Valid() bool {
 	case ListReasonRefused:
 		return true
 	case ListReasonSlow:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ListValuesOfSource.
-const (
-	ListValuesOfSourceLabel    ListValuesOfSource = "label"
-	ListValuesOfSourceLine     ListValuesOfSource = "line"
-	ListValuesOfSourceMetadata ListValuesOfSource = "metadata"
-)
-
-// Valid indicates whether the value is a known member of the ListValuesOfSource enum.
-func (e ListValuesOfSource) Valid() bool {
-	switch e {
-	case ListValuesOfSourceLabel:
-		return true
-	case ListValuesOfSourceLine:
-		return true
-	case ListValuesOfSourceMetadata:
 		return true
 	default:
 		return false
@@ -2995,6 +3037,7 @@ const (
 	ListValuesResponseCountedLines   ListValuesResponseCounted = "lines"
 	ListValuesResponseCountedMetrics ListValuesResponseCounted = "metrics"
 	ListValuesResponseCountedSeries  ListValuesResponseCounted = "series"
+	ListValuesResponseCountedSteps   ListValuesResponseCounted = "steps"
 )
 
 // Valid indicates whether the value is a known member of the ListValuesResponseCounted enum.
@@ -3005,6 +3048,8 @@ func (e ListValuesResponseCounted) Valid() bool {
 	case ListValuesResponseCountedMetrics:
 		return true
 	case ListValuesResponseCountedSeries:
+		return true
+	case ListValuesResponseCountedSteps:
 		return true
 	default:
 		return false
@@ -4244,6 +4289,42 @@ func (e RedactionRuleMatch) Valid() bool {
 	case RedactionRuleMatchKey:
 		return true
 	case RedactionRuleMatchValue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RestoredRuleAfter.
+const (
+	RuleDrifted  RestoredRuleAfter = "drifted"
+	RuleUnlinked RestoredRuleAfter = "unlinked"
+)
+
+// Valid indicates whether the value is a known member of the RestoredRuleAfter enum.
+func (e RestoredRuleAfter) Valid() bool {
+	switch e {
+	case RuleDrifted:
+		return true
+	case RuleUnlinked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RestoredRuleReason.
+const (
+	RulePanelRemoved RestoredRuleReason = "panelRemoved"
+	RuleRefRemoved   RestoredRuleReason = "refRemoved"
+)
+
+// Valid indicates whether the value is a known member of the RestoredRuleReason enum.
+func (e RestoredRuleReason) Valid() bool {
+	switch e {
+	case RulePanelRemoved:
+		return true
+	case RuleRefRemoved:
 		return true
 	default:
 		return false
@@ -5605,16 +5686,16 @@ func (e TooltipOptionsSort) Valid() bool {
 
 // Defines values for TraceCompareRequestOf.
 const (
-	Requests TraceCompareRequestOf = "requests"
-	Steps    TraceCompareRequestOf = "steps"
+	TraceCompareRequestOfRequests TraceCompareRequestOf = "requests"
+	TraceCompareRequestOfSteps    TraceCompareRequestOf = "steps"
 )
 
 // Valid indicates whether the value is a known member of the TraceCompareRequestOf enum.
 func (e TraceCompareRequestOf) Valid() bool {
 	switch e {
-	case Requests:
+	case TraceCompareRequestOfRequests:
 		return true
-	case Steps:
+	case TraceCompareRequestOfSteps:
 		return true
 	default:
 		return false
@@ -8589,7 +8670,7 @@ type BoardChange struct {
 	// From The title, kind, refresh or zone before; of the time its two ends with a space between
 	From *string `json:"from,omitempty"`
 
-	// Id Of a panel or section: in the newer board, in the older one when it was removed
+	// Id Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name
 	Id *string `json:"id,omitempty"`
 
 	// N layout: the panels that were moved or resized; tags: those put on and taken off
@@ -8604,7 +8685,7 @@ type BoardChange struct {
 	// To The same afterwards
 	To *string `json:"to,omitempty"`
 
-	// Was Its id in the older board, if that was another
+	// Was Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn't count them
 	Was *string `json:"was,omitempty"`
 
 	// What other: something changed that none of these says; with the name unreadable, the version before can't be read
@@ -8765,6 +8846,69 @@ type BoardRefList struct {
 	Truncated bool            `json:"truncated"`
 }
 
+// BoardRestore defines model for BoardRestore.
+type BoardRestore struct {
+	// Message The note of the new version
+	Message *string `json:"message,omitempty"`
+
+	// ShowPrivate Everyone who can open the board may see what was written in private
+	ShowPrivate *bool `json:"showPrivate,omitempty"`
+}
+
+// BoardRestoreConflict current is the live board, there when it changed since it was read
+type BoardRestoreConflict struct {
+	Current *Board    `json:"current,omitempty"`
+	Error   ErrorBody `json:"error"`
+}
+
+// BoardRestorePreview defines model for BoardRestorePreview.
+type BoardRestorePreview struct {
+	// Changes What a restore would change, at most 50 facts
+	Changes json.RawMessage `json:"changes"`
+
+	// Private Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate
+	Private bool `json:"private"`
+
+	// Rules The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries
+	Rules struct {
+		// Hidden There are others that the caller may not see
+		Hidden bool           `json:"hidden"`
+		Items  []RestoredRule `json:"items"`
+	} `json:"rules"`
+
+	// Same The board already is as this version: a restore would write nothing
+	Same    bool  `json:"same"`
+	Version int64 `json:"version"`
+}
+
+// BoardReturn defines model for BoardReturn.
+type BoardReturn struct {
+	// Folder A folder uid of the same area, root or personal; absent, the folder it is in
+	Folder *string `json:"folder,omitempty"`
+
+	// ShowPrivate Everyone may see a board that was deleted in private and is in Shared now
+	ShowPrivate *bool `json:"showPrivate,omitempty"`
+}
+
+// BoardReturned defines model for BoardReturned.
+type BoardReturned struct {
+	// Changed false when it had already come back
+	Changed bool   `json:"changed"`
+	Etag    string `json:"etag"`
+
+	// Folder The uid of the folder it is in; root or personal at the top level
+	Folder string `json:"folder"`
+
+	// LinkTaken Another board has its old link
+	LinkTaken bool `json:"linkTaken"`
+
+	// Place The titles on the way to it, from the top
+	Place   []string `json:"place"`
+	Title   string   `json:"title"`
+	Uid     string   `json:"uid"`
+	Version int64    `json:"version"`
+}
+
 // BoardSaveResult defines model for BoardSaveResult.
 type BoardSaveResult struct {
 	Board   Board `json:"board"`
@@ -8859,6 +9003,7 @@ type BoardVersion struct {
 	CreatedAt    time.Time        `json:"createdAt"`
 	ImportName   *string          `json:"importName,omitempty"`
 	Message      *string          `json:"message,omitempty"`
+	Others       bool             `json:"others"`
 	Private      bool             `json:"private"`
 	RestoredFrom *int64           `json:"restoredFrom,omitempty"`
 
@@ -8901,6 +9046,9 @@ type BoardVersionInfo struct {
 
 	// Message The note of whoever saved it
 	Message *string `json:"message,omitempty"`
+
+	// Others Others who may open the board see this version too; false for all of a board in the caller's Personal area
+	Others bool `json:"others"`
 
 	// Private Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared
 	Private bool `json:"private"`
@@ -9305,6 +9453,51 @@ type DatasourceStatus struct {
 
 // DatasourceStatusState defines model for DatasourceStatus.State.
 type DatasourceStatusState string
+
+// DeletedBoard defines model for DeletedBoard.
+type DeletedBoard struct {
+	Area      DeletedBoardArea `json:"area"`
+	DeletedAt time.Time        `json:"deletedAt"`
+
+	// DeletedBy Absent when it isn't known
+	DeletedBy *Author `json:"deletedBy,omitempty"`
+
+	// Folder The uid of the folder it would come back into; root or personal at the top level
+	Folder string `json:"folder"`
+
+	// FolderGone The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it
+	FolderGone *[]string `json:"folderGone,omitempty"`
+
+	// LinkOpens The board that its old link opens now, if the caller may see it
+	LinkOpens *struct {
+		Title string `json:"title"`
+		Uid   string `json:"uid"`
+	} `json:"linkOpens,omitempty"`
+
+	// LinkTaken Another board got its uid: it comes back under a new one
+	LinkTaken bool `json:"linkTaken"`
+
+	// Place The titles on the way to that folder, from the top
+	Place []string `json:"place"`
+
+	// Private It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then
+	Private bool   `json:"private"`
+	Title   string `json:"title"`
+
+	// Uid Its uid now, by which it is brought back
+	Uid string `json:"uid"`
+}
+
+// DeletedBoardArea defines model for DeletedBoard.Area.
+type DeletedBoardArea string
+
+// DeletedBoardList defines model for DeletedBoardList.
+type DeletedBoardList struct {
+	Items []DeletedBoard `json:"items"`
+
+	// NextCursor Absent on the last page
+	NextCursor *string `json:"nextCursor,omitempty"`
+}
 
 // DeliveryFailure The latest failed notification: fixed tokens and numbers only, never receiver text or any part of the destination.
 type DeliveryFailure struct {
@@ -10296,13 +10489,16 @@ type ListListed string
 // ListMetricType defines model for ListMetricType.
 type ListMetricType string
 
-// ListMissing defines model for ListMissing.
+// ListMissing values: how many values labels have. lines: the sample of log lines, from which examples come
 type ListMissing string
 
 // ListName defines model for ListName.
 type ListName struct {
 	// Checked false: known from boards, or from what there is now, and not looked up in this time range
 	Checked bool `json:"checked"`
+
+	// Field Of `what: fields`: where it is in the line, its type, and its numbers in the sample
+	Field *LogField `json:"field,omitempty"`
 
 	// Help At most 300 bytes; left out when not known
 	Help *string `json:"help,omitempty"`
@@ -10335,13 +10531,13 @@ type ListNamesRequest struct {
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters *LabelFilters `json:"filters,omitempty"`
 
-	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many
+	// Find A part of the text, plain and in any case; bytes. Of metrics a part of the name, or of `help` too where the list is whole. Shorter than `min_find` it is refused where there are known to be too many
 	Find  *string              `json:"find,omitempty"`
 	From  int64                `json:"from"`
 	Lang  ListNamesRequestLang `json:"lang"`
 	Limit *int                 `json:"limit,omitempty"`
 
-	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	// Matchers promql alone
 	Matchers *PromMatchers `json:"matchers,omitempty"`
 
 	// Metric promql: of the series of this metric only
@@ -10353,24 +10549,27 @@ type ListNamesRequest struct {
 	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
-	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	// Query traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams
 	Query *string `json:"query,omitempty"`
 
 	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
 	Retry *bool `json:"retry,omitempty"`
 	To    int64 `json:"to"`
 
+	// Types Of metrics: those of these types alone; `unknown` are those whose type nobody knows
+	Types *[]ListMetricType `json:"types,omitempty"`
+
 	// Wait false: what is known already, at once; nothing is read for it
 	Wait *bool `json:"wait,omitempty"`
 
-	// What labels: for traceql its attributes
+	// What metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
 	What ListNamesRequestWhat `json:"what"`
 }
 
 // ListNamesRequestLang defines model for ListNamesRequest.Lang.
 type ListNamesRequestLang string
 
-// ListNamesRequestWhat labels: for traceql its attributes
+// ListNamesRequestWhat metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
 type ListNamesRequestWhat string
 
 // ListNamesResponse defines model for ListNamesResponse.
@@ -10383,6 +10582,9 @@ type ListNamesResponse struct {
 	Changed      *bool        `json:"changed,omitempty"`
 	Completeness Completeness `json:"completeness"`
 	Items        []ListName   `json:"items"`
+
+	// Level Of `what: fields`: what holds the level, which may be a label
+	Level *LogLevelField `json:"level,omitempty"`
 
 	// Listed all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
 	Listed ListListed `json:"listed"`
@@ -10402,7 +10604,10 @@ type ListNamesResponse struct {
 	// RetryAt When asking again may bring more; ms since the epoch
 	RetryAt *int64 `json:"retry_at,omitempty"`
 
-	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Sample Of `what: fields`: the lines that were looked at
+	Sample *LogSample `json:"sample,omitempty"`
+
+	// Total Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0
 	Total *ListCount `json:"total,omitempty"`
 
 	// Window The time that the list is of; null: all that the source keeps
@@ -10412,11 +10617,15 @@ type ListNamesResponse struct {
 // ListNamesResponseMinFind The fewest characters of `find`
 type ListNamesResponseMinFind int
 
+// ListNumbersWhy Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
+type ListNumbersWhy string
+
 // ListReason Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
 type ListReason string
 
 // ListValue defines model for ListValue.
 type ListValue struct {
+	// Checked false: not looked up. Known from boards; or for traceql a word of the language that maybe no step has, or a value of the newest steps that may not meet the query
 	Checked bool `json:"checked"`
 
 	// Count Of what `counted` says. Left out where nobody counted: ask with `only`
@@ -10429,15 +10638,16 @@ type ListValue struct {
 	Value string          `json:"value"`
 }
 
-// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, the most used first, and `next` goes on. With logql `source` is required, as the lists of names give it.
 type ListValuesOf struct {
-	Name   string              `json:"name"`
-	Scope  *TraceScope         `json:"scope,omitempty"`
-	Source *ListValuesOfSource `json:"source,omitempty"`
-}
+	Name string `json:"name"`
 
-// ListValuesOfSource defines model for ListValuesOf.Source.
-type ListValuesOfSource string
+	// Scope traceql: left out for `name`, `kind` and `status`
+	Scope *TraceScope `json:"scope,omitempty"`
+
+	// Source logql. line and query stand for each other: which it is follows from the stages of the query
+	Source *LogFieldSource `json:"source,omitempty"`
+}
 
 // ListValuesRequest defines model for ListValuesRequest.
 type ListValuesRequest struct {
@@ -10453,13 +10663,13 @@ type ListValuesRequest struct {
 	Lang  ListValuesRequestLang `json:"lang"`
 	Limit *int                  `json:"limit,omitempty"`
 
-	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	// Matchers promql alone
 	Matchers *PromMatchers `json:"matchers,omitempty"`
 
 	// Metric promql: of the series of this metric only
 	Metric *string `json:"metric,omitempty"`
 
-	// Of The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+	// Of The label. Left out, with promql: `find` in the labels one after the other, the most used first, and `next` goes on. With logql `source` is required, as the lists of names give it.
 	Of *ListValuesOf `json:"of,omitempty"`
 
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
@@ -10468,7 +10678,7 @@ type ListValuesRequest struct {
 	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
-	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	// Query traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams
 	Query *string `json:"query,omitempty"`
 
 	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
@@ -10514,6 +10724,9 @@ type ListValuesResponse struct {
 
 	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
 	Total *ListCount `json:"total,omitempty"`
+
+	// Why Left out when all numbers of lines are exact
+	Why *ListNumbersWhy `json:"why,omitempty"`
 
 	// Window The time that the list is of; null: all that the source keeps
 	Window *ListWindow `json:"window"`
@@ -12287,6 +12500,32 @@ type RedactionTestRequest struct {
 type RedactionTestResult struct {
 	Values []RedactionKeyValue `json:"values"`
 }
+
+// RestoredRule defines model for RestoredRule.
+type RestoredRule struct {
+	// After The link after the restore: the rule loses its panel, or will differ from it
+	After RestoredRuleAfter `json:"after"`
+
+	// Panel The id of the panel it is linked to
+	Panel string `json:"panel"`
+
+	// PanelTitle The title of that panel on the live board; empty when it has none
+	PanelTitle string `json:"panelTitle"`
+
+	// Reason Why it is unlinked
+	Reason *RestoredRuleReason `json:"reason,omitempty"`
+
+	// State The state of the rule now
+	State RuleState `json:"state"`
+	Title string    `json:"title"`
+	Uid   string    `json:"uid"`
+}
+
+// RestoredRuleAfter The link after the restore: the rule loses its panel, or will differ from it
+type RestoredRuleAfter string
+
+// RestoredRuleReason Why it is unlinked
+type RestoredRuleReason string
 
 // RetentionPolicy defines model for RetentionPolicy.
 type RetentionPolicy struct {
@@ -14098,6 +14337,9 @@ type TraceSplitsRequest struct {
 	TimeoutMs *int  `json:"timeout_ms,omitempty"`
 	To        int64 `json:"to"`
 
+	// Traces How many of the most recent traces to look at, 200 when left out. Fewer are a first choice, sooner; the answer says from how many it is, and is from more when that is known already
+	Traces *int `json:"traces,omitempty"`
+
 	// Vars Variable values by name (names ^[A-Za-z_][A-Za-z0-9_]{0,63}$). A plain string is written as given (an undefined variable, today's behaviour); VarMulti carries literal picks and VarAll a regex, written only where T07-031 allows. The server substitutes them (ADR-0021).
 	Vars *QueryVars `json:"vars,omitempty"`
 }
@@ -14929,9 +15171,24 @@ type ListBoardVersionsParams struct {
 	Limit  *int32 `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// RestoreBoardVersionParams defines parameters for RestoreBoardVersion.
+type RestoreBoardVersionParams struct {
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 // GetDatasourceCheckParams defines parameters for GetDatasourceCheck.
 type GetDatasourceCheckParams struct {
 	Tenant Tenant `form:"tenant" json:"tenant"`
+}
+
+// ListDeletedBoardsParams defines parameters for ListDeletedBoards.
+type ListDeletedBoardsParams struct {
+	// Q A part of the title, 1–100 characters
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *int32  `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The nextCursor of the previous page
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // DeleteFolderParams defines parameters for DeleteFolder.
@@ -15098,6 +15355,12 @@ type UpdateBoardJSONRequestBody = BoardUpdate
 
 // MoveBoardJSONRequestBody defines body for MoveBoard for application/json ContentType.
 type MoveBoardJSONRequestBody = BoardMove
+
+// RestoreBoardVersionJSONRequestBody defines body for RestoreBoardVersion for application/json ContentType.
+type RestoreBoardVersionJSONRequestBody = BoardRestore
+
+// ReturnBoardJSONRequestBody defines body for ReturnBoard for application/json ContentType.
+type ReturnBoardJSONRequestBody = BoardReturn
 
 // CreateFolderJSONRequestBody defines body for CreateFolder for application/json ContentType.
 type CreateFolderJSONRequestBody = FolderCreate
@@ -17804,12 +18067,24 @@ type ServerInterface interface {
 	// DiffBoardVersions Compare two versions of a board
 	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
 	DiffBoardVersions(w http.ResponseWriter, r *http.Request, uid string, n int64, other int64)
+	// PreviewBoardRestore See what restoring a version would do
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64)
+	// RestoreBoardVersion Restore a version of a board, as its next version
+	// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
 	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams)
+	// ListDeletedBoards List the deleted boards
+	// (GET /api/dash/v1/deleted-boards)
+	ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams)
+	// ReturnBoard Bring a deleted board back
+	// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+	ReturnBoard(w http.ResponseWriter, r *http.Request, uid string)
 	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(w http.ResponseWriter, r *http.Request)
@@ -17969,6 +18244,18 @@ func (_ Unimplemented) DiffBoardVersions(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// PreviewBoardRestore See what restoring a version would do
+// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+func (_ Unimplemented) PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RestoreBoardVersion Restore a version of a board, as its next version
+// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+func (_ Unimplemented) RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetBootstrap Who you are and what you may do; the organisation and its tenants
 // (GET /api/dash/v1/bootstrap)
 func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -17978,6 +18265,18 @@ func (_ Unimplemented) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 // GetDatasourceCheck Whether the data source answers
 // (GET /api/dash/v1/datasource/check)
 func (_ Unimplemented) GetDatasourceCheck(w http.ResponseWriter, r *http.Request, params GetDatasourceCheckParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListDeletedBoards List the deleted boards
+// (GET /api/dash/v1/deleted-boards)
+func (_ Unimplemented) ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReturnBoard Bring a deleted board back
+// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+func (_ Unimplemented) ReturnBoard(w http.ResponseWriter, r *http.Request, uid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -18552,6 +18851,100 @@ func (siw *ServerInterfaceWrapper) DiffBoardVersions(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewBoardRestore operation middleware
+func (siw *ServerInterfaceWrapper) PreviewBoardRestore(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewBoardRestore(w, r, uid, n)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreBoardVersion operation middleware
+func (siw *ServerInterfaceWrapper) RestoreBoardVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RestoreBoardVersionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreBoardVersion(w, r, uid, n, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetBootstrap operation middleware
 func (siw *ServerInterfaceWrapper) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 
@@ -18590,6 +18983,91 @@ func (siw *ServerInterfaceWrapper) GetDatasourceCheck(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDatasourceCheck(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDeletedBoards operation middleware
+func (siw *ServerInterfaceWrapper) ListDeletedBoards(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDeletedBoardsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeletedBoards(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReturnBoard operation middleware
+func (siw *ServerInterfaceWrapper) ReturnBoard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReturnBoard(w, r, uid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20008,6 +20486,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/diff/{other}", wrapper.DiffBoardVersions)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/restore", wrapper.PreviewBoardRestore)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/restore", wrapper.RestoreBoardVersion)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/deleted-boards", wrapper.ListDeletedBoards)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/dash/v1/deleted-boards/{uid}/restore", wrapper.ReturnBoard)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/dash/v1/board-imports/lookup", wrapper.LookupBoardImports)
 	})
 	r.Group(func(r chi.Router) {
@@ -20923,6 +21413,190 @@ func (response DiffBoardVersions503JSONResponse) VisitDiffBoardVersionsResponse(
 	return err
 }
 
+type PreviewBoardRestoreRequestObject struct {
+	Uid string `json:"uid"`
+	N   int64  `json:"n"`
+}
+
+type PreviewBoardRestoreResponseObject interface {
+	VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error
+}
+
+type PreviewBoardRestore200JSONResponse BoardRestorePreview
+
+func (response PreviewBoardRestore200JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore404JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore404JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore409JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore409JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewBoardRestore503JSONResponse ErrorEnvelope
+
+func (response PreviewBoardRestore503JSONResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersionRequestObject struct {
+	Uid    string `json:"uid"`
+	N      int64  `json:"n"`
+	Params RestoreBoardVersionParams
+	Body   *RestoreBoardVersionJSONRequestBody
+}
+
+type RestoreBoardVersionResponseObject interface {
+	VisitRestoreBoardVersionResponse(w http.ResponseWriter) error
+}
+
+type RestoreBoardVersion200ResponseHeaders struct {
+	ETag *string
+}
+
+type RestoreBoardVersion200JSONResponse struct {
+	Body    BoardSaveResult
+	Headers RestoreBoardVersion200ResponseHeaders
+}
+
+func (response RestoreBoardVersion200JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		w.Header().Set("ETag", fmt.Sprint(*response.Headers.ETag))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion400JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion400JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion404JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion404JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion409JSONResponse BoardRestoreConflict
+
+func (response RestoreBoardVersion409JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion413JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion413JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion428JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion428JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreBoardVersion503JSONResponse ErrorEnvelope
+
+func (response RestoreBoardVersion503JSONResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetBootstrapRequestObject struct {
 }
 
@@ -21046,6 +21720,149 @@ func (response GetDatasourceCheck504JSONResponse) VisitGetDatasourceCheckRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoardsRequestObject struct {
+	Params ListDeletedBoardsParams
+}
+
+type ListDeletedBoardsResponseObject interface {
+	VisitListDeletedBoardsResponse(w http.ResponseWriter) error
+}
+
+type ListDeletedBoards200JSONResponse DeletedBoardList
+
+func (response ListDeletedBoards200JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoards400JSONResponse ErrorEnvelope
+
+func (response ListDeletedBoards400JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeletedBoards503JSONResponse ErrorEnvelope
+
+func (response ListDeletedBoards503JSONResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoardRequestObject struct {
+	Uid  string `json:"uid"`
+	Body *ReturnBoardJSONRequestBody
+}
+
+type ReturnBoardResponseObject interface {
+	VisitReturnBoardResponse(w http.ResponseWriter) error
+}
+
+type ReturnBoard200JSONResponse BoardReturned
+
+func (response ReturnBoard200JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard400JSONResponse ErrorEnvelope
+
+func (response ReturnBoard400JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard404JSONResponse ErrorEnvelope
+
+func (response ReturnBoard404JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard409JSONResponse ErrorEnvelope
+
+func (response ReturnBoard409JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard413JSONResponse ErrorEnvelope
+
+func (response ReturnBoard413JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReturnBoard503JSONResponse ErrorEnvelope
+
+func (response ReturnBoard503JSONResponse) VisitReturnBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22684,12 +23501,24 @@ type StrictServerInterface interface {
 	// DiffBoardVersions Compare two versions of a board
 	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
 	DiffBoardVersions(ctx context.Context, request DiffBoardVersionsRequestObject) (DiffBoardVersionsResponseObject, error)
+	// PreviewBoardRestore See what restoring a version would do
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	PreviewBoardRestore(ctx context.Context, request PreviewBoardRestoreRequestObject) (PreviewBoardRestoreResponseObject, error)
+	// RestoreBoardVersion Restore a version of a board, as its next version
+	// (POST /api/dash/v1/boards/{uid}/versions/{n}/restore)
+	RestoreBoardVersion(ctx context.Context, request RestoreBoardVersionRequestObject) (RestoreBoardVersionResponseObject, error)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
 	// GetDatasourceCheck Whether the data source answers
 	// (GET /api/dash/v1/datasource/check)
 	GetDatasourceCheck(ctx context.Context, request GetDatasourceCheckRequestObject) (GetDatasourceCheckResponseObject, error)
+	// ListDeletedBoards List the deleted boards
+	// (GET /api/dash/v1/deleted-boards)
+	ListDeletedBoards(ctx context.Context, request ListDeletedBoardsRequestObject) (ListDeletedBoardsResponseObject, error)
+	// ReturnBoard Bring a deleted board back
+	// (POST /api/dash/v1/deleted-boards/{uid}/restore)
+	ReturnBoard(ctx context.Context, request ReturnBoardRequestObject) (ReturnBoardResponseObject, error)
 	// CreateFolder Create a folder
 	// (POST /api/dash/v1/folders)
 	CreateFolder(ctx context.Context, request CreateFolderRequestObject) (CreateFolderResponseObject, error)
@@ -23152,6 +23981,68 @@ func (sh *strictHandler) DiffBoardVersions(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// PreviewBoardRestore operation middleware
+func (sh *strictHandler) PreviewBoardRestore(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	var request PreviewBoardRestoreRequestObject
+
+	request.Uid = uid
+	request.N = n
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PreviewBoardRestore(ctx, request.(PreviewBoardRestoreRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewBoardRestore")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewBoardRestoreResponseObject); ok {
+		if err := validResponse.VisitPreviewBoardRestoreResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreBoardVersion operation middleware
+func (sh *strictHandler) RestoreBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64, params RestoreBoardVersionParams) {
+	var request RestoreBoardVersionRequestObject
+
+	request.Uid = uid
+	request.N = n
+	request.Params = params
+
+	var body RestoreBoardVersionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RestoreBoardVersion(ctx, request.(RestoreBoardVersionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreBoardVersion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreBoardVersionResponseObject); ok {
+		if err := validResponse.VisitRestoreBoardVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetBootstrap operation middleware
 func (sh *strictHandler) GetBootstrap(w http.ResponseWriter, r *http.Request) {
 	var request GetBootstrapRequestObject
@@ -23195,6 +24086,65 @@ func (sh *strictHandler) GetDatasourceCheck(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetDatasourceCheckResponseObject); ok {
 		if err := validResponse.VisitGetDatasourceCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDeletedBoards operation middleware
+func (sh *strictHandler) ListDeletedBoards(w http.ResponseWriter, r *http.Request, params ListDeletedBoardsParams) {
+	var request ListDeletedBoardsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListDeletedBoards(ctx, request.(ListDeletedBoardsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDeletedBoards")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDeletedBoardsResponseObject); ok {
+		if err := validResponse.VisitListDeletedBoardsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReturnBoard operation middleware
+func (sh *strictHandler) ReturnBoard(w http.ResponseWriter, r *http.Request, uid string) {
+	var request ReturnBoardRequestObject
+
+	request.Uid = uid
+
+	var body ReturnBoardJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReturnBoard(ctx, request.(ReturnBoardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReturnBoard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReturnBoardResponseObject); ok {
+		if err := validResponse.VisitReturnBoardResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

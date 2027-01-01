@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const TIME = 'from=now-6h&to=now&refresh=30s';
+const EVERYTHING = '{service_name=~".+", service_name!="edge"}';
 const PAGES = [
   { path: 'promql', word: 'Metrics', title: 'PromQL', q: 'up' },
   { path: 'logql', word: 'Logs', title: 'LogQL', q: '{service_name="stub"}' },
@@ -70,11 +71,9 @@ describe('unit:query-switch', () => {
       });
       expect(router.state.location.pathname).toBe(`/t/demo/query/${p.path}`);
       const search = new URLSearchParams(router.state.location.search);
-      expect([search.get('from'), search.get('refresh'), search.get('q')]).toEqual([
-        'now-6h',
-        '30s',
-        null,
-      ]);
+      expect([search.get('from'), search.get('refresh')]).toEqual(['now-6h', '30s']);
+      // The query stays behind: the logs begin with one of their own, the others with none.
+      expect([null, ...(p.path === 'logql' ? [EVERYTHING] : [])]).toContain(search.get('q'));
       expect(banner().getAllByRole('navigation', { name: 'What to query' })).toHaveLength(1);
     }
   });
@@ -110,14 +109,14 @@ describe('unit:query-switch the order of the actions', () => {
       expect(main.getByRole('button', { name: 'Undo' })).toBeDisabled();
     });
 
-  it('Clear on the logs page begins anew, and Undo brings the query back', async () => {
+  it('Clear on the logs page goes back to everything, and Undo brings the query back', async () => {
     const { router } = renderApp(
       `/t/demo/query/logql?${TIME}&q=${encodeURIComponent('{service_name="stub"}')}`,
     );
     const q = () => new URLSearchParams(router.state.location.search).get('q') ?? '';
     fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
     await waitFor(() => {
-      expect(q()).toBe('');
+      expect(q()).toBe(EVERYTHING);
     });
     expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));

@@ -39,6 +39,9 @@ const (
 	maxFieldBytes  = 300
 )
 
+// lineTimes is how long a count of all lines may take, a part of a sample, and a count by value.
+type lineTimes struct{ count, read, values time.Duration }
+
 type fieldsCommon struct {
 	Query   *string              `json:"query"`
 	From    *int64               `json:"from"`
@@ -196,7 +199,7 @@ func (a *analysisRoutes) sampleOf(ctx context.Context, t *turns, p logplan.Plann
 		g.Go(func() error {
 			return a.caught(gctx, func() error {
 				err := t.read(gctx, func() (err error) {
-					rctx, cancel := context.WithTimeout(gctx, readTimeout)
+					rctx, cancel := context.WithTimeout(gctx, a.lines.read)
 					defer cancel()
 					got[i], err = a.q.d.PulsusDB.LogSample(rctx, t.rc, pulsusdb.SampleQuery{Query: p.Query, LoNs: x.from * 1e6, HiNs: x.to * 1e6,
 						Limit: x.limit, MaxBodyBytes: sampleBody})
@@ -305,7 +308,7 @@ func (a *analysisRoutes) count(ctx context.Context, t *turns, p logplan.Planned,
 	}
 	grid := pulsusdb.Grid{Start: s.to - (sampleParts-1)*step, End: s.to, Step: step}
 	err = t.read(ctx, func() error {
-		cctx, cancel := context.WithTimeout(ctx, countTimeout)
+		cctx, cancel := context.WithTimeout(ctx, a.lines.count)
 		defer cancel()
 		res, err := a.q.d.PulsusDB.LogQueryRange(cctx, t.rc, pulsusdb.LogRangeQuery{Query: text, Grid: grid,
 			Window: pulsusdb.LogWindow{LoNs: grid.Start * 1e6, HiNs: grid.End * 1e6}, Limit: 1, MaxBodyBytes: 1 << 20})
@@ -448,7 +451,7 @@ func (a *analysisRoutes) serveFields(w http.ResponseWriter, r *http.Request) {
 		ms := at.UnixMilli()
 		out.From, out.To, out.AsOf = &q.stretch.from, &q.stretch.to, &ms
 	}
-	a.done(r, "logql_fields", q.rc, "lines", c.sample.Lines, "fields", len(c.fields), "all", c.sample.Exact, "partial", c.sample.Partial, "shared", req.Shared)
+	a.done(r, "logql_fields", q.rc, "lines", c.sample.Lines, "fields", len(out.Fields), "all", c.sample.Exact, "partial", c.sample.Partial, "shared", req.Shared)
 	answerJSON(w, out)
 }
 
@@ -558,7 +561,7 @@ func (a *analysisRoutes) valuesOf(ctx context.Context, q asked, name string, sou
 	cut := false
 	complete := false
 	err = t.read(ctx, func() error {
-		cctx, cancel := context.WithTimeout(ctx, valuesTimeout)
+		cctx, cancel := context.WithTimeout(ctx, a.lines.values)
 		defer cancel()
 		rs, err := a.q.d.PulsusDB.LogQuery(cctx, q.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(q.stretch.to)})
 		if err != nil {

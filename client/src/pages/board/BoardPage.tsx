@@ -285,6 +285,9 @@ function BoardEditor({
     if (m === null) setRefused(false);
   }, []);
   const dirty = isDirty(s);
+  // What the next save says of itself in the board's history.
+  // Kept, out of sight, while there is nothing to save: an undone change may be made again.
+  const [note, setNote] = useState('');
   const saving = s.save.status === 'saving';
   const busy = saving || discarding;
   const edit = s.mode === 'edit';
@@ -421,10 +424,12 @@ function BoardEditor({
     setGone(false);
     setDenied(false);
     dispatch({ type: 'saveStart' });
-    api.saveBoard(tenant, uid, etag, draft).then(
+    const message = dirty ? note.trim() : '';
+    api.saveBoard(tenant, uid, etag, draft, ...(message === '' ? [] : [message])).then(
       (r) => {
         seen.current = r.board;
         dispatch({ type: 'saveOk', board: r.board });
+        if (dirty) setNote('');
         if (soloRef.current) {
           dispatch({ type: 'exitEdit' });
           setSolo(false);
@@ -465,6 +470,7 @@ function BoardEditor({
           setDiscarding(false);
           dispatch({ type: 'loaded', board: b });
           dispatch({ type: 'exitEdit' });
+          setNote('');
         },
         () => {
           // The draft stays, editable; the status says the saved version did not load.
@@ -476,7 +482,10 @@ function BoardEditor({
 
   const done = (): void => {
     if (dirty) setDoneGuard(true);
-    else dispatch({ type: 'exitEdit' });
+    else {
+      dispatch({ type: 'exitEdit' });
+      setNote('');
+    }
   };
 
   // Shift+E and ⌘S / Ctrl+S (T08-024), on the latest state.
@@ -1000,6 +1009,8 @@ function BoardEditor({
                   : null,
               });
             }}
+            note={note}
+            onNote={setNote}
             onDiscard={discard}
             onSave={() => {
               save();
@@ -1009,6 +1020,9 @@ function BoardEditor({
         ) : (
           <BoardToolbar
             mode="view"
+            onHistory={() => {
+              void navigate({ pathname: `${location.pathname}/history`, search: location.search });
+            }}
             onEdit={
               mayEdit
                 ? () => {
@@ -1183,6 +1197,7 @@ function BoardEditor({
           onDiscard={() => {
             setDoneGuard(false);
             dispatch({ type: 'loaded', board: s.head });
+            setNote('');
             dispatch({ type: 'exitEdit' });
           }}
         />
@@ -1200,6 +1215,7 @@ function BoardEditor({
           onTakeTheirs={() => {
             if (s.conflict === null) return;
             dispatch({ type: 'loaded', board: s.conflict });
+            setNote('');
             // A one-panel edit has nothing left to edit: back to View mode.
             if (solo) {
               dispatch({ type: 'exitEdit' });

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,9 +154,10 @@ func TestTraceHeldRangeOneTraceHangs(t *testing.T) {
 
 // A slice that hung and was then read well is like any other: nothing is noted of it, so it isn't read last.
 func TestTraceHeldRangeWellAgain(t *testing.T) {
-	hang := true
+	var hang atomic.Bool // the server's goroutines read it
+	hang.Store(true)
 	up := waiting(t, func(r *http.Request) time.Duration {
-		if hang && searchedAt(r) == listTo-300_000 {
+		if hang.Load() && searchedAt(r) == listTo-300_000 {
 			return hangs
 		}
 		return 0
@@ -177,7 +179,7 @@ func TestTraceHeldRangeWellAgain(t *testing.T) {
 	if n := noted(); n != 1 {
 		t.Errorf("%d slices are noted", n)
 	}
-	hang = false
+	hang.Store(false)
 	var x api.TraceHeldRangeResponse
 	if x = ask(body); len(x.Slices) != 12 || x.Completeness.Truncated || noted() != 0 {
 		t.Errorf("%d slices, %d are noted, %+v", len(x.Slices), noted(), x.Completeness)

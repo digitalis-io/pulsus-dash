@@ -129,6 +129,8 @@ const (
 	FolderDeleteNameTaken = "folders.delete.nameTaken"
 	FolderUIDReserved     = "folders.uid.reserved"
 	BoardFolderUnknown    = "boards.folder.unknown"
+	// BoardFolderArea is a folder of the other area for a board that comes back: only a move changes the area.
+	BoardFolderArea = "boards.folder.area"
 )
 
 // ErrFolderManaged is returned for a change of a folder that is managed from its source (T11-019).

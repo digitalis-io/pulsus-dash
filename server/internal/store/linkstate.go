@@ -138,6 +138,36 @@ func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string, board uuid.UUID) 
 	return nil
 }
 
+// UnmarkGoneLinks makes the links that were made for the board, which came back with the uid, links to it again. The caller holds the uid's link lock.
+func (t *OrgTx) UnmarkGoneLinks(ctx context.Context, uid string, board uuid.UUID) error {
+	if err := t.q.UnmarkGoneLinks(ctx, dbgen.UnmarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid, Board: pgUUID(board)}); err != nil {
+		return fmt.Errorf("store: unmark gone links: %w", err)
+	}
+	return nil
+}
+
+// RuleLink is a link that a live rule has to a board, with the rule and its state, one of core.RuleStates.
+type RuleLink struct {
+	StoredLink
+	Rule         core.RuleAuthzRef
+	Title, State string
+}
+
+// BoardRuleLinks is the links that live rules have to the board uid, by the rules' titles.
+func (t *OrgTx) BoardRuleLinks(ctx context.Context, uid string) ([]RuleLink, error) {
+	rows, err := t.q.BoardRuleLinks(ctx, dbgen.BoardRuleLinksParams{OrgID: pgUUID(t.org), Uid: uid})
+	if err != nil {
+		return nil, fmt.Errorf("store: board rule links: %w", err)
+	}
+	out := make([]RuleLink, 0, len(rows))
+	for _, r := range rows {
+		id := uuid.UUID(r.ID.Bytes)
+		out = append(out, RuleLink{Rule: core.RuleAuthzRef{ID: id, UID: r.Uid, OwnerTeam: r.OwnerTeam}, Title: r.Title, State: r.State,
+			StoredLink: StoredLink{RuleID: id, PanelID: r.PanelID, Refs: r.Refs, SourceHash: r.SourceQueryHash, RuleHash: r.RuleQueryHash, Gone: r.BoardGone}})
+	}
+	return out, nil
+}
+
 // GoneLink is a marked link of a rule, with the source it was made with and the board it was made for, uuid.Nil when nobody knows.
 type GoneLink struct {
 	Board, Panel  string

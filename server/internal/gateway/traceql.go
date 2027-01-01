@@ -82,7 +82,7 @@ func (q *dataRoutes) serveTraceqlRange(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(b)
+	_, _ = w.Write(b) // #nosec G705 -- JSON the service encoded, served as application/json
 }
 
 // appendTraceHead begins an answer: its kind, the plan and its time.

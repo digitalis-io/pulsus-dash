@@ -132,13 +132,13 @@ func (s *Service) changed(from, to store.StoredSpec) ([]byte, error) {
 }
 
 // read is the versions of a board that the caller may see, every one of them or core.ErrNotFound, with their specs.
-func (s *Service) read(ctx context.Context, rc *core.RequestCtx, uid string, versions ...int64) (uuid.UUID, map[int64]store.ShownVersion, map[int64]store.StoredSpec, error) {
+func (s *Service) read(ctx context.Context, rc *core.RequestCtx, uid string, versions ...int64) (store.HistoryBoard, map[int64]store.ShownVersion, map[int64]store.StoredSpec, error) {
 	slices.Sort(versions)
 	versions = slices.Compact(versions)
-	var board uuid.UUID
+	var board store.HistoryBoard
 	var vs map[int64]store.ShownVersion
 	err := s.shown(ctx, rc, uid, func(ctx context.Context, tx *store.OrgTx, b store.HistoryBoard) error {
-		board = b.ID
+		board = b
 		var err error
 		if vs, err = tx.BoardVersionsOf(ctx, rc.Actor.Viewer(), b.ID, versions); err != nil {
 			return err
@@ -149,9 +149,9 @@ func (s *Service) read(ctx context.Context, rc *core.RequestCtx, uid string, ver
 		return nil
 	})
 	if err != nil {
-		return uuid.Nil, nil, nil, err
+		return store.HistoryBoard{}, nil, nil, err
 	}
-	specs, err := s.specs.Read(ctx, rc, board, versions)
+	specs, err := s.specs.Read(ctx, rc, board.ID, versions)
 	return board, vs, specs, err
 }
 
@@ -161,7 +161,7 @@ func (s *Service) GetBoardVersion(ctx context.Context, rc *core.RequestCtx, uid 
 	if err != nil {
 		return core.BoardVersion{}, err
 	}
-	info, err := s.withFacts(ctx, rc, board, []store.ShownVersion{vs[version]})
+	info, err := s.withFacts(ctx, rc, board.ID, []store.ShownVersion{vs[version]})
 	if err != nil {
 		return core.BoardVersion{}, err
 	}

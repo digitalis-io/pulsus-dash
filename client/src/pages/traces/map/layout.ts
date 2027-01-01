@@ -97,6 +97,16 @@ export function columnsOf(
   }));
 }
 
+/** Places for a map that is no refresh of the one before, as that was of few requests: the order within a column that is still its own, and nothing else. */
+export const orderOf = ({ boxes }: MapData, before: Places): Places =>
+  new Map(
+    boxes.flatMap((b) => {
+      const was = before.get(b.key);
+      const tier = ownColumn(b);
+      return was?.tier === tier ? [[b.key, { tier, at: was.at, off: 0 }] as const] : [];
+    }),
+  );
+
 export const placesOf = (
   columns: readonly Column[],
   before: Places = NO_PLACES,

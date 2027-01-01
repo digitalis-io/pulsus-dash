@@ -50,7 +50,7 @@ type boards struct{ deps Deps }
 type requestCtxKey struct{}
 
 // boardRequest returns the envelope a request's body must have: a BoardCreate, a BoardUpdate, and of
-// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove, or the lookup of imports (#888),
+// the folder routes (#877) a FolderCreate, a FolderUpdate or a BoardMove, or the lookup of imports (#888), or a BoardRestore or a BoardReturn (#990),
 // or a SavedQueryCreate or a SavedQueryUpdate (SRF-083).
 func boardRequest(r *http.Request) (spec.Envelope, bool) {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/api/dash/v1/")
@@ -65,6 +65,10 @@ func boardRequest(r *http.Request) (spec.Envelope, bool) {
 		return spec.UpdateEnvelope, true
 	case r.Method == http.MethodPut && parts[0] == "boards" && len(parts) == 3 && parts[2] == "folder":
 		return spec.BoardMoveEnvelope, true
+	case r.Method == http.MethodPost && parts[0] == "boards" && len(parts) == 5 && parts[2] == "versions" && parts[4] == "restore":
+		return spec.BoardRestoreEnvelope, true
+	case r.Method == http.MethodPost && parts[0] == "deleted-boards" && len(parts) == 3 && parts[2] == "restore":
+		return spec.BoardReturnEnvelope, true
 	case r.Method == http.MethodPost && rest == "board-imports/lookup":
 		return spec.ImportLookupEnvelope, true
 	case r.Method == http.MethodPost && rest == "folders":
@@ -429,6 +433,18 @@ func (b *boards) GetBoard(ctx context.Context, req api.GetBoardRequestObject) (a
 	return api.GetBoard200JSONResponse{Body: toAPIBoard(board), Headers: api.GetBoard200ResponseHeaders{ETag: &tag}}, nil
 }
 
+// noteOf is the optional note of a version, "" for none.
+func noteOf(message *string) (string, *errResponse) {
+	if message == nil {
+		return "", nil
+	}
+	if utf8.RuneCountInString(*message) > maxMessageRunes || !utf8.ValidString(*message) || containsNUL(*message) {
+		bad := envelope(http.StatusBadRequest, api.Invalid, "message must be valid text of at most 500 characters")
+		return "", &bad
+	}
+	return *message, nil
+}
+
 func (b *boards) UpdateBoard(ctx context.Context, req api.UpdateBoardRequestObject) (api.UpdateBoardResponseObject, error) {
 	if !b.available() {
 		return errUnavailable, nil
@@ -440,12 +456,9 @@ func (b *boards) UpdateBoard(ctx context.Context, req api.UpdateBoardRequestObje
 	if status != 0 {
 		return envelope(status, api.Invalid, msg), nil
 	}
-	message := ""
-	if req.Body.Message != nil {
-		message = *req.Body.Message
-	}
-	if utf8.RuneCountInString(message) > maxMessageRunes || !utf8.ValidString(message) || containsNUL(message) {
-		return envelope(http.StatusBadRequest, api.Invalid, "message must be valid text of at most 500 characters"), nil
+	message, bad := noteOf(req.Body.Message)
+	if bad != nil {
+		return *bad, nil
 	}
 	if bad := importFaults(req.Body.Import); bad != nil {
 		return *bad, nil

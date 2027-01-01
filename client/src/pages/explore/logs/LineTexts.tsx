@@ -4,7 +4,7 @@
  */
 import {
   memo,
-  useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -16,6 +16,7 @@ import {
 } from 'react';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { Edit } from '../../../editor/lang/logql/edit';
+import { lacksPlace } from '../../../editor/lang/logql/everything';
 import { faultOf } from '../../../editor/lang/logql/faults';
 import {
   lineRows,
@@ -24,7 +25,7 @@ import {
   type LineAsk,
   type LineKind,
 } from '../../../editor/lang/logql/lineTexts';
-import { readQuery, selects } from '../../../editor/lang/logql/read';
+import { changesLine, readQuery } from '../../../editor/lang/logql/read';
 import { follow, NO_ITEMS, ready, type LineItem } from '../../../explore/logs/lineItems';
 import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
@@ -41,6 +42,10 @@ export interface LineTextsProps {
   readonly onEdit: (e: Edit) => boolean;
   /** What the source said of the query that ran. */
   readonly diagnostics: readonly Diagnostic[];
+  /** Where the query looks. Once that is another, a row that had nowhere to look runs. */
+  readonly place: string;
+  /** Another one when another query has come, which no row of the one before is for (`TextQuery.visit`). */
+  readonly visit: () => string;
 }
 
 const CASE_KEY = 'pulsus-dash.logTextCase';
@@ -100,10 +105,12 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const [patterns, setPatterns] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(() => lineRows(q, patterns), [q, patterns]);
   const slot = q.stages.slice(0, slotOf(q.stages)).filter((s) => s.kind === 'line').length;
+  /** A new row goes behind the stages that change the line, and looks at the changed one. */
+  const isNewChanged = q.stages.some(changesLine);
   const [state, setState] = useState(NO_ITEMS);
   let now = state;
   if (state.rows !== rows) {
-    now = follow(state, rows, slot);
+    now = follow(state, rows, slot, isNewChanged);
     setState(now);
   }
   const { items } = now;
@@ -111,6 +118,8 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const add = useRef<HTMLButtonElement>(null);
   /** A field that gets the focus as soon as it is there. */
   const want = useRef<{ readonly id: number; readonly k: number } | null>(null);
+  /** What a row asked that couldn't be run. */
+  const waits = useRef<{ readonly ask: LineAsk; readonly visit: string } | null>(null);
   /** A row that is going: nothing of it runs any more. */
   const going = useRef<number | null>(null);
   const { tip, on } = useTip();
@@ -125,17 +134,17 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     field.focus();
   });
 
-  const setDraft = useCallback((id: number, a: LineAsk | null) => {
+  const setDraft = (id: number, a: LineAsk | null) => {
     setState((s) => ({
       ...s,
       items: s.items.map((i) => (i.id === id ? { ...i, draft: a } : i)),
     }));
-  }, []);
+  };
 
   /** Runs a row as it stands, unless something in it is wrong. */
   const commit = (i: LineItem, a: LineAsk) => {
     const ran = i.row?.ask ?? null;
-    const asks = ready(a, ran, i.row?.changed);
+    const asks = ready(a, ran, i.row?.changed ?? isNewChanged);
     if (asks === null || going.current === i.id) return;
     const meaning = meaningOfAsk(asks);
     if (patterns.has(meaning) !== (asks.kind === 'pattern')) {
@@ -144,10 +153,24 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
       else next.delete(meaning);
       setPatterns(next);
     }
-    if (onEdit({ do: 'line', at: i.row, ask: asks }) && meaning === i.row?.meaning) {
-      setDraft(i.id, null);
-    }
+    const isDone = onEdit({ do: 'line', at: i.row, ask: asks });
+    waits.current = isDone ? null : { ask: a, visit: p.visit() };
+    if (isDone && meaning === i.row?.meaning) setDraft(i.id, null);
   };
+  // What was asked before there was a query to ask it in, unless it has been changed since.
+  const later = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    later.current = () => {
+      const w = waits.current;
+      waits.current = null;
+      if (w === null || w.visit !== p.visit()) return;
+      const i = items.find((x) => x.draft === w.ask);
+      if (i !== undefined) commit(i, w.ask);
+    };
+  });
+  useEffect(() => {
+    later.current();
+  }, [p.place]);
 
   const remove = (i: LineItem) => {
     going.current = i.id;
@@ -171,11 +194,9 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const no =
     q.kind === 'metric'
       ? tl('no.metric')
-      : q.kind === 'hand'
+      : q.kind === 'hand' && !lacksPlace(q)
         ? tl('no.by-hand')
-        : selects(q.selector)
-          ? null
-          : tl('box.choose');
+        : null;
   const onAdd = () => {
     if (no !== null) return;
     const there = items.find((i) => i.row === null);
@@ -236,6 +257,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
               key={i.id}
               {...rest}
               ask={ask}
+              isChanged={i.row?.changed ?? isNewChanged}
               hint={isOnlyAddress && k === 0 ? tl('line.hint.address') : null}
               onDraft={(a) => {
                 setDraft(i.id, a);
@@ -335,6 +357,8 @@ function HandRow(p: RowProps & { readonly onTurn: () => void }): JSX.Element {
 
 interface AskRowProps extends RowProps {
   readonly ask: LineAsk;
+  /** It looks at a line that a stage before it has changed. */
+  readonly isChanged: boolean;
   readonly hint: string | null;
   readonly onDraft: (a: LineAsk | null) => void;
   readonly onCommit: (a: LineAsk) => void;
@@ -361,7 +385,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
         : faultOf(
             ask.kind,
             ask.kind === 'address' ? x.text.replace(/\s+/g, '') : x.text,
-            row?.changed,
+            p.isChanged,
           ),
   );
   const isBare = ask.texts.every(isEmpty);

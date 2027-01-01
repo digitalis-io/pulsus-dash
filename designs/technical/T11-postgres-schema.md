@@ -589,7 +589,8 @@ In a board that somebody may open, they MUST see of its history exactly this, an
 - *A deleted board* in Shared, if the event in `delete_event` shows; without one, if its head shows by more than having been live. In one's own area the same.
 
 These conditions MUST be in the `WHERE`, before limits and counts, with the row policies behind them. When a folder goes from a person's Personal area to Shared, the deleted boards in it that not everybody would see there MUST first go to the top of that area, in the same
-transaction, without an event and without `shared_version`. Only the area of a leaver, which goes as a whole, takes them along, and nobody sees them.
+transaction, without an event and without `shared_version`. Only the area of a leaver, which goes as a whole, takes them along, and nobody but who deleted them finds them. Such a board MUST NOT come back into Shared, and a version that was written in private
+and never was live in Shared MUST NOT be restored on a board there, unless the caller says that everybody may see it.
 
 ### 4.4 Entities, views, layout (store for [T12](T12-entity-catalogue.md), T14 (draft))
 
@@ -2721,6 +2722,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
 | 1.76-rc | 2026-12-31 | §4.6 how long `silenced_alerts` and `silences` are kept ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11); no migration |
+| 1.78-rc | 2027-01-01 | #990: T11-031 what was deleted or written in private shows to everybody only once its author says so |
 | 1.77-rc | 2027-01-01 | #990 (migration 55, [ADR-0104](../adr/0104-what-changed-in-a-board-is-worked-out-at-the-save.md)): §4.3 `board_events`, the facts and the mark `private` of a version, `boards.delete_event`, `alert_rule_links.board_gone_id`; T11-006 the facts are kept and there is no retention of versions; new T11-029 to T11-031; §3 SRF-023, SRF-092 |
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

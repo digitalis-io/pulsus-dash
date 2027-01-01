@@ -43,6 +43,8 @@ export const boxCells = (b: MapBox, by: TraceAttribute): readonly string[] => [
 
 export function MapTable(p: {
   readonly data: MapData;
+  /** From how many requests it is counted so far; null: from all that are. */
+  readonly part: number | null;
   readonly by: TraceAttribute;
   readonly chosen: Chosen;
   readonly onBox: (key: string) => void;
@@ -105,6 +107,7 @@ export function MapTable(p: {
       ),
     [chosen],
   );
+  const title = tm(what === 'boxes' ? 'table.boxes' : 'table.calls');
   return (
     <div className={cx(styles['stage'], styles['table'])} data-map-table="">
       <SegmentedControl
@@ -120,8 +123,13 @@ export function MapTable(p: {
         <PanelTable
           key={what}
           rows={rows}
-          title={tm(what === 'boxes' ? 'table.boxes' : 'table.calls')}
-          caption={tm('table.n', { n: count(rows.rows.length) })}
+          // It is the name of the file, too.
+          title={p.part === null ? title : tm('table.part', { what: title })}
+          caption={
+            p.part === null
+              ? tm('table.n', { n: count(rows.rows.length) })
+              : tm('table.n.part', { n: count(rows.rows.length), of: count(p.part) })
+          }
           closeLabel={tm('table.close')}
           selected={selected}
           onRow={(key) => {

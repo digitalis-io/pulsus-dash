@@ -3,11 +3,13 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -34,6 +36,8 @@ func (q *listAsk) values(ctx context.Context) (*rowList, *reqError, error) {
 	var e *reqError
 	var err error
 	switch {
+	case q.logs != nil:
+		l, e, err = q.logValues(ctx)
 	case q.metric != "":
 		l, err = q.ofMetric(ctx)
 	case q.only != nil:
@@ -64,9 +68,8 @@ func (q *listAsk) valuesOf(ctx context.Context) (*rowList, *reqError, error) {
 		if err := q.instead(l, late); err != nil {
 			return nil, nil, err
 		}
-		old := q.before()
-		if v, of, ok := q.p.kept.get(old.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest); ok && short && !v.(*textList).tooMany() {
-			list, at, l.window = v.(*textList), of, old.window // the hour before stands in
+		if short { // one of an earlier time stands in
+			list = q.earlier(l, func(old *listAsk) string { return old.valuesKey(q.m.Without(q.label), q.label, "") })
 		}
 	}
 	l.at.add(at)
@@ -100,7 +103,9 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 			add(v, true)
 		}
 	}
-	if !l.whole {
+	if !l.whole && q.logs != nil {
+		q.logExamples(ctx, l, add)
+	} else if !l.whole {
 		if until, ok := ctx.Deadline(); ok { // who waited for something else already gets it if it comes in time
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithDeadline(ctx, until.Add(-q.p.a.within/10))
@@ -126,10 +131,10 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 				}
 			}
 		}
-		for x := range uses.values {
-			if x.Label == q.label && !q.absent(x.Value) {
-				add(x.Value, false)
-			}
+	}
+	for x := range uses.values {
+		if !l.whole && x.Label == q.label && !q.absent(x.Value) {
+			add(x.Value, false)
 		}
 	}
 }
@@ -196,8 +201,8 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 	}
 	rules, m := &q.p.lists, q.m.Without(q.label)
 	k := q.valuesKey(m, q.label, q.find)
-	way := listWay{label: key(q.rc, "label late", q.label, m.Key()), text: q.find}
-	if err := cmp.Or(q.pause(k), q.labelPause(way.label)); err != nil {
+	way := listWay{label: q.lateKey(q.label), text: q.find, rest: q.restKey(q.exact, q.kind("search"), q.label, m.Key(), q.find)}
+	if err := cmp.Or(q.pause(way.rest), q.labelPause(way.label)); err != nil {
 		return nil, time.Time{}, err
 	}
 	if !q.wait {
@@ -249,6 +254,11 @@ func joined(a, b found) found {
 	out.texts = slices.Compact(out.texts)
 	out.distinct = len(out.texts)
 	return found{&out, a.size + b.size, a.brief || b.brief}
+}
+
+// lateKey is that of the pause for all searches among the values of a label.
+func (q *listAsk) lateKey(label string) string {
+	return q.restKey(q.exact, q.kind("label late"), label, q.m.Without(label).Key())
 }
 
 func (q *listAsk) countKey(value string) string {
@@ -402,7 +412,31 @@ type looked struct {
 	err     error
 }
 
-// everywhere looks for a text in the values of all labels, by name, twelve reads a step, until the source gets slow. Then the way on is to press a label.
+// labelsToLook are the labels in the order in which a person meets them: the most used first, then those on the most metrics, and behind all
+// others those with very many values, which cost the most. id is that of the order.
+func (q *listAsk) labelsToLook(ctx context.Context, all *rowList) (labels []listPlace, id string) {
+	hand := *q
+	hand.wait = false
+	sample, _ := hand.sample(ctx) // it is there when the labels are
+	for _, x := range all.rows {
+		if pulsusdb.CheckReserved("", x.name) != nil {
+			continue
+		}
+		p := listPlace{Uses: x.uses, Series: x.n, Name: x.name}
+		if many, _ := q.knownMany(x.name); many || sample != nil && sample.many[x.name] {
+			p.Inside = 1
+		}
+		labels = append(labels, p)
+	}
+	slices.SortFunc(labels, listPlace.compare)
+	h := sha256.New()
+	for _, p := range slices.SortedFunc(slices.Values(labels), func(a, b listPlace) int { return cmp.Compare(a.Name, b.Name) }) {
+		_, _ = fmt.Fprintln(h, p.Uses, p.Series, p.Name) // who turns out to have very many is only looked at twice
+	}
+	return labels, base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
+}
+
+// everywhere looks for a text in the values of all labels, twelve reads a step, until the source gets slow. Then the way on is to press a label.
 func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	base := *q
 	base.find, base.after = "", nil
@@ -410,23 +444,17 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var names []string
-	for _, x := range all.rows {
-		if pulsusdb.CheckReserved("", x.name) == nil {
-			names = append(names, x.name)
-		}
-	}
-	slices.Sort(names)
+	labels, order := base.labelsToLook(ctx, all)
 	left := !all.whole
 	if q.after != nil {
-		i, ok := slices.BinarySearch(names, q.after.Name)
+		i, ok := slices.BinarySearchFunc(labels, q.after.listPlace, listPlace.compare)
 		if ok {
 			i++
 		}
-		names, left = names[i:], left || q.after.Left
+		labels, left = labels[i:], left || q.after.Left || q.after.List != order // in another order one may have been missed
 	}
 	uses, usesErr := q.boardUses(ctx)
-	k := q.key("everywhere", q.find, strings.Join(names[:min(1, len(names))], ""), strconv.Itoa(q.limit), strconv.FormatBool(left), strconv.FormatBool(q.uses), strconv.FormatBool(q.wait), q.m.Key())
+	k := q.key("everywhere", q.find, order, strconv.Itoa(len(labels)), strconv.Itoa(q.limit), strconv.FormatBool(left), strconv.FormatBool(q.uses), strconv.FormatBool(q.wait), q.m.Key())
 	if q.wait {
 		give, err := q.turn(ctx, k)
 		if err != nil {
@@ -435,7 +463,7 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 		defer give()
 	}
 	v, err := q.p.a.run(ctx, k, func(ctx context.Context) (any, error) {
-		return q.lookStep(ctx, names[:min(len(names), stepLabels)], len(names) > stepLabels, left, uses)
+		return q.lookStep(ctx, labels[:min(len(labels), stepLabels)], len(labels) > stepLabels, left, order, uses)
 	})
 	if err != nil {
 		return nil, nil, tooLateOr(ctx, err)
@@ -449,12 +477,12 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	return &l, nil, nil
 }
 
-func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool, uses *boardUses) (*rowList, error) {
+func (q *listAsk) lookStep(ctx context.Context, labels []listPlace, more, left bool, order string, uses *boardUses) (*rowList, error) {
 	seen := make([]looked, len(labels))
 	var reads atomic.Int32
 	may := func() bool { return q.wait && reads.Add(1) <= stepReads }
 	q.each(ctx, len(labels), func(ctx context.Context, i int) (stop bool) {
-		if seen[i] = q.lookInto(ctx, labels[i], may); seen[i].known && q.after == nil {
+		if seen[i] = q.lookInto(ctx, labels[i].Name, may); seen[i].known && q.after == nil {
 			reads.Add(1) // the first step is short, so that each text that somebody types doesn't read twelve further labels
 		}
 		return !seen[i].done
@@ -490,7 +518,7 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 				n = room
 			}
 			for _, v := range texts[:n] {
-				l.rows = append(l.rows, listRow{name: v, label: labels[done], n: -1, checked: true, uses: uses.of(labels[done], v)})
+				l.rows = append(l.rows, listRow{name: v, label: labels[done].Name, n: -1, checked: true, uses: uses.of(labels[done].Name, v)})
 			}
 			at.add(x.at)
 			left = left || n < len(texts) || !x.list.whole()
@@ -505,7 +533,7 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 		case done == len(labels) && !more:
 			l.whole = !left
 		case done > 0:
-			l.next = listCursor{List: "labels", listPlace: listPlace{Name: labels[done-1]}, Left: left}.text()
+			l.next = listCursor{List: order, listPlace: labels[done-1], Left: left}.text()
 		default:
 			l.why = api.ListReasonReading
 		}
@@ -548,7 +576,7 @@ func (q *listAsk) lookInto(ctx context.Context, label string, may func() bool) l
 		}
 	}
 	quick := part + quickly
-	if q.pause(quick) != nil || q.labelPause(key(q.rc, "label late", label, m.Key())) != nil {
+	if q.pause(quick) != nil || q.labelPause(q.lateKey(label)) != nil {
 		return looked{done: true}
 	}
 	if !q.p.kept.has(quick, promListAge) && !may() {
@@ -569,6 +597,9 @@ func (q *listAsk) valuesAnswer(l *rowList) api.ListValuesResponse {
 	out.MinFind = api.ListValuesResponseMinFind(l.minFind)
 	if l.counted != "" {
 		out.Counted = &l.counted
+	}
+	if l.numbers != "" {
+		out.Why = &l.numbers
 	}
 	wire := func(x listRow) api.ListValue {
 		return api.ListValue{Value: x.name, Label: textOr(x.label), Uses: x.uses, Checked: x.checked, Count: x.count}

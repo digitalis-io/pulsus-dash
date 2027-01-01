@@ -36,23 +36,37 @@ const (
 	splitSeenMost = 1_000
 )
 
+type splitsRequest struct {
+	traceListCommon
+	Traces *int `json:"traces"`
+}
+
 // serveSplits is POST /api/dash/v1/traces/splits.
 func (a *analysisRoutes) serveSplits(w http.ResponseWriter, r *http.Request) {
-	var req traceListCommon
-	q, ok := a.readTraces(w, r, &req, &req, func(listWindow) *reqError { return nil })
+	var req splitsRequest
+	traces := splitTraces
+	q, ok := a.readTraces(w, r, &req, &req.traceListCommon, func(listWindow) (e *reqError) {
+		traces, e = intIn("traces", req.Traces, 1, splitTraces, splitTraces)
+		return e
+	})
 	if !ok {
 		return
 	}
-	// A page asks with "until now" again and again. What splits doesn't change so fast, so times of the same length within ten
-	// minutes are one question.
-	again := key(q.rc, "splits", q.steps.Then("").Query, strconv.FormatInt(q.to-q.from, 10), strconv.FormatInt(q.to/splitsAge.Milliseconds(), 10))
-	v, kept := a.splits.get(again)
+	// A page asks with "until now" again and again. What splits doesn't change so fast, so times of the same length that end within ten
+	// minutes are one question. What was learnt from all traces also answers who asks for fewer, never the other way round.
+	again := func(traces int) string {
+		return key(q.rc, "splits", q.steps.Then("").Query, strconv.FormatInt(q.to-q.from, 10), strconv.Itoa(traces))
+	}
+	v, kept := a.splits.near(again(splitTraces), q.to)
+	if !kept && traces < splitTraces {
+		v, kept = a.splits.near(again(traces), q.to)
+	}
 	if !kept {
 		var err error
-		v, err = a.runWithin(r.Context(), q.within, again+"\x00"+q.within.String(), func(ctx context.Context) (any, error) {
-			out, all, err := a.splitsOf(ctx, a.turns(q.rc), q)
+		v, err = a.runWithin(r.Context(), q.within, a.splits.nearKey(again(traces), q.to/splitsAge.Milliseconds())+"\x00"+q.within.String(), func(ctx context.Context) (any, error) {
+			out, all, err := a.splitsOf(ctx, a.turns(q.rc), q, traces)
 			if err == nil && all {
-				a.splits.put(again, out)
+				a.splits.putNear(again(traces), q.to, out)
 			}
 			return out, err
 		})
@@ -66,13 +80,13 @@ func (a *analysisRoutes) serveSplits(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, out)
 }
 
-// splitsOf looks at the most recent traces of q. all: there were traces, and nothing that may be otherwise
+// splitsOf looks at the n most recent traces of q. all: there were traces, and nothing that may be otherwise
 // when it is asked again was missing, so the answer may be kept.
-func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) (out api.TraceSplitsResponse, all bool, err error) {
+func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked, n int) (out api.TraceSplitsResponse, all bool, err error) {
 	out.Items = []api.TraceSplit{}
 	var found *pulsusdb.TraceSearchResult
 	if err = t.read(ctx, func() (err error) {
-		found, err = a.search(ctx, q, q.steps.Then(""), q.from, q.to, splitTraces)
+		found, err = a.search(ctx, q, q.steps.Then(""), q.from, q.to, n)
 		return err
 	}); err != nil {
 		return out, false, err
@@ -83,7 +97,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		out.Completeness = toAPI(s.c)
 		return out, false, nil
 	}
-	rounds, unread, err := a.splitCandidates(ctx, t, q, found.Traces)
+	rounds, unread, err := a.splitCandidates(ctx, t, q, found.Traces, (n*wholeTraces+splitTraces-1)/splitTraces)
 	if err != nil {
 		return out, false, err
 	}
@@ -213,10 +227,10 @@ func (u unreadSplits) say(s *leftOut) {
 }
 
 // splitCandidates answers the attributes worth looking at in all traces, by rounds of reads: those with text on at least half of
-// the steps of ten whole traces, spread over all that were found, and not with too many values there already. There is always one
+// the steps of some whole traces, spread over all that were found, and not with too many values there already. There is always one
 // round, if need be without an attribute.
-func (a *analysisRoutes) splitCandidates(ctx context.Context, t *turns, q tracesAsked, found []pulsusdb.TraceSummary) (rounds [][]traceplan.Attribute, unread unreadSplits, err error) {
-	unread.traces = min(len(found), wholeTraces)
+func (a *analysisRoutes) splitCandidates(ctx context.Context, t *turns, q tracesAsked, found []pulsusdb.TraceSummary, wholes int) (rounds [][]traceplan.Attribute, unread unreadSplits, err error) {
+	unread.traces = min(len(found), wholes)
 	var mu sync.Mutex
 	seen := attributeCount{of: map[traceplan.Attribute]*attributeSeen{}}
 	within := 3 * a.wholeIn // for all of them, and never over half of what is left, so that there is enough for the rest

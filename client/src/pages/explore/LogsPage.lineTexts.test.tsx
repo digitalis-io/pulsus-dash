@@ -217,6 +217,20 @@ describe('unit:log-line-texts', () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it.each([
+    ['| json', `${Q} | json`, 'said'],
+    ['| line_format "x"', `${Q} | line_format "x" |~ "a{b"`, ''],
+  ])('a brace in a new pattern, with %s', async (stage, want, why) => {
+    const s = await open(`${Q} ${stage}`, false);
+    await add();
+    write('a{b');
+    await choose('matches the pattern');
+    expect(queryOf(s)).toBe(want);
+    expect(field()).toHaveValue('a{b');
+    if (why === '') expect(note()).toBe('');
+    else expect(note()).toMatch(/^A brace is for a number of repeats/);
+  });
+
   it('what the source refuses stands at its row', async () => {
     const s = await open(`${Q} |= "x" |~ "\\\\y"`, false);
     await s.logs

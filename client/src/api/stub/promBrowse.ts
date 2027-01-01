@@ -1,8 +1,7 @@
 /** The stub's lists and small charts of the PromQL page (T07-036 to T07-038), worked out over one of two made-up sources. */
+import type { ListedName, ListPage, NamesRequest, ValuesRequest } from '../lists';
 import type {
   Facets,
-  FoundValues,
-  LabelHead,
   Pairing,
   PromAsk,
   PromBrowseApi,
@@ -140,20 +139,97 @@ function lenders(set: StubSet, a: Parameters<PromBrowseApi['lenders']>[1]): Pair
     .sort((x, y) => y.paired - x.paired);
 }
 
+/** A page of what there is: as the server, those with the text at their beginning first. */
+function pageOf<T extends object>(
+  all: readonly T[],
+  a: NamesRequest | ValuesRequest,
+  nameOf: (x: T) => string,
+): ListPage<T & { uses: number; checked: boolean }> {
+  const { find = '', only, limit = 100 } = a;
+  const begins = (x: T) => Number(nameOf(x).toLowerCase().startsWith(find.toLowerCase()));
+  const fit = all
+    .filter((x) => only?.includes(nameOf(x)) ?? true)
+    .toSorted((x, y) => begins(y) - begins(x));
+  const from = Number(a.after ?? 0);
+  return {
+    items: fit.slice(from, from + limit).map((x) => ({ uses: 0, checked: true, ...x })),
+    listed: 'all',
+    total: { n: fit.length, is: 'exact' },
+    minFind: 1,
+    missing: [],
+    ...(from + limit < fit.length ? { next: String(from + limit) } : {}),
+  };
+}
+
+const exact = (n: number) => ({ n, is: 'exact' as const });
+const nameOf = (x: { readonly name: string }) => x.name;
+/** The most used first, then the largest, then by name. */
+const inOrder = (a: ListedName & { n: number }, b: ListedName & { n: number }) =>
+  b.uses - a.uses || b.n - a.n || (a.name < b.name ? -1 : 1);
+
+function metrics(set: StubSet, a: NamesRequest): ListPage<ListedName> {
+  const ms = matchersOf(a);
+  const there = namesUnder(set, a).filter((n) => under(seriesNamed(set, n) ?? [], ms).length > 0);
+  const all = set.metrics.flatMap((m) => {
+    const names =
+      m.type === 'histogram' ? ['_bucket', '_count', '_sum'].map((p) => m.name + p) : [];
+    const own = names.length === 0 ? m.name : `${m.name}_bucket`;
+    const isIn = [m.name, ...names].some((n) => there.includes(n));
+    const isFit =
+      [m.name, ...names, m.help].some((t) => has(t, a.find)) && (a.types?.includes(m.type) ?? true);
+    const n = seriesNamed(set, own)?.length ?? 0;
+    const { name, type, help, unit, uses } = m;
+    const parts = names.length === 0 ? {} : { parts: names };
+    const item = { name, type, help, unit, uses, checked: true, many: false, n, ...parts };
+    return isIn && isFit ? [{ ...item, series: exact(n) }] : [];
+  });
+  // A histogram is known by any of its names.
+  const only = a.only?.flatMap((n) => [n, n.replace(PARTS, '')]);
+  return pageOf(all.sort(inOrder), { ...a, ...(only === undefined ? {} : { only }) }, nameOf);
+}
+
+function labels(set: StubSet, a: NamesRequest): ListPage<ListedName> {
+  const ms = matchersOf(a);
+  const series = namesUnder(set, a).map((n) => under(seriesNamed(set, n) ?? [], ms));
+  const all = [...Object.keys(set.values), 'le'].flatMap((name) => {
+    const n = series.filter((of) => of.some((l) => name in l)).length;
+    const item = { name, uses: set.uses[name] ?? 0, checked: true, many: false, n };
+    return n === 0 || !has(name, a.find) ? [] : [item];
+  });
+  const page = pageOf(all.sort(inOrder), a, nameOf);
+  if (a.only === undefined) return page;
+  const count = (l: ListedName) => exact(metricsWith(set, a, l.name).length);
+  return { ...page, items: page.items.map((l) => ({ ...l, values: count(l) })) };
+}
+
 /** Labels that one step of a search over all of them looks in. */
 const STEP = 6;
 
-function search(set: StubSet, a: Parameters<PromBrowseApi['values']>[1]): FoundValues {
-  const labels = a.label === undefined ? Object.keys(set.values) : [a.label];
-  const from = a.after ?? 0;
-  const to = Math.min(labels.length, from + STEP);
-  const found = labels.slice(from, to).flatMap((label) =>
+function values(
+  set: StubSet,
+  a: ValuesRequest,
+): ListPage<{ value: string; label?: string } & Counted> {
+  const { of, after, find, only } = a;
+  if (of !== undefined) {
+    const all = metricsWith(set, a, of)
+      .filter(([v]) => has(v, find))
+      .map(([value, n]) => ({ value, ...(only === undefined ? {} : { count: exact(n) }) }));
+    return pageOf(all, a, (x) => x.value);
+  }
+  const names = Object.keys(set.values).sort();
+  const from = Number(after ?? 0);
+  const all = names.slice(from, from + STEP).flatMap((label) =>
     metricsWith(set, a, label)
-      .filter(([v]) => has(v, a.contains))
-      .slice(0, a.label === undefined ? 10 : (a.limit ?? 100))
+      .filter(([v]) => has(v, find))
+      .slice(0, 10)
       .map(([value]) => ({ label, value })),
   );
-  return { found, more: false, searched: to, of: labels.length };
+  const next = from + STEP < names.length ? { next: String(from + STEP) } : {};
+  return { ...pageOf(all, { ...a, after: '0' }, (x) => x.value), ...next };
+}
+interface Counted {
+  readonly uses: number;
+  readonly checked: boolean;
 }
 
 /** A small chart of 60 points: always the same for a name, whatever the time. */
@@ -189,67 +265,9 @@ const lateOf = (metric: string): number =>
   LATE_MS[Array.from(metric).reduce((n, c) => n + c.charCodeAt(0), 0) % LATE_MS.length] ?? 0;
 
 export const stubPromBrowse: PromBrowseApi = {
-  startMetrics: (tenant, signal) =>
-    settled(signal, () => {
-      const set = setOf(tenant);
-      const metrics = set.metrics.flatMap((m) => {
-        const names = m.type === 'histogram' ? ['_bucket', '_count', '_sum'] : [''];
-        return names.map((part) => ({
-          name: m.name + part,
-          // As the database's own: a part of a histogram is that, but its count and sum only go up.
-          type: part === '_count' || part === '_sum' ? ('counter' as const) : m.type,
-          help: m.help,
-          unit: m.unit,
-          series: seriesNamed(set, m.name + part)?.length ?? null,
-          uses: part === '_count' || part === '_sum' ? 0 : m.uses,
-        }));
-      });
-      metrics.sort((a, b) => b.uses - a.uses || (a.name < b.name ? -1 : 1));
-      return { metrics, missing: [], cut: false };
-    }),
-  startLabels: (tenant, signal) =>
-    settled(signal, () => {
-      const set = setOf(tenant);
-      const labels = [...Object.keys(set.values), 'le'].map((name) => ({
-        name,
-        uses: set.uses[name] ?? 0,
-        metrics: set.metrics.filter((m) => m.labels.includes(name)).length,
-      }));
-      labels.sort((a, b) => b.uses - a.uses || b.metrics - a.metrics || (a.name < b.name ? -1 : 1));
-      return { labels, missing: [], cut: false };
-    }),
-  lists: (tenant, ask, signal) =>
-    settled(signal, () => {
-      const set = setOf(tenant);
-      const ms = matchersOf(ask);
-      const hits = namesUnder(set, ask).filter(
-        (n) => under(seriesNamed(set, n) ?? [], ms).length > 0,
-      );
-      const names =
-        ask.want === 'names'
-          ? hits
-          : hits.flatMap((n) => under(seriesNamed(set, n) ?? [], ms).flatMap(Object.keys));
-      const listed = [...new Set(names)].filter((n) => has(n, ask.contains)).sort();
-      return { names: listed, cut: false };
-    }),
-  heads: (tenant, ask, signal) =>
-    settled(signal, () =>
-      ask.labels.map((name): LabelHead => {
-        const all = metricsWith(setOf(tenant), ask, name);
-        const { only } = ask;
-        const items =
-          only === undefined
-            ? all.slice(0, ask.values ?? 3)
-            : only.map((o) => [o, all.find(([v]) => v === o)?.[1] ?? 0] as const);
-        return {
-          name,
-          distinct: all.length,
-          capped: false,
-          items: items.map(([value, metrics]) => ({ value, metrics })),
-        };
-      }),
-    ),
-  values: (tenant, ask, signal) => settled(signal, () => search(setOf(tenant), ask)),
+  names: (tenant, ask, signal) =>
+    settled(signal, () => (ask.what === 'metrics' ? metrics : labels)(setOf(tenant), ask)),
+  values: (tenant, ask, signal) => settled(signal, () => values(setOf(tenant), ask)),
   facets: async (tenant, ask, signal) => {
     await new Promise((r) => setTimeout(r, lateOf(ask.metric)));
     return settled(signal, () => facets(setOf(tenant), ask));

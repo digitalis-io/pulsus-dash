@@ -24,6 +24,7 @@ export const boardTreeMessages = {
   openTab: 'Open in new tab',
   star: 'Star',
   unstar: 'Unstar',
+  history: 'History',
   rename: 'Rename',
   move: 'Move to…',
   copy: 'Make a copy…',

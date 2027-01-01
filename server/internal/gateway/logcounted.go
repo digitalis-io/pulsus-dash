@@ -26,11 +26,11 @@ const (
 	countedValues   = 10      // of a field, as many as anybody may ask for
 )
 
-// fieldsCounted is what an answer with fields is made from.
+// fieldsCounted is what an answer with fields is made from. Of fields that aren't like ids it has all values of the sample, so that they can be looked for.
 type fieldsCounted struct {
 	sample api.LogSample
 	fields []logfields.Field
-	more   bool
+	more   bool // than these
 	level  *api.LogLevelField
 	merged pulsusdb.Completeness
 }
@@ -91,7 +91,16 @@ func (a *analysisRoutes) countedOnce(ctx context.Context, rc *core.RequestCtx, s
 
 func countFields(s *sample) *fieldsCounted {
 	out := &fieldsCounted{sample: s.wire(), merged: s.merged}
-	out.fields, out.more = s.Fields(countedValues)
+	out.fields, out.more = s.Fields(countedValues), s.More
+	if out.size() > countedMost/2 {
+		for i := range out.fields {
+			f := &out.fields[i]
+			f.Values = f.Values[:min(countedValues, len(f.Values))]
+		}
+		if out.size() > countedMost/2 && len(out.fields) > logfields.MaxFields {
+			out.fields, out.more = slices.Clone(out.fields[:logfields.MaxFields]), true
+		}
+	}
 	// Names and values are parts of the lines that they were found in: only copies let go of those.
 	for i := range out.fields {
 		f := &out.fields[i]
@@ -99,6 +108,7 @@ func countFields(s *sample) *fieldsCounted {
 		for j, p := range f.Path {
 			f.Path[j] = strings.Clone(p)
 		}
+		f.Values = slices.Clone(f.Values) // no longer than what it has
 		for j, v := range f.Values {
 			f.Values[j].Value = strings.Clone(v.Value)
 		}
@@ -127,8 +137,8 @@ func (c *fieldsCounted) size() int {
 
 // wire is the answer with so many values of each field.
 func (c *fieldsCounted) wire(values int) api.LogqlFieldsResponse {
-	out := api.LogqlFieldsResponse{Sample: c.sample, Fields: make([]api.LogField, len(c.fields)), Level: c.level, MoreFields: c.more, Completeness: toAPI(c.merged)}
-	for i, f := range c.fields {
+	out := api.LogqlFieldsResponse{Sample: c.sample, Fields: make([]api.LogField, min(len(c.fields), logfields.MaxFields)), Level: c.level, MoreFields: c.more || len(c.fields) > logfields.MaxFields, Completeness: toAPI(c.merged)}
+	for i, f := range c.fields[:len(out.Fields)] {
 		f.Values = f.Values[:min(values, len(f.Values))]
 		out.Fields[i] = toLogField(f)
 	}

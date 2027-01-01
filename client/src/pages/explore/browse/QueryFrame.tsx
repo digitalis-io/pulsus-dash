@@ -219,20 +219,32 @@ const KINDS = [
   ['functions', 'function'],
 ] as const satisfies readonly (readonly [ColumnId, string])[];
 
+/** Which column a phone shows, and whether one is seen at all: what nobody looks at reads nothing. */
+export function useColumnTab() {
+  const [tab, onTab] = useState<string>(KINDS[0][1]);
+  const { isFolded } = useContext(FrameContext);
+  const phone = usePhone();
+  return { tab, onTab, isSeen: (kind: string) => !isFolded && (!phone || tab === kind) };
+}
+
 /** The four columns, as wide and as high on every query page. */
 export function Columns({
   columns,
+  tab,
+  onTab,
 }: {
   readonly columns: Readonly<Record<ColumnId, Column>>;
+  /** Of `useColumnTab`. */
+  readonly tab: string;
+  readonly onTab: (kind: string) => void;
 }): JSX.Element {
   const frame = useContext(FrameContext);
-  const [tab, setTab] = useState<string>(KINDS[0][1]);
   return (
     <Trays
       storageKey={SIZES_KEY}
       tabsLabel={tw('tabs')}
       tab={tab}
-      onTab={setTab}
+      onTab={onTab}
       strip={{ label: tw('strip'), ...frame }}
       control={frame.control}
       heightLabel={tw('height')}

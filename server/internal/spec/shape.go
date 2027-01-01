@@ -343,6 +343,9 @@ const (
 	FolderCreateEnvelope
 	FolderUpdateEnvelope
 	BoardMoveEnvelope
+	// BoardRestoreEnvelope is {"message": "…", "showPrivate": true}, and BoardReturnEnvelope {"folder": "…", "showPrivate": true}, all optional (#990).
+	BoardRestoreEnvelope
+	BoardReturnEnvelope
 	// ImportLookupEnvelope is {"keys": […]} (#888).
 	ImportLookupEnvelope
 	// SavedQueryCreateEnvelope is {"uid": "…", "title": "…", "area": "…", "spec": {…}} with uid optional, and SavedQueryUpdateEnvelope the
@@ -356,6 +359,8 @@ var envelopes = map[Envelope]valueType{CreateEnvelope: tCreate, UpdateEnvelope: 
 	FolderCreateEnvelope:     {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"parent", true, tString}}},
 	FolderUpdateEnvelope:     {kind: kObject, shape: []field{{"title", false, tString}, {"parent", false, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
 	BoardMoveEnvelope:        {kind: kObject, shape: []field{{"folder", true, tString}, {"confirm", false, tBool}, {"shares", false, tInt}}},
+	BoardRestoreEnvelope:     {kind: kObject, shape: []field{{"message", false, tString}, {"showPrivate", false, tBool}}},
+	BoardReturnEnvelope:      {kind: kObject, shape: []field{{"folder", false, tString}, {"showPrivate", false, tBool}}},
 	ImportLookupEnvelope:     {kind: kObject, shape: []field{{"keys", true, valueType{kind: kArray, elem: &tString}}}},
 	SavedQueryCreateEnvelope: {kind: kObject, shape: []field{{"uid", false, tString}, {"title", true, tString}, {"area", true, tString}, {"spec", true, savedQueryShape}}},
 	SavedQueryUpdateEnvelope: {kind: kObject, shape: []field{{"title", false, tString}, {"area", false, tString}, {"spec", false, savedQueryShape}}}}

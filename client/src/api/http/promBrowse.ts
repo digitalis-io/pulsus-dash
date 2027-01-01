@@ -1,97 +1,28 @@
-/** The list routes of the PromQL page (T07-036, T07-037) for `HttpApi`, loaded with the page. */
-import type { Client } from 'openapi-fetch';
-import { kindOfType } from '../../explore/metricKind';
-import type { components, paths } from '../gen/schema';
+/** What the PromQL page asks for beside its lists (T07-037, T07-038) for `HttpApi`, loaded with the page. */
+import type { components } from '../gen/schema';
 import type {
   Facets,
   FacetsAsk,
-  FoundValues,
-  LabelHead,
   LendersAsk,
   Pairing,
   PairingAsk,
-  PromAsk,
   PromBrowseApi,
-  PromMatcher,
-  PromNames,
   PromPreview,
-  StartLabel,
-  StartLabels,
-  StartMetric,
-  StartMetrics,
-  StartPart,
 } from '../promBrowse';
 import { answer, bad, isCount, isObj, type Obj } from './answer';
+import { askOf, given, HttpLists, isText, items, matchersOf, texts } from './lists';
 
 type S = components['schemas'];
 /** What has a default needn't be sent, though the schema's types ask for it. */
 type With<T, Default extends keyof T> = Omit<T, Default> & Partial<Pick<T, Default>>;
 /** The posts of this module, each with its body. */
 interface Bodies {
-  readonly lists: S['PromListsRequest'];
-  readonly 'label-heads': With<S['PromLabelHeadsRequest'], 'values'>;
-  readonly values: With<S['PromValueSearchRequest'], 'after' | 'limit'>;
   readonly facets: With<S['PromFacetsRequest'], 'limit'>;
   readonly previews: S['PromPreviewsRequest'];
   readonly joins: With<S['PromJoinsRequest'], 'limit'>;
 }
 
-const isText = (v: unknown): v is string => typeof v === 'string';
-
-/** The items of a list, each as `good` says. */
-function items<T extends object>(
-  b: Obj,
-  key: string,
-  good: (x: Obj & Partial<T>) => boolean,
-): readonly T[] {
-  const v = b[key];
-  if (!Array.isArray(v) || !v.every((x) => isObj(x) && good(x as Obj & Partial<T>)))
-    throw bad(`/${key}`);
-  return v as T[];
-}
-
-function texts(b: Obj, key: string): readonly string[] {
-  const v = b[key];
-  if (!Array.isArray(v) || !v.every(isText)) throw bad(`/${key}`);
-  return v;
-}
-
-const isCut = (b: Obj): boolean =>
-  isObj(b['completeness']) && b['completeness']['truncated'] === true;
-
-function matchersOf(m: readonly PromMatcher[]): { matchers?: PromMatcher[] } {
-  return m.length === 0
-    ? {}
-    : { matchers: m.map(({ label, op, value }) => ({ label, op, value })) };
-}
-
-const askOf = (a: PromAsk) => ({
-  ...matchersOf(a.matchers),
-  ...(a.filters === undefined || a.filters.length === 0
-    ? {}
-    : { filters: a.filters.map(({ key, value }) => ({ name: key, value })) }),
-  from: a.fromMs,
-  to: a.toMs,
-});
-
-/** `o` without what is undefined. */
-const given = <T extends object>(o: T) =>
-  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as {
-    [K in keyof T]?: Exclude<T[K], undefined>;
-  };
-
-export class HttpPromBrowse implements PromBrowseApi {
-  constructor(private readonly client: Client<paths>) {}
-
-  private start(tenant: string, want: 'metrics' | 'labels', signal?: AbortSignal): Promise<Obj> {
-    return answer(() =>
-      this.client.GET('/api/dash/v1/prom/start', {
-        params: { query: { tenant, want } },
-        ...(signal === undefined ? {} : { signal }),
-      }),
-    );
-  }
-
+export class HttpPromBrowse extends HttpLists implements PromBrowseApi {
   private post<R extends keyof Bodies>(
     route: R,
     tenant: string,
@@ -99,75 +30,14 @@ export class HttpPromBrowse implements PromBrowseApi {
     signal?: AbortSignal,
   ): Promise<Obj> {
     // The paths differ in their last part alone, and `Bodies` says what each takes.
-    const path = `/api/dash/v1/prom/${route}` as '/api/dash/v1/prom/lists';
+    const path = `/api/dash/v1/prom/${route}` as '/api/dash/v1/prom/facets';
     return answer(() =>
       this.client.POST(path, {
         params: { query: { tenant } },
-        body: body as Bodies['lists'],
+        body: body as S['PromFacetsRequest'],
         ...(signal === undefined ? {} : { signal }),
       }),
     );
-  }
-
-  async startMetrics(tenant: string, signal?: AbortSignal): Promise<StartMetrics> {
-    const b = await this.start(tenant, 'metrics', signal);
-    const metrics = items<StartMetric>(b, 'metrics', (m) => isText(m['name']) && isText(m['type']));
-    return {
-      metrics: metrics.map((m) => ({ ...m, type: kindOfType(m.type) ?? 'unknown' })),
-      missing: texts(b, 'missing') as readonly StartPart[],
-      cut: isCut(b),
-    };
-  }
-
-  async startLabels(tenant: string, signal?: AbortSignal): Promise<StartLabels> {
-    const b = await this.start(tenant, 'labels', signal);
-    return {
-      labels: items<StartLabel>(b, 'labels', (l) => isText(l['name'])),
-      missing: texts(b, 'missing') as readonly StartPart[],
-      cut: isCut(b),
-    };
-  }
-
-  async lists(
-    tenant: string,
-    ask: Parameters<PromBrowseApi['lists']>[1],
-    signal?: AbortSignal,
-  ): Promise<PromNames> {
-    const body = { ...askOf(ask), want: ask.want, ...given({ contains: ask.contains }) };
-    const b = await this.post('lists', tenant, body, signal);
-    return { names: texts(b, 'names'), cut: isCut(b) };
-  }
-
-  async heads(
-    tenant: string,
-    ask: Parameters<PromBrowseApi['heads']>[1],
-    signal?: AbortSignal,
-  ): Promise<readonly LabelHead[]> {
-    const more = given({ values: ask.values, only: ask.only && [...ask.only] });
-    const body = { ...askOf(ask), labels: [...ask.labels], ...more };
-    const b = await this.post('label-heads', tenant, body, signal);
-    return items<LabelHead>(
-      b,
-      'labels',
-      (l) => isText(l['name']) && isCount(l['distinct']) && Array.isArray(l['items']),
-    );
-  }
-
-  async values(
-    tenant: string,
-    ask: Parameters<PromBrowseApi['values']>[1],
-    signal?: AbortSignal,
-  ): Promise<FoundValues> {
-    const more = given({ label: ask.label, after: ask.after, limit: ask.limit });
-    const body = { ...askOf(ask), contains: ask.contains, ...more };
-    const b = await this.post('values', tenant, body, signal);
-    if (!isCount(b['searched']) || !isCount(b['of'])) throw bad('/searched');
-    return {
-      found: items(b, 'found', (f) => isText(f['label']) && isText(f['value'])),
-      more: b['more'] === true,
-      searched: b['searched'],
-      of: b['of'],
-    };
   }
 
   async facets(tenant: string, ask: FacetsAsk, signal?: AbortSignal): Promise<Facets> {
