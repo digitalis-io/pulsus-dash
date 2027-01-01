@@ -9,11 +9,12 @@ is in [the operator's page](../operations/audit-log.md).
 `store.OrgTx.AppendAudit` is the only way. It runs in the transaction of the change, so the two are saved together or not at all. In this order it:
 
 1. masks the e-mail addresses in the diff ([below](#the-mask));
-2. takes the organisation's audit lock. Every other change of the organisation waits for it from here to the commit, so write the entry last;
-3. sets `at`, strictly after the entry before;
-4. works out the hash and writes the entry and the new head of the chain.
+2. has the database write the diff as `jsonb` and give it back: that is what is hashed and stored ([why](#the-chain));
+3. takes the organisation's audit lock. Every other change of the organisation waits for it from here to the commit, so write the entry last;
+4. sets `at`, strictly after the entry before;
+5. works out the hash and writes the entry and the new head of the chain.
 
-An entry needs a diff that is valid JSON, as the column does. Nothing else about an entry can refuse a change.
+An entry needs a diff that is valid JSON and that `jsonb` takes: no `\u0000`, no half of a surrogate pair, no number beyond its range. Nothing else about an entry can refuse a change.
 
 ## What an entry has
 
@@ -63,10 +64,16 @@ memory (`Note`: a mutex and a map, no request waits for more) and writes a few e
 **only when they are set**. So entries from before those columns keep their hash, and a server of the release before, which doesn't know them, writes on in the
 same chain. A new column must do the same.
 
+**The hash is that of what the database gives back**, or nobody could work it out again. `jsonb` writes some numbers in another way than they were sent: `1e-9` as `0.000000001`, `1E+3` as `1000`, `-0` as `0`. Everything else comes back with the same canonical JSON
+(`TestAuditHashStored` writes random entries and looks). Each other column that an entry gets must come back as it was hashed, too: so `at` is cut to microseconds, and an address has no zone and isn't an IPv4 one in IPv6.
+
+**Two forms.** Releases before migration 59 hashed the numbers as they were sent. So a hash of the new form says so itself: its first 4 bytes are always `a5d17f02`, and only the other 28 are of the SHA-256. As the next entry's hash, or the head, covers them, no entry can be given the other form without all later
+ones being written anew. `audit_chain_heads.new_since` has when the log got its first one. The release before writes the old form beside it, in the same chain.
+
 `storetest.BrokenAudit` checks a chain in a test.
 
 **The beginning.** Months go when nobody keeps them any more ([retention](retention.md#the-audit-log)). `audit_chain_cuts` then has the time and the hash of the last entry that went, so the chain can be followed from the oldest one
-that is left. A log without a cut has its first entry still. For logs that had lost months before [migration 59](database.md#schema-migration-59) the time is only that of just before the oldest entry.
+that is left. A log without a cut has its first entry still. For logs that had lost months before [migration 59](database.md#schema-migration-59) the time is only the latest that it can have been: just before the oldest entry, or the end of the last month that was over for 13 months then.
 
 ## The check
 

@@ -36,6 +36,10 @@ func TestMigration59(t *testing.T) {
 			if fmt.Sprint(got) != "[[cut true true] [gone true true]]" {
 				t.Errorf("cuts: %v", got)
 			}
+			// Only whole months that were over for 13 months went, so no cut is newer than that.
+			if n := storetest.QueryInt(t, db.SuperURL, "SELECT count(*) FROM audit_chain_cuts WHERE at >= (date_trunc('month', pulsus_retention_floor('audit', 13, NULL) AT TIME ZONE 'UTC')) AT TIME ZONE 'UTC'"); n != 0 {
+				t.Errorf("%d cuts are of a time that wasn't dropped yet", n)
+			}
 		})
 	}
 }
@@ -43,5 +47,5 @@ func TestMigration59(t *testing.T) {
 // It waits for who writes an entry, and holds the others up for a moment only.
 func TestMigration59BesideWriter(t *testing.T) {
 	besideWriter(t, 59, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash)
-		SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'test', sha256('x') FROM install_state; SELECT pg_sleep(0.02)`, "audit_events", "retention_policies", "install_state")
+		SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'test', sha256('x') FROM install_state; SELECT pg_sleep(0.02)`, "audit_events", "audit_chain_heads", "retention_policies", "install_state")
 }
