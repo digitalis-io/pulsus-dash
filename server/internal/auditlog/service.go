@@ -17,14 +17,19 @@ import (
 
 // Service implements core.AuditLog.
 type Service struct {
-	db  *store.Db
-	pol redact.Loader
+	db   *store.Db
+	pol  redact.Loader
+	part checkLimits
+	// between runs in tests, after the entries were read and before what is older than them.
+	between func()
 }
 
 var _ core.AuditLog = (*Service)(nil)
 
 // New returns the service over the application's pool; pol is the process's redaction policies.
-func New(db *store.Db, pol redact.Loader) *Service { return &Service{db: db, pol: pol} }
+func New(db *store.Db, pol redact.Loader) *Service {
+	return &Service{db: db, pol: pol, part: checkPart}
+}
 
 // AuditEntries implements core.AuditLog.
 func (s *Service) AuditEntries(ctx context.Context, rc *core.RequestCtx, f core.AuditFilter, limit int) ([]core.AuditView, bool, error) {

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.308-rc · 2027-01-01 |
+| **Version** | 1.311-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1414,6 +1414,12 @@ the merge train), nightly (release blocker).
 | `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
 | `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day; a dump of the data alone keeps a policy (needs `pg_dump`) | PR | yes |
 | `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning or all of it, and none else; it waits for a writer and holds others up for a moment | PR | yes |
+| `itest:audit-check` | #992: Each column of an entry changed, entries removed, put in with a right hash, or moved, at the beginning, in the middle and at the end, the head or the cut touched: the fault and its entry, in parts of any size; untouched there is none | PR | yes |
+| `itest:audit-check-old`, `itest:audit-check-beside` | #992: No fault by hidden and dropped months, by nothing new enough, by writers beside it; going on after an entry that is gone or too old | PR | yes |
+| `itest:audit-check-many`, `unit:audit-check-route` | #992: 45,000 entries and large diffs in bounded parts, time and memory; the answer, the log, what is refused, one at a time | PR | yes |
+| `itest:audit-check-before`, `unit:audit-spellings` | #992: Entries of the release before hold however their numbers were sent, random ones too, are unclear if that can't be found out, and never `changed` by it; one of this release never passes for one of those | PR | yes |
+| `itest:audit-check-late`, `itest:audit-check-expect` | #992: Old entries long after the first new one are named; a hash that was kept is found in its part, and nobody's isn't | PR | yes |
+| `itest:audit-check-command` | #992: What `audit check` says of an empty, a sound and a broken log, of entries of which nobody can tell, and of a hash that was kept, and its exit codes | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
 | `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
@@ -2517,3 +2523,6 @@ Meta-testing:
 | 1.306-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore`, `itest:audit-cuts-migration` |
 | 1.307-rc | 2027-01-01 | #992: §7.1 `unit:audit-keep`; `unit:audit-api`, `e2e:audit`, `e2e:audit-http` and `golden:audit` have how long the log is kept |
 | 1.308-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-stored`, `itest:audit-hash-form` |
+| 1.309-rc | 2027-01-01 | #992: §7.1 `itest:audit-check`, `itest:audit-check-old`, `itest:audit-check-beside`, `itest:audit-check-many`, `unit:audit-check-route` |
+| 1.310-rc | 2027-01-01 | #992: §7.1 `itest:audit-check-before`, `unit:audit-spellings`, `itest:audit-check-late`, `itest:audit-check-expect` |
+| 1.311-rc | 2027-01-01 | #992: §7.1 `itest:audit-check-command` |

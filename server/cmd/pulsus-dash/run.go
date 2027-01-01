@@ -28,9 +28,10 @@ const (
 	exitOK      = 0
 	exitRuntime = 1
 	exitUsage   = 2
+	exitUnclear = 3 // of audit check alone
 )
 
-const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|service-accounts add|service-accounts list|service-accounts disable|service-accounts enable|service-accounts set-role|tokens add|tokens list|tokens revoke|sign-in status|sign-in on|sign-in off|version> [flags]"
+const usage = "usage: pulsus-dash <serve|migrate|config check|secrets rewrap|secrets check|secrets recover|users add|users set-password|users list|users set-role|service-accounts add|service-accounts list|service-accounts disable|service-accounts enable|service-accounts set-role|tokens add|tokens list|tokens revoke|sign-in status|sign-in on|sign-in off|audit check|version> [flags]"
 
 // runEnv is everything a command reads from or writes to the process, so tests can run the CLI
 // in-process.
@@ -139,6 +140,11 @@ func run(ctx context.Context, e runEnv) int {
 			return cmdSignIn(ctx, e, e.Args[1], e.Args[2:])
 		}
 		return fail(e, exitUsage, usersUsage)
+	case "audit":
+		if len(e.Args) >= 2 && e.Args[1] == "check" {
+			return cmdAuditCheck(ctx, e, e.Args[2:])
+		}
+		return fail(e, exitUsage, auditUsage)
 	case "version":
 		return cmdVersion(e, e.Args[1:])
 	}

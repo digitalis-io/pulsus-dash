@@ -117,7 +117,11 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
 		admin := e.program("reader", core.RoleAdmin, core.RoleAdmin)
 		entries, _ := e.audit(admin, "")
-		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv"} {
+		for _, path := range []string{"/api/dash/v1/audit", "/api/dash/v1/audit/" + entries[0].Id, "/api/dash/v1/audit/export?format=csv", "/api/dash/v1/audit/check"} {
+			method := "GET"
+			if strings.HasSuffix(path, "check") {
+				method = "POST"
+			}
 			for _, role := range append([]string{""}, core.Roles...) {
 				want, token := 403, "a program of a viewer's role"
 				switch role {
@@ -126,12 +130,12 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 				case core.RoleAdmin:
 					want, token = 200, ""
 				}
-				w := e.call(role, "GET", path, nil)
+				w := e.call(role, method, path, nil)
 				if w.Code != want || want == 403 && !strings.Contains(w.Body.String(), `"reason":"audit.read","request_access":{"role":"admin"}`) {
 					t.Errorf("%q, %s: %d %s", role, path, w.Code, w.Body)
 				}
 				if role != "" && token != "" {
-					if w := e.ask("GET", path, nil, e.program(path[len(path)-3:]+role, core.RoleAdmin, role).auth()...); w.Code != 403 {
+					if w := e.ask(method, path, nil, e.program(path[len(path)-3:]+role, core.RoleAdmin, role).auth()...); w.Code != 403 {
 						t.Errorf("a token of the role %s, %s: %d", role, path, w.Code)
 					}
 				}

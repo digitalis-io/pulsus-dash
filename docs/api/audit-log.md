@@ -122,6 +122,61 @@ stops, and when the token is revoked or the role taken away while it runs: each 
 **To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Of a board, folder, contact point or saved query send `subject` in place of `resource`, the `resource.subject` of an entry you have: the uid may have gone to another thing meanwhile. Read the `id` from the file itself, since a spreadsheet may round a number that long.
 Each server runs one export at a time; another one gets a 429 with `Retry-After`.
 
+## Is it as it was written?
+
+Each entry has a hash over what it says and over the hash of the one before. A check follows them from the oldest entry that is kept, up to 20,000 entries or 2 seconds at a time:
+
+```sh
+api -X POST "$PULSUSIX/api/dash/v1/audit/check"
+```
+
+```json
+{"checked": 1234, "from": "2026-01-01T00:00:00.123456Z", "to": "2026-12-27T09:00:00.123456Z", "start": "first", "hash": "5f0c…"}
+```
+
+- **While `next` is there** the log goes on: ask again with `{"after": "<next>"}`. Without `next`, `broken`, `unclear` and `late` all of it is as it was written. What is written meanwhile is no fault.
+- **`broken`** is the first fault, and nothing after it was looked at:
+
+| `why` | What happened |
+|---|---|
+| `changed` | The entry `id` isn't as it was written |
+| `gap` | Between `after` and `id` something is missing, or one of the two was put in. Without `after`, what came before the oldest is missing |
+| `end` | The newest are missing, or some were put in at the end. `id` is the last one there |
+
+- **`start`** is `first` if the oldest is the very first entry, and `continues` if it follows on from one that is [too old to be kept](#how-long-it-is-kept). If a later part has it too, the entry to go on after has become too old meanwhile: that part begins anew, so count from there.
+- **`unclear`** has a `count`, and the `ids` of the first 20: nobody can tell whether these entries are as they were written. A release before kept the hash of numbers as they were sent, and the database writes some in another way: `1e-9` as `0.000000001`. The check tries the usual spellings.
+  If none fits, either a number was sent in another one, or somebody changed the entry. The check goes on behind it. Entries of this release are never unclear.
+- **`late`** has entries with a hash as the release before wrote it, more than 7 days after this one began to write. If a server of that release ran at that time, it is right. If none did, somebody put them in or changed them.
+
+### Is it still the same log?
+
+The check can't find somebody who owns the database and makes the rest fit: who writes all later hashes anew, takes the newest entries away and sets the log's end back, takes the oldest away and writes down a false beginning, or empties it with all that says it ever had entries.
+**So keep `hash` and `to` of the last part somewhere else**, and ask for it at the next check. This one goes through all parts; put the hash that you kept into `KEPT`, or nothing the first time:
+
+```sh
+KEPT= AFTER= FOUND=
+while :; do
+  jq -n --arg after "$AFTER" --arg expect "$KEPT" '{after: $after, expect: $expect} | with_entries(select(.value != ""))' > ask.json
+  api -X POST "$PULSUSIX/api/dash/v1/audit/check" -d @ask.json > part.json
+  jq -c '{checked, broken, unclear, late}' part.json
+  FOUND=$FOUND$(jq -r '.expected // ""' part.json)
+  AFTER=$(jq -r '.next // ""' part.json)
+  [ -n "$AFTER" ] || break
+done
+jq -c --arg found "$FOUND" '{to, hash, found: ($found != "")}' part.json
+```
+
+```json
+{"checked": 1234, "broken": null, "unclear": null, "late": null}
+{"to": "2026-12-27T09:00:00.123456Z", "hash": "5f0c…", "found": false}
+```
+
+`expected` is the `id` of the entry that has the hash, in the part that it is in: send `expect` with each part. Then all up to it is as it was that day. If no part has it, so that `found` is `false` with a `KEPT`, its entry is gone: because it is [too old](#how-long-it-is-kept) by now, or because the log was cut off or written anew. The time `to` that you kept tells which.
+
+Three things no hash shows: a change in an entry that is hidden as too old, entries that the owner of the database hides by a policy of its own, and one that somebody with the application's own password added in the right way.
+
+- It leaves no entry. Each server runs one check at a time; another one gets a 429 with `Retry-After`.
+
 ## Actions
 
 An action is the kind of thing and what was done to it: `board.update`, `silence.end`. The [OpenAPI document](../../api/openapi.yaml) has all of them as `AuditAction`.
@@ -197,4 +252,7 @@ api "$PULSUSIX/api/dash/v1/retention" | jq '.domains[] | select(.domain == "audi
 | 403 | `cross_origin` | The page of another site asked for an export |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
+| 400 | `audit.check.invalid` | The body of a check has something else than `after` and `expect` |
+| 400 | `audit.expect.invalid` | `expect` isn't a hash: 64 digits in hex |
+| 429 | `audit.check.busy` | Another check is running on this server |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

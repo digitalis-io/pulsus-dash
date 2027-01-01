@@ -163,6 +163,20 @@ func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error
 // subject_version and ip are fields only when they are set, so the hashes of before migrations 51 and 57 hold, and those of a server that
 // doesn't know them.
 func auditSum(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
+	canon, err := auditCanon(org, ev)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	h := sha256.New()
+	h.Write(prev)
+	h.Write(canon)
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+// auditCanon is the canonical event of auditSum.
+func auditCanon(org core.OrgID, ev core.AuditEvent) ([]byte, error) {
 	var actorID, requestID any
 	if ev.Actor.ID != uuid.Nil {
 		actorID = ev.Actor.ID.String()
@@ -193,14 +207,9 @@ func auditSum(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error)
 	}
 	canon, err := spec.Canonical(fields)
 	if err != nil {
-		return [32]byte{}, fmt.Errorf("store: audit hash: %w", err)
+		return nil, fmt.Errorf("store: audit hash: %w", err)
 	}
-	h := sha256.New()
-	h.Write(prev)
-	h.Write(canon)
-	var out [32]byte
-	copy(out[:], h.Sum(nil))
-	return out, nil
+	return canon, nil
 }
 
 // nullAddr is the address, NULL for the zero Addr.

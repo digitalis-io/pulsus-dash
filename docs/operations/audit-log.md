@@ -74,3 +74,44 @@ Backups have what the database had when they were made.
 
 `audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
 without new ones no change could be saved.
+
+## Is the log as it was written?
+
+```console
+$ pulsus-dash audit check --config pulsus.yaml
+Unbroken from 1 January 2026, 00:00:00 UTC to 27 December 2026, 09:00:00 UTC, 12,345 entries. It begins with the very first entry.
+Last hash: 5f0c…, of the entry 1798362000123456 of 27 December 2026, 09:00:00 UTC
+```
+
+It follows the hashes of all entries that are kept, and changes nothing. It may run beside the servers, as often as you like, and connects as the owner of the database, like the commands for users. A million entries take a minute or two.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Unbroken, or the log is empty. An installation that is in use always has entries: if it says that there is no sign of any, somebody has emptied the log |
+| 1 | Broken: it says which entry isn't as it was written, or between which two something is missing or was put in. What comes after the first fault isn't looked at. Or no entry has the hash of `--expect` |
+| 2 | It couldn't be read |
+| 3 | Unbroken, but it names [entries to look at](#entries-of-earlier-releases) |
+
+**Keep the last hash.** Whoever owns the database can make everything in it fit: write all hashes anew, take the newest entries away and set the end of the log back, take the oldest ones away with a false beginning, or empty it altogether. Only a hash that is kept somewhere else shows that.
+So write down the last line, for instance with each backup, and ask for it at the next check:
+
+```console
+$ pulsus-dash audit check --config pulsus.yaml --expect 5f0c…
+```
+
+`The hash that you gave is that of the entry …`: all up to it is as it was then. `No entry has the hash that you gave` (exit 1): the time in the line that you kept tells why. If it is longer ago than [the log is kept](#what-stays-on-the-disk), the entry has gone by its age; if not, the log was cut off or written anew.
+
+It doesn't see a change in an entry that is hidden as too old, nor what a row security policy of your own hides.
+During an update use the command of the newest release, since an older one doesn't know new fields.
+
+### Entries of earlier releases
+
+Releases before migration 59 kept the hash of numbers as they were sent, but the database writes some in another way: `1e-9` as `0.000000001`. The check tries the usual spellings. Two things can remain, until such entries have gone by their age:
+
+- **`nobody can tell whether it is as it was written`:** none fits. Either a number was sent in another spelling, or somebody changed the entry. If it matters, compare it with a backup from before the update. Entries of this release are always the one or the other.
+- **`a hash as an earlier release wrote it, long after this one began to write`:** more than 7 days after. That is right if a server of that release ran then, as after a step back. If none did, somebody put the entry in or changed it.
+
+## `audit_chain_broken`
+
+Somebody checked the log [by the API](../api/audit-log.md#is-it-as-it-was-written), and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). Whoever owns the database can do that. The application's own role can't change or remove an entry, but it writes the end of the log (`audit_chain_heads`), so somebody with its password can make a sound log look broken: an `end`, or a `gap`
+once the next entry is written. Compare that entry with a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same. So does a log that lost months too early, by a clock of the database that was ahead: a `gap` at the oldest entry.
