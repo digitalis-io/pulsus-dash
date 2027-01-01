@@ -375,6 +375,10 @@ func TestAppendOnly(t *testing.T) {
 				"DELETE FROM board_versions",
 				"DELETE FROM boards",
 				"DELETE FROM audit_chain_heads",
+				"INSERT INTO audit_chain_cuts (org_id, at, hash) VALUES (pulsus_org(), now(), sha256('x'))",
+				"UPDATE audit_chain_cuts SET at = now()",
+				"DELETE FROM audit_chain_cuts",
+				"TRUNCATE audit_chain_cuts",
 			} {
 				if code, _ := pgCode(run(stmt)); code != "42501" {
 					t.Errorf("%s: SQLSTATE %q, want 42501", stmt, code)

@@ -86,7 +86,7 @@ func rc(org core.OrgID) *core.RequestCtx {
 
 func (h *harness) set(t *testing.T, org core.OrgID, d core.RetentionDomain, class int64) bool {
 	t.Helper()
-	_, changed, err := h.svc.Set(itestCtx(t), rc(org), d, class)
+	_, changed, err := h.svc.Set(itestCtx(t), rc(org), d, class, false)
 	if err != nil {
 		t.Fatalf("set %s %d: %v", d, class, err)
 	}

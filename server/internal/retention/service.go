@@ -95,7 +95,7 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) ([]core.Retentio
 // class writes nothing (changed false); otherwise the class changes, the maintenance creates the
 // class's leaves, and the change is audited, all before the commit, from which every binary's
 // reads use the new floor.
-func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64) (core.RetentionPolicy, bool, error) {
+func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error) {
 	spec, err := core.RetentionSpec(d)
 	if err != nil {
 		return core.RetentionPolicy{}, false, err

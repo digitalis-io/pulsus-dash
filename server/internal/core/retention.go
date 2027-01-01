@@ -15,6 +15,8 @@ type RetentionDomain string
 const (
 	RetentionAlertHistory RetentionDomain = "alert_history"
 	RetentionEvalHealth   RetentionDomain = "eval_health"
+	// RetentionAudit is the audit log. All its entries stay in one set of partitions whatever the class, so there is nothing to converge (#992).
+	RetentionAudit RetentionDomain = "audit"
 )
 
 // RetentionUnit is the grain of a domain's classes.
@@ -82,4 +84,18 @@ type RetentionPolicy struct {
 	Floor      time.Time
 	ChangedAt  *time.Time
 	Converging bool
+	// BackUntil is until when a longer class brings back what a shorter one of the audit log has hidden; nil if nothing can be brought back.
+	BackUntil *time.Time
 }
+
+// AuditRetentionBack is how long a shorter class of the audit log can be taken back: until then nothing that it hides is dropped.
+const AuditRetentionBack = 7 * 24 * time.Hour
+
+// RetentionConfirmError asks before a shorter class of the audit log hides entries: those older than Floor, Entries of them, or More than that.
+type RetentionConfirmError struct {
+	Floor   time.Time
+	Entries int64
+	More    bool
+}
+
+func (*RetentionConfirmError) Error() string { return "a shorter retention of the audit log needs a confirmation" }

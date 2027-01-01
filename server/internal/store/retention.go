@@ -127,3 +127,7 @@ func (t *OrgTx) MaintainAlertingPartitions(ctx context.Context) (PartitionReport
 	}
 	return PartitionReport{Created: int(r.Created), Dropped: int(r.Dropped), Held: int(r.Held), Busy: int(r.Busy)}, nil
 }
+
+func (t *OrgTx) LockAuditPartitions(ctx context.Context) error { return errors.New("not yet") }
+
+func (t *OrgTx) SetAuditRetention(ctx context.Context, class int64, by uuid.UUID) (RetentionRow, error) { return RetentionRow{}, errors.New("not yet") }

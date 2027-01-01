@@ -23,7 +23,7 @@ import (
 // RetentionPolicies is the retention service the routes use (retention.Service).
 type RetentionPolicies interface {
 	Get(ctx context.Context, rc *core.RequestCtx) ([]core.RetentionPolicy, error)
-	Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64) (core.RetentionPolicy, bool, error)
+	Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error)
 }
 
 const (
@@ -157,7 +157,7 @@ func (a *retentionRoutes) put(w http.ResponseWriter, r *http.Request) {
 		writeReqError(w, e)
 		return
 	}
-	p, changed, err := a.d.Retention.Set(r.Context(), ruleRC(r.Context()), core.RetentionDomain(chi.URLParam(r, "domain")), class)
+	p, changed, err := a.d.Retention.Set(r.Context(), ruleRC(r.Context()), core.RetentionDomain(chi.URLParam(r, "domain")), class, false)
 	if err != nil {
 		a.fail(r.Context(), w, "set", err)
 		return

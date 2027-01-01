@@ -37,7 +37,7 @@ func (f *fakeRetention) Get(context.Context, *core.RequestCtx) ([]core.Retention
 	}, nil
 }
 
-func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.RetentionDomain, class int64) (core.RetentionPolicy, bool, error) {
+func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error) {
 	f.calls = append(f.calls, "set")
 	f.class = class
 	spec, err := core.RetentionSpec(d)
@@ -46,6 +46,9 @@ func (f *fakeRetention) Set(_ context.Context, _ *core.RequestCtx, d core.Retent
 	}
 	if err == nil {
 		err = f.err
+	}
+	if err == nil && d == core.RetentionAudit && !confirm {
+		err = fmt.Errorf("wrapped: %w", &core.RetentionConfirmError{Floor: time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC), Entries: 1_000_000, More: true})
 	}
 	if err != nil {
 		return core.RetentionPolicy{}, false, err
@@ -119,6 +122,18 @@ func TestRetentionRoutes(t *testing.T) {
 				t.Errorf("%s: fields %v, want [%s]", tc.name, fs, tc.field)
 			}
 		}
+	}
+	// A shorter time for the audit log asks first, with what goes.
+	st, body = doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13}`)
+	b, _ = json.Marshal(body)
+	if want := `{"error":{"code":"conflict","hint":{"back_days":7,"entries":1000000,"floor":"2025-12-01T00:00:00Z","more":true,"reason":"retention.audit.confirm"},"message":"entries of the audit log would go: send \"confirm\": true to do it"}}`; st != http.StatusConflict || string(b) != want {
+		t.Errorf("PUT audit without confirm = %d %s, want %s", st, b, want)
+	}
+	if st, body := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":true}`); st != http.StatusOK || body["changed"] != true {
+		t.Errorf("PUT audit with confirm = %d %v", st, body)
+	}
+	if st, _ := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":"true"}`); st != http.StatusBadRequest {
+		t.Errorf("confirm as a string = %d, want 400", st)
 	}
 	failing := &fakeRetention{err: errors.New("store down")}
 	if st, _ := doRetention(t, failing, http.MethodPut, route+"/alert_history", `{"class":6}`); st != http.StatusServiceUnavailable {
