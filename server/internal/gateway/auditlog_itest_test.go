@@ -6,10 +6,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -372,6 +375,77 @@ func TestAuditAnswers(t *testing.T) {
 		for _, secret := range []string{adaPass, vicPass, ada.text, ada.text[11:], "mailhost", "@example.org"} {
 			if strings.Contains(text, secret) {
 				t.Errorf("the log tells %q", secret)
+			}
+		}
+	})
+}
+
+// itest:audit-export-access (T06-023): whoever asked for an export is asked for again at each page. With a token revoked, a role taken away, a session ended or a user deactivated midway it is
+// cut, like one that can't be finished; another one goes on to its end.
+func TestAuditExportAccess(t *testing.T) {
+	rolesClusters(t, func(t *testing.T, e *rolesEnv) {
+		ctx := t.Context()
+		n := 0
+		// person is another administrator, with a session.
+		person := func() (core.User, []string) {
+			t.Helper()
+			n++
+			mail := fmt.Sprintf("p%d@example.org", n)
+			u, err := e.svc.AddUser(ctx, asSystem, auth.NewUser{Email: mail, Name: "P", Role: core.RoleAdmin, Password: vicPass}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			jar := map[string]string{}
+			if r := e.send(jar, "POST", authPasswordPath, signInBody(mail, vicPass)); r.status != 200 {
+				t.Fatalf("sign in: %d", r.status)
+			}
+			return u, []string{"Cookie", sessionCookie + "=" + jar[sessionCookie]}
+		}
+		edit := func(u core.User, body string) func() {
+			return func() {
+				e.must(core.RoleAdmin, "PATCH", "/api/dash/v1/users/"+u.ID.String(), body, 200, "If-Match", `"`+storetest.QueryString(t, e.tdb.SuperURL, "SELECT etag::text FROM users WHERE id = $1", u.ID)+`"`)
+			}
+		}
+		program := e.program("export", core.RoleAdmin, core.RoleAdmin)
+		demoted, demotedCookie := person()
+		other, _ := person()
+		ofOther := e.own(other, core.RoleAdmin)
+		_, signedOut := person()
+		gone, goneCookie := person()
+		for _, c := range []struct {
+			what   string
+			who    []string
+			change func()
+			cut    bool
+		}{
+			{"nothing changes, with a token", program.auth(), func() {}, false},
+			{"nothing changes, with a session", demotedCookie, func() {}, false},
+			{"the token is revoked", program.auth(), func() {
+				if _, err := e.svc.RevokeToken(ctx, asSystem, program.id, ""); err != nil {
+					t.Error(err)
+				}
+			}, true},
+			{"the role is taken away, with a session", demotedCookie, edit(demoted, `{"role":"editor","password":"`+adaPass+`"}`), true},
+			{"the role is taken away, with a token", ofOther.auth(), edit(other, `{"role":"editor","password":"`+adaPass+`"}`), true},
+			{"the session ends", signedOut, func() {
+				storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM sessions WHERE user_id <> ALL ($1)", []uuid.UUID{e.ada.ID, gone.ID})
+				time.Sleep(2100 * time.Millisecond)
+			}, true},
+			{"the user is deactivated", goneCookie, edit(gone, `{"active":false,"password":"`+adaPass+`"}`), true},
+		} {
+			read := 0
+			srv := httptest.NewServer(New(Deps{Logger: slog.New(slog.DiscardHandler), Auth: e.svc, Org: e.org, AuditLog: auditStub{pages: func(core.AuditFilter, string) core.AuditPages {
+				return func(context.Context) ([]core.AuditView, bool, error) {
+					if read++; read == 2 {
+						c.change()
+					}
+					return []core.AuditView{auditView(read)}, read < 4, nil
+				}
+			}}}))
+			res, body, err := getExport(t, srv, "format=jsonl", c.who...)
+			srv.Close()
+			if whole := strings.Contains(body, `"end":true`); res.StatusCode != 200 || (err != nil) != c.cut || whole == c.cut || c.cut && read != 2 {
+				t.Errorf("%s: %d, %d pages read, whole %t, %v", c.what, res.StatusCode, read, whole, err)
 			}
 		}
 	})
