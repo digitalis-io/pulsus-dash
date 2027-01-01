@@ -137,7 +137,7 @@ isn't the one for the number 1. What can't be read says nothing.
 
 | Read | Asked anew | Over 7 days |
 |---|---|---|
-| Picture, traces, list, day before | with the query, the time and a refresh | the list and the day before when somebody asks |
+| Picture, traces, list, day before, our events | with the query, the time and a refresh | the list and the day before when somebody asks |
 | Attributes, values, their counts, splits | after 5 minutes, or with another range as it is written | as usual |
 
 - The picture has whole slices of time, so it may begin and end a little beyond the range; its axis says where. The list of traces has the range, or the time of the cells that are selected. A cell is at least 10 px wide, or 5 px where there would be under 30 columns.
