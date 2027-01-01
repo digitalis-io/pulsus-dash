@@ -22,6 +22,9 @@ const ActorUser ActorKind = "user"
 // ActorServiceAccount is a program with an identity of its own (#60). It comes with a token only.
 const ActorServiceAccount ActorKind = "service_account"
 
+// ActorNobody is who tried something without being known: a refused sign-in or access token (Refusal).
+const ActorNobody ActorKind = "nobody"
+
 // LocalPrincipalID is the user id of the fixed local principal in stars, recent_views and audit
 // rows: 00000000-0000-0000-0000-000000000001.
 var LocalPrincipalID = uuid.UUID{15: 1}
@@ -38,6 +41,18 @@ type Actor struct {
 	// TokenName is the token's name, for AuthorName.
 	TokenName string
 	// Address is the network address that the request came from, the zero Addr if that isn't known. It is stored in audit_events only.
+	Address netip.Addr
+}
+
+// Refusal is an attempt that was refused, for the audit log. It has nothing of what was typed or sent.
+type Refusal struct {
+	// Action is sign_in.refused, token.refused or access.refused, and Reason why, in a word that is ours: of access.refused the missing permission.
+	Action, Reason string
+	// Actor is who was refused access; the others have none.
+	Actor Actor
+	// Subject is the user or the token that it was tried with, uuid.Nil if nobody has it.
+	Subject uuid.UUID
+	// Address is the zero Addr if it isn't known.
 	Address netip.Addr
 }
 

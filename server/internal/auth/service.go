@@ -36,6 +36,8 @@ type Options struct {
 	ExtraKEKs []string
 	// PublicURL is server.public_url; the other nodes learn only whether browsers keep a session there (Stats).
 	PublicURL string
+	// Refused is told of each refused password and access token; it must not wait for anything. Nil is nobody.
+	Refused func(core.Refusal)
 	// Registerer takes dash_sign_ins_total; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Now is the clock of the counters and of temporary passwords; nil is the database's, which all nodes share.
