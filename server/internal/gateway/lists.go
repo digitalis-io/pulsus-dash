@@ -31,6 +31,8 @@ const (
 	afterBytes  = 1024
 )
 
+var listTypes = []string{"counter", "gauge", "histogram", "summary", "unknown"}
+
 // listRequest is what both requests have in common.
 type listRequest struct {
 	Lang     *string              `json:"lang"`
@@ -51,7 +53,8 @@ type listRequest struct {
 
 type listNamesRequest struct {
 	listRequest
-	What *string `json:"what"`
+	What  *string   `json:"what"`
+	Types *[]string `json:"types"`
 }
 
 type listValuesRequest struct {
@@ -70,6 +73,7 @@ type listAsk struct {
 	step   int64 // of the window, in ms
 	find   string
 	only   []string
+	types  []string // of metrics; nil: all
 	after  *listCursor
 	limit  int
 	wait   bool
@@ -208,10 +212,23 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 		if req.What == nil {
 			return required("what", false)
 		}
-		return rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels")
+		if e := rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels"); e != nil || req.Types == nil {
+			return e
+		}
+		if *req.What == "labels" {
+			return fieldError("/types", "field.unexpected", "labels have no type")
+		}
+		e := rangeIf(len(*req.Types) == 0 || len(*req.Types) > len(listTypes), "/types", "types takes 1 to 5 types")
+		for i, x := range *req.Types {
+			e = firstError(e, rangeIf(!slices.Contains(listTypes, x), "/types/"+strconv.Itoa(i), "a type is counter, gauge, histogram, summary or unknown"))
+		}
+		return e
 	})
 	if !ok {
 		return
+	}
+	if req.Types != nil {
+		q.types = *req.Types
 	}
 	ctx, cancel := p.within(r)
 	defer cancel()

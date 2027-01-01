@@ -155,6 +155,7 @@ func (q *promAsk) learn(ctx context.Context, key string, spare bool, err error) 
 type listWay struct {
 	outside bool   // it isn't the database's work, and needs no place
 	spare   bool   // a list can do without it
+	anew    bool   // what is kept isn't good enough
 	long    bool   // it may go on by itself
 	names   bool   // of those that may: it goes before others
 	label   string // it is a search among the values of a label, and this is the key of the label's pauses
@@ -165,7 +166,7 @@ type listWay struct {
 // listRead is onceIn for the lists.
 func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age time.Duration, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
 	as := cmp.Or(way.keptAs, key)
-	if v, at, ok := k.get(as, age); ok {
+	if v, at, ok := k.get(as, age); ok && !way.anew {
 		return v, at, nil
 	}
 	if err := q.pause(key); err != nil {
@@ -180,7 +181,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		within = rules.wait + a.wait + rules.find + time.Second
 	}
 	r, err := a.runWithin(ctx, within, key, func(ctx context.Context) (any, error) {
-		if v, at, ok := k.get(as, age); ok { // by a run that ended just now
+		if v, at, ok := k.get(as, age); ok && !way.anew { // by a run that ended just now
 			return timed{v, at}, nil
 		}
 		var out timed

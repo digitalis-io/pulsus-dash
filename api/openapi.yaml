@@ -3847,6 +3847,7 @@ components:
       required: [lang, what, from, to]
       properties:
         what: { type: string, enum: [metrics, labels], description: 'labels: for traceql its attributes' }
+        types: { type: array, minItems: 1, maxItems: 5, items: { $ref: '#/components/schemas/ListMetricType' }, description: 'Of metrics: those of these types alone; `unknown` are those whose type nobody knows' }
         lang: { type: string, enum: [promql, logql, traceql] }
         from: { type: integer, format: int64, minimum: 0 }                     # ms since the epoch. `window` of the answer says what was read: whole hours, over 7 days whole days
         to: { type: integer, format: int64, maximum: 9223372036854 }
@@ -3854,7 +3855,7 @@ components:
         matchers: { $ref: '#/components/schemas/PromMatchers' }
         query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
-        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Of metrics a part of the name, or of `help` too where the list is whole. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
         after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }

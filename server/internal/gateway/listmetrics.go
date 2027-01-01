@@ -81,7 +81,10 @@ func (q *listAsk) metrics(ctx context.Context) (*metricList, *reqError, error) {
 	}
 	if q.only != nil {
 		l, err := q.certain(ctx)
-		return l, nil, err
+		if err != nil {
+			return nil, nil, err
+		}
+		return q.ofTypes(l), nil, nil
 	}
 	l, err := q.base(ctx)
 	if err != nil {
@@ -106,17 +109,30 @@ func (q *listAsk) metrics(ctx context.Context) (*metricList, *reqError, error) {
 		})
 		l.name = nameOf(l.items)
 	}
+	l = q.ofTypes(l)
 	if len(l.items) > q.limit {
 		q.store(q.pagesKey(l.name), l)
 	}
 	return l, nil, nil
 }
 
+// ofTypes is l with the metrics of q.types alone.
+func (q *listAsk) ofTypes(l *metricList) *metricList {
+	if q.types == nil {
+		return l
+	}
+	out := *l
+	out.items = slices.DeleteFunc(slices.Clone(l.items), func(x *listedMetric) bool { return !slices.Contains(q.types, string(x.kind)) })
+	out.name = nameOf(out.items)
+	return &out
+}
+
+// having is l with what has the text in one of its names or, where all there is can be looked through, in its description.
 func (l *metricList) having(re *regexp.Regexp) *metricList {
 	out := *l
 	out.items = nil
 	for _, x := range l.items {
-		if x.has(re.MatchString) {
+		if x.has(re.MatchString) || l.whole && !l.large && re.MatchString(x.help) {
 			out.items = append(out.items, x)
 		}
 	}
@@ -340,8 +356,12 @@ func (q *listAsk) texts(ctx context.Context, key string, long bool, matches []pu
 		}
 		// One more than is listed was asked for, which the client drops: that alone is no fault of the source.
 		x := listOf(all, maxLimit, maxLimit)
-		if l := x.v.(*textList); len(all.Values) == maxLimit && !all.Completeness.Truncated {
+		l := x.v.(*textList)
+		if len(all.Values) == maxLimit && !all.Completeness.Truncated {
 			l.cut = l.partial
+		}
+		if long {
+			go q.sampleAgain(context.WithoutCancel(ctx), l.texts)
 		}
 		return x, nil
 	})

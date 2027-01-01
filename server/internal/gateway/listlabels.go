@@ -258,6 +258,7 @@ func (u *boardUses) of(label, value string) int64 {
 // listSample is the series of some metrics, from which examples are taken where a list isn't whole (T07-037).
 type listSample struct {
 	metrics int
+	guessed bool // without the names of all metrics, though there are some that aren't counted
 	tables  map[string]*pulsusdb.SeriesTable
 	many    map[string]bool // labels that have very many values, by the look of it
 	at      time.Time
@@ -265,16 +266,13 @@ type listSample struct {
 
 // sample is the one for every matcher, of the last day of the window. Nil: there is none, or it isn't read for who doesn't wait.
 func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
-	none, _ := promplan.ReadMatchers(nil, nil)
-	all := q.lastDay()
-	all.m = none
-	k := all.key("sample")
+	all, k := q.sampling()
 	v, _, err := all.current(ctx, &q.p.tables, k, listWay{outside: true, spare: true}, func(ctx context.Context) (found, error) {
 		if q.p.a.budget() > 1 { // it serves everybody, but doesn't keep them from the only place
 			q.p.a.flights.stay(k)
 		}
 		var names []string
-		if v, _, ok := q.p.kept.get(q.key("names", "", none.Key()), promStartOldest); ok {
+		if v, _, ok := q.p.kept.get(q.key("names", "", all.m.Key()), promStartOldest); ok {
 			names = v.(*textList).texts
 		}
 		return all.readSample(ctx, names)
@@ -286,6 +284,34 @@ func (q *listAsk) sample(ctx context.Context) (*listSample, error) {
 		return nil, err
 	}
 	return v.(*listSample), nil
+}
+
+// sampling is q for the sample, and its key.
+func (q *listAsk) sampling() (all *listAsk, key string) {
+	all = q.lastDay()
+	all.m, _ = promplan.ReadMatchers(nil, nil)
+	return all, all.key("sample")
+}
+
+// sampleAgain makes the sample anew with the names of all metrics, which have just been read, if it was made without them. The old one
+// serves meanwhile.
+func (q *listAsk) sampleAgain(ctx context.Context, names []string) {
+	all, k := q.sampling()
+	for range 2 { // the first may only wait for the one that is being made without them
+		v, _, ok := q.p.tables.get(k, promStartOldest)
+		if s, _ := v.(*listSample); ok && (s == nil || !s.guessed) {
+			return
+		}
+		if !ok && q.p.a.flights.over(k) == nil {
+			return // nobody has asked for one
+		}
+		_, _, _ = all.listRead(ctx, &q.p.tables, k, promListAge, listWay{outside: true, spare: true, anew: true}, func(ctx context.Context) (found, error) {
+			if q.p.a.budget() > 1 {
+				q.p.a.flights.stay(k)
+			}
+			return all.readSample(ctx, names)
+		})
+	}
 }
 
 // readSample chooses the metrics and reads their series. Where those that aren't counted turn out far smaller than reckoned there is
@@ -308,7 +334,7 @@ func (q *listAsk) readSample(ctx context.Context, names []string) (found, error)
 			}
 		}
 	}
-	s := &listSample{tables: map[string]*pulsusdb.SeriesTable{}, many: map[string]bool{}, at: q.p.kept.now()}
+	s := &listSample{tables: map[string]*pulsusdb.SeriesTable{}, many: map[string]bool{}, at: q.p.kept.now(), guessed: names == nil && rest > 0}
 	out := found{v: s}
 	for range 2 {
 		some := sampleOf(names, x.of, rest)

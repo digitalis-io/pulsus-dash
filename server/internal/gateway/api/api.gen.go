@@ -9792,7 +9792,7 @@ type ListNamesRequest struct {
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters *LabelFilters `json:"filters,omitempty"`
 
-	// Find A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many
+	// Find A part of the text, plain and in any case; bytes. Of metrics a part of the name, or of `help` too where the list is whole. Shorter than `min_find` it is refused where there are known to be too many
 	Find  *string              `json:"find,omitempty"`
 	From  int64                `json:"from"`
 	Lang  ListNamesRequestLang `json:"lang"`
@@ -9816,6 +9816,9 @@ type ListNamesRequest struct {
 	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
 	Retry *bool `json:"retry,omitempty"`
 	To    int64 `json:"to"`
+
+	// Types Of metrics: those of these types alone; `unknown` are those whose type nobody knows
+	Types *[]ListMetricType `json:"types,omitempty"`
 
 	// Wait false: what is known already, at once; nothing is read for it
 	Wait *bool `json:"wait,omitempty"`
