@@ -134,9 +134,9 @@ func (t *OrgTx) moveFolderPaths(ctx context.Context, from, to string, but uuid.U
 }
 
 // EmptyAndDeleteFolder soft-deletes a folder and then moves its folders and boards, deleted ones
-// too, to parent, whose path is parentPath. It returns the uids of the live boards moved. The
+// too, to parent, whose path is parentPath. It returns the live boards moved. The
 // folder goes first: a child of its own name takes its place.
-func (t *OrgTx) EmptyAndDeleteFolder(ctx context.Context, f FolderRow, parent uuid.UUID, parentPath string) ([]string, error) {
+func (t *OrgTx) EmptyAndDeleteFolder(ctx context.Context, f FolderRow, parent uuid.UUID, parentPath string) ([]MovedBoard, error) {
 	if err := t.q.DeleteFolder(ctx, dbgen.DeleteFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(f.ID)}); err != nil {
 		return nil, folderErr("delete folder", err)
 	}
@@ -150,10 +150,10 @@ func (t *OrgTx) EmptyAndDeleteFolder(ctx context.Context, f FolderRow, parent uu
 	if err != nil {
 		return nil, folderErr("reparent boards", err)
 	}
-	live := []string{}
+	live := []MovedBoard{}
 	for _, r := range rows {
 		if r.Live {
-			live = append(live, r.Uid)
+			live = append(live, MovedBoard{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Folder: f.ID, Live: true})
 		}
 	}
 	return live, nil
@@ -251,11 +251,11 @@ func (t *OrgTx) SetBoardFolder(ctx context.Context, board, folder uuid.UUID) err
 	return folderErr("set board folder", t.q.SetBoardFolder(ctx, dbgen.SetBoardFolderParams{OrgID: pgUUID(t.org), ID: pgUUID(board), FolderID: pgUUID(folder)}))
 }
 
-// MovedBoard is a board of a folder on its way to the other area.
+// MovedBoard is a board that moved with its folder, or that left Folder.
 type MovedBoard struct {
-	ID   uuid.UUID
-	UID  string
-	Live bool
+	ID, Folder uuid.UUID
+	UID        string
+	Live       bool
 }
 
 // SubtreeFolders is the ids of the folders at and below a path, deleted ones too.
@@ -297,7 +297,7 @@ func (t *OrgTx) BoardsForMove(ctx context.Context, folders []uuid.UUID) ([]Moved
 	}
 	out := make([]MovedBoard, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, MovedBoard{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Live: r.Live})
+		out = append(out, MovedBoard{ID: uuid.UUID(r.ID.Bytes), UID: r.Uid, Folder: uuid.UUID(r.FolderID.Bytes), Live: r.Live})
 	}
 	return out, nil
 }

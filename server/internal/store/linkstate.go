@@ -129,20 +129,21 @@ func (t *OrgTx) BoardLinkRows(ctx context.Context, uid string) ([]StoredLink, er
 	return out, nil
 }
 
-// MarkGoneLinks marks the links to the board uid, which is deleted: they don't bind to the next board of the uid. The
-// caller holds the uid's link lock.
-func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string) error {
-	if err := t.q.MarkGoneLinks(ctx, dbgen.MarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid}); err != nil {
+// MarkGoneLinks marks the links to the board uid, which is deleted: they don't bind to the next board of the uid. board is the one they were made for,
+// uuid.Nil when nobody knows. The caller holds the uid's link lock.
+func (t *OrgTx) MarkGoneLinks(ctx context.Context, uid string, board uuid.UUID) error {
+	if err := t.q.MarkGoneLinks(ctx, dbgen.MarkGoneLinksParams{OrgID: pgUUID(t.org), Uid: uid, Board: nullUUID(board)}); err != nil {
 		return fmt.Errorf("store: mark gone links: %w", err)
 	}
 	return nil
 }
 
-// GoneLink is a marked link of a rule, with the source it was made with.
+// GoneLink is a marked link of a rule, with the source it was made with and the board it was made for, uuid.Nil when nobody knows.
 type GoneLink struct {
 	Board, Panel  string
 	SourceVersion int64
 	SourceHash    []byte
+	For           uuid.UUID
 }
 
 // GoneLinks is the rule's links whose board is deleted, whether or not another has its uid now.
@@ -153,7 +154,8 @@ func (t *OrgTx) GoneLinks(ctx context.Context, rule uuid.UUID) ([]GoneLink, erro
 	}
 	out := make([]GoneLink, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, GoneLink{Board: r.BoardUid, Panel: r.PanelID, SourceVersion: r.SourceBoardVersion, SourceHash: r.SourceQueryHash})
+		out = append(out, GoneLink{Board: r.BoardUid, Panel: r.PanelID, SourceVersion: r.SourceBoardVersion, SourceHash: r.SourceQueryHash,
+			For: uuid.UUID(r.BoardGoneID.Bytes)})
 	}
 	return out, nil
 }

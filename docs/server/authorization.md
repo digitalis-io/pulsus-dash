@@ -173,7 +173,7 @@ Every statement on `boards`, `folders` or `saved_queries` in `server/queries` ha
 statement outside `server/queries`. To add a statement, choose the audience first; add to `systemStatements` only what
 answers nothing to a person.
 
-**The database does it again (#60, migration 50).** Row security by viewer on `folders`, `boards`, `board_versions` and `board_imports` hides
+**The database does it again (#60, migration 50).** Row security by viewer on `folders`, `boards`, `board_versions`, `board_imports` and `board_events` hides
 other people's Personal areas from a statement that forgets its filter (`TestBoardRowSecurity`). Who the viewer is comes from the context:
 
 | The context | Set by | Sees |

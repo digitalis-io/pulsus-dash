@@ -512,10 +512,19 @@ func (s *Service) addPanel(ctx context.Context, rc *core.RequestCtx, tx *store.O
 	if err != nil {
 		return none, err
 	}
+	// bs has the panel by now.
+	before, err := spec.DecodeBoardUpTo(lb.Spec, lb.SchemaVersion, spec.BoardSchemaVersion)
+	if err != nil {
+		return none, err
+	}
+	changes, err := spec.Changes(before, bs).Encode()
+	if err != nil {
+		return none, err
+	}
 	n := lb.Version + 1
 	hash := spec.ContentHash(canon)
 	if err := tx.InsertBoardVersion(ctx, store.NewBoardVersion{BoardID: boardID, Version: n, SchemaVersion: spec.BoardSchemaVersion,
-		Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: "pinned alert rule " + uid}); err != nil {
+		Spec: canon, ContentHash: hash[:], Author: rc.Actor, Message: "pinned alert rule " + uid, Changes: changes}); err != nil {
 		return none, err
 	}
 	if err := tx.MoveBoardHead(ctx, boardID, n, bs.Title, bs.Tags); err != nil {
