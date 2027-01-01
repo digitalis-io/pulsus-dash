@@ -108,7 +108,7 @@ tail -n 1 audit-log.jsonl
 - **The export is an entry too**, `audit.export`, with its format and filter. It isn't in its own file, nor is anything that came later.
 
 **Look whether the file is whole.** If an export can't be finished the connection is cut: `curl` fails, a browser says that the download failed, and the last line of `jsonl` is missing. An export has an hour, and a caller that takes nothing for
-30 seconds is cut off. To go on, ask again with `before`, the `id` of the last entry you have. Each server runs one export at a time; another one gets a 429 with `Retry-After`.
+30 seconds is cut off. So is one whose token is revoked, or who loses the role, while it runs: each page asks again. To go on, ask again with `before`, the `id` of the last entry you have. Each server runs one export at a time; another one gets a 429 with `Retry-After`.
 
 ## Actions
 

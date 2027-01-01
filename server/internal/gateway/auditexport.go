@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -149,10 +150,18 @@ func (a *auditRoutes) export(w http.ResponseWriter, r *http.Request) {
 		a.fail(ctx, w, "export", err)
 		return
 	}
+	// Before each page that follows: an export may take an hour, in which a token is revoked or a role taken away. When nobody can say, it ends too.
+	still := stillMay(a.d, r, "GET "+auditRoute+"/export")
+	checked := func(ctx context.Context) ([]core.AuditView, bool, error) {
+		if e := still(ctx); e != nil {
+			return nil, false, fmt.Errorf("gateway: the caller may not go on: %d %s", e.status, e.body.Message)
+		}
+		return next(ctx)
+	}
 	form := auditForms[format]
 	w.Header().Set("Content-Disposition", `attachment; filename="`+form.file+`"`)
 	out := newZipped(ctx, w, r, form.contentType, times.piece)
-	if err := form.write(ctx, out, page, more, next); err != nil {
+	if err := form.write(ctx, out, page, more, checked); err != nil {
 		if r.Context().Err() == nil { // not when whoever asked went away
 			a.d.Logger.WarnContext(ctx, "audit_export_cut", "stopped_reading", errors.Is(err, os.ErrDeadlineExceeded), "error", err.Error(), "request_id", rcFrom(ctx).RequestID)
 		}

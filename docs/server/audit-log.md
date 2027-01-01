@@ -112,6 +112,8 @@ Everything goes through `views`, the one place that decides what may be said, th
 3. `AuditPages` gives page after page through `views`, each in a transaction of its own, so a slow reader holds no connection to the database, and names are those of the moment the page is read. A page has 500 entries at most and ends
    sooner when its diffs take 1 MB as they are stored (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB: at most 6 MB in memory.
 4. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
+5. Before each page that follows, `stillMay` (`gateway/recheck.go`, which the live feed of alerts uses too) asks again for the session or the token, the organisation and `audit.read`, as for a new request. If the answer is no, or nobody can say, the export is cut. What
+   another server changed is noticed within 2 s, as everywhere; while the database doesn't answer, what it said in the last minute holds.
 
 **An export that can't go on is cut**: the handler ends the connection (`http.ErrAbortHandler`) and logs `audit_export_cut`, unless whoever asked went away. The answer has begun by then, so no status could say it. Either way its place is free at once.
 One runs at a time for each server. `Sec-Fetch-Site: cross-site` is refused, since the check for other sites lets every GET pass, and this one writes.
@@ -136,7 +138,7 @@ One runs at a time for each server. `Sec-Fetch-Site: cross-site` is refused, sin
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`, `TestAuditExportForms`, `TestAuditExportRefused` and `TestAuditExportBrokenOff` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`, `TestAuditExportAccess`, `TestAuditExportForms`, `TestAuditExportRefused` and `TestAuditExportBrokenOff` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 
