@@ -323,6 +323,11 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
+    await s.on('button "Share"');
+    await s.on('button "Copy link"');
+    await press('Escape');
+
+    await s.goto(EXPLORE_RESULT);
     await savedLoop(s, 'textbox "PromQL query"', () => s.on('button "Save query…"'));
 
     // Add to a board (SRF-082): a board there is, or a new one, and the way back.
