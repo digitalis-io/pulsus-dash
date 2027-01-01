@@ -4,6 +4,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -151,6 +152,53 @@ func TestFiringDataGone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// itest:no-data-error: the store of the data restarts: the queries of a firing alert fail, then find nothing for a while. Nothing is told as
+// resolved, its incident stays open, and when the data is back and bad it is the same incident, told once more as firing; its real end is told.
+func TestFiringErrorDataGone(t *testing.T) {
+	for _, noData := range []string{"", "alert"} {
+		for _, c := range storetest.Clusters(t) {
+			t.Run(fmt.Sprintf("noData %q/%s", noData, c.Name), func(t *testing.T) {
+				t.Parallel()
+				b := newBack(t, c, time.Second)
+				b.saveNoData(noData)
+				pd := b.pagerDuty()
+				b.src.set(b.rule, true)
+				waitEvents(t, pd, 1, "the trigger")
+				b.src.setNone(errors.New("the store is away"))
+				b.tick()
+				b.tick()
+				waitEvents(t, pd, 2, "the error")
+				b.src.setNone(errNoSeries)
+				b.tick()
+				b.tick()
+				b.settle()
+				if b.state() != "error" || len(pd.Events()) != 2 || b.n64("SELECT count(*) FROM notify_groups") != 1 {
+					t.Errorf("after two checks without data: %s, %d events; want error, 2, and the group (%s)", b.state(), len(pd.Events()), b.events())
+				}
+				b.src.setNone(nil)
+				b.tick()
+				waitEvents(t, pd, 3, "firing again")
+				b.src.set(b.rule, false)
+				b.tick()
+				waitEvents(t, pd, 4, "the end")
+				b.settle()
+				if got := actions(pd.Events()); got != "trigger,trigger,trigger,resolve" || len(pd.Incidents()) != 1 {
+					t.Errorf("PagerDuty got %q and has %d incidents; want three triggers, one resolve and one incident", got, len(pd.Incidents()))
+				}
+			})
+		}
+	}
+}
+
+// pagerDuty makes a PagerDuty service the default contact point in place of the webhook.
+func (b *back) pagerDuty() *notifytest.EventsRoute {
+	b.t.Helper()
+	pd := notifytest.PagerDutyEvents().NewRoute(b.t, nil)
+	storetest.Exec(b.t, b.tdb.SuperURL, "UPDATE contact_points SET is_default = false")
+	b.pdDefault(b.t, pd.Key, 10)
+	return pd
 }
 
 // itest:no-data-firing, after a pause: what was firing before it and has no data after it ends without a message too.
