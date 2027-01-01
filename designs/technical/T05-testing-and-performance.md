@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.262-rc · 2027-01-01 |
+| **Version** | 1.263-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2371,6 +2371,6 @@ Meta-testing:
 | 1.258-rc | 2027-01-01 | §7.1 `itest:lists-metrics`, `itest:lists-time`, `itest:lists-pages`, `itest:lists-back-off`, `itest:lists-scope` |
 | 1.259-rc | 2027-01-01 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `prop:traces-box`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |
 | 1.260-rc | 2027-01-01 | §7.1: `unit:held-range`, `unit:calls`; `itest:traceql` asks for the calls, too |
-| 1.262-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
 | 1.261-rc | 2027-01-01 | §7.1 the tests of the lists of labels and values (T07-041) |
 | 1.262-rc | 2027-01-01 | §7.1 the gates of the query pages' frame: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch` |
+| 1.263-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
