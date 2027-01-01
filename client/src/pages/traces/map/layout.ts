@@ -95,7 +95,16 @@ export function withGone(now: MapData, before: readonly MapBox[], most: number):
     .filter((b) => b.of.length === 0 && !here.has(b.key))
     .slice(0, Math.max(0, most - now.boxes.length));
   if (gone.length === 0) return now;
-  const none = { count: 0, rate: 0, failed: 0, p95: null, times: null, look: null, few: false };
+  const none = {
+    count: 0,
+    rate: 0,
+    failed: 0,
+    p95: null,
+    times: null,
+    look: null,
+    few: false,
+    seen: null,
+  };
   return {
     boxes: [...now.boxes, ...gone.map((b) => ({ ...b, ...none, usual: null, gone: true }))],
     lines: now.lines,

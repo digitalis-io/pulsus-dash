@@ -46,6 +46,11 @@ export interface MapBox {
   readonly look: 'failed' | 'slow' | null;
   /** It fails as much, but there were too few calls to say that it needs one. */
   readonly few: boolean;
+  /**
+   * Share of its calls that those who made them saw fail, where it says nothing of that itself: an answer that came too late,
+   * or none. There is no usual to compare it with.
+   */
+  readonly seen: number | null;
   /** The boxes in it, none when it is one itself. */
   readonly of: readonly MapBox[];
   readonly joined: JoinedBy | null;
@@ -112,6 +117,7 @@ function boxOf(n: Node): MapBox {
     times,
     look: isEnough && fails ? 'failed' : isSlow ? 'slow' : null,
     few: !isEnough && fails,
+    seen: null,
     of: [],
     joined: null,
     gone: false,
@@ -135,11 +141,26 @@ export function mapOf(a: Calls): MapData {
       },
     ];
   });
-  return { boxes, lines };
+  const into = new Map<string, { count: number; failed: number }>();
+  for (const l of lines) {
+    const was = into.get(l.to) ?? { count: 0, failed: 0 };
+    into.set(l.to, { count: was.count + l.count, failed: was.failed + l.count * l.failed });
+  }
+  return {
+    boxes: boxes.map((b) => {
+      const { count, failed } = into.get(b.key) ?? { count: 0, failed: 0 };
+      const share = count === 0 ? 0 : failed / count;
+      const isTold = b.look !== null || b.few || share < TWICE * b.failed;
+      return isTold || count < LEAST || share <= FAILED ? b : { ...b, seen: share };
+    }),
+    lines,
+  };
 }
 
 /** So many of its calls fail that the line says so. */
 export const isBad = (l: MapLine): boolean => l.failed > FAILED;
+/** And there were enough of them to speak of it. */
+export const isSurelyBad = (l: MapLine): boolean => isBad(l) && l.count >= LEAST;
 
 /** What needs a look most comes first: failures by how many there are, then by how much slower. */
 export const byNeed = (a: MapBox, b: MapBox): number =>
@@ -151,9 +172,11 @@ export const byNeed = (a: MapBox, b: MapBox): number =>
       : failures(b) - failures(a)) ||
   byRate(a, b);
 const rank = (b: MapBox): number =>
-  b.look === 'failed' ? 3 : b.look === 'slow' ? 2 : b.few ? 1 : 0;
+  b.look === 'failed' ? 3 : b.look === 'slow' ? 2 : b.seen !== null ? 1.5 : b.few ? 1 : 0;
 /** Failed calls a second. */
-export const failures = (b: MapBox): number => b.failed * (b.rate ?? 0);
+export const failures = (b: MapBox): number => (b.seen ?? b.failed) * (b.rate ?? 0);
+/** It fails, by what it or its callers say, and isn't among those that need a look. */
+export const isHinted = (b: MapBox): boolean => b.look === null && (b.few || b.seen !== null);
 export const byRate = (a: MapBox, b: MapBox): number =>
   (b.rate ?? 0) - (a.rate ?? 0) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 

@@ -72,7 +72,13 @@ export function MapTable(p: {
           b.p95 === null ? '' : took(b.p95),
           b.times === null ? '' : tm('box.times', { n: timesWords(b.times) }),
           [
-            b.look !== null ? tm(`state.${b.look}`) : b.few ? tm('state.few') : '',
+            b.look !== null
+              ? tm(`state.${b.look}`)
+              : b.seen !== null
+                ? tm('state.seen')
+                : b.few
+                  ? tm('state.few')
+                  : '',
             b.recorded ? '' : tm('key.outside'),
             b.gone ? tm('box.gone') : '',
           ]

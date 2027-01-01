@@ -22,7 +22,7 @@ import { cx } from '../../../kit/cx';
 import { reducedMotion, subscribeMotion } from '../../../theme/motion';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
-import { around, isBad, type MapBox, type MapLine } from './boxes';
+import { around, isBad, isHinted, type MapBox, type MapLine } from './boxes';
 import { curve, nearest, pointAt, width } from './curves';
 import { placed, type Column, type Placed, type Rect } from './layout';
 import { DASH_LENGTH, paintLines, type DrawnLine, type LineState } from './paintLines';
@@ -356,11 +356,11 @@ function Box(p: {
         styles['box'],
         styles[`hue${String(p.hue)}`],
         state !== null && StateEncoding[state].className,
-        b.few && StateEncoding.failing.className,
+        isHinted(b) && StateEncoding.failing.className,
       )}
       data-box={b.key}
       data-look={b.look ?? undefined}
-      data-few={b.few ? '' : undefined}
+      data-few={isHinted(b) ? '' : undefined}
       data-kind={b.gone ? 'gone' : b.of.length > 0 ? 'joined' : b.recorded ? undefined : 'outside'}
       data-dim={p.isDim ? '' : undefined}
       aria-pressed={p.isChosen}

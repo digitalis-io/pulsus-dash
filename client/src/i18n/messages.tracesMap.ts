@@ -12,6 +12,10 @@ export const mapMessages = {
   'said.wait.3': '{a} waits for it, and {b} and {c} wait for {a}.',
   'said.more': '{n} more need a look.',
   'said.more.one': 'One more needs a look.',
+  'said.calls': '{n} % of the calls from {a} to {b} fail.',
+  'said.calls.own': '{n} % of the calls from {a} to itself fail.',
+  'said.calls.more': '{n} other kinds of call fail, too.',
+  'said.calls.more.one': 'One other kind of call fails, too.',
   'said.nothing': 'Nothing stands out.',
   'said.few': 'Nothing stands out, but {n} fail often in few calls.',
   'said.few.one': 'Nothing stands out, but one fails often in few calls.',
@@ -72,6 +76,7 @@ export const mapMessages = {
   'key.start': 'names without “{start}”',
   // A box.
   'box.failed': '{n} % failed',
+  'box.seen': '{n} % fail for callers',
   'box.times': '{n} × usual',
   'box.gone': 'not seen now',
   'box.look': '{n} need a look',
@@ -94,6 +99,7 @@ export const mapMessages = {
   'side.title': 'On the map',
   'side.find': 'Find on the map',
   'side.look': 'Need a look ({n})',
+  'side.seen': 'Fail for their callers ({n})',
   'side.few': 'Fail often in few calls ({n})',
   'side.others': 'Others ({n})',
   'side.all': 'All ({n})',
@@ -112,6 +118,8 @@ export const mapMessages = {
   'facts.sampled': 'From {n} calls of the sample.',
   'facts.counted': 'From all its {n} calls.',
   'facts.few': 'Of {n} calls only, too few to say that it needs a look.',
+  'facts.seen':
+    'Its callers see {n} % of these calls fail, and it says nothing of that: its answers came too late, or never.',
   'facts.outside': 'It sends no steps of its own. These are the numbers of those that call it.',
   'facts.unnamed':
     'These calls were taken by nobody that records steps, and their callers don’t say who it was. Some may have been meant for a box on this map.',
@@ -162,6 +170,7 @@ export const mapMessages = {
   'table.column': 'Column',
   'state.failed': 'fails',
   'state.slow': 'slow',
+  'state.seen': 'fails for callers',
   'state.few': 'fails, few calls',
   // Spoken.
   'say.box': '{name}, {rate}{state}. Called by {by}. Calls {to}.',

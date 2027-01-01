@@ -1,5 +1,5 @@
 /** What the map says in one sentence (plan §B, T23-047): who stands out, and who waits for it. Kinds and boxes; `words.ts` has the words. */
-import { failures, type MapBox, type MapData, type MapLine } from './boxes';
+import { failures, isSurelyBad, type MapBox, type MapData, type MapLine } from './boxes';
 
 export type Said =
   | {
@@ -8,6 +8,15 @@ export type Said =
       /** Those in need of a look that wait for it, each for the one before. */
       readonly waits: readonly MapBox[];
       /** Others that wait for nobody who stands out. */
+      readonly more: number;
+    }
+  | {
+      /** No box does, but calls fail, as those who made them say. */
+      readonly t: 'calls';
+      readonly line: MapLine;
+      readonly from: MapBox;
+      readonly to: MapBox;
+      /** Other lines that do. */
       readonly more: number;
     }
   | {
@@ -22,12 +31,20 @@ const WAITS = 3;
 
 export function saidOf({ boxes, lines }: MapData): Said {
   const look = new Map(boxes.filter((b) => b.look !== null).map((b) => [b.key, b]));
-  if (look.size === 0)
+  if (look.size === 0) {
+    const bad = lines
+      .filter(isSurelyBad)
+      .sort((a, b) => b.failed * (b.rate ?? 0) - a.failed * (a.rate ?? 0) || b.count - a.count);
+    const [line] = bad;
+    const [from, to] = [line?.from, line?.to].map((k) => boxes.find((b) => b.key === k));
+    if (line !== undefined && from !== undefined && to !== undefined)
+      return { t: 'calls', line, from, to, more: bad.length - 1 };
     return {
       t: 'nothing',
       compared: boxes.some((b) => b.usual !== null),
       few: boxes.filter((b) => b.few).length,
     };
+  }
   const between = lines.filter((l) => l.from !== l.to && look.has(l.from) && look.has(l.to));
   const calls = new Set(between.map((l) => l.from));
   const ends = [...look.values()].filter((b) => !calls.has(b.key));

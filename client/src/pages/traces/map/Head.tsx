@@ -37,7 +37,12 @@ export function Head(p: {
   readonly onTable: () => void;
 }): JSX.Element {
   const { answer, said, all, shown } = p;
-  const state = said.t === 'look' ? (said.box.look === 'slow' ? 'degraded' : 'failing') : null;
+  const state =
+    said.t === 'nothing'
+      ? null
+      : said.t === 'look' && said.box.look === 'slow'
+        ? 'degraded'
+        : 'failing';
   const joined = shown.boxes.filter((b) => b.of.length > 0);
   const within = joined.reduce((n, b) => n + b.of.length, 0);
   const hasUsual = all.boxes.some((b) => b.usual !== null);

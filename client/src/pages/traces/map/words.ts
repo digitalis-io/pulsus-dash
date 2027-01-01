@@ -4,7 +4,7 @@ import { count, tm } from '../../../i18n/messages.tracesMap';
 import { took } from '../../../traces/draw/took';
 import { valueWords } from '../../../traces/query/chips';
 import { attributeWords } from '../one/words';
-import type { MapBox, MapLine } from './boxes';
+import { isHinted, type MapBox, type MapLine } from './boxes';
 import type { Column } from './layout';
 import type { Said } from './said';
 
@@ -67,11 +67,12 @@ export function stateWords(b: MapBox): string {
   if (b.gone) return tm('box.gone');
   if (b.of.length > 0) {
     const n = b.of.filter((x) => x.look !== null).length;
-    const few = b.of.filter((x) => x.few).length;
+    const few = b.of.filter(isHinted).length;
     if (n > 0) return n === 1 ? tm('box.look.one') : tm('box.look', { n: count(n) });
     return few === 0 ? '' : few === 1 ? tm('box.few.one') : tm('box.few', { n: count(few) });
   }
   if (b.look === 'failed' || b.few) return tm('box.failed', { n: percent(b.failed) });
+  if (b.seen !== null) return tm('box.seen', { n: percent(b.seen) });
   if (b.look === 'slow') return tm('box.times', { n: timesWords(b.times ?? 0) });
   return '';
 }
@@ -92,6 +93,14 @@ export function saidWords(s: Said, by: TraceAttribute): string {
       : s.few === 1
         ? tm('said.few.one')
         : tm('said.few', { n: count(s.few) });
+  if (s.t === 'calls') {
+    const [a, b, n] = [nameOf(s.from, by), nameOf(s.to, by), percent(s.line.failed)];
+    const first = s.from === s.to ? tm('said.calls.own', { n, a }) : tm('said.calls', { n, a, b });
+    if (s.more === 0) return first;
+    const more =
+      s.more === 1 ? tm('said.calls.more.one') : tm('said.calls.more', { n: count(s.more) });
+    return `${first} ${more}`;
+  }
   const { box } = s;
   const who = nameOf(box, by);
   const first =
