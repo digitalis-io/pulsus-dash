@@ -11,6 +11,7 @@ import { clampWidth, shownWidth, WIDTH_MAX, WIDTH_MIN } from '../../../kit/width
 import styles from './frame.module.css';
 import {
   forgetListsWidth,
+  keepListsWidth,
   setListsWidth,
   switchNames,
   useListsWidth,
@@ -67,7 +68,8 @@ export function ListsColumn(p: {
           setListsWidth({ own: clampWidth(px), fit: null }, false);
         }}
         onDrop={(px) => {
-          if (px !== null) setListsWidth({ own: clampWidth(px), fit: null });
+          // Where the last move left it: the pointer itself is a little beside the edge.
+          if (px !== null) keepListsWidth();
         }}
         onCancel={forgetListsWidth}
         onKey={(px) => {

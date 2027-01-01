@@ -24,6 +24,11 @@ export function setListsWidth(next: WidthState, isKept = true): void {
   for (const tell of told) tell();
 }
 
+/** The width that the edge was dragged to stays. */
+export const keepListsWidth = (): void => {
+  setListsWidth(current());
+};
+
 /** As it was kept last: a drag was given up, or the page is opened anew. */
 export function forgetListsWidth(): void {
   now = null;

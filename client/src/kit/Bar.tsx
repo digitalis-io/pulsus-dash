@@ -8,15 +8,18 @@ export function Bar({
   chosen,
   label,
   actions,
+  isWide = false,
 }: {
   readonly chosen: ReactNode;
   readonly label: string;
   readonly actions: ReactNode;
+  /** Only the first of what is chosen stands beside the actions, if it fits there in one line; the rest has the whole width below. */
+  readonly isWide?: boolean;
   /** Of the actions. */
   readonly ref?: Ref<HTMLDivElement>;
 }): JSX.Element {
   return (
-    <div className={cx(styles['bar'], styles['still'])}>
+    <div className={cx(styles['bar'], styles['still'], isWide && styles['wide'])}>
       <div className={cx(styles['chosen'])}>{chosen}</div>
       <div
         ref={ref}
