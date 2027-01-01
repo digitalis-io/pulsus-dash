@@ -208,7 +208,7 @@ export async function promqlLoop(s: Script): Promise<void> {
       ['Metrics http_requests_total', 'Metrics'],
       ['Labels not grouped', 'Labels'],
       ['Values any', 'Values'],
-      ['Functions rate', 'Functions'],
+      ['Functions none', 'Functions'],
     ]) {
       await s.on('button "Fold the columns"');
       await s.on(`button "${head ?? ''}"`);

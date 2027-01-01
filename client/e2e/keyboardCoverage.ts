@@ -431,7 +431,9 @@ export function keyboardHarness(
     if (path === null) return null;
     const target = page.locator(path);
     if ((await target.count()) === 0) return null;
-    const first = parseSnapshot((await target.ariaSnapshot()).split('\n')[0] ?? '')[0];
+    // It may go between the two reads: then nothing of it has the focus.
+    const own = await target.ariaSnapshot({ timeout: 2_000 }).catch(() => '');
+    const first = parseSnapshot(own.split('\n')[0] ?? '')[0];
     if (first === undefined) return null;
     const m = /^([a-z]+) "(.*)"$/.exec(first);
     if (m === null) return null;
