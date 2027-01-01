@@ -263,7 +263,13 @@ function ChipOf(p: {
         {...(isHand
           ? { name: c.words, value: <code>{p.text}</code> }
           : inTwo
-            ? { name: first.text.trimEnd(), value: rest.map((x) => x.text).join('') }
+            ? {
+                name: first.text.trimEnd(),
+                value: rest
+                  .map((x) => x.text)
+                  .join('')
+                  .trimStart(),
+              }
             : { value: words })}
         press={
           canChange && c.at !== null

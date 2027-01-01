@@ -27,7 +27,12 @@ export interface FieldChipProps
 function ChipWords(p: Words): JSX.Element {
   return (
     <>
-      {p.name != null && <span className={cx(styles['chipLabel'])}>{p.name}</span>}
+      {p.name != null && (
+        // The space is for who hears or copies it: between the two stands the chip's gap.
+        <>
+          <span className={cx(styles['chipLabel'])}>{p.name}</span>{' '}
+        </>
+      )}
       {p.sign}
       <span className={cx(styles['chipValue'], p.isMuted === true && styles['chipMuted'])}>
         {p.value}

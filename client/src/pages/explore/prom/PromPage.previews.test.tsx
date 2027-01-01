@@ -1,6 +1,5 @@
 // unit:prom-page-previews: the small charts in the rows and on the tiles of the PromQL page (T07-038, T09 §4.9).
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromPreview } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
@@ -39,13 +38,47 @@ describe('unit:prom-page-previews', () => {
     await waitFor(() => {
       expect(drawn(place('http_requests_total'))).not.toBeNull();
     });
-    expect(tiles()).toHaveLength(8);
-    for (const t of tiles()) expect(drawn(t)).not.toBeNull();
+    expect(tiles()).toHaveLength(24);
+    await waitFor(() => {
+      const without = tiles().filter((t) => drawn(t) === null);
+      // The stub has no line for it.
+      expect(without.map((t) => t.getAttribute('aria-label'))).toEqual([
+        'queue_depth, type not known',
+      ]);
+    });
     const asked = lists.previews.mock.calls.map((c) => c[1].names);
-    // jsdom has no sizes: a list is taken for 480 px high.
-    expect(asked.map((n) => n.length)).toEqual([12, 6]);
-    expect(new Set(asked.flat()).size).toBe(18);
+    // jsdom has no sizes: a list is taken for 480 px high, and all tiles are in sight.
+    expect(asked.map((n) => n.length)).toEqual([12, 12]);
+    expect(new Set(asked.flat()).size).toBe(24);
     expect(lists.previews.mock.calls[0]?.[1].matchers).toEqual([]);
+  });
+
+  it('of the tiles only those in sight are read, and those that are scrolled to', async () => {
+    let scrolled = 0;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const isTile = this.tagName === 'LI' && this.querySelector('[data-type]') !== null;
+      const i = isTile ? [...(this.parentElement?.children ?? [])].indexOf(this) : 0;
+      return new DOMRect(0, isTile ? Math.floor(i / 3) * 172 - scrolled : 0, 300, 500);
+    });
+    try {
+      await openProm();
+      await rested();
+      await waitFor(() => {
+        expect(drawn(tiles()[8])).not.toBeNull();
+      });
+      // The list beside them is taken for 480 px high: 18 rows.
+      expect(drawn(tiles()[23])).toBeNull();
+      scrolled = 1000;
+      fireEvent.scroll(tiles()[0]?.closest('ul') as Element);
+      await rested();
+      await waitFor(() => {
+        expect(drawn(tiles()[23])).not.toBeNull();
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('the number of series is said on pointing, with what is drawn, and to a screen reader', async () => {
@@ -236,93 +269,17 @@ describe('unit:prom-page-previews', () => {
     expect(names).not.toContain('http_request_duration_seconds');
   });
 
-  it('of two metrics with other filters only the first has a chart, and the other says why', async () => {
+  it('the chosen ones have their whole name in place of a small chart, and none is read for them', async () => {
     const { api, lists } = listApi();
     await openProm('up{job="shop"} / payments_pool_waiting{state="idle"}', { api });
     await rested();
-    await waitFor(() => {
-      expect(drawn(place('up'))).not.toBeNull();
-    });
-    expect(drawn(place('payments_pool_waiting'))).toBeNull();
-    expect(place('payments_pool_waiting')?.dataset['tip']).toMatch(/other filters/);
-    expect(lists.previews.mock.calls.flatMap((c) => c[1].names)).not.toContain(
-      'payments_pool_waiting',
-    );
-    cleanup();
-    await openProm('payments_pool_waiting{service="cart"} / up{service="cart"}', { api });
-    await rested();
-    expect(place('up')?.dataset['tip']).not.toMatch(/other filters/);
-  });
-
-  it('one metric on both sides with other filters has the chart of the first, as in a share of errors', async () => {
-    const { api } = listApi();
-    await openProm(
-      'sum(rate(http_requests_total{code="500"}[5m])) / sum(rate(http_requests_total[5m]))',
-      { api },
-    );
-    await rested();
-    await waitFor(() => {
-      expect(drawn(place('http_requests_total'))).not.toBeNull();
-    });
-    expect(place('http_requests_total')?.dataset['tip']).not.toMatch(/other filters/);
-  });
-
-  it('a second metric put beside the first by a press: a chart with the same filters, none without them', async () => {
-    const user = userEvent.setup();
-    const { api } = listApi();
-    const beside = async (without: boolean) => {
-      const p = await openProm('cache_hits_total{service="cart"}', { api });
-      search('function', 'divided');
-      await user.click(await row('function', /^\/, divided by another/));
-      await user.type(await screen.findByRole('searchbox'), 'cache misses');
-      await user.click(await screen.findByRole('option', { name: /^cache_misses_total/ }));
-      const filter = await screen.findByRole('checkbox', { name: 'service cart' });
-      if (without) await user.click(filter);
-      const add = await screen.findByRole('button', { name: 'Add' });
-      await waitFor(() => {
-        expect(add).toBeEnabled();
-      });
-      await user.click(add);
-      await waitFor(() => {
-        expect(p.text()).toContain('cache_misses_total');
-      });
-      await rested();
-      await waitFor(() => {
-        expect(drawn(place('cache_hits_total'))).not.toBeNull();
-      });
-    };
-    await beside(false);
-    await waitFor(() => {
-      expect(drawn(place('cache_misses_total'))).not.toBeNull();
-    });
-    cleanup();
-    await beside(true);
-    expect(drawn(place('cache_misses_total'))).toBeNull();
-    expect(place('cache_misses_total')?.dataset['tip']).toMatch(/other filters/);
-  });
-
-  it('a metric that lends a label has no chart where the first is filtered; without filters both have', async () => {
-    const { api } = listApi();
-    for (const filter of ['', '{press="press-1"}']) {
-      const p = await openProm(`rate(press_strokes_total${filter}[5m])`, {
-        api,
-        tenant: 'sandbox',
-      });
-      await press('label', 'Group by firmware');
-      await waitFor(() => {
-        expect(p.text()).toContain('press_firmware_info');
-      });
-      await rested();
-      await waitFor(() => {
-        expect(drawn(place('press_strokes_total'))).not.toBeNull();
-      });
-      if (filter === '')
-        await waitFor(() => {
-          expect(drawn(place('press_firmware_info'))).not.toBeNull();
-        });
-      else expect(place('press_firmware_info')?.dataset['tip']).toMatch(/other filters/);
-      cleanup();
+    for (const name of ['up', 'payments_pool_waiting']) {
+      expect(place(name)).toBeNull();
+      const row = card('metric').querySelector(`[data-key="${name}"]`);
+      expect(row?.querySelector('[data-end]')).toBeNull();
+      expect(row?.textContent).toContain(name);
     }
+    expect(lists.previews).not.toHaveBeenCalled();
   });
 
   it('half-typed names and words are not read', async () => {

@@ -17,6 +17,7 @@ import {
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   card,
+  type Card,
   keys,
   listApi,
   openProm,
@@ -25,6 +26,7 @@ import {
   rows,
   said,
   search,
+  steps,
   waitText,
 } from '../../../test/promPageKit';
 
@@ -105,7 +107,8 @@ describe('unit:prom-page-sync', () => {
     await waitFor(() => {
       expect(rows('metric')[0]).toBe('http_requests_in_flight, gauge, chosen');
     });
-    expect(screen.getByText('Not run yet')).toBeInTheDocument();
+    // What is written isn't what shows: Run is blue.
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
     expect(p.text()).toBe('up');
     await press('function', /^max, /);
     await waitText(p, 'max(http_requests_in_flight) # mine');
@@ -179,12 +182,11 @@ describe('unit:prom-page-sync', () => {
       ),
     );
     await waitText(p, 'sum by (route) (rate(http_requests_total[5m]))');
-    act(() => {
-      fireEvent.click(within(card('function')).getByRole('button', { name: /^max, / }));
-      fireEvent.click(
-        within(card('metric')).getByRole('button', { name: /^http_requests_in_flight, / }),
-      );
-    });
+    await row('metric', /^http_requests_in_flight, /);
+    fireEvent.click(within(card('function')).getByRole('button', { name: /^max, / }));
+    fireEvent.click(
+      within(card('metric')).getByRole('button', { name: /^http_requests_in_flight, / }),
+    );
     await waitText(p, 'max(http_requests_in_flight)');
     expect(said()).toContain('no longer grouped by route');
   });
@@ -192,12 +194,12 @@ describe('unit:prom-page-sync', () => {
   it('Clear begins anew: nothing is in hand', async () => {
     const p = await openProm('http_requests_in_flight{service="checkout"}');
     await waitFor(() => {
-      expect(card('value')).toHaveTextContent(/^service/);
+      expect(card('value')).toHaveTextContent(/^Valuesof service/);
     });
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     await waitText(p, '');
     await waitFor(() => {
-      expect(card('value')).toHaveTextContent(/^Values/);
+      expect(card('value')).toHaveTextContent(/^Valuesof any label/);
     });
     expect(await screen.findByText(/^Start anywhere/)).toBeInTheDocument();
   });
@@ -207,9 +209,7 @@ describe('unit:prom-page-hand', () => {
   it('a piece nobody has a name for stays, and what is inside it can be changed', async () => {
     const q = 'max_over_time(up[$w])';
     const p = await openProm(q);
-    expect(
-      within(card('function')).getByRole('button', { name: 'Change in the text' }),
-    ).toBeVisible();
+    expect(within(steps()).getByRole('button', { name: 'Change in the text' })).toBeVisible();
     expect(p.text()).toBe(q);
     cleanup();
     const inside = await openProm(
@@ -277,6 +277,9 @@ describe('unit:prom-lists', () => {
     expect(rows('metric')[0]).toBe('http_requests_total, counter, chosen');
     await screen.findByText(/ · 320 series/);
     expect(card('metric')).toHaveTextContent('Counter · 320 series · Total HTTP requests.');
+    // The others stand aside, a press away.
+    expect(rows('metric')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Same family and other metrics' }));
     expect(keys('metric')[1]).toBe('http_requests_in_flight');
     expect(card('metric')).toHaveTextContent('Same family');
   });
@@ -396,6 +399,74 @@ describe('unit:prom-lists', () => {
     expect(p.text()).toBe(q);
   });
 
+  /** What the head of a list says beside its title. */
+  const head = (kind: Card) =>
+    card(kind).querySelector('h3')?.nextElementSibling?.textContent ?? '';
+
+  it('each head says by how much its list is narrowed, and what the values are of', async () => {
+    await openProm();
+    await waitFor(() => {
+      expect([head('label'), head('value')]).toEqual(['14', 'of any label']);
+    });
+    cleanup();
+    await openProm('kube_pod_info');
+    await waitFor(() => {
+      expect([head('label'), head('value')]).toEqual(['4 of 14', 'in kube_pod_info']);
+    });
+    cleanup();
+    await openProm('kube_pod_info / up');
+    await waitFor(() => {
+      expect([head('label'), head('value')]).toEqual(['6 of 14', 'in 2 metrics']);
+    });
+    cleanup();
+    await openProm('{service="checkout"}');
+    await waitFor(() => {
+      expect(head('metric')).toBe('14 of 1,224');
+      expect(head('label')).toBe('9 of 14');
+    });
+    // A label in hand, here what the query filters by: the title stays, and what stands beside it can be taken back.
+    expect(head('value')).toBe('of service');
+    expect(screen.getByRole('region', { name: 'Values of service' })).toBe(card('value'));
+    expect(card('value').querySelector('h3')).toHaveTextContent('Values');
+    fireEvent.click(within(card('value')).getByRole('button', { name: 'Values of every label' }));
+    await waitFor(() => {
+      expect(head('value')).toBe('in 14 metrics');
+    });
+  });
+
+  it('a label opens when it is pressed or the query filters by it, and never of itself', async () => {
+    const p = await openProm('sum by (route) (rate(http_requests_total[5m]))');
+    await waitFor(() => {
+      expect(head('value')).toMatch(/^in http/);
+    });
+    await press('label', /^Group by method/);
+    await waitFor(() => {
+      expect(p.text()).toContain('method');
+    });
+    expect(head('value')).toMatch(/^in http/);
+    await press('metric', /^http_requests_in_flight, /);
+    await waitFor(() => {
+      expect(head('value')).toMatch(/^in http/);
+    });
+    await press('label', /^service,/);
+    expect(head('value')).toBe('of service');
+  });
+
+  it('a total that nobody knows isn’t made up', async () => {
+    const { api } = listApi({
+      names: async (...a) => {
+        const page = await stubPromBrowse.names(...a);
+        if (a[1].what !== 'labels') return page;
+        delete (page as { total?: unknown }).total;
+        return { ...page, listed: 'some', reason: 'many' };
+      },
+    });
+    await openProm('kube_pod_info', { api });
+    await waitFor(() => {
+      expect(head('label')).toBe('4');
+    });
+  });
+
   it('the type of a metric shows at once on pointing at its icon', async () => {
     await openProm();
     const icon = card('metric').querySelector('[data-type="histogram"]');
@@ -452,7 +523,7 @@ describe('unit:prom-page-result', () => {
     expect(names()).toEqual(['a', 'c', 'b']);
     fireEvent.click(within(head('Highest')).getByRole('button'));
     expect(names()).toEqual(['b', 'c', 'a']);
-    fireEvent.click(within(head('3 series')).getByRole('button'));
+    fireEvent.click(within(head('Labels')).getByRole('button'));
     expect(names()).toEqual(['a', 'b', 'c']);
   });
 

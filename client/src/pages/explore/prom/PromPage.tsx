@@ -92,6 +92,7 @@ import { focusRun } from '../browse/QueryActions';
 import { ExplorerLayout } from '../browse/ExplorerLayout';
 import frame from '../browse/frame.module.css';
 import { useFolds, type StackHandle } from '../browse/Stack';
+import { toSearch } from '../browse/traysContext';
 import { useQueryKeys } from '../browse/useQueryKeys';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
@@ -407,12 +408,16 @@ function PromView(): JSX.Element {
     stopPress();
     setRunRefusal(null);
   }, [stopPress]);
+  const toMetrics = useCallback(() => {
+    toSearch(document.body, 'metric');
+  }, []);
   const { onHand, onOut, onHide, onMore, isFull } = useLines({
     query,
     hand,
     inHand,
     queries,
     editor: editorRef,
+    toMetrics,
     onStart,
     announce,
   });
@@ -648,7 +653,6 @@ function PromView(): JSX.Element {
                 ? tq('run.metrics.one')
                 : tq('run.metrics', { n: count(fit.n) })
               : t('explore.query.run'),
-          note: dirty ? tq('notRun') : null,
         }
       : null;
   // Waiting for the chart's size takes no time that anybody sees.

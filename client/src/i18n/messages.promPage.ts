@@ -149,7 +149,6 @@ export const promPageMessages = {
   'chart.many': '{series}, too many for a small chart.',
   'chart.many.some': 'Too many series for a small chart.',
   'chart.none': 'No data for this time and these filters.',
-  'chart.other': 'No small chart: the query has other filters for it than for the first metric.',
   'chart.failed': 'The small chart couldn’t be read.',
 
   // What is chosen in a column, in short.
@@ -189,6 +188,11 @@ export const promPageMessages = {
   // Values.
   values: 'Values',
   'values.any': 'of any label',
+  'values.of': 'of {label}',
+  'values.of.name': 'Values of {label}',
+  'values.in': 'in {metric}',
+  'values.in.one': 'in 1 metric',
+  'values.in.n': 'in {n} metrics',
   'values.find': 'Find a value',
   'values.short': 'Value',
   'values.all': 'Values of every label',
@@ -233,7 +237,6 @@ export const promPageMessages = {
   // The query.
   placeholder: 'PromQL, written by what you choose. You can also type here.',
   'placeholder.short': 'Or type PromQL',
-  notRun: 'Not run yet',
   'run.metrics': 'Run on {n} metrics',
   'run.metrics.one': 'Run on 1 metric',
   close: 'Close the bracket',

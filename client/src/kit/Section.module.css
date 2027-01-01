@@ -178,6 +178,12 @@
   font-size: var(--font-size-sm);
 }
 
+.sectionUndo {
+  display: flex;
+  flex: none;
+  margin-inline-start: calc(-1 * var(--space-1));
+}
+
 .sectionActions {
   display: flex;
   flex-wrap: wrap;
@@ -301,7 +307,7 @@
   border-radius: 0;
 }
 
-.sectionBar:has(> .sectionOver) > :is(.sectionCount, .sectionActions),
+.sectionBar:has(> .sectionOver) > :is(.sectionCount, .sectionUndo, .sectionActions),
 .sectionBar:has(> .sectionOver) .sectionName {
   visibility: hidden;
 }

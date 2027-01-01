@@ -1,8 +1,8 @@
-// unit:log-fields-sheet (SRF-035): the sheet closes by Esc also right after a press that takes the pressed button away.
+// unit:query-sheet (SRF-035): the sheet closes by Esc also right after a press that takes the pressed button away.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { type JSX, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { FieldsSheet } from './FieldsSheet';
+import { Sheet } from './Sheet';
 
 function Once(): JSX.Element | null {
   const [isThere, setThere] = useState(true);
@@ -18,13 +18,13 @@ function Once(): JSX.Element | null {
   ) : null;
 }
 
-describe('unit:log-fields-sheet', () => {
+describe('unit:query-sheet', () => {
   it('closes by Esc while nothing in it has the focus, once', () => {
     const onOpenChange = vi.fn();
     const view = (isOpen: boolean) => (
-      <FieldsSheet isOpen={isOpen} onOpenChange={onOpenChange}>
+      <Sheet title="Fields" isOpen={isOpen} onOpenChange={onOpenChange}>
         <Once />
-      </FieldsSheet>
+      </Sheet>
     );
     const { rerender } = render(view(true));
     const only = screen.getByRole('button', { name: 'Only' });

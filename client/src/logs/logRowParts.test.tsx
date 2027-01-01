@@ -44,6 +44,6 @@ describe('unit:line-parts in a row', () => {
     expect(draw(true, null).found).toBeNull();
     const panel = draw(false, 50);
     expect([panel.found, panel.lit]).toEqual([null, null]);
-    expect(panel.line?.innerHTML).toBe(LINE);
+    expect(panel.line?.textContent).toBe(LINE);
   });
 });

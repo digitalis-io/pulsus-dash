@@ -168,6 +168,50 @@
   text-overflow: ellipsis;
 }
 
+/* A long name gives way in its middle (`CutName`): the part that tells it apart stays, as far as there is room. */
+.twoParts:has(> [data-end]) {
+  display: flex;
+}
+
+.twoParts > :is([data-begin], [data-end]) {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.twoParts > [data-begin] {
+  flex: 0 1 auto;
+  min-width: var(--space-8);
+}
+
+.twoParts > [data-end] {
+  flex: none;
+  max-width: calc(100% - var(--space-8));
+}
+
+/* … also beside a title, which else has what doesn't fit whole left out. */
+.beside {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* What is chosen shows its whole name (`WholeName`), on two lines if it must: its row grows. */
+.name.whole {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.item:has(.whole) {
+  height: auto;
+  min-height: calc(var(--item) * var(--border-hairline));
+}
+
+.row:has(.whole) {
+  height: auto;
+  min-height: var(--row-height, var(--size-control));
+}
+
 .main mark {
   background: none;
   color: var(--section-hue, var(--accent));
@@ -180,7 +224,7 @@
   align-self: stretch;
   display: grid;
   align-items: center;
-  width: clamp(var(--space-10), 22%, calc(var(--space-16) + var(--space-2)));
+  width: var(--space-8);
   color: var(--type);
 }
 
