@@ -141,7 +141,7 @@ describe('unit:list-card what was typed', () => {
       ...{ view: view('none'), search: typed('', 'u-4') },
       lookIn: { labels: ['user_id'], onLook },
     });
-    fireEvent.click(button('Look for “u-4” in user_id'));
+    fireEvent.click(button('Look in user_id for u-4'));
     expect(onLook).toHaveBeenCalledWith('user_id');
   });
   it('the arrows reach the foot', () => {

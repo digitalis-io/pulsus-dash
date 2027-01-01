@@ -105,12 +105,7 @@ export function ChosenRow({ c, tab }: { readonly c: Chosen; readonly tab: Tab })
         />
       )}
       {onOut !== null && (
-        <SmallButton
-          icon="x"
-          tab={tab}
-          aria-label={tw('chosen.out', { words })}
-          onClick={onOut}
-        />
+        <SmallButton icon="x" tab={tab} aria-label={tw('chosen.out', { words })} onClick={onOut} />
       )}
     </div>
   );

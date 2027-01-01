@@ -44,7 +44,6 @@ export const queryFrameMessages = {
   'chosen.group': 'Group by',
   'chosen.group.name': 'grouped by {label}',
   'chosen.hand': 'written by hand',
-  'chosen.switch': 'The other way round: {words}',
   'chosen.out': 'Take out: {words}',
   'chosen.value.out': 'Take out only {value}',
   'chosen.edit': 'Change: {words}',
@@ -64,10 +63,7 @@ export const queryFrameMessages = {
   'list.retry': 'Try again',
 
   // What was typed, taken as it is.
-  'way.is': 'is {words}',
-  'way.starts': 'starts with {words}',
-  'way.contains': 'contains {words}',
-  'way.look': 'Look for “{words}” in {label}',
+  'way.look': 'Look in {label} for',
 
   // Rows of labels and values.
   'label.group': 'Group by',
@@ -80,3 +76,6 @@ export const tw = (
   id: keyof typeof queryFrameMessages,
   v?: Readonly<Record<string, string | number>>,
 ): string => fill(queryFrameMessages[id], v);
+
+const format = new Intl.NumberFormat('en-GB');
+export const count = (n: number): string => format.format(n);
