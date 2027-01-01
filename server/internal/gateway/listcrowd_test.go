@@ -42,6 +42,7 @@ func unhurried(t *testing.T, w *listgen.World, o listgen.Options) *listVisit {
 	v.a.within, v.a.wait = analysisDeadline, analysisWait
 	l := &v.a.prom.lists
 	l.slow, l.quick, l.brisk, l.find, l.wait = listSlow, listQuick, listQuick, listFind, listWait
+	t.Cleanup(v.idle)
 	return v
 }
 
@@ -331,4 +332,181 @@ func canon(t *testing.T, code int, v any) string {
 		t.Error(err)
 	}
 	return fmt.Sprint(code, " ", string(b))
+}
+
+// A value that is too long to be listed is one that isn't there to see.
+func TestListsOfAMetricWithALongValue(t *testing.T) {
+	w := listgen.New(listgen.Spec{Metrics: 10, Series: 300, Labels: []listgen.Label{{Name: "sql", Values: 3, Text: func(b []byte, n int) []byte {
+		return append(b, strings.Repeat("abc"[n:n+1], 100+100*n)...)
+	}}}})
+	v := unhurried(t, w, listgen.Options{})
+	metric := fmt.Sprintf(`,"metric":%q`, w.Name(4))
+	v.wantValues("values", v.values("sql", metric), "some - at_least 2")
+	v.wantValues("others", v.values("sql", metric+`,"find":"aaa"`), "all - exact 1")
+}
+
+// A letter or two are too few only where there are known to be too many values.
+func TestListsShortText(t *testing.T) {
+	status := atomic.Int64{}
+	v := unhurried(t, halves(), listgen.Options{On: func(r *listgen.Read) {
+		if s := int(status.Load()); s != 0 && r.Kind == "values" {
+			r.Status, r.Cost = s, 0
+		}
+	}})
+	v.wantValues("all labels, nothing known", v.values("", `,"find":"a","wait":false`), "some reading at_least 0")
+	wantError(t, "very many", v.ask(t.Context(), listValuesPath, v.valuesBody("pod", `,"find":"00"`)), 400, "invalid", "/find", "lists.find_short")
+	status.Store(503)
+	l := v.values("zone", `,"find":"-0"`)
+	if !strings.HasPrefix(stateOf(l), "some slow at_least") || l.RetryAt == nil || len(l.Items) != 10 {
+		t.Errorf("late: %s, %d items", stateOf(l), len(l.Items))
+	}
+	status.Store(429)
+	if got := v.typed(t.Context(), "env", `,"find":"a"`); got.code != 429 {
+		t.Errorf("busy: %d", got.code)
+	}
+}
+
+// Where there is one long place, it is for people: nothing goes on by itself.
+func TestListsNothingGoesOnInTheOnlyLongPlace(t *testing.T) {
+	v := visitListsWith(t, listgen.Large(), listgen.Options{}, pulsusdb.Options{TenantConcurrency: 8})
+	v.metrics("")
+	if n := v.calls.now.Load(); n != 0 {
+		t.Errorf("%d reads go on", n)
+	}
+	v.wantValues("a search", v.values("user", `,"find":"zuzuzu"`), "all - exact 1")
+}
+
+// That a label has very many values is looked at again when somebody asks for that, once a minute.
+func TestListsTryingAgainManyValues(t *testing.T) {
+	of := func(pods int) *listgen.World {
+		return listgen.New(listgen.Spec{Metrics: 100, Series: 5000, Labels: []listgen.Label{{Name: "pod", Values: pods}}})
+	}
+	v := unhurried(t, of(1100), listgen.Options{})
+	v.wantValues("first", v.values("pod", ""), "some many at_least 1001")
+	v.later(50 * time.Minute)
+	v.source(of(1200), listgen.Options{})
+	v.values("pod", `,"retry":true`)
+	v.values("pod", `,"retry":true`)
+	v.wantReads("tried twice in a minute", "values", 1)
+	v.later(time.Hour)
+	v.source(of(40), listgen.Options{})
+	if l := v.values("pod", ""); *l.Reason != "many" {
+		t.Errorf("without trying: %s", stateOf(l))
+	}
+	v.wantValues("tried", v.values("pod", `,"retry":true`), "all - exact 40")
+	v.later(2 * time.Hour)
+	v.wantValues("later", v.values("pod", ""), "all - exact 40")
+}
+
+// A value of a board that a search hasn't found is gone.
+func TestListsSearchedValueOfABoard(t *testing.T) {
+	v := unhurried(t, halves(), listgen.Options{})
+	v.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `up{pod=~"gonegone|pod-0001"}`, Uses: 2})
+	first := func() string { return v.values("pod", "").Items[0].Value }
+	if got := first(); got != "gonegone" {
+		t.Error(got)
+	}
+	v.wantValues("searched", v.values("pod", `,"find":"gonegone"`), "all - exact 0")
+	if got := first(); got != "pod-0001" {
+		t.Error(got)
+	}
+}
+
+// A label that isn't among those that are known is found by its whole name.
+func TestListsWholeNameOfALabel(t *testing.T) {
+	v := unhurried(t, halves(), listgen.Options{On: func(r *listgen.Read) {
+		if r.Kind == "labels" || r.Kind == "counts" {
+			r.Status, r.Cost = 503, 0
+		}
+	}})
+	v.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `up{zone="x",zonk="y"}`, Uses: 2})
+	l := v.labels(`,"find":"zone"`)
+	if len(l.Items) != 1 || l.Items[0].Name != "zone" || !l.Items[0].Checked || l.Items[0].Uses != 2 || l.Listed != "some" || l.Items[0].Values.N != 30 {
+		t.Errorf("%s %+v", state(l), l.Items)
+	}
+	if l := v.labels(`,"find":"zonk"`); len(l.Items) != 0 || l.Listed != "some" {
+		t.Errorf("%s %+v", state(l), l.Items)
+	}
+}
+
+// itest:lists-typing, in all labels: six texts one after another cost little more than one, and only the newest waits.
+func TestListsTypingInAllLabels(t *testing.T) {
+	w := listgen.Small()
+	v := unhurried(t, w, listgen.Options{})
+	v.labels("")
+	v.src.Load().Reset()
+	next := ""
+	for _, text := range []string{"audit-", "audit-1", "audit-10", "audit-101", "audit-1012", "audit-10123"} {
+		l := v.values("", fmt.Sprintf(`,"find":%q,"page":"one"`, text))
+		if l.Listed != "some" || l.Next == nil {
+			t.Errorf("%s: %s", text, stateOf(l))
+		} else {
+			next = *l.Next
+		}
+	}
+	if n := v.reads(""); n > 2*stepReads {
+		t.Errorf("%d reads for six texts", n)
+	}
+	n := v.reads("")
+	v.values("", fmt.Sprintf(`,"find":"audit-10123","page":"one","after":%q`, next))
+	if n = v.reads("") - n; n < stepReads-2 || n > stepReads {
+		t.Errorf("%d reads in the next step", n)
+	}
+
+	v = unhurried(t, w, listgen.Options{On: func(r *listgen.Read) { r.Cost = time.Second }})
+	v.labels("")
+	v.src.Load().Reset()
+	var wg sync.WaitGroup
+	var got [3]typed
+	for i := range got {
+		wg.Go(func() { got[i] = v.typed(t.Context(), "", fmt.Sprintf(`,"find":"zu%d","page":"one"`, i)) })
+		eventually(t, "it is asked", func() bool { return v.reads("values") > 0 })
+		time.Sleep(20 * time.Millisecond)
+	}
+	wg.Wait()
+	if got[0].code != 200 || got[1].reason != "superseded" || got[2].code != 200 {
+		t.Errorf("%d, %d %s, %d", got[0].code, got[1].code, got[1].reason, got[2].code)
+	}
+	if n := v.reads("values"); n > 2*stepReads {
+		t.Errorf("%d reads", n)
+	}
+}
+
+// The same newest text twice, as from a card that asks again: both are answered.
+func TestListsSameTextTwice(t *testing.T) {
+	v := unhurried(t, listgen.Large(), listgen.Options{})
+	var wg sync.WaitGroup
+	for i, text := range []string{"bab", "bac", "bac"} {
+		wg.Go(func() {
+			if got := v.typed(t.Context(), "user", fmt.Sprintf(`,"find":%q,"page":"one"`, text)); got.l.Listed != "all" {
+				t.Errorf("%d: %+v", i, got)
+			}
+		})
+		if i == 0 {
+			eventually(t, "the first is read", func() bool { return v.finds("user") == 1 })
+		}
+	}
+	wg.Wait()
+}
+
+// At a source of a million metrics the first sample has three, taken for large; when they turn out small there is a second one.
+func TestListsSecondSample(t *testing.T) {
+	v := visitLists(t, listgen.Large(), listgen.Options{})
+	v.metrics("")
+	eventually(t, "the names are there", func() bool { return v.metrics("").Reason == nil })
+	v.src.Load().Reset()
+	l := v.labels(`,"limit":200`)
+	if l.Basis.Of != "sample" || *l.Basis.LookedAt < 150 || len(l.Items) < 30 {
+		t.Errorf("%+v, %d labels", l.Basis, len(l.Items))
+	}
+	v.wantReads("the samples", "series", 2)
+	most := int64(0)
+	for _, r := range v.src.Load().Reads() {
+		if r.Kind == "series" {
+			most = max(most, r.Cost.Milliseconds())
+		}
+	}
+	if most > 1000 {
+		t.Errorf("%d ms for a sample", most)
+	}
 }
