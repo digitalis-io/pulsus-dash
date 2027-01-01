@@ -216,10 +216,9 @@ export function DeletedBoards() {
     void queryClient.invalidateQueries({ queryKey: ['deletedBoards', tenant] });
   };
 
-  const done = (row: DeletedBoard, now: BoardReturned, left = ''): void => {
+  const done = (row: DeletedBoard, now: BoardReturned): void => {
     setBack((all) => new Map(all).set(row.uid, { row, now }));
-    const text = td('done', { title: row.title, to: placeOf(row, now.place) });
-    setNote({ text: left === '' ? text : `${text}. ${left}` });
+    setNote({ text: td('done', { title: row.title, to: placeOf(row, now.place) }) });
     // Alert rules are linked to it again.
     void invalidateMoved(queryClient, true);
   };
@@ -294,31 +293,29 @@ export function DeletedBoards() {
     );
   else
     body = (
-      <div className={cx(styles['room'])}>
-        <BoardTable
-          label={td('list')}
-          kind="deleted"
-          heads={{ place: td('col.place'), date: td('col.at'), by: td('col.by') }}
-        >
-          {rows.map((row, i) => {
-            const was = back.get(row.uid);
-            return (
-              <Row
-                key={row.uid}
-                row={row}
-                index={i}
-                now={isStill(was, row) ? was.now : undefined}
-                query={query}
-                busy={busy === row.uid}
-                onBack={() => {
-                  asked.current = i;
-                  void bring(row);
-                }}
-              />
-            );
-          })}
-        </BoardTable>
-      </div>
+      <BoardTable
+        label={td('list')}
+        kind="deleted"
+        heads={{ place: td('col.place'), date: td('col.at'), by: td('col.by') }}
+      >
+        {rows.map((row, i) => {
+          const was = back.get(row.uid);
+          return (
+            <Row
+              key={row.uid}
+              row={row}
+              index={i}
+              now={isStill(was, row) ? was.now : undefined}
+              query={query}
+              busy={busy === row.uid}
+              onBack={() => {
+                asked.current = i;
+                void bring(row);
+              }}
+            />
+          );
+        })}
+      </BoardTable>
     );
   return (
     <div
@@ -383,10 +380,11 @@ export function DeletedBoards() {
           }}
           onOver={reread}
           onLeft={(text) => {
-            setNote({ text });
+            // After the word that the board is back, if that stands.
+            setNote((n) => ({ text: n.text === '' ? text : `${n.text}. ${text}` }));
           }}
-          onDone={(now, left) => {
-            done(ask, now, left);
+          onDone={(now) => {
+            done(ask, now);
           }}
         />
       )}

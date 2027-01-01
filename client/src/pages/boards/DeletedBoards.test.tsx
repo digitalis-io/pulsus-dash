@@ -578,18 +578,12 @@ describe('unit:deleted-boards', () => {
       await within(dialog).findByText(notBack);
       const [first] = await ads(api);
       await api.deleteFolder('demo', first?.uid ?? '');
-      bringBack.mockRejectedValueOnce(
-        new ApiError('invalid', 'x', {
-          fields: [{ pointer: '/folder', messageKey: 'boards.folder.unknown' }],
-        }),
-      );
-      await go();
-      await within(dialog).findByText('That folder was deleted meanwhile');
       await go();
       await waitFor(() => {
-        expect(bringBack).toHaveBeenCalledTimes(3);
+        expect(bringBack).toHaveBeenCalledTimes(2);
       });
       const [second] = await ads(api);
+      expect(second?.uid).not.toBe(first?.uid);
       expect(second?.parent).toBe('shop');
       expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: second?.uid });
     });
@@ -646,6 +640,80 @@ describe('unit:deleted-boards', () => {
       else vi.spyOn(at.api, 'getBoardTree').mockRejectedValue(new ApiError('network', 'x'));
       await cancel(at);
       expect(await screen.findByText(text)).toBeVisible();
+    });
+
+    it('one that somebody moved isn’t used for the place chosen: the dialog says where it is, and asks', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      bringBack.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      const [first] = await ads(api);
+      await api.updateFolder('demo', first?.uid ?? '', { parent: 'kafka' });
+      await go();
+      expect(
+        await within(dialog).findByText(
+          'The folder “Ads” that was made here is in Shared / Infra / Kafka now. Choose it there, or press again to make another in Shop.',
+        ),
+      ).toBeVisible();
+      expect(bringBack).toHaveBeenCalledTimes(1);
+      bringBack.mockImplementationOnce((_uid, how) =>
+        Promise.resolve(back({ folder: how.folder ?? '', place: ['Shop', 'Ads'] })),
+      );
+      await go();
+      expect(
+        await screen.findByText(
+          '“Campaigns” is back in Shared / Shop / Ads. The folder “Ads” that was made in Shop is in Shared / Infra / Kafka now',
+        ),
+      ).toBeVisible();
+      const other = (await ads(api)).find((f) => f.parent === 'shop');
+      expect(other?.uid).not.toBe(first?.uid);
+      expect(bringBack).toHaveBeenLastCalledWith('d-1', { folder: other?.uid });
+    });
+
+    it('one that is in the other area by now is not used again, but told', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      bringBack.mockImplementationOnce(async (_uid, how) => {
+        await api.updateFolder('demo', how.folder ?? '', { parent: 'personal', confirm: true });
+        throw new ApiError('invalid', 'x', {
+          fields: [{ pointer: '/folder', messageKey: 'boards.folder.area' }],
+        });
+      });
+      await go();
+      await within(dialog).findByText('That folder is in the other area by now');
+      await cancel(at);
+      expect(
+        await screen.findByText('The folder “Ads” that was made in Shop is in Personal now'),
+      ).toBeVisible();
+    });
+
+    it('the board is back at once, whatever the read of the folder left behind does', async () => {
+      const at = await start();
+      const { api, dialog, go, bringBack } = at;
+      bringBack.mockRejectedValueOnce(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText(notBack);
+      await choose(at, 'Kafka');
+      bringBack.mockImplementationOnce((_uid, how) =>
+        Promise.resolve(back({ folder: how.folder ?? '', place: ['Infra', 'Kafka', 'Ads'] })),
+      );
+      let answer = (): void => undefined;
+      const wait = new Promise<void>((r) => (answer = r));
+      vi.spyOn(api, 'getBoardTree').mockImplementation(async (...p) => {
+        await wait;
+        return StubApi.prototype.getBoardTree.apply(api, p);
+      });
+      await go();
+      const isBack = '“Campaigns” is back in Shared / Infra / Kafka / Ads';
+      expect(await screen.findByText(isBack)).toBeVisible();
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).toBeNull();
+      });
+      answer();
+      expect(
+        await screen.findByText(`${isBack}. The folder “Ads” was made in Shop, and is empty`),
+      ).toBeVisible();
     });
 
     it('isn’t called empty when the board may be in it', async () => {

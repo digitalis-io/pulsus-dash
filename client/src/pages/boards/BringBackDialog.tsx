@@ -14,10 +14,10 @@ import { useBoardTree } from '../../shell/SidebarBoards';
 import { ChangeDialog, Failure } from '../../shell/tree/ChangeDialog';
 import { FolderPicker } from '../../shell/tree/FolderPicker';
 import { buildModel, parentAt } from '../../shell/tree/model';
-import { refusal } from '../../shell/tree/text';
+import { isGone, refusal } from '../../shell/tree/text';
 import dialog from '../../shell/tree/TreeDialogs.module.css';
 import { isFolderRefused, isOver, isPrivateAsked, placeOf, td, whyNot } from './deletedText';
-import { MadeFolders } from './madeFolders';
+import { MadeFolders, MovedAway } from './madeFolders';
 
 export function BringBackDialog({
   tenant,
@@ -30,8 +30,7 @@ export function BringBackDialog({
   readonly tenant: string;
   readonly row: DeletedBoard;
   readonly onClose: () => void;
-  /** `left`: what to say of a folder that was made, and isn't the board's. */
-  readonly onDone: (r: BoardReturned, left: string) => void;
+  readonly onDone: (r: BoardReturned) => void;
   /** It isn't deleted any more. */
   readonly onOver: () => void;
   /** The same, when the board didn't come back. */
@@ -71,9 +70,11 @@ export function BringBackDialog({
       return await made.make(gone, at);
     } catch (e) {
       setError(
-        isApiError(e, 'invalid')
-          ? refusal(e).text
-          : td(isUnanswered(e) ? 'make.unsure' : 'make.failed', { folder: gone }),
+        e instanceof MovedAway
+          ? e.message
+          : isApiError(e, 'invalid')
+            ? refusal(e).text
+            : td(isUnanswered(e) ? 'make.unsure' : 'make.failed', { folder: gone }),
       );
       throw e;
     } finally {
@@ -92,14 +93,17 @@ export function BringBackDialog({
         await api.boardHistory()
       ).bringBack(row.uid, { folder: to, ...(isPrivate ? { showPrivate: true } : {}) });
       made.isIn(r.folder);
-      onDone(r, await made.left(row.title));
+      onDone(r);
+      // It is back: what is said of the others comes when it is known.
+      void tell();
     } catch (e) {
       if (isUnanswered(e)) made.mayHold(to);
       if (isPrivateAsked(e)) setAsked(true);
       else if (isFolderRefused(e)) {
         setError(refusal(e).text);
-        // A folder that isn't there any more, or not here. The row is read again with the folders.
-        made.forget(to);
+        // It isn't there any more, or is in the other area. The row is read again with the folders.
+        if (isGone(e)) made.forget(to);
+        else made.setAside(to);
         void invalidateBoardFolders(queryClient);
       } else setError(whyNot(e, row.title));
       if (isOver(e)) onOver();

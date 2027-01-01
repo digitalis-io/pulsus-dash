@@ -50,6 +50,9 @@ export const deletedBoardsMessages = {
   'made.empty': 'The folder “{folder}” was made in {to}, and is empty',
   'made.in': 'The folder “{folder}” was made in {to}',
   'made.holds': 'The folder “{folder}” was made in {to}, and “{title}” may be in it',
+  'made.moved': 'The folder “{folder}” that was made in {to} is in {now} now',
+  'made.away':
+    'The folder “{folder}” that was made here is in {now} now. Choose it there, or press again to make another in {to}.',
   'made.maybe': 'The folder “{folder}” may have been made in {to}',
   show: 'Bring back and show it',
   'private.ask':
