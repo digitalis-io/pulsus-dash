@@ -535,7 +535,7 @@ func (s *Service) addPanel(ctx context.Context, rc *core.RequestCtx, tx *store.O
 		return none, fmt.Errorf("rules: new audit id: %w", err)
 	}
 	if _, err := tx.AppendAudit(ctx, core.AuditEvent{ID: evID, At: s.now(), Actor: rc.Actor, Action: "board.update", ResourceKind: "board",
-		ResourceID: board, RequestID: rc.RequestID, Diff: diff}); err != nil {
+		ResourceID: board, RequestID: rc.RequestID, Diff: diff, Subject: boardID, Version: n}); err != nil {
 		return none, err
 	}
 	h, err := alertlinks.QueryHash(alertlinks.PanelQueries(panel), []string{ref})

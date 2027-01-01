@@ -134,5 +134,5 @@ func (s *Service) setRole(ctx context.Context, tx *store.OrgTx, rc *core.Request
 	if err != nil {
 		return err
 	}
-	return s.audit(ctx, tx, rc, "contact_point.update", row.UID, diff)
+	return s.audit(ctx, tx, rc, "contact_point.update", row.UID, row.ID, diff)
 }

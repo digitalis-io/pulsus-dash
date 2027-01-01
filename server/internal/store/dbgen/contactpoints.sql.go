@@ -381,7 +381,7 @@ func (q *Queries) DeliveryTestJob(ctx context.Context, arg DeliveryTestJobParams
 
 const freeContactPointUID = `-- name: FreeContactPointUID :one
 UPDATE contact_points SET uid = $1 WHERE org_id = $2 AND uid = $3 AND deleted_at IS NOT NULL AND managed_by IS NULL
-RETURNING version, fallback_generation, receiver_revision
+RETURNING id, version, fallback_generation, receiver_revision
 `
 
 type FreeContactPointUIDParams struct {
@@ -391,6 +391,7 @@ type FreeContactPointUIDParams struct {
 }
 
 type FreeContactPointUIDRow struct {
+	ID                 pgtype.UUID
 	Version            int64
 	FallbackGeneration int64
 	ReceiverRevision   int64
@@ -401,7 +402,12 @@ type FreeContactPointUIDRow struct {
 func (q *Queries) FreeContactPointUID(ctx context.Context, arg FreeContactPointUIDParams) (FreeContactPointUIDRow, error) {
 	row := q.db.QueryRow(ctx, freeContactPointUID, arg.NewUid, arg.OrgID, arg.Uid)
 	var i FreeContactPointUIDRow
-	err := row.Scan(&i.Version, &i.FallbackGeneration, &i.ReceiverRevision)
+	err := row.Scan(
+		&i.ID,
+		&i.Version,
+		&i.FallbackGeneration,
+		&i.ReceiverRevision,
+	)
 	return i, err
 }
 
