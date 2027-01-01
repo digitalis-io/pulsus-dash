@@ -449,10 +449,11 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, apart, error) {
 	return x, apart{of.partial, of.said.said}, nil
 }
 
-// boardUses is how many queries of the shared boards name each metric and label. It holds names that nobody has to
+// boardUses is how many queries of the shared boards name each metric, label and value. It holds names that nobody has to
 // hide: every member may open a shared board.
 type boardUses struct {
 	metrics, labels map[string]int64
+	values          map[promplan.LabelValue]int64
 	histograms      map[string]int64 // by the name without _bucket, _count and _sum: a query that names two of them counts once
 }
 
@@ -479,7 +480,7 @@ func (q *promAsk) uses(ctx context.Context) (*boardUses, error) {
 }
 
 func usesOf(ctx context.Context, qs []core.BoardQuery) (*boardUses, int) {
-	out, size := &boardUses{map[string]int64{}, map[string]int64{}, map[string]int64{}}, 0
+	out, size := &boardUses{map[string]int64{}, map[string]int64{}, map[promplan.LabelValue]int64{}, map[string]int64{}}, 0
 	count := func(m map[string]int64, names []string, uses int64) {
 		for _, n := range names {
 			if len(n) > promplan.MaxLabelBytes {
@@ -495,7 +496,16 @@ func usesOf(ctx context.Context, qs []core.BoardQuery) (*boardUses, int) {
 		if ctx.Err() != nil {
 			break
 		}
-		metrics, labels := promplan.Uses(x.Text)
+		metrics, labels, values := promplan.Uses(x.Text)
+		for _, v := range values {
+			if len(v.Label) > promplan.MaxLabelBytes || len(v.Value) > promplan.MaxLabelBytes || pulsusdb.CheckReserved("", v.Value) != nil {
+				continue
+			}
+			if out.values[v] == 0 {
+				size += len(v.Label) + len(v.Value) + 3*keptPerText
+			}
+			out.values[v] += x.Uses
+		}
 		count(out.metrics, metrics, x.Uses)
 		count(out.labels, labels, x.Uses)
 		for i, n := range metrics {

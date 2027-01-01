@@ -328,7 +328,7 @@ func (q *listAsk) names(ctx context.Context, part string) (*textList, time.Time,
 
 // texts are the names that the reads find together.
 func (q *listAsk) texts(ctx context.Context, key string, long bool, matches []pulsusdb.MatchQuery) (*textList, time.Time, error) {
-	v, at, err := q.listRead(ctx, &q.p.kept, key, promListAge, true, long, func(ctx context.Context) (found, error) {
+	v, at, err := q.listRead(ctx, &q.p.kept, key, promListAge, listWay{long: long, names: true}, func(ctx context.Context) (found, error) {
 		all := &pulsusdb.ValuesResult{}
 		for _, m := range matches {
 			r, err := q.p.a.q.d.PulsusDB.LabelValues(ctx, q.rc, nameLabel, m)
@@ -353,16 +353,22 @@ func (q *listAsk) texts(ctx context.Context, key string, long bool, matches []pu
 
 // gatherMetrics reads names, and beside them what is known about all metrics, so that it is kept. What is still not known then is missing.
 func (q *listAsk) gatherMetrics(ctx context.Context, names func(context.Context) error) (miss []api.ListMissing, late error) {
-	whole := ctx
-	ctx, cancel := context.WithTimeout(ctx, q.p.a.within*9/10) // who waits has an answer before their own time is over
-	defer cancel()
-	miss = q.beside(ctx, func(ctx context.Context) { late = names(ctx) }, []listPart{
+	miss, late = q.inTime(ctx, names, []listPart{
 		{api.ListMissingTypes, func(ctx context.Context) error { _, _, err := q.metadata(ctx); return err }},
 		{api.ListMissingSeries, func(ctx context.Context) error { _, _, err := q.seriesCounts(ctx); return err }},
 	})
 	miss = slices.DeleteFunc(miss, func(x api.ListMissing) bool {
 		return q.p.kept.has(key(q.rc, map[api.ListMissing]string{api.ListMissingTypes: aboutKey, api.ListMissingSeries: countsKey}[x]), promStartOldest)
 	})
+	return miss, late
+}
+
+// inTime is beside for who has an answer before their own time is over, whatever is late.
+func (q *listAsk) inTime(ctx context.Context, first func(context.Context) error, parts []listPart) (miss []api.ListMissing, late error) {
+	whole := ctx
+	ctx, cancel := context.WithTimeout(ctx, q.p.a.within*9/10)
+	defer cancel()
+	miss = q.beside(ctx, func(ctx context.Context) { late = first(ctx) }, parts)
 	if _, _, ok := q.whyNot(late); late != nil && !ok && ctx.Err() != nil && whole.Err() == nil {
 		late = errGoesOn
 	}
@@ -596,7 +602,7 @@ func sortedKeys(m map[string]bool) []string {
 // answer is the page of l that q asks for.
 func (q *listAsk) answer(l *metricList) api.ListNamesResponse {
 	out := api.ListNamesResponse{Items: []api.ListName{}, Listed: api.ListListedAll, MinFind: 1, Basis: api.ListBasis{Of: api.ListBasisOfSource}, AsOf: l.at.UnixMilli(),
-		Window: &api.ListWindow{From: l.window.from, To: l.window.to}, Missing: q.missing(l),
+		Window: &api.ListWindow{From: l.window.from, To: l.window.to}, Missing: q.missing(l.miss),
 		Completeness: partly(!l.whole || l.partial, l.said.said...)}
 	is := api.ListCountIsExact
 	if !l.whole {
@@ -624,8 +630,9 @@ func (q *listAsk) answer(l *metricList) api.ListNamesResponse {
 	return out
 }
 
-func (q *listAsk) missing(l *metricList) []api.ListMissing {
-	out := append([]api.ListMissing{}, l.miss...)
+// missing is what couldn't be read about the entries.
+func (q *listAsk) missing(miss []api.ListMissing) []api.ListMissing {
+	out := append([]api.ListMissing{}, miss...)
 	if q.unsure {
 		out = append(out, api.ListMissingUses)
 	}
