@@ -1018,7 +1018,7 @@ workflow's value equals `jobMin`, and that the spec and the config read these co
 margins are wide because firefox varies by up to 1.5× between runs of one head (one keyboard part
 took 16.1–24.0 minutes over six runs).
 
-On Chromium a part takes TIMES on a developer's machine with three parts at once; keep each under
+On Chromium a part takes 3 to 10 minutes on a developer's machine with three parts at once; keep each under
 12. Most of it is the number of keys, so look first at how often a drain enters its state. The spec's trace has
 no page snapshots (`trace` in `e2e/keyboard.spec.ts`): with thousands of keys they took longer than the
 keys. A failed part's trace still lists each action, and the error says where the focus was.
