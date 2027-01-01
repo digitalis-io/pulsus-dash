@@ -153,7 +153,7 @@ const (
 type Result struct {
 	Kind  ResultKind `json:"kind"`
 	Value float64    `json:"value"`          // NaN and ±Inf allowed
-	Past  *float64   `json:"past,omitempty"` // change condition: v(t − over); nil = unknown
+	Past  *float64   `json:"past,omitempty"` // change condition: v(t − over); nil = unknown. Of noSeries, too, when it is known
 }
 
 // TickInput is one scheduled tick of an instance.
@@ -269,4 +269,6 @@ type CoreRule struct {
 	NoDataAlert                     bool // missing data is an alert of its own, NoData
 	Error                           Policy
 	Damping                         bool
+	// Counts: the query counts log lines, and a series without a sample is certainly 0 (T16-003). The caller knows it from the query, FromSpec doesn't.
+	Counts bool
 }

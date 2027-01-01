@@ -29,6 +29,8 @@ export type ToWorker =
       readonly n: number;
       /** The ticks before the window (an SLO burn rule's lead, #684 §4.4); 0 for none. */
       readonly lead: number;
+      /** The query counts log lines (`BacktestData.counts`). */
+      readonly counts: boolean;
       /** The shard's series' values, in range order: SharedArrayBuffer views, else copies. */
       readonly values: Float64Array[];
       readonly past: (Float64Array | null)[];

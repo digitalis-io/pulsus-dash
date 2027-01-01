@@ -318,7 +318,7 @@ with the change.
 - `schema/`: each breaks the case schema in one way (`interval-zero`, `interval-days`,
   `for-bad-unit`, `keep-6-digits`, `over-zero`, `ms-negative`, `ms-over-2-53`, `errors-3`,
   `flaps-17`, `name-upper`, `value-string`, `minscore-2`, `bymode-other`, `health-other`,
-  `past-on-noseries`, `about-empty`);
+  `past-on-error`, `about-empty`);
 - `core/`: each is schema-valid but not a case the core can run (`kind-slo-burn`,
   `absence-with-threshold`, `threshold-no-op`, `range-no-high`, `change-no-over`,
   `time-not-increasing`, `flags-out-of-order`).

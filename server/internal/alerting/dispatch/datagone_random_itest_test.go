@@ -21,7 +21,7 @@ import (
 )
 
 // TestNobodyHearsAnUnseenEnd (itest:data-gone-random, T16-003): random runs of a rule with one or three series, whose values are bad, fine or NaN, which
-// have no data, and whose queries fail, with checks that never ran, while the rule is paused, edited, deleted and restored, silences begin and end, the contact
+// have no data (some of them counts of log lines, which are 0 then), and whose queries fail, with checks that never ran, while the rule is paused, edited, deleted and restored, silences begin and end, the contact
 // point is edited and leaders change. The states are those of the evaluator's core, the messages those of the dispatcher. A model that knows only
 // what the checks found, and the messages, says what must be so:
 //
@@ -162,9 +162,10 @@ func (m *goneModel) check(t *testing.T) {
 				m.emit(t, i, rec)
 			}
 		}
-		if r.Kind == alertcore.ResultValue && (p.now != 'q' || !p.unfine) {
+		noLines := p.now == 'n' && r.Kind == alertcore.ResultNoSeries && m.rule.Counts && !m.rule.NoDataAlert && p.unfine
+		if noLines || r.Kind == alertcore.ResultValue && (p.now != 'q' || !p.unfine) {
 			p.lost = false
-			if p.now == 'f' {
+			if p.now == 'f' || noLines {
 				p.burns, p.told, p.unfine = false, false, false
 			}
 		}
@@ -341,7 +342,8 @@ func (m *goneModel) run(t *testing.T, seed uint64) {
 	for range []int{1, 3}[r.IntN(2)] {
 		m.pods = append(m.pods, &gonePod{st: alertcore.NewInstance(), now: 'f'})
 	}
-	m.logf("for %d min, noData alert %v, damping %v", m.rule.ForMs/60_000, m.rule.NoDataAlert, m.rule.Damping)
+	m.rule.Counts = m.nan && nans.IntN(4) == 0
+	m.logf("for %d min, noData alert %v, damping %v, counts lines %v", m.rule.ForMs/60_000, m.rule.NoDataAlert, m.rule.Damping, m.rule.Counts)
 	resume := func() {
 		m.logf("resumed")
 		m.paused = false

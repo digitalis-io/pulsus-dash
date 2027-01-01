@@ -1,6 +1,6 @@
 {
  "version": 1,
- "name": "past-on-noseries",
+ "name": "past-on-error",
  "about": "schema: past only with a value",
  "rule": {
   "kind": "threshold",
@@ -18,7 +18,7 @@
   {
    "t": "2026-01-01T12:00:00Z",
    "result": {
-    "kind": "noSeries",
+    "kind": "error",
     "past": 1
    }
   }

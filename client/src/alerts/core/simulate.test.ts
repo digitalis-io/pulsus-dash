@@ -33,6 +33,29 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
     }
   });
 
+  it('prop:backtest-sim-equivalence of counts of log lines', () => {
+    const rng = mulberry32(997);
+    let differ = 0;
+    for (let c = 0; c < 400; c++) {
+      const d = { ...randomData(rng), counts: true as const };
+      const r = randomRule(rng, d.stepMs);
+      const naive = simulateNaive(d, r);
+      expect(simulate(prepare(d), r), `case ${String(c)}`).toEqual(naive);
+      if (JSON.stringify(simulateNaive({ ...d, counts: undefined }, r)) !== JSON.stringify(naive))
+        differ++;
+    }
+    expect(differ).toBeGreaterThan(20);
+  });
+
+  it('a count of log lines: without lines the alert is over', () => {
+    const d = data([NaN, 9, 9, NaN, NaN, 9]);
+    const r = rule({});
+    const states = (x: typeof d): (string | undefined)[] => statesOf(simulate(prepare(x), r), 0, x);
+    expect(states(d)).toEqual(['normal', 'firing', 'firing', 'firing', 'firing', 'firing']);
+    const counted = ['normal', 'firing', 'firing', 'resolved', 'resolved', 'firing'];
+    expect(states({ ...d, counts: true })).toEqual(counted);
+  });
+
   it('a missed tick holds nothing up', () => {
     const r = rule({ forMs: 10 * MIN });
     const values = [9, 9, 9, 9, 9, 9, NaN, 9, 9, 9, 9, 9, 9];

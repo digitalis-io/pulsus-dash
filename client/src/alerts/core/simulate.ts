@@ -47,6 +47,8 @@ export interface BacktestData {
   readonly truncated: boolean;
   /** Ticks before the window, read only by burn windows (#684 §3.2); absent is 0. */
   readonly lead?: number;
+  /** The query counts log lines: without a sample a series is certainly 0 (`CoreRule.counts`). */
+  readonly counts?: true;
 }
 
 /** One instance's records: `series` is the series index, −1 the placeholder. */

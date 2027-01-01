@@ -292,7 +292,10 @@ function resultOf(v: unknown, path: string): Result {
   const r = object(v, path);
   keysWithin(r, ['kind', 'value', 'past'], ['kind'], path);
   const kind = oneOf(r['kind'], RESULT_KINDS, `${path}/kind`);
-  if ((kind === 'value') !== 'value' in r || (kind !== 'value' && 'past' in r)) {
+  if (
+    (kind === 'value') !== 'value' in r ||
+    (kind !== 'value' && kind !== 'noSeries' && 'past' in r)
+  ) {
     fail(path, 'value and past only for kind value, value required');
   }
   const value = 'value' in r ? corpusNumber(r['value'], `${path}/value`) : 0;
@@ -307,14 +310,16 @@ function resultOf(v: unknown, path: string): Result {
 export function decodeCase(file: string, raw: string): CorpusCase {
   const doc = object(JSON.parse(raw) as unknown, '');
   const top = ['version', 'name', 'about', 'rule', 'initial', 'ticks', 'expect'];
-  keysWithin(doc, top, top, '');
+  keysWithin(doc, [...top, 'counts'], top, '');
+  if ('counts' in doc && doc['counts'] !== true) fail('/counts', 'not true');
   if (doc['version'] !== 1) fail('/version', 'not 1');
   const name = matching(doc['name'], NAME, '/name');
   if (`${name}.json` !== file.slice(file.lastIndexOf('/') + 1))
     fail('/name', 'does not match the file');
   if (str(doc['about'], '/about') === '') fail('/about', 'empty');
   checkRule(doc['rule']);
-  const rule = fromSpec(doc['rule'] as Parameters<typeof fromSpec>[0]);
+  const read = fromSpec(doc['rule'] as Parameters<typeof fromSpec>[0]);
+  const rule = 'counts' in doc ? { ...read, counts: true as const } : read;
   const initial = initialOf(doc['initial']);
   const ticksRaw = array(doc['ticks'], '/ticks');
   if (ticksRaw.length === 0) fail('/ticks', 'no ticks');

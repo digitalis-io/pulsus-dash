@@ -171,4 +171,6 @@ export interface CoreRule {
   readonly noDataAlert: boolean;
   readonly error: Policy;
   readonly damping: boolean;
+  /** The query counts log lines, and a series without a sample is certainly 0 (`data/logCount.ts`). */
+  readonly counts?: true;
 }

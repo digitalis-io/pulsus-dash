@@ -90,6 +90,10 @@ const CASE_NAMES: readonly string[] = (() => {
     'flapping-damped-skip',
     'flapping-clears',
     'slo-burn',
+    'count-gone',
+    'count-gone-below',
+    'count-gone-nodata-alert',
+    'count-gone-change',
   ];
   for (const at of ['normal', 'firing']) {
     for (const p of ['ignore', 'keeplast', 'ok']) names.push(`${at}-error-${p}`);
@@ -116,7 +120,7 @@ const INVALID_SCHEMA = [
   'minscore-2',
   'bymode-other',
   'health-other',
-  'past-on-noseries',
+  'past-on-error',
   'about-empty',
 ];
 const INVALID_CORE = [

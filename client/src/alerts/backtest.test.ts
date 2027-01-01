@@ -107,6 +107,22 @@ describe('backtest fetch (#578 §4.1)', () => {
     expect(joinChunks([{ ticks: 0 }, a, { ticks: 0 }], MIN)).toEqual(joinChunks([a], MIN));
   });
 
+  it('knows a count of log lines by its planned text, in LogQL only', async () => {
+    const counts = async (lang: string, query: string): Promise<true | undefined> => {
+      const a = chunk(T0, 3, { a: [1, 2, 3] });
+      const api = apiWith(() => Promise.resolve({ ...a, planned: { ...a.planned, query } }));
+      const draft = { ...DRAFT, queries: [{ ref: 'A', lang, text: 'x' }] } as PreviewDraft;
+      const window = { fromMs: T0, toMs: T0 + 2 * MIN };
+      const q = { draft, ownerTeam: 't', ruleUid: null, window, intervalMs: MIN };
+      const d = await fetchBacktest(api, q);
+      if (d === 'noData') throw new Error('noData');
+      return d.counts;
+    };
+    expect(await counts('logql', 'sum(rate({a="b"}[5m]))')).toBe(true);
+    expect(await counts('logql', 'topk(3, rate({a="b"}[5m]))')).toBeUndefined();
+    expect(await counts('promql', 'sum(rate(errors_total[5m]))')).toBeUndefined();
+  });
+
   it('shared join', () => {
     // #673 §4.1: a cross-origin-isolated page joins into SharedArrayBuffers the shard workers read
     // in place; any other page into ArrayBuffers, copied to each worker.

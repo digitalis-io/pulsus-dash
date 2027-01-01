@@ -672,6 +672,7 @@ type switchSource struct {
 	mu     sync.Mutex
 	firing map[uuid.UUID]bool
 	n      int
+	counts bool  // the query counts log lines
 	none   error // answered in place of the series: errNoSeries for no series, or the query's error; errNaN: each answers NaN
 }
 
@@ -691,10 +692,10 @@ func (s *switchSource) set(rule uuid.UUID, on bool) {
 
 func (s *switchSource) fn(r *eval.Rule, _ time.Time) (eval.Answer, error) {
 	s.mu.Lock()
-	on, none := s.firing[r.ID], s.none
+	on, none, counts := s.firing[r.ID], s.none, s.counts
 	s.mu.Unlock()
 	if errors.Is(none, errNoSeries) {
-		return eval.Answer{}, nil
+		return eval.Answer{Counts: counts}, nil
 	} else if none != nil && !errors.Is(none, errNaN) {
 		return eval.Answer{}, none
 	}

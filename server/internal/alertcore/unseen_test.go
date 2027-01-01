@@ -3,6 +3,7 @@ package alertcore
 import (
 	"math"
 	"math/rand/v2"
+	"reflect"
 	"testing"
 )
 
@@ -147,6 +148,48 @@ func TestChangeFromNothing(t *testing.T) {
 	}
 }
 
+// Without lines a count of log lines is 0, for an alert that fired alone, and only if the rule doesn't tell of missing data. An older value that is missing is 0 as well.
+func TestCountWithoutLines(t *testing.T) {
+	p := func(v float64) *float64 { return &v }
+	none := Result{Kind: ResultNoSeries}
+	above, below := Condition{Type: CondThreshold, Op: OpAbove, Value: 2}, Condition{Type: CondThreshold, Op: OpBelow, Value: 2}
+	up, down := Condition{Type: CondChange, Op: OpIncrease, By: 5}, Condition{Type: CondChange, Op: OpDecrease, By: 5}
+	upPct := up
+	upPct.Percent = true
+	for name, c := range map[string]struct {
+		cond  Condition
+		r     Result
+		alert bool
+		want  State
+		data  DataStatus
+	}{
+		"above":                       {above, none, false, Resolved, DataOK},
+		"below":                       {below, none, false, Firing, DataOK},
+		"above, missing data told of": {above, none, true, Firing, DataNoData},
+		"NaN":                         {above, Result{Kind: ResultValue, Value: math.NaN()}, false, Firing, DataNoData},
+		"up, and gone":                {up, Result{Kind: ResultNoSeries, Past: p(9)}, false, Resolved, DataOK},
+		"down, and gone":              {down, Result{Kind: ResultNoSeries, Past: p(9)}, false, Firing, DataOK},
+		"down, gone now and then":     {down, none, false, Resolved, DataOK},
+		"up from no lines":            {up, Result{Kind: ResultValue, Value: 9}, false, Firing, DataOK},
+		"up a little from no lines":   {up, Result{Kind: ResultValue, Value: 3}, false, Resolved, DataOK},
+		"up by percent from no lines": {upPct, Result{Kind: ResultValue, Value: 3}, false, Firing, DataOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule := CoreRule{Kind: KindThreshold, Cond: c.cond, NoDataAlert: c.alert, Counts: true}
+			firing := InstanceState{State: Firing, FiredAt: 1, ActiveAt: 1, LastEval: 1, Notified: Firing}
+			if s, _ := Step(firing, TickInput{T: t1200, Result: c.r}, rule); s.State != c.want || s.Data != c.data {
+				t.Errorf("an alert that fires: %s, %s; want %s, %s", s.State, s.Data, c.want, c.data)
+			}
+			others := rule
+			others.Counts = false
+			a, _ := Step(NewInstance(), TickInput{T: t1200, Result: c.r}, rule)
+			if b, _ := Step(NewInstance(), TickInput{T: t1200, Result: c.r}, others); !reflect.DeepEqual(a, b) {
+				t.Errorf("a new instance: %+v, and %+v when the query counts no lines", a, b)
+			}
+		})
+	}
+}
+
 // An Error that was told ends with a word, though the rule was deleted and restored meanwhile: no data before it says nothing of it.
 func TestRestartAfterError(t *testing.T) {
 	rule := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0}, NoDataAlert: true}
@@ -199,6 +242,7 @@ func TestUnseenRandom(t *testing.T) {
 		if rng.IntN(3) == 0 {
 			rule.Error = []Policy{PolicyIgnore, PolicyKeepLast, PolicyOK}[rng.IntN(3)]
 		}
+		rule.Counts = !absence && rng.IntN(4) == 0
 		s, at, told := NewInstance(), t1200, Normal
 		open, last := State(""), Normal // what was told and not seen fine since; the last state told in which an alert is open
 		var run []byte
@@ -236,7 +280,8 @@ func TestUnseenRandom(t *testing.T) {
 			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'q': {Kind: ResultValue, Value: math.NaN()},
 				'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
 			run = append(run, what)
-			fine := what == 'f' || absence && (what == 'b' || what == 'q') || what == 'e' && rule.Error == PolicyOK
+			fine := what == 'f' || absence && (what == 'b' || what == 'q') || what == 'e' && rule.Error == PolicyOK ||
+				what == 'n' && rule.Counts && !rule.NoDataAlert && s.Unseen == Firing
 			if fine || open == NoData && (what == 'b' || what == 'q' && s.Unseen != Firing) {
 				open = ""
 			}

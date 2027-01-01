@@ -111,6 +111,7 @@ type fxCase struct {
 	Name    string          `json:"name"`
 	About   string          `json:"about"`
 	Rule    json.RawMessage `json:"rule"`
+	Counts  bool            `json:"counts"`
 	Initial json.RawMessage `json:"initial"`
 	Ticks   []fxTick        `json:"ticks"`
 	Expect  []fxTransition  `json:"expect"`
@@ -323,7 +324,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		return c, err
 	}
 	fx := c.fx
-	if err := keysWithin(raw, []string{"version", "name", "about", "rule", "initial", "ticks", "expect"},
+	if err := keysWithin(raw, []string{"version", "name", "about", "rule", "counts", "initial", "ticks", "expect"},
 		[]string{"version", "name", "about", "rule", "initial", "ticks", "expect"}); err != nil {
 		return c, err
 	}
@@ -359,6 +360,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 	if err != nil {
 		return c, fmt.Errorf("rule: %w", err)
 	}
+	rule.Counts = fx.Counts
 	c.rule = rule
 	c.initial = NewInstance()
 	if !bytes.Equal(bytes.TrimSpace(fx.Initial), []byte("null")) {
@@ -390,7 +392,7 @@ func decodeCase(file string, raw []byte) (corpusCase, error) {
 		if !slices.Contains(resultKinds, kind) {
 			return c, fmt.Errorf("tick %d: result kind %q", i, tk.Result.Kind)
 		}
-		if (kind == ResultValue) != (tk.Result.Value != nil) || (kind != ResultValue && tk.Result.Past != nil) {
+		if (kind == ResultValue) != (tk.Result.Value != nil) || (kind != ResultValue && kind != ResultNoSeries && tk.Result.Past != nil) {
 			return c, fmt.Errorf("tick %d: value and past only for kind value, value required", i)
 		}
 		in := TickInput{T: t, Silenced: tk.Silenced, Maintenance: tk.Maintenance, Result: Result{Kind: kind}}
@@ -575,7 +577,7 @@ const invalidDir = "../../../wire/fixtures/alert-core-invalid"
 var (
 	invalidSchemaNames = []string{"interval-zero", "interval-days", "for-bad-unit", "keep-6-digits", "over-zero", "ms-negative",
 		"ms-over-2-53", "errors-3", "missed-4", "nodata-keeplast", "flaps-17", "name-upper", "value-string", "minscore-2", "bymode-other", "health-other",
-		"past-on-noseries", "about-empty"}
+		"past-on-error", "about-empty"}
 	invalidCoreNames = []string{"slo-burn-no-windows", "absence-with-threshold", "threshold-no-op", "range-no-high", "change-no-over",
 		"time-not-increasing", "flags-out-of-order"}
 )

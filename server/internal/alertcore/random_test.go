@@ -96,6 +96,7 @@ type rxCase struct {
 	Name    string         `json:"name"`
 	About   string         `json:"about"`
 	Rule    rxRule         `json:"rule"`
+	Counts  bool           `json:"counts,omitempty"`
 	Initial *struct{}      `json:"initial"`
 	Ticks   []rxTick       `json:"ticks"`
 	Expect  []rxTransition `json:"expect"`
@@ -175,6 +176,8 @@ func randomCorpus(t *testing.T) []byte {
 			t.Fatal(err)
 		}
 		rule := mustRule(t, raw)
+		c.Counts = i%3 == 0 && rule.Kind == KindThreshold
+		rule.Counts = c.Counts
 		step := rule.IntervalMs
 		tms := randomStart + int64(rng.IntN(60))*1000
 		prev := float64(rng.IntN(11))

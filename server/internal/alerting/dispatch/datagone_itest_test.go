@@ -190,6 +190,40 @@ func TestNaNKeepsPage(t *testing.T) {
 	}
 }
 
+// itest:data-gone-count: error lines are counted, and there are none any more. That is 0, so the alert is over and its incident closed at once. A query
+// that fails is no 0.
+func TestNoLinesEndPage(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			b := newBack(t, c, time.Second)
+			b.saveNoData("")
+			pd := b.pagerDuty()
+			b.src.mu.Lock()
+			b.src.counts = true
+			b.src.mu.Unlock()
+			b.src.set(b.rule, true)
+			b.tick()
+			waitEvents(t, pd, 1, "the trigger")
+			b.src.setNone(errors.New("the store is away"))
+			b.tick()
+			b.tick()
+			waitEvents(t, pd, 2, "the error")
+			b.settle()
+			if got := actions(pd.Events()); got != "trigger,trigger" {
+				t.Errorf("failed queries: PagerDuty got %s, want no end", got)
+			}
+			b.src.setNone(errNoSeries)
+			b.tick()
+			waitEvents(t, pd, 3, "the end")
+			waitCond(t, "the end", func() bool { return b.n64("SELECT count(*) FROM notify_groups") == 0 })
+			if got := actions(pd.Events()); got != "trigger,trigger,resolve" || len(pd.Incidents()) != 1 {
+				t.Errorf("no lines: PagerDuty got %s in %d incidents, want the end of the one", got, len(pd.Incidents()))
+			}
+		})
+	}
+}
+
 // itest:data-gone-outside: a ticket of Jira and an alert of incident.io stay open as an incident of PagerDuty does, are used again when the alert
 // fires again, and are closed when it is seen fine. A ticket that a person closed meanwhile stays closed, and the next page is a new one.
 func TestDataGoneOutside(t *testing.T) {
