@@ -9,6 +9,18 @@
   position: absolute;
 }
 
+/* What a shorter time has hidden, with the way back. */
+.hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.hidden > p {
+  margin: 0;
+}
+
 /* All below the filters; it takes the focus when what had it goes. */
 .found {
   display: grid;

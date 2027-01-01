@@ -150,6 +150,7 @@ export const auditThings: Readonly<Record<AuditKind, readonly [string, string]>>
 export const auditKept: Readonly<Record<string, string>> = {
   alert_history: 'the alert history',
   eval_health: 'the health of alert evaluations',
+  audit: 'the audit log',
 };
 
 export const auditKinds: Readonly<Record<AuditKind, string>> = {
@@ -218,6 +219,30 @@ export const auditMessages = {
     'The export was broken off, so no file was saved. Export again, or choose a shorter time.',
   'export.busy': 'Somebody else is exporting now. Try again in a minute.',
   'export.failed': 'The audit log can’t be exported now.',
+
+  // How long it is kept.
+  'keep.for': 'Keep for {n} months…',
+  'keep.open': 'How long it is kept…',
+  'keep.title': 'How long the audit log is kept',
+  'keep.label': 'Keep entries for',
+  'keep.months': '{n} months',
+  'keep.longer': 'Holds from now on. What is hidden or deleted already doesn’t come back.',
+  'keep.back': 'Shows again what was hidden, as far as the new time goes back.',
+  'keep.shorter': 'Before anything changes you are told how many entries go.',
+  'keep.save': 'Keep for {n} months',
+  'keep.asks':
+    'All entries from before {day}, {time} are hidden at once ({n} now). Until {until} they can be brought back with a longer time; then they are deleted for good.',
+  'keep.atLeast': 'more than {n}',
+  'keep.other': 'Somebody has changed it meanwhile. This is how it is now:',
+  'keep.confirm': 'Hide these entries',
+  'keep.failed': 'It can’t be changed now.',
+  'keep.forbidden': 'You may not change this any more.',
+  'keep.unsure': 'No answer came, so it may be changed already. Send it again: that does no harm.',
+  'keep.unread': 'How long the log is kept can’t be read now.',
+  'keep.done': 'The audit log is kept for {n} months now.',
+  'keep.hidden':
+    'Entries from before {day}, {time} are hidden. They are deleted for good on {until}.',
+  'keep.bring': 'Bring them back…',
 
   wrong: 'The address asks for something that isn’t a filter of the audit log.',
 

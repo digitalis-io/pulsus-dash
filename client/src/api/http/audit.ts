@@ -6,6 +6,7 @@ import {
   type AuditEntry,
   type AuditFilter,
   type AuditFormat,
+  type AuditKept,
   type AuditList,
   type AuditWindow,
 } from '../audit';
@@ -14,6 +15,7 @@ import { ApiError } from '../types';
 import { call, sig } from './contacts';
 
 const ROUTE = '/api/dash/v1/audit';
+const KEPT = '/api/dash/v1/retention';
 const query = ({ change, kind, ...one }: AuditFilter, w: AuditWindow) => ({
   ...Object.fromEntries(Object.entries(one).filter(([, v]) => v !== '')),
   ...(change === '' ? {} : { change: [change] }),
@@ -59,4 +61,22 @@ export class HttpAudit implements AuditApi {
     if (!(await isWholeExport(file, format))) throw cut;
     return file;
   }
+
+  async kept(signal?: AbortSignal): Promise<AuditKept> {
+    const all = await call(() => this.client.GET(KEPT, sig(signal)));
+    const own = all.domains.find((p) => p.domain === 'audit');
+    if (own === undefined) throw new ApiError('badResponse', 'no retention of the audit log');
+    return own;
+  }
+
+  async keep(months: number, confirm?: string): Promise<AuditKept> {
+    const r = await call(() =>
+      this.client.PUT(`${KEPT}/{domain}`, {
+        params: { path: { domain: 'audit' } },
+        body: { class: months, ...(confirm === undefined ? {} : { confirm }) },
+      }),
+    );
+    return r.policy;
+  }
+
 }

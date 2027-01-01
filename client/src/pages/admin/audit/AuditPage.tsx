@@ -31,6 +31,7 @@ import { AuditRow, type AuditContext } from './AuditRows';
 import { reasonOf } from './auditText';
 import { tau, thing } from './words';
 import { useAuditExport } from './useAuditExport';
+import { useAuditKeep } from './useAuditKeep';
 
 const timeOf = (e: AuditEntry): number => Date.parse(e.at);
 
@@ -106,6 +107,7 @@ export function AuditPage(): JSX.Element {
     },
     toList,
   };
+  const keep = useAuditKeep({ now, timeZone });
   const everything = (
     <Button
       onPress={() => {
@@ -147,10 +149,12 @@ export function AuditPage(): JSX.Element {
         isExporting={exporting.isBusy}
         onExport={(format) => void exporting.run(filter, read, format)}
         onStop={exporting.stop}
+        others={keep.button}
       />
       <p role="status" className={cx(pages['muted'], styles['said'])}>
-        {exporting.said}
+        {[exporting.said, keep.said].filter((s) => s !== '').join(' ')}
       </p>
+      {keep.hidden}
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       <div
         ref={room}

@@ -6,6 +6,7 @@ import type {
   AuditEntry,
   AuditFilter,
   AuditFormat,
+  AuditKept,
   AuditList,
   AuditWindow,
 } from '../audit';
@@ -370,6 +371,53 @@ export class StubAudit implements AuditApi {
     return e === undefined
       ? Promise.reject(new ApiError('notFound', 'no such entry'))
       : Promise.resolve(e);
+  }
+
+  private policy: AuditKept = {
+    domain: 'audit',
+    unit: 'month',
+    class: 37,
+    default: 13,
+    classes: [13, 25, 37, 61, 84],
+    floor: '',
+    converging: false,
+  };
+
+  private floorOf(months: number): string {
+    const d = new Date(this.now());
+    return new Date(d.setUTCMonth(d.getUTCMonth() - months)).toISOString();
+  }
+
+  kept(): Promise<AuditKept> {
+    return Promise.resolve({ ...this.policy, floor: this.floorOf(this.policy.class) });
+  }
+
+  keep(months: number, confirm?: string): Promise<AuditKept> {
+    const was = this.policy.class;
+    const floor = this.floorOf(months);
+    if (months < was && confirm !== `${String(was)}@${String(months)}`) {
+      const hint = {
+        reason: 'retention.audit.confirm',
+        confirm: `${String(was)}@${String(months)}`,
+        floor,
+        entries: 12_345,
+        more: false,
+        back_days: 7,
+      };
+      return Promise.reject(new ApiError('conflict', 'entries would go', { detail: { hint } }));
+    }
+    const { backUntil, ...rest } = this.policy;
+    const until = new Date(this.now() + 7 * 86_400_000).toISOString();
+    this.policy = {
+      ...rest,
+      class: months, // All is back with the time from before.
+      ...(months < was
+        ? { backUntil: until }
+        : backUntil !== undefined && months < 37
+          ? { backUntil }
+          : {}),
+    };
+    return this.kept();
   }
 
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {
