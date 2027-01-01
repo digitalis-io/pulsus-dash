@@ -128,7 +128,8 @@ export interface Api {
    * `detail.hint.reason` `share` and that number as `boards` (IA-029).
    */
   getBoardTree(tenant: string, signal?: AbortSignal): Promise<BoardTree>;
-  createFolder(tenant: string, title: string, parent: string): Promise<Folder>;
+  /** `uid`: of the caller's choice; `conflict` with the hint `uid_taken` when it is in use. */
+  createFolder(tenant: string, title: string, parent: string, uid?: string): Promise<Folder>;
   updateFolder(tenant: string, uid: string, change: FolderChange): Promise<Folder>;
   /** Its boards and folders move to its parent; no board is deleted. */
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted>;

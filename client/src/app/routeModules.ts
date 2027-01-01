@@ -3,6 +3,7 @@ import { logDecoder } from '../api/http/logDecoder';
 /** Route module importers, shared by the router's `lazy` and by preloading on hover and focus. */
 export const routeModules = {
   boards: () => import('../pages/boards/BoardsPage'),
+  deletedBoards: () => import('../pages/boards/DeletedBoards'),
   board: () => import('../pages/board/BoardPage'),
   boardHistory: () => import('../pages/board/history/HistoryPages'),
   metrics: () => import('../pages/explore/prom/PromPage'),

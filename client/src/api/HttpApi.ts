@@ -295,7 +295,8 @@ function toSpec(s: WireSpec): BoardSpec {
   };
 }
 
-function toBoard(b: WireBoard): Board {
+/** A board from the wire. */
+export function toBoard(b: WireBoard): Board {
   return { ...toSummary(b), etag: b.etag, spec: toSpec(b.spec) };
 }
 
@@ -497,7 +498,10 @@ async function call<T>(request: () => Promise<Result<T>>, ok: number): Promise<T
       throw new ApiError('conflict', error.message, {
         detail: { hint: { ...error.hint, ...counts } },
       });
+    if (reason === 'uid_taken')
+      throw new ApiError('conflict', messageOf(r.error, status), { detail: { hint: { reason } } });
   }
+  if (status === 403) throw new ApiError('forbidden', messageOf(r.error, status));
   if (status === 503) throw new ApiError('unavailable', messageOf(r.error, status));
   throw new ApiError('unknown', messageOf(r.error, status));
 }
@@ -771,9 +775,9 @@ export class HttpApi implements Api {
     return required(await call(() => this.client.GET('/api/dash/v1/board-tree', init), 200));
   }
 
-  async createFolder(tenant: string, title: string, parent: string): Promise<Folder> {
+  async createFolder(tenant: string, title: string, parent: string, uid?: string): Promise<Folder> {
     this.checkTenant(tenant);
-    const body = { title, parent };
+    const body = { title, parent, ...(uid === undefined ? {} : { uid }) };
     return required(await call(() => this.client.POST('/api/dash/v1/folders', { body }), 201));
   }
 

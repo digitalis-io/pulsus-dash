@@ -56,6 +56,7 @@ import {
 import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import pages from '../pages.module.css';
+import { RULE_STATE_HEALTH, RuleStateMark } from './RuleStateMark';
 import styles from './Alerts.module.css';
 import { download } from './download';
 import { FilterCombo } from './FilterCombo';
@@ -163,18 +164,6 @@ const CLEARED: Pick<RuleListParams, 'board' | 'team' | 'folder' | 'kind' | 'seve
   severity: 'all',
 };
 
-/** The health encoding of a rule state (T02-004): its glyph and colour, never colour alone. */
-const RULE_STATE_HEALTH: Readonly<Record<RuleState, State>> = {
-  normal: 'ok',
-  pending: 'watch',
-  firing: 'failing',
-  resolved: 'ok',
-  nodata: 'unknown',
-  nolines: 'unknown',
-  error: 'degraded',
-  paused: 'unknown',
-};
-
 /**
  * A rule's state as a glyph, its name and the count of its instances in it (`■ firing · 3`). A
  * list item of a previous release's replica has no state: it is shown as unavailable (`—`).
@@ -192,15 +181,8 @@ export function RuleStateTag({ rule }: { readonly rule: AlertRuleListItem }): JS
       </span>
     );
   }
-  const e = StateEncoding[RULE_STATE_HEALTH[state]];
-  const name = ta(`alerts.state.${state}`);
   const n = state === 'normal' || state === 'nolines' ? 0 : (rule.counts?.[state] ?? 0);
-  return (
-    <span className={cx(styles['stateTag'], e.className)} data-rule-state={state}>
-      <span aria-hidden="true">{e.glyph}</span>
-      {n > 0 ? ta('alerts.rules.stateCount', { name, n }) : name}
-    </span>
-  );
+  return <RuleStateMark state={state} n={n} />;
 }
 
 /**

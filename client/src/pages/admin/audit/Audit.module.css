@@ -4,6 +4,7 @@
 .list {
   --columns: var(--space-5) calc(var(--space-6) + var(--space-1)) 0 minmax(0, 1fr)
     calc(var(--space-16) * 3) var(--space-12);
+  --acts: ;
 }
 
 .list .opened {

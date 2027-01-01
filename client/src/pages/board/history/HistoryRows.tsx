@@ -4,6 +4,8 @@ import type { BoardHistoryEvent, BoardVersionInfo } from '../../../api/boardHist
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { IconButton } from '../../../kit/IconButton';
+import { Tooltip } from '../../../kit/Tooltip';
 import { AreaGlyph, FolderGlyph } from '../../../shell/tree/FolderGlyph';
 import { boardHistoryMessages } from '../../../i18n/messages.boardHistory';
 import { sentences, together, type Sentence } from '../../shared/history/changeText';
@@ -26,6 +28,8 @@ export interface RowContext {
   /** What one version changed, in full. */
   readonly isWhole: (v: BoardVersionInfo) => boolean;
   readonly toggleWhole: (v: BoardVersionInfo) => void;
+  /** Asks to restore it; null: nobody may, or the board is deleted. */
+  readonly onRestore: ((v: BoardVersionInfo) => void) | null;
 }
 
 /** A longer note opens with the row. */
@@ -167,12 +171,23 @@ export function VersionRow({
         </div>
         <Who author={v.author} context={context} />
         <At to={v.createdAt} context={context} />
+        {context.onRestore !== null && !isLive && (
+          <span className={cx(styles['acts'])}>
+            <Tooltip label={tbh('restore')} placement="bottom end">
+              <IconButton
+                icon="history"
+                aria-label={tbh('restore.it', { n: v.version })}
+                onPress={() => context.onRestore?.(v)}
+              />
+            </Tooltip>
+          </span>
+        )}
       </div>
       {isOpen && (
         <div id={id} className={cx(styles['facts'])}>
           {isLong && <p className={cx(styles['wholeNote'])}>{v.message}</p>}
           {!(kind !== 'save' && left === 1) && (
-            <ul>
+            <ul className={cx(styles['list'])}>
               {rest.map((s, i) => (
                 <li key={i}>
                   <Fact s={s} />

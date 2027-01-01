@@ -72,7 +72,7 @@ function What({
   const more = e.facts?.more ?? 0;
   if (facts.length === 0 && words.length === 0) return null;
   return (
-    <ul>
+    <ul className={cx(rows['list'])}>
       {facts.map((s, i) => (
         <li key={i}>
           <Fact s={s} />

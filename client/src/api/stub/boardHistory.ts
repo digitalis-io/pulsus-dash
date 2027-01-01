@@ -7,10 +7,16 @@ import type {
   BoardChange,
   BoardHistoryApi,
   BoardHistoryEvent,
+  BoardRestore,
+  BoardRestorePreview,
+  BoardReturn,
+  BoardReturned,
   BoardVersionInfo,
   BoardVersionList,
+  DeletedBoard,
+  DeletedBoardList,
 } from '../boardHistory';
-import { ApiError, type BoardSpec, type PanelSpec } from '../types';
+import { ApiError, type BoardSpec, type PanelSpec, type SaveResult } from '../types';
 
 type Author = BoardVersionInfo['author'];
 
@@ -27,9 +33,15 @@ interface Happened {
   readonly isPrivate: boolean;
 }
 export type StubEntry =
-  | (Happened & { readonly kind: 'save'; readonly spec: BoardSpec; readonly message?: string })
+  | (Happened & {
+      readonly kind: 'save';
+      readonly spec: BoardSpec;
+      readonly message?: string;
+      readonly restoredFrom?: number;
+    })
   | (Happened & { readonly kind: 'move'; readonly from: StubPlace; readonly to: StubPlace })
-  | (Happened & { readonly kind: 'delete'; readonly from: StubPlace });
+  | (Happened & { readonly kind: 'delete'; readonly from: StubPlace })
+  | (Happened & { readonly kind: 'undelete'; readonly to: StubPlace });
 
 /** What the history reads of the stub's boards. */
 export interface StubBoards {
@@ -49,6 +61,17 @@ export interface StubBoards {
   isPrivate(uid: string): boolean;
   /** The file that a version was imported from. */
   importName(uid: string, version: number): Promise<string | undefined>;
+  /** The last deleted first. */
+  deleted(): readonly DeletedBoard[];
+  bringBack(uid: string, how: BoardReturn): Promise<BoardReturned>;
+  /** Saves it as a restore of version `from`. */
+  restore(
+    uid: string,
+    etag: string,
+    spec: BoardSpec,
+    from: number,
+    message?: string,
+  ): Promise<SaveResult>;
 }
 
 const PAGE = 50;
@@ -351,6 +374,56 @@ export class StubBoardHistory implements BoardHistoryApi {
     });
   }
 
+  /** The stub's rules stay as they are: none is named. */
+  async previewRestore(uid: string, n: number, signal?: AbortSignal): Promise<BoardRestorePreview> {
+    const { then, live } = await this.both(uid, n);
+    signal?.throwIfAborted();
+    const isSame = same(live.spec, then.spec);
+    return structuredClone({
+      version: n,
+      same: isSame,
+      private:
+        !isSame && then.info.private && !this.boards.isPrivate(uid) && !(await this.seen(uid, n)),
+      changes: { items: stubChanges(live.spec, then.spec), more: 0 },
+      rules: { items: [], hidden: false },
+    });
+  }
+
+  async restore(uid: string, n: number, etag: string, how: BoardRestore): Promise<SaveResult> {
+    const { then } = await this.both(uid, n);
+    if ((await this.previewRestore(uid, n)).private && how.showPrivate !== true)
+      throw new ApiError('conflict', 'stub: the version was written in private', {
+        detail: { hint: { reason: 'private' } },
+      });
+    return this.boards.restore(uid, etag, then.spec, n, how.message);
+  }
+
+  deleted(q: string, _cursor?: string, signal?: AbortSignal): Promise<DeletedBoardList> {
+    signal?.throwIfAborted();
+    const all = this.boards.deleted();
+    const items = all.filter((b) => b.title.toLowerCase().includes(q.toLowerCase()));
+    return Promise.resolve(structuredClone({ items }));
+  }
+
+  bringBack(uid: string, how: BoardReturn): Promise<BoardReturned> {
+    return this.boards.bringBack(uid, how);
+  }
+
+  /** It was live when the board came to Shared. */
+  private async seen(uid: string, n: number): Promise<boolean> {
+    const { events } = await this.past(uid);
+    return events.some((e) => e.kind === 'move' && e.toArea === 'shared' && e.version === n);
+  }
+
+  private async both(uid: string, n: number): Promise<{ then: Version; live: Version }> {
+    const { versions } = await this.past(uid);
+    const [live] = versions;
+    const then = versions.find((v) => v.info.version === n);
+    if (then === undefined || live === undefined || this.boards.head(uid)?.deleted !== false)
+      throw new ApiError('notFound', `version ${String(n)} of ${uid} not found`);
+    return { then, live };
+  }
+
   /** Newest first. */
   private async past(uid: string): Promise<Past> {
     const { seed, journal, person: author } = this.boards;
@@ -386,8 +459,8 @@ export class StubBoardHistory implements BoardHistoryApi {
           version: e.version,
           at: e.at,
           author,
-          ...place('from', e.from),
-          ...(e.kind === 'move' ? place('to', e.to) : {}),
+          ...('from' in e ? place('from', e.from) : {}),
+          ...('to' in e ? place('to', e.to) : {}),
         });
         continue;
       }
@@ -401,7 +474,9 @@ export class StubBoardHistory implements BoardHistoryApi {
           author,
           schemaVersion: 1,
           private: e.isPrivate,
-          source: importName === undefined ? 'ui' : 'import',
+          source:
+            importName !== undefined ? 'import' : e.restoredFrom !== undefined ? 'restore' : 'ui',
+          ...(e.restoredFrom === undefined ? {} : { restoredFrom: e.restoredFrom }),
           ...(importName === undefined ? {} : { importName }),
           ...(e.message === undefined ? {} : { message: e.message }),
           ...(prev === undefined ? {} : { changes: { items: stubChanges(prev, e.spec), more: 0 } }),

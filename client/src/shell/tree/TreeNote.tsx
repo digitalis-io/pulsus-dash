@@ -9,12 +9,13 @@ import type { Moved } from './moves';
 import { tt } from './text';
 import styles from './BoardTree.module.css';
 
-export interface Note {
+/** `U`: what Undo takes back. */
+export interface Note<U = Moved> {
   readonly text: string;
-  readonly undo?: Moved;
+  readonly undo?: U;
 }
 
-export const NO_NOTE: Note = { text: '' };
+export const NO_NOTE: Note<never> = { text: '' };
 
 /** An Undo that waits for an answer nobody was asked for: it is offered again. */
 export const unfinished = (undo: Moved): Note => ({
@@ -26,19 +27,19 @@ export const unfinished = (undo: Moved): Note => ({
 export const NOTE_MS = 6_000;
 export const UNDO_MS = 8_000;
 
-export function TreeNote({
+export function TreeNote<U = Moved>({
   note,
   shown,
   over,
   onUndo,
   onEnd,
 }: {
-  note: Note;
+  note: Note<U>;
   /** Boards is open. The line is always in the page, so that a screen reader hears its first text too. */
   shown: boolean;
   /** On a page, not in the menu: how the line lies over it. */
   over?: string;
-  onUndo: (moved: Moved) => void;
+  onUndo: (moved: U) => void;
   onEnd: () => void;
 }) {
   const [held, setHeld] = useState({ pointer: false, focus: false });

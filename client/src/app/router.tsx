@@ -197,6 +197,14 @@ export function createRoutes(deps: RouterDeps): RouteObject[] {
               lazy: () => routeModules.boards().then((m) => ({ Component: m.BoardsPage })),
             },
             {
+              id: 'deletedBoards',
+              path: 'deleted-boards',
+              lazy: () =>
+                routeModules.deletedBoards().then((m) => ({
+                  Component: needs('board.write', 'role.editor', 'boards.deleted', m.DeletedBoards),
+                })),
+            },
+            {
               id: 'board',
               path: 'board/:uid',
               // The chart route's own warm-up (#649): the tenant loader is not run again on a

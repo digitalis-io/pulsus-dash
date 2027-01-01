@@ -65,6 +65,52 @@ test.describe('e2e:board-history', () => {
     await expect(row(page, 14)).not.toContainText('Live');
   });
 
+  test('a version is restored with the keyboard, and Undo takes it back', async ({ page }) => {
+    // A style sheet that is taken into another one mustn't lose its pictures.
+    const missing: string[] = [];
+    page.on('response', (r) => {
+      if (r.status() === 404) missing.push(r.url());
+    });
+    await open(page, '/t/demo/board/b-1/history');
+    await expect(row(page, 14).getByRole('button', { name: /^Restore/ })).toHaveCount(0);
+    const restore = row(page, 13).getByRole('button', { name: 'Restore version 13…' });
+    await restore.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Restore version 13?' });
+    await expect(dialog).toContainText('Request rate gets its earlier query back');
+    await dialog.getByLabel('Why? (optional)').fill('quieter');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(row(page, 15)).toContainText('Restored version 13');
+    await expect(row(page, 15)).toContainText('quieter');
+    await expect(row(page, 15)).toContainText('Live');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(row(page, 16)).toContainText('Restored version 14');
+    expect(missing).toEqual([]);
+    await expect(list(page)).toBeFocused();
+  });
+
+  for (const theme of ['dark', 'light'] as const)
+    for (const width of [1440, 390])
+      test(`the dialog of a restore reads well: ${theme}, ${String(width)} px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript((t) => {
+          localStorage.setItem('pulsus-dash.theme', t);
+        }, theme);
+        await open(page, '/t/demo/board/b-1/history');
+        await row(page, 5)
+          .getByRole('button', { name: /^Restore/ })
+          .click();
+        const dialog = page.getByRole('dialog', { name: 'Restore version 5?' });
+        await expect(dialog.getByRole('button', { name: 'Restore' })).toBeEnabled();
+        await animationsDone(page);
+        const r = await new AxeBuilder({ page }).include('[role=dialog]').withTags(TAGS).analyze();
+        expect(r.violations.map((v) => v.id)).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath('dialog.png') });
+      });
+
   for (const theme of ['dark', 'light'] as const)
     for (const width of [1440, 1000, 390])
       test(`reads well for everyone: ${theme}, ${String(width)} px`, async ({ page }) => {

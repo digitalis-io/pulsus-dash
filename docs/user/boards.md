@@ -93,7 +93,7 @@ goes back to the field. **Escape** clears the search. The boards that the page k
 Edit mode. A name is required and can be at most 200 characters. **New folder** and **Import dashboards…** are beside it. All three start with the folder on the page.
 
 **Rename** in a row's menu is saved against the latest version of the board, so it never undoes someone else's change. If the board changed while the dialog was open,
-the dialog says so; **Save** again renames the latest version. **Delete…** removes the board and its versions from the list, and asks again if the board changed meanwhile.
+the dialog says so; **Save** again renames the latest version. **Delete…** takes the board with its versions out of the list, and asks again if the board changed meanwhile. It can be [brought back](#deleted-boards).
 
 - After **Move to…**, **Undo** shows at the foot of the page for 8 seconds.
 - An address of a folder that isn't there for you says **This folder can't be opened**. If it was deleted, what was in it is in the folder that was around it. Choose
@@ -150,6 +150,19 @@ Stars and recent boards start empty.
   **Move the board to Shared…** moves the board first and then links the rule to the panel.
 - If a board goes to Personal while its alert window is open, the window stays with what you typed, and says that the rule will have no link.
 
+## Deleted boards
+
+**Deleted boards** on the Boards page lists the boards that were deleted, the last one first, for everyone who may edit boards. Each row says where the board was, when it was deleted and by whom, if that is known. Its name opens [its history](#the-history-of-a-board).
+Type a part of a name to find one, without its accents if you like; where not every deleted board is on the page yet, type accented letters as they are written. **Show older** at the end brings more. In a narrow window a row has where, when and by whom below the name.
+
+**Bring back** puts a board into the folder it was in, with its versions, its stars, its link and its links to alert rules. The row stays and says where the board is now, with **Open**.
+
+- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, or you choose another place for it after that, the folder that was made stays where it is, and the page says so; delete it if you don't need it. If a folder of that name is there already, choose that one.
+- **Link is taken by “…”**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
+- **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
+- A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.
+- If somebody else has brought it back meanwhile, the page says that it isn't deleted any more. If no answer comes, it says that this isn't known; you can press again, nothing happens twice.
+
 ## The history of a board
 
 **History**, beside **Share** on a board and in the menu of a board in the lists, shows who changed it, when, and what, the newest first and by day. Everyone who can open the board can read it.
@@ -173,6 +186,19 @@ A save with a note, the first version and the live one always have a row of thei
 - What was written while the board was in somebody's Personal area only its author sees; a line at the end says which versions those are. The one that was there when the board came to Shared everybody
   sees, as "The board as it was when it was shared".
 - "Changed the board" stands where it isn't known what a save changed, "Changed. The version before can't be read." where that one was made by a newer release or is broken.
+
+### Restore an earlier version
+
+If you may edit boards, each version but the live one has a clock with an arrow at its end: **Restore version 3…**. The versions of several saves in one row have it once you open the row. It opens a window that says what would become of the board before
+anything happens: which panels go away or come back, which get an earlier query or look back, and what else changes.
+
+- **Alert rules** that were made from a panel that goes away, or whose panel gets another query, are named with it. They go on checking with their own queries. Rules that you can't see are mentioned without names.
+- **Why? (optional)** is the note of the new version in the history.
+- **Restore** saves the board as it was then, as a new version: nothing is taken out of the history. The line at the foot of the page then offers **Undo**, which makes the version before live again and links the alert rules to their panels again. Later you can restore that version from the list.
+- If somebody saves the board while the window is open, nothing is restored yet: the window says who it was and shows what would change now. The button then reads **Restore over version 15** and takes a press of its own, a moment later: a second click that was meant for the first question does nothing.
+- A version written in your Personal area, on a board that is in Shared now: the window says that everyone who can open the board will see it, and the button reads **Restore and show it**.
+- If no answer comes, the window says that it isn't known whether the version was restored; the list behind it is read again and shows it. Pressing again never restores it twice.
+- A version that was made by a newer release, or that breaks today's rules for boards, can't be restored; the window says which it is.
 
 ## Viewing a board
 
@@ -2021,7 +2047,7 @@ If their version has settings of a newer version of the app, yours can't be save
   repeated panels, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers on the pages under Query, the anomaly strip of a
-  collapsed section, tag suggestions, viewing or restoring old versions, and permissions (everyone
+  collapsed section, tag suggestions, viewing old versions, and permissions (everyone
   can edit every board).
 
 ## Design references
