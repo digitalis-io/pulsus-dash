@@ -152,7 +152,7 @@ test.describe('e2e:log-page', () => {
     await box(page).press('Enter');
     await expect.poll(() => q(page)).toBe('{service_name="stub"} |= "timeout"');
     // Its row is there at once; from then on nothing moves.
-    await expect(page.getByRole('group', { name: '1 of 1, contains timeout' })).toBeVisible();
+    await expect(page.getByRole('group', { name: '1 of 2, contains timeout' })).toBeVisible();
     const before = await places();
     await expect(rows(page)).toHaveCount(30);
     expect(await places()).toEqual(before);

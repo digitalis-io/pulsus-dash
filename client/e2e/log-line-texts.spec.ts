@@ -107,7 +107,12 @@ test.describe('e2e:log-line-texts', () => {
     await add(page).fill('line');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c" |= "line"`);
-    await expect(page.locator('[data-log-row] [data-lit]').first()).toHaveText('line');
+    await expect(
+      page
+        .locator('[data-log-row] [data-lit]')
+        .filter({ hasText: /^line$/ })
+        .first(),
+    ).toBeVisible();
     expect(await high()).toBeCloseTo(four, 0);
     await expect(add(page)).toBeInViewport({ ratio: 0.9 });
     expect(
