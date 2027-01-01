@@ -71,6 +71,22 @@ describe('unit:map-layout', () => {
     expect(mapOf(own).boxes[1]).toMatchObject({ look: 'failed', seen: null });
   });
 
+  it('calls that may have been to it are told: a box that may be worse off than it looks', () => {
+    // 100 calls of the sample are its own; `count` may be of all there were.
+    const calls = (untold: { count: number; failed: number }, own: Node = {}, count = 100) =>
+      mapOf(madeCalls({ a: {}, b: { ...own, untold } }, { 'a>b': { count } })).boxes[1];
+    expect(calls({ count: 300, failed: 0.9 })).toMatchObject({
+      look: 'untold',
+      untold: { count: 300, failed: 0.9, most: 0.675 },
+    });
+    // If all were its own it would still be well, or there are too few to say.
+    expect(calls({ count: 4, failed: 1 })).toMatchObject({ look: null, untold: { count: 4 } });
+    expect(calls({ count: 40, failed: 1 }, {}, 10)?.look).toBeNull();
+    expect(calls({ count: 300, failed: 0 })?.look).toBeNull();
+    // What is known of it comes first.
+    expect(calls({ count: 300, failed: 1 }, { failed: 0.5 })?.look).toBe('failed');
+  });
+
   it('without a day before only failures count', () => {
     const [a, b] = mapOf(madeCalls({ a: { failed: 0.3 }, b: { p95_ns: 900e6 } }, {})).boxes;
     expect([a?.look, b?.look]).toEqual(['failed', 'slow']);
@@ -210,6 +226,15 @@ describe('joined to 60', () => {
     );
   });
 
+  it('what may have been to several is never added up', () => {
+    const nodes = Object.fromEntries(
+      Array.from({ length: 61 }, (_, i) => [`n${String(i)}`, { untold: { count: 3, failed: 1 } }]),
+    );
+    const f = fold(mapOf(madeCalls(nodes, {})), null, []);
+    expect(f.boxes.filter((b) => b.of.length > 0).map((b) => b.untold)).toEqual([null]);
+    expect(f.boxes.some((b) => b.of.length > 0 && b.few)).toBe(true);
+  });
+
   it('never over 60, and a joined box says what is in it', () => {
     const all = Object.fromEntries(
       Array.from({ length: 300 }, (_, i) => [`p${String(i)}`, { failed: 0.01 * (i % 90) }]),
@@ -345,6 +370,17 @@ describe('unit:sentences, the map', () => {
       ['b'],
       0,
     ]);
+  });
+  it('nobody is known to have taken calls that fail: whom they may have been to', () => {
+    const nodes = {
+      a: {},
+      b: { untold: { count: 300, failed: 1 } },
+      c: { untold: { count: 300, failed: 1 } },
+      lost: { value: null, recorded: false, failed: 1, count: 300 },
+    };
+    const m = mapOf(madeCalls(nodes, { 'a>b': {}, 'a>c': {}, 'a>lost': { failed: 1 } }));
+    const s = saidOf(m);
+    expect(s.t === 'look' && [s.box.key, names(s.maybe), s.more]).toEqual(['!  ', ['b', 'c'], 0]);
   });
   it('no box stands out, but calls fail: those, the most of them first', () => {
     const lines = {

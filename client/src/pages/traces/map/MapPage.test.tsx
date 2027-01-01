@@ -125,6 +125,37 @@ describe('unit:map-page', () => {
     expect(side().getByText(/^Its callers see 28 % of these calls fail/)).toBeInTheDocument();
   });
 
+  it('a box that may be worse off than it looks says so, and what is missing is said above', async () => {
+    const api = answers({
+      ...madeCalls(
+        {
+          shop: {},
+          bank: { untold: { count: 300, failed: 0.9 } },
+          lost: { value: null, recorded: false, failed: 0.9, count: 300 },
+        },
+        { 'shop>bank': {}, 'shop>lost': { failed: 0.9, count: 300 } },
+      ),
+      completeness: {
+        truncated: false,
+        warnings: [],
+        infos: [
+          "300 calls have no step of who took them, and it isn't known who was called; 270 failed",
+        ],
+      },
+    });
+    const { user } = renderApp(page(), { api });
+    await map();
+    expect(sentence()).toHaveTextContent(
+      '90 % of the calls that nobody is known to have taken fail. They may have been to bank.',
+    );
+    expect(screen.getByText(/^300 calls have no step of who took them/)).toBeInTheDocument();
+    await user.click(box(/^bank, perhaps 67 % failed, 1\/s$/));
+    await settled();
+    expect(
+      side().getByText(/^300 more calls may have been to it, and 90 % of them failed/),
+    ).toBeInTheDocument();
+  });
+
   it('a message is only sent: nobody is said to wait for it', async () => {
     renderApp(page('&focus="made-up-orders"&into="made-up-events"'));
     await map();
