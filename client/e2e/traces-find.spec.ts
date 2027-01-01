@@ -273,6 +273,7 @@ test.describe('e2e:traces-find', () => {
       await box(page, 'duration').click();
       expect(await found()).toEqual([]);
       await page.keyboard.press('Escape');
+      await expect(dialog(page)).toHaveCount(0);
       await page.keyboard.press('Shift+T');
       await expect(page.getByRole('grid')).toBeVisible();
       expect(await found()).toEqual([]);
