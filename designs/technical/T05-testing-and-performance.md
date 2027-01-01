@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.300-rc · 2027-01-01 |
+| **Version** | 1.301-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1398,12 +1398,13 @@ the merge train), nightly (release blocker).
 | `itest:audit-refusals-no-lock` | #992: 2,000 refusals are answered while the audit log's lock is held, and then all are counted | PR | yes |
 | `itest:audit-refused-nobody` | #992: No e-mail, password or token that was sent is in an entry, an answer or the log; whoever is known has their id; administrators alone read it, by the filters | PR | yes |
 | `itest:audit-refusals-stop` | #992: A server that stops writes what it counted, without an address while `server.trusted_proxies` isn't set | PR | yes |
-| `unit:audit-api`, `unit:audit-params` | #992: What the page asks the server, with each filter and without an end while the time is up to now; an export that is given only when its last line is there; the filters in the address and back | PR | yes |
+| `unit:audit-api`, `unit:audit-params` | #992: What the page asks the server, with each filter and without an end while the time is up to now; an export that is given only when its last line is there; the filters in the address and back; how long it is kept, with the confirmation as it came | PR | yes |
 | `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused` | #992: A whole sentence for every action, named and not; the exact change as each kind of diff has it: what is now, what was only where that is known, what is empty, times and pairs only where there are some, how much is left out; every place in every spec of the API by its right number or name; refused attempts, one and many, known, unknown and of others, their reasons and addresses | PR | yes |
 | `unit:audit-page`, `unit:audit-links` | #992: The list by day, older ones, each filter asked for once, a late answer, failed reads, both reasons of what is withheld, no permission, sign-in off, the export and its end; the ways in from a board, a rule, a user, an account and a token | PR | yes |
-| `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024 and 1280 px | PR | yes |
-| `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export | PR | yes |
-| `golden:audit` | #992: The list with an entry open, what is withheld and nothing found, in both themes, wide and on a phone | PR | yes |
+| `unit:audit-keep` | #992, ENT-017: A shorter time is sent as sure only after it was told what goes, from when, how many and until when it comes back; asked anew for another choice and after a change by somebody else; lost, late and old answers; the way back after a reload and for others; no button without the permission, and a 403 | PR | yes |
+| `e2e:audit` | #992, ENT-018: on the stub: by the keyboard from Admin to the exact change and to one thing; the saved file; a shorter time told, hidden and brought back; axe in both themes; nothing wider than the window, and no button under 24 px, at 390, 768, 1024, 1280 and 1440 px | PR | yes |
+| `e2e:audit-http` | #992, ENT-018: with the server and PostgreSQL, sign-in on: a board that a person makes and deletes and a program changes is found by each filter, and is in the export; a shorter time is told, done, seen in another window and brought back | PR | yes |
+| `golden:audit` | #992: The list with an entry open, what is withheld, nothing found, and a shorter time asked about and done, in both themes, wide and on a phone | PR | yes |
 | `itest:audit-retention` | #992: The audit log's class longer and shorter over 40 months and two organisations: what the 409 says, hidden at once, taken back whole and in steps, too late; a month goes only when nobody keeps it; the cut continues the chain; `itest:audit-administrators`: no token changes it | PR | yes |
 | `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
 | `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day; a dump of the data alone keeps a policy (needs `pg_dump`) | PR | yes |
@@ -2512,3 +2513,4 @@ Meta-testing:
 | 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
 | 1.299-rc | 2027-01-01 | #992: §7.1 `unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-links`, `e2e:audit`, `e2e:audit-http`, `golden:audit` |
 | 1.300-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore`, `itest:audit-cuts-migration` |
+| 1.301-rc | 2027-01-01 | #992: §7.1 `unit:audit-keep`; `unit:audit-api`, `e2e:audit`, `e2e:audit-http` and `golden:audit` have how long the log is kept |

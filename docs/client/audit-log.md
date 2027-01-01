@@ -9,6 +9,7 @@
 | `AuditRows.tsx` | A row, and what it opens. Its parts and its look are those of a board's history (`pages/shared/history/`) |
 | `auditText.ts`, `exactly.ts`, `refused.ts`, `words.ts`, `i18n/messages.audit.ts` | An entry in words; the exact change; refused attempts |
 | `Linked.tsx` | The entry of the address that the list doesn't have, read by its id |
+| `useAuditKeep.tsx`, `KeepDialog.tsx` | How long the log is kept, for who has `retention.write`: the button and the line under the filters; the dialog, loaded when it is opened |
 | `state/useAuditParams.ts` | The filters and the open entry in the address, by the names that the API has for them. What can't be one counts as absent; an id that only the server refuses is told as a wrong address |
 | `api/audit.ts`, `api/http/audit.ts`, `api/stub/audit.ts` | `Api.audit()`, loaded with the page |
 | `pages/shared/useToAudit.ts` | The way in from elsewhere, null without the permission: the last 30 days, with one filter |
@@ -22,8 +23,10 @@
 - **Two reasons for `withheld`:** of a silence it is the redaction policy, of everything else the Personal area. The answer doesn't name them; the kind of thing does.
 - **Refused attempts** (`refused.ts`) have sentences of their own, for one and many, known, unknown and "others". A new reason needs a word in `auditReasons`, else it is taken for the name of a permission.
 - **The export** is read by the page, and the file saved by it once the last line is there (`isWholeExport`). A download by the browser itself couldn't tell a cut file behind a proxy that hides the cut, nor say why the server refused one. The price: the page must stay open. The browser holds the file, large ones on its disk.
+- **A shorter time** (`KeepDialog`) is sent without `confirm` first. What the server's 409 says goes is told, and the next press sends its `hint.confirm` as it came. Another choice, or a 409 that can't be told whole, drops it. Without an answer the policy is read: if it has the chosen time, it is done; else the same press sends the same again.
+- **How long it is kept is the server's word:** the line has the class as last read, not as it was chosen here. It is read on opening, on Refresh, when the window gets the focus and after each change, and when the class is another one the list is read again.
 
 ## Tests
 
-`unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-links`; `e2e:audit` on the stub, `e2e:audit-http` with the server; `golden:audit`.
-The stub's entries are made up (`StubAudit`); tests replace them with `reset`.
+`unit:audit-api`, `unit:audit-params`, `unit:audit-words`, `unit:audit-exactly`, `unit:audit-refused`, `unit:audit-page`, `unit:audit-keep`, `unit:audit-links`; `e2e:audit` on the stub, `e2e:audit-http` with the server; `golden:audit`.
+The stub's entries are made up (`StubAudit`); tests replace them with `reset`. Three are older than 13 months, for a shorter time to hide.

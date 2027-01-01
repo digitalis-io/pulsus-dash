@@ -111,4 +111,55 @@ test.describe('e2e:audit-http', () => {
     await expect(rows(page).first()).toContainText('Exported the audit log');
     await expect(rows(page).first()).toContainText('as a table');
   });
+
+  test('kept for a shorter time: told first, then hidden, seen by another window, and brought back', async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page, ADA, '/t/demo/admin');
+    const put = (data: object) => page.request.put('/api/dash/v1/retention/audit', { data });
+    // Longer needs no question; what a run before left is taken back with it.
+    expect((await put({ class: 25 })).status()).toBe(200);
+    await page.goto('/t/demo/admin/audit');
+    const dialog = page.getByRole('dialog', { name: 'How long the audit log is kept' });
+    const choose = async (button: string, months: string): Promise<void> => {
+      await page.getByRole('button', { name: button }).click();
+      await page.getByRole('button', { name: /Keep entries for/ }).click();
+      await page.getByRole('option', { name: `${months} months` }).click();
+      await dialog.getByRole('button', { name: `Keep for ${months} months` }).click();
+    };
+    const sent: unknown[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'PUT') sent.push(r.postDataJSON());
+    });
+    await choose('Keep for 25 months…', '13');
+    // No entry of a new database is that old.
+    await expect(
+      dialog.getByText(/^All entries from before .* \(none now\)\. Until /),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bring them back…' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Hide these entries' }).click();
+    await expect(
+      page.getByText(/^The audit log is kept for 13 months now\. Entries/),
+    ).toBeVisible();
+    expect(sent).toEqual([
+      { class: 13 },
+      { class: 13, confirm: expect.stringMatching(/^25@\d+$/) },
+    ]);
+    await expect(rows(page).first()).toContainText('Changed how long the audit log is kept');
+    await expect(rows(page).first()).toContainText('from 25 to 13 months');
+
+    const other = await (await browser.newContext({ baseURL: SIGN_IN_BFF })).newPage();
+    await signIn(other, ADA, '/t/demo/admin/audit');
+    await expect(other.getByText(/^Entries from before .* are hidden/)).toBeVisible();
+
+    await choose('Bring them back…', '25');
+    await expect(page.getByText('The audit log is kept for 25 months now.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bring them back…' })).toHaveCount(0);
+    await expect(rows(page).first()).toContainText('from 13 to 25 months');
+    await other.getByRole('button', { name: 'Refresh now' }).click();
+    await expect(other.getByRole('button', { name: 'Keep for 25 months…' })).toBeVisible();
+    await expect(other.getByText(/are hidden/)).toHaveCount(0);
+    await other.context().close();
+  });
 });

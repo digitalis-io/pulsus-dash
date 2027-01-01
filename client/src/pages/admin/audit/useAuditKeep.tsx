@@ -100,7 +100,8 @@ export function useAuditKeep({
           {/* Alone: the rest is the same at each reading, but for the minute. */}
           <span role="status">
             {isChanged && data !== undefined && tau('keep.done', { n: data.class })}
-          </span>{' '}
+          </span>
+          {isChanged && ' '}
           {isHidden &&
             tau('keep.hidden', {
               ...dayTime(Date.parse(data.floor), timeZone),

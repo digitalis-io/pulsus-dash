@@ -243,7 +243,7 @@ export const auditMessages = {
   'keep.unread': 'How long the log is kept can’t be read now.',
   'keep.done': 'The audit log is kept for {n} months now.',
   'keep.hidden':
-    'Entries from before {day}, {time} are hidden. They can be brought back until {until}; then they are deleted for good.',
+    'Entries from before {day}, {time} are hidden and can be brought back until {until}.',
   'keep.bring': 'Bring them back…',
 
   wrong: 'The address asks for something that isn’t a filter of the audit log.',

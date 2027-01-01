@@ -1,6 +1,6 @@
 /**
  * `e2e:audit` (ENT-018, #992), on the stub: the audit log with the keyboard, from Admin to the exact change of an entry and to
- * everything about one thing; the export; axe in both themes, and nothing wider than the window from a phone to a desktop.
+ * everything about one thing; the export; how long the log is kept, shorter and back; axe in both themes, and nothing wider than the window from a phone to a desktop.
  */
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
@@ -11,6 +11,20 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const PAGE = '/t/demo/admin/audit?from=now-30d&to=now';
 const RULE = 'Changed the alert rule Checkout error ratio';
 const rows = (page: Page) => page.locator('[data-entry]');
+/** Thirteen months instead of 37, by keyboard, up to the server's question. */
+async function askShorter(page: Page) {
+  await page.getByRole('button', { name: 'Keep for 37 months…' }).focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'How long the audit log is kept' });
+  await dialog.getByRole('button', { name: /Keep entries for/ }).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Keep for 13 months' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText(/^All entries from before 19 Oct 2025.*\(3 now\)/)).toBeVisible();
+  return dialog;
+}
 
 test.describe('e2e:audit', () => {
   test('by keyboard: from Admin to what changed, to all about one thing, and back', async ({
@@ -71,8 +85,42 @@ test.describe('e2e:audit', () => {
     ).toBe('{"end":true,"entries":3}');
   });
 
+  test('by keyboard: kept for a shorter time, which is told first, and brought back', async ({
+    page,
+  }) => {
+    await open(page, '/t/demo/admin/audit?from=2025-09-01T00:00:00Z&to=2025-10-01T00:00:00Z');
+    await expect(rows(page)).toHaveText([/Renamed the folder Archive/]);
+    const dialog = await askShorter(page);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(dialog.getByRole('status').first()).toBeFocused();
+    const hide = dialog.getByRole('button', { name: 'Hide these entries' });
+    await expect(hide).toBeEnabled();
+    await hide.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Keep for 13 months…' })).toBeFocused();
+    await expect(
+      page.getByText(/^The audit log is kept for 13 months now\. Entries/),
+    ).toBeVisible();
+    await expect(rows(page)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Bring them back…' }).focus();
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('button', { name: /Keep entries for/ }).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('37');
+    await page.keyboard.press('Enter');
+    await dialog.getByRole('button', { name: 'Keep for 37 months' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveText([/Renamed the folder Archive/]);
+    await expect(page.getByRole('button', { name: 'Bring them back…' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Keep for 37 months…' })).toBeFocused();
+  });
+
   for (const theme of ['dark', 'light'] as const)
-    test(`axe, ${theme}: the list, an open entry, the export, nothing found`, async ({ page }) => {
+    test(`axe, ${theme}: the list, an open entry, the export, nothing found, a shorter time`, async ({
+      page,
+    }) => {
       await page.addInitScript((t) => {
         localStorage.setItem('pulsus-dash.theme', t);
       }, theme);
@@ -98,9 +146,15 @@ test.describe('e2e:audit', () => {
       await open(page, `${PAGE}&kind=secret`);
       await expect(page.getByText(/^Nobody did this between/)).toBeVisible();
       await check();
+      const dialog = await askShorter(page);
+      await expect(dialog.getByRole('button', { name: 'Hide these entries' })).toBeEnabled();
+      await check();
+      await dialog.getByRole('button', { name: 'Hide these entries' }).click();
+      await expect(page.getByRole('button', { name: 'Bring them back…' })).toBeVisible();
+      await check();
     });
 
-  for (const width of [390, 768, 1024, 1280])
+  for (const width of [390, 768, 1024, 1280, 1440])
     test(`nothing is wider than ${String(width)} px, and every button can be pressed`, async ({
       page,
     }) => {
@@ -111,6 +165,12 @@ test.describe('e2e:audit', () => {
         .first()
         .click();
       await expect(page.getByText('192.0.2.17')).toBeVisible();
+      const dialog = await askShorter(page);
+      await expect(dialog.getByRole('button', { name: 'Hide these entries' })).toBeInViewport({
+        ratio: 1,
+      });
+      await dialog.getByRole('button', { name: 'Hide these entries' }).click();
+      await expect(dialog).toBeHidden();
       const wide = await page.evaluate(() => {
         const main = document.querySelector('main');
         return [
@@ -129,7 +189,9 @@ test.describe('e2e:audit', () => {
             .map(([name]) => name),
         );
       expect(small).toEqual([]);
-      for (const name of ['Export', 'Only this', 'Only terraform'])
+      for (const name of ['Keep for 13 months…', 'Bring them back…', 'Export'])
+        await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 });
+      for (const name of ['Only this', 'Only terraform'])
         await expect(page.getByRole('button', { name }).first()).toBeInViewport({ ratio: 1 });
     });
 });

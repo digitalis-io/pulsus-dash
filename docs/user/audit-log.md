@@ -1,7 +1,7 @@
 # The audit log
 
 For administrators: who changed what, and when (#992). Every change of a board, a rule, a user or a setting is there, every sign-in, silence and acknowledgement. Nobody can change or delete an entry. The log
-keeps 13 months.
+keeps 13 months, or [longer](#how-long-it-is-kept).
 
 Open it from **Admin**, then **Open the audit log**. It shows the last 30 days; the time at the top of the page is for another.
 
@@ -65,6 +65,16 @@ Many refused sign-ins as one person from one address may be somebody guessing. T
 The file is only saved when it is whole. If the export was broken off, the page says so: export again, or choose a shorter time. Two people can't export at once on the same server. Each export is an entry itself.
 
 What the columns are, and how a program does the same, is in [the API guide](../api/audit-log.md#all-of-it-as-a-file).
+
+## How long it is kept
+
+**Keep for 13 months…** above the list says how long entries are kept now, and changes it to 13, 25, 37, 61 or 84 months. It is there for whoever may change that: administrators.
+
+- **Longer** holds from now on. What was deleted before doesn't come back.
+- **Shorter** first tells you what goes: from before which day and time, how many entries that is now, and until when you can bring them back. Only **Hide these entries** does it. If somebody else has changed it meanwhile, you are told again how it is now.
+- **For 7 days a shorter time can be taken back.** The entries are hidden at once. Until then every administrator sees a line above the list that says so, with **Bring them back…**: choose a longer time, and they are in the list again, as far as that time goes back. After the 7 days they are deleted for good.
+
+If the page says that no answer came, send it again; that does no harm. Each change is an entry itself, "Changed how long the audit log is kept". How a program reads it is in [the API guide](../api/audit-log.md#how-long-it-is-kept).
 
 ## While sign-in is off
 
