@@ -226,6 +226,7 @@ type call struct {
 	timeout bool          // send the timeout parameter (range, instant)
 	within  time.Duration // of a list of names or values; 0: Timeouts.Metadata
 	cut     int           // values or series kept by a completion call (MaxValues, or a log call's Limit)
+	data    string        // the member of a completion answer that holds the list; "": data
 	// postOver: a GET whose URL would be longer than maxGetQuery is sent as a POST form instead
 	// (the log calls, #65, #888; the metric label values route takes no POST).
 	postOver bool

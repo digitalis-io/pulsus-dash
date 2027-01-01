@@ -240,8 +240,11 @@ func TestStepsWithout(t *testing.T) {
 			t.Errorf("%s: %s", query, got)
 		}
 	}
-	if got := a.OneOf([]string{`x"`, "5", "true", "1e9"}); got != `(span.a = "x\"" || span.a = "5" || span.a = 5 || span.a = "true" || span.a = true || span.a = "1e9")` {
+	if got, sure := a.OneOf([]string{`x"`, "5", "true", "1e3", "1e400", "-0.50"}); !sure || got != `(span.a = "x\"" || span.a = "5" || span.a = 5 || span.a = "true" || span.a = true || span.a = "1e3" || span.a = 1000 || span.a = "1e400" || span.a = "-0.50" || span.a = -0.50)` {
 		t.Error(got)
+	}
+	if _, sure := a.OneOf([]string{"x", "+Inf"}); sure {
+		t.Error("no query can name an infinite number")
 	}
 	if got := a.Contains(`a.b"`); got != `span.a =~ "(?is).*a\\.b\".*"` {
 		t.Error(got)

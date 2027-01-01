@@ -52,6 +52,7 @@ func (c *fieldsCommon) rawQuery() *string { return c.Query }
 type fieldsRequest struct {
 	fieldsCommon
 	Values *int `json:"values"`
+	Shared bool `json:"shared"`
 }
 
 type fieldValuesRequest struct {
@@ -105,6 +106,10 @@ func (a *analysisRoutes) read(w http.ResponseWriter, r *http.Request, dst any, c
 		s = stretch{*c.From, *c.To}
 		if e = s.check("from", "to", longest); e == nil {
 			e = check(s)
+		}
+		if x, ok := dst.(*fieldsRequest); ok && x.Shared && e == nil {
+			s = s.forAll()
+			e = toBeyond(s.to)
 		}
 	}
 	if e != nil {
@@ -411,25 +416,39 @@ func (a *analysisRoutes) serveFields(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := a.run(r.Context(), key(q.rc, "sample", q.planned.Query, q.stretch.key()), func(ctx context.Context) (any, error) {
-		return a.sampleOf(ctx, a.turns(q.rc), q.planned, q.stretch)
-	})
+	count := func(ctx context.Context) (*fieldsCounted, error) {
+		s, err := a.sampleOf(ctx, a.turns(q.rc), q.planned, q.stretch)
+		if err != nil {
+			return nil, err
+		}
+		return countFields(s), nil
+	}
+	var v any
+	var at time.Time
+	var err error
+	if req.Shared {
+		v, at, err = a.countedOnce(r.Context(), q.rc, q.stretch, "fields", []string{q.planned.Query}, func(ctx context.Context) (any, int, error) {
+			c, err := count(ctx)
+			if err != nil {
+				return nil, 0, err
+			}
+			return c, c.size(), nil
+		})
+	} else {
+		v, err = a.run(r.Context(), key(q.rc, "sample", q.planned.Query, q.stretch.key()), func(ctx context.Context) (any, error) { return count(ctx) })
+	}
 	if err != nil {
 		a.fail(w, r, err, q.planned)
 		return
 	}
-	s := v.(*sample)
-	fields, more := s.Fields(values)
-	out := api.LogqlFieldsResponse{Planned: toAPILogPlanned(q.planned.Wire()), Sample: s.wire(), Fields: make([]api.LogField, len(fields)),
-		MoreFields: more, Completeness: toAPI(s.merged)}
-	for i, f := range fields {
-		out.Fields[i] = toLogField(f)
+	c := v.(*fieldsCounted)
+	out := c.wire(values)
+	out.Planned = toAPILogPlanned(q.planned.Wire())
+	if req.Shared {
+		ms := at.UnixMilli()
+		out.From, out.To, out.AsOf = &q.stretch.from, &q.stretch.to, &ms
 	}
-	if k, lines, ok := s.Level(); ok {
-		f, _ := s.Field(k.Name, k.Source, 0)
-		out.Level = &api.LogLevelField{Field: k.Name, Source: api.LogFieldSource(k.Source), Parsers: toParsers(f.Parsers), Lines: lines}
-	}
-	a.done(r, "logql_fields", q.rc, "lines", s.Lines, "fields", len(fields), "all", s.all, "partial", s.Partial)
+	a.done(r, "logql_fields", q.rc, "lines", c.sample.Lines, "fields", len(out.Fields), "all", c.sample.Exact, "partial", c.sample.Partial, "shared", req.Shared)
 	answerJSON(w, out)
 }
 

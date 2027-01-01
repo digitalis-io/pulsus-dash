@@ -3,9 +3,6 @@ package gateway
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"math"
 	"net/http"
 	"regexp"
@@ -13,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
@@ -29,6 +25,7 @@ type traceListAsk struct {
 	tracesAsked
 	under bool                // of the steps of a query, in its time
 	at    traceplan.Attribute // whose values
+	rules string              // of the redactor
 }
 
 func (req *listNamesRequest) ofTraces() *reqError {
@@ -43,30 +40,32 @@ func unexpectedIf(is bool, pointer, why string) *reqError {
 	return fieldError(pointer, "field.unexpected", why)
 }
 
-func (req *listValuesRequest) ofTraces(p *promReads, r *http.Request) (at traceplan.Attribute, e *reqError) {
+func (req *listValuesRequest) ofTraces(p *promReads, r *http.Request, q *listAsk) *reqError {
 	of := req.Of
-	if e = required("of", of != nil); e == nil {
-		e = firstError(required("of/name", of.Name != nil), unexpectedIf(of.Source != nil, "/of/source", "the attributes of traces have a scope and no source"))
+	if of == nil {
+		return required("of", false)
 	}
-	if e != nil {
-		return at, e
+	if e := firstError(required("of/name", of.Name != nil), unexpectedIf(of.Source != nil, "/of/source", "the attributes of traces have a scope and no source")); e != nil {
+		return e
 	}
 	in := attributeIn{Scope: of.Scope, Key: of.Name}
 	if of.Scope == nil {
 		in = attributeIn{Intrinsic: of.Name}
 	}
-	if at, e = in.read("/of", false); e != nil && (*e.body.Fields)[0].Pointer != "/of/scope" {
+	at, e := in.read("/of", false)
+	if e != nil && (*e.body.Fields)[0].Pointer != "/of/scope" {
 		e = fieldError("/of/name", "field.range", "name must be 1 to 1024 bytes, and without a scope name, kind or status")
 	}
-	return at, firstError(e, p.reserved(r, "of/name", at.Text()))
+	q.traces = &traceListAsk{at: at}
+	return firstError(e, p.reserved(r, "of/name", at.Text()))
 }
 
-// readTraces checks and plans what only a request about traces has.
-func (q *listAsk) readTraces(p *promReads, r *http.Request, req *listRequest) *reqError {
-	if e := firstError(unexpectedIf(req.Metric != nil, "/metric", "metric is for promql"), unexpectedIf(req.Matchers != nil, "/matchers", "matchers are for promql and logql")); e != nil {
-		return e
+// readTraceQuery checks and plans what only a request about traces has. There are no matchers.
+func (p *promReads) readTraceQuery(r *http.Request, req *listRequest, q *listAsk) (*promplan.Matchers, *reqError) {
+	if e := firstError(unexpectedIf(req.Metric != nil, "/metric", "metric is for promql"), unexpectedIf(req.Matchers != nil, "/matchers", "matchers are for promql")); e != nil {
+		return nil, e
 	}
-	t := &traceListAsk{under: req.Query != nil || len(req.Filters) > 0}
+	t := q.traces
 	t.from, t.to = max(1, *req.From), *req.To // at the source 0 is no time at all
 	query := "{ }"
 	if req.Query != nil {
@@ -74,25 +73,29 @@ func (q *listAsk) readTraces(p *promReads, r *http.Request, req *listRequest) *r
 	}
 	var e *reqError
 	if t.planned, e = p.a.q.tracePlanFor(r.Context(), traceplan.Inputs{Query: query, StepMs: 1000, RangeMs: t.to - t.from, Filters: req.Filters}); e != nil {
-		return e
+		return nil, e
 	}
 	var pe *traceplan.PlanError
 	if t.steps, pe = traceplan.StepsOf(t.planned); pe == nil {
 		pe = t.steps.Countable()
 	}
 	if pe != nil {
-		return tracePlanError(pe)
+		return nil, tracePlanError(pe)
 	}
-	q.traces = t
-	return nil
+	t.steps = t.steps.Without(t.at)                                                                  // what is chosen of it leaves the others their numbers
+	t.under = req.Query != nil || len(req.Filters) > 0 || t.at == (traceplan.Attribute{Key: "name"}) // of names the source keeps no list
+	if q.only != nil {
+		q.limit *= 4 // a key may be there in each scope, and a text as several types
+	}
+	m, _ := promplan.ReadMatchers(nil, nil)
+	return m, nil
 }
 
-// overTraces makes q ready to read for rc.
-func (q *listAsk) overTraces(p *promReads, rc *core.RequestCtx) {
-	none, _ := promplan.ReadMatchers(nil, nil)
-	q.window, q.traces.rc = stretch{q.traces.from, q.traces.to}, rc
-	q.promAsk = p.asking(rc, none, q.window)
-	q.pre, q.paced = key(rc, "traces list"), true
+// traceAsking is listAsking for traces. The time is in the keys of what is counted in it.
+func (p *promReads) traceAsking(q *listAsk, w stretch) *promAsk {
+	out := p.asking(q.rc, q.m, w)
+	out.pre, out.paced = key(q.rc, "traces list", q.traces.rules), true
+	return out
 }
 
 // allKey is that of the values of all time, and countsKey of those under the query that also meet more.
@@ -100,6 +103,12 @@ func (q *listAsk) allKey(at traceplan.Attribute) string { return q.key("values",
 func (q *listAsk) countsKey(more string) string {
 	t := q.traces
 	return q.key("counts", t.at.Text(), t.steps.Then("").Query, t.key(), more)
+}
+
+// restsAs is the key of the pause for such a count, whatever minute its time ends in.
+func (q *listAsk) restsAs(what, more string) string {
+	t := q.traces
+	return q.restKey(q.exact, "traces "+what, t.at.Text(), t.steps.Then("").Query, more)
 }
 
 // traceEntries are values as they were read. Their rows have the value in label; the name is their place.
@@ -112,21 +121,8 @@ type traceEntries struct {
 	apart
 }
 
-// placeOf is the place of a value or an attribute by name, with its type or scope, short enough for a cursor.
-func placeOf(text, kind string) string {
-	short := text
-	for n := 256; ; n /= 2 {
-		if b, _ := json.Marshal(short); len(short) <= 256 && len(b) <= 600 {
-			break
-		}
-		short = strings.ToValidUTF8(text[:min(n, len(text))], "")
-	}
-	if short != text {
-		sum := sha256.Sum256([]byte(text))
-		short += "\x00" + base64.RawURLEncoding.EncodeToString(sum[:9])
-	}
-	return short + "\x00" + kind
-}
+// placeOf is the place of a value or an attribute by name, with its type or scope.
+func placeOf(text, kind string) string { return text + "\x00" + kind }
 
 func kindOfPlace(place string) string { return place[strings.LastIndexByte(place, 0)+1:] }
 
@@ -153,12 +149,16 @@ func (q *listAsk) listed(ctx context.Context, query string) (found, error) {
 	if traceplan.LookupTooLong(t.at.Tag(), query) {
 		return found{}, errTooLongAsked
 	}
-	r, err := q.p.a.q.d.PulsusDB.TraceTagValues(ctx, q.rc, pulsusdb.TraceValuesQuery{Tag: t.at.Tag(), Keyword: t.at.Keyword(), Query: query, StartNs: t.from * 1e6, EndNs: t.to * 1e6, Limit: headValues})
+	ask := pulsusdb.TraceValuesQuery{Tag: t.at.Tag(), Keyword: t.at.Keyword(), Query: query, Limit: headValues}
+	if query != "" { // else no time counts, and none is sent
+		ask.StartNs, ask.EndNs = t.from*1e6, t.to*1e6
+	}
+	r, err := q.p.a.q.d.PulsusDB.TraceTagValues(ctx, q.rc, ask)
 	if err != nil {
 		return found{}, err
 	}
 	out := &traceEntries{whole: query == "" && !r.Completeness.Truncated, newest: query != "", apart: apartOf(r.Completeness, len(r.Values), headValues)}
-	if len(r.Values) >= headValues && !out.whole {
+	if r.Seen >= headValues && !out.whole {
 		out.why = api.ListReasonMany
 	} else if out.newest {
 		out.why = api.ListReasonRefused
@@ -214,22 +214,25 @@ var inNumbers = regexp.MustCompile(`(?i)^([0-9.+-]*(e[0-9+-]*)?|t?r?u?e?|f?a?l?s
 func (q *listAsk) lookUp(ctx context.Context) (*traceEntries, time.Time, error) {
 	t, rules := q.traces, &q.p.lists
 	if q.only != nil {
-		more := t.at.OneOf(q.only)
-		return q.currentValues(ctx, q.countsKey(more), func(ctx context.Context) (found, error) {
-			return q.count(ctx, more, q.p.a.within-q.p.a.wait)
+		more, sure := t.at.OneOf(q.only)
+		rest, all := q.restsAs("only", more), q.restsAs("only", "")
+		return q.countedValues(ctx, more, rest, cmp.Or(q.pause(rest), q.labelPause(all)), func(ctx context.Context) (found, error) {
+			return q.restingText(ctx, rest, all, more, func(ctx context.Context) (found, error) {
+				x, err := q.count(ctx, more, q.countTime())
+				if err == nil && !sure {
+					x.v.(*traceEntries).whole = false
+				}
+				return x, err
+			})
 		})
 	}
-	for i := range q.find + "." { // a whole answer for the beginning of the text has them, too
-		if utf8.RuneCountInString(q.find[:i]) >= findFewest {
-			if v, at, ok := q.p.kept.get(q.countsKey(t.at.Contains(q.find[:i])), promListAge); ok && (i == len(q.find) || v.(*traceEntries).whole) {
-				return v.(*traceEntries), at, nil
-			}
-		}
-	}
 	more := t.at.Contains(q.find)
-	k := q.countsKey(more)
-	way := listWay{label: q.key("late", t.at.Text(), t.steps.Then("").Query, (time.Duration(t.to-t.from) * time.Millisecond).String()), text: q.find}
-	if err := cmp.Or(q.pause(k), q.labelPause(way.label)); err != nil {
+	k, rest := q.countsKey(more), q.restsAs("text", more)
+	way := listWay{label: q.restsAs("texts", ""), text: q.find}
+	if x, at, ok := q.textFound(); ok {
+		return x, at, nil
+	}
+	if err := cmp.Or(q.pause(rest), q.labelPause(way.label)); err != nil {
 		return nil, time.Time{}, err
 	}
 	if !q.wait {
@@ -240,17 +243,48 @@ func (q *listAsk) lookUp(ctx context.Context) (*traceEntries, time.Time, error) 
 		return nil, time.Time{}, err
 	}
 	defer give()
+	if x, at, ok := q.textFound(); ok {
+		return x, at, nil
+	}
 	v, at, err := q.listRead(ctx, &q.p.kept, k, promListAge, way, func(ctx context.Context) (found, error) {
-		x, err := q.count(ctx, more, rules.find)
-		if err == nil && inNumbers.MatchString(q.find) {
-			x.v.(*traceEntries).whole = false
-		}
-		return x, err
+		return q.resting(ctx, rest, func(ctx context.Context) (found, error) {
+			x, err := q.count(ctx, more, rules.find)
+			q.learnLabel(ctx, way.label, way.text, tooLateOr(ctx, err)) // who began the search sees only the pause
+			if err == nil && t.at.Scope != "" && inNumbers.MatchString(q.find) {
+				x.v.(*traceEntries).whole = false
+			}
+			return x, err
+		})
 	})
 	if err != nil {
 		return nil, at, err
 	}
 	return v.(*traceEntries), at, nil
+}
+
+// textFound is an answer for q.find that is there: its own, or a whole one for the beginning of it, which has them all.
+func (q *listAsk) textFound() (*traceEntries, time.Time, bool) {
+	for i := range q.find + "." {
+		if utf8.RuneCountInString(q.find[:i]) < findFewest {
+			continue
+		}
+		if v, at, ok := q.p.kept.get(q.countsKey(q.traces.at.Contains(q.find[:i])), promListAge); ok && (i == len(q.find) || v.(*traceEntries).whole) {
+			return v.(*traceEntries), at, true
+		}
+	}
+	return nil, time.Time{}, false
+}
+
+// countTime is what a count has, so that who asks also has an answer when it first waited for its place.
+func (q *listAsk) countTime() time.Duration { return (q.p.a.within - q.p.a.wait) * 9 / 10 }
+
+// countedValues are those kept of a count, or read by f, unless they rest.
+func (q *listAsk) countedValues(ctx context.Context, more, rest string, rests error, f func(context.Context) (found, error)) (*traceEntries, time.Time, error) {
+	k := q.countsKey(more)
+	if rests = cmp.Or(rests, q.pause(rest)); rests != nil && !q.p.kept.has(k, promStartOldest) {
+		return nil, time.Time{}, rests
+	}
+	return q.currentValues(ctx, k, f)
 }
 
 func (q *listAsk) currentValues(ctx context.Context, key string, f func(context.Context) (found, error)) (*traceEntries, time.Time, error) {
@@ -261,6 +295,22 @@ func (q *listAsk) currentValues(ctx context.Context, key string, f func(context.
 	return v.(*traceEntries), at, nil
 }
 
+// traceAll are all values: of all time, or with their numbers under the query.
+func (q *listAsk) traceAll(ctx context.Context) (*traceEntries, time.Time, error) {
+	t := q.traces
+	if !t.under {
+		return q.currentValues(ctx, q.allKey(t.at), func(ctx context.Context) (found, error) { return q.listed(ctx, "") })
+	}
+	more := ""
+	if t.at.Scope != "" {
+		more = t.at.Text() + " != nil"
+	}
+	rest := q.restsAs("values", "")
+	return q.countedValues(ctx, "", rest, nil, func(ctx context.Context) (found, error) {
+		return q.resting(ctx, rest, func(ctx context.Context) (found, error) { return q.count(ctx, more, q.countTime()) })
+	})
+}
+
 func (q *listAsk) traceValues(ctx context.Context) (*rowList, *reqError, error) {
 	if l := q.sameList(); l != nil {
 		return l, nil, nil
@@ -269,21 +319,12 @@ func (q *listAsk) traceValues(ctx context.Context) (*rowList, *reqError, error) 
 	short := utf8.RuneCountInString(q.find) < findFewest
 	looks := (q.only != nil || !short) && !t.at.Keyword()
 	hand := *q
-	hand.wait = q.wait && (!looks || !t.under) // such a list isn't read for a few of its values
-	x, at, late := hand.currentValues(ctx, q.label, func(ctx context.Context) (found, error) {
-		if !t.under {
-			return q.listed(ctx, "")
-		}
-		more := ""
-		if t.at.Scope != "" {
-			more = t.at.Text() + " != nil"
-		}
-		return q.count(ctx, more, q.p.a.within-q.p.a.wait)
-	})
-	under := t.under
-	if looks && (late != nil || !x.whole) {
+	hand.wait = q.wait && (!looks || !t.under && q.only == nil) // all of them aren't read for a few
+	x, at, late := hand.traceAll(ctx)
+	under, searched := t.under, false
+	if looks && (late == nil && !x.whole || late != nil && !hand.wait) {
 		x, at, late = q.lookUp(ctx)
-		under = true
+		under, searched = true, q.find != ""
 	}
 	l := &rowList{minFind: 1}
 	if under {
@@ -300,7 +341,7 @@ func (q *listAsk) traceValues(ctx context.Context) (*rowList, *reqError, error) 
 	if x.counted {
 		l.counted = api.ListValuesResponseCountedSteps
 	}
-	if !x.whole {
+	if !x.whole || searched {
 		l.minFind = findFewest
 	}
 	return q.madeOf(l, x, at), nil, nil
@@ -313,6 +354,13 @@ func (q *listAsk) madeOf(l *rowList, x *traceEntries, at time.Time) *rowList {
 	l.add(x.apart)
 	fits := q.fits()
 	for _, row := range x.rows {
+		if kindOfPlace(row.name) == "float" { // one number may be written in several ways: then as it was asked for
+			for _, text := range q.only {
+				if traceplan.SameNumber(text, row.label) {
+					row.label = text
+				}
+			}
+		}
 		if fits(row.label) {
 			l.rows = append(l.rows, row)
 		}
@@ -349,6 +397,7 @@ func (q *listAsk) traceNames(ctx context.Context) (*rowList, error) {
 // traceHead is what an answer says of its list.
 func (q *listAsk) traceHead(l *rowList) api.ListValuesResponse {
 	out := q.head(l)
+	out.Missing = []api.ListMissing{} // no board asks for traces
 	if l.whole {
 		out.Total = countOf(int64(len(l.rows)), api.ListCountIsExact)
 	}
@@ -392,11 +441,10 @@ func (a *analysisRoutes) serveTraceNames(w http.ResponseWriter, r *http.Request,
 	answerJSON(w, out)
 }
 
-func (a *analysisRoutes) serveTraceValues(ctx context.Context, w http.ResponseWriter, r *http.Request, q *listAsk, at traceplan.Attribute) {
+func (a *analysisRoutes) serveTraceValues(ctx context.Context, w http.ResponseWriter, r *http.Request, q *listAsk) {
 	t := q.traces
-	t.at, t.steps = at, t.steps.Without(at)                                          // what is chosen of it leaves the others their numbers
-	if q.label = q.allKey(at); t.under || at == (traceplan.Attribute{Key: "name"}) { // of names the source keeps no list
-		t.under, q.label = true, q.countsKey("")
+	if q.label = q.allKey(t.at); t.under {
+		q.label = q.countsKey("")
 	}
 	l, e, err := q.traceValues(ctx)
 	if e != nil {

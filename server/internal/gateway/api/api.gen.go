@@ -2551,19 +2551,25 @@ func (e ListMetricType) Valid() bool {
 
 // Defines values for ListMissing.
 const (
+	ListMissingLines  ListMissing = "lines"
 	ListMissingSeries ListMissing = "series"
 	ListMissingTypes  ListMissing = "types"
 	ListMissingUses   ListMissing = "uses"
+	ListMissingValues ListMissing = "values"
 )
 
 // Valid indicates whether the value is a known member of the ListMissing enum.
 func (e ListMissing) Valid() bool {
 	switch e {
+	case ListMissingLines:
+		return true
 	case ListMissingSeries:
 		return true
 	case ListMissingTypes:
 		return true
 	case ListMissingUses:
+		return true
+	case ListMissingValues:
 		return true
 	default:
 		return false
@@ -2593,6 +2599,7 @@ func (e ListNamesRequestLang) Valid() bool {
 
 // Defines values for ListNamesRequestWhat.
 const (
+	ListNamesRequestWhatFields  ListNamesRequestWhat = "fields"
 	ListNamesRequestWhatLabels  ListNamesRequestWhat = "labels"
 	ListNamesRequestWhatMetrics ListNamesRequestWhat = "metrics"
 )
@@ -2600,6 +2607,8 @@ const (
 // Valid indicates whether the value is a known member of the ListNamesRequestWhat enum.
 func (e ListNamesRequestWhat) Valid() bool {
 	switch e {
+	case ListNamesRequestWhatFields:
+		return true
 	case ListNamesRequestWhatLabels:
 		return true
 	case ListNamesRequestWhatMetrics:
@@ -2627,6 +2636,42 @@ func (e ListNamesResponseMinFind) Valid() bool {
 	}
 }
 
+// Defines values for ListNumbersWhy.
+const (
+	ListNumbersWhyFailed       ListNumbersWhy = "failed"
+	ListNumbersWhyManyLines    ListNumbersWhy = "many_lines"
+	ListNumbersWhyManyPlaces   ListNumbersWhy = "many_places"
+	ListNumbersWhyManyValues   ListNumbersWhy = "many_values"
+	ListNumbersWhyNotCountable ListNumbersWhy = "not_countable"
+	ListNumbersWhyReading      ListNumbersWhy = "reading"
+	ListNumbersWhyRefused      ListNumbersWhy = "refused"
+	ListNumbersWhySlow         ListNumbersWhy = "slow"
+)
+
+// Valid indicates whether the value is a known member of the ListNumbersWhy enum.
+func (e ListNumbersWhy) Valid() bool {
+	switch e {
+	case ListNumbersWhyFailed:
+		return true
+	case ListNumbersWhyManyLines:
+		return true
+	case ListNumbersWhyManyPlaces:
+		return true
+	case ListNumbersWhyManyValues:
+		return true
+	case ListNumbersWhyNotCountable:
+		return true
+	case ListNumbersWhyReading:
+		return true
+	case ListNumbersWhyRefused:
+		return true
+	case ListNumbersWhySlow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListReason.
 const (
 	ListReasonMany    ListReason = "many"
@@ -2645,27 +2690,6 @@ func (e ListReason) Valid() bool {
 	case ListReasonRefused:
 		return true
 	case ListReasonSlow:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ListValuesOfSource.
-const (
-	ListValuesOfSourceLabel    ListValuesOfSource = "label"
-	ListValuesOfSourceLine     ListValuesOfSource = "line"
-	ListValuesOfSourceMetadata ListValuesOfSource = "metadata"
-)
-
-// Valid indicates whether the value is a known member of the ListValuesOfSource enum.
-func (e ListValuesOfSource) Valid() bool {
-	switch e {
-	case ListValuesOfSourceLabel:
-		return true
-	case ListValuesOfSourceLine:
-		return true
-	case ListValuesOfSourceMetadata:
 		return true
 	default:
 		return false
@@ -2888,6 +2912,45 @@ const (
 func (e LogPreviewPlannedLanguage) Valid() bool {
 	switch e {
 	case LogPreviewPlannedLanguageLogql:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlBeginResponseCovers.
+const (
+	CoversSome    LogqlBeginResponseCovers = "some"
+	CoversUnknown LogqlBeginResponseCovers = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the LogqlBeginResponseCovers enum.
+func (e LogqlBeginResponseCovers) Valid() bool {
+	switch e {
+	case CoversSome:
+		return true
+	case CoversUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LogqlBeginResponseReason.
+const (
+	BeginNoLabels LogqlBeginResponseReason = "no_labels"
+	BeginRefused  LogqlBeginResponseReason = "refused"
+	BeginSlow     LogqlBeginResponseReason = "slow"
+)
+
+// Valid indicates whether the value is a known member of the LogqlBeginResponseReason enum.
+func (e LogqlBeginResponseReason) Valid() bool {
+	switch e {
+	case BeginNoLabels:
+		return true
+	case BeginRefused:
+		return true
+	case BeginSlow:
 		return true
 	default:
 		return false
@@ -9756,13 +9819,16 @@ type ListListed string
 // ListMetricType defines model for ListMetricType.
 type ListMetricType string
 
-// ListMissing defines model for ListMissing.
+// ListMissing values: how many values labels have. lines: the sample of log lines, from which examples come
 type ListMissing string
 
 // ListName defines model for ListName.
 type ListName struct {
 	// Checked false: known from boards, or from what there is now, and not looked up in this time range
 	Checked bool `json:"checked"`
+
+	// Field Of `what: fields`: where it is in the line, its type, and its numbers in the sample
+	Field *LogField `json:"field,omitempty"`
 
 	// Help At most 300 bytes; left out when not known
 	Help *string `json:"help,omitempty"`
@@ -9801,7 +9867,7 @@ type ListNamesRequest struct {
 	Lang  ListNamesRequestLang `json:"lang"`
 	Limit *int                 `json:"limit,omitempty"`
 
-	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	// Matchers promql alone
 	Matchers *PromMatchers `json:"matchers,omitempty"`
 
 	// Metric promql: of the series of this metric only
@@ -9813,7 +9879,7 @@ type ListNamesRequest struct {
 	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
-	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	// Query traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams
 	Query *string `json:"query,omitempty"`
 
 	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
@@ -9823,14 +9889,14 @@ type ListNamesRequest struct {
 	// Wait false: what is known already, at once; nothing is read for it
 	Wait *bool `json:"wait,omitempty"`
 
-	// What labels: for traceql its attributes
+	// What metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
 	What ListNamesRequestWhat `json:"what"`
 }
 
 // ListNamesRequestLang defines model for ListNamesRequest.Lang.
 type ListNamesRequestLang string
 
-// ListNamesRequestWhat labels: for traceql its attributes
+// ListNamesRequestWhat metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
 type ListNamesRequestWhat string
 
 // ListNamesResponse defines model for ListNamesResponse.
@@ -9843,6 +9909,9 @@ type ListNamesResponse struct {
 	Changed      *bool        `json:"changed,omitempty"`
 	Completeness Completeness `json:"completeness"`
 	Items        []ListName   `json:"items"`
+
+	// Level Of `what: fields`: what holds the level, which may be a label
+	Level *LogLevelField `json:"level,omitempty"`
 
 	// Listed all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
 	Listed ListListed `json:"listed"`
@@ -9862,6 +9931,9 @@ type ListNamesResponse struct {
 	// RetryAt When asking again may bring more; ms since the epoch
 	RetryAt *int64 `json:"retry_at,omitempty"`
 
+	// Sample Of `what: fields`: the lines that were looked at
+	Sample *LogSample `json:"sample,omitempty"`
+
 	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
 	Total *ListCount `json:"total,omitempty"`
 
@@ -9871,6 +9943,9 @@ type ListNamesResponse struct {
 
 // ListNamesResponseMinFind The fewest characters of `find`
 type ListNamesResponseMinFind int
+
+// ListNumbersWhy Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
+type ListNumbersWhy string
 
 // ListReason Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
 type ListReason string
@@ -9890,17 +9965,16 @@ type ListValue struct {
 	Value string          `json:"value"`
 }
 
-// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+// ListValuesOf The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it.
 type ListValuesOf struct {
 	Name string `json:"name"`
 
 	// Scope traceql: left out for `name`, `kind` and `status`
-	Scope  *TraceScope         `json:"scope,omitempty"`
-	Source *ListValuesOfSource `json:"source,omitempty"`
-}
+	Scope *TraceScope `json:"scope,omitempty"`
 
-// ListValuesOfSource defines model for ListValuesOf.Source.
-type ListValuesOfSource string
+	// Source logql. line and query stand for each other: which it is follows from the stages of the query
+	Source *LogFieldSource `json:"source,omitempty"`
+}
 
 // ListValuesRequest defines model for ListValuesRequest.
 type ListValuesRequest struct {
@@ -9916,13 +9990,13 @@ type ListValuesRequest struct {
 	Lang  ListValuesRequestLang `json:"lang"`
 	Limit *int                  `json:"limit,omitempty"`
 
-	// Matchers The matchers of a selector, ANDed; all of them together at most 16 KiB.
+	// Matchers promql alone
 	Matchers *PromMatchers `json:"matchers,omitempty"`
 
 	// Metric promql: of the series of this metric only
 	Metric *string `json:"metric,omitempty"`
 
-	// Of The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.
+	// Of The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it.
 	Of *ListValuesOf `json:"of,omitempty"`
 
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
@@ -9931,7 +10005,7 @@ type ListValuesRequest struct {
 	// Page A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
-	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
+	// Query traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams
 	Query *string `json:"query,omitempty"`
 
 	// Retry true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together
@@ -9977,6 +10051,9 @@ type ListValuesResponse struct {
 
 	// Total A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
 	Total *ListCount `json:"total,omitempty"`
+
+	// Why Left out when all numbers of lines are exact
+	Why *ListNumbersWhy `json:"why,omitempty"`
 
 	// Window The time that the list is of; null: all that the source keeps
 	Window *ListWindow `json:"window"`
@@ -10051,6 +10128,12 @@ type LogFieldValue struct {
 	Value string `json:"value"`
 }
 
+// LogLeftOut defines model for LogLeftOut.
+type LogLeftOut struct {
+	Share *float64 `json:"share,omitempty"`
+	Value string   `json:"value"`
+}
+
 // LogLevel defines model for LogLevel.
 type LogLevel string
 
@@ -10118,6 +10201,37 @@ type LogStretch struct {
 	Sample LogSample `json:"sample"`
 	To     int64     `json:"to"`
 }
+
+// LogqlBeginRequest defines model for LogqlBeginRequest.
+type LogqlBeginRequest struct {
+	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
+	Filters   *LabelFilters `json:"filters,omitempty"`
+	From      int64         `json:"from"`
+	Retry     *bool         `json:"retry,omitempty"`
+	TimeoutMs *int          `json:"timeout_ms,omitempty"`
+	To        int64         `json:"to"`
+}
+
+// LogqlBeginResponse defines model for LogqlBeginResponse.
+type LogqlBeginResponse struct {
+	AsOf     int64                    `json:"as_of"`
+	Covers   LogqlBeginResponseCovers `json:"covers"`
+	Label    *string                  `json:"label"`
+	Measured struct {
+		From int64 `json:"from"`
+		To   int64 `json:"to"`
+	} `json:"measured"`
+	Pending bool                      `json:"pending"`
+	Reason  *LogqlBeginResponseReason `json:"reason,omitempty"`
+	Text    *string                   `json:"text"`
+	Without []LogLeftOut              `json:"without"`
+}
+
+// LogqlBeginResponseCovers defines model for LogqlBeginResponse.Covers.
+type LogqlBeginResponseCovers string
+
+// LogqlBeginResponseReason defines model for LogqlBeginResponse.Reason.
+type LogqlBeginResponseReason string
 
 // LogqlCompareRequest defines model for LogqlCompareRequest.
 type LogqlCompareRequest struct {
@@ -10191,6 +10305,7 @@ type LogqlFieldsRequest struct {
 	Filters *LabelFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
 	Query   string        `json:"query"`
+	Shared  *bool         `json:"shared,omitempty"`
 	To      int64         `json:"to"`
 	Values  *int          `json:"values,omitempty"`
 
@@ -10200,8 +10315,10 @@ type LogqlFieldsRequest struct {
 
 // LogqlFieldsResponse defines model for LogqlFieldsResponse.
 type LogqlFieldsResponse struct {
+	AsOf         *int64       `json:"as_of,omitempty"`
 	Completeness Completeness `json:"completeness"`
 	Fields       []LogField   `json:"fields"`
+	From         *int64       `json:"from,omitempty"`
 
 	// Level The field that holds the level: of detected_level and level, from any source, the one with a known level in the most lines. Absent when there is none.
 	Level      *LogLevelField `json:"level,omitempty"`
@@ -10212,14 +10329,16 @@ type LogqlFieldsResponse struct {
 
 	// Sample The lines the numbers are about. Each quarter of the range gives its newest lines, as many as its part of all lines, so a share of them is an estimate for all lines: a rough one where lines come in bursts, and none to rely on without total (then each quarter gives as many, whatever its size) or with missed.
 	Sample LogSample `json:"sample"`
+	To     *int64    `json:"to,omitempty"`
 }
 
 // LogqlPattern defines model for LogqlPattern.
 type LogqlPattern struct {
-	Bins     []int64            `json:"bins"`
-	Status   LogqlPatternStatus `json:"status"`
-	Template string             `json:"template"`
-	Total    int64              `json:"total"`
+	Bins     []int64             `json:"bins"`
+	Level    string              `json:"level"`
+	Status   *LogqlPatternStatus `json:"status,omitempty"`
+	Template string              `json:"template"`
+	Total    int64               `json:"total"`
 }
 
 // LogqlPatternBaseline defines model for LogqlPatternBaseline.
@@ -10245,14 +10364,17 @@ type LogqlPatternStatusesKind string
 
 // LogqlPatternsList defines model for LogqlPatternsList.
 type LogqlPatternsList struct {
-	BaselineEmpty bool                  `json:"baseline_empty"`
+	AsOf          *int64                `json:"as_of,omitempty"`
+	BaselineEmpty *bool                 `json:"baseline_empty,omitempty"`
 	Completeness  Completeness          `json:"completeness"`
+	From          *int64                `json:"from,omitempty"`
 	Kind          LogqlPatternsListKind `json:"kind"`
 	Patterns      []LogqlPattern        `json:"patterns"`
 
 	// Planned What the server planned and sent for a LogQL query (ADR-0021, T06-029).
 	Planned   LogqlPlannedQuery `json:"planned"`
 	StepMs    int64             `json:"step_ms"`
+	To        *int64            `json:"to,omitempty"`
 	Truncated bool              `json:"truncated"`
 }
 
@@ -10272,12 +10394,13 @@ type LogqlPatternsPipelineKind string
 
 // LogqlPatternsRequest defines model for LogqlPatternsRequest.
 type LogqlPatternsRequest struct {
-	Baseline LogqlPatternBaseline `json:"baseline"`
+	Baseline *LogqlPatternBaseline `json:"baseline,omitempty"`
 
 	// Filters Label filters (the board's f=, #193, T25-010). The planner adds each as an equality matcher name="value" to every selector (PromQL vector selectors, LogQL stream selectors), ANDed with the selector's own matchers; values are escaped by the language's string rules and a dotted name is quoted. With filters, a PromQL text the planner cannot parse is refused (/filters, query.invalid).
 	Filters   *LabelFilters `json:"filters,omitempty"`
 	From      int64         `json:"from"`
 	Query     string        `json:"query"`
+	Shared    *bool         `json:"shared,omitempty"`
 	Templates *[]string     `json:"templates,omitempty"`
 	TimeoutMs *int          `json:"timeout_ms,omitempty"`
 	To        int64         `json:"to"`

@@ -367,7 +367,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
-			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, Folders: boardSvc, BoardImports: boardSvc, SavedQueries: savedqueries.New(db, az), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
+			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, BoardLogQueries: boardSvc.SharedLogQueries, Folders: boardSvc, BoardImports: boardSvc, SavedQueries: savedqueries.New(db, az), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
 			AlertingStatus: status.Status, Retention: ret,

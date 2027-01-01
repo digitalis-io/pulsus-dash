@@ -327,11 +327,15 @@ const logInstantLimit = 1000
 // decoded completely before LogQuery returns; a result other than a vector or a scalar (a log
 // query's streams) is KindProtocol.
 func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstantQuery) (*ResultStream, error) {
-	start := time.Now()
-	cl := call{route: "logs_query", method: http.MethodGet, path: "/api/logs/v1/query", query: q.Query,
+	return c.logVector(ctx, rc, call{route: "logs_query", method: http.MethodGet, path: "/api/logs/v1/query", query: q.Query,
 		form: url.Values{"query": {q.Query}, "time": {nsParam(q.At.UnixNano())}, "limit": {strconv.Itoa(logInstantLimit)},
 			"direction": {Backward.String()}},
-		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true, postOver: true}
+		inputs: []guardInput{{"query", q.Query}}, limit: c.o.Limits.DataBody, retry: true, timeout: true, postOver: true})
+}
+
+// logVector runs a call whose answer is a vector or a scalar.
+func (c *Client) logVector(ctx context.Context, rc *core.RequestCtx, cl call) (*ResultStream, error) {
+	start := time.Now()
 	resp, err := c.do(ctx, rc, cl)
 	if err != nil {
 		c.logCall(ctx, rc, cl.route, start, resp, err)
@@ -362,7 +366,8 @@ func (c *Client) LogQuery(ctx context.Context, rc *core.RequestCtx, q LogInstant
 type LogMatchQuery struct {
 	Query          string // "" = none; sent as query
 	StartNs, EndNs int64
-	Limit          int // 1..10000; applied by the BFF (PulsusDB ignores it)
+	Limit          int           // 1..10000; applied by the BFF (PulsusDB ignores it)
+	Within         time.Duration // 0: Timeouts.Metadata
 }
 
 // LogSeriesQuery is a log series query.
@@ -388,7 +393,7 @@ func (c *Client) logMatchCall(route, path string, q LogMatchQuery) call {
 		in = []guardInput{{"query", q.Query}}
 	}
 	return call{route: route, method: http.MethodGet, path: path, form: form, inputs: in,
-		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit), postOver: true}
+		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit), postOver: true, within: q.Within}
 }
 
 // LogLabels lists the log label names (Metadata timeout).

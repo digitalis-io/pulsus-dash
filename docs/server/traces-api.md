@@ -80,9 +80,11 @@ added at the end to the end.
 
 - **Why a count:** the source's list of values under a query ends at the newest steps without saying so, and passes over conditions such as `nestedSetParent < 0`. A count is of all steps, or says that it stopped, or is refused with 422 when there are over 1,000 values. Only then is that list read, as a second read, and the answer is `basis: newest`, never `all`; under a query with conditions its values are `checked: false`.
 - Times aren't rounded, so that the numbers are those of `groups` for the same time. People whose "now" differs are therefore counted for one by one, within the tenant's places.
-- Conditions of the query on the attribute itself are left out first (`traces.Steps.Without`), if they are about nothing else. Steps without the attribute aren't asked for, so the text `nil` stands for a list as a value here: it is left out, and the answer is `some`.
+- Conditions of the query on the attribute itself are left out first (`traces.Steps.Without`), if they are about nothing else; `span:name`, `span:kind` and `span:status` are the same as the short names. Steps without the attribute aren't asked for, so the text `nil` stands for a list as a value here: it is left out, and the answer is `some`.
 - An event's attribute is counted by the first event of a step that has it, so its numbers are `at_least` and its list is `some`. A text that may be in a number is searched in text alone, so that list is `some`, too.
-- A count has 13 s, a search 20 s, both with the second read. The debug records are `list_trace_names` and `list_trace_values`, with numbers only.
+- What was late or refused rests by `restKey`: for the same attribute, query and text and times of about one length that end about now, or on the same day. So "the last hour" that moves on is one question, and a slow read of last week closes nothing for who looks at now. Two different texts that were late close the attribute, for such times alone.
+- A number is asked for as text and as number. Since the language has no exponents, `1e21` is sent written out.
+- A count has 11.7 s, a search 20 s, both with the second read. The debug records are `list_trace_names` and `list_trace_values`, with numbers only.
 
 ## Limits
 

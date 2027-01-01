@@ -34,6 +34,8 @@ func (q *listAsk) values(ctx context.Context) (*rowList, *reqError, error) {
 	var e *reqError
 	var err error
 	switch {
+	case q.logs != nil:
+		l, e, err = q.logValues(ctx)
 	case q.metric != "":
 		l, err = q.ofMetric(ctx)
 	case q.only != nil:
@@ -64,9 +66,8 @@ func (q *listAsk) valuesOf(ctx context.Context) (*rowList, *reqError, error) {
 		if err := q.instead(l, late); err != nil {
 			return nil, nil, err
 		}
-		old := q.before()
-		if v, of, ok := q.p.kept.get(old.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest); ok && short && !v.(*textList).tooMany() {
-			list, at, l.window = v.(*textList), of, old.window // the hour before stands in
+		if short { // one of an earlier time stands in
+			list = q.earlier(l, func(old *listAsk) string { return old.valuesKey(q.m.Without(q.label), q.label, "") })
 		}
 	}
 	l.at.add(at)
@@ -100,7 +101,9 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 			add(v, true)
 		}
 	}
-	if !l.whole {
+	if !l.whole && q.logs != nil {
+		q.logExamples(ctx, l, add)
+	} else if !l.whole {
 		if until, ok := ctx.Deadline(); ok { // who waited for something else already gets it if it comes in time
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithDeadline(ctx, until.Add(-q.p.a.within/10))
@@ -126,10 +129,10 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 				}
 			}
 		}
-		for x := range uses.values {
-			if x.Label == q.label && !q.absent(x.Value) {
-				add(x.Value, false)
-			}
+	}
+	for x := range uses.values {
+		if !l.whole && x.Label == q.label && !q.absent(x.Value) {
+			add(x.Value, false)
 		}
 	}
 }
@@ -196,7 +199,7 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 	}
 	rules, m := &q.p.lists, q.m.Without(q.label)
 	k := q.valuesKey(m, q.label, q.find)
-	way := listWay{label: key(q.rc, "label late", q.label, m.Key()), text: q.find}
+	way := listWay{label: q.lateKey(q.label), text: q.find}
 	if err := cmp.Or(q.pause(k), q.labelPause(way.label)); err != nil {
 		return nil, time.Time{}, err
 	}
@@ -249,6 +252,11 @@ func joined(a, b found) found {
 	out.texts = slices.Compact(out.texts)
 	out.distinct = len(out.texts)
 	return found{&out, a.size + b.size, a.brief || b.brief}
+}
+
+// lateKey is that of the pause for all searches among the values of a label.
+func (q *listAsk) lateKey(label string) string {
+	return q.restKey(q.exact, q.kind("label late"), label, q.m.Without(label).Key())
 }
 
 func (q *listAsk) countKey(value string) string {
@@ -548,7 +556,7 @@ func (q *listAsk) lookInto(ctx context.Context, label string, may func() bool) l
 		}
 	}
 	quick := part + quickly
-	if q.pause(quick) != nil || q.labelPause(key(q.rc, "label late", label, m.Key())) != nil {
+	if q.pause(quick) != nil || q.labelPause(q.lateKey(label)) != nil {
 		return looked{done: true}
 	}
 	if !q.p.kept.has(quick, promListAge) && !may() {
@@ -569,6 +577,9 @@ func (q *listAsk) valuesAnswer(l *rowList) api.ListValuesResponse {
 	out.MinFind = api.ListValuesResponseMinFind(l.minFind)
 	if l.counted != "" {
 		out.Counted = &l.counted
+	}
+	if l.numbers != "" {
+		out.Why = &l.numbers
 	}
 	wire := func(x listRow) api.ListValue {
 		return api.ListValue{Value: x.name, Label: textOr(x.label), Uses: x.uses, Checked: x.checked, Count: x.count}

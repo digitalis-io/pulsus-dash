@@ -198,12 +198,19 @@ func (s Steps) AllSteps() (Steps, bool) {
 // literal is a value without quotes: a number, maybe with a unit, or a word of the language. Any other word is a name.
 const literal = `-?[0-9.]+[a-zµ]*|nil|true|false|unset|ok|error|unspecified|internal|server|client|producer|consumer`
 
-// Without are the steps of one `{ … }` without the conditions that are about a alone, its alternatives too.
+// Without are the steps of one `{ … }` without the conditions that are about a alone, its alternatives too. One after `!` stays, and so does one
+// without the scope, which may be about another attribute.
 func (s Steps) Without(a Attribute) Steps {
-	one := `(` + regexp.QuoteMeta(a.Text()) + `|` + regexp.QuoteMeta(a.Tag()) + ")\\s*[=!<>~]+\\s*(\"([^\"\\\\]|\\\\.)*\"|`[^`]*`|" + literal + ")"
-	own := regexp.MustCompile(`^[\s(]*` + one + `(\s*\|\|\s*` + one + `)*[\s)]*$`)
+	names := []string{a.Text(), a.Tag()}
+	if a.Scope == "" {
+		names[1] = "span:" + a.Key
+	}
+	name := `(` + regexp.QuoteMeta(names[0]) + `|` + regexp.QuoteMeta(names[1]) + `)`
+	const op, value = `\s*[=!<>~]+\s*`, "(\"([^\"\\\\]|\\\\.)*\"|`[^`]*`|" + literal + ")"
+	one := `(` + name + op + value + `|` + value + op + name + `)`
+	own := regexp.MustCompile(`^\s*` + one + `(\s*(\|\||&&)\s*` + one + `)*\s*$`)
 	all := conjuncts(s.inner)
-	kept := slices.DeleteFunc(slices.Clone(all), own.MatchString)
+	kept := slices.DeleteFunc(slices.Clone(all), func(c string) bool { return own.MatchString(unbracketed(c)) })
 	if len(kept) < len(all) {
 		s.inner = strings.Join(kept, " && ")
 		s.text, s.made = "{ "+s.inner+" }", true
@@ -303,19 +310,75 @@ func (a Attribute) Contains(text string) string {
 	return a.Text() + " =~ " + quoted("(?is).*"+regexp.QuoteMeta(text)+".*")
 }
 
-// bareValue is a text that may also be that of a number, or a yes or no.
-var bareValue = regexp.MustCompile(`^(true|false|-?[0-9]{1,18}(\.[0-9]{1,18})?)$`)
+var (
+	wholeNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+	anyNumber   = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
+	noNumber    = regexp.MustCompile(`(?i)^([+-]?inf(inity)?|nan)$`) // of numbers, but no query can name it
+)
 
-// OneOf is the condition for steps that have one of texts in the attribute, as text or as a number.
-func (a Attribute) OneOf(texts []string) string {
+// bare is how a query has the number, or the yes or no, that is written as text; "": it is neither. The language has no exponents.
+func bare(text string) string {
+	if text == "true" || text == "false" {
+		return text
+	}
+	if !anyNumber.MatchString(text) {
+		return ""
+	}
+	if wholeNumber.MatchString(text) {
+		if _, err := strconv.ParseInt(text, 10, 64); err != nil { // no whole number is that large
+			return text + ".0"
+		}
+		return text
+	}
+	if !strings.ContainsAny(text, "eE") {
+		return text
+	}
+	n, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64)
+}
+
+// SameNumber reports whether two texts are one number with a fraction.
+func SameNumber(a, b string) bool {
+	if !anyNumber.MatchString(a) || !anyNumber.MatchString(b) {
+		return false
+	}
+	x, xe := strconv.ParseFloat(a, 64)
+	y, ye := strconv.ParseFloat(b, 64)
+	return xe == nil && ye == nil && x == y
+}
+
+// OneOf is the condition for steps that have one of texts in the attribute, as text or as a number. sure: nothing else may be written so.
+func (a Attribute) OneOf(texts []string) (condition string, sure bool) {
 	var is []string
+	sure = true
 	for _, t := range texts {
 		is = append(is, a.Text()+" = "+quoted(t))
-		if a.Scope != "" && bareValue.MatchString(t) {
-			is = append(is, a.Text()+" = "+t)
+		if b := bare(t); a.Scope != "" && b != "" {
+			is = append(is, a.Text()+" = "+b)
+		}
+		sure = sure && (a.Scope == "" || !noNumber.MatchString(t))
+	}
+	return "(" + strings.Join(is, " || ") + ")", sure
+}
+
+// unbracketed is text without the brackets outside its strings.
+func unbracketed(text string) string {
+	b := make([]byte, 0, len(text))
+	for i := 0; i < len(text); {
+		from := i
+		if text[i] == '"' || text[i] == '`' {
+			i = skipString(text, i)
+			b = append(b, text[from:i]...)
+			continue
+		}
+		if i++; text[from] != '(' && text[from] != ')' {
+			b = append(b, text[from])
 		}
 	}
-	return "(" + strings.Join(is, " || ") + ")"
+	return string(b)
 }
 
 func quoted(text string) string {

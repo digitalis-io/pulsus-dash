@@ -193,6 +193,33 @@ With `exact` `false` the counts are of the sample, and `reason` says why:
 | `many_places`, `not_countable` | Different parsers or places have the field, or its name can't be written in a query |
 | `too_slow`, `too_large`, `busy`, `failed` | The source of data took too long, refused, has too much to do, or failed |
 
+**For many at once.** With `"shared": true` the times go out to whole minutes (5 minutes, when they are over 6 hours apart), and all who ask for the same get one count, which may be that old. `from`, `to` and `as_of` in the answer say what was counted, and when.
+The kinds of line (`query/logql/patterns`) take it as well; there, without a `baseline`, only the time you ask for is read, and no kind has a `status`.
+
+## A query for everything
+
+A query for lines needs a label with a value. Which one has the lines of everything? Ask for a query to begin with:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to}' |
+  api "$PULSUSIX/api/dash/v1/query/logql/begin?tenant=default" \
+    -H 'Content-Type: application/json' --data-binary @- | jq '{text, label, without, covers, pending}'
+```
+
+```json
+{
+  "text": "{service=~\".+\", service!=\"edge\"}", "label": "service",
+  "without": [{"value": "edge", "share": 0.4}], "covers": "unknown", "pending": false
+}
+```
+
+- **`without` is what the query leaves out**, because it has too many log streams to be read with the others: here the service `edge`, with about 40 % of the log data of all services. Without a `share` nobody knows how much it is.
+- **`covers`** is `some` when there are also lines without the label. `unknown` means that none were found, but others may exist: the source of data can't say.
+- **With `pending` `true` ask again after 2 seconds:** `covers` and the shares are still being read. The query can be used at once. Use the one of the last answer, which can be another.
+- Without a query `text` is `null`, and `reason` says why: `refused` (too many streams, whatever is left out), `slow`, or `no_labels` (there are no logs in the time). With `pending` the search goes on when you ask again.
+- The sizes are of the last day of your time range at most, and `measured` says of which time. For a range that ends now the label is kept for 6 hours and looked at again after one; a range of the past is looked at for itself. `"retry": true` looks anew, once a minute for everybody; if that finds nothing, you get the query that was there.
+- `filters` narrow all of it. They are not in `text`, so send them with the query as well.
+
 ## Lines and errors of each service
 
 Which services have logs, and which of them have errors? `label` names what tells them apart, such as `service_name` or `app`:
@@ -377,6 +404,28 @@ ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].v
 - Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
 - With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part, and values of over 256 bytes are left out (`listed: some`).
 
+**Of logs** the same two addresses list the labels of the streams, the fields that were found in the lines, and the values of both. Send a `query` for lines in place of matchers; for labels it may be left out.
+
+```sh
+logs() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "logql", from: $from, to: $to} + '"$1"; }
+logs '{what: "labels"}' | api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {name, values}'
+logs '{query: "{service=\"cart\"} | detected_level=\"error\"", of: {name: "detected_level", source: "metadata"}}' |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {value, count}'
+```
+
+```json
+{"name":"service","values":{"n":69,"is":"exact"}}
+{"name":"trace_id"}
+{"value":"info","count":{"n":48210,"is":"exact"}}
+{"value":"error","count":{"n":312,"is":"exact"}}
+```
+
+- `what: fields` gives metadata and the fields of the text, the most useful first, from the same sample as [`query/logql/fields`](#fields-of-log-lines) with `shared: true`. `field` says where a query finds each, `sample` what was looked at, and `level` what holds the level. `listed: all` only when every line was read.
+- `of.source` is the one that the list of names gave. What the query asks of that label or field itself doesn't count, so the values that weren't chosen keep their numbers; a condition that it shares with others, such as `a="1" or b="2"`, does.
+- **Numbers are lines of `window`** (`counted: lines`). `exact`: all lines were counted. `about`: the part of the value in the sample, put in proportion. `at_least`: as many were seen. `why` says why they aren't exact, or aren't there. `as_of` is when the oldest part was read.
+- At most the 500 values with the most lines have numbers. A label with over 1,000 values has none; `only`, or a `find` that up to 1,000 values fit, counts those. So it is with fields that most lines have a value of their own for, such as ids.
+- PulsusDB gives no number of values for labels whose values are all numbers or ids.
+
 ### Attributes of traces
 
 With `lang: "traceql"` the same two routes list the attributes of traces and their values. `uses` is always 0, and `metric` and `matchers` are refused.
@@ -398,12 +447,10 @@ steps '{query: "{ kind = server }"}' | jq -c '{listed, counted, values: [.items[
 
 - **The list of attributes is of all the time that PulsusDB keeps,** whatever `from` and `to` say; `window` is `null`. An attribute in it may have no step in your time range. One key may stand there in several scopes. `query` and `filters` are refused. What the language itself has (`name`, `kind`, `status`, `duration`) isn't in the list.
 - **Values without `query`** are of all that time, too, and have no numbers. `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. For `kind` and `status` they are the words of the language (`checked: false`): maybe no step has them.
-- **With `query` each value has the number of steps with it** (`counted: steps`), the highest first. The numbers hold exactly from `from` to `to`; nothing is rounded to hours, and steps that came after `as_of` aren't in them. What the query asks of this attribute itself is left out, so a chosen value leaves the others their numbers. `name` is always counted like this.
-- **Over 1,000 values can't be counted.** Then the values are those of the newest steps: `basis.of` is `newest`, `listed` is `some` and there are no numbers. Under a query with conditions they are `checked: false`, since some conditions aren't looked at for them. Use `find` with three letters or more, or `only`: what is found is counted from `from` to `to`, also without `query`.
-- **Never `all`** are also: a count that PulsusDB stopped early (`reason: slow`) and the values of attributes of events, of which only the first one of a step is counted (both `at_least`); attributes with lists as values; and a `find` that could be a part of a number, such as `50`, since only text is searched.
+- **With `query` each value has the number of steps with it** (`counted: steps`), the highest first. The numbers hold exactly from `from` to `to`; nothing is rounded to hours, and steps that came after `as_of` aren't in them. Conditions of the query that are about this attribute alone are left out, so a chosen value leaves the others their numbers. What stays is a condition shared with another attribute (`span.a = 1 || span.b = 1`), one after `!`, and one without the scope, such as `.a = 1` or any of `filters`. `name` is always counted like this.
+- **Over 1,000 values can't be counted.** Then the values are those of the newest steps: `basis.of` is `newest`, `listed` is `some` and there are no numbers. Under a query with conditions they are `checked: false`, since some conditions aren't looked at for them. Use `find` with three letters or more, or `only`: what is found is counted from `from` to `to`, also without `query`. `only` gives all entries of its names at once: a key in each of its scopes, a text with each of its types.
+- **Never `all`** are also: a count that PulsusDB stopped early (`reason: slow`) and the values of attributes of events, of which only the first one of a step is counted (both `at_least`); attributes with lists as values; and a `find` that could be a part of a number, such as `50`, since only text is searched (names always are text); and an `only` with `NaN` or an infinite number, which no query can name.
 - A query of two steps is refused with `traces.two_steps`, one that chooses steps by more than `{ … }` with `traces.by_hand`.
-
-Logs come later under the same two addresses; until then they are refused with `lists.not_yet`.
 
 ## Finding metrics, labels and values
 

@@ -1,6 +1,6 @@
 /**
- * A hint that shows at once on pointing at anything with `data-tip` (words) or `data-tip-title`, and on the focus of a row
- * whose icon has one. One for all rows: a list of thousands has no hint of its own in each.
+ * A hint that shows at once on pointing at anything with `data-tip` (words) or `data-tip-title`, on the focus of a row
+ * whose icon has one, and on that of anything with `data-tip-focus` too. One for all rows: a list of thousands has no hint of its own in each.
  */
 import {
   useCallback,
@@ -71,7 +71,11 @@ export function useTip() {
       },
       onFocus: (e: FocusEvent) => {
         if (!e.target.matches(':focus-visible')) return;
-        show(e.target.querySelector<HTMLElement>('[data-tip-title]'));
+        show(
+          e.target.matches('[data-tip-focus]')
+            ? (e.target as HTMLElement)
+            : e.target.querySelector<HTMLElement>('[data-tip-title]'),
+        );
       },
       onBlur: () => {
         show(null);

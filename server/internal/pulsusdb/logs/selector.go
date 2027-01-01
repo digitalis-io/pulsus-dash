@@ -44,7 +44,7 @@ func Classify(text string) Class {
 			_, _, i = readString(text, i)
 		case '{':
 			var s Selector
-			s, i = readSelector(text, i)
+			s, i = readSelector(text, i, nil)
 			c.Selectors = append(c.Selectors, s)
 			if s.Reserved {
 				reserved++
@@ -123,8 +123,9 @@ func readOp(text string, j int) string {
 	return ""
 }
 
-// readSelector reads the selector whose '{' is at text[i] and returns it and its end.
-func readSelector(text string, i int) (Selector, int) {
+// readSelector reads the selector whose '{' is at text[i] and returns it and its end. each, if not nil, gets the matchers; false: its value
+// can't be read.
+func readSelector(text string, i int, each func(m Matcher, ok bool)) (Selector, int) {
 	s := Selector{From: i}
 	st, name, op := selS0, "", ""
 	for j := i + 1; j < len(text); {
@@ -141,6 +142,9 @@ func readSelector(text string, i int) (Selector, int) {
 			if st == selS2 {
 				if ok && name == "source" && op == "=" && v == "pulsus-dash" {
 					s.Reserved = true
+				}
+				if each != nil {
+					each(Matcher{name, op, v}, ok)
 				}
 				st = selS0
 				continue

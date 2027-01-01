@@ -375,7 +375,7 @@ func (c *Client) meta(ctx context.Context, rc *core.RequestCtx, cl call, timeout
 	defer resp.close()
 	comp := newComp(resp.hdr, c.o.Limits)
 	if resp.format == formatJSON {
-		err = decodeTop(newUpstreamDecoder(resp.body, resp.red), comp, onData)
+		err = decodeTop(newUpstreamDecoder(resp.body, resp.red), cmp.Or(cl.data, "data"), comp, onData)
 	} else {
 		err = protocolError() // completion and check bodies have one decoder
 	}
@@ -392,7 +392,7 @@ func (c *Client) meta(ctx context.Context, rc *core.RequestCtx, cl call, timeout
 	return comp.finish(), nil
 }
 
-func decodeTop(d *upstreamDecoder, comp *compBuilder, onData func(*upstreamDecoder, *compBuilder) error) error {
+func decodeTop(d *upstreamDecoder, data string, comp *compBuilder, onData func(*upstreamDecoder, *compBuilder) error) error {
 	if k, err := d.Next(); err != nil || k != tokObjStart {
 		return orProtocol(err)
 	}
@@ -413,7 +413,7 @@ func decodeTop(d *upstreamDecoder, comp *compBuilder, onData func(*upstreamDecod
 			if d.String() != "success" {
 				return protocolError()
 			}
-		case "data":
+		case data:
 			if sawData {
 				return protocolError()
 			}

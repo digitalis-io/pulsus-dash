@@ -2346,6 +2346,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/logql/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A query for the lines of everything, and what it leaves out
+         * @description A query of LogQL needs a label with a value. This finds the label whose streams have the most log data, from the sizes that PulsusDB knows, without reading a line, and leaves out the values whose streams PulsusDB refuses to read together with the others (T07-042). It answers as soon as there is a query, within 10 seconds; while `pending` is true, ask again after 2 seconds for the rest. The filters narrow all of it and are not in `text`. It is kept for up to 6 hours for everybody who asks for the same time; what was found for one time says nothing of another. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlBegin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/prom/cardinality": {
         parameters: {
             query?: never;
@@ -2396,8 +2416,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List metrics or labels, of any number, page by page
-         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. With `lang: traceql` these are the attributes of all the time that the source keeps (`window: null`), each with its `scope`, without `query` and `filters`; what the language itself has (`name`, `kind`, `status`, `duration`) is not among them. Served so far: `promql` and `traceql`; `logql` is 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
+         * List metrics, labels or the fields of log lines, of any number, page by page
+         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. With `lang: logql`, labels are those of the log streams, with the exact numbers of their values, and `fields` what was found in the sample of lines that `query/logql/fields` counts with `shared: true`: metadata and the fields of the text, the most useful first. With `lang: traceql` these are the attributes of all the time that the source keeps (`window: null`), each with its `scope`, without `query` and `filters`; what the language itself has (`name`, `kind`, `status`, `duration`) is not among them. Hand-written handler; excluded from server generation.
          */
         post: operations["postListNames"];
         delete?: never;
@@ -2417,7 +2437,7 @@ export interface paths {
         put?: never;
         /**
          * List the values of a label, or look for one in all labels
-         * @description Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). With `lang: traceql`, `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. Without `query` the values are those of all the time that the source keeps (`window: null`). With it each has the number of steps that began in exactly `from` to `to` (`counted: steps`), whatever the query asks of the attribute itself; so it always is for `name`, and where `find` or `only` needs PulsusDB. Over 1,000 values cannot be counted: then they are those of the newest steps (`basis.of: newest`), never `all` and without numbers. Served so far: `promql` and `traceql`. Hand-written handler; excluded from server generation.
+         * @description Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). With `lang: logql` the numbers are of the lines of `query` without what it asks of `of` itself, so a chosen value leaves the others theirs: exact where one count of all lines could tell, else from the sample of lines, or missing, and then `why` says why. With `lang: traceql`, `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. Without `query` the values are those of all the time that the source keeps (`window: null`). With it each has the number of steps that began in exactly `from` to `to` (`counted: steps`), whatever the query asks of the attribute itself; so it always is for `name`, and where `find` or `only` needs PulsusDB. Over 1,000 values cannot be counted: then they are those of the newest steps (`basis.of: newest`), never `all` and without numbers. Hand-written handler; excluded from server generation.
          */
         post: operations["postListValues"];
         delete?: never;
@@ -3447,6 +3467,7 @@ export interface components {
             to: number;
             /** @default 5 */
             values: number;
+            shared?: boolean;
         };
         LogqlFieldValuesRequest: {
             query: string;
@@ -3525,6 +3546,12 @@ export interface components {
             level?: components["schemas"]["LogLevelField"];
             fields: components["schemas"]["LogField"][];
             more_fields: boolean;
+            /** Format: int64 */
+            from?: number;
+            /** Format: int64 */
+            to?: number;
+            /** Format: int64 */
+            as_of?: number;
             completeness: components["schemas"]["Completeness"];
         };
         LogqlFieldValuesResponse: {
@@ -3572,6 +3599,38 @@ export interface components {
             differences: components["schemas"]["LogDifference"][];
             more_fields: boolean;
             completeness: components["schemas"]["Completeness"];
+        };
+        LogqlBeginRequest: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            filters?: components["schemas"]["LabelFilters"];
+            timeout_ms?: number;
+            retry?: boolean;
+        };
+        LogLeftOut: {
+            value: string;
+            /** Format: double */
+            share?: number;
+        };
+        LogqlBeginResponse: {
+            text: string | null;
+            label: string | null;
+            without: components["schemas"]["LogLeftOut"][];
+            /** @enum {string} */
+            covers: "some" | "unknown";
+            measured: {
+                /** Format: int64 */
+                from: number;
+                /** Format: int64 */
+                to: number;
+            };
+            pending: boolean;
+            /** @enum {string} */
+            reason?: "refused" | "slow" | "no_labels";
+            /** Format: int64 */
+            as_of: number;
         };
         LogqlPlacesRequest: {
             label: string;
@@ -4164,10 +4223,10 @@ export interface components {
         };
         ListNamesRequest: {
             /**
-             * @description labels: for traceql its attributes
+             * @description metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
              * @enum {string}
              */
-            what: "metrics" | "labels";
+            what: "metrics" | "labels" | "fields";
             /** @enum {string} */
             lang: "promql" | "logql" | "traceql";
             /** Format: int64 */
@@ -4176,8 +4235,9 @@ export interface components {
             to: number;
             /** @description promql: of the series of this metric only */
             metric?: string;
+            /** @description promql alone */
             matchers?: components["schemas"]["PromMatchers"];
-            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            /** @description traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
             /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
@@ -4211,8 +4271,9 @@ export interface components {
             to: number;
             /** @description promql: of the series of this metric only */
             metric?: string;
+            /** @description promql alone */
             matchers?: components["schemas"]["PromMatchers"];
-            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            /** @description traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
             /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
@@ -4236,13 +4297,13 @@ export interface components {
             /** @description A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
-        /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
+        /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it. */
         ListValuesOf: {
             name: string;
             /** @description traceql: left out for `name`, `kind` and `status` */
             scope?: components["schemas"]["TraceScope"];
-            /** @enum {string} */
-            source?: "label" | "metadata" | "line";
+            /** @description logql. line and query stand for each other: which it is follows from the stages of the query */
+            source?: components["schemas"]["LogFieldSource"];
         };
         /** @description A number that is exact, about right, or a lower bound. Where nothing is known the number is left out. */
         ListCount: {
@@ -4279,8 +4340,16 @@ export interface components {
          * @enum {string}
          */
         ListReason: "many" | "reading" | "slow" | "refused";
-        /** @enum {string} */
-        ListMissing: "types" | "series" | "uses";
+        /**
+         * @description values: how many values labels have. lines: the sample of log lines, from which examples come
+         * @enum {string}
+         */
+        ListMissing: "types" | "series" | "uses" | "values" | "lines";
+        /**
+         * @description Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
+         * @enum {string}
+         */
+        ListNumbersWhy: "many_values" | "many_lines" | "many_places" | "not_countable" | "reading" | "slow" | "refused" | "failed";
         /** @enum {string} */
         ListMetricType: "counter" | "gauge" | "histogram" | "summary" | "unknown";
         ListName: {
@@ -4303,11 +4372,17 @@ export interface components {
             unit?: string;
             /** @description Of the whole metric, now: `matchers`, `filters` and the time range do not count */
             series?: components["schemas"]["ListCount"];
+            /** @description Of `what: fields`: where it is in the line, its type, and its numbers in the sample */
+            field?: components["schemas"]["LogField"];
             /** @description A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known */
             parts?: string[];
         };
         ListNamesResponse: {
             items: components["schemas"]["ListName"][];
+            /** @description Of `what: fields`: the lines that were looked at */
+            sample?: components["schemas"]["LogSample"];
+            /** @description Of `what: fields`: what holds the level, which may be a label */
+            level?: components["schemas"]["LogLevelField"];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
             total?: components["schemas"]["ListCount"];
@@ -4353,6 +4428,8 @@ export interface components {
             items: components["schemas"]["ListValue"][];
             /** @enum {string} */
             counted?: "series" | "metrics" | "lines" | "steps";
+            /** @description Left out when all numbers of lines are exact */
+            why?: components["schemas"]["ListNumbersWhy"];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
             total?: components["schemas"]["ListCount"];
@@ -4654,7 +4731,8 @@ export interface components {
             from: number;
             /** Format: int64 */
             to: number;
-            baseline: components["schemas"]["LogqlPatternBaseline"];
+            baseline?: components["schemas"]["LogqlPatternBaseline"];
+            shared?: boolean;
             templates?: string[];
             /** @default 30000 */
             timeout_ms: number;
@@ -4665,7 +4743,8 @@ export interface components {
             /** Format: int64 */
             total: number;
             bins: number[];
-            status: components["schemas"]["LogqlPatternStatus"];
+            level: string;
+            status?: components["schemas"]["LogqlPatternStatus"];
         };
         LogqlPatternsList: {
             /**
@@ -4676,8 +4755,14 @@ export interface components {
             planned: components["schemas"]["LogqlPlannedQuery"];
             /** Format: int64 */
             step_ms: number;
-            baseline_empty: boolean;
+            baseline_empty?: boolean;
             truncated: boolean;
+            /** Format: int64 */
+            from?: number;
+            /** Format: int64 */
+            to?: number;
+            /** Format: int64 */
+            as_of?: number;
             patterns: components["schemas"]["LogqlPattern"][];
             completeness: components["schemas"]["Completeness"];
         };
@@ -17552,6 +17637,41 @@ export interface operations {
                 };
             };
             /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlBegin: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlBeginRequest"];
+            };
+        };
+        responses: {
+            /** @description The query, or why there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlBeginResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

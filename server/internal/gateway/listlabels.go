@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/logfields"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
@@ -37,6 +38,7 @@ type listRow struct {
 	checked bool
 	count   *api.ListCount // of a label its values
 	many    bool
+	field   *logfields.Field // of log lines
 }
 
 // rowList is such a list, or what there is of one.
@@ -52,6 +54,8 @@ type rowList struct {
 	sampled int  // metrics, where the entries are of the sample
 	newest  bool // the entries are of the newest steps
 	counted api.ListValuesResponseCounted
+	numbers api.ListNumbersWhy // why not all numbers of lines are exact
+	of      *fieldsCounted     // a list of fields
 	miss    []api.ListMissing
 	next    *string // of a list that was made for one page
 	name    string
@@ -66,12 +70,10 @@ func (q *listAsk) place(x listRow) listPlace {
 	return p
 }
 
-// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page.
+// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page, which may end at its bytes, too. What was counted
+// of log lines isn't kept here, as it may only be for minutes (T07-033): its next page is made from that again, and is of the same list.
 func (q *listAsk) ordered(l *rowList) *rowList {
 	slices.SortFunc(l.rows, func(a, b listRow) int { return q.place(a).compare(q.place(b)) })
-	if len(l.rows) <= q.limit {
-		return l
-	}
 	size, h := 0, sha256.New()
 	for i := range l.rows {
 		x := &l.rows[i]
@@ -79,12 +81,19 @@ func (q *listAsk) ordered(l *rowList) *rowList {
 		size += listRowKept + len(x.name) + len(x.label)
 	}
 	l.name = base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
+	if q.logs != nil && q.logs.ofLines() || len(l.rows) <= q.limit && 6*size <= listBytes { // a sign may take six bytes in an answer
+		return l
+	}
 	q.p.lists.built.put(q.rc.Tenant.Binding.ID, q.rowsKey(l.name), found{v: l, size: size})
 	return l
 }
 
 func (q *listAsk) rowsKey(name string) string {
-	return q.key("rows", q.label, q.metric, q.find, q.m.Key(), strconv.FormatBool(q.uses), name)
+	query := ""
+	if q.logs != nil {
+		query = string(q.logs.source) + q.logs.planned.Query
+	}
+	return q.key("rows", q.label, q.metric, q.find, q.m.Key(), strconv.FormatBool(q.uses), query, name)
 }
 
 // sameList is the list that the page before was of; nil: it isn't kept here, or this is the first page.
@@ -123,6 +132,10 @@ func (q *listAsk) labels(ctx context.Context) (*rowList, error) {
 	var l *rowList
 	var err error
 	switch {
+	case q.logs != nil && q.logs.fields:
+		l, err = q.logFields(ctx)
+	case q.logs != nil:
+		l, err = q.logLabels(ctx)
 	case q.metric != "":
 		l, err = q.ofMetric(ctx)
 	case q.only != nil:
@@ -245,7 +258,11 @@ func (q *listAsk) boardUses(ctx context.Context) (*boardUses, error) {
 	if !q.uses {
 		return &boardUses{}, nil
 	}
-	u, err := q.promAsk.uses(ctx)
+	read := q.promAsk.uses
+	if q.logs != nil {
+		read = q.logUses
+	}
+	u, err := read(ctx)
 	if err != nil {
 		u = &boardUses{}
 	}
@@ -467,7 +484,7 @@ func (s *listSample) values(ctx context.Context, q *listAsk) (map[string]int, er
 
 // manyKey is that of a label with very many values, for the same filters.
 func (q *listAsk) manyKey(label string) string {
-	return key(q.rc, "many", label, q.m.Without(label).Key())
+	return key(q.rc, q.kind("many"), label, q.m.Without(label).Key())
 }
 
 // learnMany remembers what a read of all values of a label has shown.
@@ -665,14 +682,19 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 	out := api.ListNamesResponse{Listed: h.Listed, Reason: h.Reason, Total: h.Total, MinFind: l.minFind, RetryAt: h.RetryAt, Window: h.Window, Basis: h.Basis,
 		Missing: h.Missing, Completeness: h.Completeness, Changed: q.changed(l.name)}
 	var guessed *listSample
-	if !q.narrow { // under a filter it may have few
+	if !q.narrow && q.logs == nil { // under a filter it may have few
 		hand := *q
 		hand.wait = false
 		guessed, _ = hand.sample(context.Background())
 	}
 	out.Items, out.Next = pageOf(q, l.name, l.rows, q.place, func(x listRow) api.ListName {
 		y := api.ListName{Name: x.name, Uses: x.uses, Checked: x.checked, Values: x.count, Many: x.many}
-		if q.metric == "" && x.count == nil {
+		if x.field != nil {
+			f := *x.field
+			f.Values = f.Values[:min(countedValues, len(f.Values))]
+			y.Field = new(api.LogField)
+			*y.Field = toLogField(f)
+		} else if q.metric == "" && x.count == nil {
 			var since time.Time
 			y.Values, y.Many, since = q.known(x.name, promListAge)
 			if at.add(since); y.Values == nil {
@@ -682,6 +704,9 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 		return y
 	})
 	out.AsOf = at.ms(q.p.a.q.now())
+	if l.of != nil {
+		out.Sample, out.Level = &l.of.sample, l.of.level
+	}
 	return out
 }
 
