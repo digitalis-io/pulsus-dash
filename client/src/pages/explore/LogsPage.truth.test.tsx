@@ -24,6 +24,7 @@ import {
   type Opened,
 } from '../../test/logPageSteps';
 import {
+  beginAnswer,
   fieldsAnswer,
   flush,
   HOUR,
@@ -195,8 +196,14 @@ describe('unit:log-page truth: Undo has its own steps', () => {
 
   it('presses in one go never leave the page, and Redo gives each step back once', async () => {
     const s = await open(undefined);
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     await act(() => s.router.navigate('/t/demo/boards'));
     await act(() => s.router.navigate('/t/demo/query/logql'));
+    // The address has no time, so it is another range with a question of its own.
+    await waitFor(() => {
+      expect(s.begins).toHaveLength(2);
+    });
+    await s.begins[1]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     await screen.findByRole('button', { name: 'shop' });
     await press('shop');
     type('one');
@@ -453,6 +460,7 @@ describe('unit:log-page truth: the places of the start', () => {
   /** The start page with `NAMES`, once their counts are asked for. */
   const start = async (abs?: string) => {
     const s = await open(undefined, false, abs, NAMES);
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
     await flush();
     return s;
@@ -527,6 +535,10 @@ describe('unit:log-page truth: the places of the start', () => {
       api: s.api,
       clock,
     });
+    await waitFor(() => {
+      expect(s.begins).toHaveLength(1);
+    });
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     await waitFor(() => {
       expect(s.places).toHaveLength(1);
     });

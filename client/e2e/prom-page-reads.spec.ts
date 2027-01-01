@@ -17,18 +17,25 @@ test.describe('e2e:prom-page-reads', () => {
     const reads: string[][] = [];
     let running = 0;
     let most = 0;
-    await page.route('**/api/dash/v1/prom/start?*', (route) => {
-      const metrics = NAMES.map((name) => ({
+    const lists: string[] = [];
+    await page.route('**/api/dash/v1/lists/names?*', (route) => {
+      const ask = route.request().postDataJSON() as { what: string; after?: string };
+      lists.push(`${ask.what} ${ask.after ?? ''}`.trim());
+      const from = Number(ask.after ?? 0);
+      const names = ask.what === 'labels' ? [] : NAMES;
+      const items = names.slice(from, from + 100).map((name) => ({
         name,
         type: 'gauge',
         help: 'Made up.',
-        unit: '',
-        series: 5_000,
+        series: { n: 5_000, is: 'exact' },
         uses: 0,
+        checked: true,
+        many: false,
       }));
-      const isLabels = route.request().url().includes('want=labels');
+      const next = from + 100 < names.length ? { next: String(from + 100) } : {};
+      const total = { n: names.length, is: 'exact' };
       return route.fulfill({
-        json: { ...WHOLE, missing: [], ...(isLabels ? { labels: [], sampled: 0 } : { metrics }) },
+        json: { ...WHOLE, items, listed: 'all', min_find: 1, missing: [], total, ...next },
       });
     });
     await page.route('**/api/dash/v1/prom/previews?*', async (route) => {
@@ -51,6 +58,8 @@ test.describe('e2e:prom-page-reads', () => {
     await page.waitForTimeout(600);
     const onOpening = reads.length;
     expect(onOpening).toBeLessThanOrEqual(2);
+    // Of 2,000 metrics the first hundred.
+    expect(lists.toSorted()).toEqual(['labels', 'metrics']);
     const box = await list.boundingBox();
     if (box === null) throw new Error('no list');
     await page.mouse.move(box.x + 80, box.y + 80);
@@ -66,6 +75,10 @@ test.describe('e2e:prom-page-reads', () => {
     for (const n of after.flat()) expect(NAMES.indexOf(n)).toBeGreaterThan(480);
     for (const n of reads) expect(n.length).toBeLessThanOrEqual(12);
     expect(most).toBe(1);
+    // The others came as the end came near, each page once.
+    const pages = lists.filter((l) => l.startsWith('metrics '));
+    expect(pages.length).toBeGreaterThan(3);
+    expect(new Set(pages).size).toBe(pages.length);
     const n = reads.length;
     await page.getByRole('button', { name: 'Refresh now' }).click();
     await page.waitForTimeout(700);

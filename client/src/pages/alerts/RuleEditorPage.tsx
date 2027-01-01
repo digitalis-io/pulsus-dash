@@ -764,6 +764,9 @@ function RuleEditor({ initial }: { readonly initial: AlertRule | null }): JSX.El
             onTenant={onTenant}
             errorOf={errorOf}
           />
+          {arrived.prefill?.note !== undefined && (
+            <p className={cx(styles['hint'])}>{arrived.prefill.note}</p>
+          )}
           <ConditionBuilder draft={draft} onChange={update} errorOf={errorOf} />
           {arrived.prefill !== undefined && (
             <SeriesMatcher

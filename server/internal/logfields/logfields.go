@@ -198,8 +198,8 @@ func (t *Tally) Level() (k Key, lines int, ok bool) {
 
 // Fields are the fields, the most useful to narrow by first, each with its top values: the level; then
 // those that many lines have and that have a few values, the fewest first; then ids and numbers; then
-// the rare ones; last those with one value only.
-func (t *Tally) Fields(top int) (fields []Field, more bool) {
+// the rare ones; last those with one value only. Of a field that isn't like an id all values are given.
+func (t *Tally) Fields(top int) []Field {
 	level, _, _ := t.Level()
 	rank := func(f *field) int {
 		n := len(f.values)
@@ -223,10 +223,13 @@ func (t *Tally) Fields(top int) (fields []Field, more bool) {
 		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(len(a.values), len(b.values)), cmp.Compare(b.lines, a.lines),
 			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Source, b.Source))
 	})
-	for _, f := range all[:min(MaxFields, len(all))] {
-		fields = append(fields, f.read(top))
+	fields := make([]Field, len(all))
+	for i, f := range all {
+		if fields[i] = f.read(top); !fields[i].IDLike() {
+			fields[i].Values = f.top(len(f.values))
+		}
 	}
-	return fields, t.More || len(all) > MaxFields
+	return fields
 }
 
 var (

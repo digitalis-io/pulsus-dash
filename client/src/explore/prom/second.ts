@@ -7,33 +7,29 @@ import { parentsOf } from '../../editor/lang/promql/rewrite';
 import { outerGroup } from '../../editor/lang/promql/work';
 import { matchersOf } from './asked';
 import type { PairingNeed } from './facts';
-import type { Metric, Metrics } from './metrics';
-import { familyOf } from './names';
+import type { Metric } from './metrics';
 
-/** The metrics to choose from, those of the same family first. Of a histogram its count and its sum: they are one number each. */
-export function seconds(metrics: Metrics, first: string): readonly Metric[] {
-  const all = metrics.list.flatMap((m): readonly Metric[] =>
-    m.parts.length === 0
-      ? [m]
-      : m.parts
-          .filter((name) => !name.endsWith('_bucket'))
-          .map((name) => ({
-            ...m,
-            name,
-            type: 'counter',
-            series: metrics.seriesOf(name),
-            parts: [],
-          })),
-  );
-  const own = metrics.listed(first)?.name ?? first;
-  const kin = new Set(
-    familyOf(
-      own,
-      all.map((m) => m.name),
-    ),
-  );
-  const others = all.filter((m) => m.name !== first);
-  return [...others.filter((m) => kin.has(m.name)), ...others.filter((m) => !kin.has(m.name))];
+/**
+ * The metrics to choose from, of those listed: first those of the same family. Of a histogram its count and its sum, which are
+ * one number each.
+ */
+export function seconds(
+  listed: readonly Metric[],
+  kin: readonly Metric[],
+  first: string,
+): readonly Metric[] {
+  const all = new Map<string, Metric>();
+  for (const m of [...kin, ...listed]) {
+    const ends = m.type === 'histogram' ? ['_count', '_sum'] : [];
+    const names = m.parts.length === 0 ? ends.map((e) => m.name + e) : m.parts;
+    const parts = names.filter((name) => !name.endsWith('_bucket'));
+    const own =
+      m.type !== 'histogram' || m.name.endsWith('_bucket')
+        ? [m]
+        : parts.map((name): Metric => ({ ...m, name, type: 'counter', series: null, parts: [] }));
+    for (const x of own) if (x.name !== first && !all.has(x.name)) all.set(x.name, x);
+  }
+  return [...all.values()];
 }
 
 /** The filters of the first metric that the second one can have too. */

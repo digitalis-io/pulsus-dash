@@ -3,7 +3,7 @@
  * A press takes a label in hand, and its values show beside it.
  */
 import { useMemo, useState, type JSX } from 'react';
-import type { LabelHead } from '../../../api/promBrowse';
+import type { ListCount } from '../../../api/lists';
 import type { PromEdit } from '../../../editor/lang/promql/edit';
 import { chosen, groupsOf, filtersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
@@ -17,9 +17,11 @@ import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import styles from '../browse/browse.module.css';
+import { countWords, type ListNote } from '../browse/listWords';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
+import { useEnter } from '../browse/useEnter';
 import { atOf, type Browsing } from './browsing';
 import { lentEdit, partOf } from './fields/LentLabels';
 import { Note, Retry } from './MetricsTray';
@@ -29,7 +31,7 @@ type Item = TrayItem &
     | { readonly what: 'label'; readonly l: LabelNumbers; readonly as: 'own' | 'pinned' | 'dim' }
     | { readonly what: 'heading'; readonly text: string }
     | { readonly what: 'lent'; readonly lent: Lent }
-    | { readonly what: 'others'; readonly n: number }
+    | { readonly what: 'others'; readonly n: string }
   );
 
 export interface LabelsTrayProps {
@@ -45,14 +47,22 @@ export interface LabelsTrayProps {
   readonly labels: readonly LabelNumbers[] | null;
   /** They are those that stood there before, while the metric's own are read. */
   readonly kept: boolean;
-  /** Labels that the metric doesn't have. */
+  /** Labels that the metric doesn't have, as far as they are listed, and how many there are; null: nobody knows. */
   readonly others: readonly LabelNumbers[];
+  readonly nOthers: ListCount | null;
+  /** Further ones: of `labels` before there is a metric, else of the others. */
+  readonly onMore: () => void;
+  /** How many they are, as far as they aren't listed; null: nobody knows. */
+  readonly nMore: number | null;
   /** Labels that another metric can lend. */
   readonly lent: readonly Lent[];
-  /** All labels there are, when `labels` are fewer. */
-  readonly total: number;
-  /** Before there is a metric: numbers come for the rows in sight. */
-  readonly heads: ReadonlyMap<string, LabelHead>;
+  /** How many `labels` there are, and all that there are when these are fewer. */
+  readonly n: ListCount | null;
+  readonly total: ListCount | null;
+  /** That it isn't all. */
+  readonly note: ListNote | null;
+  /** They are still looked for. */
+  readonly isLooking: boolean;
   readonly onSight: (labels: readonly string[]) => void;
   readonly failed: boolean;
   readonly onRetry: () => void;
@@ -61,7 +71,7 @@ export interface LabelsTrayProps {
 const nameOf = (l: LabelNumbers) => l.name;
 
 export function LabelsTray(p: LabelsTrayProps): JSX.Element {
-  const { b, own, hand, labels, others, lent, heads, onSight } = p;
+  const { b, own, hand, labels, others, nOthers, lent, onSight } = p;
   const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
   const words = b.all === '' ? own : b.all;
@@ -77,15 +87,21 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       l,
       as,
     });
-    const list: Item[] = findNames(labels ?? [], words)
-      .filter((l) => !top.includes(l.name))
-      .map((l) => item(l, 'own'));
+    const mine = findNames(labels ?? [], words).filter((l) => !top.includes(l.name));
+    const list: Item[] = mine.filter((l) => l.isUnsure !== true).map((l) => item(l, 'own'));
+    const unsure = mine.filter((l) => l.isUnsure === true);
+    const heading = (key: string, text: string): Item => ({
+      ...{ key, height: h, still: true },
+      ...{ what: 'heading', text },
+    });
+    if (unsure.length > 0) list.push(heading(' unsure', tq('list.unchecked')));
+    list.push(...unsure.map((l) => item(l, 'own')));
     const offers = findNames(
       lent.map((l) => ({ name: l.label, lent: l })),
       words,
     ).filter((l) => !top.includes(l.name));
     if (offers.length > 0) {
-      list.push({ key: ' lent', height: h, still: true, what: 'heading', text: ts('lent.title') });
+      list.push(heading(' lent', ts('lent.title')));
       list.push(
         ...offers.map((l): Item => ({
           key: ` lent ${l.name}`,
@@ -101,22 +117,16 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
     );
     if (rest.length > 0) {
       const isSearch = words.trim() !== '';
-      if (!isSearch) list.push({ key: ' others', height: h, what: 'others', n: rest.length });
-      if (isSearch)
-        list.push({
-          key: ' heading',
-          height: h,
-          still: true,
-          what: 'heading',
-          text: tq('labels.others.title'),
-        });
+      const n = nOthers === null ? '' : countWords(nOthers);
+      if (!isSearch) list.push({ key: ' others', height: h, what: 'others', n });
+      else list.push(heading(' heading', tq('labels.others.title')));
       if (isSearch || open) list.push(...rest.map((l) => item(l, 'dim')));
     }
     return {
       pinned: top.map((name) => item(known.get(name) ?? { name, distinct: null }, 'pinned')),
       items: list,
     };
-  }, [filters, groups, labels, others, lent, words, open, h]);
+  }, [filters, groups, labels, others, nOthers, lent, words, open, h]);
 
   const group = (label: string) => {
     const edit = (on: boolean) => carried([{ do: 'group', label, on, ...atOf(b.at) }]);
@@ -194,14 +204,14 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
               setOpen(!open);
             }}
           >
-            {open ? tq('labels.others.hide') : tq('labels.others', { n: count(x.n) })}
+            {open ? tq('labels.others.hide') : tq('labels.others', { n: x.n })}
           </button>
         </div>
       );
     const { name } = x.l;
-    const head = heads.get(name);
-    const distinct = x.l.distinct ?? (head?.failed === true ? null : (head?.distinct ?? null));
-    const n = distinct === null ? '' : count(distinct) + (head?.capped === true ? '+' : '');
+    const { distinct } = x.l;
+    const is = x.l.isAtLeast === true ? 'at_least' : 'exact';
+    const n = distinct === null ? '' : countWords({ n: distinct, is });
     const asked = filters.get(name);
     const about = asked === undefined ? '' : askedWords(asked);
     const on = groups.includes(name);
@@ -307,13 +317,19 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       />
     </div>
   );
-  const n = labels?.length ?? 0;
+  const first = items.find((x) => x.what === 'label');
+  // The labels of a metric are all there, whatever is still looked for among the others.
+  const isOwn = b.named.length > 0 && first?.what === 'label' && first.as === 'own';
+  const onEnter = useEnter(words, !p.isLooking || isOwn, () => {
+    if (first?.what === 'label') p.onHand(first.l.name);
+  });
+  const n = p.n === null ? null : countWords(p.n);
   const empty = p.failed ? (
     <div className={cx(styles['state'])} role="status">
       <p>{tq('labels.failed')}</p>
       <Retry onPress={p.onRetry} />
     </div>
-  ) : labels === null ? (
+  ) : labels === null || (p.isLooking && items.length + pinned.length === 0) ? (
     <>
       <Waiting rows={6} />
       <p className={cx(styles['state'], styles['later'])} role="status">
@@ -329,11 +345,11 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       title={<span>{tq('labels')}</span>}
       name={tq('labels')}
       count={
-        labels === null
+        labels === null || n === null
           ? null
-          : n < p.total
-            ? tq('of', { n: count(n), all: count(p.total) })
-            : count(n)
+          : p.total === null || p.total.n <= (p.n?.n ?? 0)
+            ? n
+            : tq('of', { n, all: countWords(p.total) })
       }
       search={{
         value: own,
@@ -341,15 +357,16 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
         label: tq('labels.find'),
         placeholder: tq('labels.short'),
         isDisabled: b.all !== '',
-        onEnter: () => {
-          const first = items.find((x) => x.what === 'label');
-          if (first?.what === 'label') p.onHand(first.l.name);
-        },
+        onEnter,
       }}
       above={
         <>
           {sides}
-          {p.failed && labels !== null && <Note text={tq('labels.failed')} onRetry={p.onRetry} />}
+          {p.failed && labels !== null ? (
+            <Note text={tq('labels.failed')} onRetry={p.onRetry} />
+          ) : (
+            p.note !== null && <Note {...p.note} />
+          )}
         </>
       }
     >
@@ -361,6 +378,8 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
         about={words}
         row={row}
         empty={empty}
+        nMore={p.nMore}
+        onMore={b.named.length === 0 || open || words !== '' ? p.onMore : undefined}
         onSight={(seen) => {
           onSight([...pinned, ...seen].flatMap((x) => (x.what === 'label' ? [nameOf(x.l)] : [])));
         }}

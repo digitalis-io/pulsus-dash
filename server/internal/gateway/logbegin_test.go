@@ -197,9 +197,16 @@ type logsVisit struct {
 func visitLogs(t *testing.T, s *logWorld) *logsVisit {
 	t.Helper()
 	s.lines.everyMs, s.lines.line = 1000, statusLine
-	u := newLogUpstream(t, s.serve)
-	v := &logsVisit{logWorld: s, t: t, now: time.UnixMilli(toMs), scope: core.FullTenantScope(), secret: "u:a-long-password-1"}
-	v.a = analysisServer(u.URL, pulsusdb.Options{Secrets: func(string) (string, error) { return v.secret, nil }})
+	v := visitLogsOf(t, s.serve, 0)
+	v.logWorld = s
+	return v
+}
+
+func visitLogsOf(t *testing.T, serve http.HandlerFunc, places int) *logsVisit {
+	t.Helper()
+	u := newLogUpstream(t, serve)
+	v := &logsVisit{t: t, now: time.UnixMilli(toMs), scope: core.FullTenantScope(), secret: "u:a-long-password-1"}
+	v.a = analysisServer(u.URL, pulsusdb.Options{TenantConcurrency: places, Secrets: func(string) (string, error) { return v.secret, nil }})
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: u.URL, Kind: "pulsusdb", CredentialsRef: "env:X"}
 	v.a.q.d.Now = func() time.Time { return v.now }
 	v.a.q.d.Bootstrap = func(context.Context) (core.BootstrapView, error) {
@@ -400,6 +407,26 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 }
 
 // Another day is measured for itself, and a value that is too large only there is found.
+// A query that turns out to be refused by now, as streams came, isn't given any longer.
+func TestLogBeginRefusedByNow(t *testing.T) {
+	// The shares aren't read at first, so that they are looked for again later.
+	v := visitLogs(t, &logWorld{streams: shops(9, "edge"), limit: 500, silent: regexp.MustCompile(`^sizes .*zone="`)})
+	v.a.beginRead, v.a.beginIn = time.Second, 20*time.Second
+	if got := saidOf(v.once(time.Hour, "")); got != `{service=~".+", service!="edge"} without edge unknown` {
+		t.Fatal(got)
+	}
+	v.begin("")
+	v.hush(nil)
+	v.mu.Lock()
+	v.streams = shops(9, "edge", "core")
+	v.mu.Unlock()
+	v.now = v.now.Add(beginAgain + time.Minute)
+	v.once(time.Hour, "") // that one is still given, and looked at
+	if got := saidOf(v.begin("")); !strings.HasPrefix(got, `{service=~".+", service!~"core|edge"} without `) {
+		t.Errorf("%s\n%s", got, strings.Join(v.began(), "\n"))
+	}
+}
+
 func TestLogBeginOnAnotherDay(t *testing.T) {
 	s := shops(20)
 	yesterday := time.UnixMilli(toMs).UTC().AddDate(0, 0, -1).Day()

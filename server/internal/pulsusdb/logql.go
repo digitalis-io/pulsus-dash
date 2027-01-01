@@ -366,7 +366,8 @@ func (c *Client) logVector(ctx context.Context, rc *core.RequestCtx, cl call) (*
 type LogMatchQuery struct {
 	Query          string // "" = none; sent as query
 	StartNs, EndNs int64
-	Limit          int // 1..10000; applied by the BFF (PulsusDB ignores it)
+	Limit          int           // 1..10000; applied by the BFF (PulsusDB ignores it)
+	Within         time.Duration // 0: Timeouts.Metadata
 }
 
 // LogSeriesQuery is a log series query.
@@ -392,7 +393,7 @@ func (c *Client) logMatchCall(route, path string, q LogMatchQuery) call {
 		in = []guardInput{{"query", q.Query}}
 	}
 	return call{route: route, method: http.MethodGet, path: path, form: form, inputs: in,
-		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit), postOver: true}
+		limit: c.o.Limits.MetaBody, retry: true, cut: c.cutOf(q.Limit), postOver: true, within: q.Within}
 }
 
 // LogLabels lists the log label names (Metadata timeout).

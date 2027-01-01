@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PromPreview } from '../../../api/promBrowse';
 import { stubPromBrowse } from '../../../api/stub/promBrowse';
 import { ApiError } from '../../../api/types';
-import { REST_MS } from '../../../explore/prom/reads';
+import { REST_MS } from '../../../explore/lists/rest';
 import { STILL_MS } from '../../../explore/prom/usePreviews';
 import { openExplore, range, setDraft, spyRange, S1, url } from '../../../test/exploreTestKit';
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
@@ -174,6 +174,7 @@ describe('unit:prom-page-previews', () => {
     await openProm(undefined, { api });
     await press('function', /^histogram_quantile, /);
     const open = await row('metric', / without these$/);
+    await rested();
     await rested();
     lists.previews.mockClear();
     fireEvent.click(open);

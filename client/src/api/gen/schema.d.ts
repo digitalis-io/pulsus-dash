@@ -579,6 +579,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/boards/{uid}/versions/{n}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what restoring a version would do
+         * @description What a restore of this version would change on the live board, and which alert rules would lose their panel or differ from it. Writes nothing.
+         */
+        get: operations["previewBoardRestore"];
+        put?: never;
+        /**
+         * Restore a version of a board, as its next version
+         * @description Saves the board as it was in this version, with the checks of a save (SRF-023). When the board already is like that nothing is written and changed is false, whatever If-Match says, so a request may be sent again.
+         */
+        post: operations["restoreBoardVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/deleted-boards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the deleted boards
+         * @description The deleted boards that the caller may bring back, the last deleted first (SRF-092). One that somebody deleted in their Personal area is in nobody else's list.
+         */
+        get: operations["listDeletedBoards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/deleted-boards/{uid}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a deleted board back
+         * @description Brings a deleted board back with its versions, its stars and its links to alert rules, into the folder it is in or another one of the same area (SRF-092). Sent again, it answers with changed false.
+         */
+        post: operations["returnBoard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/board-imports/lookup": {
         parameters: {
             query?: never;
@@ -2476,8 +2540,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List metrics or labels, of any number, page by page
-         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. Served so far: `lang: promql`; the others are 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
+         * List metrics, labels or the fields of log lines, of any number, page by page
+         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. With `lang: logql`, labels are those of the log streams, with the exact numbers of their values, and `fields` what was found in the sample of lines that `query/logql/fields` counts with `shared: true`: metadata and the fields of the text, the most useful first. With `lang: traceql` these are the attributes of all the time that the source keeps (`window: null`), each with its `scope`, without `query` and `filters`; what the language itself has (`name`, `kind`, `status`, `duration`) is not among them. Hand-written handler; excluded from server generation.
          */
         post: operations["postListNames"];
         delete?: never;
@@ -2497,7 +2561,7 @@ export interface paths {
         put?: never;
         /**
          * List the values of a label, or look for one in all labels
-         * @description Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). Served so far: `lang: promql`. Hand-written handler; excluded from server generation.
+         * @description Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels, a step at a time: those that shared boards use first, and those with very many values last. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). With `lang: logql` the numbers are of the lines of `query` without what it asks of `of` itself, so a chosen value leaves the others theirs: exact where one count of all lines could tell, else from the sample of lines, or missing, and then `why` says why. With `lang: traceql`, `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. Without `query` the values are those of all the time that the source keeps (`window: null`). With it each has the number of steps that began in exactly `from` to `to` (`counted: steps`), whatever the query asks of the attribute itself; so it always is for `name`, and where `find` or `only` needs PulsusDB. Over 1,000 values cannot be counted: then they are those of the newest steps (`basis.of: newest`), never `all` and without numbers. Hand-written handler; excluded from server generation.
          */
         post: operations["postListValues"];
         delete?: never;
@@ -4285,10 +4349,12 @@ export interface components {
         };
         ListNamesRequest: {
             /**
-             * @description labels: for traceql its attributes
+             * @description metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines
              * @enum {string}
              */
-            what: "metrics" | "labels";
+            what: "metrics" | "labels" | "fields";
+            /** @description Of metrics: those of these types alone; `unknown` are those whose type nobody knows */
+            types?: components["schemas"]["ListMetricType"][];
             /** @enum {string} */
             lang: "promql" | "logql" | "traceql";
             /** Format: int64 */
@@ -4297,11 +4363,12 @@ export interface components {
             to: number;
             /** @description promql: of the series of this metric only */
             metric?: string;
+            /** @description promql alone */
             matchers?: components["schemas"]["PromMatchers"];
-            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            /** @description traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
-            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
+            /** @description A part of the text, plain and in any case; bytes. Of metrics a part of the name, or of `help` too where the list is whole. Shorter than `min_find` it is refused where there are known to be too many */
             find?: string;
             /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
             only?: string[];
@@ -4332,8 +4399,9 @@ export interface components {
             to: number;
             /** @description promql: of the series of this metric only */
             metric?: string;
+            /** @description promql alone */
             matchers?: components["schemas"]["PromMatchers"];
-            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            /** @description traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams */
             query?: string;
             filters?: components["schemas"]["LabelFilters"];
             /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many */
@@ -4357,12 +4425,13 @@ export interface components {
             /** @description A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
-        /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
+        /** @description The label. Left out, with promql: `find` in the labels one after the other, the most used first, and `next` goes on. With logql `source` is required, as the lists of names give it. */
         ListValuesOf: {
             name: string;
+            /** @description traceql: left out for `name`, `kind` and `status` */
             scope?: components["schemas"]["TraceScope"];
-            /** @enum {string} */
-            source?: "label" | "metadata" | "line";
+            /** @description logql. line and query stand for each other: which it is follows from the stages of the query */
+            source?: components["schemas"]["LogFieldSource"];
         };
         /** @description A number that is exact, about right, or a lower bound. Where nothing is known the number is left out. */
         ListCount: {
@@ -4399,8 +4468,16 @@ export interface components {
          * @enum {string}
          */
         ListReason: "many" | "reading" | "slow" | "refused";
-        /** @enum {string} */
-        ListMissing: "types" | "series" | "uses";
+        /**
+         * @description values: how many values labels have. lines: the sample of log lines, from which examples come
+         * @enum {string}
+         */
+        ListMissing: "types" | "series" | "uses" | "values" | "lines";
+        /**
+         * @description Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
+         * @enum {string}
+         */
+        ListNumbersWhy: "many_values" | "many_lines" | "many_places" | "not_countable" | "reading" | "slow" | "refused" | "failed";
         /** @enum {string} */
         ListMetricType: "counter" | "gauge" | "histogram" | "summary" | "unknown";
         ListName: {
@@ -4423,13 +4500,20 @@ export interface components {
             unit?: string;
             /** @description Of the whole metric, now: `matchers`, `filters` and the time range do not count */
             series?: components["schemas"]["ListCount"];
+            /** @description Of `what: fields`: where it is in the line, its type, and its numbers in the sample */
+            field?: components["schemas"]["LogField"];
             /** @description A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known */
             parts?: string[];
         };
         ListNamesResponse: {
             items: components["schemas"]["ListName"][];
+            /** @description Of `what: fields`: the lines that were looked at */
+            sample?: components["schemas"]["LogSample"];
+            /** @description Of `what: fields`: what holds the level, which may be a label */
+            level?: components["schemas"]["LogLevelField"];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
+            /** @description Of all pages. Left out where nobody can tell, as of `types` while these can not be read; that is no 0 */
             total?: components["schemas"]["ListCount"];
             /** @description Send it as `after` for the next page. Left out on the last one */
             next?: string;
@@ -4464,6 +4548,7 @@ export interface components {
             type?: components["schemas"]["TraceValueType"];
             /** Format: int64 */
             uses: number;
+            /** @description false: not looked up. Known from boards; or for traceql a word of the language that maybe no step has, or a value of the newest steps that may not meet the query */
             checked: boolean;
             /** @description Of what `counted` says. Left out where nobody counted: ask with `only` */
             count?: components["schemas"]["ListCount"];
@@ -4471,7 +4556,9 @@ export interface components {
         ListValuesResponse: {
             items: components["schemas"]["ListValue"][];
             /** @enum {string} */
-            counted?: "series" | "metrics" | "lines";
+            counted?: "series" | "metrics" | "lines" | "steps";
+            /** @description Left out when all numbers of lines are exact */
+            why?: components["schemas"]["ListNumbersWhy"];
             listed: components["schemas"]["ListListed"];
             reason?: components["schemas"]["ListReason"];
             total?: components["schemas"]["ListCount"];
@@ -5474,9 +5561,9 @@ export interface components {
             what: "title" | "panel" | "section" | "variable" | "layout" | "time" | "refresh" | "zone" | "tags" | "other";
             /** @enum {string} */
             did: "added" | "removed" | "changed";
-            /** @description Of a panel or section: in the newer board, in the older one when it was removed */
+            /** @description Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name */
             id?: string;
-            /** @description Its id in the older board, if that was another */
+            /** @description Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn't count them */
             was?: string;
             /** @description The title of a panel or section; the label of a variable, else its name */
             name?: string;
@@ -5514,6 +5601,8 @@ export interface components {
             schemaVersion: number;
             /** @description Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared */
             private: boolean;
+            /** @description Others who may open the board see this version too; false for all of a board in the caller's Personal area */
+            others: boolean;
             /**
              * @description Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
              * @enum {string}
@@ -5544,6 +5633,7 @@ export interface components {
              */
             schemaVersion: number;
             private: boolean;
+            others: boolean;
             /** @enum {string} */
             source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
             message?: string;
@@ -5606,6 +5696,105 @@ export interface components {
                 path: string;
                 value?: unknown;
             }[];
+        };
+        BoardRestore: {
+            /** @description The note of the new version */
+            message?: string;
+            /** @description Everyone who can open the board may see what was written in private */
+            showPrivate?: boolean;
+        };
+        /** @description current is the live board, there when it changed since it was read */
+        BoardRestoreConflict: {
+            error: components["schemas"]["ErrorBody"];
+            current?: components["schemas"]["Board"];
+        };
+        RestoredRule: {
+            uid: string;
+            title: string;
+            /** @description The state of the rule now */
+            state: components["schemas"]["RuleState"];
+            /** @description The id of the panel it is linked to */
+            panel: string;
+            /** @description The title of that panel on the live board; empty when it has none */
+            panelTitle: string;
+            /**
+             * @description The link after the restore: the rule loses its panel, or will differ from it
+             * @enum {string}
+             */
+            after: "unlinked" | "drifted";
+            /**
+             * @description Why it is unlinked
+             * @enum {string}
+             */
+            reason?: "panelRemoved" | "refRemoved";
+        };
+        BoardRestorePreview: {
+            /** Format: int64 */
+            version: number;
+            /** @description The board already is as this version: a restore would write nothing */
+            same: boolean;
+            /** @description Everyone who can open the board would see what was written in a Personal area and never was live in Shared: a restore needs showPrivate */
+            private: boolean;
+            /** @description What a restore would change, at most 50 facts */
+            changes: components["schemas"]["BoardChanges"];
+            /** @description The alert rules that would lose their panel or come to differ from it. They go on checking, with their own queries */
+            rules: {
+                items: components["schemas"]["RestoredRule"][];
+                /** @description There are others that the caller may not see */
+                hidden: boolean;
+            };
+        };
+        DeletedBoard: {
+            /** @description Its uid now, by which it is brought back */
+            uid: string;
+            title: string;
+            /** @description The uid of the folder it would come back into; root or personal at the top level */
+            folder: string;
+            /** @description The titles on the way to that folder, from the top */
+            place: string[];
+            /** @enum {string} */
+            area: "shared" | "personal";
+            /** @description It was deleted in a Personal area and is in Shared now, where only the caller finds it: bringing it back needs showPrivate, as everyone sees it then */
+            private: boolean;
+            /** @description The way to the folder it was deleted in, when that is deleted too: the board would come back into the one around it */
+            folderGone?: string[];
+            /** @description Another board got its uid: it comes back under a new one */
+            linkTaken: boolean;
+            /** @description The board that its old link opens now, if the caller may see it */
+            linkOpens?: {
+                uid: string;
+                title: string;
+            };
+            /** Format: date-time */
+            deletedAt: string;
+            /** @description Absent when it isn't known */
+            deletedBy?: components["schemas"]["Author"];
+        };
+        DeletedBoardList: {
+            items: components["schemas"]["DeletedBoard"][];
+            /** @description Absent on the last page */
+            nextCursor?: string;
+        };
+        BoardReturn: {
+            /** @description A folder uid of the same area, root or personal; absent, the folder it is in */
+            folder?: string;
+            /** @description Everyone may see a board that was deleted in private and is in Shared now */
+            showPrivate?: boolean;
+        };
+        BoardReturned: {
+            uid: string;
+            title: string;
+            /** Format: int64 */
+            version: number;
+            etag: string;
+            /** @description The uid of the folder it is in; root or personal at the top level */
+            folder: string;
+            /** @description The titles on the way to it, from the top */
+            place: string[];
+            /** @description false when it had already come back */
+            changed: boolean;
+            /** @description Another board has its old link */
+            linkTaken: boolean;
         };
         BoardSaveResult: {
             board: components["schemas"]["Board"];
@@ -11533,6 +11722,256 @@ export interface operations {
                 };
             };
             /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    previewBoardRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardRestorePreview"];
+                };
+            };
+            /** @description Board or version not found, or the board is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The version or the live board can't be read: hint reason version_unreadable, why newer, invalid or gone, and its version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    restoreBoardVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                uid: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardRestore"];
+            };
+        };
+        responses: {
+            /** @description Restored, or unchanged when the board already is as the version */
+            200: {
+                headers: {
+                    /** @description Strong entity tag of the board head */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardSaveResult"];
+                };
+            };
+            /** @description Invalid If-Match or body, or a save of that board would be refused */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Board or version not found, or the board is deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. The board changed since it was read (with current); or hint reason private: the version was written in a Personal area and never was live in Shared, and others can open the board, which needs showPrivate; or version_unreadable, with why and version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardRestoreConflict"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store, or the source of earlier versions, unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDeletedBoards: {
+        parameters: {
+            query?: {
+                /** @description A part of the title, 1–100 characters */
+                q?: string;
+                limit?: number;
+                /** @description The nextCursor of the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted boards, the last deleted first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedBoardList"];
+                };
+            };
+            /** @description Invalid q, limit or cursor, the first in that order (boards.<name>.invalid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    returnBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardReturn"];
+            };
+        };
+        responses: {
+            /** @description Brought back, or it already was */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardReturned"];
+                };
+            };
+            /** @description No such folder (/folder boards.folder.unknown), one of the other area (/folder boards.folder.area), or a malformed body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Board not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written: the board isn't deleted (hint.reason not_deleted), or it was deleted in private and everyone would see it (private), which needs showPrivate */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

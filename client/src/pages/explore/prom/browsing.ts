@@ -29,8 +29,6 @@ export interface Browsing {
   /** Those of the text that has rested: what is read is about these. */
   readonly rested: readonly Selector[];
   readonly metrics: Metrics;
-  /** The source has more metrics than were read. */
-  readonly isCut: boolean;
   /** The names of the metrics in the text. */
   readonly named: readonly string[];
   /** The labels of the query's metrics in their order; before there is one, all. */

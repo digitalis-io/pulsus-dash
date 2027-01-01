@@ -286,6 +286,12 @@ func guideLines(next http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"status":"success","data":[{"job":"api","pod":"api-0","instance":"b","version":"1.4","image":"i4"},{"job":"checkout","pod":"checkout-1","instance":"b","version":"1.5","image":"i5"},`+
 				`{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i5"},{"job":"db","pod":"db-0","instance":"b","version":"1.5","image":"i6"}]}`)
+		case r.URL.Path == "/api/logs/v1/labels":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":["service","trace_id"]}`)
+		case strings.HasPrefix(q, `topk(500, sum by (detected_level) (count_over_time({service="cart"}`):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"detected_level":"info"},"value":[1,"48210"]},{"metric":{"detected_level":"error"},"value":[1,"312"]}]}}`)
 		case r.URL.Path == "/api/logs/v1/detected_labels" || r.URL.Path == "/api/logs/v1/label/service/values" || strings.Contains(q, "service") && strings.HasPrefix(r.URL.Path, "/api/logs/v1/"):
 			guideServices(w, r, q)
 		case guideMetrics[r.URL.Path] != "":
@@ -324,7 +330,7 @@ func guideServices(w http.ResponseWriter, r *http.Request, q string) {
 	}
 	switch {
 	case r.URL.Path == "/api/logs/v1/detected_labels":
-		_, _ = io.WriteString(w, `{"detectedLabels":[{"label":"service","cardinality":3}]}`)
+		_, _ = io.WriteString(w, `{"detectedLabels":[{"label":"service","cardinality":69}]}`)
 	case strings.HasSuffix(r.URL.Path, "/values"):
 		b, _ := json.Marshal(names)
 		_, _ = fmt.Fprintf(w, `{"status":"success","data":%s}`, b)

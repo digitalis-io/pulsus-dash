@@ -34,7 +34,7 @@ const pairing = (o: Partial<Pairing>): Pairing => ({
   many: 'none',
   ...o,
 });
-const NONE = metricsOf([]);
+const NONE = metricsOf(new Map());
 const Y = { label: 'y', op: '=', value: '1' } as const;
 const X = { label: 'x', op: '=', value: 'a' } as const;
 

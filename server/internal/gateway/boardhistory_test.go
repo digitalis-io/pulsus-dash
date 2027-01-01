@@ -19,6 +19,35 @@ type fakeHistory struct {
 	page    core.BoardHistoryPage
 	version core.BoardVersion
 	diff    core.BoardDiff
+	preview core.BoardRestorePreview
+	saved   core.SaveResult
+	deleted []core.DeletedBoard
+	next    *core.DeletedBoardCursor
+	back    core.BoardReturned
+}
+
+func (f *fakeHistory) PreviewBoardRestore(_ context.Context, _ *core.RequestCtx, uid string, n int64) (core.BoardRestorePreview, error) {
+	f.calls = append(f.calls, fmt.Sprint("preview ", uid, " ", n))
+	return f.preview, f.err
+}
+
+func (f *fakeHistory) RestoreBoardVersion(_ context.Context, _ *core.RequestCtx, uid string, n, ifMatch int64, r core.BoardRestore) (core.SaveResult, error) {
+	f.calls = append(f.calls, fmt.Sprintf("restore %s %d %d %+v", uid, n, ifMatch, r))
+	return f.saved, f.err
+}
+
+func (f *fakeHistory) ListDeletedBoards(_ context.Context, _ *core.RequestCtx, q core.DeletedBoardFilter) ([]core.DeletedBoard, *core.DeletedBoardCursor, error) {
+	after := ""
+	if q.After != nil {
+		after = fmt.Sprint(" ", q.After.At.Format(time.RFC3339Nano), " ", q.After.ID)
+	}
+	f.calls = append(f.calls, fmt.Sprintf("deleted %q %d%s", q.Q, q.Limit, after))
+	return f.deleted, f.next, f.err
+}
+
+func (f *fakeHistory) ReturnBoard(_ context.Context, _ *core.RequestCtx, uid string, r core.BoardReturn) (core.BoardReturned, error) {
+	f.calls = append(f.calls, fmt.Sprintf("return %s %q %v", uid, r.Folder, r.ShowPrivate))
+	return f.back, f.err
 }
 
 func (f *fakeHistory) ListBoardVersions(_ context.Context, _ *core.RequestCtx, uid string, before int64, limit int) (core.BoardHistoryPage, error) {
@@ -50,8 +79,8 @@ func historyServer(f *fakeHistory, role string) http.Handler {
 func TestBoardHistoryRoutes(t *testing.T) {
 	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
 	ada := core.Actor{Kind: core.ActorUser, ID: uuid.UUID{9}, Name: "Ada"}
-	full := core.BoardVersionInfo{Version: 3, SchemaVersion: 46, CreatedAt: at, Author: ada, Source: "restore", Message: "note", ImportName: "shop.json", RestoredFrom: 1, Changes: []byte(`{"items":[],"more":0}`)}
-	bare := core.BoardVersionInfo{Version: 2, SchemaVersion: 45, CreatedAt: at, Author: core.LocalActor(), Private: true, Bare: true}
+	full := core.BoardVersionInfo{Version: 3, SchemaVersion: 46, CreatedAt: at, Author: ada, Others: true, Source: "restore", Message: "note", ImportName: "shop.json", RestoredFrom: 1, Changes: []byte(`{"items":[],"more":0}`)}
+	bare := core.BoardVersionInfo{Version: 2, SchemaVersion: 45, CreatedAt: at, Author: core.LocalActor(), Private: true, Others: true, Bare: true}
 	f := &fakeHistory{
 		page: core.BoardHistoryPage{Board: core.HistoryBoard{UID: "abc", Title: "T", Version: 3, ETag: 7, Deleted: true}, Items: []core.BoardVersionInfo{full, bare}, More: true,
 			Events: []core.BoardHistoryEvent{{Kind: "move", Version: 2, At: at, Author: ada, FromArea: "personal", ToArea: "shared", To: []string{}}, {Kind: "delete", Version: 3, At: at, Author: ada, FromArea: "shared", From: []string{"Shop", "Payments"}}}},
@@ -60,11 +89,11 @@ func TestBoardHistoryRoutes(t *testing.T) {
 	}
 	const base = boardsPath + "/abc/versions"
 	const author = `{"id":"09000000-0000-0000-0000-000000000000","kind":"user","name":"Ada"}`
-	const v3 = `"version":3,"schemaVersion":46,"createdAt":"2027-01-01T10:00:00Z","author":` + author + `,"private":false,"source":"restore","message":"note","importName":"shop.json","restoredFrom":1,"changes":{"items":[],"more":0}`
+	const v3 = `"version":3,"schemaVersion":46,"createdAt":"2027-01-01T10:00:00Z","author":` + author + `,"private":false,"others":true,"source":"restore","message":"note","importName":"shop.json","restoredFrom":1,"changes":{"items":[],"more":0}`
 	h := historyServer(f, core.RoleViewer)
 	for _, x := range []struct{ path, call, want string }{
 		{base, "list abc 0 50", `{"board":{"uid":"abc","title":"T","version":3,"etag":"7","deleted":true},"more":true,"items":[{` + v3 + `},
-			{"version":2,"schemaVersion":45,"createdAt":"2027-01-01T10:00:00Z","author":{"kind":"local","name":"Local user"},"private":true}],
+			{"version":2,"schemaVersion":45,"createdAt":"2027-01-01T10:00:00Z","author":{"kind":"local","name":"Local user"},"private":true,"others":true}],
 			"events":[{"kind":"move","version":2,"at":"2027-01-01T10:00:00Z","author":` + author + `,"fromArea":"personal","toArea":"shared","to":[]},
 			{"kind":"delete","version":3,"at":"2027-01-01T10:00:00Z","author":` + author + `,"fromArea":"shared","from":["Shop","Payments"]}]}`},
 		{base + "?before=9&limit=200", "list abc 9 200", ""},

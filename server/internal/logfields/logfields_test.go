@@ -44,12 +44,12 @@ func TestFieldsOrderAndCounts(t *testing.T) {
 		}
 		return l
 	})
-	fs, more := ta.Fields(2)
-	if got := names(fs); got != "detected_level method status took trace retry env" || more {
-		t.Fatalf("%s %v", got, more)
+	fs := ta.Fields(2)
+	if got := names(fs); got != "detected_level method status took trace retry env" {
+		t.Fatal(got)
 	}
 	st := fs[2]
-	if st.Type != "int" || st.Distinct != 3 || st.Lines != 100 || *st.Min != 200 || *st.Max != 400 || len(st.Values) != 2 || st.Values[0] != (Value{"200", 34}) ||
+	if st.Type != "int" || st.Distinct != 3 || st.Lines != 100 || *st.Min != 200 || *st.Max != 400 || len(st.Values) != 3 || len(fs[3].Values) != 2 || st.Values[0] != (Value{"200", 34}) ||
 		st.Path[0] != "status" || st.Parsers[0] != pulsusdb.ParserJSON || st.IDLike() {
 		t.Errorf("%+v", st)
 	}
@@ -109,8 +109,8 @@ func TestFieldsAreBounded(t *testing.T) {
 		}
 		return l
 	})
-	if fs, more := ta.Fields(5); len(fs) != MaxFields || !more || len(ta.keys) != maxKeys {
-		t.Errorf("%d of %d fields, more %v", len(fs), len(ta.keys), more)
+	if fs := ta.Fields(5); len(fs) != maxKeys || !ta.More || len(ta.keys) != maxKeys {
+		t.Errorf("%d of %d fields, more %v", len(fs), len(ta.keys), ta.More)
 	}
 }
 

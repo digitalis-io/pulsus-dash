@@ -14,6 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/labelfilter"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
@@ -28,8 +29,10 @@ const (
 	onlyMost    = 20
 	findFewest  = 3 // letters, where a list isn't whole
 	pageBytes   = 64
-	afterBytes  = 1024
+	afterBytes  = 8 << 10
 )
+
+var listTypes = []string{"counter", "gauge", "histogram", "summary", "unknown"}
 
 // listRequest is what both requests have in common.
 type listRequest struct {
@@ -51,7 +54,8 @@ type listRequest struct {
 
 type listNamesRequest struct {
 	listRequest
-	What *string `json:"what"`
+	What  *string   `json:"what"`
+	Types *[]string `json:"types"`
 }
 
 type listValuesRequest struct {
@@ -67,9 +71,11 @@ type listValuesRequest struct {
 type listAsk struct {
 	*promAsk
 	window stretch
-	step   int64 // of the window, in ms
+	exact  stretch // the time as it was asked for
+	step   int64   // of the window, in ms
 	find   string
 	only   []string
+	types  []string // of metrics; nil: all
 	after  *listCursor
 	limit  int
 	wait   bool
@@ -79,15 +85,12 @@ type listAsk struct {
 	uses   bool // may see what boards use
 	unsure bool // whether they may couldn't be told
 	narrow bool // by matchers, filters or a metric
-}
-
-// notYet refuses what the lists don't serve so far.
-func notYet(pointer string) *reqError {
-	return fieldError(pointer, "lists.not_yet", "this list isn't served yet: so far there are those of lang promql")
+	logs   *logAsk
+	traces *traceListAsk
 }
 
 // readList does first what both routes do. check has the route's own. False: the refusal is written, and nothing was read.
-func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, req *listRequest, check func() *reqError) (*listAsk, bool) {
+func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, req *listRequest, check func(q *listAsk) *reqError) (*listAsk, bool) {
 	refuse := func(e *reqError) { writeReqError(w, e) }
 	tenant, e := tenantParam(r)
 	if e == nil {
@@ -101,15 +104,16 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	if e == nil {
 		e = firstError(rangeIf(!slices.Contains([]string{"promql", "logql", "traceql"}, *req.Lang), "/lang", "lang must be promql, logql or traceql"),
 			rangeIf(*req.From < 0, "/from", "from must be at least 0"), toBeyond(*req.To), rangeIf(*req.From >= *req.To, "/to", "to must be after from"),
-			check())
-	}
-	if e == nil && *req.Lang != "promql" {
-		e = notYet("/lang")
+			check(out))
 	}
 	if e == nil {
 		e = out.read(p, r, req)
 	}
-	if e == nil {
+	if e == nil && out.logs != nil {
+		m, e = p.readLogQuery(r, req, out)
+	} else if e == nil && out.traces != nil {
+		m, e = p.readTraceQuery(r, req, out)
+	} else if e == nil {
 		ms := req.Matchers
 		if req.Metric != nil {
 			out.metric = *req.Metric
@@ -133,8 +137,22 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	if !ok {
 		return nil, false
 	}
-	out.window, out.step = stretch{*req.From, *req.To}.hours()
-	out.promAsk = p.listAsking(rc, m, out.window)
+	s := stretch{*req.From, *req.To}
+	out.exact = s
+	if out.window, out.step = s.hours(); out.logs != nil || out.traces != nil { // what the redactor takes out is in what is kept
+		rules, err := p.a.q.d.PulsusDB.RedactionKey(r.Context(), rc)
+		if err != nil {
+			refuse(p.a.q.failure(r.Context(), err))
+			return nil, false
+		}
+		if out.traces != nil {
+			out.window, out.traces.rules, out.traces.rc = s, rules, rc
+		} else {
+			out.window, out.step, out.logs.rules = s.onGrid(), s.grid().Milliseconds(), rules
+		}
+	}
+	out.promAsk = &promAsk{rc: rc, m: m, p: p}
+	out.promAsk = out.asked(out.window)
 	out.retry = req.Retry != nil && *req.Retry
 	may, err := authz.Or(p.a.q.d.Authz).Holds(r.Context(), rc, core.PermBoardRead)
 	out.uses, out.unsure = may && err == nil, err != nil
@@ -144,9 +162,19 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 // over is q for another window.
 func (q *listAsk) over(w stretch) *listAsk {
 	out := *q
-	out.window, out.promAsk = w, q.p.listAsking(q.rc, q.m, w)
+	out.window, out.promAsk = w, q.asked(w)
 	out.retry = q.retry
 	return &out
+}
+
+func (q *listAsk) asked(w stretch) *promAsk {
+	if q.logs != nil {
+		return q.p.logAsking(q, w)
+	}
+	if q.traces != nil {
+		return q.p.traceAsking(q, w)
+	}
+	return q.p.listAsking(q.rc, q.m, w)
 }
 
 // before is q for the hour before, or the day.
@@ -168,7 +196,7 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 		return e
 	}
 	q.wait = req.Wait == nil || *req.Wait
-	if req.Query != nil {
+	if req.Query != nil && q.logs == nil && q.traces == nil {
 		return fieldError("/query", "field.unexpected", "query is for logql and traceql")
 	}
 	if req.Page != nil {
@@ -204,21 +232,49 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 
 func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 	var req listNamesRequest
-	q, ok := p.readList(w, r, &req, &req.listRequest, func() *reqError {
+	q, ok := p.readList(w, r, &req, &req.listRequest, func(q *listAsk) *reqError {
 		if req.What == nil {
 			return required("what", false)
 		}
-		return rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels")
+		if *req.Lang == "traceql" {
+			q.traces = &traceListAsk{}
+			if req.Types != nil {
+				return fieldError("/types", "field.unexpected", "only metrics have a type")
+			}
+			return req.ofTraces()
+		}
+		has := "metrics"
+		if *req.Lang == "logql" {
+			has, q.logs = "fields", &logAsk{fields: *req.What == "fields"}
+		}
+		if e := rangeIf(*req.What != has && *req.What != "labels", "/what", "what must be labels, metrics (promql) or fields (logql)"); e != nil || req.Types == nil {
+			return e
+		}
+		if *req.What != "metrics" {
+			return fieldError("/types", "field.unexpected", "only metrics have a type")
+		}
+		e := rangeIf(len(*req.Types) == 0 || len(*req.Types) > len(listTypes), "/types", "types takes 1 to 5 types")
+		for i, x := range *req.Types {
+			e = firstError(e, rangeIf(!slices.Contains(listTypes, x), "/types/"+strconv.Itoa(i), "a type is counter, gauge, histogram, summary or unknown"))
+		}
+		return e
 	})
 	if !ok {
 		return
+	}
+	if q.traces != nil {
+		p.a.serveTraceNames(w, r, q)
+		return
+	}
+	if req.Types != nil {
+		q.types = *req.Types
 	}
 	ctx, cancel := p.within(r)
 	defer cancel()
 	var out api.ListNamesResponse
 	var e *reqError
 	var err error
-	if *req.What == "labels" {
+	if *req.What != "metrics" {
 		var l *rowList
 		if l, err = q.labels(ctx); err == nil {
 			out = q.labelsAnswer(l)
@@ -246,34 +302,47 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 
 func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	var req listValuesRequest
-	label := ""
-	q, ok := p.readList(w, r, &req, &req.listRequest, func() *reqError {
-		if req.Of == nil || *req.Lang != "promql" {
-			return required("of", req.Find != nil && req.Only == nil || *req.Lang != "promql")
+	q, ok := p.readList(w, r, &req, &req.listRequest, func(q *listAsk) *reqError {
+		if *req.Lang == "traceql" {
+			return req.ofTraces(p, r, q)
+		}
+		if req.Of == nil {
+			return required("of", req.Find != nil && req.Only == nil && *req.Lang != "logql")
 		}
 		if req.Of.Name == nil {
 			return required("of/name", false)
 		}
-		label = *req.Of.Name
+		q.label = *req.Of.Name
 		unexpected := func(pointer string, v *string) *reqError {
 			if v == nil {
 				return nil
 			}
 			return fieldError(pointer, "field.unexpected", "the labels of metrics have no scope and no source")
 		}
-		return firstError(textIn("/of/name", label), rangeIf(label == nameLabel, "/of/name", "the names of metrics are a list of their own, lists/names"),
-			p.reserved(r, "of/name", label), unexpected("/of/scope", req.Of.Scope), unexpected("/of/source", req.Of.Source))
+		e := firstError(textIn("/of/name", q.label), rangeIf(q.label == nameLabel, "/of/name", "the names of metrics are a list of their own, lists/names"),
+			p.reserved(r, "of/name", q.label), unexpected("/of/scope", req.Of.Scope))
+		if *req.Lang != "logql" {
+			return firstError(e, unexpected("/of/source", req.Of.Source))
+		}
+		if e = firstError(e, required("of/source", req.Of.Source != nil)); e == nil {
+			q.logs = &logAsk{source: pulsusdb.FieldSource(*req.Of.Source)}
+			e = rangeIf(!api.LogFieldSource(q.logs.source).Valid(), "/of/source", "source must be label, metadata, query or line")
+		}
+		return e
 	})
 	if !ok {
 		return
 	}
-	q.label = label
 	within := p.a.within
 	if q.find != "" {
 		within = p.lists.wait + p.a.wait + p.lists.find + time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), within)
 	defer cancel()
+	if q.traces != nil {
+		p.a.serveTraceValues(ctx, w, r, q)
+		return
+	}
 	l, e, err := q.values(ctx)
 	if e != nil {
 		writeReqError(w, e)
@@ -287,7 +356,7 @@ func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := q.valuesAnswer(l)
-	p.a.done(r, "list_values", q.rc, "items", len(out.Items), "listed", out.Listed, "find", q.find != "", "only", len(q.only), "all", label == "", "missing", len(out.Missing))
+	p.a.done(r, "list_values", q.rc, "items", len(out.Items), "listed", out.Listed, "find", q.find != "", "only", len(q.only), "all", q.label == "", "missing", len(out.Missing))
 	answerJSON(w, out)
 }
 
@@ -312,8 +381,14 @@ type listCursor struct {
 	Left bool `json:"o,omitempty"` // of a search through all labels, in which Name is the last label: something was left out before
 }
 
+// cursorWire is a cursor as it is sent: bytes, so that no sign of a long name takes six.
+type cursorWire struct {
+	listCursor
+	Name []byte `json:"n"`
+}
+
 func (c listCursor) text() *string {
-	b, _ := json.Marshal(c) // numbers and texts
+	b, _ := json.Marshal(cursorWire{c, append([]byte{}, c.Name...)}) // numbers and texts
 	s := base64.RawURLEncoding.EncodeToString(b)
 	return &s
 }
@@ -321,11 +396,12 @@ func (c listCursor) text() *string {
 // cursorOf reads a cursor; nil: it isn't one.
 func cursorOf(text string) *listCursor {
 	b, err := base64.RawURLEncoding.DecodeString(text)
-	var c listCursor
-	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || c.Name == "" {
+	var c cursorWire
+	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || len(c.Name) == 0 {
 		return nil
 	}
-	return &c
+	c.listCursor.Name = string(c.Name)
+	return &c.listCursor
 }
 
 // changed is true when the page before was of another list than this one.

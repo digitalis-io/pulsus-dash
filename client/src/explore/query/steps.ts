@@ -16,6 +16,8 @@ const MOST = 200;
 interface Step {
   readonly text: string;
   readonly name: SavedParam | null;
+  /** The page filled it in by itself, and nobody has touched it since. */
+  readonly isFilled?: boolean;
 }
 
 const isSame = (a: Step | undefined, b: Step): boolean =>
@@ -29,6 +31,7 @@ export class Steps {
   /** What one's own changes have made of a state, also those of a visit before. */
   readonly #states: States;
   readonly #listeners = new Set<() => void>();
+  #turns = 0;
 
   constructor(text: string, name: SavedParam | null = null, states = new States()) {
     this.#states = states;
@@ -66,13 +69,26 @@ export class Steps {
     return this.#at;
   }
 
+  get isFilled(): boolean {
+    return this.#here.isFilled === true;
+  }
+
+  /** How often another query came than one that goes on from the one before: from outside the page, or as the page says by `turn`. */
+  get turns(): number {
+    return this.#turns;
+  }
+
+  turn(): void {
+    this.#turns++;
+  }
+
   get canUndo(): boolean {
     return this.#at > 0;
   }
 
   /** The step that it is at is another text now, without a new one: no more than how it is drawn has changed. */
-  amend(text: string): void {
-    this.#put({ text, name: this.#here.name });
+  amend(text: string, isFilled = false): void {
+    this.#put({ text, name: this.#here.name, ...(isFilled ? { isFilled } : {}) });
   }
 
   /** The step that it is at is of `name` now, without a new one. */
@@ -122,7 +138,8 @@ export class Steps {
     this.#sent = this.#sent.slice(own + 1);
     if (own >= 0) return false;
     const was = this.now;
-    if (isSame(this.#here, step)) this.#all[this.#at] = step;
+    if (text !== was) this.#turns++;
+    if (isSame(this.#here, step)) this.#all[this.#at] = { ...this.#here, ...step };
     else {
       this.#sent = [];
       if (!this.#beside(step)) this.#push(step);
@@ -138,8 +155,9 @@ export class Steps {
     const step = { text, name };
     this.#sent = [step];
     const was = this.now;
+    if (text !== was) this.#turns++;
     // What the address says of the name goes: the step may have got another one since, or lost it.
-    if (isSame(this.#here, step)) this.#all[this.#at] = step;
+    if (isSame(this.#here, step)) this.#all[this.#at] = { ...this.#here, ...step };
     else if (!this.#beside(step)) {
       if (text === was) this.#all[this.#at] = step;
       else if (text === this.#all[this.#at - 1]?.text) this.#go(this.#at - 1, step);
@@ -171,7 +189,7 @@ export class Steps {
   #beside(step: Step): boolean {
     const by = [-1, 1].find((x) => isSame(this.#all[this.#at + x], step));
     if (by === undefined) return false;
-    this.#go(this.#at + by, step);
+    this.#go(this.#at + by, { ...this.#all[this.#at + by], ...step });
     return true;
   }
 

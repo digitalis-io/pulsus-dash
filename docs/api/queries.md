@@ -363,6 +363,9 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - `checked: false` marks an entry that is known only from shared boards, or only of now. It may not be there in this time range; `only` tells.
 - `as_of` is when the oldest part of the answer was read.
 - A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole, or found by their endings (`_sum`); `only` with the entry's name tells them. `find` and `only` know it by any of them.
+- `types` keeps the metrics of some types, such as `["counter", "histogram"]`; `total` counts them alone. `unknown` are those whose type nobody knows.
+- `find` looks in the names, and where the list is whole in `help` too.
+- **While types and descriptions can't be read,** or only a part of them, a list by `types` or `find` is `some`, and `missing` names `types`. Its `total` is then `at_least` and counts what is known for sure, or is left out: that is no 0. Ask again at `retry_at`, or in a moment.
 - `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
 - `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
@@ -401,10 +404,56 @@ ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].v
 - `find` may take 20 seconds, and wait as long for its turn. What a source can't do in that time is `slow`. After two such texts the label rests, for everybody, until `retry_at`; other labels don't. A whole answer for "joh" also answers "john", without a read.
 - **While somebody types,** send the same random `page` with each text: one search runs, the newest text is next, and the ones between are refused with 429 and `hint.reason` `superseded`. A program that wants all its answers leaves `page` out. It works the same in all labels.
 - `only` counts the metrics that have each value (`counted: metrics`), twelve at a time and while PulsusDB is quick; an item without `count` wasn't counted: ask again. A value that isn't in a `listed: all` answer wasn't there at `as_of`, which is then a few minutes ago at most, or 30 where the list took long to read.
-- Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
+- Without `of`, `find` looks into all labels: first those that shared boards use, then those on the most metrics, and last those with very many values. Each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
 - With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part, and values of over 256 bytes are left out (`listed: some`).
 
-Logs and traces come later under the same two addresses; until then they are refused with `lists.not_yet`.
+**Of logs** the same two addresses list the labels of the streams, the fields that were found in the lines, and the values of both. Send a `query` for lines in place of matchers; for labels it may be left out.
+
+```sh
+logs() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "logql", from: $from, to: $to} + '"$1"; }
+logs '{what: "labels"}' | api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {name, values}'
+logs '{query: "{service=\"cart\"} | detected_level=\"error\"", of: {name: "detected_level", source: "metadata"}}' |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {value, count}'
+```
+
+```json
+{"name":"service","values":{"n":69,"is":"exact"}}
+{"name":"trace_id"}
+{"value":"info","count":{"n":48210,"is":"exact"}}
+{"value":"error","count":{"n":312,"is":"exact"}}
+```
+
+- `what: fields` gives metadata and the fields of the text, the most useful first, from the same sample as [`query/logql/fields`](#fields-of-log-lines) with `shared: true`. `field` says where a query finds each, `sample` what was looked at, and `level` what holds the level. `listed: all` only when every line was read.
+- `of.source` is the one that the list of names gave. What the query asks of that label or field itself doesn't count, so the values that weren't chosen keep their numbers; a condition that it shares with others, such as `a="1" or b="2"`, does.
+- **Numbers are lines of `window`** (`counted: lines`). `exact`: all lines were counted. `about`: the part of the value in the sample, put in proportion. `at_least`: as many were seen. `why` says why they aren't exact, or aren't there. `as_of` is when the oldest part was read.
+- At most the 500 values with the most lines have numbers. A label with over 1,000 values has none; `only`, or a `find` that up to 1,000 values fit, counts those. So it is with fields that most lines have a value of their own for, such as ids.
+- PulsusDB gives no number of values for labels whose values are all numbers or ids.
+
+### Attributes of traces
+
+With `lang: "traceql"` the same two routes list the attributes of traces and their values. `uses` is always 0, and `metric` and `matchers` are refused.
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "traceql", what: "labels", from: $from, to: $to, find: "method"}' |
+  api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '{listed, window, items: [.items[] | {scope, name}]}'
+steps() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "traceql", from: $from, to: $to, of: {scope: "span", name: "http.request.method"}} + '"$1" |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @-; }
+steps '{}' | jq -c '{window, values: [.items[] | {type, value}]}'
+steps '{query: "{ kind = server }"}' | jq -c '{listed, counted, values: [.items[] | {value, count}]}'
+```
+
+```json
+{"listed":"all","window":null,"items":[{"scope":"span","name":"http.request.method"}]}
+{"window":null,"values":[{"type":"string","value":"GET"},{"type":"string","value":"POST"}]}
+{"listed":"all","counted":"steps","values":[{"value":"GET","count":{"n":2645,"is":"exact"}},{"value":"POST","count":{"n":228,"is":"exact"}}]}
+```
+
+- **The list of attributes is of all the time that PulsusDB keeps,** whatever `from` and `to` say; `window` is `null`. An attribute in it may have no step in your time range. One key may stand there in several scopes. `query` and `filters` are refused. What the language itself has (`name`, `kind`, `status`, `duration`) isn't in the list.
+- **Values without `query`** are of all that time, too, and have no numbers. `of` is an attribute with its `scope`, or `name`, `kind` or `status` without one. For `kind` and `status` they are the words of the language (`checked: false`): maybe no step has them.
+- **With `query` each value has the number of steps with it** (`counted: steps`), the highest first. The numbers hold exactly from `from` to `to`; nothing is rounded to hours, and steps that came after `as_of` aren't in them. Conditions of the query that are about this attribute alone are left out, so a chosen value leaves the others their numbers. What stays is a condition shared with another attribute (`span.a = 1 || span.b = 1`), one after `!`, and one without the scope, such as `.a = 1` or any of `filters`. `name` is always counted like this.
+- **Over 1,000 values can't be counted.** Then the values are those of the newest steps: `basis.of` is `newest`, `listed` is `some` and there are no numbers. Under a query with conditions they are `checked: false`, since some conditions aren't looked at for them. Use `find` with three letters or more, or `only`: what is found is counted from `from` to `to`, also without `query`. `only` gives all entries of its names at once: a key in each of its scopes, a text with each of its types.
+- **Never `all`** are also: a count that PulsusDB stopped early (`reason: slow`) and the values of attributes of events, of which only the first one of a step is counted (both `at_least`); attributes with lists as values; and a `find` that could be a part of a number, such as `50`, since only text is searched (names always are text); and an `only` with `NaN` or an infinite number, which no query can name.
+- A query of two steps is refused with `traces.two_steps`, one that chooses steps by more than `{ … }` with `traces.by_hand`.
 
 ## Finding metrics, labels and values
 
@@ -697,7 +746,7 @@ jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: tr
 - With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
 - **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
 - `stopped` is true when the source didn't count to the end: then the numbers of all rows are too small. When only rows were left out it is false, the numbers of the others are whole, and `completeness` says what is missing.
-- For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
+- For a few attributes the source writes the text `nil` for steps without them. That is `null` here. Steps that really have this text are then counted there, too.
 
 **What is different about some requests**: those that began in a time and took a length, against all others of the query.
 

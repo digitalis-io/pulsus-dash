@@ -136,6 +136,48 @@ describe('unit:log-fields-page requests', () => {
     }
   });
 
+  it('asks for the query for everything, and says why there is none', async () => {
+    const without = [{ value: 'edge', share: 0.4 }, { value: 'big' }];
+    const body = {
+      text: '{app=~".+"}',
+      label: 'app',
+      without,
+      covers: 'some',
+      measured: { from: 1, to: 2 },
+      pending: true,
+      as_of: 3,
+    };
+    const a = api(200, body);
+    const req = { fromMs: 1, toMs: 2, filters: REQ.filters };
+    expect(await (await a.fields).begin('demo', { ...req, retry: true })).toEqual({
+      text: '{app=~".+"}',
+      label: 'app',
+      without,
+      covers: 'some',
+      pending: true,
+      reason: null,
+    });
+    const url = new URL(a.requests[0]?.url ?? '');
+    expect(url.pathname + url.search).toBe('/api/dash/v1/query/logql/begin?tenant=demo');
+    expect(await a.requests[0]?.json()).toEqual({
+      from: 1,
+      to: 2,
+      filters: [{ name: 'env', value: 'prod' }],
+      retry: true,
+    });
+    const none = { ...body, text: null, label: null, without: [], pending: false };
+    const b = api(200, { ...none, reason: 'refused' });
+    expect(await (await b.fields).begin('demo', req)).toMatchObject({
+      text: null,
+      reason: 'refused',
+    });
+    for (const bad of [5, {}, { ...body, text: 1 }, { ...body, without: [{}] }]) {
+      await expect((await api(200, bad).fields).begin('demo', req)).rejects.toMatchObject({
+        kind: 'badResponse',
+      });
+    }
+  });
+
   it('refuses an answer that is none, and passes on what the server says', async () => {
     for (const body of [{}, { sample: SAMPLE, fields: [{ ...STATUS, lines: 'x' }] }, [], 5]) {
       const a = api(200, body);

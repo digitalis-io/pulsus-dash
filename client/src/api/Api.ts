@@ -80,6 +80,7 @@ import type { PromBrowseApi } from './promBrowse';
 import type { TracesApi } from './traces';
 import type { UsersApi } from './users';
 import type { SilencesApi } from './silences';
+import type { BoardHistoryApi } from './boardHistory';
 import type { SavedQueriesApi } from './savedQueries';
 import type { AlertRuleSpec } from '../alerts/spec';
 
@@ -103,8 +104,17 @@ export interface Api {
   getBoard(tenant: string, uid: string, signal?: AbortSignal): Promise<Board>;
   /** An invalid spec → `ApiError('invalid')` with `fields`; an unknown `folder` too, at `/folder`. */
   createBoard(tenant: string, spec: BoardSpec, folder?: string): Promise<Board>;
-  /** `notFound`, `invalid`, or `BoardConflictError` when `etag` is not the head's. */
-  saveBoard(tenant: string, uid: string, etag: string, spec: BoardSpec): Promise<SaveResult>;
+  /**
+   * `notFound`, `invalid`, or `BoardConflictError` when `etag` is not the head's. `message`: the note of whoever
+   * saves, in the board's history.
+   */
+  saveBoard(
+    tenant: string,
+    uid: string,
+    etag: string,
+    spec: BoardSpec,
+    message?: string,
+  ): Promise<SaveResult>;
   /** `notFound`, or `BoardConflictError` when `etag` is not the head's. */
   deleteBoard(tenant: string, uid: string, etag: string): Promise<void>;
   /**
@@ -167,6 +177,8 @@ export interface Api {
   silences(): Promise<SilencesApi>;
   /** Saved queries, loaded when a query page first needs them. */
   savedQueries(): Promise<SavedQueriesApi>;
+  /** The history of boards, loaded with its pages. */
+  boardHistory(): Promise<BoardHistoryApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */

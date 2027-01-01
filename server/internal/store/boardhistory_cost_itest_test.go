@@ -26,7 +26,7 @@ func TestBoardHistoryCost(t *testing.T) {
 			for uid, size := range map[string]int{"small": 5_000, "large": 500_000} {
 				storetest.Exec(t, db.SuperURL, `INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag) SELECT org_id, gen_random_uuid(), $2, id, $2, 1000, 1000 FROM folders WHERE org_id = $1 AND uid = 'root'`, uuid.UUID(org), uid)
 				storetest.Exec(t, db.SuperURL, `INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, source, changes, private)
-					SELECT b.org_id, b.id, v, jsonb_build_object('title', v, 'text', repeat(md5(v::text), $3::int / 32)), 46, sha256(int8send(v)), 'local', 'ui', '{"v": 1, "items": [], "more": 0}', false
+					SELECT b.org_id, b.id, v, jsonb_build_object('title', v, 'text', repeat(md5(v::text), $3::int / 32)), 46, sha256(int8send(v)), 'local', 'ui', '{"v": 2, "items": [], "more": 0}', false
 					FROM boards b, generate_series(1, 1000) v WHERE b.org_id = $1 AND b.uid = $2`, uuid.UUID(org), uid, size)
 			}
 			storetest.Exec(t, db.SuperURL, "VACUUM ANALYZE board_versions")
