@@ -20,7 +20,7 @@ matcher, hiding and links are later parts.
 | Tiles, bars and slices | `client/src/vis/tileFields.ts` (`markFields`, `ownScales`), used by `gauge.ts`, `bargauge.ts`, `barchart.ts` and `pie.ts` |
 | Value mappings | `client/src/vis/mappings.ts` (`mappingOf`), `mappedLooks.ts` (`lookOf`, `hasStates`, `plainFormat`, `formatBoth`), `tileFields.ts` (`mappedMarks`), `table/textMappings.ts` |
 | Thresholds | `client/src/vis/thresholds.ts` (`stepsInForce`, `percentOf`), `tileFields.ts` (`judgedMarks`), `boards/fieldJudges.ts` (the editor) |
-| Regex matcher | `client/src/vis/portableRegex.ts` (the rules), `client/src/vis/regexVm.ts` (Pike VM), Go `regexp`, Rust `regex` |
+| Regex matcher | `client/src/vis/portableRegex.ts` (the rules), `client/src/vis/regexVm.ts` (the subset for the matcher of `client/src/security/matcher.ts`), Go `regexp`, Rust `regex` |
 | Engine mirror | `engine/crates/dash-fieldcfg` (`resolve_fields`, `format_field`) |
 | Seam | [ADR-0071](../../designs/adr/0071-field-formats-on-the-chart-seam.md): `fieldFormat`, `AxisSpec.unit`, `tileRange` |
 
@@ -120,10 +120,11 @@ matches. A stored pattern the rules refuse or that does not compile (an older or
 matches nothing in every engine: the browser compiles only the subset, and the engine's
 `dash-fieldcfg` checks R1 to R6 (and the nested repeats R7 refuses) before its `regex` compile.
 
-The browser never builds a `RegExp` from a pattern. `regexVm.ts` compiles the subset into a
-Thompson program (`{n,m}` unrolled, at most about 9 600 instructions for the longest valid pattern)
-and runs it as a Pike VM over code points: each instruction at most once per position, so a match
-costs at most program size × name length steps. Programs are compiled once per field
+The browser never builds a `RegExp` from a pattern. `regexVm.ts` refuses what isn't in the
+subset and gives the rest to [the matcher of all patterns that people write](log-page.md)
+(`security/matcher.ts`), here with up to 10 000 states (`{n,m}` written out, at most about 9 600 for the
+longest valid pattern). It goes through the code points of a name once, each state at most once per
+position, so a match costs at most states × name length steps. Programs are compiled once per field
 configuration object.
 
 ## Precedence

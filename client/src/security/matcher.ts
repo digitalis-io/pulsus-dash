@@ -3,7 +3,7 @@
  * double with each letter. This one goes through a text once with all ways at a time (a Pike machine), so a text costs at the
  * most its letters times the pattern's states. What a pattern means is as in RE2, which the sources have: the leftmost place,
  * and there the way that the pattern names first. What isn't known here is refused, never guessed.
- * (The stored patterns of boards have a smaller one, `vis/regexVm.ts`, for the subset that the server and the engine share.)
+ * The stored patterns of boards are matched here too, by way of `vis/regexVm.ts`, which has their rules.
  */
 
 const MOST_STATES = 1_000;
@@ -33,6 +33,10 @@ export interface How {
   readonly isCore?: boolean;
   /** `.` and `\s` take the letters that they do in the browser, and `\u00e9` is one. */
   readonly isBrowser?: boolean;
+  /** Groups only hold together: nobody asks what is in them. */
+  readonly isGroupless?: boolean;
+  /** States once counted repeats are written out, 1,000 if nothing is said. */
+  readonly mostStates?: number;
 }
 
 /** How much work may be done yet, in steps of one state; below 0 it was too much, and the answer counts for nothing. */
@@ -217,8 +221,10 @@ interface Piece {
   /** `.`, or any number of them. */
   readonly any?: 'one' | 'all';
 }
+/** Set for the pattern that is read. */
+let mostStates = MOST_STATES;
 const piece = (size: number, write: Piece['write'], any?: Piece['any']): Piece =>
-  size > MOST_STATES ? no('unknown') : { size, write, ...(any && { any }) };
+  size > mostStates ? no('unknown') : { size, write, ...(any && { any }) };
 const one = (s: Partial<State>, any?: Piece['any']): Piece =>
   piece(
     1,
@@ -311,6 +317,7 @@ interface Read {
 }
 
 function read(source: string, how: How): Read {
+  mostStates = how.mostStates ?? MOST_STATES;
   let at = 0;
   let deep = 0;
   let flags = { i: how.anyCase === true, s: how.dotAll === true, m: false };
@@ -420,7 +427,8 @@ function read(source: string, how: How): Read {
     if (name !== '' && names.includes(name)) no('unknown');
     const mark = 2 * names.length;
     names.push(name);
-    return row([one({ mark }), inside(), one({ mark: mark + 1 })]);
+    const p = inside();
+    return how.isGroupless === true ? p : row([one({ mark }), p, one({ mark: mark + 1 })]);
   };
 
   const atom = (): Piece | null => {
@@ -526,6 +534,11 @@ interface Trail {
   readonly before: Trail | null;
 }
 
+interface Found {
+  readonly trail: Trail;
+  readonly end: number;
+}
+
 /** The ways at one place, the one to prefer first. */
 interface Ways {
   n: number;
@@ -614,14 +627,27 @@ export class Matcher implements Finder {
     return out;
   }
 
+  get groups(): number {
+    return this.#names.length - 1;
+  }
+
   /** The groups of a text that it fits from begin to end, by number and by name; else null. */
   groupsOf(text: string, budget: Budget): ReadonlyMap<string, string> | null {
-    const found = this.#run(text, 0, text.length, budget, 'whole');
+    return this.#groupsIn(text, this.#run(text, 0, text.length, budget, 'whole'));
+  }
+
+  /** What the first group has where it is found first; '' if it has no part in that; null: it isn't found. */
+  firstGroup(text: string, budget: Budget): string | null {
+    const groups = this.#groupsIn(text, this.#run(text, 0, text.length, budget));
+    return groups === null ? null : (groups.get('1') ?? '');
+  }
+
+  #groupsIn(text: string, found: Found | null): ReadonlyMap<string, string> | null {
     if (found === null) return null;
-    const marks = new Map<number, number>();
+    const marks = new Map([[1, found.end]]);
     for (let t: Trail | null = found.trail; t !== null; t = t.before)
       if (!marks.has(t.mark)) marks.set(t.mark, t.at);
-    const out = new Map([['0', text]]);
+    const out = new Map<string, string>();
     this.#names.forEach((name, k) => {
       const end = marks.get(2 * k + 1);
       if (end === undefined) return;
@@ -630,6 +656,11 @@ export class Matcher implements Finder {
       if (name !== '') out.set(name, own);
     });
     return out;
+  }
+
+  /** Whether a text fits it from begin to end. */
+  isAll(text: string, budget: Budget): boolean {
+    return this.#run(text, 0, text.length, budget, 'whole') !== null;
   }
 
   /** At another place nothing is seen yet. */
@@ -671,9 +702,9 @@ export class Matcher implements Finder {
     to: number,
     budget: Budget,
     want?: 'any' | 'whole',
-  ): { readonly trail: Trail; readonly end: number } | null {
+  ): Found | null {
     const isWhole = want === 'whole';
-    let found: { trail: Trail; end: number } | null = null;
+    let found: Found | null = null;
     this.#now.n = 0;
     this.#goOn();
     for (let at = from; ;) {
@@ -777,16 +808,20 @@ export const textOf = (source: string, anyCase = false): Finder => new Text(sour
 const known = new Map<string, Matcher | Refusal>();
 const MOST_KNOWN = 50;
 
+export function compiled(source: string, how: How): Matcher | Refusal {
+  try {
+    return new Matcher(source, how);
+  } catch (e) {
+    if (e instanceof Refused) return e.why;
+    throw e;
+  }
+}
+
 export function matcherOf(source: string, how: How = {}): Matcher | Refusal {
   const key = `${JSON.stringify(how)}${source}`;
   let m = known.get(key);
   if (m === undefined) {
-    try {
-      m = new Matcher(source, how);
-    } catch (e) {
-      if (!(e instanceof Refused)) throw e;
-      m = e.why;
-    }
+    m = compiled(source, how);
     if (known.size >= MOST_KNOWN) known.clear();
     known.set(key, m);
   }
