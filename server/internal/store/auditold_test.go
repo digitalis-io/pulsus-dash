@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +54,21 @@ func TestSpelled(t *testing.T) {
 		}
 		if want := asStored(strconv.FormatFloat(f, 'e', -1, 64)); want != n.text {
 			t.Errorf("%s: %s, want %s", b, n.text, want)
+		}
+	}
+}
+
+// The search for spellings of an entry with thousands of numbers, or with a dozen that go together in too many ways, is given up after a bounded amount of work.
+func TestSpellingsEnd(t *testing.T) {
+	for what, diff := range map[string]string{"many": "[" + strings.Repeat("0.000000001,2.50,1000,", 100_000) + "0]", "together": "[1,10,200,3000,40000,500000,6000000,70000000,0.1,0.02,0.003,0.0004,0]"} {
+		s := spellings{canon: []byte(`{"action":"test","diff":` + diff + `,"id":"1"}`), hash: make([]byte, 32)}
+		s.find()
+		if s.search() {
+			t.Errorf("%s: found", what)
+		}
+		each := len(s.canon) + 32*len(s.numbers)
+		if len(s.numbers) < 12 || s.tries < 2 || s.tries > maxSpellings || s.bytes >= maxSpellingBytes+each || s.tries < maxSpellings && s.bytes < maxSpellingBytes {
+			t.Errorf("%s: %d numbers, %d tries, %d bytes", what, len(s.numbers), s.tries, s.bytes)
 		}
 	}
 }
