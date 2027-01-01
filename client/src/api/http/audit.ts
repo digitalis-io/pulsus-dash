@@ -78,5 +78,4 @@ export class HttpAudit implements AuditApi {
     );
     return r.policy;
   }
-
 }

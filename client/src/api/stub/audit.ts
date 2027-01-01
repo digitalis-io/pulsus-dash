@@ -29,6 +29,7 @@ export interface StubAuditEntry extends Partial<
 const PAGE = 50;
 const H = 60;
 const D = 24 * H;
+const DAY = 86_400_000;
 const CHANGE: Readonly<Record<string, AuditChange>> = {
   create: 'create',
   delete: 'delete',
@@ -293,6 +294,16 @@ function made(self: Person, now: number): readonly StubAuditEntry[] {
       action: i % 3 === 0 ? 'board.update' : i % 3 === 1 ? 'alert_rule.pause' : 'alert_rule.resume',
       diff: i % 3 === 0 ? [] : { paused: i % 3 === 1 },
     })),
+    // Older than the shortest time that the log can be kept.
+    ...[420, 450, 800].map((days) => ({
+      minutesAgo: days * D,
+      by: ben,
+      action: 'folder.rename' as const,
+      on: 'folder:f-old',
+      name: 'Archive',
+      exists: true,
+      diff: [{ op: 'replace', path: '/title', value: 'Archive' }],
+    })),
   ];
 }
 
@@ -340,7 +351,7 @@ export class StubAudit implements AuditApi {
 
   private chosen(f: AuditFilter, w: AuditWindow): readonly AuditEntry[] {
     const isOne = (want: string, has: string | undefined): boolean => want === '' || want === has;
-    return this.entries.filter((e) => {
+    return this.shown().filter((e) => {
       const at = Date.parse(e.at);
       return (
         at >= w.fromMs &&
@@ -367,57 +378,62 @@ export class StubAudit implements AuditApi {
   }
 
   entry(id: string): Promise<AuditEntry> {
-    const e = this.entries.find((x) => x.id === id);
+    const e = this.shown().find((x) => x.id === id);
     return e === undefined
       ? Promise.reject(new ApiError('notFound', 'no such entry'))
       : Promise.resolve(e);
   }
 
-  private policy: AuditKept = {
-    domain: 'audit',
-    unit: 'month',
-    class: 37,
-    default: 13,
-    classes: [13, 25, 37, 61, 84],
-    floor: '',
-    converging: false,
-  };
+  private months = 37;
+  /** Until when what a shorter time hid can be brought back, and the time that showed all of it. */
+  private back: { readonly until: number; readonly months: number } | null = null;
 
-  private floorOf(months: number): string {
+  private floorOf(months: number): number {
     const d = new Date(this.now());
-    return new Date(d.setUTCMonth(d.getUTCMonth() - months)).toISOString();
+    return d.setUTCMonth(d.getUTCMonth() - months);
   }
 
   kept(): Promise<AuditKept> {
-    return Promise.resolve({ ...this.policy, floor: this.floorOf(this.policy.class) });
+    return Promise.resolve({
+      domain: 'audit',
+      unit: 'month',
+      class: this.months,
+      default: 13,
+      classes: [13, 25, 37, 61, 84],
+      floor: new Date(this.floorOf(this.months)).toISOString(),
+      converging: false,
+      ...(this.back === null ? {} : { backUntil: new Date(this.back.until).toISOString() }),
+    });
   }
 
   keep(months: number, confirm?: string): Promise<AuditKept> {
-    const was = this.policy.class;
+    const was = this.months;
     const floor = this.floorOf(months);
-    if (months < was && confirm !== `${String(was)}@${String(months)}`) {
+    const asked = `${String(was)}@${String(Math.floor(floor / DAY))}`;
+    if (months < was && confirm !== asked) {
       const hint = {
         reason: 'retention.audit.confirm',
-        confirm: `${String(was)}@${String(months)}`,
-        floor,
-        entries: 12_345,
+        confirm: asked,
+        floor: new Date(floor).toISOString(),
+        entries: this.shown().filter((e) => Date.parse(e.at) < floor).length,
         more: false,
         back_days: 7,
       };
       return Promise.reject(new ApiError('conflict', 'entries would go', { detail: { hint } }));
     }
-    const { backUntil, ...rest } = this.policy;
-    const until = new Date(this.now() + 7 * 86_400_000).toISOString();
-    this.policy = {
-      ...rest,
-      class: months, // All is back with the time from before.
-      ...(months < was
-        ? { backUntil: until }
-        : backUntil !== undefined && months < 37
-          ? { backUntil }
-          : {}),
-    };
+    if (months < was)
+      this.back = {
+        until: this.now() + 7 * DAY,
+        months: Math.max(was, this.back?.months ?? 0),
+      };
+    else if (months >= (this.back?.months ?? 0)) this.back = null;
+    this.months = months;
     return this.kept();
+  }
+
+  private shown(): readonly AuditEntry[] {
+    const floor = this.floorOf(this.months);
+    return this.entries.filter((e) => Date.parse(e.at) >= floor);
   }
 
   export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {
