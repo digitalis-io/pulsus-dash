@@ -170,7 +170,11 @@ func TestAuditCheckRoute(t *testing.T) {
 	fails, wait, begun = nil, make(chan struct{}), make(chan struct{})
 	done := make(chan struct{})
 	go func() { ask("", 200, "gap"); close(done) }()
-	<-begun
+	select {
+	case <-begun:
+	case <-done:
+		t.Fatal("the check wasn't asked")
+	}
 	ask("", 429, "audit.check.busy")
 	close(wait)
 	<-done
