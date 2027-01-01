@@ -1560,6 +1560,7 @@ export class StubApi implements Api {
           const { title, version, etag } = b;
           return { title, version, etag, deleted: live === undefined };
         },
+        isPrivate: (uid) => this.folders.private && this.folders.isPersonal(uid),
         importName: async (uid, version) => (await this.imports)?.nameOf(uid, version),
       });
     });

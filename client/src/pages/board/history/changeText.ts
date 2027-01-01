@@ -162,7 +162,8 @@ function sentence(c: Folded, when: When): Sentence {
     }
     case 'zone': {
       const values = { from: zone(c.from), to: zone(c.to) };
-      return { part: 'time', text: tbh(`zone.${did}`, values) };
+      const isBrowser = did === 'added' && c.to === BROWSER_ZONE;
+      return { part: 'time', text: tbh(isBrowser ? 'zone.added.browser' : `zone.${did}`, values) };
     }
     case 'tags':
       return {

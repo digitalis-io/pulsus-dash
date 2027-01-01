@@ -133,7 +133,7 @@ func (t *OrgTx) boardVersions(ctx context.Context, p dbgen.BoardVersionsParams) 
 	authors := make([]*core.Actor, len(rows))
 	for i, r := range rows {
 		v := ShownVersion{AfterShown: r.AfterShown, BoardVersionInfo: core.BoardVersionInfo{Version: r.Version, SchemaVersion: r.SchemaVersion, CreatedAt: r.CreatedAt.Time,
-			Author: actorOf(r.AuthorKind, r.AuthorID), Private: r.Private, Bare: !r.Whole}}
+			Author: actorOf(r.AuthorKind, r.AuthorID), Private: r.Private, Others: r.Others, Bare: !r.Whole}}
 		if r.Whole {
 			v.Source, v.Message, v.ImportName, v.RestoredFrom, v.Changes = r.Source, text(r.Message), text(r.ImportName), r.RestoredFrom.Int64, r.Changes
 		}

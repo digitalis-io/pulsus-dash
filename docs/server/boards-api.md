@@ -1796,7 +1796,7 @@ callers with `board.write`; to others it is unknown.
 | | Everybody | Its author |
 |---|---|---|
 | A version written in Shared, or in the one area of all while sign-in is off | yes | yes |
-| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `importName`, `restoredFrom` and `changes` | yes, with `private` true |
+| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `importName`, `restoredFrom` and `changes` | yes, with `private` true; `others` says whether anybody else sees it |
 | What a version changed | if the version before shows too | the same |
 | A move, a deletion | unless it was inside somebody's Personal | yes |
 | A deleted board | unless it was deleted in somebody's Personal | yes, if they may edit boards |

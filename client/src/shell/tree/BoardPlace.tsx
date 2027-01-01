@@ -6,7 +6,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { MenuTrigger } from 'react-aria-components';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
 import { useApi } from '../../app/providers';
 import { t } from '../../i18n/t';
@@ -105,6 +105,7 @@ export function FolderCrumbs({
 }: OfBoard & { readonly bar: HTMLElement | null; readonly below: boolean }) {
   const { search, rest } = useTimeContext();
   const navigate = useNavigate();
+  const cameBy: unknown = useLocation().state;
   const { model } = useModel(tenant);
   const room = useRoom(bar);
   const board = model.boards.get(uid);
@@ -194,6 +195,7 @@ export function FolderCrumbs({
               pathname: `/t/${tenant}/board/${uid}`,
               search: contextSearchString(search, rest),
             }}
+            state={cameBy}
             title={board.title}
             className={cx(header['crumbLink'], styles['step'])}
           >

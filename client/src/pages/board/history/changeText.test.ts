@@ -90,6 +90,19 @@ describe('unit:change-text: one fact', () => {
       { what: 'section', did: 'changed', id: 's', name: 'Hosts', parts: ['open'] },
     ],
     [
+      'Renamed the section Servers to Hosts and changed whether it starts open',
+      'section',
+      {
+        what: 'section',
+        did: 'changed',
+        id: 's',
+        name: 'Hosts',
+        parts: ['title', 'open'],
+        from: 'Servers',
+        to: 'Hosts',
+      },
+    ],
+    [
       'Put the sections in another order',
       'section',
       { what: 'section', did: 'changed', parts: ['order'] },
@@ -142,6 +155,11 @@ describe('unit:change-text: one fact', () => {
       'Changed the saved time zone from UTC to Asia/Tokyo',
       'time',
       { what: 'zone', did: 'changed', from: 'UTC', to: 'Asia/Tokyo' },
+    ],
+    [
+      'Changed the saved time zone from UTC to the browser’s',
+      'time',
+      { what: 'zone', did: 'changed', from: 'UTC', to: 'browser' },
     ],
     ['Added a tag', 'tags', { what: 'tags', did: 'added', n: 1 }],
     ['Removed 2 tags', 'tags', { what: 'tags', did: 'removed', n: 2 }],

@@ -116,17 +116,11 @@ function spans(numbers: readonly number[]): readonly Span[] {
  */
 export function writtenInPersonal(
   versions: readonly BoardVersionInfo[],
-  events: readonly BoardHistoryEvent[],
   live: number,
   more: boolean,
 ): { readonly mine: readonly Span[]; readonly hidden: readonly Span[] } {
-  // What was live when the board came to Shared everyone sees.
-  const shared = new Set(
-    events.filter((e) => e.kind === 'move' && e.toArea === 'shared').map((e) => e.version),
-  );
-  const mine = versions.filter(
-    (v) => v.private && v.source !== undefined && !shared.has(v.version),
-  );
+  // Which of them was live in Shared, and so is everybody's, no event may tell: the server does.
+  const mine = versions.filter((v) => v.private && !v.others);
   const there = new Set(versions.map((v) => v.version));
   const oldest = versions.at(-1)?.version ?? live;
   const hidden: number[] = [];

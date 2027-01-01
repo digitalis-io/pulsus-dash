@@ -45,6 +45,8 @@ export interface StubBoards {
   head(
     uid: string,
   ): (Pick<BoardVersionList['board'], 'title' | 'version' | 'etag'> & { deleted: boolean }) | null;
+  /** It is in the Personal area of a person. */
+  isPrivate(uid: string): boolean;
   /** The file that a version was imported from. */
   importName(uid: string, version: number): Promise<string | undefined>;
 }
@@ -164,7 +166,8 @@ export function stubChanges(from: BoardSpec, to: BoardSpec): BoardChange[] {
 }
 
 interface Version {
-  readonly info: BoardVersionInfo;
+  /** Without who sees it: that is as the board is now. */
+  readonly info: Omit<BoardVersionInfo, 'others'>;
   readonly spec: BoardSpec;
 }
 interface Past {
@@ -331,9 +334,16 @@ export class StubBoardHistory implements BoardHistoryApi {
     const page = older.slice(0, PAGE);
     const more = older.length > page.length;
     const oldest = more ? (page.at(-1)?.info.version ?? 0) : 0;
+    const isLive = (n: number): boolean =>
+      (n === head.version && !head.deleted) ||
+      events.some((e) => e.kind === 'move' && e.toArea === 'shared' && e.version === n);
+    const isAlone = this.boards.isPrivate(uid);
     return structuredClone({
       board: { uid, ...head },
-      items: page.map((v) => v.info),
+      items: page.map(({ info }) => ({
+        ...info,
+        others: !isAlone && (!info.private || isLive(info.version)),
+      })),
       events: events.filter(
         (e) => e.version >= oldest && (before === undefined || e.version < before),
       ),

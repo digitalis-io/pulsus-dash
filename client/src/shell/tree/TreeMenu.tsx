@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router';
 import { preloadRoute } from '../../app/routeModules';
 import { contextSearchString } from '../../state/contextSearch';
 import { useTimeContext } from '../../state/useTimeContext';
-import { useStarred } from '../SidebarBoards';
+import { BOARD_LINK_STATE, useStarred } from '../SidebarBoards';
 import type { TreeAsk } from './asks';
 import { FolderGlyph } from './FolderGlyph';
 import { FOLDER_DEPTH_MAX, type RowNode } from './model';
@@ -165,10 +165,14 @@ export function TreeMenu({
                   preloadRoute('boardHistory');
                 }}
                 onAction={() => {
-                  void navigate({
-                    pathname: `/t/${tenant}/board/${node.uid}/history`,
-                    search: contextSearchString(search),
-                  });
+                  // As the board's own link: from its history the board opens at its saved time.
+                  void navigate(
+                    {
+                      pathname: `/t/${tenant}/board/${node.uid}/history`,
+                      search: contextSearchString(search),
+                    },
+                    { state: BOARD_LINK_STATE },
+                  );
                 }}
               >
                 {tt('history')}

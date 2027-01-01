@@ -156,6 +156,34 @@ describe('unit:board-history-page: the rows', () => {
     expect(row(2)).toHaveTextContent('Renamed from A to B');
   });
 
+  it('says that saves changed the board back only if all of them tell all', async () => {
+    const added = { what: 'panel', did: 'added', id: 'p', name: 'X' } as const;
+    const list3 = (more: number, last?: object) =>
+      answer([
+        version(9),
+        version(4, { createdAt: new Date(T - 3_600_000).toISOString(), ...last }),
+        version(3, {
+          createdAt: new Date(T - 3_610_000).toISOString(),
+          changes: { items: [{ ...added, did: 'removed' }], more },
+        }),
+        version(2, {
+          createdAt: new Date(T - 3_620_000).toISOString(),
+          changes: { items: [added], more: 0 },
+        }),
+      ]);
+    const known = { changes: { items: [], more: 0 } };
+    for (const [pages, text] of [
+      [list3(0, known), 'Changed the board and changed it backin 3 saves'],
+      [list3(0), 'Changed the boardin 3 saves, 1 of them not known'],
+      [list3(4, known), 'Changed the boardand more, in 3 saves'],
+    ] as const) {
+      openWith(pages);
+      const fold = within(await list()).getByRole('button', { name: 'Show the 3 saves' });
+      expect(fold.closest('li')).toHaveTextContent(text);
+      cleanup();
+    }
+  });
+
   it('never says “only you” of a version that others see', async () => {
     const mine = { private: true };
     openWith(answer([version(3, { ...mine, others: true }), version(2, mine), version(1, mine)]));
@@ -285,6 +313,78 @@ describe('unit:board-history-page: the ways in and the note', () => {
     await user.click(screen.getByRole('button', { name: 'Open board' }));
     expect(await screen.findByRole('button', { name: 'Edit board' })).toBeVisible();
     expect(locationOf(router)).toBe('/t/demo/board/b-2?from=now-3h&to=now&refresh=off&var-x=1');
+  });
+
+  it('from a list the board opens at its saved time, as from the list itself', async () => {
+    const api = new StubApi();
+    const b = await api.getBoard('demo', 'b-2');
+    const time = { from: 'now-3h', to: 'now' };
+    await api.saveBoard('demo', 'b-2', b.etag, { ...b.spec, time });
+    const { user, router } = renderApp('/t/demo/boards?from=now-1h&to=now', {
+      api,
+      wrapper: EngineWrapper,
+    });
+    for (const back of [
+      () => screen.findByRole('button', { name: 'Open board' }),
+      async () =>
+        within(await screen.findByRole('navigation', { name: 'Breadcrumb' })).findByRole('link', {
+          name: 'Checkout latency',
+        }),
+    ]) {
+      const main = within(await screen.findByRole('main'));
+      await user.click(await main.findByRole('button', { name: 'Actions for Checkout latency' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'History' }));
+      await list();
+      expect(locationOf(router)).toContain('from=now-1h');
+      await user.click(await back());
+      await waitFor(() => {
+        expect(locationOf(router)).toContain('/board/b-2?from=now-3h');
+      });
+      await router.navigate('/t/demo/boards?from=now-1h&to=now');
+    }
+  });
+
+  it('shows at once that the board was renamed or deleted from a list', async () => {
+    const { user } = renderApp('/t/demo/board/b-2/history');
+    await list();
+    const actions = async () =>
+      (await screen.findAllByRole('button', { name: /^Actions for (Checkout latency|Till)$/ }))[0];
+    await user.click((await actions()) as HTMLElement);
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const field = await screen.findByRole('textbox', { name: /^(Name|Title)/ });
+    await user.clear(field);
+    await user.type(field, 'Till{Enter}');
+    await waitFor(() => {
+      expect(row(2)).toHaveTextContent('Renamed from Checkout latency to Till');
+    });
+    await user.click((await actions()) as HTMLElement);
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete…' }));
+    await user.click(await screen.findByRole('button', { name: /^Delete/ }));
+    expect(
+      await screen.findByText('This board is deleted. This is what happened to it.'),
+    ).toBeVisible();
+    expect(row(2)).not.toHaveTextContent('Live');
+  });
+
+  it('a note waits while there is nothing to save, and isn’t sent then', async () => {
+    const api = new StubApi();
+    const save = vi.spyOn(api, 'saveBoard');
+    const { user } = renderApp('/t/demo/board/b-2', { api, wrapper: EngineWrapper });
+    await user.click(await screen.findByRole('button', { name: 'Edit board' }));
+    const field = () => screen.getByLabelText('What changed? (optional)');
+    const time = screen.getByRole('checkbox', { name: /Save current time/ });
+    await user.click(time);
+    await user.type(field(), 'why');
+    await user.click(time);
+    expect(field()).toHaveAttribute('data-off');
+    await user.keyboard('{Control>}s{/Control}');
+    await user.click(time);
+    expect(field()).toHaveValue('why');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(field()).toHaveValue('');
+    });
+    expect(save.mock.calls.map((c) => c[4]).filter((m) => m !== undefined)).toEqual(['why']);
   });
 
   it('a save takes the note along, and the next one starts without', async () => {

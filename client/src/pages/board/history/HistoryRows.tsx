@@ -295,10 +295,16 @@ export function SavesRow({
       c === undefined ? [null] : c.more > 0 ? [c.items, null] : [c.items],
     );
   const all = sentences(together(facts), context);
-  const isSilent = facts.every((f) => f === null || f.length === 0);
   const [first] = all;
-  const left = all.length - 1 + saves.reduce((sum, v) => sum + (v.changes?.more ?? 0), 0);
-  const text = tbh(isSilent ? 'unknown' : 'fold.nothing');
+  const left = all.length - 1;
+  // That it is as it was is only known if every save tells all that it changed.
+  const isBack = !facts.includes(null) && facts.some((f) => f !== null && f.length > 0);
+  const dark = saves.filter((v) => v.changes === undefined).length;
+  const which = saves.some((v) => (v.changes?.more ?? 0) > 0)
+    ? tbh('fold.some', { saves: n })
+    : left > 0
+      ? tbh('fold.more', { n: left, saves: n })
+      : tbh('fold.in', { n });
   return (
     <li
       className={cx(styles['item'])}
@@ -327,13 +333,13 @@ export function SavesRow({
         <div className={cx(styles['what'])}>
           {first === undefined ? (
             <span className={cx(styles['fact'], styles['main'], styles['plain'])}>
-              <span className={cx(styles['text'])}>{text}</span>
+              <span className={cx(styles['text'])}>{tbh(isBack ? 'fold.nothing' : 'unknown')}</span>
             </span>
           ) : (
             <Fact s={first} main />
           )}
           <More
-            label={left > 0 ? tbh('fold.more', { n: left, saves: n }) : tbh('fold.in', { n })}
+            label={dark > 0 && dark < n ? tbh('fold.dark', { which, n: dark }) : which}
             isOpen={isOpen}
             controls={id}
             onPress={toggle}

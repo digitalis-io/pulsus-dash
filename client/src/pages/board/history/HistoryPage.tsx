@@ -105,7 +105,10 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   const { search, timeZone, manualEpoch, anchorMs } = useTimeContext();
   const clock = useClock();
   const navigate = useNavigate();
-  const address = useLocation().search;
+  const here = useLocation();
+  const address = here.search;
+  /** Set when it was opened from a list: then the board opens as from there, at its saved time. */
+  const cameBy: unknown = here.state;
   const self = useSession().user.id;
   const heading = useId();
   /** The runs that are open, by a version that is in them: a run may grow at either end. */
@@ -141,7 +144,7 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     return {
       head,
       days: byDay(rowsOf(versions, events, head.version, dayOf), dayOf),
-      personal: writtenInPersonal(versions, events, head.version, more),
+      personal: writtenInPersonal(versions, head.version, more),
     };
   }, [read, timeZone]);
 
@@ -220,7 +223,10 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
               preloadRoute('board');
             }}
             onPress={() => {
-              void navigate({ pathname: `/t/${tenant}/board/${uid}`, search: address });
+              void navigate(
+                { pathname: `/t/${tenant}/board/${uid}`, search: address },
+                { state: cameBy },
+              );
             }}
           >
             <Icon name="layout-dashboard" />

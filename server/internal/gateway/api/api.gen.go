@@ -8468,7 +8468,7 @@ type BoardChange struct {
 	// From The title, kind, refresh or zone before; of the time its two ends with a space between
 	From *string `json:"from,omitempty"`
 
-	// Id Of a panel or section: in the newer board, in the older one when it was removed
+	// Id Of a panel or section: in the newer board, in the older one when it was removed. Of a variable its name
 	Id *string `json:"id,omitempty"`
 
 	// N layout: the panels that were moved or resized; tags: those put on and taken off
@@ -8483,7 +8483,7 @@ type BoardChange struct {
 	// To The same afterwards
 	To *string `json:"to,omitempty"`
 
-	// Was Its id in the older board, if that was another
+	// Was Its id in the older board, if that was another. Without parts nothing else changed of it: such facts come last, and more doesn't count them
 	Was *string `json:"was,omitempty"`
 
 	// What other: something changed that none of these says; with the name unreadable, the version before can't be read
@@ -8738,6 +8738,7 @@ type BoardVersion struct {
 	CreatedAt    time.Time        `json:"createdAt"`
 	ImportName   *string          `json:"importName,omitempty"`
 	Message      *string          `json:"message,omitempty"`
+	Others       bool             `json:"others"`
 	Private      bool             `json:"private"`
 	RestoredFrom *int64           `json:"restoredFrom,omitempty"`
 
@@ -8780,6 +8781,9 @@ type BoardVersionInfo struct {
 
 	// Message The note of whoever saved it
 	Message *string `json:"message,omitempty"`
+
+	// Others Others who may open the board see this version too; false for all of a board in the caller's Personal area
+	Others bool `json:"others"`
 
 	// Private Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared
 	Private bool `json:"private"`

@@ -123,7 +123,7 @@ describe('unit:version-fold: written in Personal', () => {
   });
 
   it('names the numbers that are not there, of what the list has come to', () => {
-    const bare = v(3, 0, { private: true, source: undefined as never });
+    const bare = v(3, 0, { private: true, others: true, source: undefined as never });
     const all = [v(8, 30), v(6, 20), v(5, 10), bare];
     expect(writtenInPersonal(all, 8, false)).toEqual({
       mine: [],
