@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.255-rc · 2027-01-01 |
+| **Version** | 1.256-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -786,6 +786,7 @@ the merge train), nightly (release blocker).
 | `unit:saved-once` | A create or a change whose answer was lost is there once, as it was asked for last, and what somebody else made of it in between stays (SRF-083) |
 | `unit:saved-query-http` | What `SavedQueriesApi` asks of each route, `If-Match`, and its refusals (T06-030) |
 | `unit:saved-late` | T09-022 rule 8, on both query pages: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
+| `unit:saved-own` | T09-022 rule 8: what one's own changes made of a saved query is known to the same person in the same tenant after the page is left, and to nobody else; what is remembered is bounded, the oldest goes first |
 | `unit:saved-dialogs` | SRF-083, IA-029, on both query pages: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
@@ -2342,3 +2343,4 @@ Meta-testing:
 | 1.251-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |
 | 1.252-rc | 2026-12-31 | §7.1 `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`; `unit:held-parity` and `unit:big-reads` wider |
 | 1.255-rc | 2027-01-01 | §7.1 `unit:listgen` |
+| 1.256-rc | 2027-01-01 | §7.1 adds `unit:saved-own` |
