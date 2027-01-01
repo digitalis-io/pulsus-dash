@@ -389,11 +389,12 @@ button.note {
 
 .note {
   display: inline-flex;
-  flex: 0 2 auto;
+  flex: none;
   align-items: center;
   justify-content: flex-start;
   gap: calc(var(--space-1) + var(--space-0-5));
-  min-width: var(--size-target-min);
+  /* What changed comes first, but a note is never down to its picture. */
+  max-width: 30%;
   height: var(--size-target-min);
   padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
@@ -580,6 +581,8 @@ button.note {
   }
 
   .note {
+    flex: 0 1 auto;
+    max-width: 100%;
     height: auto;
     min-height: var(--size-target-min);
   }
