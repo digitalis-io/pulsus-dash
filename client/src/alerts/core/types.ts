@@ -102,7 +102,7 @@ export interface Transition {
   readonly data: DataStatus;
   readonly history: boolean;
   readonly outbox: boolean;
-  /** A firing alert ended since its data has been missing too long: nobody is told that it is over. */
+  /** Ended since its data has been missing too long, or at the end of a pause: nobody is told that it is over. */
   readonly gone?: true;
 }
 

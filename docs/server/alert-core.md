@@ -102,7 +102,7 @@ equal to its factor to no hold and one unit more to a hold, after 0, 997 and 9 9
 | `Flags` | `flapping`, `maintenance`, `silenced`, `stale`. JSON is an array of names in that fixed order, `[]` when none; reading rejects an unknown or repeated name |
 | `DataStatus` | `ok`, `noData`, `error`: the last tick's data, set from every result whatever the rule says. `""` reads as ok. `InstanceState.ToldData` is what the records and `NotifiedData` say of it: noData only in state NoData |
 | `Result.Kind` | `value` (with `Value`, and `Past`, the value at t − over, for a change condition), `noSeries`, `error`, `paused`. Any other kind is read as an error |
-| `Transition` | `T`, `From`, `To` (equal for a flag-only or data-only record), `Flags` and `Data` after the tick, `History` (write an `alert_transitions` row), `Outbox` (write an `alert_events` row) and `Gone` (a firing alert ended since its data was missing too long) |
+| `Transition` | `T`, `From`, `To` (equal for a flag-only or data-only record), `Flags` and `Data` after the tick, `History` (write an `alert_transitions` row), `Outbox` (write an `alert_events` row) and `Gone` (a firing alert ended since its data was missing too long, or a pause ended without data: nobody saw it end) |
 
 ## One tick
 

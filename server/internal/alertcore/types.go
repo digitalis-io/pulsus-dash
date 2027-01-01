@@ -195,8 +195,8 @@ type Transition struct {
 	Data     DataStatus // data status after the tick: noData only in state NoData
 	History  bool       // write an alert_transitions row
 	Outbox   bool       // write an alert_events row
-	// Gone: a firing alert ended since its data has been missing too long. Nobody saw the condition turn false, so
-	// nobody is told that it did.
+	// Gone: a firing alert ended since its data has been missing too long, or there was none at the end of a pause. Nobody
+	// saw the condition turn false, so nobody is told that it did.
 	Gone bool
 }
 

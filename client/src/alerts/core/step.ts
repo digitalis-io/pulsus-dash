@@ -121,6 +121,9 @@ export function step(
   const held = notified !== from || notifiedFlags !== fromFlags || notifiedData !== fromData;
   const damp = rule.damping && ((flags & FLAPPING) !== 0 || held);
   const agree = out !== 'skip' && !stateChanged;
+  // An alert that was held through a pause finds no data at the end of it: nobody knows whether it is over.
+  const unseen = (x: State): { gone?: true } =>
+    x === 'paused' && to === 'normal' && out === 'missing' ? { gone: true } : {};
   const recs: Transition[] = [];
   const t = input.t;
   if (from === 'firing' && to === 'normal') {
@@ -135,19 +138,20 @@ export function step(
     s.notifiedData = data;
   } else if (!damp) {
     if (stateChanged || marksChanged) {
-      recs.push({ t, from, to, flags, data, history: true, outbox: true });
+      recs.push({ t, from, to, flags, data, history: true, outbox: true, ...unseen(from) });
     }
     s.notified = to;
     s.notifiedFlags = flags;
     s.notifiedData = data;
   } else if (!agree) {
     if (stateChanged || marksChanged) {
-      recs.push({ t, from, to, flags, data, history: true, outbox: false });
+      recs.push({ t, from, to, flags, data, history: true, outbox: false, ...unseen(from) });
     }
   } else {
     if (marksChanged) recs.push({ t, from: to, to, flags, data, history: true, outbox: false });
     if (notified !== to || notifiedFlags !== flags || notifiedData !== data) {
-      recs.push({ t, from: notified, to, flags, data, history: false, outbox: true });
+      const net = { t, from: notified, to, flags, data, history: false, outbox: true };
+      recs.push({ ...net, ...unseen(notified) });
       s.notified = to;
       s.notifiedFlags = flags;
       s.notifiedData = data;

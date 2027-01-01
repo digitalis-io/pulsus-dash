@@ -54,7 +54,7 @@ describe('a rule whose data arrives seldom', () => {
     );
     const status = () => document.querySelector('[data-rule-footer] [role="status"]')?.textContent;
     const clean = status();
-    await user.click(within(note).getByRole('button', { name: 'Use a window of 5m in A' }));
+    await user.click(within(note).getByRole('button', { name: 'Use 5m in A' }));
     await waitFor(() => {
       expect(document.querySelector('[data-short-window]')).toBeNull();
     });

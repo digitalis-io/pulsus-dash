@@ -150,7 +150,7 @@ func (p *policyEnv) save(t *testing.T, tree string) {
 func (p *policyEnv) quietRule(t *testing.T, addr, title string) uuid.UUID {
 	t.Helper()
 	body := []byte(`{"spec":{"title":"` + title + `","ownerTeam":"sre","kind":"threshold","queries":[{"ref":"A","lang":"promql","text":"up"}],
-		"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2","noData":"ok","error":"ok"}}`)
+		"condition":{"type":"threshold","ref":"A","op":"above","value":0.5},"interval":"30s","for":"0","severity":"SEV2","noData":"ignore","error":"ok"}}`)
 	code, _, b := doAt(t, addr, "POST", "/api/dash/v1/alerting/rules", body)
 	if code != 201 {
 		t.Fatalf("create rule = %d %s", code, b)

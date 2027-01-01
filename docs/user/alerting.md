@@ -152,7 +152,7 @@ When you resume it, the next tick runs the query again and every alert starts ag
 With `for: 0`, an alert that was firing before the pause and is still firing goes straight back to
 Firing and is the same alert to your receivers: it is **not** sent again. With a `for`, the alert
 must hold for `for` again: it passes through Pending, so it is sent as resolved at the next group
-interval and as firing again once it has held. An alert that stopped firing is sent as resolved, and
+interval and as firing again once it has held. An alert that stopped firing is sent as resolved (one without data then ends without a message), and
 a new or changed alert is sent as usual
 ([when a notification is sent](#when-a-notification-is-sent)).
 

@@ -138,6 +138,33 @@ test.describe('e2e:a11y-rooms axe', () => {
     }
   }
 
+  // The rule editor (T16-003): a window that is too short for its data and the press that lengthens it, missing data
+  // told of only when asked, and what a failing query does, unfolded.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} rule editor: a short window, missing data`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await open(page, '/t/demo/alerts/rules/new');
+      const query = page.getByRole('textbox', { name: 'Query A' });
+      await query.click();
+      await page.keyboard.insertText('sum(rate(process_cpu_seconds_total[1m])) by (namespace)');
+      await page.getByRole('textbox', { name: 'Title' }).click();
+      const note = page.locator('[data-short-window="A"]');
+      await expect(note).toContainText('arrives about every 30s');
+      const tell = page.getByRole('checkbox', { name: 'Also tell me when the data stops' });
+      await expect(tell).not.toBeChecked();
+      await page.getByText('When the query fails', { exact: true }).first().click();
+      await expect(page.getByRole('button', { name: /Tell me after two failed/ })).toBeVisible();
+      expect(await seriousViolations(page)).toEqual([]);
+      expect(await smallTargets(page)).toEqual([]);
+      await page.screenshot({ path: `nd-${theme}.png`, fullPage: true }); // TMP
+      await note.getByRole('button', { name: 'Use 5m in A' }).click();
+      await expect(query).toContainText('[5m]');
+      await expect(note).toBeHidden();
+    });
+  }
+
   // Contact points (#763 §5.3): the list, a new one with every kind's form, and one with errors.
   for (const theme of ['dark', 'light'] as const) {
     test(`${theme} contact points: list, editor, errors`, async ({ page }) => {

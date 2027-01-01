@@ -116,7 +116,7 @@ export const alertsMessages = {
     'In {ref}, data for {metric} arrives about every {every}: a window of {window} holds one sample or none, so the rule finds no data.',
   'alerts.short.chart': 'The chart keeps its own query.',
   'alerts.short.use': 'Use {better}',
-  'alerts.short.useOf': 'Use a window of {better} in {ref}',
+  'alerts.short.useOf': 'Use {better} in {ref}',
   'alerts.editor.noDataChip': '⊘ No data at the last check',
   'alerts.editor.pausedChip': 'Paused',
   'alerts.editor.pause': 'Pause rule',

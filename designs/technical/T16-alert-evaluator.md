@@ -643,7 +643,7 @@ evaluations in a row found none and x has passed since the first; evaluations th
 - **Pending** keeps its clock through a gap and is given up once the data is gone for `for`.
 - **Firing** under `ignore` MUST stay as it is until the data is gone for the larger of 60 min and `for`, and then go to Normal as *gone*. Nobody saw the condition turn
   false, so neither this end nor that of the NoData above MUST be told as resolved: the event names the state (`quietEnd`), the dispatcher takes the episode out of its groups, and a group left empty
-  closes its lineage (§4.8). No other transition goes from Firing to Normal, and the history shows it as its own end (T16-043).
+  closes its lineage (§4.8). The same goes for an alert that was open before a pause when there is no data after it. No other transition goes from Firing to Normal, and the history shows it as its own end (T16-043).
 
 Error MUST have the per-rule policies *alert*, *ignore*, *keep last* or *OK*, and under *alert*
 MUST be entered after 2 consecutive failed evaluations. Neither missing data nor an error MUST map to

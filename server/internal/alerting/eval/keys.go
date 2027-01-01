@@ -74,9 +74,12 @@ func finite(v *float64) *float64 {
 }
 
 // quietEnd are the states whose open alert rec ends without a message (T16-003): Firing when its data is gone, and
-// NoData when the rule doesn't tell of missing data. The latter may have been open since before a pause.
+// NoData when the rule doesn't tell of missing data. An alert may have been open since before a pause: with no data after that either
+// ends so.
 func quietEnd(r *Rule, rec alertcore.Transition) []string {
 	switch {
+	case rec.Gone && rec.From == alertcore.Paused:
+		return []string{string(alertcore.Firing), string(alertcore.NoData)}
 	case rec.Gone:
 		return []string{string(alertcore.Firing)}
 	case !r.Core.NoDataAlert && (rec.From == alertcore.NoData || rec.From == alertcore.Paused) && rec.To != rec.From:

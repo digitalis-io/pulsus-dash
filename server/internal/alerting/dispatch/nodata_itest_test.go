@@ -152,6 +152,29 @@ func TestFiringDataGone(t *testing.T) {
 	}
 }
 
+// itest:no-data-firing, after a pause: what was firing before it and has no data after it ends without a message too.
+func TestFiringPausedDataGone(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			b := newBack(t, c, time.Second)
+			b.src.set(b.rule, true)
+			b.rc.Wait(t, 1, 30*time.Second)
+			if _, err := b.svc.SetPaused(itestCtx(t), b.who, b.uid, b.etag(), core.PauseOn); err != nil {
+				t.Fatal(err)
+			}
+			b.tick()
+			b.src.setNone(errNoSeries)
+			b.resume()
+			b.tick()
+			b.quietly("after the pause", 1)
+			b.src.setNone(nil)
+			b.tick()
+			b.rc.Wait(t, 2, 20*time.Second)
+		})
+	}
+}
+
 // emitQuiet is emitL of an event that ends the alert of the state without a message.
 func (e *henv) emitQuiet(t *testing.T, rule uuid.UUID, lh byte, state, to string, at time.Time, labels map[string]string) {
 	t.Helper()

@@ -344,7 +344,8 @@ are the state for a flag-only record.
 A re-run of the same tick therefore writes nothing new.
 
 `quietEnd` is in the body when the event ends an open alert without a message (T16-003), and lists the alert's state: `["firing"]` when its data is
-gone, `["nodata"]` when the rule doesn't tell of missing data (from NoData, or from Paused, since the alert may have been open before the pause).
+gone, `["nodata"]` when the rule doesn't tell of missing data (from NoData, or from Paused, since the alert may have been open before the pause), and both
+when there is no data at the end of a pause.
 
 **Event body v1** (the input of the [dispatcher](alert-dispatcher.md)):
 

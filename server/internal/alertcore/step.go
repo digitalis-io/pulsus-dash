@@ -93,6 +93,8 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	held := notified != from || notifiedFlags != fromFlags || notifiedData != fromData
 	damp := rule.Damping && (flags&FlagFlapping != 0 || held)
 	agree := out != outSkip && !stateChanged
+	// unseen: an alert that was held through a pause finds no data at the end of it, so nobody knows whether it is over.
+	unseen := func(from State) bool { return from == Paused && to == Normal && out == outMissing }
 	var recs []Transition
 	switch {
 	case from == Firing && to == Normal:
@@ -104,19 +106,19 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 		s.Notified, s.NotifiedFlags, s.NotifiedData = to, flags, data
 	case !damp:
 		if stateChanged || marksChanged {
-			recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true, Outbox: true})
+			recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true, Outbox: true, Gone: unseen(from)})
 		}
 		s.Notified, s.NotifiedFlags, s.NotifiedData = to, flags, data
 	case !agree:
 		if stateChanged || marksChanged {
-			recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true})
+			recs = append(recs, Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, History: true, Gone: unseen(from)})
 		}
 	default:
 		if marksChanged {
 			recs = append(recs, Transition{T: in.T, From: to, To: to, Flags: flags, Data: data, History: true})
 		}
 		if notified != to || notifiedFlags != flags || notifiedData != data {
-			recs = append(recs, Transition{T: in.T, From: notified, To: to, Flags: flags, Data: data, Outbox: true})
+			recs = append(recs, Transition{T: in.T, From: notified, To: to, Flags: flags, Data: data, Outbox: true, Gone: unseen(notified)})
 			s.Notified, s.NotifiedFlags, s.NotifiedData = to, flags, data
 		}
 	}

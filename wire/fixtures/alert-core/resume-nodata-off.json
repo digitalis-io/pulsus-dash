@@ -1,7 +1,7 @@
 {
  "version": 1,
  "name": "resume-nodata-off",
- "about": "A firing rule resumed into no data starts from Normal (#616, T16-003)",
+ "about": "A firing rule resumed into no data starts from Normal, and nobody knows whether the alert is over (#616, T16-003)",
  "rule": {
   "kind": "threshold",
   "condition": {
@@ -73,7 +73,8 @@
    "flags": [],
    "data": "ok",
    "history": true,
-   "outbox": true
+   "outbox": true,
+   "gone": true
   }
  ]
 }
