@@ -481,6 +481,13 @@ func eachFound(body map[string]any, f func(trace, set map[string]any)) {
 	}
 }
 
+// saidBy is what a source answers.
+func saidBy(source http.HandlerFunc, r *http.Request) string {
+	rec := httptest.NewRecorder()
+	source(rec, r)
+	return rec.Body.String()
+}
+
 func asks(what string) func(r *http.Request) bool {
 	return func(r *http.Request) bool { return strings.Contains(r.Form.Get("q"), what) }
 }
@@ -494,9 +501,6 @@ func TestTraceListsStopped(t *testing.T) {
 		return ns >= listFrom*1e6
 	}
 	isRange := func(r *http.Request) bool { return strings.HasSuffix(r.URL.Path, "/query_range") }
-	isSearch := func(r *http.Request) bool {
-		return strings.HasSuffix(r.URL.Path, "/search") && !byIDs(r.Form.Get("q"))
-	}
 	for _, c := range []struct {
 		name, route, body string
 		meant             func(r *http.Request) bool
