@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.20-rc · 2026-12-30 |
+| **Version** | 1.21-rc · 2027-01-01 |
 | **Requirement area** | `VL` |
 | **Source draft** | plans/08-visual-language.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [03](03-interaction-model.md), [05](05-visualisation-catalogue.md), [09](09-performance-contract.md), [T02](../technical/T02-vis-engine.md), [T08](../technical/T08-dom-component-kit.md) |
@@ -387,7 +387,9 @@ Below 480 px (a phone) the page has the whole width: neither the sidebar nor its
 start of the page header opens the sidebar as a modal sheet from the left, 276 px wide and at most the window less 48 px,
 over the dimmed page. It is closed at every load; choosing a page, Escape, a press beside it and its own button close it.
 The state and the width chosen for the sidebar of a wide window MUST NOT change by it. The header is 88 px high there, in two lines: the menu's button,
-the title and the star; then the time controls and the user menu. A board shows one panel a row there, over the whole width, in
+the title and the star; then the time controls and the user menu. It has these two lines too where a wider window leaves the page as
+little room beside the sidebar: below 480 px, or 620 px for a range that isn't a quick one. Such a range shows its start and its length where its two ends have no
+room (below 768 px), and the button's name has all of it. No control of the header may be past the window's edge or over another. A board shows one panel a row there, over the whole width, in
 reading order, each section's under its title, in View and Edit mode alike; each keeps its height within what suits a phone.
 That is a way of showing: the stored layout MUST NOT change by it, and moving and resizing panels is not offered.
 
@@ -694,3 +696,4 @@ alike; the light theme renders the 3D world with its own `ground`, `fog` and `en
 | 1.18-rc | 2026-12-29 | #883: VL-017 a board on a phone is one panel a row |
 | 1.19-rc | 2026-12-30 | VL-029 a short list within one that has a scroll bar may have none; tooltips are a plain surface (T08 §4.2) |
 | 1.20-rc | 2026-12-30 | New VL-030: metric, label, value and function each have one colour in the lists and the text of the PromQL page |
+| 1.21-rc | 2027-01-01 | VL-017 the page header has two lines wherever the page has no more room beside the sidebar |

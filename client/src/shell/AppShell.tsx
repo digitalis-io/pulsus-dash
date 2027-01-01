@@ -7,8 +7,10 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Outlet } from 'react-router';
 import { useShellFocusRequest } from '../app/providers';
 import { engineMode, onEngineMode } from '../engine/mode';
+import { quickRangeOf } from '../i18n/format';
 import { useAutoRefresh } from '../state/useAutoRefresh';
 import { usePhone } from '../state/usePhone';
+import { useStep } from '../state/useStep';
 import { useTimeContext } from '../state/useTimeContext';
 import { useWindowKeys } from '../state/useWindowKeys';
 import { UrlTimeZone } from '../state/zoneParam';
@@ -33,11 +35,24 @@ export function AppShell() {
   );
 }
 
+/** Widths (px) of the page beside the menu from which its header has room for one line, for one with the start of a range that isn't a quick one, and for all of that range. */
+const ROOM_LINE = 480;
+const ROOM_START = 620;
+const ROOM_RANGE = 768;
+/** `lines`: two, as on a phone, where the page has the whole window. `short`: one, with the start of such a range. */
+function headerAt(width: number, isQuick: boolean): 'lines' | 'short' | undefined {
+  if (width === 0 || width >= ROOM_RANGE) return undefined;
+  return width < (isQuick ? ROOM_LINE : ROOM_START) ? 'lines' : 'short';
+}
+
 function ShellBody() {
   const time = useTimeContext();
   const focusRequest = useShellFocusRequest();
   const mainRef = useRef<HTMLElement>(null);
   const [sidebar, setSidebar] = useState<SidebarState>(() => readSidebarState(safeStorage()));
+  const isQuick = quickRangeOf(time.search) !== null;
+  const [column, setColumn] = useState<HTMLElement | null>(null);
+  const header = useStep(column, (width) => headerAt(width, isQuick));
   const phone = usePhone();
   // Once it was there it stays, hidden, in a window made narrow: with the dialogs opened from it.
   const [wide, setWide] = useState(!phone);
@@ -65,7 +80,7 @@ function ShellBody() {
       <div className={cx(styles['shell'])} data-sidebar={sidebar}>
         {/* On a phone it is a sheet that the header opens (`PhoneMenu`). */}
         {wide && <Sidebar state={sidebar} onToggle={toggle} hidden={phone} />}
-        <div className={cx(styles['column'])}>
+        <div ref={setColumn} className={cx(styles['column'])} data-header={header}>
           <Header />
           <EngineModeBanner mode={mode} />
           <UpdatedHint />
