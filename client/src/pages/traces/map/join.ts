@@ -9,6 +9,10 @@ import { MOST_BOXES, secondBy, secondOf, textOf, type Second } from './fold';
 /** So many values fit into the numbers of one answer, and so long a query into a read of the source (bytes as they are sent). */
 const EACH = 200;
 const LONGEST = 6000;
+/** An answer has room for so many groups, those with the most steps: what isn't there may be in the rest. */
+const ROWS = 500;
+/** So often values without room are asked for again. */
+const TRIES = 5;
 
 export interface JoinReads {
   readonly splits: () => Promise<Splits>;
@@ -54,6 +58,14 @@ export class Joined {
     if (nodes.length <= MOST_BOXES) return null;
     const values = nodes.flatMap((n) => (n.recorded && n.value !== null ? [n.value] : []));
     /** Undefined: it failed. */
+    /** Nor does a count that stopped early tell where most steps of a value are. */
+    const rowsOf = async (
+      query: string,
+      of: TraceAttribute,
+    ): Promise<Groups['rows'] | undefined> => {
+      const g = await got(() => reads.groups(query, [by, of]));
+      return g?.stopped === false ? g.rows : undefined;
+    };
     const got = async <T>(read: () => Promise<T>): Promise<T | undefined> => {
       try {
         return await read();
@@ -77,18 +89,21 @@ export class Joined {
     };
     const missing = () => values.filter((v) => !this.#asked.has(textOf(v)));
     // Mostly one read tells them all. It is refused where there are many more than on this map: then they are asked for by name.
-    if (this.#asked.size === 0)
-      put((await got(() => reads.groups('{ }', [by, other])))?.rows ?? []);
+    if (this.#asked.size === 0) put((await rowsOf('{ }', other)) ?? []);
     let failed = false;
     await Promise.all(
       asksFor(by, missing()).map(async (a) => {
-        const g = await got(() => reads.groups(a.query, [by, other]));
-        if (g === undefined) {
-          failed = true;
-          return;
+        let left = a.values;
+        for (let n = 0; n < TRIES && left.length > 0; n++) {
+          const query = asksFor(by, left)[0]?.query ?? a.query;
+          const rows = await rowsOf(query, other);
+          if (rows === undefined) break;
+          put(rows);
+          // With room for more, the others have no steps.
+          if (rows.length < ROWS) for (const v of left) this.#asked.add(textOf(v));
+          left = left.filter((v) => !this.#asked.has(textOf(v)));
         }
-        put(g.rows);
-        for (const v of a.values) this.#asked.add(textOf(v));
+        if (left.length > 0) failed = true;
       }),
     );
     return { by: other, of: new Map(this.#of), failed };

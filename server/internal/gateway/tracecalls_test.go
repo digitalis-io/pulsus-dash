@@ -600,6 +600,33 @@ func TestTraceCallsMemory(t *testing.T) {
 	}
 }
 
+// The page asks for a first map of 100 traces, then for the whole one: that doesn't look for what names the calls again, which the source's clock
+// doesn't change either; and neither answer stands for the other.
+func TestTraceCallsFirst(t *testing.T) {
+	fake, h := madeUp(t)
+	ask := func(traces string, later int64) (api.TraceCallsResponse, int) {
+		before := len(fake.Requests())
+		x := ofList[api.TraceCallsResponse](t, h, "calls",
+			fmt.Sprintf(`{"query":%q,"from":%d,"to":%d,"split":%s,"traces":%s}`, firstSteps, listFrom+later, listTo+later, byPlace, traces))
+		n := 0
+		for _, r := range fake.Requests()[before:] {
+			if strings.Contains(r.Form.Get("q"), "compare(") {
+				n++
+			}
+		}
+		return x, n
+	}
+	edge := (listTo/splitsAge.Milliseconds()+1)*splitsAge.Milliseconds() - listTo
+	first, n := ask("100", edge-1000)
+	if first.Traces != 100 || n != 1 {
+		t.Errorf("the first: %d traces, %d comparisons", first.Traces, n)
+	}
+	all, n := ask("1000", edge+1000)
+	if all.Traces <= 100 || n != 0 {
+		t.Errorf("the whole one: %d traces, %d comparisons", all.Traces, n)
+	}
+}
+
 // Three people who open the map at once get one run.
 func TestTraceCallsShared(t *testing.T) {
 	hold := make(chan struct{})

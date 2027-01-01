@@ -30,6 +30,7 @@ export const USER_KEYS = [
   'pulsus-dash.editor.splits',
   'pulsus-dash.logTextCase',
   'pulsus-dash.traceShown',
+  'pulsus-dash.mapSplits',
   'pulsus-dash.engine-failed',
   'pulsus-dash.engine-failed-reason',
 ] as const;

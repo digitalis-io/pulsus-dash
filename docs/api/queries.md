@@ -725,6 +725,7 @@ api "$PULSUSIX/api/dash/v1/traces/splits?tenant=default" \
 ```
 
 - It is the attribute whose value changes most at calls from one place to another (`score`, from −1 to 1), found in the 200 most recent traces, 100 steps of each at most. No name is built in. When nothing has a score above 0, the name of the steps comes first.
+- `traces`, 1 to 200, looks at fewer, for a first choice sooner; `traces` of the answer says from how many it is.
 - The same question gets the same answer for ten minutes, unless there were no traces, or a read failed, was too slow or stopped early: then the next one is worked out anew. Without traces `items` is empty.
 
 **How the values of up to three attributes do**, here against the day before:

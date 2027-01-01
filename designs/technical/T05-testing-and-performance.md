@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.282-rc · 2027-01-01 |
+| **Version** | 1.287-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -807,6 +807,7 @@ the merge train), nightly (release blocker).
 | `unit:traces-find-page` | SRF-040, SRF-084, SRF-085, T09-023, T09-025: the page that finds traces on the stub: each control with its exact text, the list, the picture by the keys and as a table, the traces; nothing but names in the steps; a list that fails, a split that never comes, no day before, a query that is refused, nothing found, a long time; what each answer belongs to after another time or selection and during a refresh; values pressed before their numbers are there, edits that are refused; our events, with the hand, a finger and the keys |
 | `prop:traces-box` | SRF-084, T09-025: thousands of made-up queries: whatever is pressed in the box of one condition, the text before and after it stays, and its step |
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
+| `unit:map-first` | SRF-087, T23-047: the map of 100 requests and what it says of itself, that of all in its place without moving what is read, one that fails or is late; what it is told apart by before that is known |
 | `unit:map-layout`, `unit:sentences` | T23-047: the map of calls: both sides of each limit of what needs a look, at most 60 boxes and none lost, columns by the cases that the server has, the same data the same map, a refresh moves nothing; who is named and who waits |
 | `prop:map-truth` | T23-047, SRF-087: thousands of made-up small answers with what is down, slow, called seldom, failing for its callers only, or maybe called: the sentence, the boxes, the list, the table, joined boxes, what joins them after reads that failed, and the columns after some refreshes, against one plain account of what is true |
 | `unit:map-ways` | SRF-087: the queries that a box or a line leads to, from any query: just those of its requests that go through it, judged by what each finds |
@@ -2437,3 +2438,8 @@ Meta-testing:
 | 1.280-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
 | 1.281-rc | 2027-01-01 | §7.1 `itest:lists-logs` |
 | 1.282-rc | 2027-01-01 | §7.1 `itest:lists-traces` |
+| 1.283-rc | 2027-01-01 | §7.1 `unit:logql-count`, `prop:logql-count`, `itest:logql-count`, `bench:logql-count` |
+| 1.284-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
+| 1.285-rc | 2027-01-01 | #990: §7.1 `unit:board-changes`, `itest:board-version-facts`, `itest:board-events`, `itest:board-history-migration` |
+| 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
+| 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |

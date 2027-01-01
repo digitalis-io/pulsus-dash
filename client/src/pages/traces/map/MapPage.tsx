@@ -28,11 +28,14 @@ import { isAll } from './asks';
 import { Conditions } from './Head';
 import { Map } from './Map';
 import { useMap, type MapAnswer } from './useMap';
+import { keepUsual, usualSplit } from './usual';
 import styles from './MapPage.module.css';
 
 const NAME: TraceAttribute = { intrinsic: 'name' };
 const NO_DIAGNOSTICS = [] as const;
 const SLOW_S = 2;
+/** From so many requests what tells them apart is chosen when nothing is known of it yet. */
+const CHOICE = 50;
 
 export function MapPage(): JSX.Element {
   const { tenant } = useShellRoute();
@@ -66,19 +69,49 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
   const [liked, setLiked] = useState(likedPlace);
   const [isMenuOpen, setMenuOpen] = useState(false);
   const own = asks.by ?? liked;
+  // The map doesn't wait for what tells best apart: it begins with what did the last time, or a choice from few requests. All are asked
+  // when the map is there, so that they keep nothing from it.
+  const [usual] = useState(() => usualSplit(tenant));
+  // By query, what was found in this visit, the last one at the end; the names of steps are only for want of anything else.
+  const [found, setFound] = useState<readonly (readonly [string, TraceAttribute])[]>([]);
+  const known = (found.find(([q]) => q === query) ?? found.at(-1))?.[1] ?? usual;
+  const here = `${range}|${query}`;
+  const [mapped, setMapped] = useState('');
   const splits = useQuery({
     ...splitsQuery(scope, query),
-    enabled: why === null && (own === null || isMenuOpen),
+    enabled: why === null && (isMenuOpen || (own === null && mapped === here)),
+  });
+  const choice = useQuery({
+    ...splitsQuery(scope, query, CHOICE),
+    enabled: why === null && own === null && known === null && splits.data === undefined,
   });
   const tags = useQuery({ ...tagsQuery(scope), enabled: isMenuOpen });
   // There may be nothing to tell apart by: the names of the steps are always there. That it can't be read is another thing.
-  const by = own ?? splits.data?.items[0]?.attribute ?? (splits.data === undefined ? null : NAME);
+  const begin =
+    known ?? choice.data?.items[0]?.attribute ?? (choice.data === undefined ? null : NAME);
+  const best = splits.data?.items;
+  // What it began with stays while it tells these apart at all, so that the map isn't made anew under the eyes of who reads it.
+  const stays =
+    begin !== null && best?.some((i) => attributeText(i.attribute) === attributeText(begin));
+  const by = own ?? (best === undefined || stays ? begin : (best[0]?.attribute ?? NAME));
+  const isFound =
+    by === null ||
+    'intrinsic' in by ||
+    found.some(([q, x]) => q === query && attributeText(x) === attributeText(by));
+  if (own === null && best !== undefined && !isFound)
+    setFound([...found.filter(([q]) => q !== query), [query, by]]);
+  const top = isAll(asks.q) ? best?.[0]?.attribute : undefined;
+  useEffect(() => {
+    if (top !== undefined && 'key' in top) keepUsual(tenant, top);
+  }, [tenant, top]);
   // One that tells apart can't name, too.
   const named = isSameKey(asks.outside, by) ? null : asks.outside;
   const read = useMap(scope, { query, by, outside: named }, String(refreshEpoch), why === null);
   const { answer } = read;
   // What was liked elsewhere may say nothing here.
-  if (liked !== null && asks.by === null && answer !== null && !read.isOld) {
+  const isWhole = answer !== null && !answer.isPart && !read.isOld;
+  if (isWhole && mapped !== here) setMapped(here);
+  if (liked !== null && asks.by === null && isWhole) {
     const isOf = attributeText(answer.by) === attributeText(liked);
     if (isOf && answer.traces > 0 && answer.data.boxes.filter((b) => b.value !== null).length < 2)
       setLiked(null);
@@ -90,9 +123,9 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
   const openMenu = (): void => {
     setMenuOpen(true);
   };
-  const best = {
+  const bestGroup = {
     title: 'by.best',
-    of: (splits.data?.items ?? []).map((i) => ({
+    of: (best ?? choice.data?.items ?? []).map((i) => ({
       attribute: i.attribute,
       note: tm('by.values', { n: count(i.values) }),
     })),
@@ -111,7 +144,7 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
             })
       }
       words={by === null ? tm('by.choose') : attributeWords(by)}
-      groups={attributeGroups(best, tags.data?.tags ?? [], ['resource', 'span'], named)}
+      groups={attributeGroups(bestGroup, tags.data?.tags ?? [], ['resource', 'span'], named)}
       failed={failed}
       isReading={tags.data === undefined && !tags.isError}
       chosen={by}
@@ -172,9 +205,9 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
         </Button>
       </EmptyState>,
     );
-  const isLost = by === null && splits.isError;
-  const error = isLost ? splits.error : read.error;
-  const retry = isLost ? () => void splits.refetch() : read.retry;
+  const isLost = by === null && choice.isError;
+  const error = isLost ? choice.error : read.error;
+  const retry = isLost ? () => void choice.refetch() : read.retry;
   const errorText = error === null ? null : (errorView(error, NO_DIAGNOSTICS)?.text ?? '');
   if (answer === null || (read.isOld && errorText !== null)) {
     return instead(
@@ -204,7 +237,10 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
       {errorText !== null && (
         <div role="alert" className={cx(styles['notice'])}>
           <span>
-            <b>{tm('failed.again')}</b> {errorText}
+            <b>
+              {answer.isPart ? tm('failed.part', { n: count(answer.traces) }) : tm('failed.again')}
+            </b>{' '}
+            {errorText}
           </span>
           <Button className={cx(styles['small'])} onPress={retry}>
             {tm('retry')}
@@ -234,6 +270,8 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
   return (
     <Map
       answer={answer}
+      next={read.next}
+      onNext={read.take}
       isOld={read.isOld}
       scope={scope}
       search={search}

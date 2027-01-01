@@ -1318,7 +1318,7 @@ are left out, and a query that chooses steps by any other stage is refused with 
 
 | List | From | Rule |
 |---|---|---|
-| What splits | the 200 most recent traces, up to 100 steps of each; the attributes there are from ten of them that are read whole | T23-041 over all calls of them together. The one to take is first; the name of the steps, when none has a score above 0. An answer MAY be kept for 10 minutes for the same query and length of time, unless it is without traces or a read failed, was too slow or stopped early |
+| What splits | the 200 most recent traces, up to 100 steps of each; the attributes there are from ten of them that are read whole | T23-041 over all calls of them together. The one to take is first; the name of the steps, when none has a score above 0. An answer MAY be kept for 10 minutes for the same query and length of time, unless it is without traces or a read failed, was too slow or stopped early. A first choice from fewer traces MAY be asked for; it MUST NOT be given to who asks for the whole one |
 | Groups | all steps of the time asked for, not of a grid around it | Counted once by the attributes and the status. A day before is not there where that time has no such step, and it is said when it couldn't be read. At most 500, those with the most steps, within the source's limit of 1,000 series a read. A day before or a line that the source didn't count to its end is left out, and the day before also when the count of now wasn't |
 | What is different | the source's comparison of steps names 12 attributes; then all steps of up to 200 requests of each side | A share is of requests: one has a value if a step of it has. Listed from 5 of 100 on, at most 12, first one of each set of values that the same requests have. A request that couldn't be read isn't in the sample. The candidates are of the steps that meet the query's conditions, but for "first step"; with others it is said that more may differ |
 | Who held it | the steps of up to 50 traces by one search; up to ten that it doesn't answer as they are, of 5,000 steps at most, read whole, 3 s each | The path and the naming of T23-040 and T23-045. What was worked out from a part of the steps is marked "about"; so is every trace of a search that stopped early and that wasn't read whole |
@@ -1629,9 +1629,10 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.40-rc | 2026-12-31 | T07-039: the four lists of the find page, from what and by which rule; the text `nil` for a missing attribute |
 | 1.43-rc | 2027-01-01 | New T07-041: lists of any size ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)); Satisfies SRF-091 |
 | 1.44-rc | 2027-01-01 | T07-039: who held requests over time and who calls whom: slices that are kept, how long their reads may take, what a call is, who was called when nobody recorded it, what names those that record nothing, when the numbers are the source's |
-| 1.47-rc | 2027-01-01 | T07-041: labels, fields and values of logs, with their lines |
-| 1.46-rc | 2027-01-01 | New T07-042: a query of everything; T07-033, T07-034: what was counted of log lines may be kept for minutes, lines never; Satisfies row SRF-081 |
 | 1.45-rc | 2027-01-01 | T07-041: labels and values, long searches by page and label ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)) |
-| 1.46-rc | 2027-01-01 | T07-041: metrics of some types; the sample is made anew once the names are there |
-| 1.47-rc | 2027-01-01 | T07-041: attributes of traces and their values; T07-039: an answer needn't say that the text `nil` was taken for a missing attribute |
-| 1.48-rc | 2027-01-01 | T07-041: the order of a search through all labels |
+| 1.46-rc | 2027-01-01 | New T07-042: a query of everything; T07-033, T07-034: what was counted of log lines may be kept for minutes, lines never; Satisfies row SRF-081 |
+| 1.47-rc | 2027-01-01 | T07-041: labels, fields and values of logs, with their lines |
+| 1.48-rc | 2027-01-01 | T07-041: metrics of some types; the sample is made anew once the names are there |
+| 1.49-rc | 2027-01-01 | T07-041: attributes of traces and their values; T07-039: an answer needn't say that the text `nil` was taken for a missing attribute |
+| 1.50-rc | 2027-01-01 | T07-041: the order of a search through all labels |
+| 1.51-rc | 2027-01-01 | T07-039: a first choice of what splits from fewer traces |

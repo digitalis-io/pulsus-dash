@@ -4047,6 +4047,8 @@ export interface components {
             to: number;
             /** @description 20000 when left out */
             timeout_ms?: number;
+            /** @description How many of the most recent traces to look at, 200 when left out. Fewer are a first choice, sooner; the answer says from how many it is, and is from more when that is known already */
+            traces?: number;
         };
         TraceSplit: {
             attribute: components["schemas"]["TraceAttribute"];

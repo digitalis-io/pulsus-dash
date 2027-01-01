@@ -11,6 +11,16 @@
   margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
 }
 
+/* The line about the chart engine takes its height from the page, so that the key under the map stays in sight. */
+@media (width >= 1000px) {
+  :global(body:has([data-engine-mode-banner])) .page {
+    height: calc(
+      100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+        var(--space-8)
+    );
+  }
+}
+
 .srOnly {
   position: absolute;
   width: var(--border-hairline);

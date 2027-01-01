@@ -19,8 +19,16 @@ import type { MapAnswer } from './useMap';
 import { saidWords } from './words';
 import styles from './MapPage.module.css';
 
+function tracesWords({ traces, isPart }: MapAnswer): string {
+  if (traces === 1) return tm(isPart ? 'fact.traces.part.one' : 'fact.traces.one');
+  return tm(isPart ? 'fact.traces.part' : 'fact.traces', { n: count(traces) });
+}
+
 export function Head(p: {
   readonly answer: MapAnswer;
+  /** The map of all requests, while that of some is shown, so that nothing moves that is read; and what shows it. */
+  readonly next: MapAnswer | null;
+  readonly onNext: () => void;
   readonly said: Said;
   /** All, and what is drawn of it. */
   readonly all: MapData;
@@ -61,7 +69,11 @@ export function Head(p: {
               {said.t === 'look' && said.box.look === 'untold' ? MAYBE : StateEncoding[state].glyph}
             </i>
           )}
-          {p.isOld ? tm('said.old') : saidWords(said, p.by)}
+          {p.isOld
+            ? tm('said.old')
+            : answer.isPart && p.next === null
+              ? tm('said.part', { said: saidWords(said, p.by) })
+              : saidWords(said, p.by)}
         </h2>
         <div className={cx(styles['about'])}>
           <span className={cx(styles['split'])}>
@@ -73,10 +85,13 @@ export function Head(p: {
               : tm('fact.calls', { n: count(all.lines.length) })}
           </span>
           <span>{tm(hasUsual ? 'fact.usual' : 'fact.noUsual')}</span>
-          <span>
-            {answer.traces === 1
-              ? tm('fact.traces.one')
-              : tm('fact.traces', { n: count(answer.traces) })}
+          <span className={p.next === null ? undefined : cx(styles['split'])}>
+            <span>{tracesWords(answer)}</span>
+            {p.next !== null && (
+              <Button variant="ghost" className={cx(styles['by'])} onPress={p.onNext}>
+                <b>{tm('fact.traces.show', { n: count(p.next.traces) })}</b>
+              </Button>
+            )}
           </span>
           {isSampled && <span>{tm('fact.sampled')}</span>}
           {joined.length > 0 && (

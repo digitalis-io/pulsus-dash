@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.47-rc · 2027-01-01 |
+| **Version** | 1.49-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -1075,4 +1075,6 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.44-rc | 2027-01-01 | T09-023: `into`, `near` and `outside` of the map |
 | 1.45-rc | 2027-01-01 | T09-023: a flat map says that it is, `view=2d` |
 | 1.46-rc | 2027-01-01 | New T09-029: text in the lines as rows; T09-016 refers to it |
-| 1.47-rc | 2027-01-01 | §4.9: the lists of the PromQL page are read page by page (SRF-091, T07-041) |
+| 1.47-rc | 2027-01-01 | New T09-027: a log query that counts is read and changed |
+| 1.48-rc | 2027-01-01 | New T09-030: the log page opens with the lines of everything |
+| 1.49-rc | 2027-01-01 | §4.9: the lists of the PromQL page are read page by page (SRF-091, T07-041) |
