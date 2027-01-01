@@ -48,7 +48,7 @@ func (t *Tree) Calls(value func(i int32) int32, ranThere bool) (calls []Call, ag
 	}
 	for i := range n {
 		p := above[i]
-		if p < 0 || again[i] || value(i) == value(p) && !(t.sends(p) && t.receives(i)) {
+		if p < 0 || again[i] || value(i) == value(p) && (!t.sends(p) || !t.receives(i)) {
 			continue
 		}
 		taken[i] = true

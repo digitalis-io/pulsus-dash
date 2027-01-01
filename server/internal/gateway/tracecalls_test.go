@@ -560,8 +560,7 @@ func TestTraceCallsMemory(t *testing.T) {
 			_, _ = w.Write([]byte(`]}`))
 		})
 		h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-		var x api.TraceCallsResponse
-		x = ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, ""))
+		x := ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, ""))
 		held := meter.held(t)
 		t.Logf("%d MB answered by the source, at most %.1f MB live", sent.Load()>>20, float64(held)/(1<<20))
 		if sent.Load() < 100<<20 || held > 40<<20 || x.Traces != 1000 {

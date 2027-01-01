@@ -399,8 +399,7 @@ func TestTraceCompareMemory(t *testing.T) {
 		_, _ = w.Write([]byte(`]}`))
 	})
 	h, _ := queryGateway(t, up.URL, pulsusdb.Options{})
-	var x api.TraceCompareResponse
-	x = ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
+	x := ofList[api.TraceCompareResponse](t, h, "compare", listBody(`{ }`, `,"of":"requests",`+slowOnes))
 	held := meter.held(t)
 	t.Logf("%d MB answered by the source, at most %.1f MB live", sent.Load()>>20, float64(held)/(1<<20))
 	if sent.Load() < 90<<20 || held > 30<<20 {

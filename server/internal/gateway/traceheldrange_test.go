@@ -437,8 +437,7 @@ func TestTraceHeldRangeMemory(t *testing.T) {
 		_, _ = w.Write([]byte(`]}`))
 	})
 	a, _, ask := clocked(t, up, listTo+3_600_000)
-	var x api.TraceHeldRangeResponse
-	x = ask(slicedBody(`{ }`, listTo-dayMs, listTo, 48, ""))
+	x := ask(slicedBody(`{ }`, listTo-dayMs, listTo, 48, ""))
 	held := meter.held(t)
 	t.Logf("%d MB answered by the source, at most %.1f MB live, %d kB kept", sent.Load()>>20, float64(held)/(1<<20), a.slices.bytes>>10)
 	if sent.Load() < 100<<20 || held > 40<<20 || len(x.Slices) != 48 {

@@ -200,7 +200,7 @@ func (s Steps) AllSteps() (Steps, bool) {
 const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
 
 // ofTrace is what a query can ask of a whole trace: each of its steps has the same.
-var ofTrace = []string{"trace:id", "trace:duration", "traceDuration", "trace:rootName", "rootName", "trace:rootService", "rootServiceName", "true"}
+var ofTrace = []string{"trace:id", "trace:duration", "traceDuration", "trace:rootName", "rootName", "true"}
 
 // Whole reports whether the steps, of one `{ … }`, are all steps of their traces, whatever these hold: it has no condition, or only such as are about
 // the trace. Of any other, such as one about a resource, no reading of some traces can prove it for the rest.
