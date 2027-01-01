@@ -173,6 +173,8 @@
 }
 
 .row {
+  --tint: var(--level-unknown);
+
   display: flex;
   align-items: flex-start;
   box-sizing: border-box;
@@ -195,8 +197,6 @@
 /* The level tag (#282 Part 2a §4.7): three monospace letters in `text` on a tint of the level's
    colour at `opacity.tag` (a pseudo-element: no colour is mixed in CSS), 16 px in the 24 px row. */
 .tag {
-  --tint: var(--level-unknown);
-
   position: relative;
   isolation: isolate;
   display: inline-flex;
@@ -223,27 +223,27 @@
   opacity: var(--opacity-tag);
 }
 
-.row[data-level='critical'] .tag {
+.row[data-level='critical'] {
   --tint: var(--level-critical);
 }
 
-.row[data-level='error'] .tag {
+.row[data-level='error'] {
   --tint: var(--level-error);
 }
 
-.row[data-level='warn'] .tag {
+.row[data-level='warn'] {
   --tint: var(--level-warn);
 }
 
-.row[data-level='info'] .tag {
+.row[data-level='info'] {
   --tint: var(--level-info);
 }
 
-.row[data-level='debug'] .tag {
+.row[data-level='debug'] {
   --tint: var(--level-debug);
 }
 
-.row[data-level='trace'] .tag {
+.row[data-level='trace'] {
   --tint: var(--level-trace);
 }
 
@@ -675,4 +675,74 @@
   flex: none;
   order: 3;
   padding-inline-start: 0;
+}
+
+/* Lines in their parts (`lineParts.ts`), in the colours that names, values and numbers have in a query (VL-030). */
+.line [data-part='key'] {
+  color: var(--query-label);
+}
+
+.line [data-part='value'] {
+  color: var(--query-value);
+}
+
+.line [data-part='number'] {
+  color: var(--query-gauge);
+}
+
+.line [data-part='time'] {
+  color: var(--text-muted);
+}
+
+.line [data-part='bad'] {
+  color: var(--level-error);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* What the query looks for. */
+.line [data-lit] {
+  border-radius: var(--space-0-5);
+  background: var(--query-value);
+  color: var(--query-on);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* There each row has its level's colour at its edge, and what went wrong its light over the row, as rules and events have. */
+.root[data-parts] .gutter {
+  padding-left: var(--space-1);
+}
+
+.root[data-parts] .gutter::before {
+  position: absolute;
+  top: var(--log-gap, 0);
+  bottom: 0;
+  left: 0;
+  width: var(--size-log-level-bar);
+  background: var(--tint);
+  content: '';
+}
+
+.root[data-parts] .row[data-selected] .gutter::before {
+  background: var(--focus);
+}
+
+.root[data-parts]
+  .row:is([data-level='critical'], [data-level='error'], [data-level='warn']):not(
+    [data-log-hit]
+  )::after {
+  position: absolute;
+  inset: var(--log-gap, 0) 0 0;
+  z-index: -1;
+  background: linear-gradient(90deg, var(--tint), transparent 180%);
+  content: '';
+  opacity: var(--opacity-tag);
+  pointer-events: none;
+}
+
+.root[data-parts] .row[data-level='warn']:not([data-log-hit])::after {
+  opacity: var(--opacity-tint-card);
+}
+
+.root[data-parts] .row[data-selected]:not([data-log-hit])::after {
+  display: none;
 }

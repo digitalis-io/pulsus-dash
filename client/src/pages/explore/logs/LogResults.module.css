@@ -1,5 +1,8 @@
 /* The log page fills the window, as the metrics page does: only the fields and the lines scroll. */
 .page {
+  /* The head of a card (`browse.module.css`). */
+  --tray-head: calc(var(--space-10) + var(--space-0-5));
+
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -38,15 +41,17 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.side {
-  /* What is said for who can't see it scrolls along. */
-  position: relative;
+/* The fields: a card as the lists of the metrics page. */
+.sideBody {
+  flex: 1;
   min-height: 0;
-  /* Room for the focus ring. */
-  margin: calc(var(--space-1) * -1);
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  padding: 0 calc(var(--space-1) + var(--space-0-5)) var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.side {
+  overflow: clip;
 }
 
 .results {
@@ -172,6 +177,28 @@ button.level:focus-visible {
 .number {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Hints of a chart and of the tools may stand out of these. Their tint runs out into the body. */
+.card:is(.volume, .lines) {
+  overflow: visible;
+  background: var(--surface-1);
+}
+
+.card:is(.volume, .lines)::before {
+  height: calc(var(--space-16) * 2);
+  max-height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--kind), transparent);
+}
+
+/* The chart paints a ground of its own. */
+.card.volume::before {
+  height: var(--size-control);
+}
+
+.volume .title {
+  color: var(--query-metric);
 }
 
 /* A strip: the lines are what the page is about. */

@@ -142,13 +142,13 @@ describe('unit:logs-page', () => {
     await waitFor(() => {
       expect(lines()).toEqual(['line 0', 'line 1', 'line 2']);
     });
-    expect(screen.getByText('3 loaded · newest first')).toBeInTheDocument();
+    expect(screen.getByText('3 loaded')).toBeInTheDocument();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });
     expect(s.logs[1]?.req.cursor).toBe('c1');
     await s.logs[1]?.resolve(page([], null));
-    expect(await screen.findByText('3 log lines · newest first')).toBeInTheDocument();
+    expect(await screen.findByText('3 log lines')).toBeInTheDocument();
   });
 
   it('LP4 a series answer: Result with a line chart, no stream and no volume', async () => {

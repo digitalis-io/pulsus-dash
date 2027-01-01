@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
-import { lines, open, press, queryOf, undoKey } from '../../test/logPageSteps';
+import { lines, newText, open, press, queryOf, undoKey } from '../../test/logPageSteps';
 import { flush, installLogsLayout, setDraft, textbox } from '../../test/logsPageKit';
 
 vi.mock('../../editor/logqlEditor', () => import('../../test/fakeLogqlEditor'));
@@ -41,7 +41,12 @@ const key = async (name: string, k = 0, n = 0) => {
   fireEvent.keyDown(field(k, n), { key: name });
   await flush();
 };
-const add = () => press(/^Text/);
+const add = async () => {
+  act(() => {
+    newText().focus();
+  });
+  await flush();
+};
 const choose = async (name: string, k = 0) => {
   await userEvent.click(within(row(k)).getByRole('button', { name: /What to look for/ }));
   await userEvent.click(screen.getByRole('option', { name }));
@@ -50,6 +55,46 @@ const choose = async (name: string, k = 0) => {
 const note = (k = 0) => row(k).querySelector('p')?.textContent;
 
 describe('unit:log-line-texts', () => {
+  it('an empty row is always there: it changes nothing, is no fault and follows what was written', async () => {
+    const s = await open(Q);
+    expect(rows()).toHaveLength(1);
+    expect(newText()).toHaveValue('');
+    await add();
+    await key('Enter');
+    act(() => {
+      textbox().focus();
+    });
+    await flush();
+    expect(queryOf(s)).toBe(Q);
+    expect(note()).toBe('');
+    expect(field()).toBeValid();
+    expect(within(row(0)).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    await choose('doesn’t contain');
+    expect(queryOf(s)).toBe(Q);
+    await add();
+    write('a');
+    await key('Enter');
+    expect(queryOf(s)).toBe(`${Q} != "a"`);
+    expect(field()).toHaveFocus();
+    expect(rows()).toHaveLength(2);
+    expect(newText()).toHaveValue('');
+    // What is typed and doesn't run yet stays as it is when another row goes.
+    write('kept', 1);
+    await press('Remove “doesn’t contain a”');
+    expect(field()).toHaveValue('kept');
+  });
+
+  it('more than three rows scroll by themselves, with the empty one', async () => {
+    const all = () => screen.getByRole('group', { name: 'Text in the lines' });
+    await open(`${Q} |= "a" |= "b"`);
+    expect(all()).not.toHaveAttribute('data-many');
+    await add();
+    write('c', 2);
+    await key('Enter', 2);
+    expect(rows()).toHaveLength(4);
+    expect(all()).toHaveAttribute('data-many');
+  });
+
   it('a new row is written, chosen otherwise and gets another text, each one step of Undo', async () => {
     const s = await open(Q);
     await add();
@@ -156,7 +201,7 @@ describe('unit:log-line-texts', () => {
     await press('Remove “contains never”');
     expect(lines()).toEqual(['doesn’t contain b']);
     expect(queryOf(s)).toBe(`${Q} != "b"`);
-    expect(document.activeElement).toHaveAccessibleName('Text');
+    expect(document.activeElement).toHaveAttribute('data-line-new');
   });
 
   it('of two rows alike the one that is taken out goes, and the other lives on with what was typed', async () => {
@@ -165,7 +210,7 @@ describe('unit:log-line-texts', () => {
       write('kept', 1 - k);
       fireEvent.click(within(row(k)).getByRole('button', { name: /^Remove/ }));
       await flush();
-      expect(rows()).toHaveLength(1);
+      expect(lines()).toHaveLength(1);
       expect(field()).toHaveValue('kept');
       await key('Enter');
       expect(queryOf(s)).toBe(`${Q} |= "kept"`);
@@ -198,6 +243,7 @@ describe('unit:log-line-texts', () => {
       'Capitals count in some of its texts only. Change it in the text.',
       'Keeps every line.',
       'The source doesn’t know this sign and refuses the query.',
+      '',
     ]);
     expect(within(row(1)).getByText('of the changed line')).toBeInTheDocument();
     await press('not', row(0));
@@ -206,14 +252,13 @@ describe('unit:log-line-texts', () => {
     expect(queryOf(s)).toBe(`${Q} !~ "(?i)a" or "b" | line_format "x" |= ""`);
     setDraft(`${Q} != "typed`);
     await flush();
-    expect(rows()).toHaveLength(0);
+    expect(lines()).toHaveLength(0);
   });
 
   it('without a place to look in, and in a count, it says why there is no new row', async () => {
     await open(`sum(count_over_time(${Q}[5m]))`, false);
-    const button = screen.getByRole('button', { name: /^Text/ });
-    expect(button).toHaveAccessibleName('Text. This query counts lines. Change it in its text.');
-    fireEvent.click(button);
+    const group = screen.getByRole('group', { name: 'Text in the lines' });
+    expect(group).toHaveTextContent('This query counts lines. Change it in its text.');
     expect(rows()).toHaveLength(0);
   });
 

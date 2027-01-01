@@ -198,7 +198,6 @@ describe('unit:logs-run', () => {
       runReady: true,
       editorLoaded: true,
       state: null,
-      dir: 'backward' as const,
       diagnostics: [],
     };
     const TOO_LARGE =
@@ -247,14 +246,14 @@ describe('unit:logs-run', () => {
     it('6 all lines', () => {
       expect(
         logsStatusView({ ...base, state: state({ ...STREAMS, atEnd: true, total: 3 }) }),
-      ).toEqual({ kind: 'ok', text: '3 log lines · newest first' });
+      ).toEqual({ kind: 'ok', text: '3 log lines' });
     });
     it('7 streams', () => {
       expect(
-        logsStatusView({ ...base, dir: 'forward', state: { ...STREAMS, endOrd: 1000 } }),
+        logsStatusView({ ...base, state: { ...STREAMS, endOrd: 1000 } }),
       ).toEqual({
         kind: 'ok',
-        text: '1,000 loaded · oldest first',
+        text: '1,000 loaded',
       });
     });
     it('8 series', () => {

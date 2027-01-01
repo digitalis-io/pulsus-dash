@@ -3,7 +3,7 @@
  * Inspector target (T25-005), its content (the level tag, the timestamp and the line), and the
  * tail and head sentinels.
  */
-import type { JSX, ReactNode } from 'react';
+import { memo, useContext, type JSX, type ReactNode } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
 import { formatLogTime } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -12,6 +12,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
+import { linePartsOf, LinePartsContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
 import { PRETTY_MAX_LINES } from './structured';
@@ -106,6 +107,21 @@ function RowLabels({
   );
 }
 
+/** The line in its parts where the page wants them, else as it is. */
+const LineText = memo(function LineText({ text }: { readonly text: string }): ReactNode {
+  const how = useContext(LinePartsContext);
+  if (how === null) return text;
+  return linePartsOf(text, how.lit).map((p, k) =>
+    p.kind === null && !p.lit ? (
+      p.text
+    ) : (
+      <span key={k} data-part={p.kind ?? undefined} data-lit={p.lit ? '' : undefined}>
+        {p.text}
+      </span>
+    ),
+  );
+});
+
 const COUNT = new Intl.NumberFormat('en-GB');
 
 /**
@@ -188,7 +204,7 @@ export function LogRowContent(props: {
         data-log-line=""
         data-log-nested={props.nested === true ? '' : undefined}
       >
-        {props.text ?? row.line}
+        <LineText text={props.text ?? row.line} />
       </span>
     </>
   );

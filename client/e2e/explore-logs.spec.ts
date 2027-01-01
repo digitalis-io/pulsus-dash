@@ -258,7 +258,7 @@ test.describe('e2e:logs (fake)', () => {
     const B = A + HOUR;
     const C = B + HOUR;
     await open(page, logsUrl('{app="slow"}', A, A + HOUR));
-    await expect(page.getByText(/^0 log lines · newest first$/)).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(/^0 log lines$/)).toBeVisible({ timeout: 5_000 });
     await page.getByRole('banner').getByText('Query', { exact: true }).click();
     const t0 = Date.now();
     await page.keyboard.press(']');

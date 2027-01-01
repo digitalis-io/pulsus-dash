@@ -10,7 +10,16 @@
     auto max-content minmax(min(calc(var(--space-16) * 4), 100%), max-content)
     repeat(3, max-content) 1fr;
   row-gap: var(--space-1);
-  padding: var(--space-2) var(--space-2) 0 var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-1) var(--space-3);
+}
+
+/* Three rows, and a part of the next to say that there are more. Where the page itself scrolls they all show. */
+@media (width >= 1000px) {
+  .texts[data-many] {
+    max-height: calc(var(--size-control) * 3.5 + var(--space-1) * 4 + var(--space-2));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .row {
@@ -118,6 +127,11 @@
 .input:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: 0;
+}
+
+/* In use, in the colour of its choice. */
+.row:not([data-blank]) .input:not([aria-invalid='true']) {
+  border-color: var(--hue);
 }
 
 .input[aria-invalid='true'] {

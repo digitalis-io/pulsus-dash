@@ -80,7 +80,9 @@
   outline: none;
 }
 
+/* What is said for who can't see it scrolls along. */
 .grid {
+  position: relative;
   margin-top: var(--space-2);
 }
 
@@ -150,7 +152,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--syn-label);
+  color: var(--query-label);
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -203,7 +205,7 @@
 
 /* A value. How many of the lines have it is a soft fill behind it, in the colour of its level. */
 .value {
-  --bar: var(--accent);
+  --bar: var(--query-label);
 
   position: relative;
   isolation: isolate;
@@ -246,9 +248,9 @@
   left: 0;
   width: calc(var(--share, 0) * 100%);
   border-radius: var(--radius-xs);
-  background: var(--bar);
+  background: linear-gradient(180deg, var(--bar), transparent 220%);
   content: '';
-  opacity: var(--opacity-tint-header);
+  opacity: var(--opacity-plane);
   pointer-events: none;
 }
 
@@ -257,7 +259,17 @@
 }
 
 .value[data-asked] {
-  background: var(--accent-wash);
+  background: var(--row-hover);
+}
+
+.value[data-asked='only'] {
+  --bar: var(--query-value);
+
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--query-value);
+}
+
+.value[data-asked='only'] .words {
+  color: var(--query-value);
 }
 
 .value[data-asked='not'] {
@@ -313,9 +325,9 @@
 }
 
 .tick[aria-checked='true'] > span {
-  border-color: var(--accent-fill);
-  background: var(--accent-fill);
-  color: var(--text-on-accent);
+  border-color: var(--query-value);
+  background: var(--query-value);
+  color: var(--query-on);
 }
 
 .valueCell {

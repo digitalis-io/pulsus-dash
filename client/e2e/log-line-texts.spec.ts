@@ -10,7 +10,8 @@ const PLACE = '{service_name="stub"}';
 const q = (page: Page) => searchOf(page)['q'];
 const row = (page: Page, k: number) =>
   page.getByRole('group', { name: 'Text in the lines' }).getByRole('group').nth(k);
-const add = (page: Page) => page.getByRole('button', { name: 'Text', exact: true });
+/** The empty row, which is always there. */
+const add = (page: Page) => page.locator('input[data-line-new]');
 async function choose(page: Page, k: number, name: string): Promise<void> {
   await row(page, k)
     .getByRole('button', { name: /What to look for/ })
@@ -41,7 +42,7 @@ test.describe('e2e:log-line-texts', () => {
     await row(page, 2).getByRole('textbox').fill('took (\\d+ms');
     await expect(row(page, 2)).toContainText('A bracket isn’t closed. Not run.');
     await page.keyboard.press('Enter');
-    await add(page).focus();
+    await page.getByRole('textbox', { name: 'LogQL query' }).focus();
     expect(q(page)).toBe(`${texts} != ip("10.0.0.0/8")`);
     await row(page, 2).getByRole('textbox').fill('took (\\d+)ms');
     await row(page, 2).getByRole('button', { name: 'Aa, capitals count' }).click();
@@ -57,7 +58,6 @@ test.describe('e2e:log-line-texts', () => {
   }) => {
     await open(page, LOGS_RESULT);
     await add(page).focus();
-    await page.keyboard.press('Enter');
     await page.keyboard.type('a');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(`${PLACE} |= "a"`);
@@ -74,6 +74,44 @@ test.describe('e2e:log-line-texts', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe(PLACE);
     await expect(add(page)).toBeFocused();
+  });
+
+  test('at 1440 x 900 at least 20 lines are in sight; from the fourth row on the texts scroll', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, LOGS_RESULT);
+    const inSight = () =>
+      page.evaluate(() => {
+        const list = document.querySelector('[data-log-scroller]')?.getBoundingClientRect();
+        if (list === undefined) return 0;
+        return [...document.querySelectorAll('[data-log-row]')].filter((r) => {
+          const at = r.getBoundingClientRect();
+          return at.top >= list.top - 1 && at.bottom <= Math.min(list.bottom, innerHeight) + 1;
+        }).length;
+      });
+    const high = async () => (await page.locator('[data-log-query]').boundingBox())?.height ?? 0;
+    await expect.poll(inSight).toBeGreaterThanOrEqual(20);
+    const before = await high();
+    for (const text of ['a', 'b']) {
+      await add(page).fill(text);
+      await page.keyboard.press('Enter');
+    }
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b"`);
+    expect((await high()) - before).toBeLessThanOrEqual(2 * 40);
+    await add(page).fill('c');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c"`);
+    const four = await high();
+    await expect(add(page)).toBeInViewport({ ratio: 0.9 });
+    await add(page).fill('d');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => q(page)).toBe(`${PLACE} |= "a" |= "b" |= "c" |= "d"`);
+    expect(await high()).toBeCloseTo(four, 0);
+    await expect(add(page)).toBeInViewport({ ratio: 0.9 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+    ).toBeLessThanOrEqual(0);
   });
 
   for (const theme of ['dark', 'light'] as const)

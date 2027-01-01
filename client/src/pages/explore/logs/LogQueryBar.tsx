@@ -15,6 +15,7 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
+import browse from '../browse/browse.module.css';
 import { QueryActions, type Act } from '../browse/QueryActions';
 import { QueryFallback } from '../QueryFallback';
 import { LineTexts } from './LineTexts';
@@ -84,7 +85,12 @@ export function LogQueryBar({
     label: t('explore.logs.label'),
   };
   return (
-    <section className={cx(styles['card'])} aria-labelledby={titleId} data-log-query="">
+    <section
+      className={cx(browse['tray'], styles['card'])}
+      data-kind="function"
+      aria-labelledby={titleId}
+      data-log-query=""
+    >
       <h2 id={titleId} className={cx(styles['srOnly'])}>
         {t('explore.query.title')}
       </h2>

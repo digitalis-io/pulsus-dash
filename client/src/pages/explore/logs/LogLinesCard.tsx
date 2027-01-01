@@ -15,6 +15,7 @@ import type { LogPager, LogPagerState } from '../../../logs/logPager';
 import { LogStream, type LogStreamProps } from '../../../logs/LogStream';
 import { patternsCompleteness, usePatternEntry } from '../../../logs/patternCache';
 import type { LogsParams } from '../../../state/logsParams';
+import browse from '../browse/browse.module.css';
 import { Tip, useTip } from '../browse/Tip';
 import { CompletenessNotice } from '../CompletenessNotice';
 import styles from './LogResults.module.css';
@@ -99,7 +100,10 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
         <span
           className={cx(styles['status'])}
           data-log-everything=""
-          data-tip={everything.others ? undefined : tl('every.hint')}
+          data-tip={[
+            `${tl('every.head', { label: everything.label })}.`,
+            everything.others ? tl('every.others', { label: everything.label }) : tl('every.hint'),
+          ].join(' ')}
         >
           {tl('every.head', { label: everything.label })}
           {everything.others && `. ${tl('every.others', { label: everything.label })}`}
@@ -115,7 +119,11 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
     </div>
   );
   return (
-    <section className={cx(styles['card'], styles['lines'])} aria-labelledby="log-lines-title">
+    <section
+      className={cx(browse['tray'], styles['card'], styles['lines'])}
+      data-kind="metric"
+      aria-labelledby="log-lines-title"
+    >
       <h2 id="log-lines-title" className={cx(styles['srOnly'])}>
         {t('explore.logs.stream.card')}
       </h2>

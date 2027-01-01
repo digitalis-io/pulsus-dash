@@ -2,8 +2,9 @@
  * The volume of the log page (SRF-033): how many lines there are, of which level, and when. A level of the legend is a
  * button that filters by it.
  */
-import { useMemo, type JSX } from 'react';
+import { useMemo, useRef, type JSX } from 'react';
 import { ChartFrame } from '../../../charts/ChartFrame';
+import { useView3dSlot, View3dSlotContext } from '../../../charts/view3dSlot';
 import type { LogLevel } from '../../../data/logFrame';
 import type { VolumeResult } from '../../../data/decode';
 import { emptyVolume, VOLUME_STACK, volumePlan } from '../../../explore/logsRun';
@@ -19,7 +20,9 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { LEVEL_NAME } from '../../../logs/levels';
+import { View3dTool } from '../../../panels/View3DButton';
 import { useFollowing } from '../../../state/followWindow';
+import browse from '../browse/browse.module.css';
 import { CompletenessNotice } from '../CompletenessNotice';
 import { NothingToDraw } from '../NothingToDraw';
 import { SHIMMER_DELAY_MS } from '../ResultCard';
@@ -60,6 +63,8 @@ export function LogVolumeCard({
   onLevel,
 }: LogVolumeCardProps): JSX.Element {
   const { shown } = volume;
+  const [entry3d, slot3d] = useView3dSlot();
+  const card = useRef<HTMLElement>(null);
   // A refresh over a shown volume stays quiet: the chart follows it (no shimmer).
   const quiet = useFollowing() && shown !== null;
   const shimmer = useDelayedFlag(volume.fetching && !quiet, SHIMMER_DELAY_MS);
@@ -84,7 +89,9 @@ export function LogVolumeCard({
   const none = shown !== null && emptyVolume(shown);
   return (
     <section
-      className={cx(styles['card'], styles['volume'])}
+      ref={card}
+      className={cx(browse['tray'], styles['card'], styles['volume'])}
+      data-kind="metric"
       aria-label={t('explore.logs.volume.card')}
       data-old={volume.old ? '' : undefined}
     >
@@ -129,6 +136,7 @@ export function LogVolumeCard({
             );
           })}
         </ul>
+        <View3dTool entry={entry3d} aria-label={t('chart.view3d')} origin={() => card.current} />
       </header>
       {shown !== null && (
         <CompletenessNotice completeness={shown.completeness} onNarrow={onNarrow} />
@@ -148,13 +156,15 @@ export function LogVolumeCard({
         {shimmer && <div className={cx(explore['shimmer'])} aria-hidden="true" data-shimmer="" />}
         {none && <NothingToDraw why="series" settled={volume.settled} fetching={volume.fetching} />}
         {plan !== null && !none && (
-          <ChartFrame
-            spec={plan.spec}
-            data={plan.data}
-            fetching={volume.fetching}
-            plainTooltip
-            {...inspect}
-          />
+          <View3dSlotContext.Provider value={slot3d}>
+            <ChartFrame
+              spec={plan.spec}
+              data={plan.data}
+              fetching={volume.fetching}
+              plainTooltip
+              {...inspect}
+            />
+          </View3dSlotContext.Provider>
         )}
       </div>
     </section>

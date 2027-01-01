@@ -20,6 +20,7 @@ import { levelField, levelValues, type KnownFields } from '../../editor/lang/log
 import { countQuery } from '../../editor/lang/logql/count';
 import type { Edit, FieldRef, Refusal } from '../../editor/lang/logql/edit';
 import { inEverything, lacksPlace, mayBeEverything } from '../../editor/lang/logql/everything';
+import { lineRows } from '../../editor/lang/logql/lineTexts';
 import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
@@ -62,6 +63,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { inTextField } from '../../kit/inTextField';
+import { LinePartsContext, litOf } from '../../logs/lineParts';
 import { LineActionsContext, type LineActions } from '../../logs/lineActions';
 import { leafAt, refOf } from '../../logs/lineField';
 import { nothingIn, useKeptEmpty } from '../../logs/useKeptEmpty';
@@ -79,6 +81,7 @@ import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
 import { buildShareUrl, parseViewUrl } from '../../state/viewUrl';
 import { useFlat } from './ExploreAlerts';
+import browse from './browse/browse.module.css';
 import { PageSwitch } from './browse/PageSwitch';
 import { ExploreFilters } from './ExploreFilters';
 import { FieldActions } from './logs/FieldActions';
@@ -95,6 +98,7 @@ import { SavedButton, SaveQueryButton } from './saved/SavedButton';
 import { nearList, nearSave, useSavedQueries } from './saved/useSavedQueries';
 import { QueryStatus } from './QueryStatus';
 
+const NO_PATTERNS: ReadonlySet<string> = new Set();
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 const NO_NOTICES: readonly Notice[] = Object.freeze([]);
 const nameOfSpec = (s: SavedQuerySpec): string => logName(s.queries[0]?.text ?? '');
@@ -423,6 +427,25 @@ function LogsView(): JSX.Element {
     box.set(next);
     submit(next);
   };
+  // What the texts of the query look for is lit in the lines; what they leave out is in none.
+  const parts = useMemo(
+    () => ({
+      lit: litOf(
+        lineRows(read, NO_PATTERNS).flatMap(({ ask }) =>
+          ask === null || ask.not || ask.kind === 'address'
+            ? []
+            : [
+                {
+                  isPattern: ask.kind === 'pattern',
+                  anyCase: ask.anyCase,
+                  texts: ask.texts.map((x) => x.text),
+                },
+              ],
+        ),
+      ),
+    }),
+    [read],
+  );
   const onLevel = useMemo(() => {
     const field = known === null ? null : levelField(known);
     if (field === null) return null;
@@ -560,7 +583,6 @@ function LogsView(): JSX.Element {
     runReady,
     editorLoaded: editorReady,
     state,
-    dir,
     diagnostics,
   });
   const isInvalid = view.kind === 'error' && !dirty && isApiError(runError, 'queryInvalid');
@@ -882,8 +904,17 @@ function LogsView(): JSX.Element {
               </div>
             )}
             {!narrow && !counts && layout === 'streams' && (
-              <aside className={cx(styles['side'])} aria-label={tl('fields')} data-scroll-fade="">
-                {side && !places && refused === null && !unread && rail}
+              <aside
+                className={cx(browse['tray'], styles['side'])}
+                aria-label={tl('fields')}
+                data-kind="label"
+              >
+                <header className={cx(browse['head'])}>
+                  <h2 className={cx(browse['title'])}>{tl('fields')}</h2>
+                </header>
+                <div className={cx(styles['sideBody'])} data-scroll-fade="">
+                  {side && !places && refused === null && !unread && rail}
+                </div>
               </aside>
             )}
             <div ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
@@ -954,27 +985,29 @@ function LogsView(): JSX.Element {
                     onNarrow={onNarrow}
                     onLevel={onLevel}
                   />
-                  <LogLinesCard
-                    q={q}
-                    everything={note}
-                    pager={shown.pager}
-                    state={shown.state}
-                    old={shown.old}
-                    busy={shown.kept && !idle}
-                    idle={idle}
-                    params={params}
-                    onParams={onParams}
-                    patternsApi={api}
-                    onRerun={onRerun}
-                    onNarrow={onNarrow}
-                    status={view.kind === 'ok' ? view.text : null}
-                    empty={
-                      nothingIn(shown.state) && shown.pager?.input.query === q ? (
-                        <NoLines ask={ask} onChange={runText} longer={longer} />
-                      ) : undefined
-                    }
-                    over={over}
-                  />
+                  <LinePartsContext.Provider value={parts}>
+                    <LogLinesCard
+                      q={q}
+                      everything={note}
+                      pager={shown.pager}
+                      state={shown.state}
+                      old={shown.old}
+                      busy={shown.kept && !idle}
+                      idle={idle}
+                      params={params}
+                      onParams={onParams}
+                      patternsApi={api}
+                      onRerun={onRerun}
+                      onNarrow={onNarrow}
+                      status={view.kind === 'ok' ? view.text : null}
+                      empty={
+                        nothingIn(shown.state) && shown.pager?.input.query === q ? (
+                          <NoLines ask={ask} onChange={runText} longer={longer} />
+                        ) : undefined
+                      }
+                      over={over}
+                    />
+                  </LinePartsContext.Provider>
                 </>
               )}
             </div>

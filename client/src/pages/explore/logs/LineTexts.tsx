@@ -55,6 +55,8 @@ export interface LineTextsProps {
   readonly visit: () => string;
 }
 
+/** More rows than this scroll, so that the lines below keep their room. */
+const MOST_ROWS = 3;
 const CASE_KEY = 'pulsus-dash.logTextCase';
 const KINDS: readonly LineKind[] = ['text', 'pattern', 'address'];
 type Choice = `${LineKind}${'' | '.not'}`;
@@ -108,6 +110,15 @@ function withBlank(s: LineItems, slot: number): LineItems {
   };
 }
 
+/** Scrolls the rows alone: the page stays where it is. */
+function show(all: HTMLElement | null, one: string): void {
+  const row = all?.querySelector(one)?.getBoundingClientRect();
+  if (all === null || row === undefined) return;
+  const view = all.getBoundingClientRect();
+  if (row.bottom > view.bottom) all.scrollTop += row.bottom - view.bottom;
+  else if (row.top < view.top) all.scrollTop += row.top - view.top;
+}
+
 /** The row that the source's answer is about, with its words; null when that isn't sure. */
 function answerOf(items: readonly LineItem[], [d]: readonly Diagnostic[]) {
   if (d === undefined) return null;
@@ -151,7 +162,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const items = no === null ? now.items : now.items.filter((i) => !isBlank(i));
   const root = useRef<HTMLDivElement>(null);
   /** A field that gets the focus as soon as it is there. */
-  const want = useRef<{ readonly id: number; readonly k: number } | null>(null);
+  const want = useRef<{ readonly id: number; readonly k: number } | 'blank' | null>(null);
   /** What a row asked that couldn't be run. */
   const waits = useRef<{ readonly ask: LineAsk; readonly visit: string } | null>(null);
   /** A row that is going: nothing of it runs any more. */
@@ -161,12 +172,20 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const find = (id: number) => root.current?.querySelector(`[data-line="${String(id)}"]`);
   useLayoutEffect(() => {
     if (want.current === null) return;
-    const { id, k } = want.current;
-    const field = find(id)?.querySelectorAll('input')[k];
-    if (field === undefined) return;
+    const field =
+      want.current === 'blank'
+        ? root.current?.querySelector<HTMLInputElement>('[data-blank] input')
+        : find(want.current.id)?.querySelectorAll('input')[want.current.k];
+    if (field == null) return;
     want.current = null;
     field.focus();
   });
+
+  // The empty row stays in sight where the rows scroll.
+  const blank = items.find(isBlank)?.id ?? null;
+  useLayoutEffect(() => {
+    if (blank !== null) show(root.current, `[data-line="${String(blank)}"]`);
+  }, [blank, items.length]);
 
   const setDraft = (id: number, a: LineAsk | null) => {
     setState((s) => ({
@@ -222,7 +241,8 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
     }
     // Leaving it runs nothing any more.
     const next = i.row === null ? undefined : all[at + 1];
-    (next ?? root.current?.querySelector<HTMLElement>('[data-line-new]'))?.focus();
+    if (next === undefined) want.current = 'blank';
+    else next.focus();
     going.current = null;
   };
 
@@ -238,6 +258,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
         aria-label={tl('line.title')}
         className={cx(styles['texts'])}
         data-line-texts=""
+        data-many={items.length > MOST_ROWS ? '' : undefined}
         {...on}
       >
         {items.map((i, k) => {
@@ -274,6 +295,15 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
               }}
               onCommit={(a) => {
                 commit(i, a);
+              }}
+              onCase={(anyCase) => {
+                keepCase(anyCase);
+                setState((s) => ({
+                  ...s,
+                  items: s.items.map((x) =>
+                    isBlank(x) && x.draft !== null ? { ...x, draft: { ...x.draft, anyCase } } : x,
+                  ),
+                }));
               }}
               onField={(at) => {
                 want.current = { id: i.id, k: at };
@@ -364,6 +394,8 @@ interface AskRowProps extends RowProps {
   readonly hint: string | null;
   readonly onDraft: (a: LineAsk | null) => void;
   readonly onCommit: (a: LineAsk) => void;
+  /** Whether capitals count was chosen: the next row begins so too. */
+  readonly onCase: (anyCase: boolean) => void;
   /** This field gets the focus once it is there. */
   readonly onField: (k: number) => void;
 }
@@ -410,6 +442,12 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
       return { id, label: choiceWords(id, several), group: tl(`line.group.${kind}`) };
     }),
   );
+  const self = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = self.current;
+    if (note === null || el?.contains(document.activeElement) !== true) return;
+    show(el.parentElement, `[data-line="${String(p.item.id)}"]`);
+  }, [note, p.item.id]);
   /** At once, with what was typed. */
   const change = (more: Partial<LineAsk>) => {
     const next = { ...ask, ...more };
@@ -446,12 +484,14 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
     // It is left when none of its controls has the focus any more.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
+      ref={self}
       className={cx(styles['row'])}
       role="group"
       aria-label={p.label}
       data-line={p.item.id}
       data-kind={ask.kind}
       data-not={ask.not ? '' : undefined}
+      data-blank={isBlank(p.item) ? '' : undefined}
       onBlur={onBlur}
     >
       <span className={cx(styles['sign'])} aria-hidden="true">
@@ -528,7 +568,7 @@ function AskRow({ ask, ...p }: AskRowProps): JSX.Element {
           data-tip={tl(ask.anyCase ? 'line.case.off' : 'line.case.on')}
           data-tip-focus=""
           onClick={() => {
-            keepCase(!ask.anyCase);
+            p.onCase(!ask.anyCase);
             change({ anyCase: !ask.anyCase });
           }}
         >

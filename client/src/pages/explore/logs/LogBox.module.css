@@ -4,7 +4,6 @@
   /* What stands in a row goes by its own width: the menu may be open or not. */
   container-type: inline-size;
   border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
   box-shadow: var(--elevation-card);
 }
 
@@ -99,10 +98,36 @@
   color: var(--text);
 }
 
-/* Where to look, the frame of all the rest. */
-.chip[data-kind='label'] {
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--accent-fill);
-  color: var(--text-on-accent);
+/* What is chosen of a field, in the colour of values (VL-030). */
+.chip:is([data-kind='label'], [data-kind='field']) {
+  position: relative;
+  isolation: isolate;
+  background: none;
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--query-value);
+}
+
+.chip:is([data-kind='label'], [data-kind='field'])::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--query-value);
+  content: '';
+  opacity: var(--opacity-query-chip);
+}
+
+/* Suggestions hang out of it. */
+.card {
+  overflow: visible;
+}
+
+/* Its tint runs out into the body. */
+.card.card::before {
+  height: calc(var(--space-16) * 1.5);
+  max-height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--kind), transparent);
 }
 
 .chip[data-not] {
@@ -262,6 +287,8 @@ button.chipWords:hover {
   border-top: var(--border-hairline) solid var(--hairline);
   border-radius: 0 0 var(--radius-md) var(--radius-md);
   background: var(--code-surface);
+  /* Sunk into the card. */
+  box-shadow: inset 0 var(--space-0-5) var(--space-1) var(--shadow-ambient);
 }
 
 .lang {

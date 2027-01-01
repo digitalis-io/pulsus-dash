@@ -9,6 +9,7 @@ import {
   box,
   enter,
   lines,
+  newText,
   open,
   press,
   queryOf,
@@ -41,8 +42,7 @@ afterEach(() => {
 });
 
 const addText = async (text: string) => {
-  fireEvent.click(screen.getByRole('button', { name: 'Text' }));
-  const field = screen.getByRole('textbox', { name: 'Text to look for' });
+  const field = newText();
   fireEvent.change(field, { target: { value: text } });
   fireEvent.keyDown(field, { key: 'Enter' });
   await flush();
