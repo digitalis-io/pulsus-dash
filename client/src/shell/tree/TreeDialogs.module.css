@@ -26,10 +26,6 @@
   outline: none;
 }
 
-.unseen {
-  composes: unseen from './BoardTree.module.css';
-}
-
 .failure {
   margin: 0;
   color: var(--text);
