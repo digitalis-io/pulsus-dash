@@ -194,9 +194,9 @@ describe('unit:prom-page-previews', () => {
     const { api, lists } = listApi();
     const p = await openProm(undefined, { api });
     await rested();
-    fireEvent.click(screen.getByRole('radio', { name: 'Labels' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Labels/ }));
     await press('label', /^service,/);
-    fireEvent.click(screen.getByRole('radio', { name: 'Values' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Values/ }));
     lists.previews.mockClear();
     await press('value', /^service checkout/);
     await later(STILL_MS + 200);

@@ -3,6 +3,7 @@
 .trays {
   --tray-gap: calc(var(--space-2) - var(--border-hairline));
   --tray-head: calc(var(--space-10) + var(--space-0-5));
+  --tray-usual: 1.5fr var(--tray-gap) 0.9fr var(--tray-gap) 0.95fr var(--tray-gap) 1.2fr;
   --row-height: var(--size-control);
   --tray-tall: clamp(calc(var(--space-10) * 7), 40dvh, calc(var(--space-10) * 11));
 
@@ -16,10 +17,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: var(
-    --tray-widths,
-    1.5fr var(--tray-gap) 0.9fr var(--tray-gap) 0.95fr var(--tray-gap) 1.2fr
-  );
+  grid-template-columns: var(--tray-widths, var(--tray-usual));
   height: var(--tray-tall);
 }
 
@@ -869,17 +867,6 @@
 
   .tray {
     height: 100%;
-  }
-
-  .tabs {
-    display: grid;
-    margin-bottom: var(--space-2);
-  }
-
-  .tabs > * {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
   }
 
   /* A smaller letter makes the phone zoom in. */

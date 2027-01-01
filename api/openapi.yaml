@@ -2421,9 +2421,9 @@ paths:
   /api/dash/v1/lists/names:
     post:
       operationId: postListNames
-      summary: 'List metrics, of any number, page by page'
+      summary: 'List metrics or labels, of any number, page by page'
       tags: [query]
-      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). Served so far: `lang: promql` with `what: metrics`; anything else is 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
+      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. Served so far: `lang: promql`; the others are 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListNamesRequest' } } } }
@@ -2433,9 +2433,9 @@ paths:
   /api/dash/v1/lists/values:
     post:
       operationId: postListValues
-      summary: 'List the values of a label (being built)'
+      summary: 'List the values of a label, or look for one in all labels'
       tags: [query]
-      description: "The form is settled, the answers come with the next version: until then a request that is in order is 400 `lists.not_yet`. Use prom/label-heads, prom/values, query/logql/field-values and traces/tag/{tag}/values meanwhile (T07-041). Hand-written handler; excluded from server generation."
+      description: "Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). Served so far: `lang: promql`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListValuesRequest' } } } }
@@ -3966,13 +3966,13 @@ components:
         matchers: { $ref: '#/components/schemas/PromMatchers' }
         query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
-        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
         after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
-        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
-        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
     ListValuesRequest:
       type: object
       additionalProperties: false
@@ -3986,13 +3986,13 @@ components:
         matchers: { $ref: '#/components/schemas/PromMatchers' }
         query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
-        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused' }
+        find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
         after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
-        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together' }
-        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged' }
+        retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
+        page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
     ListValuesOf:
       description: 'The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.'
       type: object
@@ -4031,8 +4031,8 @@ components:
         scope: { $ref: '#/components/schemas/TraceScope' }
         uses: { type: integer, format: int64, description: 'Queries on shared boards that name it; 0 without the right to read boards' }
         checked: { type: boolean, description: 'false: known from boards, or from what there is now, and not looked up in this time range' }
-        values: { $ref: '#/components/schemas/ListCount' }                     # of a label
-        many: { type: boolean, description: 'Of a label: it has over 1,000 values, or probably so' }
+        values: { $ref: '#/components/schemas/ListCount', description: 'Of a label, where they were counted, in the last 5 minutes (30 where that took long) or for `only`' }
+        many: { type: boolean, description: 'Of a label: it has over 1,000 values, or probably so. It is only guessed where no filter is set' }
         type: { $ref: '#/components/schemas/ListMetricType' }                  # of a metric, from here on
         help: { type: string, description: 'At most 300 bytes; left out when not known' }
         unit: { type: string }
@@ -4066,7 +4066,7 @@ components:
         type: { $ref: '#/components/schemas/TraceValueType' }
         uses: { type: integer, format: int64 }
         checked: { type: boolean }
-        count: { $ref: '#/components/schemas/ListCount' }                      # of what `counted` says
+        count: { $ref: '#/components/schemas/ListCount', description: 'Of what `counted` says. Left out where nobody counted: ask with `only`' }
     ListValuesResponse:
       type: object
       additionalProperties: false

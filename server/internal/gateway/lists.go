@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -72,6 +73,9 @@ type listAsk struct {
 	after  *listCursor
 	limit  int
 	wait   bool
+	metric string
+	label  string // whose values; "": all of them
+	page   string
 	uses   bool // may see what boards use
 	unsure bool // whether they may couldn't be told
 	narrow bool // by matchers, filters or a metric
@@ -79,7 +83,7 @@ type listAsk struct {
 
 // notYet refuses what the lists don't serve so far.
 func notYet(pointer string) *reqError {
-	return fieldError(pointer, "lists.not_yet", "this list isn't served yet: so far there are the metrics, with lang promql and what metrics")
+	return fieldError(pointer, "lists.not_yet", "this list isn't served yet: so far there are those of lang promql")
 }
 
 // readList does first what both routes do. check has the route's own. False: the refusal is written, and nothing was read.
@@ -108,6 +112,7 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	if e == nil {
 		ms := req.Matchers
 		if req.Metric != nil {
+			out.metric = *req.Metric
 			e = p.metricIn(r, "/metric", req.Metric)
 			ms = append(slices.Clone(ms), promplan.Matcher{Label: nameLabel, Op: "=", Value: *req.Metric})
 		}
@@ -136,12 +141,17 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 	return out, true
 }
 
+// over is q for another window.
+func (q *listAsk) over(w stretch) *listAsk {
+	out := *q
+	out.window, out.promAsk = w, q.p.listAsking(q.rc, q.m, w)
+	out.retry = q.retry
+	return &out
+}
+
 // before is q for the hour before, or the day.
 func (q *listAsk) before() *listAsk {
-	out := *q
-	out.window = stretch{q.window.from - q.step, q.window.to - q.step}
-	out.promAsk = q.p.listAsking(q.rc, q.m, out.window)
-	return &out
+	return q.over(stretch{q.window.from - q.step, q.window.to - q.step})
 }
 
 // listAsking is asking for a list over whole hours. The last minute is left out of what is sent: the source would take the end of an
@@ -162,7 +172,8 @@ func (q *listAsk) read(p *promReads, r *http.Request, req *listRequest) (e *reqE
 		return fieldError("/query", "field.unexpected", "query is for logql and traceql")
 	}
 	if req.Page != nil {
-		if e = rangeIf(*req.Page == "" || len(*req.Page) > pageBytes, "/page", "page must be 1 to 64 bytes"); e != nil {
+		q.page = *req.Page
+		if e = rangeIf(q.page == "" || len(q.page) > pageBytes, "/page", "page must be 1 to 64 bytes"); e != nil {
 			return e
 		}
 	}
@@ -197,18 +208,27 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 		if req.What == nil {
 			return required("what", false)
 		}
-		e := rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels")
-		if e == nil && *req.What == "labels" {
-			e = notYet("/what")
-		}
-		return e
+		return rangeIf(*req.What != "metrics" && *req.What != "labels", "/what", "what must be metrics or labels")
 	})
 	if !ok {
 		return
 	}
 	ctx, cancel := p.within(r)
 	defer cancel()
-	l, e, err := q.metrics(ctx)
+	var out api.ListNamesResponse
+	var e *reqError
+	var err error
+	if *req.What == "labels" {
+		var l *rowList
+		if l, err = q.labels(ctx); err == nil {
+			out = q.labelsAnswer(l)
+		}
+	} else {
+		var l *metricList
+		if l, e, err = q.metrics(ctx); e == nil && err == nil {
+			out = q.answer(l)
+		}
+	}
 	if e != nil {
 		writeReqError(w, e)
 		return
@@ -220,17 +240,55 @@ func (p *promReads) serveNames(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
-	out := q.answer(l)
-	p.a.done(r, "list_names", q.rc, "items", len(out.Items), "listed", out.Listed, "find", q.find != "", "only", len(q.only), "missing", len(out.Missing))
+	p.a.done(r, "list_names", q.rc, "what", *req.What, "items", len(out.Items), "listed", out.Listed, "find", q.find != "", "only", len(q.only), "missing", len(out.Missing))
 	answerJSON(w, out)
 }
 
-// serveValuesOf checks a request for values. They aren't served yet.
 func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	var req listValuesRequest
-	_, _ = p.readList(w, r, &req, &req.listRequest, func() *reqError {
-		return firstError(required("of/name", req.Of == nil || req.Of.Name != nil), notYet(""))
+	label := ""
+	q, ok := p.readList(w, r, &req, &req.listRequest, func() *reqError {
+		if req.Of == nil || *req.Lang != "promql" {
+			return required("of", req.Find != nil && req.Only == nil || *req.Lang != "promql")
+		}
+		if req.Of.Name == nil {
+			return required("of/name", false)
+		}
+		label = *req.Of.Name
+		unexpected := func(pointer string, v *string) *reqError {
+			if v == nil {
+				return nil
+			}
+			return fieldError(pointer, "field.unexpected", "the labels of metrics have no scope and no source")
+		}
+		return firstError(textIn("/of/name", label), rangeIf(label == nameLabel, "/of/name", "the names of metrics are a list of their own, lists/names"),
+			p.reserved(r, "of/name", label), unexpected("/of/scope", req.Of.Scope), unexpected("/of/source", req.Of.Source))
 	})
+	if !ok {
+		return
+	}
+	q.label = label
+	within := p.a.within
+	if q.find != "" {
+		within = p.lists.wait + p.a.wait + p.lists.find + time.Second
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), within)
+	defer cancel()
+	l, e, err := q.values(ctx)
+	if e != nil {
+		writeReqError(w, e)
+		return
+	}
+	if err != nil {
+		p.a.refuse(w, r, err)
+		return
+	}
+	if r.Context().Err() != nil {
+		return
+	}
+	out := q.valuesAnswer(l)
+	p.a.done(r, "list_values", q.rc, "items", len(out.Items), "listed", out.Listed, "find", q.find != "", "only", len(q.only), "all", label == "", "missing", len(out.Missing))
+	answerJSON(w, out)
 }
 
 // listPlace is the place of an entry in the order of its list: first what begins with the text that is looked for, then the most used,
@@ -251,6 +309,7 @@ func (p listPlace) compare(o listPlace) int {
 type listCursor struct {
 	List string `json:"l"`
 	listPlace
+	Left bool `json:"o,omitempty"` // of a search through all labels, in which Name is the last label: something was left out before
 }
 
 func (c listCursor) text() *string {
@@ -299,7 +358,7 @@ func pageOf[T, W any](q *listAsk, list string, items []T, placed func(T) listPla
 		x := wire(items[i])
 		b, _ := json.Marshal(x) // texts and numbers
 		if size += len(b) + 1; len(out) == q.limit || size > listBytes && len(out) > 0 {
-			return out, listCursor{list, place(items[i-1])}.text()
+			return out, listCursor{List: list, listPlace: place(items[i-1])}.text()
 		}
 		out = append(out, x)
 	}
