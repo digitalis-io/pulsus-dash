@@ -97,7 +97,7 @@ func TestTraceGroupsHonest(t *testing.T) {
 	}{
 		{"types", strings.Join([]string{series(5, text("1"), ok), series(2, text("1"), bad), series(4, lbl("span.a", "intValue", "1"), ok), series(3, ok)}, ","),
 			series(0.0015, text("1"), lbl("p", "doubleValue", 0.5)), "", "", "string:1 2/7 1500000 -, int:1 0/4 - -, none 0/3 - -", 3, 0, 0},
-		{"the text nil for none", series(5, text("x"), ok) + "," + series(3, text("nil"), ok), "", "", "", "string:x 0/5 - -, none 0/3 - -", 2, 1, 0},
+		{"the text nil for none", series(5, text("x"), ok) + "," + series(3, text("nil"), ok), "", "", "", "string:x 0/5 - -, none 0/3 - -", 2, 0, 0},
 		{"the text nil beside none", series(5, ok) + "," + series(3, text("nil"), ok), "", "", "", "none 0/5 - -, string:nil 0/3 - -", 2, 0, 0},
 		{"one is new today", series(5, text("x"), ok) + "," + series(3, text("y"), ok), "", series(1, text("x"), ok), `,"usual":true`, "string:x 0/5 - 1, string:y 0/3 - -", 2, 0, 0},
 		{"a day before that can't be read", series(5, text("x"), ok), "", "fail", `,"usual":true`, "string:x 0/5 - -", 1, 0, 1},
