@@ -8817,8 +8817,11 @@ type AuditCheck struct {
 	// Broken The first fault; absent if there is none. What comes after it was not looked at
 	Broken *AuditBreak `json:"broken,omitempty"`
 
-	// Checked How many entries of this part are as they were written, up to the first fault
+	// Checked How many entries of this part there are up to the first fault. All are as they were written, but for those in unclear
 	Checked int64 `json:"checked"`
+
+	// Expected The id of the entry that has the hash expect; absent if none of this part has it
+	Expected *string `json:"expected,omitempty"`
 
 	// From The time of the first of them; absent without any
 	From *time.Time `json:"from,omitempty"`
@@ -8826,23 +8829,32 @@ type AuditCheck struct {
 	// Hash The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew
 	Hash *string `json:"hash,omitempty"`
 
+	// Late Entries with a hash as the release before wrote it, more than 7 days after this one began to write. Right if that release ran then; else somebody put them in or changed them. Absent for none
+	Late *AuditSome `json:"late,omitempty"`
+
 	// Next The log goes on: send this as after. Absent when the check is done
 	Next *string `json:"next,omitempty"`
 
-	// Start Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+	// Start Of a part from the oldest entry; one that was asked for with after begins there too if that is too old by now, and counts anew. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
 	Start *AuditCheckStart `json:"start,omitempty"`
 
 	// To The time of the last of them
 	To *time.Time `json:"to,omitempty"`
+
+	// Unclear Entries of a release before whose hash doesn't fit what they say, which may be only because a number was sent in another spelling than the database keeps: nobody can tell whether they are as they were written. Absent for none
+	Unclear *AuditSome `json:"unclear,omitempty"`
 }
 
-// AuditCheckStart Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+// AuditCheckStart Of a part from the oldest entry; one that was asked for with after begins there too if that is too old by now, and counts anew. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
 type AuditCheckStart string
 
 // AuditCheckRequest defines model for AuditCheckRequest.
 type AuditCheckRequest struct {
 	// After next of the part before; absent: from the oldest entry
 	After *string `json:"after,omitempty"`
+
+	// Expect A hash that an earlier check gave and somebody kept: expected says which entry has it
+	Expect *string `json:"expect,omitempty"`
 }
 
 // AuditEntry defines model for AuditEntry.
@@ -8922,6 +8934,15 @@ type AuditResource struct {
 
 	// Subject Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries
 	Subject *openapi_types.UUID `json:"subject,omitempty"`
+}
+
+// AuditSome defines model for AuditSome.
+type AuditSome struct {
+	// Count How many in this part
+	Count int64 `json:"count"`
+
+	// Ids The first 20 of them
+	Ids []string `json:"ids"`
 }
 
 // AuditToken defines model for AuditToken.

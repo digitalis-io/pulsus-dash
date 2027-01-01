@@ -96,5 +96,5 @@ During an update use the command of the newest release, since an older one doesn
 
 ## `audit_chain_broken`
 
-Somebody checked the log [by the API](../api/audit-log.md#is-it-as-it-was-written), and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). The application can't do that, as it may only add entries; whoever owns the database can. Compare that entry with
-a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same.
+Somebody checked the log [by the API](../api/audit-log.md#is-it-as-it-was-written), and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). Whoever owns the database can do that. The application's own role can't change or remove an entry, but it writes the end of the log (`audit_chain_heads`), so somebody with its password can make a sound log look broken: an `end`, or a `gap`
+once the next entry is written. Compare that entry with a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same. So does a log that lost months too early, by a clock of the database that was ahead: a `gap` at the oldest entry.

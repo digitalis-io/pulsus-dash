@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -74,7 +75,7 @@ func (t *OrgTx) LockAudit(ctx context.Context) error {
 }
 
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
-// (T11-017): it masks the e-mail addresses in the diff (core.MaskAuditDiff), takes the organisation's audit lock (AuditLocked reports it from then on),
+// (T11-017): it masks the e-mail addresses in the diff (core.MaskAuditDiff), has the database write the diff as it will give it back (storedJSON), takes the organisation's audit lock (AuditLocked reports it from then on),
 // reads the chain head, stamps at strictly after the previous event, inserts the row and moves
 // the head. A rollback undoes both. It returns the event as stored.
 func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.AuditEvent, error) {
@@ -83,7 +84,9 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 	if err != nil {
 		return ev, fmt.Errorf("store: %w", err)
 	}
-	ev.Diff = diff
+	if ev.Diff, err = t.storedJSON(ctx, diff); err != nil {
+		return ev, err
+	}
 	// As inet keeps it, or the hash wouldn't be that of what is stored.
 	ev.Actor.Address = ev.Actor.Address.Unmap().WithZone("")
 	if err := t.LockAudit(ctx); err != nil {
@@ -126,12 +129,54 @@ func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.Audit
 	return ev, nil
 }
 
-// AuditHash is sha256(prev ‖ Canonical(event)) over the fields action, actor_id, actor_kind, at,
+// storedJSON is a diff as jsonb gives it back: jsonb writes some numbers in another way than they were sent (1e-9 is 0.000000001, -0 is 0), and the
+// hash must be that of what can be read again.
+func (t *OrgTx) storedJSON(ctx context.Context, diff []byte) ([]byte, error) {
+	if diff == nil {
+		return nil, nil
+	}
+	var stored []byte
+	if err := t.tx.QueryRow(ctx, "SELECT $1::jsonb::text", diff).Scan(&stored); err != nil {
+		return nil, fmt.Errorf("store: audit diff: %w", err)
+	}
+	return stored, nil
+}
+
+// auditForm begins every hash of the new form, which is made of the entry as the database gives it back. One without it is from before migration 59, or of a server of the
+// release before, and was made of the numbers as they were sent. The form is part of the hash, so that the next entry's hash, or the head, holds it too: nobody can make an entry look like
+// an old one and leave the rest as it is.
+var auditForm = [4]byte{0xa5, 0xd1, 0x7f, 0x02}
+
+// AuditNewForm says whether a stored hash is of the new form.
+func AuditNewForm(hash []byte) bool { return bytes.HasPrefix(hash, auditForm[:]) }
+
+// AuditHash is the hash of an entry as the database gives it back: auditSum with auditForm in place of its first 4 bytes.
+func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
+	sum, err := auditSum(prev, org, ev)
+	copy(sum[:], auditForm[:])
+	return sum, err
+}
+
+// auditSum is sha256(prev ‖ Canonical(event)) over the fields action, actor_id, actor_kind, at,
 // diff, id, org_id, request_id, resource_id and resource_kind; at is UTC with microseconds, and an
 // absent actor_id, request_id or diff is JSON null (T11-017). token_id, subject_id,
 // subject_version and ip are fields only when they are set, so the hashes of before migrations 51 and 57 hold, and those of a server that
 // doesn't know them.
-func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
+func auditSum(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error) {
+	canon, err := auditCanon(org, ev)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	h := sha256.New()
+	h.Write(prev)
+	h.Write(canon)
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+// auditCanon is the canonical event of auditSum.
+func auditCanon(org core.OrgID, ev core.AuditEvent) ([]byte, error) {
 	var actorID, requestID any
 	if ev.Actor.ID != uuid.Nil {
 		actorID = ev.Actor.ID.String()
@@ -162,14 +207,9 @@ func AuditHash(prev []byte, org core.OrgID, ev core.AuditEvent) ([32]byte, error
 	}
 	canon, err := spec.Canonical(fields)
 	if err != nil {
-		return [32]byte{}, fmt.Errorf("store: audit hash: %w", err)
+		return nil, fmt.Errorf("store: audit hash: %w", err)
 	}
-	h := sha256.New()
-	h.Write(prev)
-	h.Write(canon)
-	var out [32]byte
-	copy(out[:], h.Sum(nil))
-	return out, nil
+	return canon, nil
 }
 
 // nullAddr is the address, NULL for the zero Addr.

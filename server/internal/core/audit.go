@@ -173,8 +173,8 @@ type AuditLog interface {
 	AuditEntry(ctx context.Context, rc *RequestCtx, at time.Time) (AuditView, error)
 	// AuditExport writes the entry audit.export, with the format and the filter, and gives all entries before it that f leaves. Resource is the thing that it means when the first page is read, whatever becomes of it.
 	AuditExport(ctx context.Context, rc *RequestCtx, f AuditFilter, format string) (AuditPages, error)
-	// AuditCheck follows the chain from the oldest entry, or on from the one of a time, for one part of it, up to the first fault. It may be ErrAuditSlow or ErrAuditAfter.
-	AuditCheck(ctx context.Context, rc *RequestCtx, after time.Time) (AuditCheck, error)
+	// AuditCheck follows the chain from the oldest entry, or on from the one that q names, for one part of it, up to the first fault. It may be ErrAuditSlow or ErrAuditAfter.
+	AuditCheck(ctx context.Context, rc *RequestCtx, q AuditCheckQuery) (AuditCheck, error)
 }
 
 // ErrAuditAfter is a check that should go on after an entry that isn't there.
@@ -205,14 +205,40 @@ type AuditBreak struct {
 	At, After time.Time
 }
 
-// AuditCheck is what a part of the audit log is like: From to To are the sound entries that were looked at, Checked is how many. Next is the time of the entry after which to go on, zero when
-// all is done. Start is there only for a part that begins with the oldest entry. Hash is that of the last sound entry, hidden ones too, if there is any.
+// AuditCheckQuery is what part to check: after the entry of a time, zero from the oldest on. Expect is a hash that somebody kept, nil for none: which entry has it?
+type AuditCheckQuery struct {
+	After  time.Time
+	Expect []byte
+}
+
+// AuditSome is how many entries there are of a kind, and the times of the first MaxAuditSome.
+type AuditSome struct {
+	Count int
+	At    []time.Time
+}
+
+// MaxAuditSome is how many entries an AuditSome names.
+const MaxAuditSome = 20
+
+// Add counts one more.
+func (s *AuditSome) Add(at time.Time) {
+	if s.Count++; len(s.At) < MaxAuditSome {
+		s.At = append(s.At, at)
+	}
+}
+
+// AuditCheck is what a part of the audit log is like: From to To are the entries that were looked at without a fault, Checked is how many. Next is the time of the entry after which to go on, zero when
+// all is done. Start is there only for a part that begins with the oldest entry. Hash is that of the last of them, hidden ones too, if there is any.
+// Of the entries in Unclear, of a release before, nobody can tell whether they are as they were written. Those in Late have a hash as that release wrote it, long after this one began to write. Expected is the
+// time of the entry with the hash that was asked for, zero if it isn't in this part.
 type AuditCheck struct {
 	From, To, Next time.Time
 	Checked        int
 	Start          AuditStart
 	Hash           []byte
 	Broken         *AuditBreak
+	Unclear, Late  AuditSome
+	Expected       time.Time
 }
 
 // AuditPages gives the next entries of an export with their diffs, the newest first, as they are to be told at that moment, and whether there are more. It holds

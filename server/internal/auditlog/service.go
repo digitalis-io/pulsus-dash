@@ -20,6 +20,8 @@ type Service struct {
 	db   *store.Db
 	pol  redact.Loader
 	part checkLimits
+	// between runs in tests, after the entries were read and before what is older than them.
+	between func()
 }
 
 var _ core.AuditLog = (*Service)(nil)

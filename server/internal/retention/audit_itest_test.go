@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/url"
+	"os"
 	"os/exec"
 	"reflect"
 	"regexp"
@@ -483,14 +485,33 @@ func TestAuditRetentionClock(t *testing.T) {
 	})
 }
 
-// itest:audit-retention-restore (T11-009): a dump of the data alone, written into a schema that is there, keeps what the policies had: the trigger is for a choice, not for a restore.
-func TestAuditRetentionRestore(t *testing.T) {
+// pgDump is the command that dumps a database of the cluster: the one in the container that DASH_ITEST_PG_CONTAINERS names for it (name=container, by podman), else that of this machine. Without either the
+// test is skipped.
+func pgDump(t *testing.T, cluster string) func(dsn string) []string {
+	t.Helper()
+	for _, part := range strings.Split(os.Getenv("DASH_ITEST_PG_CONTAINERS"), ",") {
+		if name, container, ok := strings.Cut(part, "="); ok && name == cluster {
+			return func(dsn string) []string {
+				u, err := url.Parse(dsn)
+				if err != nil {
+					t.Fatal("the cluster's URL doesn't parse")
+				}
+				return []string{"podman", "exec", container, "pg_dump", "-U", u.User.Username(), "-d", strings.TrimPrefix(u.Path, "/")}
+			}
+		}
+	}
 	dump, err := exec.LookPath("pg_dump")
 	if err != nil {
-		t.Skip("needs pg_dump, of version 16 or later")
+		t.Skip("needs pg_dump, of version 16 or later, or DASH_ITEST_PG_CONTAINERS")
 	}
+	return func(dsn string) []string { return []string{dump, "-d", dsn} }
+}
+
+// itest:audit-retention-restore (T11-009): a dump of the data alone, written into a schema that is there, keeps what the policies had: the trigger is for a choice, not for a restore.
+func TestAuditRetentionRestore(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
+			dump := pgDump(t, c.Name)
 			from, to := &auditHarness{harness: newHarness(t, c)}, newHarness(t, c)
 			from.a, from.b = from.org(t, "org-a"), from.org(t, "org-b")
 			from.put(t, from.a, 84)
@@ -498,7 +519,8 @@ func TestAuditRetentionRestore(t *testing.T) {
 			from.put(t, from.b, 37)
 			from.put(t, from.b, 13)
 			const rows = "SELECT to_jsonb(p)::text FROM retention_policies p ORDER BY org_id"
-			out, err := exec.CommandContext(itestCtx(t), dump, "--data-only", "--inserts", "-t", "public.retention_policies", "-d", from.db.SuperURL).Output() //nolint:gosec // a test
+			cmd := append(dump(from.db.SuperURL), "--data-only", "--inserts", "-t", "public.retention_policies")
+			out, err := exec.CommandContext(itestCtx(t), cmd[0], cmd[1:]...).Output() //nolint:gosec // a test
 			if err != nil {
 				t.Fatal(err)
 			}

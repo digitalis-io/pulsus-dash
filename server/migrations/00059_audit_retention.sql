@@ -7,6 +7,7 @@
 --   retention_policies.back_until, back_floor: until when a shorter class can be taken back, and the floor from before it. Until then nothing above that floor is dropped.
 --     The trigger works both out, and floor_min, whoever changes the class and how.
 --   install_state.audit_run_at, audit_run_since, audit_held: when months were last dropped or looked at, since when that has gone on steadily, and how many wait for it.
+--   audit_chain_heads.new_since: when the log's first entry with a hash of the new form was written (store.AuditHash). The release before doesn't know it, and leaves it.
 --   audit_chain_cuts: of each log whose first months are gone the last entry that went, which the oldest one left follows on from.
 SET LOCAL lock_timeout = '1200ms';
 SET LOCAL statement_timeout = '1min';
@@ -18,7 +19,7 @@ DO $$
 BEGIN
   FOR i IN 1..35 LOOP
     BEGIN
-      LOCK TABLE ONLY public.audit_events, public.retention_policies, public.install_state IN ACCESS EXCLUSIVE MODE;
+      LOCK TABLE ONLY public.audit_events, public.audit_chain_heads, public.retention_policies, public.install_state IN ACCESS EXCLUSIVE MODE;
       RETURN;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       IF i = 35 THEN
@@ -31,6 +32,7 @@ END $$;
 -- +goose StatementEnd
 
 ALTER TABLE retention_policies ADD COLUMN back_until timestamptz, ADD COLUMN back_floor timestamptz;
+ALTER TABLE audit_chain_heads ADD COLUMN new_since timestamptz;
 ALTER TABLE install_state ADD COLUMN audit_run_at timestamptz, ADD COLUMN audit_run_since timestamptz, ADD COLUMN audit_held bigint;
 -- Both are replaced in the same transaction by one that allows more.
 -- squawk-ignore ban-drop-constraint
@@ -214,10 +216,11 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
--- The cuts of the logs that have lost months already: what their oldest entry follows on from. Of when that one was, only that it was earlier is known.
+-- The cuts of the logs that have lost months already: what their oldest entry follows on from. Of when that one was, only that it was earlier is known, and in a month that was
+-- over for 13 months: no cut is ever newer than that, which the check of the log relies on.
 SELECT pg_catalog.set_config('pulsus.audit_maintain', 'on', true), pg_catalog.set_config('pulsus.rules_for_eval', 'on', true);
 INSERT INTO audit_chain_cuts (org_id, at, hash)
-SELECT o.id, e.at - interval '1 microsecond', e.prev_hash FROM orgs o
+SELECT o.id, least(e.at, pg_catalog.date_trunc('month', pulsus_retention_floor('audit', 13, NULL) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 microsecond', e.prev_hash FROM orgs o
   CROSS JOIN LATERAL (SELECT a.at, a.prev_hash FROM audit_events a WHERE a.org_id = o.id AND a.rclass = 13 ORDER BY a.at LIMIT 1) e
  WHERE e.prev_hash IS NOT NULL;
 -- +goose StatementBegin
