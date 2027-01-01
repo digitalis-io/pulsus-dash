@@ -44,6 +44,7 @@
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
  * anything but an array adds none. `pulsus-dash.stub.ruleStates`, an array beside it, says what each was found in
  * (`StubRuleState`) and what manages it (`managedBy`). `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
+ * `pulsus-dash.stub.newAlerts`, a number, has so many alerts begin in the history, read on every call.
  * `pulsus-dash.stub.contactPoints`, `{ points, used }` as `StubContacts.reset` takes them, and `pulsus-dash.stub.policy`, a
  * `PolicyTree`, take the place of the one contact point and of the routes.
  * HTTP builds compile these hooks out.
@@ -229,6 +230,7 @@ export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
 export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
 export const STUB_RULE_STATES_KEY = 'pulsus-dash.stub.ruleStates';
+export const STUB_NEW_ALERTS_KEY = 'pulsus-dash.stub.newAlerts';
 export const STUB_CONTACT_POINTS_KEY = 'pulsus-dash.stub.contactPoints';
 export const STUB_POLICY_KEY = 'pulsus-dash.stub.policy';
 export const STUB_SILENCES_KEY = 'pulsus-dash.stub.silences';
@@ -1743,6 +1745,9 @@ export class StubApi implements Api {
     signal?: AbortSignal,
   ): Promise<AlertEventPage> {
     const e = await this.events();
+    if (import.meta.env.VITE_API_MODE !== 'http') {
+      e.arrive(Number(read(STUB_NEW_ALERTS_KEY) ?? 0));
+    }
     return settle(() => e.list(q, prior), signal);
   }
 

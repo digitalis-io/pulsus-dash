@@ -1006,6 +1006,7 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
       [763, left('Kind', 'Version', 'Updated', 'Last evaluated')],
       [507, ['Rule', 'State', 'Severity', 'Silence']],
       [341, ['Rule', 'State', 'Severity']],
+      [240, ['Rule', 'State']],
     ] as const) {
       wide(px);
       expect(heads()).toEqual(expected);
@@ -1015,6 +1016,7 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
         'colspan',
         String(expected.length),
       );
+      expect(row?.querySelector('[data-severity]')?.textContent).toContain('SEV');
     }
   });
 

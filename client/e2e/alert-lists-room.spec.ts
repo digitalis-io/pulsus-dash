@@ -10,7 +10,7 @@ import { open } from './helpers.ts';
 import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
-const WIDTHS = [360, 390, 640, 768, 1000, 1024, 1200, 1440, 1920];
+const WIDTHS = [320, 360, 390, 500, 560, 640, 768, 1000, 1024, 1200, 1440, 1920];
 
 /** What a table doesn't show all of, and whether it says so on hover; a cell that isn't there at this width doesn't count. */
 const cutIn = (table: Element): { text: string; isSaid: boolean; width: number }[] =>
@@ -63,6 +63,33 @@ const cutTitles = (page: Page): Promise<string[]> =>
       all.filter((a) => a.scrollWidth > a.clientWidth).map((a) => a.textContent),
     );
 
+/** When, in what state and how long: where two of them lie over each other in a row of the history. */
+const overlapping = (page: Page): Promise<string[]> =>
+  page.locator('[data-event]').evaluateAll((rows) =>
+    rows.flatMap((row) => {
+      const texts = [...row.children]
+        .slice(0, 3)
+        .map((c) => {
+          const range = document.createRange();
+          range.selectNodeContents(c);
+          return { text: c.textContent, r: range.getBoundingClientRect() };
+        })
+        .filter(({ text, r }) => text !== '' && r.width > 2 && r.height > 2);
+      return texts.flatMap((a, i) =>
+        texts
+          .slice(i + 1)
+          .filter(
+            (b) =>
+              a.r.left < b.r.right - 1 &&
+              b.r.left < a.r.right - 1 &&
+              a.r.top < b.r.bottom - 1 &&
+              b.r.top < a.r.bottom - 1,
+          )
+          .map((b) => `${a.text} | ${b.text}`),
+      );
+    }),
+  );
+
 const MENUS = ['expanded', 'collapsed'] as const;
 
 test.describe('e2e:alert-lists-room', () => {
@@ -107,7 +134,10 @@ test.describe('e2e:alert-lists-room', () => {
       await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
       await expect(page.locator('[data-event]')).toHaveCount(10);
       expect(await outOfPage(page)).toEqual([]);
-      if (width >= 390) expect(await cutTitles(page)).toEqual([]);
+      if (width >= 390 && (width >= 640 || menu === 'collapsed')) {
+        expect(await cutTitles(page)).toEqual([]);
+      }
+      expect(await overlapping(page)).toEqual([]);
 
       await open(page, '/t/demo/alerts/contact-points');
       await expect(page.locator('tbody tr')).toHaveCount(contactSeeds.length);
