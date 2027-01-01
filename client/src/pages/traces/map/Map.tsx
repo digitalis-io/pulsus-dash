@@ -375,6 +375,7 @@ export function Map(p: {
         {isTable ? (
           <MapTable
             data={all}
+            part={answer.isPart ? answer.traces : null}
             by={answer.by}
             chosen={chosen}
             onBox={onBox}

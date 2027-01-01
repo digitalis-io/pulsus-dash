@@ -198,6 +198,8 @@ export const mapMessages = {
   'table.calls': 'Calls',
   'table.close': 'Show the map (Shift+T)',
   'table.n': '{n} rows',
+  'table.n.part': '{n} rows, counted from {of} requests so far',
+  'table.part': '{what} so far',
   'table.calls.s': 'Calls a second',
   'table.state': 'State',
   'table.failed.usual': 'Failed, usual',
