@@ -127,7 +127,7 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 			}
 		}
 		for x := range uses.values {
-			if x.Label == q.label && !q.p.kept.has(q.absentValue(q.label, x.Value), promListAge) {
+			if x.Label == q.label && !q.absent(x.Value) {
 				add(x.Value, false)
 			}
 		}
@@ -219,7 +219,7 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 		}
 		if l := x.v.(*textList); !l.tooMany() {
 			if l.whole() && !slices.Contains(l.texts, q.find) { // a board may ask for it
-				q.p.kept.put(q.rc.Tenant.Binding.ID, q.absentValue(q.label, q.find), found{})
+				q.p.kept.put(q.rc.Tenant.Binding.ID, q.countKey(q.find), found{v: metricCount{}})
 			}
 			return x, nil
 		}
@@ -251,6 +251,16 @@ func joined(a, b found) found {
 	return found{&out, a.size + b.size, a.brief || b.brief}
 }
 
+func (q *listAsk) countKey(value string) string {
+	return q.key("count", q.label, value, q.m.Without(q.label).Key())
+}
+
+// absent reports whether a read has just shown that no metric has a value.
+func (q *listAsk) absent(value string) bool {
+	n, _, ok := q.p.kept.get(q.countKey(value), promListAge)
+	return ok && n == metricCount{}
+}
+
 // counts is how many metrics have each value of q.only.
 func (q *listAsk) counts(ctx context.Context) (*rowList, error) {
 	m, rest := q.m.Without(q.label), q.numbersKey(q.label)
@@ -260,10 +270,9 @@ func (q *listAsk) counts(ctx context.Context) (*rowList, error) {
 	if v, at, ok := q.p.kept.get(whole, promStartOldest); ok {
 		all, allAt = v.(*textList), at
 	}
-	countKey := func(v string) string { return q.key("count", q.label, v, m.Key()) }
-	l, failed := q.oneByOne(ctx, rest, countKey, func(v string) oneNumber {
+	l, failed := q.oneByOne(ctx, rest, q.countKey, func(v string) oneNumber {
 		x := listRow{name: v, n: -1, checked: slices.Contains(all.texts, v), uses: uses.of(q.label, v)}
-		n, at, ok := q.p.kept.get(countKey(v), promStartOldest)
+		n, at, _ := q.p.kept.get(q.countKey(v), promStartOldest)
 		c, _ := n.(metricCount)
 		switch {
 		case c.n > 0 || c.atLeast:
@@ -272,7 +281,7 @@ func (q *listAsk) counts(ctx context.Context) (*rowList, error) {
 				x.count.Is = api.ListCountIsAtLeast
 			}
 			return oneNumber{&x, true, at}
-		case ok && q.p.kept.has(countKey(v), promListAge):
+		case q.absent(v):
 			return oneNumber{nil, true, at}
 		case x.checked:
 			return oneNumber{&x, false, allAt}
@@ -283,13 +292,10 @@ func (q *listAsk) counts(ctx context.Context) (*rowList, error) {
 		}
 		return oneNumber{}
 	}, func(ctx context.Context, v string) error {
-		k := countKey(v)
-		n, _, err := q.quick(ctx, k, k, rest, v, func(ctx context.Context, within time.Duration) (found, error) {
+		k := q.countKey(v)
+		_, _, err := q.quick(ctx, k, k, rest, v, func(ctx context.Context, within time.Duration) (found, error) {
 			return q.readMetricsWith(ctx, m, q.label, v, within)
 		})
-		if err == nil && n.(metricCount) == (metricCount{}) {
-			q.p.kept.put(q.rc.Tenant.Binding.ID, q.absentValue(q.label, v), found{})
-		}
 		return err
 	})
 	if failed != nil {

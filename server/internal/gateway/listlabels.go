@@ -555,10 +555,6 @@ func (q *listAsk) quickValues(ctx context.Context, label, rest string) (*textLis
 	return v.(*textList), at, nil
 }
 
-func (q *listAsk) absentValue(label, value string) string {
-	return q.key("absent value", label, value, q.m.Without(label).Key())
-}
-
 // oneNumber is what is known of a name that was asked for.
 type oneNumber struct {
 	row  *listRow // nil: it isn't there, as far as is known
