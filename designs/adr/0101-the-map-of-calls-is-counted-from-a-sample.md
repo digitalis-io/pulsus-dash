@@ -16,7 +16,7 @@ told apart by *that* attribute.
 
 1. **Counted from traces.** The server reads up to 1,000 traces of the query, spread over the time, and counts the calls between the values of the chosen attribute. The answer says from how many.
    Rates, failures and durations of the boxes are exact counts of the source, beside the same of a day before (`usual`; absent when there is no such day), by which a box needs a look (T23-047).
-   The source counts single steps, so that holds only where every step of the requests meets the query's conditions, which is tried on 100 traces: always without conditions, and for such as a region. Else the numbers are those of the sample (`sampled`), and a sample of 200 traces is the day before.
+   The source counts single steps, so that holds only where no condition can leave out a step of the requests: without conditions, and for such as are about the first step or the whole trace. Some traces that meet a condition with all their steps, such as a region, prove nothing for the others: what breaks it may begin late. Else the numbers are those of the sample (`sampled`), and a sample of 200 traces is the day before.
    The rate of a call is its share in the sample of the box it comes from. What the source counted and no trace of the sample has is shown without calls.
 2. **Plain JSON**, one answer (`TraceCallsResponse`), asked again on refresh. No stream: a map of a query is read, not watched.
 3. **At most 60 boxes** are drawn. Those with a problem stay single; the others join by the second-best attribute (T23-041).

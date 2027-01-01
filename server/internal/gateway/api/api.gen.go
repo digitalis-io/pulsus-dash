@@ -12539,13 +12539,13 @@ type TraceCallNode struct {
 	// Recorded false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is
 	Recorded bool `json:"recorded"`
 
-	// Sampled true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps
+	// Sampled true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet
 	Sampled *bool `json:"sampled,omitempty"`
 
 	// Tier The most calls on a way to it from where requests begin; a ring is broken at its rarest call. null: no request of the sample went through it, so it is not known who calls it
 	Tier *int `json:"tier"`
 
-	// Usual Not there when it had no calls then, when there is no day before or it could not be read; `completeness` says the last
+	// Usual Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two
 	Usual *TraceCallUsual `json:"usual,omitempty"`
 
 	// Value null: steps without the attribute
@@ -12565,7 +12565,7 @@ type TraceCallsRequest struct {
 	Filters *TraceFilters `json:"filters,omitempty"`
 	From    int64         `json:"from"`
 
-	// Outside The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule
+	// Outside The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule. Its value may be a text of at most 256 bytes, a number or a boolean
 	Outside *TraceAttribute `json:"outside,omitempty"`
 	Query   string          `json:"query"`
 
@@ -12848,7 +12848,7 @@ type TraceHeldResponse struct {
 
 // TraceHeldSlice defines model for TraceHeldSlice.
 type TraceHeldSlice struct {
-	// About How many of these have over 100 steps or reach far beyond the time, so that only a part of their steps was looked at. Not there when none has
+	// About How many of these were worked out from a part of their steps: they have over 100, reach far beyond the time, have steps that can not be used, or the source stopped early. Not there when none was
 	About *int `json:"about,omitempty"`
 
 	// At When it begins, ms since the epoch
@@ -12860,7 +12860,7 @@ type TraceHeldSlice struct {
 	// To When it ends, ms since the epoch
 	To *int64 `json:"to,omitempty"`
 
-	// Traces How many it was worked out from. Traces of which nobody can tell who held them are not among them
+	// Traces How many it was worked out from. Traces of which nobody can tell who held them, or whose first step has no length, are not among them
 	Traces int `json:"traces"`
 }
 

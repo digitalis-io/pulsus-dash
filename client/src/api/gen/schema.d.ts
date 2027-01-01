@@ -2748,7 +2748,7 @@ export interface paths {
         put?: never;
         /**
          * Tell who held requests over time
-         * @description For each slice of the time, how long the steps of each value of one attribute held a request: medians over up to 20 of its most recent traces, worked out as on the page of one trace. Slices that are over for 5 minutes are kept, so asking again reads the newest few. What time ran out for is left out and said; the next request goes on from there. Hand-written handler; excluded from server generation.
+         * @description For each slice of the time, how long the steps of each value of one attribute held a request: medians over up to 20 of its most recent traces, worked out as on the page of one trace. Slices that are over for 5 minutes are kept, so asking again reads the newest few. What time ran out for, what the source failed for and what it stopped early is said and not kept; the next request goes on with the slices that were not tried yet. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceHeldRange"];
         delete?: never;
@@ -2768,7 +2768,7 @@ export interface paths {
         put?: never;
         /**
          * Tell who calls whom
-         * @description The calls between the values of one attribute among the requests of a query, counted from a sample of up to 1,000 of its traces that is spread over the time, up to 100 steps of each. Where the source can count the numbers of the boxes, they are of all steps, beside those of a day before; else they are from the sample and say so. Hand-written handler; excluded from server generation.
+         * @description The calls between the values of one attribute among the requests of a query, counted from a sample of up to 1,000 of its traces that is spread over the time, up to 100 steps of each. The numbers of the boxes are of all steps, as the source counts them, beside those of a day before, when no condition of the query can leave out a step of its requests; else they are from the sample and say so. Hand-written handler; excluded from server generation.
          */
         post: operations["postTraceCalls"];
         delete?: never;
@@ -4015,9 +4015,9 @@ export interface components {
              * @description When it ends, ms since the epoch
              */
             to?: number;
-            /** @description How many it was worked out from. Traces of which nobody can tell who held them are not among them */
+            /** @description How many it was worked out from. Traces of which nobody can tell who held them, or whose first step has no length, are not among them */
             traces: number;
-            /** @description How many of these have over 100 steps or reach far beyond the time, so that only a part of their steps was looked at. Not there when none has */
+            /** @description How many of these were worked out from a part of their steps: they have over 100, reach far beyond the time, have steps that can not be used, or the source stopped early. Not there when none was */
             about?: number;
             /** @description The longest first. A value that is not here held nothing in at least half of the traces */
             held: components["schemas"]["TraceHeldBy"][];
@@ -4047,7 +4047,7 @@ export interface components {
             split: components["schemas"]["TraceAttribute"];
             /** @description How many traces to count from */
             traces: number;
-            /** @description The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule */
+            /** @description The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule. Its value may be a text of at most 256 bytes, a number or a boolean */
             outside?: components["schemas"]["TraceAttribute"];
         };
         /** @description The same numbers of the same length of time a day before (T23-047), counted in the same way. */
@@ -4079,9 +4079,9 @@ export interface components {
              * @description By its own clock, or for one that records nothing by that of the steps that called it
              */
             p95_ns: number | null;
-            /** @description Not there when it had no calls then, when there is no day before or it could not be read; `completeness` says the last */
+            /** @description Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two */
             usual?: components["schemas"]["TraceCallUsual"];
-            /** @description true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps */
+            /** @description true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet */
             sampled?: boolean;
             /** @description false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is */
             recorded: boolean;

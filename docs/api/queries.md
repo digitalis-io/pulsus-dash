@@ -627,8 +627,8 @@ jq '{slices: (.slices | length), second: (.slices[1] | {at, to, traces, longest:
 
 - `held` says how long the steps of each value held a request, the longest first: the **median** over the `traces` of the slice, its 20 most recent ones at most. A value that isn't listed held nothing in at least half of them. Medians don't add up to the median of whole requests.
 - **From 3 slices on they are whole ones of a round length**, such as 5 minutes, at the same places whenever you ask. So there may be fewer than `slices`; the first may begin before `from`, or up to one slice after it when there would be one too many; and the last may end after `to`. Draw each at its own `at` and `to`. One or two slices are the time just as asked.
-- A trace of which nobody can tell who held it isn't counted in `traces`; `infos` says how many those were. `about`, when it is there, is how many of `traces` were worked out from a part of their steps.
-- **The first answer for a long time takes some seconds**, as a day in 48 slices is 61 reads of the data source. Slices that are over for 5 minutes are kept for a day, so the next request reads the newest one or two. If the time runs out, `truncated` is `true`, the slices that are missing aren't there, and asking again goes on from there.
+- A trace of which nobody can tell who held it isn't counted in `traces`; `infos` says how many those were. Nor is one whose first step has no length. `about`, when it is there, is how many of `traces` were worked out from a part of their steps.
+- **The first answer for a long time takes some seconds**, as a day in 48 slices is 61 reads of the data source. Slices that are over for 5 minutes are kept for a day, so the next request reads the newest one or two. If the time runs out, `truncated` is `true`, the slices that are missing aren't there, and asking again goes on from there. When the data source fails for a slice, `warnings` says so; the others are read all the same, and it is tried again after them. If the source stopped early, the slice is there, `truncated` is `true`, and it is read again the next time.
 
 **Who calls whom** among the requests of a query, by the values of one attribute:
 
@@ -647,13 +647,14 @@ jq '{traces, node: (.nodes[] | select(.value.value == "made-up-payments")), call
 ```
 
 - **The calls are counted in a sample**: `traces` is how many requests, up to the 1,000 you ask for, the most recent of each quarter of the time, with up to 100 steps each. A rare call can be missing.
-- **`nodes`** are the values, those called most often first; `calls` name them by `id`. `count` is how many calls their numbers are from, `failed` a share of these, `rate` how many there are a second. `usual` is the same a day before; it isn't there if there were none then, and `completeness` says if it couldn't be read.
-- The data source counts **all calls** of the values where it can: when every step of the requests meets the query's conditions, as for a query of first steps alone, or with the filter of a region. Else the numbers are the sample's: then a node has `"sampled": true`, `usual` is from a sample of 200 requests, and `infos` says why.
+- **`nodes`** are the values, those called most often first; `calls` name them by `id`. `count` is how many calls their numbers are from, `failed` a share of these, `rate` how many there are a second. `usual` is the same a day before; it isn't there if there were none then, and `completeness` says if it couldn't be read to its end.
+- The data source counts **all calls** of the values where the query can't leave out a step of its requests: when it has no condition, only the one for first steps, or ones about the whole trace, such as `traceDuration > 1s` or `rootName = "GET /"`. With any other condition, also a filter such as a region, the numbers are the sample's: then a node has `"sampled": true`, `usual` is from a sample of 200 requests, and `infos` says why.
 - `tier` is the most calls on a way from where requests begin; a ring is broken at its rarest call. It is `null` for a value that the source counted though no request of the sample went through it.
 - **Both sides of a call are one call, and each attempt is one.** `failed` is the share of which one of the sides failed. `waited` is the share that the caller waited for, 0 for messages that are only sent. A value can call itself: then `from` and `to` are the same.
 - **What sent no steps of its own** is there too, with `"recorded": false`: a database, or another company's service. Its `attribute` and `value` are what its callers say of it; without a `value` nobody says what it is. Its numbers are its callers': how often, with what luck and how long they waited.
   Which attribute names it is found by rule, and `outside` lists those that were found, in order. To have another one tried first, send `"outside": {"scope": "span", "key": "…"}`.
-- If a call has no other side, but all others like it, of the same name and from the same value, went to one place, it is counted for that place: its step is late or lost, or it never arrived. `infos` says how many.
+- **If nobody recorded taking a call**, its step is late or lost, or whoever was called is down. It is counted for a value only if the recorded calls tell that it went there: by an address that leads there, or because all others of the same name from the same value did and no more of them lack a taker than have one. `infos` says how many.
+  Else it goes to a box that is named by an attribute, or to the one without a name. So failures in the box without a name may be those of a value that is on the map.
 
 For all six:
 
