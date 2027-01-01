@@ -24,7 +24,7 @@ export const LEE: StubPerson = { id: 'u-lee', author: { kind: 'user', name: 'Lee
 export const VIEWER: readonly string[] = ['query.read', 'board.read'];
 
 export const specOf = (
-  lang: Lang,
+  lang: SavedQuerySpec['lang'],
   text: string,
   more: Partial<SavedQuerySpec> = {},
 ): SavedQuerySpec => ({ lang, queries: [{ ref: 'A', text }], ...more });

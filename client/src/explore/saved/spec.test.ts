@@ -579,7 +579,7 @@ describe('whether the page still shows it (unit:saved-is-as-saved)', () => {
   });
 
   it('nor is anything a query that the page reads as nothing', () => {
-    for (const lang of ['promql', 'logql', 'traceql'] as const) {
+    for (const lang of ['promql', 'logql'] as const) {
       const spec = { lang, queries: [{ ref: 'A' as const, text: '\uFEFF' }] };
       for (const rest of [[], [['q', '\uFEFF']]] as Pairs[])
         expect(isAsSaved(spec, rest), lang).toBe(false);

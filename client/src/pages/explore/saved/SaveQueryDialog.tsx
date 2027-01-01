@@ -69,8 +69,8 @@ function Choice({
   );
 }
 
-/** "2 queries, one of them hidden · Bars": what goes along beside the one query that anybody sees; null: nothing. */
-function aboutOf({ queries, chart }: SavedQuerySpec): string | null {
+/** "2 queries, one of them hidden · Bars", "Rows by resource.service.name": what goes along beside the one query that anybody sees; null: nothing. */
+function aboutOf({ queries, chart, traces }: SavedQuerySpec): string | null {
   const n = queries.length;
   const hidden = queries.filter((q) => q.hidden === true).length;
   const several = [
@@ -80,7 +80,8 @@ function aboutOf({ queries, chart }: SavedQuerySpec): string | null {
       : [hidden === 1 ? tsq('hidden.one') : tsq('hidden.many', { n: hidden })]),
   ].join(', ');
   const kind = chart?.vis === undefined ? '' : t(`editor.vis.${chart.vis}`);
-  return [several, kind].filter(Boolean).join(' · ') || null;
+  const by = traces?.by === undefined ? '' : tsq('rows.by', { by: traces.by });
+  return [several, kind, by].filter(Boolean).join(' · ') || null;
 }
 
 export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {

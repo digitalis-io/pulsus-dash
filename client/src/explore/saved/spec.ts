@@ -3,7 +3,7 @@
  * readers and writers of `state/`, so what they take for the usual is what isn't written here. What is said is refused by the
  * server (`savedQueries.*`), with its place; nothing is left out here to get past it. Pure.
  */
-import type { SavedQuery, SavedQuerySpec } from '../../api/savedQueries';
+import type { SavedQuery, SavedQueryLang, SavedQuerySpec } from '../../api/savedQueries';
 import { FILTER_PARAM, readBoardParams, withFilter } from '../../state/boardParams';
 import {
   contextSearchString,
@@ -14,6 +14,7 @@ import { readExploreParams, VIS_VALUES, writeExploreParams } from '../../state/e
 import { readLogsParams, writeLogsParams } from '../../state/logsParams';
 import { readPromAsks, writePromAsks } from '../../state/promParams';
 import { withSaved } from '../../state/savedParam';
+import { fieldText, isAttribute, readField } from '../../traces/query/field';
 
 type Pairs = readonly SearchParamPair[];
 
@@ -76,8 +77,54 @@ export function logSpecOf(rest: Pairs): SavedQuerySpec | null {
   };
 }
 
+/** All requests, which the address of the page that finds traces has no text for: its `START`. */
+const ALL_REQUESTS = '{ nestedSetParent < 0 }';
+
+const first = (rest: Pairs, key: string): string => rest.find(([k]) => k === key)?.[1] ?? '';
+
+/** An attribute in the one way the page writes it; null: steps aren't told apart by this. */
+function attributeOf(text: string): string | null {
+  const f = readField(text);
+  return f !== null && isAttribute(f) ? fieldText(f) : null;
+}
+
+/**
+ * The same of the page that finds traces. Its keys are read here, not through `tracesParams.ts`: that brings the reader of
+ * conditions, which the other two pages have no use for.
+ */
+export function traceSpecOf(rest: Pairs): SavedQuerySpec | null {
+  const q = first(rest, 'q');
+  const text = q.trim() === '' ? ALL_REQUESTS : q;
+  if (isBlank(text)) return null;
+  const by = attributeOf(first(rest, 'by'));
+  return {
+    lang: 'traceql',
+    queries: [{ ref: 'A', text }],
+    ...some('traces', by === null ? {} : { by }),
+  };
+}
+
+/** What the page of each language asks for, as it is saved; null: nothing. */
+export const specOf: Readonly<Record<SavedQueryLang, (rest: Pairs) => SavedQuerySpec | null>> = {
+  promql: promSpecOf,
+  logql: logSpecOf,
+  traceql: traceSpecOf,
+};
+
+/** `rest` with a trace query in place of the one it had. What was selected was a part of the picture of that one. */
+function tracePairsOf({ queries, traces }: SavedQuerySpec, rest: Pairs): Pairs {
+  const text = queries[0]?.text ?? '';
+  const by = attributeOf(traces?.by ?? '');
+  const own: SearchParamPair[] = [
+    ...(by === null ? [] : [['by', by] as const]),
+    ...(text === ALL_REQUESTS ? [] : [['q', text] as const]),
+  ];
+  return [...own, ...rest.filter(([k]) => !['by', 'q', 'sel'].includes(k))];
+}
+
 /** `rest` with what `spec` asks for in place of what the page was asked for. */
 function pairsOf(spec: SavedQuerySpec, rest: Pairs): Pairs {
+  if (spec.lang === 'traceql') return tracePairsOf(spec, rest);
   const { queries, filters = [], chart = {}, lines = {} } = spec;
   const filtered = filters.reduce<Pairs>(
     (all, f) => withFilter(all, f.name, f.value),
@@ -121,7 +168,7 @@ export function addressOf(
 
 /** Whether the page still asks for what was saved. Both are read out of an address, so neither order nor what is as usual counts. A side that asks for nothing isn't a query: false. */
 export function isAsSaved(spec: SavedQuerySpec, rest: Pairs): boolean {
-  const read = spec.lang === 'promql' ? promSpecOf : logSpecOf;
+  const read = specOf[spec.lang];
   const [was, is] = [read(pairsOf(spec, [])), read(rest)];
   return was !== null && is !== null && JSON.stringify(was) === JSON.stringify(is);
 }
@@ -129,6 +176,3 @@ export function isAsSaved(spec: SavedQuerySpec, rest: Pairs): boolean {
 /** Whether both open the same. */
 export const isSameSpec = (a: SavedQuerySpec, b: SavedQuerySpec): boolean =>
   a.lang === b.lang && isAsSaved(a, pairsOf(b, []));
-
-export const traceSpecOf = (_: Pairs): SavedQuerySpec | null => null;
-export const specOf = { promql: promSpecOf, logql: logSpecOf, traceql: traceSpecOf } as const;
