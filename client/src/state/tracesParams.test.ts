@@ -59,10 +59,29 @@ describe('unit:traces-params', () => {
       q: '{ }',
       by: { scope: 'resource', key: 'region' } as const,
       focus: { value: { type: 'string', value: '1' } as const },
-      stands: false,
+      into: { value: { type: 'int', value: '2' } as const },
+      near: true,
+      outside: { scope: 'span', key: 'peer' } as const,
+      stands: null,
     };
-    expect(writeMap([], map)).toEqual(pairs({ by: 'resource.region', focus: '"1"', q: '{ }' }));
+    expect(writeMap([], map)).toEqual(
+      pairs({
+        by: 'resource.region',
+        focus: '"1"',
+        into: '2',
+        near: '1',
+        outside: 'span.peer',
+        q: '{ }',
+      }),
+    );
+    // Nothing is beside a box that isn't chosen.
+    expect(writeMap([], { ...map, focus: null }).map(([k]) => k)).toEqual(['by', 'outside', 'q']);
+    expect(readMap(pairs({ into: '2', near: '1' }))).toMatchObject({ into: null, near: false });
     expect(readMap(writeMap(OTHERS, map))).toEqual(map);
+    // A flat map is one for whoever opens its address, however they left theirs.
+    expect(writeMap([], { ...map, stands: false })).toContainEqual(['view', '2d']);
+    for (const stands of [true, false])
+      expect(readMap(writeMap(OTHERS, { ...map, stands })).stands).toBe(stands);
     expect(readMap(writeMap([], { ...map, focus: { value: null } })).focus).toEqual({
       value: null,
     });

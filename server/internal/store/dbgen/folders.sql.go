@@ -40,7 +40,7 @@ func (q *Queries) BoardFolder(ctx context.Context, arg BoardFolderParams) (Board
 }
 
 const boardsForMove = `-- name: BoardsForMove :many
-SELECT id, uid, (deleted_at IS NULL)::boolean AS live FROM boards
+SELECT id, uid, folder_id, (deleted_at IS NULL)::boolean AS live FROM boards
 WHERE org_id = $1 AND folder_id = ANY($2::uuid[]) ORDER BY uid COLLATE "C" FOR UPDATE
 `
 
@@ -50,9 +50,10 @@ type BoardsForMoveParams struct {
 }
 
 type BoardsForMoveRow struct {
-	ID   pgtype.UUID
-	Uid  string
-	Live bool
+	ID       pgtype.UUID
+	Uid      string
+	FolderID pgtype.UUID
+	Live     bool
 }
 
 // audience: system
@@ -66,7 +67,12 @@ func (q *Queries) BoardsForMove(ctx context.Context, arg BoardsForMoveParams) ([
 	var items []BoardsForMoveRow
 	for rows.Next() {
 		var i BoardsForMoveRow
-		if err := rows.Scan(&i.ID, &i.Uid, &i.Live); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Uid,
+			&i.FolderID,
+			&i.Live,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -451,7 +457,7 @@ func (q *Queries) RefileRules(ctx context.Context, arg RefileRulesParams) error 
 
 const reparentBoards = `-- name: ReparentBoards :many
 UPDATE boards SET folder_id = $1::uuid WHERE org_id = $2 AND folder_id = $3::uuid
-RETURNING uid, (deleted_at IS NULL)::boolean AS live
+RETURNING id, uid, (deleted_at IS NULL)::boolean AS live
 `
 
 type ReparentBoardsParams struct {
@@ -461,6 +467,7 @@ type ReparentBoardsParams struct {
 }
 
 type ReparentBoardsRow struct {
+	ID   pgtype.UUID
 	Uid  string
 	Live bool
 }
@@ -476,7 +483,7 @@ func (q *Queries) ReparentBoards(ctx context.Context, arg ReparentBoardsParams) 
 	var items []ReparentBoardsRow
 	for rows.Next() {
 		var i ReparentBoardsRow
-		if err := rows.Scan(&i.Uid, &i.Live); err != nil {
+		if err := rows.Scan(&i.ID, &i.Uid, &i.Live); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

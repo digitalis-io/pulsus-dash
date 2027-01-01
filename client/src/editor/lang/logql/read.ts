@@ -18,7 +18,8 @@ export interface Span {
 }
 
 export interface Value extends Span {
-  readonly kind: 'string' | 'number' | 'ip';
+  /** `words`: what `word("a", "b")` of a line filter asks for. */
+  readonly kind: 'string' | 'number' | 'ip' | 'words';
   /** Decoded; a number as written. */
   readonly text: string;
   /** The server puts something else in its place, or in the place of a piece of it. */
@@ -97,6 +98,10 @@ export const readsFields = (s: Stage): boolean =>
   s.kind === 'hand' ||
   (s.kind === 'other' &&
     (s.name === 'keep' || s.name === 'drop' ? s.conditional : s.name !== 'decolorize'));
+
+/** Stages after which the line is another one. */
+const CHANGES_LINE = new Set(['line_format', 'unpack', 'decolorize']);
+export const changesLine = (s: Stage): boolean => 'name' in s && CHANGES_LINE.has(s.name);
 
 /** Whether a stage may take a label away. */
 export const takesAway = (s: OtherStage, name: string): boolean =>
@@ -316,6 +321,21 @@ class Reader {
     return v === null || close === null ? null : { ...v, kind: 'ip', from, to: close.to };
   }
 
+  #words(): Value | null {
+    const from = this.#at()?.from ?? 0;
+    if (this.#word().toLowerCase() !== 'word' || !this.#is('lparen', 1)) return null;
+    this.#i += 2;
+    let variable = false;
+    const words = this.#list(() => {
+      const v = this.#string();
+      variable ||= v?.variable === true;
+      return v && v.text;
+    });
+    const close = this.#take('rparen');
+    if (words === null || close === null) return null;
+    return { kind: 'words', text: words.join(' '), variable, from, to: close.to };
+  }
+
   #condition(): Condition | null {
     const name = this.#take('ident');
     const op = this.#at();
@@ -411,7 +431,7 @@ class Reader {
     this.#i++;
     const values: Value[] = [];
     do {
-      const v = this.#is('ident') ? this.#ip() : this.#string();
+      const v = this.#is('ident') ? (this.#ip() ?? this.#words()) : this.#string();
       if (v === null) return null;
       values.push(v);
     } while (this.#word().toLowerCase() === 'or' && ++this.#i);

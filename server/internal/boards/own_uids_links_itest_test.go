@@ -74,6 +74,11 @@ func TestOwnUIDLinks(t *testing.T) {
 				return len(items)
 			}
 
+			// gone is the board that a link was made for, once that is deleted.
+			gone := func(uid string) string {
+				return storetest.QueryString(t, e.tdb.SuperURL, `SELECT coalesce((SELECT b.title FROM boards b WHERE b.id = l.board_gone_id), 'none') FROM alert_rule_links l JOIN alert_rules r ON r.id = l.rule_id WHERE r.uid = $1`, uid)
+			}
+
 			first := board("Old")
 			rule("before", ruleOn(t, "Before", "checkout"))
 			want("linked", "before", "inSync@1")
@@ -110,6 +115,9 @@ func TestOwnUIDLinks(t *testing.T) {
 			want("the board saved", "after", "inSync@2")
 			save("before", 1, func(s *rulespec.Rule) { s.Title = "Before 2" })
 			want("the rule saved", "before", "unlinked·boardDeleted@2")
+			if b, a := gone("before"), gone("after"); b != "Old" || a != "none" {
+				t.Errorf("the links were made for %s and %s, which are deleted; want Old and none", b, a)
+			}
 			if n, err := linkstate.NewSweeper(e.app, nil, linkstate.SweepOptions{}).Pass(ctx); err != nil || n != 0 {
 				t.Errorf("the sweeper found %d boards to look at, %v; want 0", n, err)
 			}
@@ -119,6 +127,9 @@ func TestOwnUIDLinks(t *testing.T) {
 			save("before", 2, func(s *rulespec.Rule) { link, s.Links = s.Links[0], nil })
 			save("before", 3, func(s *rulespec.Rule) { s.Links = []rulespec.Link{link} })
 			want("linked anew", "before", "inSync@2")
+			if b := gone("before"); b != "none" {
+				t.Errorf("the link made anew is for the deleted board %s", b)
+			}
 
 			// A rule that comes back after the deletion with its board: as one made then.
 			b, err := bs.GetBoard(ctx, rc, "checkout")

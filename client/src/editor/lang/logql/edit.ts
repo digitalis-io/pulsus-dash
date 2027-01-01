@@ -5,8 +5,10 @@
  * field in the text of the line after its parser; and always before a stage that takes the field away.
  */
 import { Changes, type Splice } from '../change';
+import { slotOf, writeLine, type LineAsk } from './lineTexts';
 import { ANY_CASE, listPattern, numberKind, numberText, quote } from './literals';
 import {
+  changesLine,
   isPlainLine,
   isStageWord,
   readQuery,
@@ -66,6 +68,8 @@ export type Edit =
     }
   /** The line has each of these texts in it, or with `not` none. */
   | { readonly do: 'text'; readonly values: readonly string[]; readonly not?: boolean }
+  /** The filter of the line at this place asks for this instead; with null a new one, behind those that are there. */
+  | { readonly do: 'line'; readonly at: Span | null; readonly ask: LineAsk }
   /** The part at this place goes. */
   | { readonly do: 'remove'; readonly at: Span }
   /** The part at this place, turned into its opposite. */
@@ -128,7 +132,6 @@ class Refused extends Error {
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** A parser before these says nothing about the line after them. */
 const NEW_LINE = new Set(['line_format', 'unpack']);
-const CHANGES_LINE = new Set([...NEW_LINE, 'decolorize']);
 const OPPOSITE: Readonly<Record<string, string>> = { '=': '!=', '!=': '=', '=~': '!~', '!~': '=~' };
 const STAGE_START = /^(?:\||![=~>]|#|\[)/;
 
@@ -227,6 +230,9 @@ class Plan {
         break;
       case 'text':
         this.#text(unique(e.values), e.not === true);
+        break;
+      case 'line':
+        this.#line(e.at, e.ask);
         break;
       default:
         this.#part(e);
@@ -549,12 +555,9 @@ class Plan {
   // --- texts ---
 
   #text(values: readonly string[], not: boolean): void {
-    // As early as the line is what it is at the end, where a database looks at the fewest lines. Never after
-    // `keep` or `drop`, which would read `!= "x"` as a condition of their last label.
-    const { stages, selector } = this.#q;
-    let k = stages.findLastIndex((s) => 'name' in s && CHANGES_LINE.has(s.name));
+    const { stages } = this.#q;
     const there = new Map<string, LineFilter[]>();
-    for (const s of stages.slice(k + 1)) {
+    for (const s of stages.slice(stages.findLastIndex(changesLine) + 1)) {
       const [v] = s.kind === 'line' ? s.values : [];
       if (s.kind !== 'line' || s.values.length !== 1 || v === undefined || !isPlainLine(s))
         continue;
@@ -573,9 +576,19 @@ class Plan {
       else if (right === undefined) this.#turn(first);
       for (const s of filters) if (s.op !== op && s !== (right ?? first)) this.#doomed.add(s);
     }
-    if (fresh.length === 0) return;
-    while (stages[k + 1]?.kind === 'line') k++;
-    const at = stages[k]?.to ?? selector?.to ?? 0;
+    if (fresh.length > 0) this.#putLines(fresh);
+  }
+
+  #line(at: Span | null, ask: LineAsk): void {
+    const s = at === null ? null : this.#q.stages.find((x) => same(x, at));
+    if ((s !== null && s?.kind !== 'line') || ask.texts.length === 0) throw new Refused('no-part');
+    const { op, values } = writeLine(this.#q.text, s, ask);
+    if (s === null) this.#putLines([`${op} ${values}`]);
+    else this.#lines.set(s, { op, values });
+  }
+
+  #putLines(fresh: readonly string[]): void {
+    const at = this.#before(slotOf(this.#q.stages));
     this.#stageFits(at);
     const gap = this.#gap();
     this.#splice(at, at, fresh.map((s) => gap + s).join(''));
@@ -790,6 +803,7 @@ function boundText(b: Bound): string {
 
 const asksMore = (e: Edit): boolean =>
   e.do === 'range' ||
+  e.do === 'line' ||
   ((e.do === 'only' || e.do === 'not' || e.do === 'text') && e.values.length > 0);
 /** Labels to have come first: they can begin a query. */
 const rank = (e: Edit): number =>

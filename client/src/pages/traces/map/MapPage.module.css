@@ -1,0 +1,950 @@
+/* The map of calls: the sentence, then all that is on it beside the picture. It fills the window; what is in its cards scrolls. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space-2) + var(--space-0-5));
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+  );
+  min-width: 0;
+  min-height: calc(var(--space-16) * 8);
+  margin: 0 calc(-1 * var(--space-1)) calc(-1 * var(--space-2));
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A soft hue for each column, and the same for its floor when the map stands. */
+.hue0 {
+  --hue: var(--section-hue-1);
+}
+
+.hue1 {
+  --hue: var(--section-hue-4);
+}
+
+.hue2 {
+  --hue: var(--section-hue-3);
+}
+
+.hue3 {
+  --hue: var(--section-hue-6);
+}
+
+.hue4 {
+  --hue: var(--section-hue-5);
+}
+
+.hue5 {
+  --hue: var(--section-hue-2);
+}
+
+.card {
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background: var(--material-card), var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+/* Buttons and links within the page: smaller than those of a form. */
+.small {
+  gap: var(--space-1);
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.smallIcon {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+}
+
+.go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--size-target-min);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--control);
+  box-shadow: 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+
+.go:hover {
+  background: var(--control-hover);
+}
+
+.go:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.off {
+  background: none;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.mark {
+  flex: none;
+  width: var(--space-3);
+  color: var(--state-text, var(--text-muted));
+  font-size: var(--font-size-xs);
+  font-style: normal;
+  line-height: 1;
+  text-align: center;
+}
+
+/* --- above the map --- */
+
+.head {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space-4) + var(--space-0-5));
+  align-items: flex-start;
+}
+
+.said {
+  flex: 1;
+  min-width: 0;
+}
+
+.said h2 {
+  font-size: calc(var(--font-size-xl) - var(--border-hairline));
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-xl);
+  line-height: 1.35;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.said h2 .mark {
+  display: inline-block;
+  width: auto;
+  margin-right: calc(var(--space-1) + var(--space-0-5));
+  font-size: var(--font-size-lg);
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-3) + var(--space-0-5));
+  align-items: center;
+  margin-top: calc(var(--space-0-5) + var(--border-hairline));
+  color: var(--text-muted);
+}
+
+.split {
+  display: inline-flex;
+  align-items: center;
+  white-space: pre;
+}
+
+.split > b {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.by {
+  gap: var(--space-1);
+  min-height: var(--size-target-min);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  color: var(--text);
+}
+
+.by > b {
+  overflow: hidden;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+}
+
+.byBox {
+  display: grid;
+  width: min(calc(var(--space-16) * 5 + var(--space-8)), 100vw - var(--space-10));
+  height: min(calc(var(--space-16) * 7), 60dvh);
+}
+
+.tools {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.conditions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
+}
+
+.condition {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--size-target-min);
+  padding-left: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text);
+}
+
+.condition > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conditions code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.out {
+  min-width: var(--size-target-min);
+  min-height: var(--size-target-min);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.notice {
+  display: flex;
+  flex: none;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+.notice > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.infos {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.trouble,
+.counting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.ways {
+  margin: var(--space-3) 0 0;
+}
+
+.counting {
+  padding: var(--space-16) 0;
+  color: var(--text-muted);
+}
+
+/* --- beside the map --- */
+
+.body {
+  display: flex;
+  flex: 1;
+  gap: calc(var(--space-2) + var(--space-0-5));
+  min-height: 0;
+}
+
+.side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: calc(var(--space-16) * 4 + var(--space-2));
+  min-height: 0;
+  padding: var(--space-2);
+}
+
+.find {
+  flex: none;
+  width: 100%;
+  min-height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.find:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: calc(-1 * var(--border-hairline));
+}
+
+.find::placeholder {
+  color: var(--text-muted);
+}
+
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.rows ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows section > h3 {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  width: 100%;
+  padding: calc(var(--space-1) - var(--border-hairline)) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--row-hover);
+}
+
+.row:focus-visible {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+  outline-offset: calc(var(--border-hairline) * -2);
+}
+
+/* One that is well is a plain square; one that records nothing an open one. */
+.row > .mark:empty,
+.title > .mark:empty {
+  width: var(--space-2);
+  height: var(--space-2);
+  margin: 0 var(--space-0-5);
+  border-radius: var(--radius-tag);
+  background: var(--text-muted);
+  opacity: 0.7;
+}
+
+.row > .mark[data-outside],
+.title > .mark[data-outside] {
+  border: var(--border-hairline) dashed var(--text-muted);
+  background: none;
+}
+
+.mark[data-state='few'] {
+  opacity: 0.75;
+}
+
+.row > b {
+  overflow: hidden;
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row > small {
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.row > small[data-bad] {
+  color: var(--state-text);
+  font-weight: var(--font-weight-medium);
+}
+
+.note {
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  text-wrap: pretty;
+}
+
+.back {
+  flex: none;
+  align-self: flex-start;
+  color: var(--text-muted);
+}
+
+.back > span {
+  transform: rotate(180deg);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));
+  align-items: baseline;
+  padding: var(--space-1) var(--space-2);
+}
+
+.title h3 {
+  font-size: var(--font-size-bar-title);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.title h3:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.state {
+  color: var(--state-text, var(--text-muted));
+  font-weight: var(--font-weight-semibold);
+}
+
+.numbers {
+  width: calc(100% - var(--space-4));
+  margin: var(--space-1) var(--space-2);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.numbers :is(th, td) {
+  padding: var(--space-0-5) 0;
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  font-weight: var(--font-weight-regular);
+  text-align: right;
+}
+
+.numbers th {
+  color: var(--text-muted);
+}
+
+.numbers th[scope='row'] {
+  text-align: left;
+}
+
+.numbers td:nth-child(2) {
+  font-weight: var(--font-weight-semibold);
+}
+
+.numbers td:nth-child(3) {
+  color: var(--text-muted);
+}
+
+.numbers td[data-bad] {
+  color: var(--state-text);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  padding: var(--space-2);
+}
+
+/* --- the picture --- */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--elevation-card);
+}
+
+.scene {
+  flex: 1;
+  min-height: 0;
+}
+
+.scroll {
+  height: 100%;
+  overflow: auto;
+}
+
+.switch {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.switch:empty {
+  display: none;
+}
+
+.world {
+  position: relative;
+  width: calc(var(--w, 0) * var(--border-hairline));
+  height: calc(var(--h, 0) * var(--border-hairline));
+}
+
+.world[data-line] {
+  cursor: pointer;
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.column {
+  position: absolute;
+  top: var(--space-3);
+  left: calc(var(--x, 0) * var(--border-hairline));
+  color: var(--hue);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.box {
+  position: absolute;
+  top: calc(var(--y, 0) * var(--border-hairline));
+  left: calc(var(--x, 0) * var(--border-hairline));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(var(--w, 0) * var(--border-hairline));
+  height: calc(var(--h, 0) * var(--border-hairline));
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  isolation: isolate;
+  transition: filter var(--motion-hover) var(--motion-easing-out);
+}
+
+/* Its colour, and its edge, over a ground that no line shows through. */
+.box::before,
+.box::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--hue);
+  opacity: 0.2;
+  content: '';
+}
+
+.box::after {
+  border: var(--border-hairline) solid var(--hue);
+  background: none;
+  opacity: 0.4;
+}
+
+.box > b {
+  display: flex;
+  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: center;
+  min-width: 0;
+  font-weight: var(--font-weight-semibold);
+}
+
+.box > b > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box > b > i {
+  flex: none;
+  font-size: var(--font-size-xs);
+  font-style: normal;
+}
+
+/* One line: what has no room in it falls to the next, which isn't seen. */
+.box > small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-1) + var(--space-0-5));
+  justify-content: safe center;
+  height: 1lh;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.box > small[data-state] > span:first-child {
+  font-weight: var(--font-weight-semibold);
+}
+
+.box:hover {
+  filter: brightness(1.12);
+}
+
+/* What needs a look is filled with its state, has its sign, and says why. */
+.box[data-look] {
+  --hue: var(--state-colour);
+
+  color: var(--text-on-tint);
+}
+
+.box[data-look]::before {
+  opacity: 1;
+}
+
+/* It may fail: half the colour, in stripes, and the ink of a box that is well. */
+.box[data-look='untold'] {
+  color: var(--text);
+}
+
+.box[data-look='untold']::before {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--hue) 0 var(--space-1),
+    transparent var(--space-1) var(--space-2)
+  );
+  opacity: 0.3;
+}
+
+.box[data-look='untold']::after {
+  border: calc(var(--border-hairline) * 2) dashed var(--hue);
+  opacity: 1;
+}
+
+.box[data-look] > small {
+  color: inherit;
+}
+
+.box[data-few]::after {
+  border: calc(var(--border-hairline) * 2) solid var(--state-colour);
+  opacity: 1;
+}
+
+/* Not known who was called: its edge is broken, as what is known of it is. */
+.box[data-few][data-maybe]::after {
+  border-style: dashed;
+}
+
+.box[data-few] > small {
+  color: var(--state-text);
+}
+
+.box:is([data-kind='outside'], [data-kind='gone']) {
+  background: var(--surface-1);
+}
+
+.box[data-kind='outside']:not([data-look]) {
+  --hue: var(--text-muted);
+}
+
+.box[data-kind='outside']:not([data-look], [data-dim])::before {
+  opacity: 0.1;
+}
+
+.box[data-kind='outside']::after {
+  border: var(--border-hairline) dashed var(--text-muted);
+  opacity: 0.8;
+}
+
+.box[data-kind='outside'][data-few]::after {
+  border: calc(var(--border-hairline) * 2) dashed var(--state-colour);
+  opacity: 1;
+}
+
+.box[data-kind='gone']::before {
+  opacity: 0;
+}
+
+.box[data-kind='gone'] {
+  color: var(--text-muted);
+}
+
+.box[data-kind='gone']::after {
+  border: var(--border-hairline) dotted var(--text-muted);
+  opacity: 1;
+}
+
+/* Two more edges behind it: there are several in it. */
+.box[data-kind='joined'] {
+  box-shadow:
+    var(--space-0-5) var(--space-0-5) 0 0 var(--surface-1),
+    calc(var(--space-0-5) + var(--border-hairline)) calc(var(--space-0-5) + var(--border-hairline))
+      0 0 var(--border-field),
+    calc(var(--space-1) + var(--border-hairline)) calc(var(--space-1) + var(--border-hairline)) 0 0
+      var(--surface-1),
+    calc(var(--space-1) + var(--space-0-5)) calc(var(--space-1) + var(--space-0-5)) 0 0
+      var(--border-field);
+}
+
+/* It steps back, and still no line shows through it. */
+.box[data-dim] {
+  background: var(--surface-1);
+  color: var(--text);
+}
+
+.box[data-dim]::before {
+  opacity: 0.08;
+}
+
+.box[data-dim][data-look]::before {
+  opacity: 0.3;
+}
+
+.box[data-dim]:not([data-look], [data-few])::after {
+  opacity: 0.25;
+}
+
+.box[data-dim]:is([data-few], [data-look='untold'])::after {
+  opacity: 0.35;
+}
+
+.box[data-dim] > *,
+.chip.dim {
+  opacity: 0.4;
+}
+
+.box:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: var(--size-focus-offset);
+}
+
+.box[aria-pressed='true'] {
+  outline: calc(var(--border-hairline) * 2) solid var(--text);
+  outline-offset: var(--size-focus-offset);
+}
+
+.chip {
+  position: absolute;
+  top: calc(var(--y, 0) * var(--border-hairline));
+  left: calc(var(--x, 0) * var(--border-hairline));
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--surface-1);
+  box-shadow: 0 0 0 var(--border-hairline) var(--state-colour);
+  color: var(--state-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.foot {
+  display: none;
+}
+
+.key {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-0-5) var(--space-4);
+  margin: 0;
+  padding: calc(var(--space-1) + var(--space-0-5)) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.key li {
+  display: inline-flex;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+}
+
+.key i {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-1);
+  border-radius: var(--radius-tag);
+  background: var(--series-1);
+  font-style: normal;
+}
+
+.key i[data-key='bad'] {
+  background: var(--state-colour);
+}
+
+.key i[data-key='state'] {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--state-text);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
+.key i[data-key='seen'] {
+  width: var(--space-4);
+  height: calc(var(--space-2) + var(--space-0-5));
+  border: calc(var(--border-hairline) * 2) solid var(--state-colour);
+  background: none;
+}
+
+.key i:is([data-key='outside'], [data-key='joined']) {
+  width: var(--space-4);
+  height: calc(var(--space-2) + var(--space-0-5));
+  border: var(--border-hairline) dashed var(--text-muted);
+  background: none;
+}
+
+.key i[data-key='joined'] {
+  border-style: solid;
+  box-shadow: var(--space-0-5) var(--space-0-5) 0 0 var(--text-muted);
+}
+
+.page[data-old] .body {
+  opacity: var(--opacity-updating);
+}
+
+.table {
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.table > div:last-child {
+  flex: 1;
+  min-height: 0;
+}
+
+.tip {
+  position: fixed;
+  top: calc(var(--tip-y, 0) * var(--border-hairline));
+  left: calc(var(--tip-x, 0) * var(--border-hairline));
+  z-index: 90;
+  display: grid;
+  min-width: calc(var(--space-16) * 2 + var(--space-8));
+  max-width: calc(var(--space-16) * 5);
+  padding: var(--space-2) calc(var(--space-2) + var(--space-0-5));
+  border: var(--border-hairline) solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: var(--elevation-2);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.tip > b {
+  font-weight: var(--font-weight-semibold);
+}
+
+.tip > span {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.tip > span > span,
+.tip > small {
+  color: var(--text-muted);
+  font-size: inherit;
+}
+
+.tip > span > b {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* --- small windows: one thing below the other --- */
+
+@media (width < 1000px) {
+  .page {
+    height: auto;
+  }
+
+  .head,
+  .body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .stage {
+    order: -1;
+    /* So that the line at its foot stays in sight while the map is. */
+    overflow: clip;
+    flex: none;
+    height: calc(100dvh - var(--space-16) * 3);
+    min-height: calc(var(--space-16) * 5);
+  }
+
+  .side {
+    width: auto;
+    max-height: none;
+    scroll-margin-top: var(--space-16);
+  }
+
+  .foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex: none;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    min-height: calc(var(--size-target-min) + var(--space-3));
+    padding: var(--space-1) var(--space-3);
+    border: 0;
+    border-top: var(--border-hairline) solid var(--border-control);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .foot > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .foot > span:last-child {
+    flex: none;
+    color: var(--text-muted);
+    text-decoration: underline;
+  }
+
+  .tools {
+    flex-wrap: wrap;
+  }
+}

@@ -523,6 +523,52 @@ paths:
         '200': { description: The record, content: { application/json: { schema: { $ref: '#/components/schemas/BoardImportRecord' } } } }
         '404': { description: No such board or no record, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/versions:
+    get:
+      operationId: listBoardVersions
+      summary: 'List the versions of a board, with what each changed'
+      x-permission: board.read
+      tags: [boards]
+      description: 'The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else''s Personal area isn''t there, but for the version that was live when the board came to Shared, which has no source, message, importName, restoredFrom and changes (T11-031).'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: before, in: query, required: false, description: Versions older than this one, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200': { description: 'Versions and events, newest first', content: { application/json: { schema: { $ref: '#/components/schemas/BoardVersionList' } } } }
+        '400': { description: 'Invalid before or limit (/before boards.before.invalid, /limit boards.limit.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '404': { description: Board not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: Configuration store unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/versions/{n}:
+    get:
+      operationId: getBoardVersion
+      summary: 'Read one version of a board'
+      x-permission: board.read
+      tags: [boards]
+      description: 'One version with its spec in the newest schema, or why that can''t be read.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200': { description: The version, content: { application/json: { schema: { $ref: '#/components/schemas/BoardVersion' } } } }
+        '404': { description: Board or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/boards/{uid}/versions/{n}/diff/{other}:
+    get:
+      operationId: diffBoardVersions
+      summary: 'Compare two versions of a board'
+      x-permission: board.read
+      tags: [boards]
+      description: 'What differs from version n to version other, either of which may be the older one: every fact, and the JSON Patch (RFC 6902) between the two specs in the newest schema.'
+      parameters:
+        - { name: uid, in: path, required: true, schema: { type: string } }
+        - { name: n, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: other, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200': { description: The comparison, content: { application/json: { schema: { $ref: '#/components/schemas/BoardVersionDiff' } } } }
+        '404': { description: Board or version not found, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'One of the two can''t be read: hint reason version_unreadable, why newer, invalid or gone, and its version', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store, or the source of earlier versions, unavailable', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/board-imports/lookup:
     post:
       operationId: lookupBoardImports
@@ -5098,6 +5144,79 @@ components:
     ImportedBoard: { type: object, additionalProperties: false, required: [key, hash, converter, uid, title, folder, etag, edited], properties: { key: { type: string }, hash: { type: string }, converter: { type: integer, format: int64 }, uid: { type: string }, title: { type: string }, folder: { type: string, description: 'The uid of its folder; root or personal at the top level' }, etag: { type: string }, edited: { type: boolean, description: The board changed since its import } } }
     ImportedBoardList: { type: object, additionalProperties: false, required: [items], properties: { items: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/ImportedBoard' } } } }
     BoardImportRecord: { type: object, additionalProperties: false, required: [version, name, converter, created_at, report], properties: { version: { type: integer, format: int64, description: The version the import wrote }, name: { type: string }, converter: { type: integer, format: int64 }, created_at: { type: string, format: date-time }, report: { type: object, x-go-type: json.RawMessage } } }
+    # The history of boards (#990, SRF-023).
+    BoardChange:
+      type: object
+      additionalProperties: false
+      required: [what, did]
+      description: 'One fact about what changed. Panels are paired by id over the whole board, then by title and kind. Texts have at most 80 characters'
+      properties:
+        what: { type: string, enum: [title, panel, section, variable, layout, time, refresh, zone, tags, other], x-enum-varnames: [ChangeTitle, ChangePanel, ChangeSection, ChangeVariable, ChangeLayout, ChangeTime, ChangeRefresh, ChangeZone, ChangeTags, ChangeOther], description: 'other: something changed that none of these says; with the name unreadable, the version before can''t be read' }
+        did: { type: string, enum: [added, removed, changed] }
+        id: { type: string, description: 'Of a panel or section: in the newer board, in the older one when it was removed' }
+        was: { type: string, description: 'Its id in the older board, if that was another' }
+        name: { type: string, description: 'The title of a panel or section; the label of a variable, else its name' }
+        from: { type: string, description: 'The title, kind, refresh or zone before; of the time its two ends with a space between' }
+        to: { type: string, description: 'The same afterwards' }
+        parts: { type: array, items: { type: string, enum: [title, query, kind, look, thresholds, fields, options, description, step, section, open, order] }, description: 'What of a panel changed; of a section title or open; order for all sections or variables' }
+        n: { type: integer, format: int32, minimum: 1, description: 'layout: the panels that were moved or resized; tags: those put on and taken off' }
+    BoardChanges: { type: object, additionalProperties: false, required: [items, more], description: 'What changed, the most telling first', properties: { items: { type: array, items: { $ref: '#/components/schemas/BoardChange' } }, more: { type: integer, format: int32, minimum: 0, description: 'How many facts were left out' } } }
+    BoardVersionInfo:
+      type: object
+      additionalProperties: false
+      required: [version, createdAt, author, schemaVersion, private]
+      properties:
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+        schemaVersion: { type: integer, format: int64, description: 'The schema it was written in' }
+        private: { type: boolean, description: 'Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared' }
+        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning], description: 'Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are' }
+        message: { type: string, description: 'The note of whoever saved it' }
+        importName: { type: string, description: 'The name of the file it was imported from, if it had one' }
+        restoredFrom: { type: integer, format: int64, description: 'The version that was restored' }
+        changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What changed since the version before. Absent for the first version, and when it isn''t known' }
+    BoardVersion:
+      type: object
+      additionalProperties: false
+      required: [version, createdAt, author, schemaVersion, private]
+      description: 'A BoardVersionInfo with either spec or unreadable'
+      properties:
+        version: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+        schemaVersion: { type: integer, format: int64, description: 'The schema it was written in; spec is in the newest' }
+        private: { type: boolean }
+        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning] }
+        message: { type: string }
+        importName: { type: string }
+        restoredFrom: { type: integer, format: int64 }
+        changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage }
+        spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }
+        unreadable: { type: string, enum: [newer, invalid, gone], x-enum-varnames: [UnreadableNewer, UnreadableInvalid, UnreadableGone], description: 'A newer release wrote it, today''s rules refuse it, or its source no longer has it' }
+    BoardHistoryEvent:
+      type: object
+      additionalProperties: false
+      required: [kind, version, at, author]
+      properties:
+        kind: { type: string, enum: [move, delete, undelete] }
+        version: { type: integer, format: int64, description: 'The version of the board at that moment: it happened after that one and before the next' }
+        at: { type: string, format: date-time }
+        author: { $ref: '#/components/schemas/Author' }
+        fromArea: { type: string, enum: [shared, personal], x-enum-varnames: [FromShared, FromPersonal] }
+        toArea: { type: string, enum: [shared, personal], x-enum-varnames: [ToShared, ToPersonal] }
+        from: { type: array, items: { type: string }, description: 'The titles on the way to the folder it left, from the top; empty for the top of Shared, absent for Personal' }
+        to: { type: array, items: { type: string }, description: 'The same of the folder it came to' }
+    BoardVersionList:
+      type: object
+      additionalProperties: false
+      required: [board, items, events, more]
+      properties:
+        board: { type: object, additionalProperties: false, required: [uid, title, version, etag, deleted], properties: { uid: { type: string }, title: { type: string }, version: { type: integer, format: int64 }, etag: { type: string }, deleted: { type: boolean } } }
+        items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/BoardVersionInfo' } }
+        events: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/BoardHistoryEvent' }, description: 'What happened from the oldest of these versions on and before before, newest first; on the last page what is older, too. Past 200 the oldest are left out' }
+        more: { type: boolean, description: 'There are older versions that the caller may see' }
+    BoardVersionDiff: { type: object, additionalProperties: false, required: [from, to, changes, patch], properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 }, changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'Every fact: more is 0' }, patch: { type: array, x-go-type: json.RawMessage, items: { type: object, additionalProperties: false, required: [op, path], properties: { op: { type: string, enum: [add, remove, replace] }, path: { type: string }, value: {} } } } } }
     BoardSaveResult: { type: object, additionalProperties: false, required: [board, changed], properties: { board: { $ref: '#/components/schemas/Board' }, changed: { type: boolean } } }
     BoardConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/Board' }, submitted: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage } } }
     # Board folders (#877). "root" names the top level of Shared and "personal" that of the caller's own
