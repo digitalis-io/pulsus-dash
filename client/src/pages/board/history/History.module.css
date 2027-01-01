@@ -591,6 +591,21 @@ button.note {
     font-size: var(--font-size-sm);
   }
 
+  /* A save of the run above: one line, as nobody stands in the second. */
+  .item[data-in-run] .what {
+    grid-row: 1 / 3;
+    grid-column: 3;
+  }
+
+  .item[data-in-run] .who {
+    position: absolute;
+  }
+
+  .item[data-in-run] .at {
+    grid-row: 1 / 3;
+    grid-column: 4;
+  }
+
   .facts {
     padding-inline-start: calc(var(--space-16) + var(--space-3));
   }

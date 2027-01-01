@@ -107,7 +107,7 @@ export function BoardToolbar(props: BoardToolbarProps) {
             onPress={props.onHistory}
           >
             <Icon name="history" />
-            {t('board.history')}
+            <span className={cx(styles['historyName'])}>{t('board.history')}</span>
           </Button>
         </Tooltip>
         <BoardShare />
