@@ -100,6 +100,8 @@ func (n names) name(v *core.AuditView) {
 	id, _ := uuid.Parse(v.ResourceID)
 	there := false
 	switch kind := v.ResourceKind; {
+	case v.ResourceID == "": // refusals of what nobody knows, or of several
+		return
 	case kind == "user" || kind == "service_account":
 		v.Name, there = n.people[id], n.people[id] != ""
 	case kind == "token":

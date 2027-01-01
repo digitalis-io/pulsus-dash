@@ -51,8 +51,9 @@ type Service struct {
 	gate *gate
 	// attempts bound the connections of sign-ins, lookups those of questions about sessions.
 	attempts, lookups *places
-	perAddress        *lanes       // of the attempts
-	refusals          *refusals    // of the counters, remembered for a moment
+	perAddress        *lanes    // of the attempts
+	refusals          *refusals // of the counters, remembered for a moment
+	accounts          *accounts
 	doubtful          *places      // attempts with a device cookie, but no tag, that would be refused without it
 	vouched           *places      // attempts whose cookie has a true tag: beside the others' places, for all of an attempt
 	perDevice         *lanes       // of those, for the whole attempt; by the browser and the person
@@ -114,6 +115,7 @@ func New(o Options) (*Service, error) {
 	if clock == nil {
 		clock = o.Elapsed
 	}
+	s.accounts = &accounts{m: map[[32]byte]uuid.UUID{}}
 	s.refusals = &refusals{now: clock, m: map[[32]byte]refusal{}}
 	s.vouched = &places{c: make(chan struct{}, max(cap(s.attempts.c)/4, 1)), most: attemptsWaiting}
 	s.perDevice = &lanes{each: 1, most: deviceWaiting, m: map[laneKey]*lane{}}
@@ -238,7 +240,7 @@ func (s *Service) inTurn(ctx context.Context, email string, device Device, addr 
 		})
 	})
 	if err != nil && !began {
-		return SignedIn{}, s.refused(ctx, err, "", addr, requestID)
+		return SignedIn{}, s.refused(ctx, err, s.accounts.of(email), "", addr, requestID)
 	}
 	return out, err
 }
@@ -281,6 +283,9 @@ func (s *Service) begin(ctx context.Context, email string, addr netip.Addr, devi
 		var err error
 		if a.pw, found, err = tx.Password(ctx, email); err != nil {
 			return err
+		}
+		if found {
+			s.accounts.found(email, a.pw.User)
 		}
 		if a.known, err = s.knownDevice(ctx, tx, a.pw, found, device.Token); err != nil {
 			return err
@@ -409,8 +414,8 @@ func (s *Service) result(ctx context.Context, r, reason string, addr netip.Addr,
 	}
 }
 
-// refused reports err's result and returns err.
-func (s *Service) refused(ctx context.Context, err error, reason string, addr netip.Addr, requestID string) error {
+// refused reports err's result and returns err. user is whose password it was to be, uuid.Nil for nobody's: the audit log hears of a wrong one, and of an attempt that came too soon.
+func (s *Service) refused(ctx context.Context, err error, user uuid.UUID, reason string, addr netip.Addr, requestID string) error {
 	r := "error"
 	var t *ThrottledError
 	var w *WeakError
@@ -428,8 +433,22 @@ func (s *Service) refused(ctx context.Context, err error, reason string, addr ne
 	default:
 		reason = ""
 	}
+	if r == "failed" || r == "throttled" {
+		s.note("sign_in.refused", r, user, addr)
+	}
 	s.result(ctx, r, reason, addr, requestID)
 	return err
+}
+
+// note tells the audit log of a refusal; without server.trusted_proxies with no address, as in every entry.
+func (s *Service) note(action, reason string, subject uuid.UUID, addr netip.Addr) {
+	if s.o.Refused == nil {
+		return
+	}
+	if !s.o.Proxies.Set() {
+		addr = netip.Addr{}
+	}
+	s.o.Refused(core.Refusal{Action: action, Reason: reason, Subject: subject, Address: addr})
 }
 
 // errChanged: the user or the password changed between the check and the write; nothing was written.
@@ -450,7 +469,7 @@ func (s *Service) tries(ctx context.Context, in SignIn) (SignedIn, error) {
 	for try := 0; ; try++ {
 		a, err := s.begin(ctx, in.Email, in.Address, in.Device)
 		if err != nil {
-			return SignedIn{}, s.refused(ctx, err, "", in.Address, in.RequestID)
+			return SignedIn{}, s.refused(ctx, err, s.accounts.of(in.Email), "", in.Address, in.RequestID)
 		}
 		out, err := s.signIn(ctx, a, in)
 		if errors.Is(err, errChanged) {
@@ -461,7 +480,7 @@ func (s *Service) tries(ctx context.Context, in SignIn) (SignedIn, error) {
 			err = ErrSignIn
 		}
 		if err != nil {
-			return SignedIn{}, s.refused(ctx, err, a.reason, in.Address, in.RequestID)
+			return SignedIn{}, s.refused(ctx, err, s.accounts.of(in.Email), a.reason, in.Address, in.RequestID)
 		}
 		s.result(ctx, "ok", "", in.Address, in.RequestID)
 		return out, nil
@@ -650,14 +669,14 @@ func (s *Service) ChangePassword(ctx context.Context, in Change) (SignedIn, erro
 func (s *Service) changeOnce(ctx context.Context, in Change) (SignedIn, error) {
 	a, err := s.begin(ctx, in.Session.Email, in.Address, in.Device)
 	if err != nil {
-		return SignedIn{}, s.refused(ctx, err, "", in.Address, in.RequestID)
+		return SignedIn{}, s.refused(ctx, err, in.Session.User, "", in.Address, in.RequestID)
 	}
 	out, err := s.change(ctx, a, in)
 	if errors.Is(err, errChanged) {
 		err = ErrNoSession // disabled, or the password was changed elsewhere, which ended this session
 	}
 	if err != nil {
-		return SignedIn{}, s.refused(ctx, err, a.reason, in.Address, in.RequestID)
+		return SignedIn{}, s.refused(ctx, err, in.Session.User, a.reason, in.Address, in.RequestID)
 	}
 	s.result(ctx, "ok", "", in.Address, in.RequestID)
 	return out, nil

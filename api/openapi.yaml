@@ -5289,7 +5289,7 @@ components:
           properties:
             by: { type: string, enum: [series, min, mean, max, last] }
             order: { type: string, enum: [asc, desc] }
-    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the user''s name now (#60), else the kind''s default; id is absent for local and system', properties: { kind: { type: string, enum: [local, user, service_account, system] }, name: { type: string }, id: { type: string, format: uuid } } }
+    Author: { type: object, additionalProperties: false, required: [kind, name], description: 'The principal of a write (#530 §3.7): name is the display name stored with it, else the user''s name now (#60), else the kind''s default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token', properties: { kind: { type: string, enum: [local, user, service_account, system, nobody] }, name: { type: string }, id: { type: string, format: uuid } } }
     BoardSummary:
       type: object
       additionalProperties: false
@@ -5338,7 +5338,7 @@ components:
       required: [kind, id]
       properties:
         kind: { type: string, description: 'An AuditKind' }
-        id: { type: string, description: 'Its uid at that moment, or its id for a kind without one' }
+        id: { type: string, description: 'Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several' }
         subject: { type: string, format: uuid, description: 'Of a board, folder, contact point or saved query its own id, which never goes to another one as a uid can. Absent in older entries' }
         name: { type: string, description: 'Its name now, of an alert rule or an incident masked by the redaction policy. Absent when it has none, when nobody can tell, or when that policy can''t be used' }
         exists: { type: boolean, description: 'It is there and not deleted. Absent for an annotation, a secret, a data key and the instance of an alert, which aren''t looked up' }
@@ -5357,7 +5357,7 @@ components:
         resource: { $ref: '#/components/schemas/AuditResource' }
         version: { type: integer, format: int64, description: 'The version of a board that the change made' }
         facts: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What that version changed. Absent when it isn''t known' }
-        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update' }
+        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
         hasDiff: { type: boolean, description: 'GET /audit/{id} has the diff' }
         withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, or about a silence while the redaction policy can''t be used: no name, facts, values and diff' }
         requestId: { type: string }
