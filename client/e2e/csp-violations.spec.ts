@@ -14,6 +14,7 @@ import {
   SHELL_PAGES,
 } from './helpers.ts';
 import { leg, TIERS } from './engine.ts';
+import { addFunction } from './promLists.ts';
 
 declare global {
   interface Window {
@@ -65,7 +66,7 @@ test.describe('e2e:csp-violations', () => {
     await page.getByRole('tooltip').waitFor();
     await page.getByRole('separator', { name: 'Sidebar width' }).focus();
     await page.keyboard.press('ArrowRight');
-    await page.getByRole('button', { name: /^max, / }).click();
+    await addFunction(page, /^max, /);
     await expect.poll(() => page.url()).toContain('max');
     expect(await page.evaluate(() => window.__cspViolations), EXPLORE_RESULT).toEqual([]);
 

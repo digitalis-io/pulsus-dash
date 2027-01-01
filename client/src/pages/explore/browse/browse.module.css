@@ -823,3 +823,15 @@
     background: CanvasText;
   }
 }
+
+/* One list in a popover, as high as that. */
+.oneList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.oneList > * {
+  flex: 1;
+  min-height: 0;
+}
