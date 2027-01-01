@@ -686,8 +686,8 @@ func TestListsChecks(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"what":"metrics","from":1,"to":2}`:                                   "/lang field.required",
 		`{"lang":"sql","what":"metrics","from":1,"to":2}`:                      "/lang field.range",
-		`{"lang":"traceql","what":"labels","from":1,"to":2}`:                     "/lang lists.not_yet",
-		`{"lang":"traceql","what":"metrics","from":1,"to":2}`:                    "/lang lists.not_yet",
+		`{"lang":"traceql","what":"labels","from":1,"to":2}`:                   "/lang lists.not_yet",
+		`{"lang":"traceql","what":"metrics","from":1,"to":2}`:                  "/lang lists.not_yet",
 		`{"lang":"promql","from":1,"to":2}`:                                    "/what field.required",
 		`{"lang":"promql","what":"all","from":1,"to":2}`:                       "/what field.range",
 		`{"lang":"promql","what":"metrics","to":2}`:                            "/from field.required",

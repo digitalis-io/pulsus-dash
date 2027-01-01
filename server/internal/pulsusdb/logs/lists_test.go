@@ -58,14 +58,14 @@ func TestStagesWithout(t *testing.T) {
 
 func TestCountLabel(t *testing.T) {
 	for _, c := range [][3]string{
-		{`{a="b"}`, ``, `sum by (app) (count_over_time({a="b"} [1h]))`},
-		{`{a="b"}`, ` |= "x"`, `sum by (app) (count_over_time({a="b"} |= "x" | drop __error__, __error_details__ | keep app [1h]))`},
+		{`{a="b"}`, ``, `topk(5, sum by (app) (count_over_time({a="b"} [1h])))`},
+		{`{a="b"}`, ` |= "x"`, `topk(5, sum by (app) (count_over_time({a="b"} |= "x" | drop __error__, __error_details__ | keep app [1h])))`},
 	} {
-		if got, ok := CountLabel(c[0], c[1], "app", 3_600_000); !ok || got != c[2] {
+		if got, ok := CountLabel(c[0], c[1], "app", 5, 3_600_000); !ok || got != c[2] {
 			t.Errorf("%v %s", ok, got)
 		}
 	}
-	if got, ok := CountLabel(`{a="b"}`, "", "k8s.pod", 1000); ok {
+	if got, ok := CountLabel(`{a="b"}`, "", "k8s.pod", 5, 1000); ok {
 		t.Error(got)
 	}
 }
@@ -83,5 +83,24 @@ func TestUsed(t *testing.T) {
 	labels, values := Used(`sum(rate({app="a", env=~"x|y", app!="b"}[5m])) / rate({pod="$pod"}[5m])`)
 	if !slices.Equal(labels, []string{"app", "env", "pod"}) || !slices.Equal(values, [][2]string{{"app", "a"}}) {
 		t.Errorf("%q %q", labels, values)
+	}
+}
+
+// What lines have to be taken apart for a query: those that its parser gets.
+func TestCountParsed(t *testing.T) {
+	for stages, want := range map[string]string{
+		``:                                  ``,
+		` |= "| json" | x="1"`:              ``,
+		` | jsonx="1"`:                      ``,
+		` | json="1"`:                       ``,
+		` | json | x="1"`:                   `sum(count_over_time({a="b"} [1h]))`,
+		" |= `x` | y=\"1\" |logfmt a=\"b\"": "sum(count_over_time({a=\"b\"} |= `x` | y=\"1\" [1h]))",
+		` | pattern "<a> <b>"`:              `sum(count_over_time({a="b"} [1h]))`,
+		` | regexp "(?P<a>x)" | json`:       `sum(count_over_time({a="b"} [1h]))`,
+		` | unpack`:                         `sum(count_over_time({a="b"} [1h]))`,
+	} {
+		if got, ok := CountParsed(`{a="b"}`, stages, 3_600_000); got != want || ok != (want != "") {
+			t.Errorf("%s: %v %s", stages, ok, got)
+		}
 	}
 }

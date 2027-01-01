@@ -379,7 +379,7 @@ func (q *listAsk) countLog(ctx context.Context, f logplan.FieldRef, pattern stri
 	long := l.lines.to - l.lines.from
 	text, ok, by := "", false, f.Name
 	if l.source == pulsusdb.SourceLabel {
-		text, ok = logplan.CountLabel(logSelector(q.m, f.Name, pattern), l.stages, f.Name, long)
+		text, ok = logplan.CountLabel(logSelector(q.m, f.Name, pattern), l.stages, f.Name, headValues+1, long)
 	} else {
 		f.Like, by = pattern, logplan.FieldOf(f)
 		text, ok = logplan.CountValues(logplan.Planned{Query: l.text, Class: logplan.Classify(l.text)}, f, headValues+1, long)

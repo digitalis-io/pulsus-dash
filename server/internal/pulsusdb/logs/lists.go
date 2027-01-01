@@ -87,7 +87,7 @@ func StagesWithout(p Planned, name string) string {
 }
 
 // CountLabel counts the lines of a selector and its stages by a label; ok is false for one that no query can name, or too long a query.
-func CountLabel(selector, stages, label string, rangeMs int64) (query string, ok bool) {
+func CountLabel(selector, stages, label string, top int, rangeMs int64) (query string, ok bool) {
 	if strings.TrimFunc(stages, isSelectorSpace) != "" {
 		stages += " | drop __error__, __error_details__ | keep " + label
 	}
@@ -109,3 +109,6 @@ func Used(text string) (labels []string, values [][2]string) {
 	}
 	return labels, values
 }
+
+// CountParsed counts the lines that the first parser of some stages gets, without running it; ok is false where there is none.
+func CountParsed(selector, stages string, rangeMs int64) (query string, ok bool) { return "", false }

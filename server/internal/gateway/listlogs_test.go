@@ -20,14 +20,17 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
+	"github.com/digitalis-io/pulsus-dash/server/internal/logfields"
 	logplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs"
 )
 
 // logBook is a database of made-up lines, one each everyMs, that works out every query it gets. So what the lists say can be
 // compared with what there is.
 type logBook struct {
+	places  int // of the tenant at the source; 0: as many as there are mostly
 	everyMs int64
 	line    func(i int64) bookLine
+	repeats bool                // after 60 of them
 	more    map[string][]string // values of labels whose lines are of another time
 	ids     string              // a label that is left out of those with numbers
 	fails   func(kind, query string) int
@@ -130,7 +133,7 @@ func compiledOnce(text string) *regexp.Regexp {
 // count is how many lines of (from, to] pass, by a name; "" counts all.
 func (b *logBook) count(query, by string, from, to int64) map[string]int64 {
 	out, times := map[string]int64{}, int64(1)
-	if n := (to - from) / b.everyMs; n > 10_000 && n%60 == 0 { // the lines are the same again after 60, but for their user
+	if n := (to - from) / b.everyMs; b.repeats && n > 10_000 && n%60 == 0 { // the lines are the same again after 60, but for their user
 		to, times = from+60*b.everyMs, n/60
 	}
 	for i := from/b.everyMs + 1; i*b.everyMs <= to; i++ {
@@ -149,6 +152,8 @@ func (b *logBook) serve(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(query, "sum(") {
 			kind = "parts"
 		}
+	} else if kind == "count" && strings.HasPrefix(query, "sum(") {
+		kind = "total"
 	}
 	b.mu.Lock()
 	b.asked = append(b.asked, kind+" "+query)
@@ -220,15 +225,24 @@ func (b *logBook) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		name := map[bool]string{true: "detectedLabels", false: "data"}[kind == "numbers"]
 		writeJSONBody(w, `{"status":"success","`+name+`":[`+strings.Join(rows, ",")+`]}`)
+	case "total":
+		q, d := inner()
+		vector("vector", []string{fmt.Sprintf(`{"metric":{},"value":[1,"%d"]}`, b.count(q, "", ms("time")-d, ms("time"))[""])})
 	case "count":
 		q, d := inner()
 		by := bookBy.FindStringSubmatch(query)[1]
-		for v, n := range b.count(q, by, ms("time")-d, ms("time")) {
+		for _, x := range mostOf(b.count(q, by, ms("time")-d, ms("time"))) {
+			v, n := x.Value, x.Lines
 			rows = append(rows, fmt.Sprintf(`{"metric":{%q:%q},"value":[1,"%d"]}`, by, v, n))
 		}
 		if top, _, ok := strings.Cut(strings.TrimPrefix(query, "topk("), ","); ok {
 			n, _ := strconv.Atoi(top)
 			rows = rows[:min(len(rows), cmp.Or(n, len(rows)))]
+		}
+		if len(rows) > 500 { // as the source does
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"status":"error","errorType":"bad_data","error":"maximum of series (500) reached for a single query"}`))
+			return
 		}
 		vector("vector", rows)
 	case "parts":
@@ -256,6 +270,14 @@ func (b *logBook) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func mostOf(of map[string]int64) (out []logfields.Value) {
+	for v, n := range of {
+		out = append(out, logfields.Value{Value: v, Lines: n})
+	}
+	logfields.SortValues(out)
+	return out
+}
+
 func (b *logBook) fail(f func(kind, query string) int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -280,8 +302,10 @@ type bookVisit struct {
 
 func visitBook(t *testing.T, b *logBook) *bookVisit {
 	t.Helper()
-	b.everyMs, b.line = cmp.Or(b.everyMs, 1000), shopLine
-	v := visitLogsOf(t, b.serve)
+	if b.everyMs = cmp.Or(b.everyMs, 1000); b.line == nil {
+		b.line, b.repeats = shopLine, true
+	}
+	v := visitLogsOf(t, b.serve, b.places)
 	v.a.q.d.BoardLogQueries = boardQueries()
 	return &bookVisit{v, b}
 }
@@ -331,6 +355,14 @@ func (v *bookVisit) read(what string, want ...string) {
 	v.b.asked = nil
 }
 
+// orNone is a word of an answer, if it is there.
+func orNone[T ~string](word *T) T {
+	if word == nil {
+		return ""
+	}
+	return *word
+}
+
 func signOf(c *api.ListCount) string {
 	if c == nil {
 		return "?"
@@ -342,7 +374,7 @@ func signOf(c *api.ListCount) string {
 func listing(l api.ListValuesResponse) string {
 	out := string(l.Listed)
 	if l.Reason != nil {
-		out += " " + string(*l.Reason)
+		out += " " + string(orNone(l.Reason))
 	}
 	out += ":"
 	for _, x := range l.Items[:min(len(l.Items), 12)] {
@@ -352,7 +384,7 @@ func listing(l api.ListValuesResponse) string {
 		}
 	}
 	if l.Why != nil {
-		out += " " + string(*l.Why)
+		out += " " + string(orNone(l.Why))
 	}
 	return out
 }
@@ -407,9 +439,9 @@ func TestListsLogLabels(t *testing.T) {
 	v.want("a text", shortNames(v.names("labels", "", `,"find":"O"`)), "all: host=1000 pod=1001+")
 	v.want("certain ones", shortNames(v.names("labels", "", `,"only":["pod","nope"]`)), "all: pod=1001+")
 	v.read("from the list that is there")
-	v.want("under a query", shortNames(v.names("labels", `{env="test"} |= "x"`, "")), "all: app=3 env=1")
+	v.want("under a query", shortNames(v.names("labels", `{env="test"} |= "x"`, "")), "all: app=3 env=?")
 	v.read("under a query", "labels", "numbers")
-	v.want("with another word", shortNames(v.names("labels", `{env="test"} |= "y"`, "")), "all: app=3 env=1")
+	v.want("with another word", shortNames(v.names("labels", `{env="test"} |= "y"`, "")), "all: app=3 env=?")
 	v.read("the streams are the same")
 	v.want("without waiting", shortNames(v.names("labels", `{env="prod"}`, `,"wait":false`)), "some: gone=? host=?")
 	v.read("without waiting")
@@ -435,7 +467,7 @@ func TestListsLogLabelsOfASlowSource(t *testing.T) {
 	v.now = v.now.Add(6 * time.Minute) // another time of the grid, and the pause is over
 	v.b.fail(failing("labels", "", 504))
 	l = v.names("labels", "", "")
-	if shortNames(l) != "some: app=3 env=2" || *l.Reason != api.ListReasonSlow || l.RetryAt == nil {
+	if shortNames(l) != "some: app=3 env=2" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {
 		t.Errorf("%s %+v", shortNames(l), l)
 	}
 	v.read("late", "labels", "numbers")
@@ -482,7 +514,7 @@ func TestListsLogValuesOfALabel(t *testing.T) {
 
 // Without a count the values stand, and say why; the source rests, and others go on.
 func TestListsLogValuesNotCounted(t *testing.T) {
-	for code, why := range map[int]string{504: "slow", 422: "refused", 429: "failed", 400: "failed"} {
+	for code, why := range map[int]string{504: "slow", 422: "refused", 429: "failed", 400: "refused"} {
 		v := visitBook(t, &logBook{fails: failing("count", "(app)", code)})
 		want := "all: a0=? a1=? a2=? " + why
 		v.now = v.now.Add(10 * time.Second)
@@ -579,7 +611,7 @@ func TestListsLogValuesOfAField(t *testing.T) {
 	v := visitBook(t, &logBook{})
 	first := shopLine(fromMs/1000 + 1).fields["user"]
 	l := v.values("user", "line", query, "")
-	if l.Listed != "some" || *l.Why != api.ListNumbersWhyManyValues || len(l.Items) != 10 || l.Items[0].Count.Is != api.ListCountIsAbout || l.Total.N < 900 || l.Total.Is != api.ListCountIsAtLeast {
+	if l.Listed != "some" || orNone(l.Why) != api.ListNumbersWhyManyValues || len(l.Items) != 10 || l.Items[0].Count.Is != api.ListCountIsAbout || l.Total.N < 900 || l.Total.Is != api.ListCountIsAtLeast {
 		t.Errorf("%s %+v", listing(l), l.Total)
 	}
 	v.read("an id", theSample...)
@@ -589,7 +621,7 @@ func TestListsLogValuesOfAField(t *testing.T) {
 		t.Errorf("two letters: %s", listing(l))
 	}
 	v.read("two letters")
-	if l = v.values("user", "line", query, `,"find":"u17"`); l.Listed != "some" || *l.Reason != api.ListReasonMany || l.Total.N != 1001 || l.Items[0].Count.Is != api.ListCountIsExact {
+	if l = v.values("user", "line", query, `,"find":"u17"`); l.Listed != "some" || orNone(l.Reason) != api.ListReasonMany || l.Total.N != 500 || l.Items[0].Count.Is != api.ListCountIsExact {
 		t.Errorf("too many that fit: %s %+v", listing(l), l.Total)
 	}
 }
