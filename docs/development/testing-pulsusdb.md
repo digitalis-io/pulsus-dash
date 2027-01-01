@@ -133,7 +133,7 @@ HTTP server notices that the client went away only once the body was read.
 ## In the dev stack: the generator
 
 `cmd/pulsus-fake` (`--listen`, default `localhost:9091`; `--transcripts DIR`, default the embedded
-set; `--generate`, default `true`; `--traces`, default `true`, [below](#made-up-traces); `--control`, default `false`, [below](#in-the-e2e-suite-control-mode)) serves the fake for `make dev-up` ([dev stack](dev-stack.md)).
+set; `--generate`, default `true`; `--traces`, default `true`, [below](#made-up-traces); `--lists`, off by default, [below](#made-up-lists-of-any-size); `--control`, default `false`, [below](#in-the-e2e-suite-control-mode)) serves the fake for `make dev-up` ([dev stack](dev-stack.md)).
 With the generator on, an unmatched `/api/v1/query_range` or `/api/v1/query` gets one series
 `{fake="generated"}` with the value `sin(t / 600)` (t in seconds) on the request's grid or at its
 time, and `X-Pulsus-Query-Id: fake-generated`, so any query draws a line. It writes one JSON log
@@ -180,6 +180,44 @@ and a value of another type than the field's (`status = "error"`). As at the sou
 
 `wire/fixtures/trace-lines/*.ndjson` are four of these traces as our own API sends them (`TraceLine`,
 [ADR-0099](../../designs/adr/0099-one-trace-as-columns-in-lines.md)). The stub shows them. After a change of the generator: `go test ./internal/pulsusfake/tracegen -update` in `server/`.
+
+## Made-up lists of any size
+
+`internal/pulsusfake/listgen` makes up sources for the lists of metrics, labels and values, to find out how they behave at a source that
+nobody has at hand. What there is follows from a rule, so that 100 million series need no more memory than a million metrics do, and every answer is that of a source
+that held each series (`TestAnswersAreTrue` compares them). Three sources are ready:
+
+| Source | Metrics | Series | Labels |
+|---|---|---|---|
+| `Small` | 7,000 | 430,000 | 557, with 3,000 values at most |
+| `Large` | 1,000,000 | 100 million, 5 million of them of one metric, number 500,000 | 200: `env` has 3 values on 5 million series, `user` a million on 4 million, `pod` 10 million on all |
+| `Skewed` | 20,000, each of over 500 series | 50 million | 200 |
+
+**Each read takes its time.** What it costs is reckoned from single reads of a source of 433,000 series in December 2026, by how much it goes through
+(`cost.go`); nothing larger was measured. All names of `Large` take 30 s, the values of `env` 4.5 s, a part of a name in `user` 8.4 s, and the values of `pod` 90 s.
+
+**It refuses and stays silent as the source does:** a pattern of names that finds over 1,000, or looks at over 200,000 names and series, is 422; `limit` cuts the answer and not the
+work; a read ends with 503 after two minutes; values of logs come without a limit, and labels whose values are all numbers or ids have no number; values of an attribute under a query are
+those of the newest steps alone, and nothing says so. When the one who asked has left, the source works on.
+
+It answers names, labels, values, series, types, the numbers of series, two queries for the highest of a metric, the labels and values of logs and the attributes and values of traces.
+
+```go
+src := listgen.NewSource(listgen.Large(), listgen.Options{Faster: 20, On: func(r *listgen.Read) { /* change r.Cost, r.Status or r.Lost */ }})
+```
+
+| Option or method | Meaning |
+|---|---|
+| `Faster` | every read, and the source's own limit, is so many times shorter. A test that uses 20 makes the limits of our server 20 times shorter too |
+| `Slower` | each read costs so many times more; `Large` at 4 doesn't answer most questions in time |
+| `On` | sees each read before its time passes, and may make it late, refuse it or break the connection |
+| `Now` | the time of the source, for the numbers of series |
+| `Reads()`, `Reset()` | what was read, with what it cost, and whether the one who asked left |
+| `Working()` | how many reads the source works on now and did at most, with those that nobody waits for |
+
+`New(Spec)` makes another one, and `SmallWith(lives)` is `Small` with metrics that began or ended: as at the source, a metric is there in every hour that the time range touches.
+
+`pulsus-fake --lists small|large|skewed` answers from one, after any transcript that matches, at the speed of the real thing; `--lists-slower 4` makes it four times slower.
 
 ## Sending made-up traces to a real source
 
