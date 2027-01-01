@@ -278,6 +278,13 @@ func mostOf(of map[string]int64) (out []logfields.Value) {
 	return out
 }
 
+// forget lets the next read begin with what is asked from now on.
+func (b *logBook) forget() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.asked = nil
+}
+
 func (b *logBook) fail(f func(kind, query string) int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -646,7 +653,7 @@ func TestListsLogLevel(t *testing.T) {
 	// A page that asks for a sample that was late for a list gets the source's error, and no other.
 	late.b.fail(func(string, string) int { return 504 })
 	late.values("status", "line", `{env="test"}`, "")
-	late.b.asked = nil
+	late.b.forget()
 	if rec := late.ask(late.a.serveFields, fieldsPath, fmt.Sprintf(`{"query":"{env=\"test\"}","shared":true,"from":%d,"to":%d}`, late.now.UnixMilli()-3_600_000, late.now.UnixMilli())); rec.Code != 504 {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
@@ -686,7 +693,7 @@ func TestListsLogsApartFromMetrics(t *testing.T) {
 	v := visitBook(t, &logBook{more: map[string][]string{"pod": numbered("p", 1001)}})
 	v.names("labels", "", "")
 	v.values("pod", "label", "", "")
-	v.b.asked = nil
+	v.b.forget()
 	to := v.now.UnixMilli()
 	v.ask(v.a.prom.serveValuesOf, listValuesPath, fmt.Sprintf(`{"lang":"promql","from":%d,"to":%d,"of":{"name":"pod"}}`, to-3_600_000, to))
 	if len(v.b.asked) == 0 || !strings.HasPrefix(v.b.asked[0], "values") {
@@ -700,7 +707,7 @@ func TestListsLogOfOneWhoLeaves(t *testing.T) {
 	v := visitBook(t, &logBook{})
 	v.values("app", "label", "", `,"limit":1`)
 	v.b.hold = hold
-	v.b.asked = nil
+	v.b.forget()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	body := fmt.Sprintf(`{"lang":"logql","from":%d,"to":%d,"query":"{env=\"prod\"}","of":{"name":"detected_level","source":"metadata"}}`, fromMs, toMs)

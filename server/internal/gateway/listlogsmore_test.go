@@ -78,7 +78,7 @@ func TestListsLogFiveHundred(t *testing.T) {
 			if numbers != c.numbers {
 				t.Errorf("%d of %s: %d have numbers", c.values, name, numbers)
 			}
-			v.b.asked = nil
+			v.b.forget()
 			v.values(name, source, query, "")
 			v.read("again")
 			if l := v.values(name, source, query, `,"find":"P0497"`); len(l.Items) != 1 || l.Listed != "all" || signOf(l.Items[0].Count) < "1" || signOf(l.Items[0].Count) > "99" {
@@ -98,7 +98,8 @@ func TestListsLogPausesApart(t *testing.T) {
 	v.values("env", "label", "", "")
 	v.values("detected_level", "metadata", query, "")
 	v.b.fail(nil)
-	v.back, v.b.asked = 0, nil
+	v.back = 0
+	v.b.forget()
 	for what, got := range map[string]string{"labels": string(v.names("labels", "", "").Listed), "level": string(v.values("detected_level", "metadata", query, "").Listed),
 		"values": string(v.values("env", "label", "", "").Listed), "fields": shortNames(v.names("fields", query, ""))[:5]} {
 		if got != "all" && got != "some:" {
@@ -133,7 +134,7 @@ func TestListsLogPausesApart(t *testing.T) {
 		return string(orNone(l.Why))
 	}
 	v.names("fields", query, "")
-	v.b.asked = nil
+	v.b.forget()
 	v.want("late", find("u17672256"), "slow")
 	v.want("late, again", find("u17672256"), "slow")
 	v.read("once", "count")
@@ -142,7 +143,7 @@ func TestListsLogPausesApart(t *testing.T) {
 	v.b.fail(failing("count", "(?i)", 504))
 	v.want("a third", find("u17672271"), "slow")
 	v.want("a fourth", find("u17672272"), "slow")
-	v.b.asked = nil
+	v.b.forget()
 	v.b.fail(nil)
 	v.want("the field rests", find("u17672273"), "slow")
 	v.read("the field rests")
@@ -157,7 +158,7 @@ func TestListsLogSearchesApart(t *testing.T) {
 	for _, text := range []string{"p000", "p001", "p002"} {
 		v.values("pod", "label", "", `,"find":"`+text+`"`)
 	}
-	v.b.asked = nil
+	v.b.forget()
 	v.values("pod", "label", "", `,"find":"p003"`)
 	v.read("the label rests then")
 	v.b.fail(nil)
@@ -174,7 +175,7 @@ func TestListsLogLinesToParse(t *testing.T) {
 	v.read("certain values")
 	v.want("a field", string(orNone(v.values("shop", "line", `{env=~".+"} | json | status="502"`, "").Why)), "many_lines")
 	v.read("a field", theSample...)
-	v.b.asked = nil
+	v.b.forget()
 	v.want("without a parser", listing(v.values("app", "label", `{env=~".+"}`, "")), "all: a0=240000 a1=240000 a2=240000")
 	v.read("without a parser", "count")
 	few := visitBook(t, &logBook{})
@@ -276,7 +277,7 @@ func TestListsLogOnePlace(t *testing.T) {
 	if l.Listed != "some" || orNone(l.Reason) != api.ListReasonSlow || l.RetryAt == nil {
 		t.Errorf("%+v", l)
 	}
-	v.b.asked = nil
+	v.b.forget()
 	v.names("fields", `{env=~".+"}`, "")
 	v.read("it rests")
 }
