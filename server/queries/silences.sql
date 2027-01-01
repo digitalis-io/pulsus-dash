@@ -14,11 +14,12 @@ SELECT pg_advisory_xact_lock_shared(hashtextextended('pulsus.silences:' || sqlc.
 -- name: SilenceClock :one
 SELECT clock_timestamp()::timestamptz AS at;
 
--- ActiveSilences are those with a window at now, and when that window ends.
+-- ActiveSilences are those with a window at now, when that window ends, and since when the silence holds as it is now: the start of the
+-- window, or its last change after that.
 -- name: ActiveSilences :many
 SELECT s.id, s.uid, s.etag, s.scope::text AS scope, s.schedule::text AS schedule, s.alert_keys, s.reason, s.created_by_kind, s.created_by,
-  w.ends_at::timestamptz AS ends_at
-FROM (SELECT x.silence_id, max(x.ends_at) AS ends_at FROM silence_windows x WHERE x.org_id = sqlc.arg(org_id)
+  w.ends_at::timestamptz AS ends_at, greatest(w.starts_at, s.updated_at)::timestamptz AS since
+FROM (SELECT x.silence_id, min(x.starts_at) AS starts_at, max(x.ends_at) AS ends_at FROM silence_windows x WHERE x.org_id = sqlc.arg(org_id)
     AND x.ends_at > sqlc.arg(now)::timestamptz AND x.starts_at <= sqlc.arg(now)::timestamptz GROUP BY x.silence_id) w
 JOIN silences s ON s.org_id = sqlc.arg(org_id) AND s.id = w.silence_id AND s.ended_at IS NULL
 ORDER BY s.uid COLLATE "C";
@@ -239,3 +240,73 @@ ORDER BY look_at LIMIT sqlc.arg(n)::int;
 -- name: SetLook :exec
 UPDATE notify_groups SET look_at = sqlc.narg(look_at), muted_by = sqlc.narg(muted_by)::uuid[]
 WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);
+
+-- NextEpisodes are the episodes that follow those of the alerts that end at ends without a break, however many, in whatever group they have
+-- a copy, each once.
+-- name: NextEpisodes :many
+WITH RECURSIVE f(k, at) AS (
+  SELECT u.k, u.e FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(ends)::timestamptz[])) AS u(k, e)
+  UNION SELECT a.alert_key, a.ends_at FROM f JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = f.k AND a.starts_at = f.at
+    AND a.ends_at IS NOT NULL)
+SELECT DISTINCT a.alert_key, a.starts_at, a.state FROM f JOIN notify_alerts a ON a.org_id = sqlc.arg(org_id) AND a.alert_key = f.k AND a.starts_at = f.at;
+
+-- The marks of silenced alerts: what people see. No decision reads them.
+
+-- OpenEpisodes are the alerts that run, each once, as the dispatcher knows them.
+-- name: OpenEpisodes :many
+SELECT DISTINCT ON (a.alert_key) a.alert_key, a.starts_at, a.state, a.labels FROM notify_alerts a
+WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL ORDER BY a.alert_key, a.starts_at DESC;
+
+-- OpenMarks are the marks without an end, with the end of the window that each began in.
+-- name: OpenMarks :many
+SELECT m.rule_id, m.labels_hash, m.starts_at, m.state, m.silence_id, m.muted_from,
+  (SELECT w.ends_at FROM silence_windows w WHERE w.org_id = m.org_id AND w.silence_id = m.silence_id AND w.starts_at <= m.muted_from
+    ORDER BY w.starts_at DESC LIMIT 1) AS window_end
+FROM silenced_alerts m WHERE m.org_id = sqlc.arg(org_id) AND m.muted_to IS NULL;
+
+-- RunEnds are the ends of runs of alerts in one state: by their copies, or by the history once no group has one any more; NULL for one that lasts, or that ends
+-- after before. A pause ends none.
+-- name: RunEnds :many
+SELECT u.n::bigint AS n, (CASE WHEN c.n > 0 THEN c.at ELSE
+  (SELECT min(t.at) FROM (SELECT x.at FROM alert_transitions x WHERE x.org_id = sqlc.arg(org_id) AND x.rule_id = u.r AND x.labels_hash = u.h
+    AND x.at > u.s AND x.at < u.b AND x.kind = 'state' AND x.to_state <> u.st AND x.to_state <> 'paused' OFFSET 0) t) END)::timestamptz AS ends_at
+FROM ROWS FROM (unnest(sqlc.arg(alert_keys)::bytea[]), unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]),
+  unnest(sqlc.arg(states)::text[]), unnest(sqlc.arg(befores)::timestamptz[])) WITH ORDINALITY AS u(k, r, h, s, st, b, n)
+CROSS JOIN LATERAL (SELECT count(*) AS n, max(a.ends_at) AS at FROM notify_alerts a
+  WHERE a.org_id = sqlc.arg(org_id) AND a.alert_key = u.k AND a.starts_at = u.s AND a.state = u.st) c;
+
+-- CloseMark ends a mark; one statement for each, so that the plan doesn't depend on how many there are. IS TRUE: see OpenNewMarks.
+-- name: CloseMark :batchexec
+UPDATE silenced_alerts SET muted_to = sqlc.arg(muted_to)::timestamptz WHERE org_id = sqlc.arg(org_id) AND rule_id = sqlc.arg(rule_id) AND labels_hash = sqlc.arg(labels_hash)
+  AND (silence_id = sqlc.arg(silence_id)) IS TRUE AND starts_at = sqlc.arg(starts_at) AND state = sqlc.arg(state) AND muted_from = sqlc.arg(muted_from);
+
+-- DropMark deletes a mark that has no time in it.
+-- name: DropMark :batchexec
+DELETE FROM silenced_alerts WHERE org_id = sqlc.arg(org_id) AND rule_id = sqlc.arg(rule_id) AND labels_hash = sqlc.arg(labels_hash)
+  AND (silence_id = sqlc.arg(silence_id)) IS TRUE AND starts_at = sqlc.arg(starts_at) AND state = sqlc.arg(state) AND muted_from = sqlc.arg(muted_from);
+
+-- OpenNewMarks writes marks that begin at froms, but never before the end of the last one of the same alert and silence: under a leader whose clock is
+-- behind the last one's a run can take the place, and the start, of the one before. IS TRUE keeps the planner to the primary key: for a table that it
+-- has no statistics of it would take the index by silence, and read all marks of a broad one for each new one.
+-- name: OpenNewMarks :exec
+INSERT INTO silenced_alerts (org_id, rule_id, labels_hash, starts_at, state, silence_id, muted_from)
+SELECT sqlc.arg(org_id)::uuid, u.r, u.h, u.s, u.st, u.i, greatest(u.f, (SELECT max(m.muted_to) FROM silenced_alerts m WHERE m.org_id = sqlc.arg(org_id)
+  AND m.rule_id = u.r AND m.labels_hash = u.h AND (m.silence_id = u.i) IS TRUE))
+FROM ROWS FROM (unnest(sqlc.arg(rule_ids)::uuid[]), unnest(sqlc.arg(labels_hashes)::bytea[]), unnest(sqlc.arg(starts)::timestamptz[]),
+  unnest(sqlc.arg(states)::text[]), unnest(sqlc.arg(silence_ids)::uuid[]), unnest(sqlc.arg(froms)::timestamptz[])) AS u(r, h, s, st, i, f)
+ON CONFLICT DO NOTHING;
+
+-- PruneMarks deletes at most n marks that ended before the organisation's alert history begins.
+-- name: PruneMarks :execrows
+DELETE FROM silenced_alerts d WHERE d.org_id = sqlc.arg(org_id) AND (d.rule_id, d.labels_hash, d.silence_id, d.starts_at, d.state, d.muted_from) IN (
+  SELECT m.rule_id, m.labels_hash, m.silence_id, m.starts_at, m.state, m.muted_from FROM silences s
+  JOIN silenced_alerts m ON m.org_id = s.org_id AND m.silence_id = s.id AND m.muted_from < pulsus_floor('alert_history') AND m.muted_to < pulsus_floor('alert_history')
+  WHERE s.org_id = sqlc.arg(org_id) LIMIT sqlc.arg(n)::int);
+
+-- PruneSilences deletes, with their windows, at most n silences whose last window ended before that and that no mark names. One that waits for
+-- the leader's wake stays.
+-- name: PruneSilences :execrows
+DELETE FROM silences d WHERE d.org_id = sqlc.arg(org_id) AND d.last_end < pulsus_floor('alert_history') AND NOT d.wake_pending AND d.id IN (
+  SELECT s.id FROM silences s WHERE s.org_id = sqlc.arg(org_id) AND s.last_end < pulsus_floor('alert_history') AND NOT s.wake_pending
+    AND NOT EXISTS (SELECT 1 FROM silenced_alerts m WHERE m.org_id = s.org_id AND m.silence_id = s.id)
+  ORDER BY s.last_end LIMIT sqlc.arg(n)::int);

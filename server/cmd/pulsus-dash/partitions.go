@@ -141,7 +141,8 @@ func pruneAll(ctx context.Context, jobs jobPruner, disp dispatchPruner, ret rete
 		logger.ErrorContext(ctx, "alerting_dispatch_prune_failed", "error", err.Error())
 	} else {
 		logger.InfoContext(ctx, "dispatch state pruned", "events", c.Events, "nflog", c.Nflog, "lineages", c.Lineages, "episodes", c.Episodes,
-			"pause_spans", c.PauseSpans, "rate_buckets", c.RateBuckets, "digests", c.Digests, "route_fallbacks", c.RouteFallbacks)
+			"pause_spans", c.PauseSpans, "rate_buckets", c.RateBuckets, "digests", c.Digests, "route_fallbacks", c.RouteFallbacks,
+			"silence_marks", c.SilenceMarks, "silences", c.Silences)
 	}
 	if _, err := ret.Converge(ctx); err != nil {
 		logger.ErrorContext(ctx, "retention_converge_failed", "error", err.Error())

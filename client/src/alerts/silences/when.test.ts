@@ -7,6 +7,7 @@ import {
   endOf,
   fromNow,
   fromSchedule,
+  holdsUntil,
   lengthOf,
   morningAfter,
   moved,
@@ -389,5 +390,30 @@ describe('changes', () => {
     const series = fromSchedule(repeat({ firstDay: '2026-01-01', lastDay: '2026-02-01' }), 'UTC');
     expect(nextWindow(series, NOW)).toBeNull();
     expect(nextWindow(again(series, NOW), NOW)?.start).toBe(at('2026-12-31 10:00'));
+  });
+});
+
+describe('until when it holds from now on', () => {
+  const until = (r: Partial<SilenceRepeat>, now: string): string | null => {
+    const ms = holdsUntil(fromSchedule(repeat(r), 'UTC'), at(now));
+    return ms === null ? null : text(ms);
+  };
+  const whole = { start: '00:00', end: '24:00' };
+
+  it('goes on over times that follow within a quarter of an hour, which the server joins', () => {
+    const week = { ...whole, unit: 'week' as const, weekdays: ['thu', 'fri', 'sat'] as const };
+    expect(until({ ...week, weekdays: [...week.weekdays] }, '2027-01-07 12:00')).toBe(
+      '2027-01-10 00:00',
+    );
+    expect(until(whole, '2027-01-20 12:00')).toBe('2027-02-01 00:00');
+    expect(until({ start: '10:00', end: '09:46' }, '2027-01-30 12:00')).toBe('2027-02-01 09:46');
+  });
+
+  it('ends where a quarter of an hour or more is left', () => {
+    expect(until({}, '2027-01-07 10:30')).toBe('2027-01-07 11:00');
+    expect(until({ start: '10:00', end: '09:45' }, '2027-01-07 12:00')).toBe('2027-01-08 09:45');
+    expect(until({}, '2027-01-07 11:30')).toBeNull();
+    // It begins later, though soon.
+    expect(until({}, '2027-01-07 09:50')).toBeNull();
   });
 });

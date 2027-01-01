@@ -102,7 +102,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [set],
   );
-  const query = useTextQuery(q, setQuery, editor, tenant, undefined, readAsked);
+  const query = useTextQuery(q, null, setQuery, editor, tenant, undefined, readAsked);
   const { draft, act, run: runText, undo, redo } = query;
   const isDirty = useDraft(draft, (d) => asked(d) !== q);
   const typed = useDraft(draft, (d) => d);

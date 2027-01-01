@@ -164,6 +164,7 @@ type PruneDispatchCounts struct {
 	RateBuckets, Digests              int64 // rate logs unwritten for 24 h; digests no longer pending (#633)
 	RouteFallbacks                    int64 // incident route fallback records older than 7 days (#694)
 	Sources, RuleRoutes               int64 // inhibition source versions before the floor; stale rule routes (#635)
+	SilenceMarks, Silences            int64 // marks of silenced alerts, and silences, older than the alert history (ADR-0098)
 }
 
 func optInt8(p *int64) pgtype.Int8 {

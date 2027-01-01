@@ -38,9 +38,15 @@ type metrics struct {
 	// ownership views not available, by reason.
 	ownerReceiver    *prometheus.CounterVec
 	ownerUnavailable *prometheus.CounterVec
-	// The silences' (ADR-0098): the active ones that this release can't read, and how late the oldest look is.
-	unreadable  prometheus.Gauge
-	lookOverdue prometheus.Gauge
+	// The silences' (ADR-0098): the active ones, those of them that this release can't read, how late the oldest look is, the alerts that nobody
+	// is told of now, those told after a silence, and what failed: the reads of the silences at a deadline or a look, and the marks.
+	active         prometheus.Gauge
+	unreadable     prometheus.Gauge
+	lookOverdue    prometheus.Gauge
+	muted          *prometheus.GaugeVec
+	unmuted        prometheus.Counter
+	silencesFailed prometheus.Counter
+	marksFailed    prometheus.Counter
 }
 
 func newMetrics(reg prometheus.Registerer) (*metrics, error) {
@@ -93,6 +99,16 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 		ownerUnavailable: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "dash_alerting_owner_view_unavailable_total",
 			Help: "Ownership views not available to an owner-of-origin pass, by reason: error, timeout, busy (the previous call has not returned)."},
 			[]string{"reason"}),
+		active: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_silences_active",
+			Help: "Silences in effect now, without those that this release cannot read."}),
+		muted: prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "dash_alerting_muted_alerts",
+			Help: "Alerts that nobody is told of now, by what holds them back (silence)."}, []string{"by"}),
+		unmuted: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_unmuted_total",
+			Help: "Alerts told, for the first time or again, after a silence held them back."}),
+		silencesFailed: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_silence_read_failed_total",
+			Help: "Decisions put off because the silences could not be read."}),
+		marksFailed: prometheus.NewCounter(prometheus.CounterOpts{Name: "dash_alerting_silence_marks_failed_total",
+			Help: "Failed attempts to write which alerts are silenced, as people see it. No message depends on it."}),
 		unreadable: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_silences_unreadable",
 			Help: "Active silences that this release cannot read: they mute nothing, their alerts are sent."}),
 		lookOverdue: prometheus.NewGauge(prometheus.GaugeOpts{Name: "dash_alerting_look_overdue_seconds",
@@ -104,12 +120,13 @@ func newMetrics(reg prometheus.Registerer) (*metrics, error) {
 	for _, r := range []string{fallbackNoIncident, fallbackHoldExpired} {
 		m.incFallback.WithLabelValues(r)
 	}
+	m.muted.WithLabelValues("silence")
 	if reg == nil {
 		return m, nil
 	}
 	for _, c := range []prometheus.Collector{m.groups, m.sent, m.jobs, m.skipped, m.deferred, m.failed, m.lag, m.pending, m.deferCut, m.cutover, m.chunks, m.frozen, m.hbEnqueued,
 		m.coalesced, m.digestJobs, m.hostUnknown, m.limitsActive, m.incFallback, m.incHold,
-		m.ownerReceiver, m.ownerUnavailable, m.unreadable, m.lookOverdue} {
+		m.ownerReceiver, m.ownerUnavailable, m.active, m.unreadable, m.lookOverdue, m.muted, m.unmuted, m.silencesFailed, m.marksFailed} {
 		if err := reg.Register(c); err != nil {
 			return nil, err
 		}

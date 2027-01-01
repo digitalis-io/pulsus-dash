@@ -12,7 +12,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | Module | What it does |
 |---|---|
 | `explore/logs/useLogQuery.ts` | `apply(edits)`, `run(text)`, `undo()`, `redo()` over the draft and the address |
-| `explore/query/steps.ts` | The queries that ran, for Undo and Redo |
+| `explore/query/steps.ts` | The queries that ran, for Undo and Redo, and which [saved query](prom-page.md#saved-queries) each is of |
 | `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |

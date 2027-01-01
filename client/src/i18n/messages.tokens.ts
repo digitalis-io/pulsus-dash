@@ -69,7 +69,7 @@ export const tokensMessages = {
   // One's own.
   'mine.title': 'Access tokens',
   'mine.body':
-    'With a token of your own a program acts as you, and can open your Personal boards. For anything that has to go on without you, an administrator makes a service account.',
+    'With a token of your own a program acts as you, and can open your Personal boards and saved queries. For anything that has to go on without you, an administrator makes a service account.',
   'mine.empty': 'You have no tokens.',
   'mine.new': 'New token…',
   'mine.close': 'Close',
@@ -104,7 +104,8 @@ export const tokensMessages = {
   // Dialogs: a new token.
   'new.title': 'New token',
   'new.nameHint': 'Where it is used, such as “production” or “laptop”.',
-  'new.mine': 'It acts as you: it opens your Personal boards too.',
+  'new.mine':
+    'It acts as you: it opens your Personal boards too. With any role it can also save, change and delete your Personal saved queries.',
   'new.ownerRole': 'Its owner is {role}, and a token can’t do more.',
   'new.ownRole': 'Your role is {role}, and a token can’t do more.',
   'new.expiry': 'Expires after',

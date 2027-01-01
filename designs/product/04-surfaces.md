@@ -647,7 +647,7 @@ Opening one MUST show what was saved; the time range stays the page's. A change 
 *Acceptance:* Given a query saved as Personal by one user, when a second user, an administrator too, lists the saved queries or opens it, then it isn't
 there; when its owner shares it, then the second user finds it and opens the same.
 
-> **Note (2026-12-31):** the store, the service and the routes are there ([T11](../technical/T11-postgres-schema.md) §4.3, [T06](../technical/T06-bff-architecture.md) T06-030); no page yet.
+> **Note (2026-12-31):** stored as [T11](../technical/T11-postgres-schema.md) §4.3 says; which one a page is of, through Undo and links: [T09](../technical/T09-query-editors.md) T09-022.
 
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
@@ -781,7 +781,7 @@ Mockup: [08-traces-workbench](../mockups/08-traces-workbench.svg), replaced by t
 | Page | Contents |
 |---|---|
 | Find | The conditions as chips and the TraceQL text, one query; a list by any attribute, those that need a look first; requests by time and duration, counted; what is different about the selected ones; their traces |
-| One trace | A sentence that says who held the request; a lane for each value of the attribute that splits it; the chain of waiting at a moment; the details of a step |
+| One trace | A sentence that says who held the request; a lane for each value of the attribute that splits it; who held it at a moment; the details of a step with the steps that called it |
 | Two traces | Both paths on one scale, bands between the same steps, the steps by how much they changed |
 | Map | Who calls whom, and what fails or is slow |
 

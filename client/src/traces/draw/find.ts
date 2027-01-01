@@ -1,5 +1,5 @@
 /** Which steps are where: those of a lane in sight, who held at a moment, what is under the pointer. */
-import { BLOCK, type TraceFacts } from '../read/protocol';
+import { BLOCK, FLAG, type TraceFacts } from '../read/protocol';
 import { nsOf, pathBox, trackBox, type Rows, type Scene, type Sight } from './scene';
 
 /** The first place of `of` from `lo` to `hi` for which `is` holds; `hi` for none. All after it hold, too. */
@@ -93,29 +93,19 @@ export function atWork(s: Scene, ns: number, holder: number): { n: number; lanes
   return { n, lanes };
 }
 
-/** The first step down to `i`. */
-export function chainOf(s: Scene, i: number): number[] {
-  const out: number[] = [];
-  for (let k = i; k >= 0; k = s.cols.parent[k] ?? -1) out.push(k);
-  if (s.cols.madeUp) out.pop();
-  return out.reverse();
-}
-
 /**
- * How long each step of a chain has waited in all until `ns`, the first one first: the time since it began, or since the one
- * that called it did if that is later by the clocks, less what it held itself.
+ * Who called a step, the first one first. It ends at one whose caller wasn't received, or that is among its own callers: such a
+ * one only hangs under the first step. `known`: it goes up to a step that nobody called.
  */
-export function waitsOf({ cols, facts }: Scene, chain: readonly number[], ns: number): number[] {
-  const held = new Map(chain.map((i) => [i, 0]));
-  const { path } = facts;
-  for (let k = 0; path !== null && k < path.span.length && (path.from[k] ?? 0) < ns; k++) {
-    const i = path.span[k] ?? 0;
-    const was = held.get(i);
-    if (was !== undefined) held.set(i, was + Math.min(ns, path.to[k] ?? 0) - (path.from[k] ?? 0));
-  }
-  let since = 0;
-  return chain.map((i) => {
-    since = Math.max(since, cols.start[i] ?? 0);
-    return Math.max(0, ns - since - (held.get(i) ?? 0));
-  });
+export function callersOf(
+  s: Scene,
+  i: number,
+): { readonly callers: number[]; readonly known: boolean } {
+  const { cols } = s;
+  const callers: number[] = [];
+  const lost = (k: number): boolean => ((cols.flags[k] ?? 0) & (FLAG.orphan | FLAG.ring)) !== 0;
+  let k = i;
+  for (; !lost(k) && (cols.parent[k] ?? -1) >= 0;) callers.push((k = cols.parent[k] ?? 0));
+  if (cols.madeUp && callers.at(-1) === 0) callers.pop();
+  return { callers: callers.reverse(), known: !lost(k) };
 }
