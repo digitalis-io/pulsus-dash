@@ -26,6 +26,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/query/useTextQuery.ts` | A query whose text is the truth: draft, runs, Undo, shared with the PromQL page |
 | `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
+| `logs/lineParts.ts` | The parts of a line by their shape, what is lit in it, a terminal's codes, and what was found out of sight |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
 | `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
 
@@ -76,9 +77,30 @@ that makes an edit and says whether it could, and what the source said of the qu
 
 - **What is typed in a row and hasn't run** is kept beside the row (`LineItem.draft`). When the text changes, `follow` finds each row again by its filter, so a field that is wrong keeps what was typed while another row goes.
 - **Leaving** is leaving the row: its own buttons take what was typed along, so a text and a choice are one run.
-- **A new row** has no filter yet. It stands where its filter will go, so nothing moves when it runs.
+- **A new row** has no filter yet. It stands where its filter will go, so nothing moves when it runs. There is always one (`withBlank`, `data-blank`), unless the query takes none: then the reason stands there.
+- **More than three rows** scroll in themselves from 1,000 px on (`data-many`), with the empty one and the one in use in sight.
 - **Chosen as a pattern**, a plain text with `(?i)` reads like a text. The page remembers such a choice by what the filter means.
 - **The source's answer** stands at a row if its position is in it, or else if only one pattern or address is in the message.
+
+## The lines in their parts
+
+`LinePartsContext` turns the parts on, for this page alone; a panel's lines are plain. `linePartsOf` cuts a line by shape, without any name built in:
+
+| Part | Colour |
+|---|---|
+| A name before `=`, or in quotes before `:` | `query-label` |
+| The value behind it, a text in quotes, an id, an address | `query-value` |
+| A number, with its unit | `query-gauge` |
+| A date, a time | `text-muted` |
+| Words of an error, a status from 500 on behind a request | `level-error`; on light the text's colour, underlined |
+| Found by a text or a pattern of the query (`litOf`) | on `query-value` |
+
+- Together the parts are the line, letter by letter. A line has parts in its first 2,000 letters and about 40 at most.
+- **A terminal's codes** (`ESC[32m`) stay in the text without any width, so a copy has them. Plain text behind one has the colour that it names.
+- **Found out of sight:** where the first hit lies beyond the letters in sight (`LineRoomContext`), a piece of its surroundings stands at the row's end.
+- Each row has its level's colour at its edge, and errors and warnings a tint. The cards are those of the metrics page (`browse.module.css`), in the hues of VL-030.
+
+The page fills the window from 1,000 px on: only the fields, the lines and many rows of texts scroll.
 
 ## The box
 

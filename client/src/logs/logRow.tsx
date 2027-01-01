@@ -12,7 +12,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
-import { linePartsOf, LinePartsContext } from './lineParts';
+import { foundBeyond, linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
 import { PRETTY_MAX_LINES } from './structured';
@@ -107,18 +107,43 @@ function RowLabels({
   );
 }
 
-/** The line in its parts where the page wants them, else as it is. */
+/** The line in its parts where the page wants them, else as it is. Put together they are the line, codes and all. */
 const LineText = memo(function LineText({ text }: { readonly text: string }): ReactNode {
   const how = useContext(LinePartsContext);
   if (how === null) return text;
   return linePartsOf(text, how.lit).map((p, k) =>
-    p.kind === null && !p.lit ? (
+    p.kind === null && !p.lit && p.code === undefined && p.ink === undefined ? (
       p.text
     ) : (
-      <span key={k} data-part={p.kind ?? undefined} data-lit={p.lit ? '' : undefined}>
+      <span
+        key={k}
+        data-part={p.kind ?? undefined}
+        data-lit={p.lit ? '' : undefined}
+        data-code={p.code === true ? '' : undefined}
+        data-ink={p.ink}
+      >
         {p.text}
       </span>
     ),
+  );
+});
+
+/** What was found beyond the edge of the list, with its surroundings, at the end of the row. */
+const FoundBeyond = memo(function FoundBeyond({ line }: { readonly line: string }): ReactNode {
+  const lit = useContext(LinePartsContext)?.lit ?? null;
+  const room = useContext(LineRoomContext);
+  // Most lines are shorter than the list is wide.
+  if (lit === null || room === null || line.length <= room) return null;
+  const found = foundBeyond(linePartsOf(line, lit), room);
+  return (
+    found !== null && (
+      // It is in the line, for who can't see it.
+      <span className={cx(styles['found'])} aria-hidden="true" data-log-found="">
+        …{found.before}
+        <b>{found.lit}</b>
+        {found.after}…
+      </span>
+    )
   );
 });
 
@@ -206,6 +231,7 @@ export function LogRowContent(props: {
       >
         <LineText text={props.text ?? row.line} />
       </span>
+      {props.text === undefined && <FoundBeyond line={row.line} />}
     </>
   );
 }

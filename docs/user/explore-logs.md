@@ -54,7 +54,7 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 
 ## Text in the lines
 
-Under the box each text that the lines are filtered by has a row. **+ Text** adds one: write what to look for and press **Enter**.
+On top of the page is an empty row to type in: write what to look for and press **Enter**. Each text that the lines are filtered by has such a row, and an empty one always follows. What is found is lit in the lines; where it is further right than you can see, the end of the row shows it with the words around it.
 
 | Choose | You get lines |
 |---|---|
@@ -69,7 +69,7 @@ Under the box each text that the lines are filtered by has a row. **+ Text** add
 - **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before.
 - **Text that you typed in LogQL shows as rows too.** What no choice says exactly is "Written by hand" and stays as it is: for example `word("…")`, a variable, or a sign that the source doesn't know.
 - "Of the changed line": a stage before the row changes the line, and the row looks at the new one.
-- In a query that counts **+ Text** is pale and says why.
+- A query that counts has no empty row, and the page says why.
 
 ## The query: chips and text
 
@@ -190,6 +190,8 @@ while you zoom out, steps can be too narrow to draw: each bar then adds up sever
 ## The log lines
 
 The **Log lines** card lists the lines, **newest first** by default.
+
+- **Colours** tell the parts of a line apart: names, values, numbers and words of an error. The edge of a row has the colour of its level, and errors and warnings are tinted.
 
 - **On a phone** the order and **Wrap lines** are in **Display**, the sliders button. A line shows its level and time (with the day when the range is longer than one), and two
   rows of its text; with **Wrap lines** all of it. A pattern has two rows of its own under its numbers, and **Baseline** and **Sort** are in **Display** too.

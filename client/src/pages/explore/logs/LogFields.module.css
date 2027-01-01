@@ -272,6 +272,10 @@
   color: var(--query-value);
 }
 
+:global(:root[data-theme='light']) .value[data-asked='only'] .words {
+  color: var(--text);
+}
+
 .value[data-asked='not'] {
   background: var(--segment-track);
 }
