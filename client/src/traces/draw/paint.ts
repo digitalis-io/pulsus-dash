@@ -121,6 +121,7 @@ interface Colours {
   readonly accentFill: string;
   readonly onAccent: string;
   readonly failing: string;
+  readonly ground: string;
 }
 
 const coloursOf = (theme: ThemeName): Colours => {
@@ -134,6 +135,7 @@ const coloursOf = (theme: ThemeName): Colours => {
     accentFill: c['accent-fill'],
     onAccent: c['text-on-accent'],
     failing: StateColours.failing.colour[theme],
+    ground: c['surface-1'],
   };
 };
 
@@ -155,9 +157,10 @@ export function paint(
   g.rect(NAMES_W, 0, w - NAMES_W, h);
   g.clip();
   const work = tracks(c, s, rows, v, m.silhouettes, ink);
-  answered(c, s, v, m.answered, ink);
+  answered(c, s, v, ink);
   const path = baton(c, s, rows, v, m, ink, Math.max(PATH_SHAPES, MOST_SHAPES - work.shapes));
   chosen(c, s, rows, v, m.selected, ink);
+  answeredWord(c, s, v, m.answered, ink);
   if (m.cursor !== null) cursor(c, v, m.cursor, ink);
   g.restore();
   names(c, s, rows, m.words, ink);
@@ -467,7 +470,7 @@ function write(
   if (!put(long, plain, 8, true)) put(brief, plain, 8, true);
 }
 
-function answered({ g, w, h }: Canvas, s: Scene, v: Sight, word: string, ink: Colours): void {
+function answered({ g, w, h }: Canvas, s: Scene, v: Sight, ink: Colours): void {
   const { answeredAt } = s.facts;
   if (answeredAt >= s.cols.length || answeredAt < v.from || answeredAt > v.to) return;
   const x = Math.round(pxOf(answeredAt, v, w)) + 0.5;
@@ -480,12 +483,20 @@ function answered({ g, w, h }: Canvas, s: Scene, v: Sight, word: string, ink: Co
   g.lineTo(x, h);
   g.stroke();
   g.restore();
+}
+
+/** At the foot, over whatever is drawn there. */
+function answeredWord({ g, w, h }: Canvas, s: Scene, v: Sight, word: string, ink: Colours): void {
+  const { answeredAt } = s.facts;
+  if (answeredAt >= s.cols.length || answeredAt < v.from || answeredAt > v.to) return;
+  const x = Math.round(pxOf(answeredAt, v, w));
   g.font = fontOf(11, 500);
+  const wide = Math.ceil(g.measureText(word).width);
+  const left = x + wide + 12 > w ? x - wide - 11 : x + 3;
+  g.fillStyle = ink.ground;
+  g.fillRect(left, h - 18, wide + 8, 15);
   g.fillStyle = ink.muted;
-  const wide = g.measureText(word).width;
-  g.textAlign = x + wide + 8 > w ? 'right' : 'left';
-  g.fillText(word, x + (g.textAlign === 'right' ? -5 : 5), TOP + 7);
-  g.textAlign = 'left';
+  g.fillText(word, left + 4, h - 10);
 }
 
 function chosen({ g, w }: Canvas, s: Scene, r: Rows, v: Sight, i: number, ink: Colours): void {

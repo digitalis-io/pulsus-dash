@@ -45,9 +45,14 @@ async function choose(user: Awaited<ReturnType<typeof open>>['user'], who: strin
   await user.click(await screen.findByRole('menuitem', { name: item }));
 }
 
-beforeEach(installResizeObserver);
+beforeEach(() => {
+  installResizeObserver();
+  // Dates leave out the present year, and the present day: it is the day after.
+  vi.useFakeTimers({ toFake: ['Date'], now: T + 86_400_000 });
+});
 afterEach(() => {
   close();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
