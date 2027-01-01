@@ -212,9 +212,12 @@ Both query pages have them (SRF-083); the log page uses the same parts. What is 
 |---|---|
 | `pages/explore/saved/useSavedQueries.tsx` | The buttons' actions, the line, when the dialogs load, *Save changes*. `useMaySave` is the one place that says who may save |
 | `SavedLine.tsx`, `SaveQueryDialog.tsx`, `SavedQueriesDialog.tsx` | The line over the query; the two dialogs, each a chunk of its own, asked for when the pointer or the focus is on its button |
-| `explore/saved/spec.ts`, `name.ts`, `promName.ts` | The address as a spec and back, whether the page still shows it, the name that is offered |
+| `explore/saved/spec.ts`, `name.ts`, `promName.ts`, `traceName.ts` | The address as a spec and back, whether the page still shows it, the name that is offered |
 | `explore/saved/saving.ts`, `newQuery.ts` | Changing one, and saving a new one once |
 | `state/savedParam.ts` | `saved=<uid>.<etag>` in the address |
+
+`specOf` has a reader of the address for each language, that of traces too (`traceSpecOf`): the text and `by`. An address without a text is all requests, and is saved as that text. `sel` is no change, and goes when another query is opened. Traces read their keys in
+`spec.ts` itself, so that the other two pages don't load the reader of TraceQL's conditions. `useFindParams` gives `saved`, and its `set` writes it.
 
 **A step of Undo has a name**: which saved query it is of, and the ETag of the state that its text came from (`Steps`). `set` writes the text and the name in one navigation, so neither is ever there without the other.
 
@@ -397,6 +400,7 @@ press: all or none.
 | `e2e:prom-page`, `e2e:prom-page-keyboard`, `e2e:prom-page-phone`, `golden:prom-page` | `e2e/prom-page.spec.ts`, `e2e/golden-prom-page.spec.ts` |
 | `unit:query-steps`, `unit:saved-line`, `unit:saved-dialogs` | `explore/query/steps.test.ts`, `pages/explore/saved/*.test.tsx`, on both pages: whose name each step has, which state is sent, that nothing is written over another query or a newer one; saving, finding, renaming, deleting, by role |
 | `unit:saved-own` | `explore/saved/own.test.ts`: what is remembered of one's own changes, for whom and how much |
+| `unit:saved-traces` | `pages/explore/saved/traces.test.tsx`: the same parts with a trace query |
 | `unit:saved-once`, `unit:saved-query-http` | `explore/saved/saving.test.ts`: lost answers; `api/http/savedQueries.test.ts` |
 | `e2e:saved-queries` | `e2e/saved-queries.spec.ts`, on the real server: both pages, a reload, by keys, on a phone, in both themes, and between people |
 | `unit:query-token-contrast` | `styles/uiTokens.test.ts` |

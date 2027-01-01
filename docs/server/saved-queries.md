@@ -1,6 +1,6 @@
 # Saved queries
 
-A saved query is what the PromQL or the LogQL page shows, kept under a name: for its owner alone (Personal) or for everybody (Shared). It is one row, without versions
+A saved query is what the PromQL, the LogQL or the TraceQL page shows, kept under a name: for its owner alone (Personal) or for everybody (Shared). It is one row, without versions
 or folders.
 
 How people use them: [Query: PromQL](../user/explore-metrics.md#saved-queries), [Query: LogQL](../user/explore-logs.md#saved-queries). How the pages do it: [the PromQL page](../client/prom-page.md#saved-queries). How a program uses them: [the API guide](../api/saved-queries.md).
@@ -10,7 +10,7 @@ Design: SRF-083 in [04](../../designs/product/04-surfaces.md), T06-030 in [T06](
 
 | Where | What |
 |---|---|
-| `server/migrations/00054_saved_queries.sql` | the table `saved_queries` ([schema](database.md#schema-migration-54)) |
+| `server/migrations/00054_saved_queries.sql` | the table `saved_queries` ([schema](database.md#schema-migration-54)); traces since [migration 58](database.md#schema-migration-58) |
 | `server/queries/savedqueries.sql`, `internal/store/savedqueries.go` | the statements, each with its [audience](authorization.md#boards-and-folders-who-a-statement-is-for) |
 | `internal/spec/savedquery.go` | reads and checks a spec |
 | `internal/savedqueries` | the service, `core.SavedQueries` |
@@ -65,15 +65,16 @@ What the address of the page says, in named fields. Unknown members, `null`, a m
 
 | Field | What it holds |
 |---|---|
-| `lang` | `promql` or `logql`. It never changes: another one is `savedQueries.lang.fixed` |
-| `queries` | One to six, each with `ref` (`A` to `F`, ascending) and `text`; for PromQL also `rate` (absent: true) and `hidden` (absent: false). LogQL has one, `A` |
-| `filters` | The filters over the query, `{name, value}`, at most 20 and each name once; bounds as on the query routes |
+| `lang` | `promql`, `logql` or `traceql`. It never changes: another one is `savedQueries.lang.fixed` |
+| `queries` | One to six, each with `ref` (`A` to `F`, ascending) and `text`; for PromQL also `rate` (absent: true) and `hidden` (absent: false). LogQL and TraceQL have one, `A` |
+| `filters` | The filters over the query, `{name, value}`, at most 20 and each name once; bounds as on the query routes. Refused for TraceQL, whose page has none |
 | `chart` | PromQL only: `vis` (`line`, `bars`, `heatmap`, `stat`, `barchart`, `pie`, `stateTimeline`), `rankBy` (`mean`, `max`, `p95`, `last`, `step`), `compare` (an earlier time such as `1d` or `1h30m`, 1 s to 5 years, at most 64 characters), `limit` (a number) |
 | `lines` | LogQL only: `order` (`newest`, `oldest`), `dedupe` (`exact`, `numbers`, `signature`), `view` (`patterns`), `baseline` (`prev`, `1d`) |
+| `traces` | TraceQL only: `by`, what the rows of the list are told apart by, in the form in which TraceQL writes it: `name`, `kind`, `status`, or `resource`, `span`, `event` or `instrumentation`, a dot and a key of at most 1,024 bytes, in quotes if need be |
 
 `api/fixtures/saved-queries/specs.json` has specs that are taken and refused. The server, the schema in `api/openapi.yaml` and the client are tested with the same ones.
 
-The syntax of a query isn't checked: a half-written one can be saved. The time range isn't part of it. The stored form is canonical JSON, so the same spec in another order
+The syntax of a query isn't checked: a half-written one can be saved. The time range isn't part of it, nor what is selected in the picture of traces, which is a part of that range. The stored form is canonical JSON, so the same spec in another order
 or notation is no change.
 
 | Refusal | Pointer | Key |
@@ -97,7 +98,7 @@ A change that leaves all as it is answers false, writes nothing and keeps the ET
 
 ## Bounds and locks
 
-500 in Shared, and 500 of each person, both languages together. They count when a query comes into the area. A change that names the area it is in isn't counted, so queries over the bound, which
+500 in Shared, and 500 of each person, all languages together. They count when a query comes into the area. A change that names the area it is in isn't counted, so queries over the bound, which
 turning sign-in on may leave in Shared, can still be changed.
 
 A create, and a change that names an area, first take the [tree lock](boards-api.md#shared-and-personal) of the board folders; then come the query's row and the audit chain. The lock does two things:
@@ -122,5 +123,6 @@ Each write appends one event in its transaction: `saved_query.create`, `.update`
 ## Tests
 
 `unit:saved-query-spec` (`internal/spec/savedquery_test.go`), `unit:saved-query-routes` (`internal/gateway/savedqueries_test.go`), `itest:saved-queries-api`
-(`internal/gateway/savedqueries_itest_test.go`), `itest:saved-queries-private`, `-roles`, `-etag`, `-bound` and `-audit` (`internal/savedqueries/service_itest_test.go`),
+(`internal/gateway/savedqueries_itest_test.go`), `itest:saved-queries-private`, `-roles`, `-etag`, `-bound`, `-audit` and `-traces` (`internal/savedqueries/service_itest_test.go`),
+`itest:saved-queries-migration` (`internal/store/savedqueries_itest_test.go`),
 `itest:saved-queries-switch` (`internal/auth/switch_itest_test.go`), `unit:board-query-audience` (`internal/store/audience_test.go`).
