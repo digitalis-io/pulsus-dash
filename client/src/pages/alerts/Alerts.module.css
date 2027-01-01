@@ -9,70 +9,15 @@
   gap: var(--space-3);
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.search {
-  display: inline-flex;
-  align-items: center;
-  min-width: calc(var(--size-sidebar-expanded) * 1.2);
-  min-height: var(--size-control);
-  padding: 0 var(--space-2);
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
-}
-
-.search[data-focus-within] {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: var(--size-focus-offset);
-}
-
-.searchInput {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-md);
-  outline: none;
-}
-
-.searchInput::placeholder {
-  color: var(--text-muted);
-}
-
-.searchInput::-webkit-search-cancel-button {
-  appearance: none;
+.find {
+  flex: 1 1 calc(var(--space-16) * 3);
+  max-width: calc(var(--space-16) * 5);
 }
 
 .spacer {
   flex: 1;
 }
 
-.primaryLink {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--size-control);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 50%), var(--accent-fill);
-  box-shadow:
-    inset 0 var(--border-hairline) 0 var(--accent-sheen),
-    inset 0 0 0 var(--border-hairline) var(--card-shade);
-  color: var(--text-on-accent);
-  font-weight: var(--font-weight-medium);
-  text-decoration: none;
-}
-
-.primaryLink:focus-visible,
 .secondaryLink:focus-visible,
 .inlineLink:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
@@ -98,65 +43,6 @@
   font-weight: var(--font-weight-medium);
 }
 
-.ruleTable {
-  width: 100%;
-  border-radius: var(--radius-md);
-  border-collapse: separate;
-  border-spacing: 0;
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
-  table-layout: fixed;
-}
-
-.ruleTable th {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border-hairline) solid var(--hairline);
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  text-align: start;
-}
-
-.ruleTable td {
-  height: var(--size-table-row);
-  padding: 0 var(--space-3);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ruleTable tbody tr + tr td {
-  border-top: var(--border-hairline) solid var(--hairline);
-}
-
-.ruleTable tbody tr:hover td {
-  background: var(--surface-hover);
-}
-
-/* A rule in its state's colour (owner, 31 December 2026: "a bit dull"): a rail, and its light on the row, as in the history;
-   strongest where it fires, faint where all is well. */
-.ruleTable tbody td:first-child {
-  position: relative;
-  border-left: calc(var(--border-hairline) * 3) solid var(--state-colour);
-}
-
-.ruleTable tbody tr:last-child td:first-child {
-  border-bottom-left-radius: var(--radius-md);
-}
-
-.ruleTable tbody td:first-child::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, var(--state-colour), transparent);
-  content: '';
-  opacity: var(--opacity-section-tint);
-  pointer-events: none;
-}
-
-.ruleTable tbody tr:not([data-health='ok'], [data-health='unknown']) td:first-child::after {
-  opacity: var(--opacity-threshold-area);
-}
-
 .kindTag {
   --kind: var(--series-1);
 
@@ -179,7 +65,23 @@
 }
 
 .colTitle {
-  width: 25%;
+  width: 23%;
+}
+
+/* Faint where nothing is wrong. */
+.ruleTable tr:is([data-health='ok'], [data-health='unknown']) > td:first-child::after {
+  opacity: var(--opacity-section-tint);
+}
+
+/* One line across all cells. */
+.ruleTable td:first-child {
+  border-radius: 0;
+}
+
+/* As text, not as a box around one: so a long title ends in "…". */
+.ruleTable .colTitle > a {
+  display: block;
+  line-height: var(--size-target-min);
 }
 
 .ruleTable .colState {
@@ -195,7 +97,7 @@
 }
 
 .ruleTable .colVersion {
-  width: calc(var(--space-16) * 1.25);
+  width: calc(var(--space-16) * 1.125);
 }
 
 /* One button, whatever the others take. */
@@ -260,56 +162,51 @@
   white-space: nowrap;
 }
 
-/* The filter row (#529 §3.6): the Board, Team and Folder combo boxes, the Kind, Severity and State
-   selects and Clear filters, each labelled above its control as the kit Select is. */
-.filterRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-.filterSelect {
-  display: flex;
-  min-width: calc(var(--space-16) * 2);
-}
-
+/* The chip of a filter that is typed into: as wide as what it says, as the chips that only open. */
 .filterCombo {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  width: calc(var(--space-16) * 3);
-  min-width: 0;
+  position: relative;
+  padding-inline-end: 0;
 }
 
-.filterLabel {
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+.filterCombo:focus-within {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
 }
 
+/* Up to the end of the chip, so that a press on the arrow reaches it. */
 .filterInput {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--size-control);
-  padding: 0 var(--space-2);
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius);
-  background: var(--field);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-shade);
+  box-sizing: content-box;
+  width: var(--space-16);
+  min-width: 0;
+  min-height: var(--size-target-min);
+  margin-inline-end: calc(-1 * (var(--space-3) + var(--size-icon)));
+  padding: 0 calc(var(--space-3) + var(--size-icon)) 0 0;
+  border: 0;
+  background: none;
   color: var(--text);
   font: inherit;
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  outline: none;
   text-overflow: ellipsis;
 }
 
-.filterInput::placeholder {
-  color: var(--text-muted);
+@supports (field-sizing: content) {
+  .filterInput {
+    field-sizing: content;
+    width: auto;
+    max-width: calc(var(--space-16) * 2);
+  }
 }
 
-.filterInput[data-focused] {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: 0;
+.filterInput::placeholder {
+  color: inherit;
+  opacity: 1;
+}
+
+.filterCombo > [aria-hidden] {
+  margin-inline-end: var(--space-2);
+  pointer-events: none;
 }
 
 .filterPopover {
@@ -489,8 +386,7 @@
 }
 
 @media (forced-colors: active) {
-  .card,
-  .ruleTable {
+  .card {
     border: var(--border-hairline) solid CanvasText;
     background: var(--surface-1);
   }
@@ -1378,6 +1274,13 @@
 
 /* A phone has room for a rule's title, state and severity; the rest is on its own page. The rule
    editor's status is a line of its own, above the buttons. */
+/* Without room for all of them: the age, the team and the links come first. */
+@media (width < 1200px) {
+  .ruleTable :is(th, td):is(:nth-child(4), :nth-child(8)) {
+    display: none;
+  }
+}
+
 @media (width < 480px) {
   .ruleTable :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(n + 6)) {
     display: none;

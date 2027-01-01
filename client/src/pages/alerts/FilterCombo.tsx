@@ -38,6 +38,8 @@ import type { RuleFilterOption, RuleOptionField } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { ta } from '../../alerts/t';
 import { cx } from '../../kit/cx';
+import { chip, chipLabel } from '../../kit/FieldChip';
+import { Icon } from '../../kit/Icon';
 import { inertOutside } from '../../kit/inertOutside';
 import { Popover } from '../../kit/Popover';
 import styles from './Alerts.module.css';
@@ -255,14 +257,14 @@ export function FilterCombo({
         if (o) setOpened(true);
       }}
       data-filter-combo={field}
-      className={cx(styles['filterCombo'])}
+      className={cx(chip, styles['filterCombo'])}
     >
       <StateGrab
         onState={(s) => {
           state.current = s;
         }}
       />
-      <Label className={cx(styles['filterLabel'])}>{label}</Label>
+      <Label className={chipLabel}>{label}</Label>
       <Input
         className={cx(styles['filterInput'])}
         placeholder={shown === '' ? placeholder : shown}
@@ -277,6 +279,7 @@ export function FilterCombo({
           setText(null);
         }}
       />
+      <Icon name="chevron-down" />
       <Popover
         className={cx(styles['filterPopover'])}
         placement="bottom start"

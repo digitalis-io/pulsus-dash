@@ -1,6 +1,5 @@
-/** What the pages and forms of silences have in common: a card, icons, and the tokens of a scope. */
+/** What the pages and forms of silences have in common: a section, icons, and the tokens of a scope. */
 import {
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -15,6 +14,7 @@ import { tokensOf, type Names, type Token } from '../../../alerts/silences/scope
 import { ts, type SilenceMessageId } from '../../../alerts/silences/t';
 import { DAY_MIN, MIN } from '../../../alerts/silences/zoned';
 import { cx } from '../../../kit/cx';
+import { Section } from '../../../kit/Section';
 import styles from './parts.module.css';
 
 export type Glyph =
@@ -43,34 +43,31 @@ export const Pic = ({ name }: { readonly name: Glyph }): JSX.Element => (
   <span className={cx(styles['pic'], styles[`pic-${name}`])} aria-hidden="true" />
 );
 
-export function Tray(p: {
-  readonly icon: Glyph;
+/** A section, named for tests and for the grid that it stands in. */
+export function Tray({
+  name,
+  right,
+  level,
+  ...section
+}: {
+  readonly name: string;
+  readonly hue: number;
   readonly title: string;
+  readonly count?: ReactNode;
   /** At the right end of the head. */
   readonly right?: ReactNode;
-  readonly className?: string;
-  /** Names the card for tests and style sheets. */
-  readonly name?: string;
   readonly level?: 2 | 3;
+  readonly isFilled?: boolean;
+  readonly isPadded?: boolean;
   readonly children: ReactNode;
 }): JSX.Element {
-  const id = useId();
-  const Title = p.level === 3 ? 'h3' : 'h2';
   return (
-    <section
-      className={cx(styles['tray'], p.className)}
-      aria-labelledby={id}
-      data-silence-card={p.name}
-    >
-      <header className={cx(styles['trayHead'])}>
-        <Pic name={p.icon} />
-        <Title id={id} className={cx(styles['trayTitle'])}>
-          {p.title}
-        </Title>
-        {p.right !== undefined && <div className={cx(styles['trayRight'])}>{p.right}</div>}
-      </header>
-      {p.children}
-    </section>
+    <Section
+      {...section}
+      heading={level === 3 ? 'h3' : 'h2'}
+      actions={right}
+      data-silence-card={name}
+    />
   );
 }
 

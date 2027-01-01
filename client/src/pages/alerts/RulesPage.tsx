@@ -14,7 +14,6 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useCan } from '../../app/can';
 import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import { Input, SearchField } from 'react-aria-components';
 import { Link, useLocation } from 'react-router';
 import {
   ExportTooBroadError,
@@ -32,13 +31,20 @@ import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { ta } from '../../alerts/t';
+import { HUES } from '../../alerts/hues';
+import { Bar, ChipRow } from '../../kit/Bar';
 import { Button } from '../../kit/Button';
+import { ButtonLink } from '../../kit/ButtonLink';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
 import { Icon } from '../../kit/Icon';
 import { inTextField } from '../../kit/inTextField';
+import litRow from '../../kit/row.module.css';
+import { Section } from '../../kit/Section';
 import { SegmentedControl } from '../../kit/SegmentedControl';
 import { Select } from '../../kit/Select';
+import { listTable } from '../../kit/table';
+import { FilterField } from '../../shell/tree/FilterField';
 import { usePageTitle } from '../../shell/PageTitle';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
@@ -63,6 +69,8 @@ import { ImportDialog } from './ImportDialog';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
 import { SilenceButton } from './silences/SilenceButton';
+
+const NOTHING = (): void => undefined;
 
 type LinkFacet = 'all' | (typeof RULE_LINKS)[number];
 
@@ -411,333 +419,380 @@ export function RulesPage(): JSX.Element {
         <p className={cx(pages['muted'])}>{ta('alerts.rules.emptyBody')}</p>
       </EmptyState>
     ) : (
-      <p className={cx(pages['muted'])}>{ta('alerts.rules.none')}</p>
+      <EmptyState title={ta('alerts.rules.none')} />
     );
   } else {
     body = (
-      <table className={cx(styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
-        <thead>
-          <tr>
-            <th scope="col" className={cx(styles['colTitle'])}>
-              {ta('alerts.rules.columns.title')}
-            </th>
-            <th scope="col" className={cx(styles['colState'])}>
-              {ta('alerts.rules.columns.state')}
-            </th>
-            <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
-            <th scope="col" className={cx(styles['colKind'])}>
-              {ta('alerts.rules.columns.kind')}
-            </th>
-            <th scope="col" className={cx(styles['colSeverity'])}>
-              {ta('alerts.rules.columns.severity')}
-            </th>
-            <th scope="col">{ta('alerts.rules.columns.team')}</th>
-            <th scope="col">{ta('alerts.rules.columns.links')}</th>
-            <th scope="col" className={cx(styles['colVersion'])}>
-              {ta('alerts.rules.columns.version')}
-            </th>
-            <th scope="col">{ta('alerts.rules.columns.updated')}</th>
-            {maySilence && (
-              <th scope="col" className={cx(styles['colSilence'])}>
-                <span className={cx(styles['srOnly'])}>{ta('alerts.rules.columns.silence')}</span>
+      <Section
+        hue={HUES.rules}
+        title={ta('alerts.rules.title')}
+        isPadded
+        count={
+          <>
+            {items.length}
+            {rules.hasNextPage && '+'} ·{' '}
+            <span data-read-at="">{ta('alerts.rules.asOf', { time: readAt() })}</span>
+          </>
+        }
+      >
+        <table className={cx(listTable, styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
+          <thead>
+            <tr>
+              <th scope="col" className={cx(styles['colTitle'])}>
+                {ta('alerts.rules.columns.title')}
               </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((r) => {
-            const ms = Date.parse(r.updatedAt);
-            const note = dataNote(r, r.readAt, timeZone);
-            const managed = managedLabel(r.managedBy);
-            const title = (
-              <Link
-                to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
-                className={cx(pages['rowLink'])}
-                title={r.title}
-                onPointerEnter={() => {
-                  preloadRoute('alertRule');
-                }}
-                onFocus={() => {
-                  preloadRoute('alertRule');
-                }}
-              >
-                {r.title}
-              </Link>
-            );
-            const row = (
-              <tr
-                data-rule-row={r.uid}
-                data-health={healthOf(r)}
-                className={cx(StateEncoding[healthOf(r)].className)}
-              >
-                <td className={cx(styles['colTitle'])}>
-                  {managed === null ? (
-                    title
-                  ) : (
-                    // The badge's tooltip shows below the row (#672): the title ellipsizes inside
-                    // this line instead of the cell clipping it.
-                    <span className={cx(styles['titleManaged'])}>
-                      {title}
-                      <span className={cx(styles['rowManaged'])} data-managed="">
-                        <ManagedBadge label={managed} />
+              <th scope="col" className={cx(styles['colState'])}>
+                {ta('alerts.rules.columns.state')}
+              </th>
+              <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
+              <th scope="col" className={cx(styles['colKind'])}>
+                {ta('alerts.rules.columns.kind')}
+              </th>
+              <th scope="col" className={cx(styles['colSeverity'])}>
+                {ta('alerts.rules.columns.severity')}
+              </th>
+              <th scope="col">{ta('alerts.rules.columns.team')}</th>
+              <th scope="col">{ta('alerts.rules.columns.links')}</th>
+              <th scope="col" className={cx(styles['colVersion'])}>
+                {ta('alerts.rules.columns.version')}
+              </th>
+              <th scope="col">{ta('alerts.rules.columns.updated')}</th>
+              {maySilence && (
+                <th scope="col" className={cx(styles['colSilence'])}>
+                  <span className={cx(styles['srOnly'])}>{ta('alerts.rules.columns.silence')}</span>
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((r) => {
+              const ms = Date.parse(r.updatedAt);
+              const note = dataNote(r, r.readAt, timeZone);
+              const managed = managedLabel(r.managedBy);
+              const title = (
+                <Link
+                  to={{ pathname: `/t/${tenant}/alerts/rules/${r.uid}`, search: editorSearch }}
+                  className={cx(pages['rowLink'])}
+                  title={r.title}
+                  onPointerEnter={() => {
+                    preloadRoute('alertRule');
+                  }}
+                  onFocus={() => {
+                    preloadRoute('alertRule');
+                  }}
+                >
+                  {r.title}
+                </Link>
+              );
+              const row = (
+                <tr
+                  data-rule-row={r.uid}
+                  data-health={healthOf(r)}
+                  className={cx(StateEncoding[healthOf(r)].className)}
+                >
+                  <td className={cx(styles['colTitle'], litRow['lit'])}>
+                    {managed === null ? (
+                      title
+                    ) : (
+                      // The badge's tooltip shows below the row (#672): the title ellipsizes inside
+                      // this line instead of the cell clipping it.
+                      <span className={cx(styles['titleManaged'])}>
+                        {title}
+                        <span className={cx(styles['rowManaged'])} data-managed="">
+                          <ManagedBadge label={managed} />
+                        </span>
                       </span>
-                    </span>
+                    )}
+                  </td>
+                  <td>
+                    <RuleStateTag rule={r} />
+                  </td>
+                  {r.lastEvalAt === undefined || r.state === undefined ? (
+                    <td className={cx(styles['meta'])} data-last-eval="">
+                      {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                    </td>
+                  ) : (
+                    <td
+                      className={cx(styles['meta'])}
+                      data-last-eval=""
+                      title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
+                    >
+                      {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                    </td>
                   )}
-                </td>
-                <td>
-                  <RuleStateTag rule={r} />
-                </td>
-                {r.lastEvalAt === undefined || r.state === undefined ? (
-                  <td className={cx(styles['meta'])} data-last-eval="">
-                    {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                  <td>
+                    <span className={cx(styles['kindTag'])} data-kind={r.kind}>
+                      {kindLabel(r.kind)}
+                    </span>
                   </td>
-                ) : (
-                  <td
-                    className={cx(styles['meta'])}
-                    data-last-eval=""
-                    title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
-                  >
-                    {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                  <td>
+                    <SeverityTag severity={r.severity} />
                   </td>
-                )}
-                <td>
-                  <span className={cx(styles['kindTag'])} data-kind={r.kind}>
-                    {kindLabel(r.kind)}
-                  </span>
-                </td>
-                <td>
-                  <SeverityTag severity={r.severity} />
-                </td>
-                <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
-                  {r.ownerTeam ?? '—'}
-                </td>
-                <td>
-                  <LinkCell links={r.links} />
-                </td>
-                <td className={cx(styles['meta'], styles['mono'])}>
-                  {ta('alerts.rules.version', { n: r.version })}
-                </td>
-                <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
-                  {relativeTime(ms, r.readAt, timeZone)}
-                </td>
-                {maySilence && (
-                  <td className={cx(styles['colSilence'])}>
-                    <SilenceButton
-                      as="icon"
-                      target={{ rule: { uid: r.uid, title: r.title }, labels: {} }}
-                    />
+                  <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
+                    {r.ownerTeam ?? '—'}
                   </td>
-                )}
-              </tr>
-            );
-            return (
-              <Fragment key={r.uid}>
-                {row}
-                {note !== null && (
-                  <tr
-                    className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
-                    data-rule-note={r.uid}
-                    data-health={healthOf(r)}
-                  >
-                    <td colSpan={maySilence ? 10 : 9}>{note}</td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+                  <td>
+                    <LinkCell links={r.links} />
+                  </td>
+                  <td className={cx(styles['meta'], styles['mono'])}>
+                    {ta('alerts.rules.version', { n: r.version })}
+                  </td>
+                  <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
+                    {relativeTime(ms, r.readAt, timeZone)}
+                  </td>
+                  {maySilence && (
+                    <td className={cx(styles['colSilence'])}>
+                      <SilenceButton
+                        as="icon"
+                        target={{ rule: { uid: r.uid, title: r.title }, labels: {} }}
+                      />
+                    </td>
+                  )}
+                </tr>
+              );
+              return (
+                <Fragment key={r.uid}>
+                  {row}
+                  {note !== null && (
+                    <tr
+                      className={cx(
+                        styles['noteRow'],
+                        litRow['lit'],
+                        StateEncoding[healthOf(r)].className,
+                      )}
+                      data-rule-note={r.uid}
+                      data-health={healthOf(r)}
+                    >
+                      <td colSpan={maySilence ? 10 : 9} className={cx(litRow['lit'])}>
+                        {note}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+        {rules.hasNextPage && (
+          <div className={cx(styles['more'])}>
+            <Button
+              isDisabled={rules.isFetchingNextPage}
+              onPress={() => void rules.fetchNextPage()}
+            >
+              {ta('alerts.rules.more')}
+            </Button>
+          </div>
+        )}
+      </Section>
     );
   }
 
   return (
     <div className={cx(pages['page'], styles['rulesPage'])}>
-      <div className={cx(styles['toolbar'])}>
-        <SearchField
-          aria-label={ta('alerts.rules.search')}
-          value={text}
-          onChange={setText}
-          className={cx(styles['search'])}
-        >
-          <Input
-            ref={searchRef}
-            className={cx(styles['searchInput'])}
-            placeholder={ta('alerts.rules.searchHint')}
-          />
-        </SearchField>
-        <SegmentedControl<LinkFacet>
-          label={ta('alerts.rules.facets')}
-          value={link}
-          options={[
-            {
-              id: 'all',
-              label: ta('alerts.rules.all', {
-                n: facets === null ? '' : facets.linked + facets.standalone,
-              }).trim(),
-            },
-            { id: 'linked', label: ta('alerts.rules.linked', { n: n(facets?.linked) }).trim() },
-            {
-              id: 'standalone',
-              label: ta('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
-            },
-            {
-              id: 'unlinked',
-              label: ta('alerts.rules.unlinked', { n: n(facets?.unlinked) }).trim(),
-            },
-            { id: 'drifted', label: ta('alerts.rules.drifted', { n: n(facets?.drifted) }).trim() },
-          ]}
-          onChange={(v) => {
-            ownSet({ link: v }, { replace: false });
-          }}
-        />
-        <Button
-          isDisabled={exporting}
-          onPress={() => {
-            void exportRules();
-          }}
-        >
-          {ta('alerts.rules.export')}
-        </Button>
-        {mayWrite && (
-          <Button
-            onPress={() => {
-              setImported(null);
-              setImportRun((n) => n + 1);
-              setImporting(true);
-            }}
-          >
-            {ta('alerts.import.open')}
-          </Button>
-        )}
-        <ImportDialog
-          key={importRun}
-          isOpen={importing}
-          onOpenChange={setImporting}
-          onImported={setImported}
-        />
-        {exportError !== null && (
-          <p className={cx(styles['cardError'])} role="alert">
-            {exportError}
-          </p>
-        )}
-        {imported !== null && (
-          <p className={cx(styles['hint'])} role="status">
-            {ta('alerts.import.done', { n: imported })}
-          </p>
-        )}
-        <span className={cx(styles['spacer'])} />
-        {mayWrite && (
-          <Link
-            to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
-            className={cx(styles['primaryLink'])}
-            onPointerEnter={() => {
-              preloadRoute('alertRule');
-            }}
-          >
-            <Icon name="plus" />
-            {ta('alerts.rules.new')}
-          </Link>
-        )}
-      </div>
-      <div className={cx(styles['filterRow'])} data-rule-filters="">
-        <FilterCombo
-          field="board"
-          label={ta('alerts.rules.boardFilter')}
-          placeholder={ta('alerts.rules.allBoards')}
-          value={board}
-          onChange={(v) => {
-            ownSet({ board: v }, { replace: false });
-          }}
-        />
-        <FilterCombo
-          field="team"
-          label={ta('alerts.rules.teamFilter')}
-          placeholder={ta('alerts.rules.allTeams')}
-          value={team}
-          onChange={(v) => {
-            ownSet({ team: v }, { replace: false });
-          }}
-        />
-        <FilterCombo
-          field="folder"
-          label={ta('alerts.rules.folderFilter')}
-          placeholder={ta('alerts.rules.allFolders')}
-          value={folder}
-          onChange={(v) => {
-            ownSet({ folder: v }, { replace: false });
-          }}
-        />
-        <div className={cx(styles['filterSelect'])}>
-          <Select<RuleListParams['kind']>
-            label={ta('alerts.rules.kindFilter')}
-            value={kind}
-            options={[
-              { id: 'all', label: ta('alerts.rules.kindOption.all') },
-              ...RULE_KINDS.map((k) => ({ id: k, label: ta(`alerts.rules.kindOption.${k}`) })),
-            ]}
-            onChange={(v) => {
-              ownSet({ kind: v }, { replace: false });
-            }}
-          />
-        </div>
-        <div className={cx(styles['filterSelect'])}>
-          <Select<RuleListParams['severity']>
-            label={ta('alerts.rules.severityFilter')}
-            value={severity}
-            options={[
-              { id: 'all', label: ta('alerts.rules.severityOption.all') },
-              ...RULE_SEVERITIES.map((s) => ({
-                id: s,
-                label: `${StateEncoding[severityState(s)].glyph} ${s}`,
-              })),
-            ]}
-            onChange={(v) => {
-              ownSet({ severity: v }, { replace: false });
-            }}
-          />
-        </div>
-        <div className={cx(styles['filterSelect'])}>
-          <Select<'all' | RuleState>
-            label={ta('alerts.rules.stateFilter')}
-            value={state}
-            options={[
-              { id: 'all', label: ta('alerts.rules.stateOption.all') },
-              ...RULE_STATES.map((s) => ({ id: s, label: ta(`alerts.rules.stateOption.${s}`) })),
-            ]}
-            onChange={(v) => {
-              ownSet({ state: v }, { replace: false });
-            }}
-          />
-        </div>
-        {filtered && (
-          <Button
-            onPress={() => {
-              ownSet(CLEARED, { replace: false });
-            }}
-          >
-            {ta('alerts.rules.clearFilters')}
-          </Button>
-        )}
-      </div>
+      <Bar
+        label={ta('alerts.rules.actions')}
+        chosen={
+          <>
+            <ChipRow>
+              <div className={cx(styles['find'])}>
+                <FilterField
+                  ref={searchRef}
+                  label={ta('alerts.rules.search')}
+                  hint={ta('alerts.rules.searchHint')}
+                  text={text}
+                  count={null}
+                  onText={setText}
+                  onClear={() => {
+                    setText('');
+                  }}
+                  onDown={NOTHING}
+                  onEnter={NOTHING}
+                />
+              </div>
+              <SegmentedControl<LinkFacet>
+                label={ta('alerts.rules.facets')}
+                value={link}
+                options={[
+                  {
+                    id: 'all',
+                    label: ta('alerts.rules.all', {
+                      n: facets === null ? '' : facets.linked + facets.standalone,
+                    }).trim(),
+                  },
+                  {
+                    id: 'linked',
+                    label: ta('alerts.rules.linked', { n: n(facets?.linked) }).trim(),
+                  },
+                  {
+                    id: 'standalone',
+                    label: ta('alerts.rules.standalone', { n: n(facets?.standalone) }).trim(),
+                  },
+                  {
+                    id: 'unlinked',
+                    label: ta('alerts.rules.unlinked', { n: n(facets?.unlinked) }).trim(),
+                  },
+                  {
+                    id: 'drifted',
+                    label: ta('alerts.rules.drifted', { n: n(facets?.drifted) }).trim(),
+                  },
+                ]}
+                onChange={(v) => {
+                  ownSet({ link: v }, { replace: false });
+                }}
+              />
+            </ChipRow>
+            <div data-rule-filters="">
+              <ChipRow>
+                <FilterCombo
+                  field="board"
+                  label={ta('alerts.rules.boardFilter')}
+                  placeholder={ta('alerts.rules.allBoards')}
+                  value={board}
+                  onChange={(v) => {
+                    ownSet({ board: v }, { replace: false });
+                  }}
+                />
+                <FilterCombo
+                  field="team"
+                  label={ta('alerts.rules.teamFilter')}
+                  placeholder={ta('alerts.rules.allTeams')}
+                  value={team}
+                  onChange={(v) => {
+                    ownSet({ team: v }, { replace: false });
+                  }}
+                />
+                <FilterCombo
+                  field="folder"
+                  label={ta('alerts.rules.folderFilter')}
+                  placeholder={ta('alerts.rules.allFolders')}
+                  value={folder}
+                  onChange={(v) => {
+                    ownSet({ folder: v }, { replace: false });
+                  }}
+                />
+                <Select<RuleListParams['kind']>
+                  isChip
+                  label={ta('alerts.rules.kindFilter')}
+                  value={kind}
+                  options={[
+                    { id: 'all', label: ta('alerts.rules.kindOption.all') },
+                    ...RULE_KINDS.map((k) => ({
+                      id: k,
+                      label: ta(`alerts.rules.kindOption.${k}`),
+                    })),
+                  ]}
+                  onChange={(v) => {
+                    ownSet({ kind: v }, { replace: false });
+                  }}
+                />
+                <Select<RuleListParams['severity']>
+                  isChip
+                  label={ta('alerts.rules.severityFilter')}
+                  value={severity}
+                  options={[
+                    { id: 'all', label: ta('alerts.rules.severityOption.all') },
+                    ...RULE_SEVERITIES.map((s) => ({
+                      id: s,
+                      label: `${StateEncoding[severityState(s)].glyph} ${s}`,
+                    })),
+                  ]}
+                  onChange={(v) => {
+                    ownSet({ severity: v }, { replace: false });
+                  }}
+                />
+                <Select<'all' | RuleState>
+                  isChip
+                  label={ta('alerts.rules.stateFilter')}
+                  value={state}
+                  options={[
+                    { id: 'all', label: ta('alerts.rules.stateOption.all') },
+                    ...RULE_STATES.map((s) => ({
+                      id: s,
+                      label: ta(`alerts.rules.stateOption.${s}`),
+                    })),
+                  ]}
+                  onChange={(v) => {
+                    ownSet({ state: v }, { replace: false });
+                  }}
+                />
+                {filtered && (
+                  <Button
+                    variant="ghost"
+                    onPress={() => {
+                      ownSet(CLEARED, { replace: false });
+                    }}
+                  >
+                    <Icon name="x" />
+                    {ta('alerts.rules.clearFilters')}
+                  </Button>
+                )}
+              </ChipRow>
+            </div>
+          </>
+        }
+        actions={
+          <>
+            {mayWrite && (
+              <Button
+                variant="ghost"
+                onPress={() => {
+                  setImported(null);
+                  setImportRun((n) => n + 1);
+                  setImporting(true);
+                }}
+              >
+                <Icon name="import" />
+                {ta('alerts.import.open')}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              isDisabled={exporting}
+              onPress={() => {
+                void exportRules();
+              }}
+            >
+              <Icon name="square-arrow-out-up-right" />
+              {ta('alerts.rules.export')}
+            </Button>
+            {mayWrite && (
+              <ButtonLink
+                variant="primary"
+                to={{ pathname: `/t/${tenant}/alerts/rules/new`, search: editorSearch }}
+                onPointerEnter={() => {
+                  preloadRoute('alertRule');
+                }}
+              >
+                <Icon name="plus" />
+                {ta('alerts.rules.new')}
+              </ButtonLink>
+            )}
+          </>
+        }
+      />
+      <ImportDialog
+        key={importRun}
+        isOpen={importing}
+        onOpenChange={setImporting}
+        onImported={setImported}
+      />
+      {exportError !== null && (
+        <p className={cx(styles['cardError'])} role="alert">
+          {exportError}
+        </p>
+      )}
+      {imported !== null && (
+        <p className={cx(styles['hint'])} role="status">
+          {ta('alerts.import.done', { n: imported })}
+        </p>
+      )}
       {rules.isError && !rules.isLoadingError && (
         <div className={cx(styles['failed'])} role="alert">
           <p>{ta('alerts.rules.failed')}</p>
           <Button onPress={() => void rules.refetch()}>{ta('alerts.rules.retry')}</Button>
         </div>
       )}
-      {items.length > 0 && (
-        <p className={cx(styles['hint'])} data-read-at="">
-          {ta('alerts.rules.asOf', { time: readAt() })}
-        </p>
-      )}
       {body}
-      {rules.hasNextPage && (
-        <div className={cx(styles['more'])}>
-          <Button isDisabled={rules.isFetchingNextPage} onPress={() => void rules.fetchNextPage()}>
-            {ta('alerts.rules.more')}
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { useMemo, useState, type JSX } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { Silence, SilenceScope } from '../../../api/silences';
 import { isApiError } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import { useActs } from '../../../alerts/silences/acts';
 import { atOnceText, isLater, saveLabel } from '../../../alerts/silences/label';
 import { useNow, useSilence, useSilences } from '../../../alerts/silences/reads';
@@ -111,10 +112,10 @@ function Editor(p: {
       )}
       <div className={cx(styles['columns'])}>
         <Tray
-          icon="tag"
+          isFilled
+          hue={HUES.labels}
           title={ts('form.what')}
           name="what"
-          className={cx(styles['what'])}
           right={<WhatSearch value={q} onChange={setQ} />}
         >
           <WhatFields
@@ -135,10 +136,10 @@ function Editor(p: {
           )}
         </Tray>
         <Tray
-          icon="calendar"
+          isFilled
+          hue={HUES.time}
           title={ts('form.when')}
           name="when"
-          className={cx(styles['when'])}
           right={
             <>
               <span className={cx(styles['zone'])} title={zoneNote}>
@@ -180,14 +181,14 @@ function Editor(p: {
             onChange={setWhen}
           />
         </Tray>
-        <Tray icon="bell-off" title={ts('form.mutes')} name="mutes" className={cx(styles['mutes'])}>
+        <Tray isFilled hue={HUES.muted} title={ts('form.mutes')} name="mutes">
           <MutedNow counted={counted} now={now} later={isLater(when, now)} page />
         </Tray>
         <Tray
-          icon="message"
+          isFilled
+          hue={HUES.reason}
           title={ts('form.why')}
           name="why"
-          className={cx(styles['reasonCard'])}
           right={<WhyNeeded saving={saving} />}
         >
           <WhyFields value={reason} saving={saving} onChange={setReason} />
