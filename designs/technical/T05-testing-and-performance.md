@@ -3,8 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.253-rc · 2026-12-31 |
-| **Version** | 1.255-rc · 2027-01-01 |
+| **Version** | 1.256-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2347,5 +2346,5 @@ Meta-testing:
 | 1.250-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:held`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `e2e:trace-page-http`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
 | 1.251-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |
 | 1.252-rc | 2026-12-31 | §7.1 `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`; `unit:held-parity` and `unit:big-reads` wider |
-| 1.253-rc | 2026-12-31 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |
 | 1.255-rc | 2027-01-01 | §7.1 `unit:listgen` |
+| 1.256-rc | 2027-01-01 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |
