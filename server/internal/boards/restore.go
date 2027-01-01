@@ -6,7 +6,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/linkstate"
 	"github.com/digitalis-io/pulsus-dash/server/internal/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
@@ -83,11 +85,71 @@ func (s *Service) restorable(ctx context.Context, tx *store.OrgTx, rc *core.Requ
 }
 
 // RestoreBoardVersion implements core.BoardHistory.
-func (s *Service) RestoreBoardVersion(context.Context, *core.RequestCtx, string, int64, int64, core.BoardRestore) (core.SaveResult, error) {
-	return core.SaveResult{}, errNotBuilt
+func (s *Service) RestoreBoardVersion(ctx context.Context, rc *core.RequestCtx, uid string, version, ifMatch int64, r core.BoardRestore) (core.SaveResult, error) {
+	b, _, to, err := s.earlier(ctx, rc, uid, version)
+	if err != nil {
+		return core.SaveResult{}, err
+	}
+	raw, err := spec.Canonical(to)
+	if err != nil {
+		return core.SaveResult{}, err
+	}
+	return s.save(ctx, rc, uid, ifMatch, raw, r.Message, saveAs{restored: &restoring{board: b.ID, version: version, showPrivate: r.ShowPrivate}})
 }
 
 // PreviewBoardRestore implements core.BoardHistory.
-func (s *Service) PreviewBoardRestore(context.Context, *core.RequestCtx, string, int64) (core.BoardRestorePreview, error) {
-	return core.BoardRestorePreview{}, errNotBuilt
+func (s *Service) PreviewBoardRestore(ctx context.Context, rc *core.RequestCtx, uid string, version int64) (core.BoardRestorePreview, error) {
+	b, v, to, err := s.earlier(ctx, rc, uid, version)
+	if err != nil {
+		return core.BoardRestorePreview{}, err
+	}
+	canon, err := spec.Canonical(to)
+	if err != nil {
+		return core.BoardRestorePreview{}, err
+	}
+	out := core.BoardRestorePreview{Version: version, Private: needsWord(v, b.Personal)}
+	var effects []linkstate.Effect
+	err = s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
+		head, err := tx.BoardHead(ctx, rc.Actor.Viewer(), uid)
+		if err != nil {
+			return err
+		}
+		if head.ID != b.ID {
+			return core.ErrNotFound
+		}
+		now, same, err := s.headBoard(head, canon)
+		if err != nil {
+			return err
+		}
+		out.Same = same
+		if out.Changes, err = spec.Canonical(spec.Changes(now, to)); err != nil {
+			return err
+		}
+		effects, err = linkstate.Preview(ctx, tx, uid, to)
+		return err
+	})
+	if err != nil {
+		return core.BoardRestorePreview{}, err
+	}
+	// Who may read a rule is asked once the transaction is over: an authoriser may read the database itself.
+	refs := make([]core.RuleAuthzRef, 0, len(effects))
+	for _, e := range effects {
+		refs = append(refs, e.Rule)
+	}
+	ids, err := authz.ReadFilter(s.authz)(ctx, rc, refs)
+	if err != nil {
+		return core.BoardRestorePreview{}, err
+	}
+	may := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		may[id] = true
+	}
+	for _, e := range effects {
+		if !may[e.Rule.ID] {
+			out.RulesHidden = true
+			continue
+		}
+		out.Rules = append(out.Rules, core.RestoredRule{UID: e.Rule.UID, Title: e.Title, State: e.State, Panel: e.PanelID, PanelTitle: e.PanelTitle, After: e.After.State, Reason: e.After.Reason})
+	}
+	return out, nil
 }
