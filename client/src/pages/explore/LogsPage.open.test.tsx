@@ -1,6 +1,6 @@
 // unit:logs-open (T07-042, T09-030): nothing has to be chosen first. The page opens with the lines of everything, and what a
 // person does at once waits for that query.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
@@ -14,12 +14,14 @@ import {
   queryOf,
   type,
   undoKey,
+  type Opened,
 } from '../../test/logPageSteps';
 import {
   beginAnswer,
   flush,
   installLogsLayout,
   listItems,
+  logsUrl,
   runKey,
   setDraft,
   textbox,
@@ -233,5 +235,133 @@ describe('unit:logs-open', () => {
     expect(
       await screen.findByText(/^Without edge, about 40 % of the log data/),
     ).toBeInTheDocument();
+  });
+
+  /** The same query, another time. */
+  const range = async (s: Opened, from: string) => {
+    const at = new URLSearchParams(s.router.state.location.search);
+    at.set('from', from);
+    await act(() => s.router.navigate(`/t/demo/query/logql?${at.toString()}`));
+    await flush();
+  };
+  const link = (s: Opened, q: string) => act(() => s.router.navigate(logsUrl(q)));
+  const PLAIN = '{app=~".+"}';
+
+  it('what the person changed is never put back, though the page had it filled in once', async () => {
+    const s = await open(undefined);
+    await s.begins[0]?.resolve(beginAnswer({ text: PLAIN, without: [] }));
+    await range(s, '2026-01-02T00:00:00.000Z');
+    await s.begins[1]?.resolve(beginAnswer());
+    expect(queryOf(s)).toBe(ALL);
+    await press('Remove “app is not edge”');
+    expect(queryOf(s)).toBe(PLAIN);
+    setDraft('{pod="x"}');
+    runKey();
+    setDraft(PLAIN);
+    runKey();
+    await flush();
+    expect(queryOf(s)).toBe(PLAIN);
+    expect(textbox()).toHaveValue(PLAIN);
+    await link(s, ALL);
+    await range(s, '2026-01-03T00:00:00.000Z');
+    await s.begins.at(-1)?.resolve(beginAnswer({ text: PLAIN, without: [] }));
+    expect(queryOf(s)).toBe(ALL);
+    // Clear is the page's own again.
+    await link(s, '{pod="x"}');
+    await press('Clear');
+    const filled = queryOf(s);
+    await range(s, '2026-01-04T00:00:00.000Z');
+    await s.begins.at(-1)?.resolve(beginAnswer({ text: '{pod=~".+"}', label: 'pod', without: [] }));
+    expect(filled).toMatch(/^\{app=~/);
+    expect(queryOf(s)).toBe('{pod=~".+"}');
+  });
+
+  it.each(['link', 'Back', 'saved'])(
+    '%s: what waited stays where it was written, and runs on no other query',
+    async (how) => {
+      const s = await open(how === 'Back' ? '{app="b"}' : undefined, false);
+      if (how === 'Back') await act(() => s.router.navigate(logsUrl()));
+      await waitFor(() => {
+        expect(s.begins).toHaveLength(1);
+      });
+      await addText('timeout');
+      type('slow');
+      await enter();
+      expect(screen.getByText(/^Looking for the lines of everything/)).toBeInTheDocument();
+      if (how === 'Back') await act(() => s.router.navigate(-1));
+      else if (how === 'link') await link(s, '{app="b"}');
+      else await act(() => s.router.navigate(`${logsUrl('{app="b"}')}&saved=u1.e1`));
+      await flush();
+      expect(screen.queryByText(/^Looking for the lines of everything/)).toBeNull();
+      await s.begins[0]?.resolve(beginAnswer());
+      await flush();
+      expect(queryOf(s)).toBe('{app="b"}');
+      expect(box()).toHaveValue('slow');
+      expect(lines()).toEqual(['contains timeout']);
+    },
+  );
+
+  it('a press that waits is not made in another query', async () => {
+    const s = await open('{app="b"} |= "x"');
+    await press('Remove “app is b”');
+    expect(s.begins).toHaveLength(1);
+    await link(s, '{app="c"} |= "x"');
+    await link(s, '{app="b"} |= "x"');
+    await s.begins[0]?.resolve(beginAnswer());
+    await flush();
+    expect(queryOf(s)).toBe('{app="b"} |= "x"');
+  });
+
+  it('a row that waits goes along with a value that is chosen', async () => {
+    const s = await open(undefined);
+    await addText('timeout');
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'slow' }));
+    expect(screen.queryByText(/This goes on by itself/)).toBeNull();
+    expect(screen.getByText(/^There is no query for the lines of everything/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'shop' }));
+    await flush();
+    expect(queryOf(s)).toBe('{app="shop"} |= "timeout"');
+  });
+
+  const NONE_YET = beginAnswer({ text: null, label: null, without: [], pending: true });
+  /** Answers each new question until none comes for a while; how many there were. */
+  const ask = async (s: Opened, settle: (d: Opened['begins'][number]) => Promise<void>) => {
+    let seen = s.begins.length - 1;
+    for (let k = 0; k < 45; k++) {
+      const next = s.begins[seen];
+      if (next !== undefined) {
+        seen++;
+        await settle(next);
+      }
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+    }
+    return s.begins.length;
+  };
+
+  it('ends when the source fails, or never comes to an end, and can be asked again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const s = await open(undefined, false);
+    await s.begins[0]?.resolve(NONE_YET);
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(await ask(s, (d) => d.reject(new ApiError('unavailable', 'x')))).toBe(4);
+    for (const n of [34, 64]) {
+      await press('Try again');
+      expect(s.begins.at(-1)?.req.retry).toBe(true);
+      expect(await ask(s, (d) => d.resolve(NONE_YET))).toBe(n);
+      expect(
+        screen.getByRole('heading', { name: 'The source didn’t answer in time' }),
+      ).toBeInTheDocument();
+    }
+  }, 30_000);
+
+  it('another range: what the query still leaves out is said', async () => {
+    const s = await opened();
+    await addText('x');
+    await range(s, '2026-01-02T00:00:00.000Z');
+    const said = () => screen.queryByText('Without edge: too many streams to read together.');
+    expect(said()).toBeInTheDocument();
+    await s.begins[1]?.resolve(beginAnswer({ text: PLAIN, without: [] }));
+    expect(screen.getByText(/^Lines with app/)).toBeInTheDocument();
+    expect(said()).toBeInTheDocument();
   });
 });
