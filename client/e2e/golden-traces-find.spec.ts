@@ -12,8 +12,9 @@ async function shown(page: Page, theme: 'dark' | 'light', more = ''): Promise<vo
   await open(page, `/t/demo/query/traceql?${TIME}${more}`);
   await expect(page.locator('[data-traces] [data-row]').first()).toBeVisible();
   await expect(page.locator('[data-query] .cm-content')).toBeVisible();
-  // The day before comes last.
-  if (!more.includes('q=')) await expect(page.getByText('As usual')).toBeVisible();
+  // The day before comes last. On a phone the list is a sheet.
+  if (!more.includes('q=') && (page.viewportSize()?.width ?? 0) >= 1000)
+    await expect(page.getByText('As usual')).toBeVisible();
 }
 
 async function ready(page: Page): Promise<void> {
@@ -45,5 +46,6 @@ test('a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await shown(page, 'light');
   await ready(page);
-  await expect(page.locator('main')).toHaveScreenshot('phone-light.png');
+  // What is in sight: a picture of all of it would scroll under the header.
+  await expect(page).toHaveScreenshot('phone-light.png');
 });

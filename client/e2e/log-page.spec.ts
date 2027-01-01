@@ -239,6 +239,8 @@ test.describe('e2e:log-page', () => {
     expect(
       await page.evaluate(() =>
         [...document.querySelectorAll('main *')]
+          // The levels of the volume are one line that scrolls by itself.
+          .filter((e) => e.closest('[data-levels]') === null)
           .filter((e) => e.getBoundingClientRect().right > innerWidth)
           .map((e) => e.tagName),
       ),

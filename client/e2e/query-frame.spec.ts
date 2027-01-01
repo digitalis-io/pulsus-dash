@@ -1,6 +1,6 @@
 /**
- * The frame of the query pages (SRF-093, T09 §4.12) with the metrics page in it: the columns folded to a strip and back, by
- * pointer, by keys and on a phone (`e2e:query-frame`); the switch between the three pages and the order of what can be done
+ * The skeleton of the query pages (SRF-093, T09 §4.12) on the metrics page: lists that fold, by pointer and by keys, and that are
+ * a sheet on a phone (`e2e:query-frame`); the switch between the three pages and the order of what can be done
  * (`e2e:query-switch`), with room at every width.
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -10,124 +10,83 @@ const Q = 'sum by (route) (rate(http_requests_total{service="checkout"}[5m]))';
 const TIME = 'from=now-1h&to=now&refresh=off';
 const url = (path: string, q = '', more = '') =>
   `/t/demo/query/${path}?${TIME}${q === '' ? '' : `&q=${encodeURIComponent(q)}`}${more}`;
-const card = (page: Page, kind: string) => page.locator(`[data-tray="${kind}"]`);
-const strip = (page: Page) => page.getByRole('group', { name: 'The columns, folded' });
+const list = (page: Page, kind: string) => page.locator(`[data-tray="${kind}"]`);
+const arrow = (page: Page, kind: string) =>
+  list(page, kind).locator('button[aria-expanded]').first();
 const chart = (page: Page) => page.locator('[data-chart-frame][data-frame-ready="true"]');
-const height = async (page: Page) => (await chart(page).boundingBox())?.height ?? 0;
+const KINDS = ['metric', 'label', 'value'];
 
 test.describe('e2e:query-frame', () => {
-  test('folding gives the chart the window, and each part leads back to its column', async ({
+  test('a list folds to its head and gives its room to the others; it is so after a reload', async ({
     page,
   }) => {
     await open(page, url('promql', Q));
     await expect(chart(page)).toBeVisible();
-    const before = await height(page);
-    const widths = async (of: string) =>
-      page
-        .locator(of)
-        .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
-    const columns = await widths('[data-tray]');
-    await page.getByRole('button', { name: 'Fold the columns' }).click();
-    await expect(strip(page)).toBeVisible();
-    await expect(card(page, 'metric')).toBeHidden();
-    await expect.poll(() => height(page)).toBeGreaterThan(before + 200);
-    // Each part stands where its column did.
-    expect(await widths('[data-strip] button')).toEqual(columns);
-    await expect(strip(page).getByRole('button')).toHaveText([
-      'Metrics http_requests_total',
-      'Labels by route',
-      'Values service is checkout',
-      'Functions rate, sum',
-    ]);
+    const high = async (kind: string) => (await list(page, kind).boundingBox())?.height ?? 0;
+    const before = await high('value');
+    await arrow(page, 'label').click();
+    await expect(arrow(page, 'label')).toHaveAttribute('aria-expanded', 'false');
+    expect(await high('label')).toBeLessThan(50);
+    expect(await high('value')).toBeGreaterThan(before + 20);
     await page.reload();
-    await expect(strip(page)).toBeVisible();
-    await strip(page)
-      .getByRole('button', { name: /^Values/ })
-      .click();
-    await expect(strip(page)).toBeHidden();
-    await expect(card(page, 'value').locator(':focus')).toHaveCount(1);
-    await expect.poll(() => height(page)).toBeLessThan(before + 2);
+    await expect(arrow(page, 'label')).toHaveAttribute('aria-expanded', 'false');
+    await arrow(page, 'label').click();
+    await expect.poll(() => high('value')).toBeLessThan(before + 2);
   });
 
-  test('the lists are where they were left, and nothing takes the focus from nowhere', async ({
+  test('by keys: all lists fold, the focus goes to the arrow, and a letter in a field is a letter', async ({
     page,
   }) => {
     await open(page, url('promql', Q));
-    const list = card(page, 'metric').locator('[role="grid"]').locator('xpath=..');
-    const top = () =>
-      card(page, 'metric').evaluate((c) =>
-        Math.max(0, ...[...c.querySelectorAll('*')].map((e) => e.scrollTop)),
-      );
-    await list.hover();
-    await page.mouse.wheel(0, 300);
-    await expect.poll(top).toBeGreaterThan(100);
-    const was = await top();
-    await page.getByRole('button', { name: 'Fold the columns' }).click();
-    await expect(strip(page)).toBeVisible();
-    // Another query, by the keys: its first step is a metric.
-    await page.keyboard.press('\\');
-    await expect(strip(page)).toBeHidden();
-    expect(await top()).toBe(was);
-  });
-
-  test('by keys: the focus stays with the column, and a letter in a field is a letter', async ({
-    page,
-  }) => {
-    await open(page, url('promql', Q));
-    const label = card(page, 'label').locator('[data-key="route"] [data-main]');
+    const label = list(page, 'label').locator('[data-key="route"] [data-main]');
     await label.waitFor();
     await page.keyboard.press('/');
     await page.keyboard.type('\\g');
     await expect(page.locator('[data-query-search]')).toHaveValue('\\g');
     await page.keyboard.press('Escape');
-    await expect(strip(page)).toBeHidden();
+    for (const kind of KINDS)
+      await expect(arrow(page, kind)).toHaveAttribute('aria-expanded', 'true');
     await label.focus();
     await page.keyboard.press('\\');
-    await expect(strip(page).getByRole('button', { name: /^Labels/ })).toBeFocused();
-    await page.keyboard.press('\\');
-    await expect(label).toBeFocused();
-    await page.keyboard.press('\\');
-    await page.keyboard.press('Tab');
+    for (const kind of KINDS)
+      await expect(arrow(page, kind)).toHaveAttribute('aria-expanded', 'false');
+    await expect(arrow(page, 'label')).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(card(page, 'value').locator(':focus')).toHaveCount(1);
+    await expect(label).toBeVisible();
     expect(searchOf(page)['q']).toBe(Q);
   });
 
-  test('a phone: four tabs that say what is chosen; a board’s filters stay in sight', async ({
+  test('a phone: the lists are a sheet; a board’s filters and the actions stay in sight', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, url('promql', Q, '&f=env%3Dprod'));
-    const tabs = page.getByRole('radiogroup', { name: 'What to choose' });
-    await expect(tabs.getByRole('radio')).toHaveText([
-      'Metrics http_requests_total',
-      'Labels by route',
-      'Values service is checkout',
-      'Functions rate, sum',
-    ]);
     await expect(page.getByRole('list', { name: 'Label filters' })).toBeVisible();
-    await tabs.getByRole('radio', { name: 'Labels' }).click();
-    await expect(card(page, 'label')).toBeVisible();
-    await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('Space');
-    await expect(card(page, 'value')).toBeVisible();
-    for (const name of ['Undo', 'Clear', 'Saved queries', 'Save'])
+    for (const name of ['Undo', 'Clear', 'Saved queries', 'Save query…', 'Share', 'Run'])
       await expect(page.getByRole('button', { name, exact: true })).toBeInViewport();
-    await expect(page.getByRole('button', { name: 'Fold the columns' })).toBeHidden();
+    await page.locator('[data-fields-button]').click();
+    const sheet = page.getByRole('dialog');
+    for (const kind of KINDS) await expect(sheet.locator(`[data-tray="${kind}"]`)).toBeVisible();
+    await animationsDone(page);
+    expect(await axeSerious(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThanOrEqual(0);
   });
 
   for (const theme of ['dark', 'light'] as const)
-    test(`folded, ${theme}: nothing that axe finds`, async ({ page }) => {
+    test(`folded and open, ${theme}: nothing that axe finds`, async ({ page }) => {
       await page.addInitScript((t) => {
         localStorage.setItem('pulsus-dash.theme', t);
-        localStorage.setItem('pulsus-dash.queryFolded', '1');
       }, theme);
       await open(page, url('promql', Q));
-      await expect(strip(page)).toBeVisible();
       await expect(chart(page)).toBeVisible();
+      await animationsDone(page);
+      expect(await axeSerious(page)).toEqual([]);
+      await page.keyboard.press('\\');
+      await expect(arrow(page, 'metric')).toHaveAttribute('aria-expanded', 'false');
       await animationsDone(page);
       expect(await axeSerious(page)).toEqual([]);
     });
@@ -138,6 +97,7 @@ const PAGES = [
   { path: 'logql', word: 'Logs', q: '{service_name="stub"}' },
   { path: 'traceql', word: 'Traces', q: '' },
 ] as const;
+const ACTIONS = ['Undo', 'Clear', 'Saved queries', 'Save query…', 'Create alert', 'Share', 'Run'];
 const pages = (page: Page) =>
   page.getByRole('banner').getByRole('navigation', { name: 'What to query' });
 
@@ -204,13 +164,15 @@ test.describe('e2e:query-switch', () => {
                 a.x < c.r - 0.5 && c.x < a.r - 0.5 && a.y < c.b - 0.5 && c.y < a.b - 0.5,
                 `${at}: ${a.t} and ${c.t}`,
               ).toBe(false);
-          const xs: number[] = [];
-          for (const name of ['Undo', 'Clear', 'Saved queries', /^Save\b/]) {
+          // In the order that one reads them, on one line or on several.
+          const places: number[] = [];
+          for (const name of ACTIONS) {
             const [b] = await main.getByRole('button', { name, exact: true }).all();
             const box = await b?.boundingBox();
-            if (box != null) xs.push(box.x);
+            if (box != null) places.push(Math.round(box.y) * 10_000 + box.x);
           }
-          expect(xs, at).toEqual(xs.toSorted((a, b) => a - b));
+          expect(places.length, at).toBe(p.path === 'traceql' ? 4 : 7);
+          expect(places, at).toEqual(places.toSorted((a, b) => a - b));
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
             at,

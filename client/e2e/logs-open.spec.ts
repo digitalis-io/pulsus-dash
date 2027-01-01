@@ -70,7 +70,7 @@ test.describe('e2e:logs-open looks', () => {
         await expect.poll(() => q(page)).toBe(ALL);
         expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
         // The hint of the pointer is there for a screen reader too, and how many lines there are is said.
-        const card = page.locator('section[aria-labelledby="log-lines-title"]');
+        const card = page.locator('section[data-lines]');
         await expect(card).toContainText('Others may exist. The source can’t say.');
         await expect(card.getByRole('status').first()).toContainText(/^[\d,]+ (loaded|log lines)$/);
         if (width === 390) {
