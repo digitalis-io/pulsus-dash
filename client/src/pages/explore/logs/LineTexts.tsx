@@ -5,6 +5,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -16,6 +17,7 @@ import {
 } from 'react';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { Edit } from '../../../editor/lang/logql/edit';
+import { lacksPlace } from '../../../editor/lang/logql/everything';
 import { faultOf } from '../../../editor/lang/logql/faults';
 import {
   lineRows,
@@ -24,7 +26,7 @@ import {
   type LineAsk,
   type LineKind,
 } from '../../../editor/lang/logql/lineTexts';
-import { readQuery, selects } from '../../../editor/lang/logql/read';
+import { readQuery } from '../../../editor/lang/logql/read';
 import { follow, NO_ITEMS, ready, type LineItem } from '../../../explore/logs/lineItems';
 import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
@@ -41,6 +43,8 @@ export interface LineTextsProps {
   readonly onEdit: (e: Edit) => boolean;
   /** What the source said of the query that ran. */
   readonly diagnostics: readonly Diagnostic[];
+  /** The query for everything is there: a row that couldn't run for want of it does now. */
+  readonly canBegin: boolean;
 }
 
 const CASE_KEY = 'pulsus-dash.logTextCase';
@@ -111,6 +115,8 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const add = useRef<HTMLButtonElement>(null);
   /** A field that gets the focus as soon as it is there. */
   const want = useRef<{ readonly id: number; readonly k: number } | null>(null);
+  /** What a row asked that couldn't be run. */
+  const waits = useRef<LineAsk | null>(null);
   /** A row that is going: nothing of it runs any more. */
   const going = useRef<number | null>(null);
   const { tip, on } = useTip();
@@ -144,10 +150,23 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
       else next.delete(meaning);
       setPatterns(next);
     }
-    if (onEdit({ do: 'line', at: i.row, ask: asks }) && meaning === i.row?.meaning) {
-      setDraft(i.id, null);
-    }
+    const isDone = onEdit({ do: 'line', at: i.row, ask: asks });
+    waits.current = isDone ? null : a;
+    if (isDone && meaning === i.row?.meaning) setDraft(i.id, null);
   };
+  // What was asked before there was a query to ask it in, unless it has been changed since.
+  const later = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    later.current = () => {
+      const a = waits.current;
+      const i = a === null ? undefined : items.find((x) => x.draft === a);
+      waits.current = null;
+      if (i !== undefined && a !== null) commit(i, a);
+    };
+  });
+  useEffect(() => {
+    if (p.canBegin) later.current();
+  }, [p.canBegin]);
 
   const remove = (i: LineItem) => {
     going.current = i.id;
@@ -171,11 +190,9 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   const no =
     q.kind === 'metric'
       ? tl('no.metric')
-      : q.kind === 'hand'
+      : q.kind === 'hand' && !lacksPlace(q)
         ? tl('no.by-hand')
-        : selects(q.selector)
-          ? null
-          : tl('box.choose');
+        : null;
   const onAdd = () => {
     if (no !== null) return;
     const there = items.find((i) => i.row === null);

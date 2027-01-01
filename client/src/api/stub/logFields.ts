@@ -88,6 +88,17 @@ const PLACES = new Map([
 ]);
 
 export const stubLogFields: LogFieldsApi = {
+  begin: (_tenant, _req, signal) => {
+    signal?.throwIfAborted();
+    return Promise.resolve({
+      text: '{service_name=~".+"}',
+      label: 'service_name',
+      without: [],
+      covers: 'unknown',
+      pending: false,
+      reason: null,
+    });
+  },
   fields: (_tenant, req, signal) => {
     signal?.throwIfAborted();
     return Promise.resolve({

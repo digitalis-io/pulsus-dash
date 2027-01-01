@@ -5,6 +5,7 @@
  * field in the text of the line after its parser; and always before a stage that takes the field away.
  */
 import { Changes, type Splice } from '../change';
+import { lacksPlace, placeIn, setIn } from './everything';
 import { slotOf, writeLine, type LineAsk } from './lineTexts';
 import { ANY_CASE, listPattern, numberKind, numberText, quote } from './literals';
 import {
@@ -119,6 +120,11 @@ export interface EditOptions {
    * be asked for when none of them has its name; without the list such an edit is refused.
    */
   readonly labels?: readonly string[] | undefined;
+  /**
+   * The query for the lines of everything. It is put into a query that lacks a place to look in, also when an edit takes the
+   * last one away; the first *is* on a label takes it out again.
+   */
+  readonly everything?: string | undefined;
 }
 
 class Refused extends Error {
@@ -240,6 +246,12 @@ class Plan {
     this.#dropIdleParsers();
     this.#moveLines();
     this.#putFresh();
+    this.#remove();
+  }
+
+  /** These matchers of the selector go. */
+  drop(items: readonly Condition[]): void {
+    for (const m of items) this.#doomed.add(m);
     this.#remove();
   }
 
@@ -805,6 +817,8 @@ const asksMore = (e: Edit): boolean =>
   e.do === 'range' ||
   e.do === 'line' ||
   ((e.do === 'only' || e.do === 'not' || e.do === 'text') && e.values.length > 0);
+const isPlace = (e: Edit): boolean =>
+  e.do === 'only' && e.field.source === 'label' && e.values.length > 0;
 /** Labels to have come first: they can begin a query. */
 const rank = (e: Edit): number =>
   e.do === 'only' && e.field.source === 'label' ? 0 : e.do === 'text' ? 2 : 1;
@@ -827,16 +841,39 @@ export function editQuery(
   let added = before;
   let q = readQuery(text);
   const selected = selects(q.selector);
+  const { everything } = options;
+  const wasEverything = everything !== undefined && setIn(q, everything).length > 0;
+  const apply = (splices: readonly Splice[]) => {
+    changes.apply(splices);
+    if (splices.length > 0) q = readQuery(changes.text);
+  };
+  const putPlace = () => {
+    const place = everything === undefined || wasEverything ? null : placeIn(q, everything);
+    if (place === null) {
+      const isOpen = everything !== undefined && q.selector?.closed === false;
+      throw new Refused(isOpen ? 'unfinished' : 'needs-label');
+    }
+    apply([place]);
+  };
   try {
+    // An empty one may get a label of its own first.
+    if (q.kind === 'hand' && lacksPlace(q)) putPlace();
+    else if (q.kind === 'empty' && everything !== undefined && list.some(asksMore)) putPlace();
     for (const e of list) {
       const plan = new Plan(q, added, options);
       plan.run(e);
       added = plan.added;
-      changes.apply(plan.splices);
-      if (plan.splices.length > 0) q = readQuery(changes.text);
+      apply(plan.splices);
     }
-    if (!selects(q.selector) && (selected || list.some(asksMore))) {
-      throw new Refused('needs-label');
+    if (!selects(q.selector) && (selected || list.some(asksMore))) putPlace();
+    if (everything !== undefined && list.some(isPlace)) {
+      const own = setIn(q, everything);
+      const items = q.selector?.items.filter((m) => !own.some((o) => o === m)) ?? [];
+      if (own.length > 0 && q.selector !== null && selects({ ...q.selector, items })) {
+        const plan = new Plan(q, added, options);
+        plan.drop(own);
+        apply(plan.splices);
+      }
     }
   } catch (e) {
     if (e instanceof Refused) return { ok: false, reason: e.reason };

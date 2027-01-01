@@ -15,6 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { LogPlace } from '../../../api/logFields';
 import { useApi } from '../../../app/providers';
 import { filtersOf, inTheWay, placeLabel, type Filter } from '../../../explore/logs/choices';
+import type { Begin } from '../../../explore/logs/useBegin';
 import { usePlaceCounts } from '../../../explore/logs/placeCounts';
 import { cssVar } from '../../../explore/query/cssVar';
 import { countText, shortCount } from '../../../explore/logs/rail';
@@ -30,6 +31,7 @@ import { tl } from '../../../i18n/messages.logPage';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { Select } from '../../../kit/Select';
 import { AnchoredTooltip } from '../../../kit/Tooltip';
 import { useTimeZone } from '../../../state/timeZone';
 import { motion } from '../../../styles/tokens';
@@ -44,18 +46,25 @@ const inWords = (label: string) => label.replace(/_name$/, '').replaceAll('_', '
 export interface PlacesProps {
   readonly ask: LogFieldsAsk;
   readonly labels: Names;
-  /** The query that reads too much; empty before any. */
+  /** The query that reads too much; empty while there is none. */
   readonly q: string;
+  /** The query for everything, or why there is none. */
+  readonly begin: Begin;
+  /** Takes these values of a label out of the query, which are too much together with the others; null: none are known. */
+  readonly leaveOut: { readonly values: string; readonly onPress: () => void } | null;
   readonly onChoose: (label: string, value: string) => void;
   readonly longer: Longer | null;
 }
 
-/** Values of a label to look in: before any query, and when a query covers too many streams, whatever the time. */
+/** Values of a label to look in: when there is no query for everything, and when a query covers too many streams, whatever the time. */
 export function Places(p: PlacesProps): JSX.Element {
-  const { ask, labels, q } = p;
+  const { ask, labels, q, begin } = p;
   const [find, setFind] = useState('');
   const findId = useId();
-  const label = useMemo(() => placeLabel(labels.values ?? [], q), [labels.values, q]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const names = labels.values ?? [];
+  const best = useMemo(() => placeLabel(labels.values ?? [], q), [labels.values, q]);
+  const label = chosen !== null && names.includes(chosen) ? chosen : best;
   const values = useLogLabels(ask, label, '', label !== null);
   const typed = find.trim().toLowerCase();
   const found = (values.values ?? []).filter((v) => v !== '' && v.toLowerCase().includes(typed));
@@ -66,8 +75,9 @@ export function Places(p: PlacesProps): JSX.Element {
   const hint = useHint();
   const failed = labels.failed || values.failed;
   const loading = !failed && (labels.values === null || (label !== null && values.values === null));
-  const none = !failed && !loading && (values.values ?? []).length === 0;
   const refused = q !== '';
+  const none = !failed && !loading && (label === null || (!refused && begin.why === 'no_labels'));
+  const why = begin.why === 'refused' || begin.why === 'slow' ? begin.why : 'failed';
   return (
     <section
       className={cx(styles['places'])}
@@ -76,13 +86,29 @@ export function Places(p: PlacesProps): JSX.Element {
     >
       <header className={cx(styles['head'])}>
         {refused && <Icon name="info" className={cx(styles['warn'])} />}
-        <h2>{none ? tl('place.empty') : tl(refused ? 'place.refused' : 'place.title')}</h2>
+        <h2>{none ? tl('place.empty') : tl(refused ? 'place.refused' : `every.${why}`)}</h2>
         <p>
           {none
             ? tl('place.empty.detail')
-            : tl(refused ? 'place.refused.detail' : 'place.detail', { label: word })}
+            : refused
+              ? tl('place.refused.detail', { label: word })
+              : tl(why === 'refused' ? 'every.refused.detail' : 'every.failed.detail')}
         </p>
       </header>
+      {(p.leaveOut !== null || (!refused && !none && why !== 'refused')) && (
+        <div className={cx(styles['row'])}>
+          {p.leaveOut !== null && (
+            <Button variant="primary" onPress={p.leaveOut.onPress}>
+              {tl('every.leaveOut', { values: p.leaveOut.values })}
+            </Button>
+          )}
+          {!refused && why !== 'refused' && (
+            <Button variant="primary" onPress={begin.retry}>
+              {tl('every.again')}
+            </Button>
+          )}
+        </div>
+      )}
       {failed && (
         <p role="alert" className={cx(styles['row'])}>
           {tl('place.failed')}
@@ -116,6 +142,18 @@ export function Places(p: PlacesProps): JSX.Element {
       {!failed && !loading && !none && label !== null && (
         <>
           <div className={cx(styles['over'])}>
+            {names.length > 1 && (
+              <Select
+                label={tl('place.label')}
+                hideLabel
+                value={label}
+                options={names.map((id) => ({ id, label: id }))}
+                onChange={(id) => {
+                  setChosen(id);
+                  setFind('');
+                }}
+              />
+            )}
             {(values.values?.length ?? 0) > 12 && (
               <label htmlFor={findId} className={cx(styles['find'])}>
                 <Icon name="filter" />
@@ -378,7 +416,8 @@ export function SlowRead({
 }: {
   /** Null when the time is short already. */
   readonly onShorter: (() => void) | null;
-  readonly onStop: () => void;
+  /** Null: nothing that could be stopped. */
+  readonly onStop: (() => void) | null;
 }): JSX.Element | null {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -399,7 +438,7 @@ export function SlowRead({
         {tl('slow.text', { n: SLOW_MS / 1000 })}
       </span>
       {onShorter !== null && <Button onPress={onShorter}>{tl('time.last15')}</Button>}
-      <Button onPress={onStop}>{tl('slow.stop')}</Button>
+      {onStop !== null && <Button onPress={onStop}>{tl('slow.stop')}</Button>}
     </div>
   );
 }
