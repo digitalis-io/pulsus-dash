@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.85-rc · 2027-01-01 |
+| **Version** | 1.86-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1664,6 +1664,8 @@ visible event, which may be below the retention floor (T11-010).
   another one; `*.uid.free` carries the id of the one that gave the uid up. `subject_version` is the version of a board that the change made. Other kinds have neither.
 - *Later fields.* `token_id`, `subject_id`, `subject_version` and `ip` are part of `canonical(event)` only when they are set, so a chain holds from before them and with
   a server of the release before beside this one.
+- *As stored.* The hash MUST be that of the event as the database gives it back: `jsonb` writes `1e-9` as `0.000000001`, so `diff` goes through it before the hash. Such a hash begins with the 4 bytes `a5d17f02`, and the other 28 are of the SHA-256; one without them is from before migration 59 or
+  by a server of the release before, and was made of the numbers as they were sent. The form is part of the hash, so the chain covers it. `audit_chain_heads.new_since` has the time of a log's first event of the new form.
 - *Mask.* E-mail addresses MUST be masked before the lock and the hash: in `diff`, `[redacted-email]` stands for every string at or below `to`, `cc`, `from`, `email` and
   `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds; `[redacted-hash]` stands for `relay` and `binding` there, since those of e-mail and Jira are hashes over the account that a guess could confirm. In free text an address that the pattern doesn't find stays (`root@mailhost`). Events from before can't be
   changed, so an answer with a diff masks it again.
@@ -1671,7 +1673,7 @@ visible event, which may be below the retention floor (T11-010).
   `server.trusted_proxies` isn't set; commands and the server's own work have none.
 - *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
   all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
-- *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. The application MUST NOT write it.
+- *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. Its `at` MUST be in a month that was over for 13 months. The application MUST NOT write it.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
   actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
@@ -1986,7 +1988,7 @@ periods, e.g. 84 monthly partitions for `alert_history`) regardless of org count
 created only for classes that at least one org uses.
 
 *The audit log (#992, migration 59):* an entry can't be moved, so all stay in the partitions of class 13, and a class is a floor only. A month MUST NOT be dropped before it is over for every organisation. What is hidden of one that keeps less stays on disk for that long.
-A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told, and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
+A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told (if the class has changed since, it MUST be refused, also where the new one would now be longer), and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
 function that drops can't read the policies or the log, it MUST fail and drop nothing.
 
 #### T11-010 — Expired rows are invisible before they are dropped
@@ -2763,3 +2765,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
 | 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |
 | 1.85-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |
+| 1.86-rc | 2027-01-01 | #992 (migration 59): T11-017 the hash is that of the event as it is stored, and says so; `audit_chain_heads.new_since`; the time of a cut |

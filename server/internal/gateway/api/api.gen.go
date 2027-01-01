@@ -12820,7 +12820,7 @@ type RetentionPolicyList struct {
 type RetentionPut struct {
 	Class int64 `json:"class"`
 
-	// Confirm For a shorter class of the audit log: hint.confirm of the 409 that says what would go
+	// Confirm For a shorter class of the audit log: hint.confirm of the 409 that says what would go. Leave it out for a longer one
 	Confirm *string `json:"confirm,omitempty"`
 }
 

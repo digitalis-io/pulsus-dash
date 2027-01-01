@@ -2697,6 +2697,7 @@ CREATE TABLE public.audit_chain_heads (
     last_at timestamp with time zone NOT NULL,
     last_id uuid NOT NULL,
     last_hash bytea NOT NULL,
+    new_since timestamp with time zone,
     CONSTRAINT audit_chain_heads_last_hash_check CHECK ((octet_length(last_hash) = 32))
 );
 

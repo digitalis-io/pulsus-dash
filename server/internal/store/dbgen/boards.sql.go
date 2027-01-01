@@ -715,8 +715,8 @@ func (q *Queries) Unstar(ctx context.Context, arg UnstarParams) error {
 }
 
 const upsertAuditChainHead = `-- name: UpsertAuditChainHead :exec
-INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, $3, $4)
-ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash
+INSERT INTO audit_chain_heads AS h (org_id, last_at, last_id, last_hash, new_since) VALUES ($1, $2, $3, $4, $2)
+ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash, new_since = coalesce(h.new_since, excluded.new_since)
 `
 
 type UpsertAuditChainHeadParams struct {

@@ -31,7 +31,7 @@ func appendAs56(t *testing.T, db *storetest.TestDB, org core.OrgID) {
 			ev.At = last.At.Add(time.Microsecond)
 		}
 	}
-	h, err := AuditHash(prev, org, ev)
+	h, err := auditSum(prev, org, ev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestAuditHashNewFields(t *testing.T) {
 			appendAs56(t, db, org)
 			appendAs56(t, db, org)
 			before := storetest.AuditEntries(t, db.SuperURL, org)
-			migrateTo(t, db, 57)
+			migrateTo(t, db, 59)
 			d := openApp(t, db)
 			subject := uuid.New()
 			add := func(ev core.AuditEvent) core.AuditEvent {
@@ -130,7 +130,7 @@ func TestAuditMaskBeforeLock(t *testing.T) {
 				}
 				ev.Diff = []byte(`{"a":"ada@example.test"}`)
 				ev, err := tx.AppendAudit(ctx, ev)
-				if string(ev.Diff) != `{"a":"[redacted-email]"}` {
+				if string(ev.Diff) != `{"a": "[redacted-email]"}` {
 					t.Errorf("as stored: %s", ev.Diff)
 				}
 				return err

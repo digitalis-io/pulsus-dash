@@ -1632,11 +1632,12 @@ How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-
 | `retention_policies` | The domain `audit` with 13, 25, 37, 61 and 84 months; `back_until` and `back_floor`. The trigger `retention_policies_audit` sets them and `floor_min` for that domain, and refuses to move a row to another domain or organisation |
 | `install_state` | `audit_run_at`, `audit_run_since` and `audit_held`, of the daily drop |
 | `pulsus_audit_back` | Until when a longer class would show entries again |
+| `audit_chain_heads` | `new_since`: when the log got its first entry with a hash of [the new form](audit-log.md#the-chain) |
 | `audit_chain_cuts` | One row for each log whose first months are gone: `at` and `hash` of the last entry that went. The migration writes the first from the `prev_hash` of each log's oldest entry, or from `audit_chain_heads` if no entry is left. If the release before drops a month at the very moment of the migration, its cut is missing until the next month goes. `pulsus_app` may only read it |
 | `audit_maintain` | Policies by which `pulsus_audit_partitions_maintain` reads the log and writes the cuts |
 | `pulsus_bind_settings`, `pulsus_retention_default`, `pulsus_audit_partitions_maintain` | Replaced, with the same parameters: the floor and the drop go by the policies, in UTC |
 
-It takes a lock on `audit_events`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
+It takes a lock on `audit_events`, `audit_chain_heads`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
 
 ## Row-level security
 
