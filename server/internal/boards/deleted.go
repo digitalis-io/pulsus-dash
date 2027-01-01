@@ -122,7 +122,7 @@ func (s *Service) returnBoard(ctx context.Context, tx *store.OrgTx, rc *core.Req
 	if out.Folder != b.Folder && !personal {
 		diff = replaced("/folder", b.Folder, out.Folder)
 	}
-	if err := s.change(ctx, tx, rc, "board", "board.undelete", uid, diff...); err != nil {
+	if err := s.change(ctx, tx, rc, "board", "board.undelete", uid, b.ID, diff...); err != nil {
 		return none, err
 	}
 	out.Changed = true

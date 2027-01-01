@@ -171,34 +171,10 @@ func TestConcurrentSaves(t *testing.T) {
 // auditRows returns the stored audit events of org in chain order, with prev_hash and hash.
 func auditRows(t *testing.T, e *env, org core.OrgID) ([]core.AuditEvent, [][]byte, [][]byte) {
 	t.Helper()
-	rows := storetest.QueryRows(t, e.db.SuperURL, `SELECT id::text,
-		to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), actor_kind, actor_id::text, action,
-		resource_kind, resource_id, request_id, diff::text, encode(prev_hash, 'hex'), encode(hash, 'hex')
-		FROM audit_events WHERE org_id = $1 ORDER BY at, id`, uuid.UUID(org))
 	var evs []core.AuditEvent
 	var prevs, hashes [][]byte
-	for _, r := range rows {
-		at, err := time.Parse("2006-01-02T15:04:05.000000Z", r[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		ev := core.AuditEvent{ID: uuid.MustParse(r[0]), At: at, Actor: core.Actor{Kind: core.ActorKind(r[2])},
-			Action: r[4], ResourceKind: r[5], ResourceID: r[6]}
-		if r[3] != "NULL" {
-			ev.Actor.ID = uuid.MustParse(r[3])
-		}
-		if r[7] != "NULL" {
-			ev.RequestID = r[7]
-		}
-		if r[8] != "NULL" {
-			ev.Diff = []byte(r[8])
-		}
-		var prev []byte
-		if r[9] != "NULL" {
-			prev, _ = hex.DecodeString(r[9])
-		}
-		h, _ := hex.DecodeString(r[10])
-		evs, prevs, hashes = append(evs, ev), append(prevs, prev), append(hashes, h)
+	for _, a := range storetest.AuditEntries(t, e.db.SuperURL, org) {
+		evs, prevs, hashes = append(evs, a.AuditEvent), append(prevs, a.Prev), append(hashes, a.Hash)
 	}
 	return evs, prevs, hashes
 }

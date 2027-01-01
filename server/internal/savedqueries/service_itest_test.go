@@ -639,3 +639,35 @@ func TestSavedQueriesAudit(t *testing.T) {
 		}
 	})
 }
+
+// itest:audit-subjects (T11-017), of saved queries: the entries of a deleted query keep its id, and so do those of the next one with its uid.
+func TestAuditSubjects(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		ids := map[uuid.UUID]string{}
+		save := func(as string, area core.SavedQueryArea) core.SavedQuery {
+			t.Helper()
+			q := e.mustMake(t, ada, "one", area)
+			ids[uuid.MustParse(storetest.QueryString(t, e.tdb.SuperURL, "SELECT id::text FROM saved_queries WHERE uid = 'one'"))] = as
+			return q
+		}
+		q, err := e.change(ada, save("first", core.SavedQueryShared), titled("Other"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.Delete(ada.ctx, ada.rc, "one", q.ETag); err != nil {
+			t.Fatal(err)
+		}
+		save("second", core.SavedQueryPersonal)
+		got := ""
+		for _, a := range storetest.AuditEntries(t, e.tdb.SuperURL, e.org) {
+			got += a.Action + " " + ids[a.Subject] + ", "
+		}
+		if got != "saved_query.create first, saved_query.update first, saved_query.delete first, saved_query.create second, " {
+			t.Errorf("entries: %s", got)
+		}
+		if n := storetest.BrokenAudit(t, e.tdb.SuperURL, e.org, store.AuditHash); n != 0 {
+			t.Errorf("%d don't verify", n)
+		}
+	})
+}

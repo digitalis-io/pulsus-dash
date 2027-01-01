@@ -4,7 +4,6 @@ package store
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"testing"
 	"time"
@@ -46,7 +45,7 @@ func TestAuditHashToken(t *testing.T) {
 				storetest.Exec(t, db.SuperURL, `INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, $3, $4)
 					ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash`, uuid.UUID(org), ev.At, ev.ID, prev)
 			}
-			migrateTo(t, db, 51)
+			migrateTo(t, db, 57)
 			d := openApp(t, db)
 			token := uuid.New()
 			for _, k := range []uuid.UUID{uuid.Nil, token, uuid.Nil} {
@@ -60,31 +59,7 @@ func TestAuditHashToken(t *testing.T) {
 			}
 			verify := func() int { // how many rows hold
 				t.Helper()
-				ok := 0
-				var prev []byte
-				for _, r := range storetest.QueryRows(t, db.SuperURL, `SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), id::text, actor_kind, actor_id::text, coalesce(token_id::text, ''), action, coalesce(diff::text, ''), encode(hash, 'hex')
-					FROM audit_events ORDER BY at`) {
-					at, err := time.Parse(time.RFC3339Nano, r[0])
-					if err != nil {
-						t.Fatal(err)
-					}
-					ev := core.AuditEvent{ID: uuid.MustParse(r[1]), At: at, Actor: core.Actor{Kind: core.ActorKind(r[2]), ID: uuid.MustParse(r[3])}, Action: r[5], ResourceKind: "board", ResourceID: "b", RequestID: "r"}
-					if r[4] != "" {
-						ev.Actor.Token = uuid.MustParse(r[4])
-					}
-					if r[6] != "" {
-						ev.Diff = json.RawMessage(r[6])
-					}
-					h, err := AuditHash(prev, org, ev)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if hex.EncodeToString(h[:]) == r[7] {
-						ok++
-					}
-					prev, _ = hex.DecodeString(r[7])
-				}
-				return ok
+				return len(storetest.AuditEntries(t, db.SuperURL, org)) - storetest.BrokenAudit(t, db.SuperURL, org, AuditHash)
 			}
 			if n := verify(); n != 6 {
 				t.Errorf("%d of 6 events verify", n)
@@ -112,7 +87,7 @@ func TestMigration51BesideWriter(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			for name, open := range map[string]string{
-				"an audited write": "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'x', sha256('x') FROM install_state",
+				"an audited write": "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'test', sha256('x') FROM install_state",
 				"a changed user":   "UPDATE users SET etag = etag + 1",
 			} {
 				db := storetest.NewDB(t, c)
@@ -132,7 +107,7 @@ func TestMigration51BesideWriter(t *testing.T) {
 				}
 				waits := make(chan wait, 3)
 				others := map[string]string{
-					"an audited write": "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'x', sha256('x') FROM install_state",
+					"an audited write": "INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, hash) SELECT bootstrap_org_id, 13, now(), gen_random_uuid(), 'local', 'test', sha256('x') FROM install_state",
 					"a new user":       "INSERT INTO users (org_id, id, email, display_name, role) SELECT bootstrap_org_id, gen_random_uuid(), gen_random_uuid()::text, 'Ben', 'admin' FROM install_state",
 					"a look-up":        "SELECT count(*) FROM users u LEFT JOIN user_passwords p ON p.user_id = u.id, install_state",
 				}

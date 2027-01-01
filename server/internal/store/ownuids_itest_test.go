@@ -20,7 +20,14 @@ func TestMigration55BesideWriter(t *testing.T) {
 	migrateBesideWriter(t, 55, "boards", "board_versions", "alert_rule_links")
 }
 
+// migrateBesideWriter is besideWriter with the order of the rule list's options, which starts at the links.
 func migrateBesideWriter(t *testing.T, to int64, tables ...string) {
+	t.Helper()
+	besideWriter(t, to, "SELECT count(*) FROM alert_rule_links l JOIN alert_rules r ON r.id = l.rule_id JOIN boards b ON b.uid = l.board_uid; SELECT pg_sleep(0.02)", tables...)
+}
+
+// besideWriter migrates to to while a transaction that has written to one of the tables stays open, and somebody else runs others.
+func besideWriter(t *testing.T, to int64, others string, tables ...string) {
 	t.Helper()
 	const most = 2500 * time.Millisecond
 	for _, c := range storetest.Clusters(t) {
@@ -37,8 +44,7 @@ func migrateBesideWriter(t *testing.T, to int64, tables ...string) {
 				stop := make(chan struct{})
 				waits := make(chan time.Duration, 1)
 				go func() {
-					// The order of the rule list's options, which starts at the links.
-					l, err := storetest.Reader(db.SuperURL, "SELECT count(*) FROM alert_rule_links l JOIN alert_rules r ON r.id = l.rule_id JOIN boards b ON b.uid = l.board_uid; SELECT pg_sleep(0.02)", stop)
+					l, err := storetest.Reader(db.SuperURL, others, stop)
 					if err != nil {
 						t.Errorf("%s: a reader: %v", table, err)
 					}

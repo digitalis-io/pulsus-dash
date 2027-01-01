@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gotmpl"
 	"github.com/digitalis-io/pulsus-dash/server/internal/notify/model"
@@ -167,7 +169,7 @@ func entryDoc(name, body string) ([]byte, error) {
 }
 
 func (s *Service) auditEntry(ctx context.Context, tx *store.OrgTx, rc *core.RequestCtx, op, name string, diff []byte) error {
-	return s.auditKind(ctx, tx, rc, libraryResource, libraryResource+"."+op, name, diff)
+	return s.auditKind(ctx, tx, rc, libraryResource, libraryResource+"."+op, name, uuid.Nil, diff)
 }
 
 // staleEntry is the conflict of a stale If-Match, with the entry as it is under the lock.

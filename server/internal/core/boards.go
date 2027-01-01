@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 // ErrNotFound is returned when a board does not exist, is deleted, belongs to another organisation,
@@ -98,16 +96,6 @@ func (e *UIDTakenError) Error() string { return "the uid is taken" }
 
 // ErrUIDBusy refuses a create whose uid belongs to a deleted thing that somebody else is changing at this moment.
 var ErrUIDBusy = errors.New("what has the uid is being changed: try again")
-
-// AuditEvent is one row of audit_events (T11-017). Diff is canonical JSON (an RFC 6902 patch) or
-// nil.
-type AuditEvent struct {
-	ID                                          uuid.UUID
-	At                                          time.Time
-	Actor                                       Actor
-	Action, ResourceKind, ResourceID, RequestID string
-	Diff                                        []byte
-}
 
 // AuditRetentionMonths is the retention of the default audit class (rclass 13) until
 // retention_policies exists (T11-009).
