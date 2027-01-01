@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"os/exec"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -478,4 +481,36 @@ func TestAuditRetentionClock(t *testing.T) {
 		}
 		h.chained(t)
 	})
+}
+
+// itest:audit-retention-restore (T11-009): a dump of the data alone, written into a schema that is there, keeps what the policies had: the trigger is for a choice, not for a restore.
+func TestAuditRetentionRestore(t *testing.T) {
+	dump, err := exec.LookPath("pg_dump")
+	if err != nil {
+		t.Skip("needs pg_dump, of version 16 or later")
+	}
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			from, to := &auditHarness{harness: newHarness(t, c)}, newHarness(t, c)
+			from.a, from.b = from.org(t, "org-a"), from.org(t, "org-b")
+			from.put(t, from.a, 84)
+			from.row(t, "floor_min = now() - interval '60 months'")
+			from.put(t, from.b, 37)
+			from.put(t, from.b, 13)
+			const rows = "SELECT to_jsonb(p)::text FROM retention_policies p ORDER BY org_id"
+			out, err := exec.CommandContext(itestCtx(t), dump, "--data-only", "--inserts", "-t", "public.retention_policies", "-d", from.db.SuperURL).Output() //nolint:gosec // a test
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, org := range []core.OrgID{from.a, from.b} {
+				storetest.Exec(t, to.db.SuperURL, "INSERT INTO orgs (id, slug, name) VALUES ($1, $2, 'x')", uuid.UUID(org), org.String())
+			}
+			// What begins with a backslash is for psql alone.
+			storetest.Exec(t, to.db.SuperURL, regexp.MustCompile(`(?m)^\\.*$`).ReplaceAllString(string(out), ""))
+			want, got := storetest.QueryRows(t, from.db.SuperURL, rows), storetest.QueryRows(t, to.db.SuperURL, rows)
+			if len(want) != 2 || !reflect.DeepEqual(got, want) {
+				t.Errorf("restored %v, want %v", got, want)
+			}
+		})
+	}
 }

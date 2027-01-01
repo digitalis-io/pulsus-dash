@@ -769,7 +769,9 @@ BEGIN
   IF TG_OP = 'UPDATE' AND (OLD.org_id, OLD.domain) IS DISTINCT FROM (NEW.org_id, NEW.domain) THEN
     RAISE EXCEPTION 'a retention policy stays that of its organisation and domain' USING ERRCODE = '22023';
   END IF;
-  IF NEW.domain <> 'audit' THEN
+  IF NEW.domain <> 'audit'
+    -- A restore of the data alone: what the owner or a superuser inserts is as it was.
+    OR TG_OP = 'INSERT' AND pg_catalog.pg_has_role(current_user, (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID), 'USAGE') THEN
     RETURN NEW;
   END IF;
   NEW.floor_min := NULL; NEW.back_until := NULL; NEW.back_floor := NULL;
