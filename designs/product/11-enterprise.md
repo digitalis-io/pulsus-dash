@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.7-rc · 2026-12-28 |
+| **Version** | 1.8-rc · 2027-01-01 |
 | **Requirement area** | `ENT` |
 | **Source draft** | plans/11-enterprise.md (not tracked) |
 | **Depends on** | [01a](01a-audiences-and-perspectives.md), [02](02-information-architecture.md), [06](06-ai-copilot.md), [07](07-alerting.md), [09](09-performance-contract.md), [15](15-estate-navigation.md) |
@@ -467,6 +467,7 @@ all features pass with a self-hosted model and no outbound connection is attempt
 | 1.5-rc | 2026-12-28 | #60 access tokens part A ([ADR-0093](../adr/0093-access-tokens-for-programs.md)): ENT-002 and ENT-015 as built |
 | 1.6-rc | 2026-12-28 | #60 access tokens part B: ENT-015 who makes tokens |
 | 1.7-rc | 2026-12-28 | #60 access tokens part C: ENT-015 the pages |
+| 1.8-rc | 2027-01-01 | #990: ENT-022 the versions of boards are kept for good |
 
 ## Resolved during formalisation
 

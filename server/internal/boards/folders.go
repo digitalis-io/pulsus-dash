@@ -434,6 +434,18 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 		case from.Personal != to.Personal && t.size(to)+t.count(f) > core.FoldersMax:
 			return refuse("", core.FolderTooMany)
 		}
+		crosses := from.Personal != to.Personal
+		var left map[uuid.UUID]string
+		if crosses && to.Personal {
+			// The ways as people knew them: what follows renames the folder and hides it.
+			folders, err := tx.SubtreeFolders(ctx, f.Path)
+			if err != nil {
+				return err
+			}
+			if left, err = tx.FolderWays(ctx, folders); err != nil {
+				return err
+			}
+		}
 		if err := tx.SetFolder(ctx, f.ID, title, to.ID); err != nil {
 			return err
 		}
@@ -444,8 +456,9 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			}
 		}
 		var crossed []map[string]any
-		if from.Personal != to.Personal {
-			if crossed, err = s.moveArea(ctx, tx, t.root.ID, to.Path+uid+"/", to.Personal, answer{c.Confirm, c.Shares}); err != nil {
+		if crosses {
+			m := areaMove{by: rc.Actor, root: t.root.ID, mine: t.personal.ID, path: to.Path + uid + "/", personal: to.Personal, left: left}
+			if crossed, err = s.moveArea(ctx, tx, m, answer{c.Confirm, c.Shares}); err != nil {
 				return err
 			}
 		}
@@ -468,7 +481,7 @@ func (s *Service) UpdateFolder(ctx context.Context, rc *core.RequestCtx, uid str
 	return out, nil
 }
 
-// DeleteFolder soft-deletes a folder and moves its boards and folders to its parent; no board is
+// DeleteFolder soft-deletes a folder and moves its boards, with an event for each live one (T11-029), and folders to its parent; no board is
 // deleted. A child folder whose title another folder there has refuses the whole delete.
 func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid string, d core.FolderDelete) (core.FolderDeleted, error) {
 	if isArea(uid) {
@@ -507,9 +520,20 @@ func (s *Service) DeleteFolder(ctx context.Context, rc *core.RequestCtx, uid str
 			}
 			folders = append(folders, c.UID)
 		}
-		boards, err := tx.EmptyAndDeleteFolder(ctx, f, to.ID, to.Path)
+		ways, err := tx.FolderWays(ctx, []uuid.UUID{f.ID, to.ID})
 		if err != nil {
 			return err
+		}
+		live, err := tx.EmptyAndDeleteFolder(ctx, f, to.ID, to.Path)
+		if err != nil {
+			return err
+		}
+		if err := moved(ctx, tx, rc.Actor, f.Personal, f.Personal, live, folderOf(ways), func(store.MovedBoard) string { return ways[to.ID] }); err != nil {
+			return err
+		}
+		boards := make([]string, 0, len(live))
+		for _, b := range live {
+			boards = append(boards, b.UID)
 		}
 		out = core.FolderDeleted{Parent: to.UID, Boards: int64(len(boards)), Folders: int64(len(folders))}
 		return s.change(ctx, tx, rc, "folder", "folder.delete", uid, unless(f.Personal, []map[string]any{
@@ -544,7 +568,7 @@ func (s *Service) boardFolder(ctx context.Context, tx *store.OrgTx, viewer uuid.
 	return id, personal, err
 }
 
-// MoveBoard puts a live board into a folder, with a board.move audit event. Its version, ETag,
+// MoveBoard puts a live board into a folder, with a board.move audit event and its own (T11-029). Its version, ETag,
 // stars, recent views and rule links stay, so an open editor gets no conflict. A move to the other area
 // recomputes the states of its links; one to Personal that takes something from others needs m.Confirm
 // (*core.MoveConfirmError), one from a private Personal m.Shares (*core.MoveShareError).
@@ -565,10 +589,18 @@ func (s *Service) MoveBoard(ctx context.Context, rc *core.RequestCtx, uid string
 		if err := tx.SetBoardFolder(ctx, at.ID, to); err != nil {
 			return err
 		}
+		ways, err := tx.FolderWays(ctx, []uuid.UUID{at.FolderID, to})
+		if err != nil {
+			return err
+		}
+		board := store.MovedBoard{ID: at.ID, UID: uid, Folder: at.FolderID, Live: true}
+		if err := moved(ctx, tx, rc.Actor, at.Personal, personal, []store.MovedBoard{board}, folderOf(ways), func(store.MovedBoard) string { return ways[to] }); err != nil {
+			return err
+		}
 		if at.Personal == personal {
 			return s.change(ctx, tx, rc, "board", "board.move", uid, unless(personal, replaced("/folder", at.Folder, m.Folder))...)
 		}
-		if err := s.moveBoards(ctx, tx, []store.MovedBoard{{ID: at.ID, UID: uid, Live: true}}, nil, personal, answer{m.Confirm, m.Shares}); err != nil {
+		if err := s.moveBoards(ctx, tx, []store.MovedBoard{board}, nil, personal, answer{m.Confirm, m.Shares}); err != nil {
 			return err
 		}
 		return s.change(ctx, tx, rc, "board", "board.move", uid, replaced("/area", areaName(at.Personal), areaName(personal))...)

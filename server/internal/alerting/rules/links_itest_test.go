@@ -789,6 +789,11 @@ func TestPinNewPanel(t *testing.T) {
 				if a := storetest.QueryString(t, e.db.SuperURL, "SELECT action FROM audit_events WHERE resource_id = $1 ORDER BY at DESC LIMIT 1", tc.board); a != "board.update" {
 					t.Errorf("board audit %q, want board.update", a)
 				}
+				// Its history says what came, as after a save on the board's page.
+				if got := storetest.QueryString(t, e.db.SuperURL, `SELECT private || ' ' || (changes->'items') FROM board_versions v JOIN boards b ON b.id = v.board_id
+					WHERE b.uid = $1 AND version = 2`, tc.board); got != `false [{"id": "`+id+`", "did": "added", "name": "`+last["title"].(string)+`", "what": "panel"}]` {
+					t.Errorf("the facts of the version: %s", got)
+				}
 				rows := storetest.QueryRows(t, e.db.SuperURL, `SELECT l.panel_id, array_to_string(l.refs, ','), l.link_state FROM alert_rule_links l
 					JOIN alert_rules r ON r.id = l.rule_id WHERE r.uid = $1 AND l.board_uid = $2`, uid, tc.board)
 				if len(rows) != 1 || rows[0][0] != id || rows[0][1] != "C" || rows[0][2] != "inSync" {

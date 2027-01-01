@@ -27,7 +27,7 @@ import { slimPackages } from './config/slimPackages.ts';
  * measures the editor as one closure and `e2e:lazy-load` can name its files.
  */
 const EDITOR_MODULE =
-  /\/src\/editor\/(?!lang\/(?:change|index|strings|types)\.ts$|lang\/logql\/(?:box|chips|count|edit|everything|faults|lineTexts|literals|read)\.ts$|lang\/promql\/(?:args|arrange|edit|facts|functions|group|labels|meet|metric|read|rewrite|sense|steps|unit|values|work)\.ts$)|\/node_modules\/(?:@codemirror|@lezer|@marijn|@prometheus-io|crelt|lru-cache|style-mod|w3c-keyname)\//;
+  /\/src\/editor\/(?!lang\/(?:change|index|strings|types)\.ts$|lang\/logql\/(?:box|chips|count|countEdit|countWords|counting|edit|everything|faults|lineTexts|literals|read)\.ts$|lang\/promql\/(?:args|arrange|edit|facts|functions|group|labels|meet|metric|read|rewrite|sense|steps|unit|values|work)\.ts$)|\/node_modules\/(?:@codemirror|@lezer|@marijn|@prometheus-io|crelt|lru-cache|style-mod|w3c-keyname)\//;
 
 /**
  * #752 review r1: the query editor's UI entries (`editor.ts`, `logqlEditor.ts`) are `editor-ui-*`,
