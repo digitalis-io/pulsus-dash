@@ -288,9 +288,14 @@ export function SavesRow({
   const toggle = (): void => {
     context.toggle(saves);
   };
-  const facts = [...saves].reverse().map((v) => v.changes?.items ?? []);
+  // What a save leaves out is like a save of its own that nothing is known of.
+  const facts = [...saves]
+    .reverse()
+    .flatMap(({ changes: c }) =>
+      c === undefined ? [null] : c.more > 0 ? [c.items, null] : [c.items],
+    );
   const all = sentences(together(facts), context);
-  const isSilent = facts.every((f) => f.length === 0);
+  const isSilent = facts.every((f) => f === null || f.length === 0);
   const [first] = all;
   const left = all.length - 1 + saves.reduce((sum, v) => sum + (v.changes?.more ?? 0), 0);
   const text = tbh(isSilent ? 'unknown' : 'fold.nothing');

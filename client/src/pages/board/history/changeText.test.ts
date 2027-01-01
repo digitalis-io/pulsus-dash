@@ -169,6 +169,13 @@ describe('unit:change-text: one fact', () => {
 });
 
 describe('unit:change-text: several facts', () => {
+  it('says nothing of a panel or a section that only got another id', () => {
+    const c: BoardChange = { what: 'panel', did: 'changed', id: 'p-9', was: 'p-1', name: 'CPU' };
+    expect(words(c, { ...c, what: 'section' }, panel('Load', ['query']))).toBe(
+      'Changed the query of Load',
+    );
+  });
+
   it('added panels are one sentence and removed ones another, where the first of them stood', () => {
     expect(
       words(came('removed', 'A'), came('removed', 'B'), came('added', 'C'), panel('D', ['query']), {
@@ -268,6 +275,46 @@ describe('unit:change-text: several saves as one', () => {
     expect(all([panel('A', ['look'])], [{ ...panel('A', ['query']), id: 'new', was: 'A' }])).toBe(
       'Changed the look and query of A',
     );
+  });
+
+  it('follows one whose id alone changed', () => {
+    const c: BoardChange = { ...came('added', 'A'), id: 'p-2' };
+    const other: BoardChange = { ...panel('A', ['look']), id: 'p-3', was: 'p-2' };
+    delete (other as { parts?: unknown }).parts;
+    expect(all([c], [other], [{ ...c, did: 'removed', id: 'p-3' }])).toBe('');
+  });
+
+  it('a variable is known by its name, whatever its label is', () => {
+    const x = variable('added', 'x');
+    expect(all([x], [{ ...x, did: 'changed', name: 'Where' }])).toBe('Added the variable Where');
+  });
+
+  it('a name that was cut doesn’t tell whether it came back, and a move to a section may be back', () => {
+    const long = `${'x'.repeat(79)}…`;
+    const named = (from: string, to: string): BoardChange => ({
+      ...panel(to, ['title'], { from, to }),
+      id: 'p',
+    });
+    expect(all([named(long, 'B')], [named('B', long)])).toBe(`Renamed ${long}`);
+    const moved = panel('A', ['section']);
+    expect(all([moved], [moved])).toBe('Moved A between sections');
+    expect(all([{ ...moved, parts: ['title', 'section'], to: 'A' }], [moved])).toBe(
+      'Renamed a panel without a title to A and moved it between sections',
+    );
+  });
+
+  it('a panel without a title keeps none as its first name', () => {
+    const kind = { ...panel('A', ['title'], { to: 'A' }), id: 'p' };
+    const next = { ...panel('B', ['title'], { from: 'A', to: 'B' }), id: 'p' };
+    expect(all([kind], [next])).toBe('Renamed a panel without a title to B');
+  });
+
+  it('what it knows of an id that came back in a save without facts', () => {
+    const a = { ...came('removed', 'A'), id: 'p-2' };
+    const b = { ...panel('B', ['query']), id: 'p-2' };
+    expect(all([a], null, [b])).toBe('Removed A | Added B');
+    expect(all([a], null, [{ ...came('removed', 'B'), id: 'p-2' }])).toBe('Removed A');
+    expect(all([b], null, [{ ...came('added', 'C'), id: 'p-2' }])).toBe('Removed B | Added C');
   });
 
   it('goes from the first name and kind to the last, and says nothing of one that came back', () => {

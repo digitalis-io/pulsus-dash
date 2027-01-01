@@ -306,7 +306,10 @@ function plainly({ first, saves }: Run, whole = true): Said[] {
     const idAtEnd = (x: Thing): string =>
       each.find((e) => e.key === x.key && e.c.did === 'removed')?.c.id ?? x.id;
     const added = b.filter((y) => !a.some((x) => x.key === y.key));
-    for (const x of gone) {
+    for (const old of gone) {
+      // The facts don't tell what label a variable had: it goes by its last.
+      const removed = each.find((e) => e.key === old.key && e.c.did === 'removed')?.c;
+      const x = what === 'variable' ? { ...old, title: removed?.name ?? '' } : old;
       const bornAs = (y: Thing): string | undefined =>
         each.find((e) => e.key === y.key && e.c.did === 'added')?.c.name;
       const i = added.findIndex((y) => y.title === x.title && bornAs(y) === x.title);
@@ -372,7 +375,7 @@ function sorted(all: readonly Said[]): Said[] {
   return all
     .map((c) => {
       const of = Object.fromEntries(
-        Object.entries(c).filter(([, v]) => v !== undefined && v !== ''),
+        Object.entries(c).filter(([, v]) => v !== ''),
       ) as unknown as Said;
       if (c.parts === undefined) return of;
       return { ...of, parts: [...c.parts].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y)) };

@@ -1818,7 +1818,7 @@ A spec that can't be read leaves its row in the list. `unreadable` says `newer` 
 rule pinned to a new panel write them; the first version has none.
 
 ```json
-{"v": 1, "more": 0, "items": [
+{"v": 2, "more": 0, "items": [
   {"what": "panel", "did": "changed", "id": "p-3", "name": "Latency", "parts": ["query", "thresholds"]},
   {"what": "panel", "did": "changed", "id": "p-4", "name": "CPU Usage", "parts": ["kind"], "from": "line", "to": "table"},
   {"what": "layout", "did": "changed", "n": 4}]}
@@ -1829,14 +1829,15 @@ rule pinned to a new panel write them; the first version has none.
 | `title` | `from`, `to` |
 | `section` | `id`, `name`; changed: `parts` of `title` (with `from`, `to`) and `open`. Without an id, `parts` `["order"]`: the sections came into another order |
 | `panel` | `id`, `name`; changed: `parts` of `title`, `query`, `kind`, `look`, `thresholds`, `fields`, `options`, `description`, `step`, `section`. `from` and `to` are the titles or the kinds; a panel whose title and kind both changed has two facts |
-| `variable` | `name`, its label or else its name. Without one, `parts` `["order"]` |
+| `variable` | `id`, its name; `name`, its label or else its name. Without them, `parts` `["order"]` |
 | `time`, `refresh`, `zone` | `from`, `to`, each absent for none; of the time the two ends with a space between |
 | `tags` | `n`, how many were put on and taken off |
 | `layout` | `n`, how many panels were moved or resized within their section |
 | `other` | Nothing: something changed that none of these says |
 
 `did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by title and panels, by id and title, by title where both
-boards have one such section, then by id, since an import numbers them by their place. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
+boards have one such section, then by id, since an import numbers them by their place. A panel or section of which only the id changed has a fact
+with `was` and no `parts`, after all others and not counted in `more`: no news, but whoever reads several saves as one can follow it, as an id is free again once its panel is removed. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
 most 80 code points. `look` is the legend, the unit, the names of series, the axes and the options of drawing; `options` the other options. Facts under another `v` are worked out again by whoever reads them.
 
 **Moves and deletions** (`boards/events.go`). One event for a board that is moved or deleted; for a folder that goes to the other area one for each board in it; for a folder that is deleted one for each live board, which goes to the folder around it. There

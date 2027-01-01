@@ -126,13 +126,13 @@ export function stubChanges(from: BoardSpec, to: BoardSpec): BoardChange[] {
   const name = (v: { readonly name: string }): string => v.name;
   const [varsA, varsB] = [from.variables ?? [], to.variables ?? []];
   for (const v of gone(varsA, varsB, name))
-    out.push({ what: 'variable', did: 'removed', name: v.name });
+    out.push({ what: 'variable', did: 'removed', id: v.name, name: v.name });
   for (const v of gone(varsB, varsA, name))
-    out.push({ what: 'variable', did: 'added', name: v.name });
+    out.push({ what: 'variable', did: 'added', id: v.name, name: v.name });
   for (const v of varsB) {
     const was = varsA.find((x) => x.name === v.name);
     if (was !== undefined && !same(was, v))
-      out.push({ what: 'variable', did: 'changed', name: v.name });
+      out.push({ what: 'variable', did: 'changed', id: v.name, name: v.name });
   }
   const setting = (what: 'time' | 'refresh' | 'zone', x?: string, y?: string): void => {
     if (x === y) return;
