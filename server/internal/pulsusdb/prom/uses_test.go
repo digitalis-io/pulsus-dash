@@ -39,9 +39,9 @@ func TestUses(t *testing.T) {
 // Values that a query asks for as they are. What a variable, a pattern or an exclusion stands for isn't one.
 func TestUsesOfValues(t *testing.T) {
 	for text, want := range map[string]string{
-		`a{x="1",y=~"2|3",z="$v",w!="4",v=~"5.*",u=""}`:               "x=1 y=2 y=3",
-		`sum(a{x="1"}) / on (y) b{x="1",z=~"${v}|6",__name__=~"b|c"}`: "x=1 z=6",
-		`label_values(a{x="with $v in it",y="é"}, z)`:                 "y=é",
+		`a{x="1",y=~"2|3",z="$v",w!="4",v=~"5.*",u=""}`:              "x=1 y=2 y=3",
+		`sum(a{x="1"}) / on (y) {x="1",z=~"${v}|6",__name__=~"b|c"}`: "x=1 z=6",
+		`label_values(a{x="with $v in it",y="é"}, z)`:                "y=é",
 		`a{x=`: "",
 	} {
 		_, _, vs := Uses(text)
