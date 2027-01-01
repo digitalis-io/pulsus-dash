@@ -13,10 +13,11 @@ import { cx } from '../../kit/cx';
 import { useBoardTree } from '../../shell/SidebarBoards';
 import { ChangeDialog, Failure } from '../../shell/tree/ChangeDialog';
 import { FolderPicker } from '../../shell/tree/FolderPicker';
-import { buildModel, parentAt, type ParentNode } from '../../shell/tree/model';
+import { buildModel, parentAt } from '../../shell/tree/model';
 import { refusal } from '../../shell/tree/text';
 import dialog from '../../shell/tree/TreeDialogs.module.css';
-import { isOver, isPrivateAsked, placeOf, td, whyNot } from './deletedText';
+import { isFolderRefused, isOver, isPrivateAsked, placeOf, td, whyNot } from './deletedText';
+import { MadeFolders } from './madeFolders';
 
 export function BringBackDialog({
   tenant,
@@ -29,10 +30,11 @@ export function BringBackDialog({
   readonly tenant: string;
   readonly row: DeletedBoard;
   readonly onClose: () => void;
-  readonly onDone: (r: BoardReturned) => void;
+  /** `left`: what to say of a folder that was made, and isn't the board's. */
+  readonly onDone: (r: BoardReturned, left: string) => void;
   /** It isn't deleted any more. */
   readonly onOver: () => void;
-  /** A folder was made, and nothing came into it: what to say of it. */
+  /** The same, when the board didn't come back. */
   readonly onLeft: (text: string) => void;
 }) {
   const api = useApi();
@@ -44,45 +46,30 @@ export function BringBackDialog({
   );
   // A return doesn't change the area.
   const areas = model === null ? null : [model.areas[row.area === 'personal' ? 1 : 0]];
-  const [folder, setFolder] = useState<string | null>(row.folder);
+  /** Undefined: nothing was chosen here, so it is the row's, which may change while the dialog is open. */
+  const [chosen, setChosen] = useState<string | null>();
+  const folder = chosen === undefined ? row.folder : chosen;
   const [makes, setMakes] = useState(false);
-  const [isPrivate, setPrivate] = useState(row.private);
+  const [isAsked, setAsked] = useState(false);
+  const isPrivate = isAsked || row.private;
   const [error, setError] = useState('');
-  /** The folder that was made here: a second try takes it, and makes no other. `parent`: where it is, with its title. */
-  const made = useRef<{ readonly uid: string; readonly parent: ParentNode } | null>(null);
-  /** No answer came when it was to be made. */
-  const maybeMade = useRef(false);
-
   const gone = row.folderGone?.at(-1);
+  const [made] = useState(() => new MadeFolders(api, tenant));
+  /** Cancel ends nothing that was sent, but nothing more is sent after it. */
+  const isSending = useRef(false);
+  const isClosed = useRef(false);
+
   const at = folder === null || model === null ? undefined : parentAt(model, folder);
   const chooses = gone !== undefined && areas !== null;
   const isWaiting = gone !== undefined && areas === null && !tree.isError;
 
-  /** The folder that is made again, in `to`. */
-  const makeIn = async (title: string, to: ParentNode): Promise<string> => {
-    if (made.current === null && maybeMade.current) {
-      const { folders } = await api.getBoardTree(tenant);
-      const there = folders.find((f) => f.parent === to.uid && f.title === title);
-      if (there !== undefined) made.current = { uid: there.uid, parent: to };
-    }
-    if (made.current === null) {
-      maybeMade.current = true;
-      const { uid } = await api.createFolder(tenant, title, to.uid);
-      made.current = { uid, parent: to };
-    } else if (made.current.parent.uid !== to.uid) {
-      await api.updateFolder(tenant, made.current.uid, { parent: to.uid });
-      made.current = { uid: made.current.uid, parent: to };
-    }
-    maybeMade.current = false;
-    return made.current.uid;
-  };
-  const folderFor = async (): Promise<string | undefined> => {
-    if (!chooses || at === undefined) return undefined;
+  /** Where it goes: always said, so that it never comes back into another folder than the one that is read here. */
+  const folderFor = async (): Promise<string> => {
+    if (!chooses || at === undefined) return row.folder;
     if (!makes) return at.uid;
     try {
-      return await makeIn(gone, at);
+      return await made.make(gone, at);
     } catch (e) {
-      if (!isUnanswered(e)) maybeMade.current = false;
       setError(
         isApiError(e, 'invalid')
           ? refusal(e).text
@@ -93,35 +80,46 @@ export function BringBackDialog({
       void invalidateBoardFolders(queryClient);
     }
   };
-  const send = async (): Promise<void> => {
-    setError('');
+  const tell = async (): Promise<void> => {
+    const text = await made.left(row.title);
+    if (text !== '') onLeft(text);
+  };
+  const bring = async (): Promise<void> => {
     const to = await folderFor();
+    if (isClosed.current) return;
     try {
       const r = await (
         await api.boardHistory()
-      ).bringBack(row.uid, {
-        ...(to === undefined ? {} : { folder: to }),
-        ...(isPrivate ? { showPrivate: true } : {}),
-      });
-      if (to === made.current?.uid) made.current = null;
-      onDone(r);
+      ).bringBack(row.uid, { folder: to, ...(isPrivate ? { showPrivate: true } : {}) });
+      made.isIn(r.folder);
+      onDone(r, await made.left(row.title));
     } catch (e) {
-      if (isPrivateAsked(e)) setPrivate(true);
-      else if (isApiError(e, 'invalid') && e.fields.length > 0) {
+      if (isUnanswered(e)) made.mayHold(to);
+      if (isPrivateAsked(e)) setAsked(true);
+      else if (isFolderRefused(e)) {
         setError(refusal(e).text);
-        // A folder that isn't there any more.
-        made.current = null;
+        // A folder that isn't there any more, or not here. The row is read again with the folders.
+        made.forget(to);
         void invalidateBoardFolders(queryClient);
       } else setError(whyNot(e, row.title));
       if (isOver(e)) onOver();
       throw e;
     }
   };
+  const send = async (): Promise<void> => {
+    setError('');
+    isSending.current = true;
+    try {
+      await bring();
+    } finally {
+      isSending.current = false;
+      if (isClosed.current) void tell();
+    }
+  };
   const close = (): void => {
-    const left = made.current;
+    isClosed.current = true;
     onClose();
-    if (left !== null && gone !== undefined)
-      onLeft(td('made.empty', { folder: gone, to: left.parent.title }));
+    if (!isSending.current) void tell();
   };
   return (
     <ChangeDialog
@@ -150,7 +148,7 @@ export function BringBackDialog({
             start={row.folder}
             blocked={() => null}
             onChange={(to) => {
-              setFolder(to?.uid ?? null);
+              setChosen(to?.uid ?? null);
               setError('');
             }}
           />

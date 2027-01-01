@@ -9,7 +9,7 @@ import type { BoardReturned, DeletedBoard, DeletedBoardList } from '../../api/bo
 import { isApiError } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { preloadRoute } from '../../app/routeModules';
-import { invalidateMoved } from '../../boards/queries';
+import { invalidateBoardFolders, invalidateMoved } from '../../boards/queries';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
@@ -21,7 +21,7 @@ import { FilterField } from '../../shell/tree/FilterField';
 import { fold } from '../../shell/tree/filter';
 import { focusLost, useAfterDialog } from '../../shell/tree/focusLost';
 import { PageNote } from '../../shell/tree/PageNote';
-import { tt } from '../../shell/tree/text';
+import { refusal, tt } from '../../shell/tree/text';
 import { NO_NOTE, type Note } from '../../shell/tree/TreeNote';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
@@ -31,7 +31,7 @@ import pages from '../pages.module.css';
 import { BoardTable, Line, Name, PlaceWords, When } from './BoardTable';
 import styles from './BoardsBrowser.module.css';
 import { BringBackDialog } from './BringBackDialog';
-import { isOver, isPrivateAsked, placeOf, td, wayOf, whyNot } from './deletedText';
+import { isFolderRefused, isOver, isPrivateAsked, placeOf, td, wayOf, whyNot } from './deletedText';
 import { useSearchText } from './useSearchText';
 
 interface Returned {
@@ -209,9 +209,15 @@ export function DeletedBoards() {
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  const done = (row: DeletedBoard, now: BoardReturned): void => {
+  /** The search and the list of all: a row may be of either. */
+  const reread = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['deletedBoards', tenant] });
+  };
+
+  const done = (row: DeletedBoard, now: BoardReturned, left = ''): void => {
     setBack((all) => new Map(all).set(row.uid, { row, now }));
-    setNote({ text: td('done', { title: row.title, to: placeOf(row, now.place) }) });
+    const text = td('done', { title: row.title, to: placeOf(row, now.place) });
+    setNote({ text: left === '' ? text : `${text}. ${left}` });
     // Alert rules are linked to it again.
     void invalidateMoved(queryClient, true);
   };
@@ -223,11 +229,15 @@ export function DeletedBoards() {
     if (busy !== null) return;
     setBusy(row.uid);
     try {
-      done(row, await (await api.boardHistory()).bringBack(row.uid, {}));
+      done(row, await (await api.boardHistory()).bringBack(row.uid, { folder: row.folder }));
     } catch (e) {
       if (isPrivateAsked(e)) setAsk({ ...row, private: true });
-      else setNote({ text: whyNot(e, row.title) });
-      if (isOver(e)) void list.refetch();
+      else if (isFolderRefused(e)) {
+        // Its folder went since the row was read: it asks where to when it is read again.
+        setNote({ text: refusal(e).text });
+        void invalidateBoardFolders(queryClient);
+      } else setNote({ text: whyNot(e, row.title) });
+      if (isOver(e)) reread();
     }
     setBusy(null);
   };
@@ -258,6 +268,10 @@ export function DeletedBoards() {
   const query = fold(q);
   const items = q === '' ? itemsOf(all) : foundOf(all, found, q);
   const rows = items === undefined ? [] : rowsOf(items, back, query);
+  /** As it is read now: its folder may have gone while the dialog is open. */
+  const now = items?.find((r) => r.uid === ask?.uid && r.deletedAt === ask.deletedAt);
+  const asksFor =
+    now === undefined ? ask : { ...now, private: now.private || ask?.private === true };
   const isMoreFailed = list.isFetchNextPageError;
   const isFailed = list.isError && !isMoreFailed;
   const isAnswered = list.data !== undefined;
@@ -335,7 +349,7 @@ export function DeletedBoards() {
       </div>
       {isFailed &&
         (list.isFetching && !isAnswered && rows.length === 0 ? null : (
-          <Line text={td('failed')} label={td('again')} retry={() => void list.refetch()} />
+          <Line text={td('failed')} label={td('again')} retry={reread} />
         ))}
       {body}
       {isMoreFailed ? (
@@ -355,22 +369,22 @@ export function DeletedBoards() {
         )
       )}
       <PageNote note={note} onUndo={endNote} onEnd={endNote} />
-      {ask !== null && (
+      {ask !== null && asksFor !== null && (
         <BringBackDialog
           tenant={tenant}
-          row={ask}
+          row={asksFor}
           onClose={() => {
             setAsk(null);
             afterDialog(() => {
               if (focusLost()) focusNear(asked.current);
             });
           }}
-          onOver={() => void list.refetch()}
+          onOver={reread}
           onLeft={(text) => {
             setNote({ text });
           }}
-          onDone={(now) => {
-            done(ask, now);
+          onDone={(now, left) => {
+            done(ask, now, left);
           }}
         />
       )}

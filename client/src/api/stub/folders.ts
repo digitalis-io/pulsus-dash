@@ -160,15 +160,18 @@ export class StubFolders {
     if (there + more > FOLDERS_MAX) refuse('', 'folders.tooMany');
   }
 
-  create(rawTitle: string, parent: string): Folder {
+  create(rawTitle: string, parent: string, own?: string): Folder {
     const title = checkTitle(rawTitle);
     if (!this.exists(parent)) refuse('/parent', 'folders.parent.unknown');
+    if (own !== undefined && this.byUid.has(own))
+      throw new ApiError('conflict', 'stub: the uid is taken', {
+        detail: { hint: { reason: 'uid_taken', uid: own } },
+      });
     if (this.depth(parent) >= DEPTH_MAX) refuse('/parent', 'folders.parent.tooDeep');
     if (this.taken(parent, title)) refuse('/title', 'folders.title.taken');
     this.checkRoom(this.inPersonal(parent), 1);
-    let uid;
-    do uid = `f-${String(++this.made)}`;
-    while (this.byUid.has(uid));
+    let uid = own;
+    while (uid === undefined || this.byUid.has(uid)) uid = `f-${String(++this.made)}`;
     const f = { uid, title, parent };
     this.byUid.set(uid, f);
     return f;

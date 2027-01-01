@@ -6,7 +6,7 @@ import { announceBoardTree } from './prefs';
 export const RECENT_LIMIT = 5;
 
 /**
- * After a create, rename, save, delete or return: the board list, the deleted boards, the tree and the sidebar groups show titles.
+ * After a create, rename, save, delete or return: the board list, the tree with the deleted boards, and the sidebar groups show titles.
  * Starred and Recent are the same under every tenant, so the prefixes are invalidated. The rule list's
  * Board filter shows titles too.
  */
@@ -16,7 +16,6 @@ export async function invalidateBoardLists(qc: QueryClient): Promise<void> {
     qc.invalidateQueries({ queryKey: ['boards'] }),
     qc.invalidateQueries({ queryKey: ['starred'] }),
     qc.invalidateQueries({ queryKey: ['recent'] }),
-    qc.invalidateQueries({ queryKey: ['deletedBoards'] }),
   ]);
 }
 
@@ -37,14 +36,14 @@ export async function invalidateMoved(qc: QueryClient, areas: boolean): Promise<
 }
 
 /**
- * After a change to the folders (#877) or in them: the tree, here and in other tabs, the rule list's Board
+ * After a change to the folders (#877) or in them: the tree and where the deleted boards were, here and in other tabs, the rule list's Board
  * filter, which shows a board's folder, and the history of a board that is open, which may have one row more.
  */
 export async function invalidateBoardFolders(qc: QueryClient): Promise<void> {
   announceBoardTree();
   await Promise.all(
-    ['boardTree', 'boardHistory', 'ruleFilterOption', 'ruleFilterOptionValue'].map((key) =>
-      qc.invalidateQueries({ queryKey: [key] }),
+    ['boardTree', 'deletedBoards', 'boardHistory', 'ruleFilterOption', 'ruleFilterOptionValue'].map(
+      (key) => qc.invalidateQueries({ queryKey: [key] }),
     ),
   );
 }

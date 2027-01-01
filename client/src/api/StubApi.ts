@@ -676,10 +676,10 @@ export class StubApi implements Api {
     }, signal);
   }
 
-  createFolder(tenant: string, title: string, parent: string): Promise<Folder> {
+  createFolder(tenant: string, title: string, parent: string, uid?: string): Promise<Folder> {
     return settle(() => {
       this.checkTenant(tenant);
-      return this.folders.create(title, parent);
+      return this.folders.create(title, parent, uid);
     });
   }
 

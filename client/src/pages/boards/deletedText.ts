@@ -29,6 +29,10 @@ export const isPrivateAsked = (e: unknown): boolean => reasonOf(e) === 'private'
 export const isOver = (e: unknown): boolean =>
   isApiError(e, 'notFound') || reasonOf(e) === 'not_deleted';
 
+/** The folder it was to go into is gone, or is in the other area by now. */
+export const isFolderRefused = (e: unknown): boolean =>
+  isApiError(e, 'invalid') && e.fields.length > 0;
+
 export function whyNot(e: unknown, title: string): string {
   if (isApiError(e, 'notFound')) return td('gone', { title });
   if (reasonOf(e) === 'not_deleted') return td('not.deleted', { title });

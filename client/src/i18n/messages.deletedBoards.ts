@@ -48,6 +48,9 @@ export const deletedBoardsMessages = {
     'No answer came: the folder “{folder}” may be made or not. The board is still deleted. You can press again.',
   'make.failed': 'The folder “{folder}” could not be made. Try again.',
   'made.empty': 'The folder “{folder}” was made in {to}, and is empty',
+  'made.in': 'The folder “{folder}” was made in {to}',
+  'made.holds': 'The folder “{folder}” was made in {to}, and “{title}” may be in it',
+  'made.maybe': 'The folder “{folder}” may have been made in {to}',
   show: 'Bring back and show it',
   'private.ask':
     'It was deleted in Personal, and only you see it. Everyone in the organisation will see it.',
