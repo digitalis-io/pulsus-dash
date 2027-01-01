@@ -118,7 +118,7 @@ const ADMIN: NavItem = {
   icon: 'settings',
   path: 'admin',
   module: 'admin',
-  ids: ['admin', 'users'],
+  ids: ['admin', 'users', 'audit'],
 };
 
 interface NavLinkProps {

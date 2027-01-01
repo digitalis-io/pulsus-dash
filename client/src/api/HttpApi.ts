@@ -11,6 +11,7 @@ import createClient, { type Client } from 'openapi-fetch';
 import { RECENT_LIMIT } from '../boards/queries';
 import { isWidgetKind } from '../widgets/spec';
 import type { Api } from './Api';
+import type { AuditApi } from './audit';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
@@ -938,6 +939,10 @@ export class HttpApi implements Api {
 
   boardHistory(): Promise<BoardHistoryApi> {
     return import('./http/boardHistory').then((m) => new m.HttpBoardHistory(this.client));
+  }
+
+  audit(): Promise<AuditApi> {
+    return import('./http/audit').then((m) => new m.HttpAudit(this.client));
   }
 
   tokens(): Promise<TokensApi> {

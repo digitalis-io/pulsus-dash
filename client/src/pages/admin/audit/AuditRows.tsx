@@ -1,0 +1,206 @@
+/** A row of the audit log (ENT-018): who did what, and when. It opens with the exact change, and where that came from. */
+import { useQuery } from '@tanstack/react-query';
+import { useId, type JSX, type ReactNode } from 'react';
+import type { AuditEntry } from '../../../api/audit';
+import { useApi } from '../../../app/providers';
+import { formatDate, formatTime } from '../../../i18n/format';
+import { Button } from '../../../kit/Button';
+import { ButtonLink } from '../../../kit/ButtonLink';
+import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
+import { sentences, type When } from '../../shared/history/changeText';
+import { Mark, type RowKind } from '../../shared/history/Mark';
+import { At, Fact, More, Who } from '../../shared/history/Parts';
+import rows from '../../shared/history/Rows.module.css';
+import type { AuditParams } from '../../../state/useAuditParams';
+import styles from './Audit.module.css';
+import { beside, exactly, pageOf, sentence, tau } from './auditText';
+
+export interface AuditContext extends When {
+  /** The id of who looks. */
+  readonly self: string;
+  /** The address of a page below the tenant. */
+  readonly to: (path: string) => { readonly pathname: string; readonly search: string };
+  readonly filter: (p: Partial<AuditParams>) => void;
+  /** False: sign-in is off, and everybody is the local user. */
+  readonly hasPeople: boolean;
+}
+
+const MARKS: Readonly<Record<AuditEntry['change'], RowKind>> = {
+  create: 'create',
+  change: 'save',
+  delete: 'delete',
+  restore: 'undelete',
+  alert: 'alert',
+  access: 'access',
+  system: 'system',
+};
+
+/** Words without a tile. */
+const Plain = ({ text }: { readonly text: string }): JSX.Element => (
+  <span className={cx(rows['text'])} title={text}>
+    {text}
+  </span>
+);
+
+function What({
+  entry: e,
+  context,
+}: {
+  entry: AuditEntry;
+  context: AuditContext;
+}): JSX.Element | null {
+  const api = useApi();
+  const facts = sentences(e.facts?.items ?? [], context);
+  const isAsked = !e.withheld && facts.length === 0 && e.hasDiff;
+  const q = useQuery({
+    queryKey: ['auditEntry', e.id],
+    queryFn: async ({ signal }) => (await api.audit()).entry(e.id, signal),
+    enabled: isAsked,
+    // An entry never changes; what may be told of it does.
+    staleTime: 60_000,
+  });
+  if (e.withheld)
+    return <p>{tau(e.resource.kind === 'silence' ? 'withheld.silence' : 'withheld')}</p>;
+  if (isAsked && q.data === undefined)
+    return q.isError ? (
+      <p role="alert">{tau('entry.failed')}</p>
+    ) : (
+      <p aria-busy="true">{tau('loading')}</p>
+    );
+  const words = exactly(q.data?.diff, context);
+  const more = e.facts?.more ?? 0;
+  if (facts.length === 0 && words.length === 0) return null;
+  return (
+    <ul>
+      {facts.map((s, i) => (
+        <li key={i}>
+          <Fact s={s} />
+        </li>
+      ))}
+      {words.map((w, i) => (
+        <li key={i}>
+          <Plain text={w} />
+        </li>
+      ))}
+      {more > 0 && <li className={cx(rows['rest'])}>{tau('more', { n: more })}</li>}
+    </ul>
+  );
+}
+
+function Opened({ entry: e, context }: { entry: AuditEntry; context: AuditContext }): JSX.Element {
+  const ms = Date.parse(e.at);
+  const { actor, token, resource } = e;
+  const page = pageOf(resource);
+  const about: readonly (readonly [string, ReactNode])[] = [
+    [tau('when'), `${formatDate(ms, context.timeZone)}, ${formatTime(ms, context.timeZone)}`],
+    ...(e.address === undefined ? [] : [[tau('from'), e.address] as const]),
+    ...(token === undefined ? [] : [[tau('withToken'), token.name ?? token.id] as const]),
+    [tau('id'), resource.id],
+    ...(e.requestId === undefined ? [] : [[tau('request'), e.requestId] as const]),
+  ];
+  const { id: who } = actor;
+  return (
+    <>
+      <What entry={e} context={context} />
+      <dl className={cx(styles['about'])}>
+        {about.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className={cx(styles['does'])}>
+        {page !== null && <ButtonLink to={context.to(page)}>{tau('openIt')}</ButtonLink>}
+        <Button
+          onPress={() => {
+            const isOwn = resource.subject !== undefined;
+            context.filter({
+              subject: resource.subject ?? '',
+              resource: isOwn ? '' : `${resource.kind}:${resource.id}`,
+            });
+          }}
+        >
+          {tau('onlyThis')}
+        </Button>
+        {context.hasPeople && who !== undefined && (
+          <Button
+            onPress={() => {
+              context.filter({ actor: who });
+            }}
+          >
+            {tau('onlyWho', { name: actor.name })}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function AuditRow({
+  entry: e,
+  context,
+  isOpen,
+  toggle,
+}: {
+  readonly entry: AuditEntry;
+  readonly context: AuditContext;
+  readonly isOpen: boolean;
+  readonly toggle: () => void;
+}): JSX.Element {
+  const id = useId();
+  const facts = sentences(e.facts?.items ?? [], context);
+  const [first] = facts;
+  const left = facts.length - 1 + (e.facts?.more ?? 0);
+  const aside = beside(e, context);
+  return (
+    <li
+      className={cx(rows['item'])}
+      data-kind={MARKS[e.change]}
+      data-entry={e.id}
+      data-open={isOpen ? '' : undefined}
+    >
+      <div className={cx(rows['row'])}>
+        <Button
+          variant="ghost"
+          className={cx(rows['fold'])}
+          aria-label={`${tau(isOpen ? 'hide' : 'show')}: ${sentence(e)}`}
+          aria-expanded={isOpen}
+          {...(isOpen ? { 'aria-controls': id } : {})}
+          onPress={toggle}
+        >
+          <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} />
+        </Button>
+        <Mark kind={MARKS[e.change]} />
+        <span />
+        <div className={cx(rows['what'])}>
+          <span className={cx(rows['fact'], rows['main'], rows['plain'])}>
+            <Plain text={sentence(e)} />
+          </span>
+          {(first !== undefined || aside !== '') && (
+            <span className={cx(rows['aside'])}>
+              {first === undefined ? <Plain text={aside} /> : <Fact s={first} />}
+            </span>
+          )}
+          {left > 0 && (
+            <More
+              label={tau('more', { n: left })}
+              isOpen={isOpen}
+              controls={id}
+              onPress={toggle}
+              isSecond
+            />
+          )}
+        </div>
+        <Who author={e.actor} context={context} />
+        <At to={e.at} context={context} />
+      </div>
+      {isOpen && (
+        <div id={id} className={cx(rows['facts'], styles['opened'])}>
+          <Opened entry={e} context={context} />
+        </div>
+      )}
+    </li>
+  );
+}
