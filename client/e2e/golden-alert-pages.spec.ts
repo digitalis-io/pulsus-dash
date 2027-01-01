@@ -37,7 +37,7 @@ for (const theme of ['dark', 'light'] as const) {
     await open(page, '/t/demo/alerts/contact-points/payments');
     await page.getByRole('button', { name: 'Slack', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Replace/ })).toHaveCount(1);
-    await expect(page.getByText('12 sent')).toBeVisible();
+    await expect(page.getByText(/^Last hour: 12 sent/)).toBeVisible();
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await page.mouse.move(2, 2);
     await expect(page.locator('main')).toHaveScreenshot(`contact-point-${theme}.png`);

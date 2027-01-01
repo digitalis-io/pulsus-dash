@@ -239,6 +239,8 @@ test.describe('e2e:routing (fake)', () => {
     await event.getByRole('link').click();
     await expect(page).toHaveURL(/\/alerts\/history\/[^/]+\/[0-9a-f]{32}\/\d+\?from=20.*&to=now/);
     let head = page.getByRole('region', { name: `Routed ${team}` });
+    // What can be done with it, and whether it was acknowledged, in the row over the page.
+    const actions = page.getByRole('group', { name: 'Actions for the alert' });
     await expect(head.locator('[data-state]')).toHaveText(/^(●Firing|✖Error)$/);
     await expect(head).toContainText('SEV3');
     await expect(head).toContainText('Alerts when > 0');
@@ -256,8 +258,8 @@ test.describe('e2e:routing (fake)', () => {
     await expect(chart.locator('[data-alert-layer]')).toBeVisible({ timeout: 30_000 });
     await expect(chart.getByText('⚠ SEV3 > 0')).toBeVisible();
 
-    await head.getByRole('button', { name: 'Acknowledge' }).click();
-    await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
+    await actions.getByRole('button', { name: 'Acknowledge' }).click();
+    await expect(actions).toContainText(/Acknowledged \d\d:\d\d/);
     await expect(page.getByRole('region', { name: 'What happened' })).toContainText('Acknowledged');
     const path = new URL(page.url()).pathname;
     // The message as it was sent, rendered from its stored payload: its link, and a push's of the same alert.
@@ -292,7 +294,7 @@ test.describe('e2e:routing (fake)', () => {
     // Shared: the same link from the page and from the row, for a colleague after the rule was renamed.
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const copied = () => page.evaluate(() => navigator.clipboard.readText());
-    await head.getByRole('button', { name: 'Share', exact: true }).click();
+    await actions.getByRole('button', { name: 'Share', exact: true }).click();
     await expect.poll(copied).toBe(new URL(path, HTTP_BFF).href);
     await page.goto(`/t/demo/alerts/history?q=${team}`);
     await page.evaluate(() => navigator.clipboard.writeText('-'));
@@ -317,16 +319,16 @@ test.describe('e2e:routing (fake)', () => {
 
     // The same for whoever opens its address.
     await page.goto(path);
-    await expect(head).toContainText(/Acknowledged \d\d:\d\d/);
-    await head.getByRole('button', { name: 'Undo' }).click();
-    await expect(head).toContainText('Not acknowledged');
+    await expect(actions).toContainText(/Acknowledged \d\d:\d\d/);
+    await actions.getByRole('button', { name: 'Undo' }).click();
+    await expect(actions).toContainText('Not acknowledged');
 
     // The end of it, by itself; its page stays.
     const at = page.url();
     const { etag } = (await (await request.get(`${RULES_API}/${made.uid}`)).json()) as WireRule;
     await request.delete(`${RULES_API}/${made.uid}`, { headers: { 'If-Match': `"${etag}"` } });
     await expect(head).toContainText('Rule deleted', { timeout: 15_000 });
-    await expect(head.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
+    await expect(actions.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
     await page.goto(at);
     await expect(head).toContainText('Deleted rule');
     // The server doesn't redirect the push of a deleted rule: the app opens its alert all the same.
