@@ -127,8 +127,8 @@ func TestEventsEndCauses(t *testing.T) {
 				}
 				want := map[string][]string{
 					core.EventFiring:      {"was error/firing", "live/firing"},
-					core.EventResolved:    {"resolved/firing", "normal/firing"},
-					core.EventInterrupted: {"pending/firing", "nodata/firing", "error/firing", "paused/firing", "ruleDeleted/firing"},
+					core.EventResolved:    {"resolved/firing"},
+					core.EventInterrupted: {"normal/firing", "pending/firing", "nodata/firing", "error/firing", "paused/firing", "ruleDeleted/firing"},
 					core.EventNoData:      {"nodata/nodata"},
 					core.EventError:       {"error/error", "was error/error"},
 				}[s]
