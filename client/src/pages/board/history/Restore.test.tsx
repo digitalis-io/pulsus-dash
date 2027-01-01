@@ -333,6 +333,26 @@ describe('unit:board-restore', () => {
     expect(go()).toBeDisabled();
   });
 
+  it('an Undo whose answer is lost is told as not known, and the list is read again', async () => {
+    const { user, go, api } = await ask();
+    await ready(go);
+    await user.click(go());
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await row(15);
+    api.restore.mockImplementationOnce(async () => {
+      const b = await api.getBoard('demo', 'b-1');
+      await api.saveBoard('demo', 'b-1', b.etag, { ...b.spec, title: 'As before' });
+      throw new ApiError('network', 'lost');
+    });
+    await user.click(undo);
+    expect(
+      await screen.findByText(
+        'No answer came: it may be undone or not. The list shows it. Else restore version 14 from there.',
+      ),
+    ).toBeVisible();
+    expect(await row(16)).toHaveTextContent('Live');
+  });
+
   it('an Undo that comes too late changes nothing and says what to do', async () => {
     const { user, go, api } = await ask();
     await ready(go);

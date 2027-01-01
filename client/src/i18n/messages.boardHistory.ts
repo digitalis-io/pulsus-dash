@@ -99,6 +99,8 @@ export const boardHistoryMessages = {
   'restored.done': 'Version {n} is live. It is as version {from} was.',
   'restored.same': 'The board already is as version {n}',
   'undo.late': 'Somebody has saved the board since. To undo, restore version {n} from the list.',
+  'undo.unsure':
+    'No answer came: it may be undone or not. The list shows it. Else restore version {n} from there.',
   'undo.failed': 'That was not undone. Restore version {n} from the list.',
 
   // The alert rules that a restore takes the panel from. {rule} is its title.

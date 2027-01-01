@@ -6,7 +6,11 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import type { BoardVersionInfo, BoardVersionList } from '../../../api/boardHistory';
+import {
+  isUnanswered,
+  type BoardVersionInfo,
+  type BoardVersionList,
+} from '../../../api/boardHistory';
 import { BoardConflictError, isApiError, type SaveResult } from '../../../api/types';
 import { useCan } from '../../../app/can';
 import { preloadRoute } from '../../../app/routeModules';
@@ -135,7 +139,13 @@ function useRestore(tenant: string, uid: string, onLost: () => void) {
       queryClient.setQueryData(['board', tenant, uid], r.board);
       done(r, n);
     } catch (e) {
-      setNote({ text: tbh(e instanceof BoardConflictError ? 'undo.late' : 'undo.failed', { n }) });
+      const id =
+        e instanceof BoardConflictError
+          ? 'undo.late'
+          : isUnanswered(e)
+            ? 'undo.unsure'
+            : 'undo.failed';
+      setNote({ text: tbh(id, { n }) });
     }
     void invalidateMoved(queryClient, true);
   };
