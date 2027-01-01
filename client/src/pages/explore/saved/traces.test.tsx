@@ -193,6 +193,11 @@ describe('unit:saved-traces', () => {
       expect(range).toHaveBeenCalled();
     });
     expect(screen.queryByText(/^This query is over/)).toBeNull();
+    // Nor is it sent after it, for what the list may be by.
+    await waitFor(() => {
+      expect(splits).toHaveBeenCalled();
+    });
+    expect(splits.mock.calls.map(([, { query }]) => query)).toEqual([START]);
   });
 
   it('a wrong press says so no longer once another one is open', async () => {

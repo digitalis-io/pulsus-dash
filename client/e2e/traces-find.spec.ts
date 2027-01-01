@@ -391,6 +391,34 @@ test.describe('e2e:traces-find', () => {
       expect(room).toEqual({ isIn: true, hits: false });
     });
 
+  for (const width of [400, 560, 768, 1024, 1440])
+    test(`a level drag at ${String(width)} px selects one row, and the picture stays where it is`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await shown(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const before = await picture(page).boundingBox();
+      if (before === null) throw new Error('no picture');
+      const y = before.y + before.height * 0.5;
+      await page.mouse.move(before.x + before.width * 0.4, y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + before.width * 0.8, y, { steps: 6 });
+      await expect(page.locator('[data-selected]')).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      // Once more, for what moved under the pointer.
+      await page.mouse.move(before.x + before.width * 0.9, y);
+      await page.mouse.up();
+      await expect.poll(() => searchOf(page)['sel']).toBeDefined();
+      const [, , min, max] = (searchOf(page)['sel'] ?? '').split(',').map(Number);
+      expect((max ?? 0) / (min ?? 1)).toBe(2);
+      await expect(page.getByRole('heading', { name: 'Traces in the selection' })).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      await page.getByRole('button', { name: 'Drop the selection' }).click();
+      await expect(page.locator('[data-selected]')).toHaveCount(0);
+      expect(await picture(page).boundingBox()).toEqual(before);
+    });
+
   test('on a phone all is under each other, and nothing is wider than the window', async ({
     page,
   }) => {
