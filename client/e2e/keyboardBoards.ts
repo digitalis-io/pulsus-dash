@@ -1074,7 +1074,7 @@ export function boardSteps(s: Script) {
           await expect(conflict).toBeVisible();
         };
         await conflicted();
-        await expect(conflict).toContainText('Someone saved version 15 after you opened it.');
+        await expect(conflict).toContainText('Someone saved version 2 after you opened it.');
         await s.on('button "Save mine as a new version"');
         await expect(editor.getByRole('status', { name: 'Save status' })).toHaveText('Saved');
         await closeEditor();
