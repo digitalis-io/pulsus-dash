@@ -11,7 +11,8 @@ import type {
   SectionSpec,
 } from '../../api/types';
 import { isDataPanel } from '../../widgets/spec';
-import { SECTION_HUES, sectionHue } from './BoardSection';
+import { sectionHue } from './BoardSection';
+import { SECTION_HUES } from '../../kit/Section';
 import { deferred, EngineWrapper, panelTitles, stubBoard } from '../../test/boardTestKit';
 import { installResizeObserver, resizeAll } from '../../test/fakeResizeObserver';
 import { renderApp, type RenderAppOptions } from '../../test/renderApp';

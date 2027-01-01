@@ -17,17 +17,18 @@ import type { Diagnostic } from '../../../editor/lang/types';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { tf } from '../../../i18n/messages.tracesFind';
+import { ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Dialog } from '../../../kit/Dialog';
+import { SetChip } from '../../../kit/FieldChip';
 import { Icon } from '../../../kit/Icon';
 import { Popover } from '../../../kit/Popover';
-import { Tooltip } from '../../../kit/Tooltip';
+import { queryEditor, QueryField } from '../../../kit/QueryField';
+import { SearchField } from '../../../kit/SearchField';
 import { chipsOf, type Chip } from '../../../traces/query/chips';
 import { whyNot, type Edit, type Place } from '../../../traces/query/edit';
 import type { Reading } from '../../../traces/query/read';
-import { ShareButton } from '../../alerts/history/ShareButton';
-import { QueryActions, type Act } from '../../explore/browse/QueryActions';
 import { QueryFallback } from '../../explore/QueryFallback';
 import { FAILED } from './asks';
 import { ConditionBox, type OnEdit } from './ConditionBox';
@@ -35,7 +36,7 @@ import type { FindScope } from './useFind';
 import type { QueryModules } from './useQueryModules';
 import styles from './FindPage.module.css';
 
-export interface QueryCardProps {
+export interface TracesAskedProps {
   readonly scope: FindScope;
   readonly reading: Reading;
   readonly tags: TraceTags | null;
@@ -44,26 +45,13 @@ export interface QueryCardProps {
   /** Words, or whatever the box takes; false: nothing could be made of them. */
   readonly onTyped: (text: string) => boolean;
   readonly boxRef: Ref<HTMLInputElement>;
-  readonly onUndo: Act;
-  readonly onClear: Act;
-
-  readonly modules: QueryModules;
-  /** The text that runs. */
-  readonly q: string;
-  /** The text in the field is another one. */
-  readonly isDirty: boolean;
-  readonly diagnostics: readonly Diagnostic[];
-  readonly onDraft: (text: string) => void;
-  readonly onRun: () => void;
-  readonly editorRef: Ref<QueryEditorHandle>;
-  readonly said: ReactNode;
 }
 
-export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Element {
+/** What is asked, in controls. */
+export function TracesAsked({ boxRef, ...p }: TracesAskedProps): JSX.Element {
   const { reading, onEdit } = p;
   const { steps, hand } = chipsOf(reading);
   const chips = useRef<HTMLDivElement>(null);
-  const run = useRef<HTMLButtonElement>(null);
   const failed: Edit = { do: 'add', condition: FAILED };
   const hasFailed = steps.some((s) => s.some((c) => c.field === 'status'));
   /** A chip that goes takes the focus with it: the next one has it then. */
@@ -87,6 +75,96 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
       chips.current?.querySelector<HTMLElement>('button')?.focus();
   }, []);
   const box = { scope: p.scope, reading, tags: p.tags, tagsFailed: p.tagsFailed, onEdit };
+  return (
+    <ChipRow>
+      <div ref={chips} className={cx(styles['chips'])} role="group" aria-label={tf('chips')}>
+        {steps.map((own, step) => (
+          <span key={step} className={cx(styles['step'])}>
+            {step > 0 && <span className={cx(styles['join'])}>{tf('chips.other')}</span>}
+            {own.map((c, i) => (
+              <ChipOf
+                key={i}
+                chip={c}
+                text={reading.text.slice(c.from, c.to)}
+                isOpen={openAt !== null && openAt.step === step && openAt.item === i}
+                onOpen={() => {
+                  setOpenAt(c.at);
+                }}
+                onRemove={() => {
+                  remove(c);
+                }}
+              />
+            ))}
+            {reading.kind !== 'hand' && (
+              <BoxButton box={box} step={step}>
+                <Button
+                  variant="ghost"
+                  aria-label={tf(step === 0 ? 'add.condition.name' : 'add.condition.other')}
+                >
+                  <Icon name="plus" />
+                  {step === 0 && tf('add.condition')}
+                </Button>
+              </BoxButton>
+            )}
+          </span>
+        ))}
+        {hand !== null && (
+          <ChipOf
+            chip={hand}
+            text={reading.text.slice(hand.from, hand.to)}
+            isOpen={false}
+            onOpen={() => undefined}
+            onRemove={() => {
+              remove(hand);
+            }}
+          />
+        )}
+        {!hasFailed && whyNot(reading, failed) === null && (
+          <Button
+            variant="ghost"
+            onPress={() => {
+              onEdit(failed);
+            }}
+          >
+            {tf('add.failed')}
+          </Button>
+        )}
+      </div>
+      <Popover
+        triggerRef={chips}
+        isOpen={openAt !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) close();
+        }}
+        placement="bottom start"
+        className={cx(styles['popover'])}
+      >
+        <Dialog aria-label={tf('cond.change')}>
+          <WhenGone then={catchFocus} />
+          <ConditionBox {...box} at={openAt} step={openAt?.step ?? 0} onDone={close} />
+        </Dialog>
+      </Popover>
+      <WordBox boxRef={boxRef} onTyped={p.onTyped} />
+    </ChipRow>
+  );
+}
+
+export interface TracesTextProps {
+  readonly id: string;
+  readonly modules: QueryModules;
+  /** The text in the field. */
+  readonly q: string;
+  readonly diagnostics: readonly Diagnostic[];
+  readonly onDraft: (text: string) => void;
+  readonly onRun: () => void;
+  readonly onEscape: () => void;
+  readonly editorRef: Ref<QueryEditorHandle>;
+  /** What is said of it. */
+  readonly children: ReactNode;
+}
+
+/** The same as its text. */
+export function TracesText({ editorRef, ...p }: TracesTextProps): JSX.Element {
   const field = {
     value: p.q,
     onChange: p.onDraft,
@@ -95,114 +173,29 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
   };
   const { Editor } = p.modules;
   return (
-    <section
-      className={cx(styles['card'], styles['query'])}
-      aria-label={tf('query.title')}
-      data-find-query=""
-    >
-      <div className={cx(styles['top'])}>
-        <div ref={chips} className={cx(styles['chips'])} role="group" aria-label={tf('chips')}>
-          {steps.map((own, step) => (
-            <span key={step} className={cx(styles['step'])}>
-              {step > 0 && <span className={cx(styles['join'])}>{tf('chips.other')}</span>}
-              {own.map((c, i) => (
-                <ChipOf
-                  key={i}
-                  chip={c}
-                  text={reading.text.slice(c.from, c.to)}
-                  isOpen={openAt !== null && openAt.step === step && openAt.item === i}
-                  onOpen={() => {
-                    setOpenAt(c.at);
-                  }}
-                  onRemove={() => {
-                    remove(c);
-                  }}
-                />
-              ))}
-              {reading.kind !== 'hand' && (
-                <BoxButton box={box} step={step}>
-                  <Button
-                    className={cx(styles['small'], styles['add'])}
-                    aria-label={tf(step === 0 ? 'add.condition.name' : 'add.condition.other')}
-                  >
-                    <Icon name="plus" />
-                    {step === 0 && tf('add.condition')}
-                  </Button>
-                </BoxButton>
-              )}
-            </span>
-          ))}
-          {hand !== null && (
-            <ChipOf
-              chip={hand}
-              text={reading.text.slice(hand.from, hand.to)}
-              isOpen={false}
-              onOpen={() => undefined}
-              onRemove={() => {
-                remove(hand);
-              }}
-            />
-          )}
-          {!hasFailed && whyNot(reading, failed) === null && (
-            <Button
-              className={cx(styles['small'], styles['add'])}
-              onPress={() => {
-                onEdit(failed);
-              }}
-            >
-              {tf('add.failed')}
-            </Button>
-          )}
-        </div>
-        <Popover
-          triggerRef={chips}
-          isOpen={openAt !== null}
-          onOpenChange={(isOpen) => {
-            if (!isOpen) close();
-          }}
-          placement="bottom start"
-          className={cx(styles['popover'])}
-        >
-          <Dialog aria-label={tf('cond.change')}>
-            <WhenGone then={catchFocus} />
-            <ConditionBox {...box} at={openAt} step={openAt?.step ?? 0} onDone={close} />
-          </Dialog>
-        </Popover>
-        <WordBox boxRef={boxRef} onTyped={p.onTyped} />
-        <QueryActions onUndo={p.onUndo} onClear={p.onClear} />
-      </div>
-      <div className={cx(styles['line'])}>
-        {Editor === 'failed' ? (
-          <div className={cx(styles['fallback'])}>
-            <QueryFallback {...field} ref={editorRef} />
-          </div>
-        ) : Editor === null ? (
-          // The text itself, where the editor will have it: nothing jumps when that comes.
-          <div className={cx(styles['editor'], styles['waiting'])}>{p.q}</div>
-        ) : (
+    <QueryField
+      id={p.id}
+      text={p.q}
+      hint=""
+      editor={
+        Editor === 'failed' ? (
+          <QueryFallback {...field} ref={editorRef} />
+        ) : Editor === null ? null : (
           <Editor
             {...field}
             ref={editorRef}
-            className={cx(styles['editor'])}
-            onEscape={() => run.current?.focus()}
+            className={queryEditor}
+            onEscape={p.onEscape}
             diagnostics={p.diagnostics}
             placeholder=""
             enterRuns
             wrap
           />
-        )}
-        {p.isDirty && (
-          <div className={cx(styles['run'])}>
-            <span>{tf('query.notRun')}</span>
-            <Button ref={run} variant="primary" className={cx(styles['small'])} onPress={p.onRun}>
-              {tf('query.run')}
-            </Button>
-          </div>
-        )}
-        <ShareButton isStop label={tf('query.link')} url={() => globalThis.location.href} />
-      </div>
-      {p.said}
-    </section>
+        )
+      }
+    >
+      {p.children}
+    </QueryField>
   );
 }
 
@@ -260,44 +253,34 @@ function ChipOf(p: {
   const { chip: c } = p;
   const isHand = c.condition === null;
   const words = isHand ? tf('chip.hand', { text: p.text }) : c.words;
-  const inner = isHand ? (
-    <>
-      <em>{c.words}</em> <code>{p.text}</code>
-    </>
-  ) : (
-    c.pieces.map((x, i) => (x.strong ? <b key={i}>{x.text}</b> : <em key={i}>{x.text}</em>))
-  );
   const canChange = c.can.includes('replace') && c.condition?.kind !== 'first';
+  // Its field apart from what is asked of it.
+  const [first, ...rest] = c.pieces;
+  const inTwo = first !== undefined && !first.strong && rest.length > 0;
   return (
-    <span className={cx(styles['chip'])} data-chip="" data-hand={isHand ? '' : undefined}>
-      {canChange && c.at !== null ? (
-        <Button
-          variant="ghost"
-          className={cx(styles['chipWords'])}
-          aria-label={tf('chip.change', { words })}
-          aria-haspopup="dialog"
-          aria-expanded={p.isOpen}
-          onPress={p.onOpen}
-        >
-          <span>{inner}</span>
-        </Button>
-      ) : (
-        <span className={cx(styles['chipWords'])} title={words}>
-          <span>{inner}</span>
-        </span>
-      )}
-      {c.can.includes('remove') && (
-        <Tooltip label={tf('chip.remove', { words })}>
-          <Button
-            variant="ghost"
-            className={cx(styles['chipOut'])}
-            aria-label={tf('chip.remove', { words })}
-            onPress={p.onRemove}
-          >
-            <Icon name="x" />
-          </Button>
-        </Tooltip>
-      )}
+    <span data-chip="" data-hand={isHand ? '' : undefined}>
+      <SetChip
+        {...(isHand
+          ? { name: c.words, value: <code>{p.text}</code> }
+          : inTwo
+            ? {
+                name: first.text.trimEnd(),
+                value: rest
+                  .map((x) => x.text)
+                  .join('')
+                  .trimStart(),
+              }
+            : { value: words })}
+        press={
+          canChange && c.at !== null
+            ? { label: tf('chip.change', { words }), run: p.onOpen, isOpen: p.isOpen }
+            : null
+        }
+        hint={words}
+        remove={
+          c.can.includes('remove') ? { label: tf('chip.remove', { words }), run: p.onRemove } : null
+        }
+      />
     </span>
   );
 }
@@ -312,21 +295,16 @@ function WordBox({
   const [text, setText] = useState('');
   const phone = usePhone();
   return (
-    <input
+    <SearchField
+      isWide
       ref={boxRef}
-      type="text"
-      className={cx(styles['words'])}
       aria-label={tf('box.label')}
       placeholder={tf(phone ? 'box.placeholder.short' : 'box.placeholder')}
       value={text}
-      autoComplete="off"
       autoCapitalize="none"
-      spellCheck={false}
       enterKeyHint="search"
       data-find-box=""
-      onChange={(e) => {
-        setText(e.target.value);
-      }}
+      onChange={setText}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (e.key === 'Enter') {

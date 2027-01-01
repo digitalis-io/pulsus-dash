@@ -83,7 +83,7 @@ export function Typed(p: TypedProps): JSX.Element {
 export interface OpensProps {
   /** Its name, and that of what opens. */
   readonly title: string;
-  /** What shows, read after the name. */
+  /** What shows, the end of its name. */
   readonly text: ReactNode;
   readonly children: (close: () => void) => ReactNode;
   readonly isDisabled?: boolean;
@@ -98,10 +98,12 @@ export function Opens(p: OpensProps): JSX.Element {
     <DialogTrigger>
       <AriaButton
         className={cx(styles['opens'], p.quiet === true && styles['quiet'])}
-        aria-label={p.title}
-        aria-describedby={id}
+        aria-labelledby={`${id}-name ${id}`}
         isDisabled={p.isDisabled === true}
       >
+        <span id={`${id}-name`} hidden>
+          {p.title}:
+        </span>
         <span id={id} className={cx(styles['text'])}>
           {p.text}
         </span>

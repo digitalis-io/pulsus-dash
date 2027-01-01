@@ -1,6 +1,6 @@
 # The PromQL page
 
-Metrics, labels, values and functions beside each other, and the PromQL text that they write ([SRF-029](../../designs/product/04-surfaces.md#srf-029--building-a-query-without-its-language),
+Metrics, labels and values at the left, the functions over the page, and the PromQL text that they write ([SRF-029](../../designs/product/04-surfaces.md#srf-029--building-a-query-without-its-language),
 [T09 §4.9](../../designs/technical/T09-query-editors.md#49-promql-without-its-language-the-text-is-the-only-query)). The first part of this page is about the
 page itself, the second about the reader and the edits, plain TypeScript in `client/src/editor/lang/promql/` without React, the editor or any request.
 
@@ -8,7 +8,7 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 
 `explore/lists/` reads the lists of [T07-041](../../designs/technical/T07-scene-query-planner.md) for any query page (SRF-091). The server says what a list is; the page never makes one look whole that isn't.
 
-- **`useList(scope, ask, { find, enabled })`** gives the rows so far, `more()` for the next hundred, and `state`: `all`, `none`, `some`, `many` (over 1,000 values, these are examples), `reading`, `slow`, `refused`, `busy`, `failed`. At most 1,000 rows; then `some`. `isHere`: everything there is stands in `rows`. With `enabled: false`, as for a folded column or a phone's other tabs, it reads nothing.
+- **`useList(scope, ask, { find, enabled })`** gives the rows so far, `more()` for the next hundred, and `state`: `all`, `none`, `some`, `many` (over 1,000 values, these are examples), `reading`, `slow`, `refused`, `busy`, `failed`. At most 1,000 rows; then `some`. `isHere`: everything there is stands in `rows`. With `enabled: false`, as for a folded list, it reads nothing.
 - Each question has a key of its own, so an old answer never shows on a new one. A further page is asked for with the times of the first.
 - **A further page that fails is asked for by a person alone** (`retry`). One that says `changed` is of another list than the page before, so the list no longer counts as whole, and a name that isn't in it is asked for at the source. `isListed` says whether the source has all of it at hand, however far it was scrolled.
 - An entry that was looked up takes the place of the same one that wasn't (`checked`), in a list and in a search.
@@ -27,20 +27,20 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | Module | What it does |
 |---|---|
 | `pages/explore/prom/PromPage.tsx` | The state owner: the address, the run (`useExploreRun`), the words of the search over all lists, what is said. It stands in [the frame of the query pages](query-frame.md), which has the keys and the actions |
-| `pages/explore/prom/useSave.tsx` | *Save*: an alert, a panel of a board, a link; what is said before and after |
-| `pages/explore/prom/PromLists.tsx` | What the four lists know: the text as it reads now, the label in hand, the reads |
-| `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine`, `SaveMenu` | The parts, beside it |
-| `pages/explore/prom/fields/` | What stands in the row of a function and what it opens: a value to type over, a choice, labels to tick, the other metric (`SecondMetric`), labels of another metric (`LentLabels`), the limits of a histogram, the forms for `label_replace`, `label_join` and patterns. `Ask` opens them at the row of a function that must be told something first |
-| `pages/explore/prom/PageLines.tsx` | The rows of *earlier* and *limit* among the functions |
+| `pages/explore/prom/useSave.tsx` | *Create alert* and *Add to a board*: whether they can be pressed, what their hints say, what is said after |
+| `pages/explore/prom/PromLists.tsx` | What the lists know: the text as it reads now, the label in hand, the reads. It draws into two places of the page: the lists at the left (or in the sheet), the functions in the top row |
+| `MetricsTray`, `LabelsTray`, `ValuesTray`, `FunctionsTray`, `AppliedSteps`, `MetricTiles`, `QueryLine` | The parts, beside it |
+| `pages/explore/prom/fields/` | What stands in the chip of a function and what it opens: a value to type over, a choice, labels to tick, the other metric (`SecondMetric`), labels of another metric (`LentLabels`), the limits of a histogram, the forms for `label_replace`, `label_join` and patterns. `Ask` opens them at the row of a function that must be told something first |
+| `pages/explore/prom/PageLines.tsx` | *earlier* and *limit* among the functions |
 | `state/promParams.ts`, `usePromAsks.ts` | What the page asks for in the address: the queries, an earlier time, a limit. Read with the page, not with the shell |
 | `explore/prom/asks.ts` | Pure: that as one text for Undo, and which query is in hand (`Hand`) |
 | `explore/prom/useLines.ts` | Work on another query, add, copy, hide, take out; their keys |
 | `explore/prom/several.ts`, `useSeveral.ts`, `useDrawing.ts`, `notes.ts` | The lines of several queries as one result, their runs, what is drawn of it all, what is said beside it |
-| `explore/prom/nowDrawn.ts` | Pure: what is drawn of each query now, and on which axis. The chart, the limit, *Alert me* and *Add to a board* go by this alone |
+| `explore/prom/nowDrawn.ts` | Pure: what is drawn of each query now, and on which axis. The chart, the limit, *Create alert* and *Add to a board* go by this alone |
 | `explore/prom/view.ts` | Pure: the functions of a query as rows (below) |
 | `explore/prom/second.ts`, `lent.ts`, `parts.ts` | Pure: what is asked about a second metric, which labels can be brought over, parts of a value |
-| `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**: [the frame](query-frame.md) |
-| `explore/prom/chosenWords.ts` | Pure: what is chosen in each list in a few words, for the strip and the tabs |
+| `pages/explore/browse/` | The lists themselves: sections that fold, rows of which only those in sight are drawn, keys, hints, long names (`CutName`, `WholeName`). **They know no language**: [the frame](query-frame.md) |
+| `explore/prom/chosenWords.ts` | Pure: what is chosen in each list in a few words, for who doesn't see it |
 | `explore/prom/asked.ts`, `lists.ts`, `metrics.ts`, `names.ts`, `words.ts` | Pure: what a text asks for, what stands in which list and in which order, histograms as one row, finding names by words |
 | `explore/prom/reads.ts` | The other reads and their keys, the gate's order, metrics looked up by name (`useNamed`), those with names like one (`useFamily`) |
 | `explore/prom/metrics.ts` `MetricBook` | The metrics that the page has seen. Each answer adds its own; nobody holds all of them |
@@ -49,6 +49,16 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `explore/query/` | Shared with the log page: draft, steps of Undo, the gate of four reads, `useTextQuery` |
 | `explore/prom/usePreviews.ts`, `pages/explore/browse/MiniLine.tsx`, `miniPath.ts`, `prom/smallChart.ts` | The small charts: which are read and when, the line, its words |
 | `api/promBrowse.ts`, `api/lists.ts` | The client of the routes (`docs/api/queries.md`). `api/stub/promSets.ts` has two made-up sources without a label in common: tenant `demo` a shop, any other a factory |
+
+**What a head says.** *Metrics* and *Labels*: how many, and of how many where the query narrows them and the total is known (`without(ofAll)`; of a metric's labels too). *Values*: what they are of (`Within`): the label in hand, with an × back to all (`undo` of `Section`); else the metric, or how many metrics; else *of any label*.
+The titles never change, so that a list isn't taken for a filter. **A label is in hand** only when it was pressed or the query filters by it, not when it is grouped by.
+
+**Long names** (`cutsOf` in `names.ts`). Where a name has no room it gives way in its middle, and the part that stays begins at a word, early enough that no two names of the list read the same (`…receive_bytes_total`, `…transmit_bytes_total`).
+The cut goes by about so many letters as a row has room for; CSS does the rest, so a name with room is whole. The hint has the whole name.
+
+**With a metric chosen** its list is that metric alone, and *Same family and other metrics* brings the others back. A search in the head, or over all lists, looks in all metrics: those that don't fit the filters stand below the others, dim.
+
+**The functions** open with *+ Function*. The list closes after a press, and after the form of a function that must be told something first; its search is empty the next time.
 
 **A press** (`usePress`) is an edit of the text as it stands, typed or run. The lists have usually read what the edit must know. What it misses, `factsFor` writes down;
 the page reads that and tries again. A metric chosen first waits for nothing, since nothing depends on its labels yet; a press that depends on a type waits for the types.
@@ -94,7 +104,7 @@ its selector then, and the form says so.
 
 ### Several queries
 
-- **One is in hand** (`Hand`). The lists, `usePress`, the field and *Alert me* are about that one alone. Which it is isn't in the address: a link begins with the first. After Undo, Back or a removal it is the query that changed (`handAfter`). The address follows a press a moment later, so `Hand.at` remembers the one of each text that was asked for lately: what is drawn never shows one query under the letter of another. Another tenant begins with the first (`Whole.begin`), also when the browser's history leads there.
+- **One is in hand** (`Hand`). The lists, `usePress`, the field and *Create alert* are about that one alone. Which it is isn't in the address: a link begins with the first. After Undo, Back or a removal it is the query that changed (`handAfter`). The address follows a press a moment later, so `Hand.at` remembers the one of each text that was asked for lately: what is drawn never shows one query under the letter of another. Another tenant begins with the first (`Whole.begin`), also when the browser's history leads there.
 - **A letter is the query's own** and stays when another goes; `letters=` is in the address only when they aren't the first ones. A new one gets the next letter, then the first that is free. Only `A` alone shows none (`isAlone`).
 - **What can be done with them** is in `useLines`: work on another, add, make once more, hide, take out, each with its key.
 - **A tick** (`Press.add`) is a press like any other and waits in the same line. It makes the edit *another metric* on the text in hand and puts the result beside it.
@@ -121,7 +131,7 @@ at each step all the same, the choice would change nothing: there are only words
 **Back within one drawing.** The router draws in a transition, so a press and the browser's Back can both be over before anything is drawn. `useTextQuery` therefore follows Back and Forward by the router itself (`Steps.went`), at once: the text and Undo are where the
 address is by the next press, also when the entry was a run of the page that was never drawn. What is drawn later is no news then. The log page has the same.
 
-**Adding to a board** (*Save*, only with `board.write`):
+**Adding to a board** (a tool of the chart, only with `board.write`). A button that can't be pressed for a reason has `aria-disabled` and stays in the reach of the keys, so that its hint can say why:
 
 | Module | What it does |
 |---|---|
@@ -145,14 +155,14 @@ The server plans a panel as it plans the page. `panelOf` writes down what differ
 | Label filters of the address (`f=`) | conditions of every selector. A text too deep to be taken apart (`PromReading.deep`) is refused with a reason, since its filters would be lost. A `$` in a value is written `\x24`, or a board would read a variable |
 | `rate=off` on a bare counter | the selector in brackets: only a bare one is rated |
 | The kind that is drawn, also by Auto | `vis.kind`, the one that is drawn |
-| The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. While one is still being read the menu waits; one without an answer must be hidden or taken out first, since its unit isn't known |
+| The unit worked out from the metric | `vis.unit`. Under a rate that the server adds, a board makes the unit one for each second itself. Of several queries in several units: an override for each where the kind takes one (`FIELD_KIND_PROPS`), else plain numbers. While one is still being read the button waits; one without an answer must be hidden or taken out first, since its unit isn't known |
 | Several queries | `queries`, those that are shown, with the letters of the page (`refsOf`: from A on when one of them is E or F); four at most. Those on the axis on the right by an override of their query |
 | `line=` | A threshold |
 | `rank` | `rankBy`; `step` for a kind that shows one value a line, where the page runs a top as written |
 | The table and its order | a legend table on the right, below where it doesn't fit |
 | Short names | `legendFormat`, only where the lines have no label but those they are grouped by |
 
-Not kept: the lines of an earlier time (*Save* says so), a line shown alone, 3D, the size of the numbers in a heatmap's cells (a board has no unit for them). The link to the board has the time of the page, so the panel shows the same span.
+Not kept: the lines of an earlier time (the hint says so), a line shown alone, 3D, the size of the numbers in a heatmap's cells (a board has no unit for them). The link to the board has the time of the page, so the panel shows the same span.
 
 **When it runs.** A text whose selectors all have a metric runs by itself. One without a metric is in the text and the address, but the tiles of the metrics that fit show
 instead; *Run* runs it. A selector of everything (`{}`) is never sent.
@@ -190,14 +200,15 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 ### Small charts
 
 `Previews` holds them outside of React's state: a chart that comes draws its own row and tile anew, not the lists. The metrics list and the tiles each say what they show
-(`want`), and `useLookAt` what it is about: the range as written and the filters of the first selector. It stands in `PromLists`, since a phone draws one card at a time and the tiles go on.
+(`want`), and `useLookAt` what it is about: the range as written and the filters of the first selector. It stands in `PromLists`, since with little room the lists are in a sheet and the tiles go on.
 
-- **On opening** one read, or two in a tall window; the tiles are the first rows, so they need none of their own. As many where a list comes to rest, none on the way. A read ends when none of its
+- **The tiles** are the first 24 metrics that fit, each as high as a small panel (`--size-chart-compact`), as many in a line as have room. They scroll in themselves, and say only those in sight (`MetricTiles`).
+- **On opening** two reads at the most: the tiles are the first rows, so they hardly need any of their own. As many where a list comes to rest, none on the way. A read ends when none of its
   metrics is in sight any more.
 - **No flicker.** With other filters or another range the lines in sight stay until their own come. After five minutes in sight they are read again, and one that then fails leaves the old line. A refresh
   reads none. What couldn't be read is tried again after a minute.
-- **While somebody types** nothing is read for the names and lists on the way: 300 ms after the last key, and for the chosen metric once the text has rested.
-- **Two metrics with other filters each:** the charts go by those of the first, so the other has none and says so.
+- **While somebody types** nothing is read for the names and lists on the way: 300 ms after the last key, and the list's rows once it has rested.
+- **The chosen metric has none:** it has the large chart, and its row has the whole name instead.
 - **A histogram is asked for by its `_bucket` name** (`chartName`). A source may say nothing of the base name, and the server would then take it for a gauge without data.
 - **No number of series in the row.** It is in the hint at the chart with what is drawn, and in the row's description for a screen reader. It is that of the whole metric, also under filters, and the words say so.
 - **Without a chart** the place is empty and the hint says why: over 3,000 series, no data, not read. A tile then shows the description of the metric. Metrics that don't fit have no chart, and none is read.

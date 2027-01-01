@@ -6,6 +6,7 @@ import type { JSX, ReactNode } from 'react';
 import { tq } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
+import { chipOf } from '../../../kit/FieldChip';
 import { missedWords } from '../../../explore/prom/notes';
 import { isOfSeveral } from '../../../explore/prom/nowDrawn';
 import type { EarlierLines } from '../../../explore/prom/useSeveral';
@@ -43,7 +44,7 @@ function Row(p: {
 }): JSX.Element {
   const name = tq(p.id);
   return (
-    <li className={cx(styles['step'])} data-step={p.id} data-row={p.id}>
+    <li className={cx(chipOf, styles['step'])} data-step={p.id} data-row={p.id}>
       <div className={cx(styles['given'])}>
         <code>{name}</code>
         {p.children}

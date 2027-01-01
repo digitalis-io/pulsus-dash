@@ -1,6 +1,6 @@
 // unit:logs-page LP22 (#147): the editor chunk and the LogQL language both reject. The text area
 // runs; the 128 KB refusal sends nothing. In its own file: both imports reject for every test here.
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import {
@@ -53,7 +53,8 @@ describe('unit:logs-page', () => {
       expect(s.logs).toHaveLength(1);
     });
 
-    fireEvent.click(runButton());
+    expect(runButton()).toBeDisabled();
+    runKey();
     await waitFor(() => {
       expect(s.logs).toHaveLength(2);
     });

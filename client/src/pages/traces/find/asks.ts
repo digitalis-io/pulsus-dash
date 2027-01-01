@@ -116,6 +116,9 @@ const listed = (r: Reading, by: TraceAttribute): readonly (string | null)[] => {
   });
 };
 
+/** Every step. */
+export const ANY = '{ }';
+
 /**
  * What the list by an attribute counts: the steps that the query's other conditions leave, so that it always shows what else
  * there is to choose. Not whether they failed, since the list tells how many did. What is asked of the first step alone says
@@ -123,7 +126,7 @@ const listed = (r: Reading, by: TraceAttribute): readonly (string | null)[] => {
  */
 export function listText(r: Reading, by: TraceAttribute): string {
   const kept = listed(r, by).filter((x) => x !== null);
-  return kept.length === 0 ? '{ }' : `{ ${kept.join(' && ')} }`;
+  return kept.length === 0 ? ANY : `{ ${kept.join(' && ')} }`;
 }
 
 /** Which conditions of the query the list leaves out, by their places: to be said, as they stand on the screen. */
@@ -162,7 +165,7 @@ export function besides(r: Reading, step: number, field: Field): string {
     (i) => i.kind === 'hand' || i.condition.kind === 'first' || !isAbout(i.condition.field, field),
   );
   const parts = kept.map((i) => r.text.slice(i.from, i.to));
-  return parts.length === 0 ? '{ }' : `{ ${parts.join(' && ')} }`;
+  return parts.length === 0 ? ANY : `{ ${parts.join(' && ')} }`;
 }
 
 export const hasFirst = (r: Reading, step: number): boolean =>

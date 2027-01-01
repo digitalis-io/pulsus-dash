@@ -1085,10 +1085,8 @@ export const messages = {
   'explore.logs.volume.failed': 'The volume could not be loaded: {message}',
   'explore.logs.stream.card': 'Log lines',
   'explore.logs.stream.label': 'Log lines',
-  'explore.logs.order.backward': 'newest first',
-  'explore.logs.order.forward': 'oldest first',
-  'explore.logs.status.streams': '{count} loaded · {order}',
-  'explore.logs.status.all': '{count} log lines · {order}',
+  'explore.logs.status.streams': '{count} loaded',
+  'explore.logs.status.all': '{count} log lines',
   'explore.logs.status.series': '{count} series · step {step}',
   'explore.error.positionUnknown': ' (position unknown)',
   'explore.error.queryTooLarge':

@@ -15,32 +15,41 @@ The buttons stand in the same order on each page:
 | Button | What it does |
 |---|---|
 | **↶ Undo** | Takes back the last change of the query, pressed or typed. `Ctrl+Z` does too, and `Ctrl+Shift+Z` does it again |
-| **⌃ Fold** | Metrics: leaves only the heads of the columns. In a narrow window logs have **Fields** in this place |
 | **Clear** | Begins anew. Undo brings the query back |
 | **Saved** | Your saved queries and the shared ones. Metrics and logs |
-| **Save** | Keeps the query under a name. On metrics a menu: also an alert, a board, the link |
+| **Save** | Keeps the query under a name. Metrics and logs |
+| **Create alert** | Opens a new alert rule with the query. Metrics and logs |
+| **Share** | A link to what you see, with the time fixed if you like |
+| **Run** | Runs what you typed into the text. It is blue when that is another query than the one that shows, and pale otherwise |
 
-A pale button has nothing to do at the moment.
+A pale button has nothing to do at the moment. To read the same query again press **Refresh now** in the header.
 
-## The columns
+## The page
 
-So far on metrics. **Metrics**, **Labels**, **Values** and **Functions** stand beside each other. Press in any order: what you press goes into the query, a second press takes it out.
+It is built as a board is:
 
-- **Make room for the chart.** Press **⌃** or the key `\`. Each head stays, with what is chosen in it: *Labels by route*, *Values service is checkout*. Press a head to open the columns and go there, or `\` again. Point at a head to read all of
-  it. When you type into the search, the columns open, so that you see what is found.
-- **Other widths.** Drag the edge between two columns, or the one below them; a double click gives the usual size.
-- This browser remembers the sizes, and whether the columns are folded. A link doesn't carry them.
-- **Filters that came from a board** stand between the search and the columns, also when these are folded. × takes one out.
-- **On a phone** the four heads are tabs, and one column shows at a time.
+- **On top** is what you ask, in controls, with the buttons at the right, and below it the same as text.
+- **At the left** are the lists to choose from: metrics, labels and values; the fields of the log lines; the services of the traces, or the values of another attribute. What you press goes into the query, a second press takes it out.
+- **At the right** is the chart, and below it the results.
+
+**The head of a list** says how many there are. When your query has narrowed them it says of how many, such as *17 of 40*. If you came by a link the page can't know that, and says the number alone.
+
+**Search in a list:** press the glass in its head and type. `Esc` closes the search again.
+
+**Fold a list** on metrics with the arrow in its head, or all of them with the key `\`. This browser remembers it.
+
+**Filters that came from a board** stand over the query. × takes one out.
+
+**In a narrow window or on a phone** the lists come from the bottom: press the button with their name, such as **Fields**, before the others.
 
 ## Keys
 
 | Key | What it does |
 |---|---|
 | `/` | Goes to the search |
-| `\` | Folds the columns, and opens them again. The focus stays with the column it was in |
-| Arrows | Through a column, and on to the next one |
-| `Esc` | Empties the search |
+| `\` | Metrics: folds the lists, and opens them again |
+| Arrows | Through a list; on metrics on to the next one |
+| `Esc` | In a list's search: closes it |
 | `Ctrl+Z`, `Ctrl+Shift+Z` | Undo, and again |
 
 In a text field these are what you type. More keys are in the guide of each page.

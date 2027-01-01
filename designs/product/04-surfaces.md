@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2027-01-01 |
+| **Version** | 1.42-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -644,9 +644,9 @@ The numbers of a metric's labels and values are of the series under the query's 
 #### SRF-082 — Metrics, labels, values and functions beside each other
 **MUST** · M-UI1 · Engineer, SRE, Support
 
-The four lists MUST be there together, be usable in any order and narrow each other. No label MUST be named in the code or chosen for the
+The lists of metrics, labels and values MUST be there together, with the functions a press away; all four MUST be usable in any order and narrow each other. A list that is narrowed MUST say so, and of how many where that is known. No label MUST be named in the code or chosen for the
 person; what comes first is read from the data. The type of a metric MUST show by icon, and in words at once on pointing at it. What a press did beside what
-it was for, and why one can't be done, MUST be said. On a phone one list shows at a time. Whoever may write boards MUST be able to put what the
+it was for, and why one can't be done, MUST be said. With little room the lists are a sheet (SRF-093). Whoever may write boards MUST be able to put what the
 page shows on a board, one that is there or a new one, as a panel that draws the same.
 
 *Acceptance:* The same four choices in any order give one query, over two sources without a label in common; and the first of them can be made by keys alone.
@@ -902,15 +902,15 @@ label the page says that it can't be searched and the typed text can still be us
 #### SRF-093 — The query pages work alike
 **MUST** · M-UI1 · Engineer, SRE, Platform
 
-Metrics, logs and traces MUST have one way of working, in one frame. *Logs and traces have the switch and the order of actions so far; the rest follows in M-UI2.*
+Metrics, logs and traces MUST have one way of working, on one skeleton, built of the parts of a board.
 
 1. **A switch** in the header in place of the title leads from each page to the others and takes the time along.
-2. **From top to bottom:** the search over all columns with the actions, four columns, the text, the result. The columns are what it is about, labels, values, functions: always in this order and these colours, pressed in any order.
-   Their widths, their height and whether they are folded hold for all pages and are kept in the browser, not in the address.
-3. **The actions** stand in one order: *Undo*, fold, *Clear*, *Saved*, *Save*. One that can't be used is pale and keeps its place.
-4. **Folding** (a button, or `\`) leaves the heads, each with what is chosen in it. A press on one opens the columns and goes there. The focus stays with its column. What is typed into the search opens them. Filters that come from a board stay in sight.
-5. **Keys:** `/` the search, `\` folds, the arrows in and between the columns. A single letter or sign never acts in a text field.
-6. **On a phone** the heads are tabs that say what is chosen, one column shows at a time, and *Undo*, *Clear*, *Saved* and *Save* stay in sight.
+2. **From top to bottom:** what is asked, in controls, with the actions; the same as text; then at the left the lists to choose from, one below the other, and at the right the chart over the results. Widths, gaps and order are the same on each page, and each kind of list has
+   its colour.
+3. **The actions** stand in one order: *Undo*, *Clear*, *Saved*, *Save*, *Create alert*, *Share*, *Run*. What a page can't do isn't there; what can't be done now is pale and keeps its place. *Run* is pale while the query that is written is the one that shows.
+4. **Each list** says in its head how many it has, and of how many where the query has narrowed it and that is known. A glass in the head opens its search. On metrics lists fold by their arrow, and all by `\`. Filters that come from a board stay in sight.
+5. **Keys:** `/` the search, the arrows in the lists. A single letter or sign never acts in a text field.
+6. **With little room** the lists come from the bottom at the press of a button, and all actions stay in sight.
 
 *Acceptance:* Given each of the three pages, when somebody looks for a service, leaves another one out, groups by a label, takes the highest few and takes the last step back, then the same presses in the same places do it on each.
 
@@ -1437,4 +1437,6 @@ release and in the team channel.
 | 1.37-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, the changed panels in pairs, what a restore does to alert rules; new SRF-092, deleted boards |
 | 1.38-rc | 2027-01-01 | #990: SRF-092 only people who may edit see the list, which says before that a link is taken and that a board would show to everybody |
 | 1.39-rc | 2027-01-01 | SRF-081: the page opens with the lines of everything |
-| 1.40-rc | 2027-01-01 | SRF-083: trace queries too |
+| 1.40-rc | 2027-01-01 | SRF-093: one skeleton, built of the parts of a board; lists at the left, *Create alert*, *Share* and *Run* among the actions |
+| 1.41-rc | 2027-01-01 | SRF-082: three lists at the left, the functions a press away; a narrowed list says so |
+| 1.42-rc | 2027-01-01 | SRF-083: trace queries too |

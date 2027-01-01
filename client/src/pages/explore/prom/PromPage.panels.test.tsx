@@ -28,8 +28,8 @@ import {
   uninstallIntersectionObserver,
 } from '../../../test/fakeIntersectionObserver';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
-import { card, later } from '../../../test/promPageKit';
-import { button, page } from '../../../test/promSeveralKit';
+import { boardButton, hintOf, later, steps } from '../../../test/promPageKit';
+import { page } from '../../../test/promSeveralKit';
 import { unitDimension } from '../../../vis/units';
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
@@ -187,13 +187,16 @@ describe('unit:add-to-board draws what the page draws', () => {
     await later(5);
     const seen = drawn === 0 ? null : linesOf(lastSpec(p.engine), lastData(p.engine));
 
-    fireEvent.click(button('Save'));
-    const menu = await screen.findByRole('menu', { name: 'Save' });
-    const item = within(menu).getByRole('menuitem', { name: /^Add to a board/ });
+    // Without anything to draw there is no chart, nor what can be done with it.
+    if (queries.every((q) => q.state === 'hidden')) {
+      expect(screen.queryByRole('button', { name: 'Add to a board' })).toBeNull();
+      return;
+    }
+    const item = await screen.findByRole('button', { name: 'Add to a board' });
     const isRefused = has('loading') || has('failed') || drawn === 0;
     if (isRefused) {
       expect(item).toHaveAttribute('aria-disabled', 'true');
-      expect(item.textContent).not.toBe('Add to a board');
+      expect(hintOf(item)).not.toBe('');
       return;
     }
     fireEvent.click(item);
@@ -251,23 +254,21 @@ describe('unit:add-to-board while the rate is switched', () => {
     await waitFor(() => {
       expect(linesOf(lastSpec(p.engine), lastData(p.engine))?.lines.size).toBe(2);
     });
-    fireEvent.click(await within(card('function')).findByRole('button', { name: 'Take rate out' }));
+    fireEvent.click(await within(steps()).findByRole('button', { name: 'Take rate out' }));
     await waitFor(() => {
       expect(p.params().get('rate')).toBe('off');
     });
-    fireEvent.click(button('Save'));
-    const item = () => screen.getByRole('menuitem', { name: /^Add to a board/ });
     await waitFor(() => {
-      expect(item()).toHaveAttribute('aria-disabled', 'true');
+      expect(boardButton()).toHaveAttribute('aria-disabled', 'true');
     });
-    expect(item()).toHaveTextContent('still being read');
+    expect(hintOf(boardButton())).toContain('still being read');
     act(() => {
       release();
     });
     await waitFor(() => {
-      expect(item()).not.toHaveAttribute('aria-disabled');
+      expect(boardButton()).not.toHaveAttribute('aria-disabled');
     });
-    fireEvent.click(item());
+    fireEvent.click(boardButton());
     await waitFor(() => {
       expect(given.panel?.query?.text).toBe('(m0_bytes_total)');
     });

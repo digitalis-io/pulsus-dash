@@ -1,16 +1,18 @@
-/** The fields as a sheet from the bottom, where there is no room for them beside the lines (SRF-035). */
-import { type JSX, type ReactNode, useEffect } from 'react';
+/** The lists of a query page as a sheet from the bottom, where there is no room for them beside the results. */
+import { useEffect, type JSX, type ReactNode } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { tl } from '../../../i18n/messages.logPage';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { cx } from '../../../kit/cx';
 import { IconButton } from '../../../kit/IconButton';
-import styles from './LogFields.module.css';
+import styles from './frame.module.css';
 
-export function FieldsSheet({
+export function Sheet({
+  title,
   isOpen,
   onOpenChange,
   children,
 }: {
+  readonly title: string;
   readonly isOpen: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly children: ReactNode;
@@ -34,12 +36,12 @@ export function FieldsSheet({
       className={cx(styles['overlay'])}
     >
       <Modal className={cx(styles['sheet'])}>
-        <Dialog className={cx(styles['dialog'])}>
+        <Dialog className={cx(styles['dialog'])} data-sheet="">
           <header className={cx(styles['sheetHead'])}>
             <Heading slot="title" level={2}>
-              {tl('fields')}
+              {title}
             </Heading>
-            <IconButton slot="close" icon="x" aria-label={tl('fields.close')} />
+            <IconButton slot="close" icon="x" aria-label={tw('close')} />
           </header>
           <div className={cx(styles['sheetBody'])}>{children}</div>
         </Dialog>

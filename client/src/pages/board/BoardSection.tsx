@@ -9,17 +9,16 @@
  * the title strip's wash, a swatch by the title and the chevron. The title strip stays in view
  * while the section scrolls under it, where the browser supports scroll-state queries.
  */
-import { useId, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { SectionSpec } from '../../api/types';
 import { useShownTitle } from '../../boards/useShownTitle';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
-import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
+import { Section, SECTION_HUES } from '../../kit/Section';
 import { TextField } from '../../kit/TextField';
 import type { WidgetDef } from '../../widgets/registry';
 import { AddWidgetMenu } from './AddWidgetMenu';
-import styles from './Board.module.css';
 
 export interface BoardSectionProps {
   section: SectionSpec;
@@ -39,9 +38,6 @@ export interface BoardSectionProps {
   /** The section grid; rendered only when not collapsed. */
   children: ReactNode;
 }
-
-/** The number of curated section hues (`section-hue-1`…`section-hue-6` in the tokens). */
-export const SECTION_HUES = 6;
 
 /** The hue (1-based) of the section at `index`: the curated hues in turn. */
 export function sectionHue(index: number): number {
@@ -68,77 +64,53 @@ export function BoardSection({
   onRemove,
   children,
 }: BoardSectionProps) {
-  const id = useId();
-  const headingId = `${id}-heading`;
-  const gridId = `${id}-grid`;
   const edit = mode === 'edit';
   const shown = useShownTitle(section.title);
   const title = shown === '' ? t('section.untitled') : shown;
   return (
-    <section
-      aria-labelledby={headingId}
+    <Section
       data-section={section.id}
-      data-collapsed={collapsed ? '' : undefined}
-      data-hue={sectionHue(index)}
-      className={cx(styles['section'])}
-    >
-      <div className={cx(styles['sectionHeader'])}>
-        <div className={cx(styles['sectionBar'])}>
-          <h2 id={headingId} className={cx(styles['sectionTitle'])}>
+      hue={sectionHue(index)}
+      title={title}
+      count={countText(section.panels.length)}
+      isFolded={collapsed}
+      onToggle={onToggle}
+      isToggleDisabled={edit && busy}
+      actions={
+        edit && (
+          <>
+            <TextField
+              label={t('section.titleField', { n: index + 1 })}
+              value={section.title}
+              onChange={onTitle}
+              isReadOnly={busy}
+              error={titleError}
+            />
             <Button
-              variant="ghost"
-              aria-expanded={!collapsed}
-              aria-controls={gridId}
-              isDisabled={edit && busy}
-              onPress={onToggle}
-              className={cx(styles['sectionToggle'])}
+              aria-label={t('section.addPanel', { title })}
+              isDisabled={busy}
+              onPress={onAddPanel}
             >
-              <span className={cx(styles['sectionChevron'])}>
-                <Icon name="chevron-right" />
-              </span>
-              <span aria-hidden="true" className={cx(styles['sectionSwatch'])} />
-              {title}
+              <Icon name="plus" />
+              {t('board.addPanel')}
             </Button>
-          </h2>
-          <span className={cx(styles['sectionCount'])}>{countText(section.panels.length)}</span>
-          {edit && (
-            <div className={cx(styles['sectionActions'])}>
-              <TextField
-                label={t('section.titleField', { n: index + 1 })}
-                value={section.title}
-                onChange={onTitle}
-                isReadOnly={busy}
-                error={titleError}
-              />
-              <Button
-                aria-label={t('section.addPanel', { title })}
-                isDisabled={busy}
-                onPress={onAddPanel}
-              >
-                <Icon name="plus" />
-                {t('board.addPanel')}
-              </Button>
-              <AddWidgetMenu
-                label={t('section.addWidget', { title })}
-                busy={busy}
-                onAdd={onAddWidget}
-              />
-              <Button
-                aria-label={t('section.remove', { title })}
-                isDisabled={busy}
-                onPress={onRemove}
-              >
-                {t('section.removeVisible')}
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-      {!collapsed && (
-        <div id={gridId} className={cx(styles['sectionBody'])}>
-          {children}
-        </div>
-      )}
-    </section>
+            <AddWidgetMenu
+              label={t('section.addWidget', { title })}
+              busy={busy}
+              onAdd={onAddWidget}
+            />
+            <Button
+              aria-label={t('section.remove', { title })}
+              isDisabled={busy}
+              onPress={onRemove}
+            >
+              {t('section.removeVisible')}
+            </Button>
+          </>
+        )
+      }
+    >
+      {children}
+    </Section>
   );
 }

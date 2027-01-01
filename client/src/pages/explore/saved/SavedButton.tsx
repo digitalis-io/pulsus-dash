@@ -2,6 +2,7 @@
 import type { JSX, Ref } from 'react';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { Button } from '../../../kit/Button';
+import { Icon } from '../../../kit/Icon';
 
 interface Props {
   readonly buttonRef: Ref<HTMLButtonElement>;
@@ -13,12 +14,14 @@ interface Props {
 export function SavedButton({ buttonRef, onPress, onNear }: Props): JSX.Element {
   return (
     <Button
+      variant="ghost"
       ref={buttonRef}
       aria-label={tsq('list')}
       onHoverStart={onNear}
       onFocus={onNear}
       onPress={onPress}
     >
+      <Icon name="list" />
       {tsq('list.short')}
     </Button>
   );
@@ -32,6 +35,7 @@ export function SaveQueryButton({
 }: Props & { readonly isDisabled: boolean }): JSX.Element {
   return (
     <Button
+      variant="ghost"
       ref={buttonRef}
       aria-label={tsq('save')}
       isDisabled={isDisabled}
@@ -39,6 +43,7 @@ export function SaveQueryButton({
       onFocus={onNear}
       onPress={onPress}
     >
+      <Icon name="pin" />
       {tsq('save.short')}
     </Button>
   );

@@ -10,7 +10,16 @@
     auto max-content minmax(min(calc(var(--space-16) * 4), 100%), max-content)
     repeat(3, max-content) 1fr;
   row-gap: var(--space-1);
-  padding: 0 var(--space-2) var(--space-2) var(--space-3);
+  padding: 0;
+}
+
+/* Three rows, and a part of the next to say that there are more. Where the page itself scrolls they all show. */
+@media (width >= 1000px) {
+  .texts[data-many] {
+    max-height: calc(var(--size-control) * 3.5 + var(--space-1) * 4);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .row {
@@ -120,6 +129,11 @@
   outline-offset: 0;
 }
 
+/* In use, in the colour of its choice. */
+.row:not([data-blank]) .input:not([aria-invalid='true']) {
+  border-color: var(--hue);
+}
+
 .input[aria-invalid='true'] {
   border-color: var(--level-warn);
 }
@@ -149,8 +163,7 @@
 }
 
 .tool,
-.remove,
-.add {
+.remove {
   display: inline-flex;
   gap: var(--space-1);
   align-items: center;
@@ -168,27 +181,22 @@
   cursor: pointer;
 }
 
-.add {
+.no {
   grid-column: 1 / -1;
-  justify-self: start;
-  margin-inline-start: calc((var(--space-1) + var(--space-0-5)) * -1);
+  margin: 0;
+  color: var(--text-muted);
+  line-height: var(--size-control);
 }
 
-:is(.tool, .add) > span {
+.tool > span {
   width: calc(var(--size-icon) * 0.75);
   height: calc(var(--size-icon) * 0.75);
 }
 
 .tool:hover,
-.remove:hover,
-.add:hover:not([aria-disabled='true']) {
+.remove:hover {
   background: var(--row-hover);
   color: var(--text);
-}
-
-.add[aria-disabled='true'] {
-  cursor: default;
-  opacity: 0.75;
 }
 
 .tool[aria-pressed='true'] {
@@ -202,8 +210,7 @@
 }
 
 .tool:focus-visible,
-.remove:focus-visible,
-.add:focus-visible {
+.remove:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: 0;
 }
@@ -221,12 +228,13 @@
   display: none;
 }
 
+/* As everything that is said of the query; its field has the mark. */
 .note[data-wrong] {
-  color: var(--level-warn);
+  color: var(--text);
 }
 
 /* The choice and × in one line, the fields below. */
-@container (width < 700px) {
+@container (width < 560px) {
   .texts {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-2);
@@ -273,8 +281,7 @@
   }
 
   .tool,
-  .remove,
-  .add {
+  .remove {
     min-width: calc(var(--size-control) + var(--space-2));
     height: calc(var(--size-control) + var(--space-2));
   }
