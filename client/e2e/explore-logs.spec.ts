@@ -259,7 +259,7 @@ test.describe('e2e:logs (fake)', () => {
     const C = B + HOUR;
     await open(page, logsUrl('{app="slow"}', A, A + HOUR));
     await expect(page.getByText(/^0 log lines · newest first$/)).toBeVisible({ timeout: 5_000 });
-    await page.locator('h1').click();
+    await page.getByRole('banner').getByText('Query', { exact: true }).click();
     const t0 = Date.now();
     await page.keyboard.press(']');
     const range = '/api/logs/v1/query_range';

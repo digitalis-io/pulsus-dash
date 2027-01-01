@@ -95,6 +95,7 @@
 | [0100](0100-boxes-that-stand-up.md) | The chart seam gets boxes that stand up: a 3D form only, whose flat pose is the caller's own 2D picture | Proposed |
 | [0101](0101-the-map-of-calls-is-counted-from-a-sample.md) | The map of calls is plain JSON, counted from a sample of traces, with at most 60 boxes; 0040 stays for the estate | Proposed |
 | [0103](0103-lists-of-any-size-stay-on-the-server.md) | Lists of any size stay on the server, and say what they leave out | Proposed |
+| [0105](0105-one-frame-for-the-query-pages.md) | One frame of four columns for metrics, logs and traces; the text is the only model, and no language lies between the three | Proposed |
 
 Format: context, decision, consequences. An ADR is immutable once Accepted. It can be changed
 only by a later ADR that supersedes it.

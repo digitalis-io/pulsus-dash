@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2027-01-01 |
+| **Version** | 1.36-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -883,6 +883,21 @@ MUST say so in words, and MUST still offer a way on: examples, what shared board
 *Acceptance:* Given a source with a million metrics and a label of ten million values, when the metrics page is opened, then a label with three values shows them, a value of a label of a million is found by typing it, and for the largest
 label the page says that it can't be searched and the typed text can still be used.
 
+#### SRF-093 — The query pages work alike
+**MUST** · M-UI1 · Engineer, SRE, Platform
+
+Metrics, logs and traces MUST have one way of working, in one frame. *Logs and traces have the switch and the order of actions so far; the rest follows in M-UI2.*
+
+1. **A switch** in the header in place of the title leads from each page to the others and takes the time along.
+2. **From top to bottom:** the search over all columns with the actions, four columns, the text, the result. The columns are what it is about, labels, values, functions: always in this order and these colours, pressed in any order.
+   Their widths, their height and whether they are folded hold for all pages and are kept in the browser, not in the address.
+3. **The actions** stand in one order: *Undo*, fold, *Clear*, *Saved*, *Save*. One that can't be used is pale and keeps its place.
+4. **Folding** (a button, or `\`) leaves the heads, each with what is chosen in it. A press on one opens the columns and goes there. The focus stays with its column. What is typed into the search opens them. Filters that come from a board stay in sight.
+5. **Keys:** `/` the search, `\` folds, the arrows in and between the columns. A single letter or sign never acts in a text field.
+6. **On a phone** the heads are tabs that say what is chosen, one column shows at a time, and *Undo*, *Clear*, *Saved* and *Save* stay in sight.
+
+*Acceptance:* Given each of the three pages, when somebody looks for a service, leaves another one out, groups by a label, takes the highest few and takes the last step back, then the same presses in the same places do it on each.
+
 ### 4.7 Profiles workbench
 
 #### SRF-046 — Flame graph, diff and top table
@@ -1294,6 +1309,7 @@ release and in the team channel.
 | SRF-087 | A map of calls | MUST | M-UI2 |
 | SRF-088 | Traces on boards | MUST | M-UI2 |
 | SRF-091 | Lists of any size | MUST | M-UI1 |
+| SRF-093 | The query pages work alike | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1399,4 +1415,5 @@ release and in the team channel.
 | 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
 | 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
 | 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |
-| 1.35-rc | 2027-01-01 | SRF-081: a row for each text in the lines |
+| 1.35-rc | 2027-01-01 | New SRF-093: the query pages work alike ([ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)) |
+| 1.36-rc | 2027-01-01 | SRF-081: a row for each text in the lines |

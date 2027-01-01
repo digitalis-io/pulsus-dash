@@ -21,8 +21,6 @@ export const findTracesMessages = {
   'add.condition.name': 'Add a condition',
   'add.condition.other': 'Add a condition to this other step',
   'add.failed': 'Failed only',
-  undo: 'Undo',
-  clear: 'Clear',
   tail: 'The picture and the lists are of the steps between the braces. What follows them, {text}, isn’t shown.',
 
   // The box of a condition.

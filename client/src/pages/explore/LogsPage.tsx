@@ -77,6 +77,7 @@ import { useTimeContext } from '../../state/useTimeContext';
 import { buildShareUrl, parseViewUrl } from '../../state/viewUrl';
 import pageStyles from '../pages.module.css';
 import { useFlat } from './ExploreAlerts';
+import { PageSwitch } from './browse/PageSwitch';
 import { ExploreFilters } from './ExploreFilters';
 import { FieldActions } from './logs/FieldActions';
 import { FieldsSheet } from './logs/FieldsSheet';
@@ -506,6 +507,7 @@ function LogsView(): JSX.Element {
     },
   });
   const isTyped = useDraft(draft, (d) => d.trim() !== '');
+  const isBoxed = useDraft(box, (d) => d !== '');
 
   const link = useCopyLink();
   const onCopyLink = () => {
@@ -623,6 +625,7 @@ function LogsView(): JSX.Element {
         {...(mayAlert ? { onCreateAlert } : {})}
       >
         <div className={cx(pageStyles['page'])}>
+          <PageSwitch page="logs" />
           <ContextSummary />
           <ExploreFilters state={exploreFilters} />
           <LogQueryBar
@@ -636,38 +639,53 @@ function LogsView(): JSX.Element {
             onNear={onNear}
             narrow={narrow}
             over={savedQueries.line}
-            tools={
-              <>
-                {narrow && layout === 'streams' && !places && (
-                  <Button
-                    onPress={() => {
-                      setSheet(true);
-                    }}
-                  >
-                    <Icon name="sliders-horizontal" />
-                    {tl('fields')}
-                  </Button>
-                )}
-                <SavedButton
-                  buttonRef={savedQueries.listRef}
-                  onPress={savedQueries.onList}
-                  onNear={nearList}
+            fields={
+              narrow &&
+              layout === 'streams' &&
+              !places && (
+                <Button
+                  data-fields-button=""
+                  onPress={() => {
+                    setSheet(true);
+                  }}
+                >
+                  <Icon name="sliders-horizontal" />
+                  {tl('fields')}
+                </Button>
+              )
+            }
+            saved={
+              <SavedButton
+                buttonRef={savedQueries.listRef}
+                onPress={savedQueries.onList}
+                onNear={nearList}
+              />
+            }
+            save={
+              savedQueries.onSave !== null && (
+                <SaveQueryButton
+                  buttonRef={savedQueries.saveRef}
+                  onPress={savedQueries.onSave}
+                  onNear={nearSave}
+                  isDisabled={!isTyped}
                 />
-                {savedQueries.onSave !== null && (
-                  <SaveQueryButton
-                    buttonRef={savedQueries.saveRef}
-                    onPress={savedQueries.onSave}
-                    onNear={nearSave}
-                    isDisabled={!isTyped}
-                  />
-                )}
-              </>
+              )
             }
             onUndo={
-              query.canUndo
+              query.canUndo || dirty
                 ? () => {
                     undo();
                     setNotices(NO_NOTICES);
+                  }
+                : null
+            }
+            onClear={
+              isTyped || !empty || isBoxed
+                ? () => {
+                    setNotices(NO_NOTICES);
+                    setWaits(false);
+                    box.set('');
+                    query.clear('');
                   }
                 : null
             }
