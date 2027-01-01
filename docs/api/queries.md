@@ -423,7 +423,7 @@ logs '{query: "{service=\"cart\"} | detected_level=\"error\"", of: {name: "detec
 - `what: fields` gives metadata and the fields of the text, the most useful first, from the same sample as [`query/logql/fields`](#fields-of-log-lines) with `shared: true`. `field` says where a query finds each, `sample` what was looked at, and `level` what holds the level. `listed: all` only when every line was read.
 - `of.source` is the one that the list of names gave. What the query asks of that label or field itself doesn't count, so the values that weren't chosen keep their numbers; a condition that it shares with others, such as `a="1" or b="2"`, does.
 - **Numbers are lines of `window`** (`counted: lines`). `exact`: all lines were counted. `about`: the part of the value in the sample, put in proportion. `at_least`: as many were seen. `why` says why they aren't exact, or aren't there. `as_of` is when the oldest part was read.
-- A label with over 1,000 values has none; `only`, or a `find` that up to 1,000 values fit, counts those. So it is with fields that most lines have a value of their own for, such as ids.
+- At most the 500 values with the most lines have numbers. A label with over 1,000 values has none; `only`, or a `find` that up to 1,000 values fit, counts those. So it is with fields that most lines have a value of their own for, such as ids.
 - PulsusDB gives no number of values for labels whose values are all numbers or ids.
 
 Traces come later under the same addresses; until then they are refused with `lists.not_yet`.
