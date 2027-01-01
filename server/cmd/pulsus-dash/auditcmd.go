@@ -29,7 +29,7 @@ func cmdAuditCheck(ctx context.Context, e runEnv, args []string) int {
 	var all core.AuditCheck
 	install, err := u.db.InstallState(ctx)
 	if err == nil {
-		all, err = auditlog.New(u.db, nil).AuditCheckAll(ctx, &core.RequestCtx{Org: install.BootstrapOrg, Actor: commandActor()})
+		all, err = auditlog.New(u.db, nil).AuditCheckAll(ctx, &core.RequestCtx{Org: install.BootstrapOrg, Actor: commandActor()}, nil)
 	}
 	if errors.Is(err, core.ErrAuditAfter) {
 		return fail(e, exitUsage, "an entry went while the audit log was checked; check it again")

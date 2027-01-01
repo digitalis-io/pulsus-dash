@@ -218,7 +218,7 @@ func (c *chain) end() error {
 }
 
 // AuditCheckAll checks the whole log, part after part, and puts them together.
-func (s *Service) AuditCheckAll(ctx context.Context, rc *core.RequestCtx) (core.AuditCheck, error) {
+func (s *Service) AuditCheckAll(ctx context.Context, rc *core.RequestCtx, _ []byte) (core.AuditCheck, error) {
 	all, err := s.AuditCheck(ctx, rc, core.AuditCheckQuery{})
 	for err == nil && !all.Next.IsZero() {
 		var part core.AuditCheck

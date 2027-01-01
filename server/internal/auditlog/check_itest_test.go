@@ -47,8 +47,21 @@ func (e *gatherEnv) write(n int, at time.Time) time.Time {
 	return ev.At
 }
 
-// checkAll checks the whole log in parts of so many entries.
+// checkAll checks the whole log in parts of so many entries, and at once, which must be the same: nobody may write meanwhile.
 func (e *gatherEnv) checkAll(part int) core.AuditCheck {
+	e.t.Helper()
+	all := e.checkParts(part)
+	s := New(e.db, nil)
+	s.part.entries, s.part.time = part, time.Minute
+	if c, err := s.AuditCheckAll(context.Background(), &core.RequestCtx{Org: e.org}, nil); err != nil || !c.Next.IsZero() || c.Checked != all.Checked || c.Start != all.Start || !reflect.DeepEqual(c.Broken, all.Broken) ||
+		!c.From.Equal(all.From) || c.Unclear.Count != all.Unclear.Count || c.Late.Count < all.Late.Count || c.Checked > 0 && (c.Hash == nil || c.To.Before(c.From)) {
+		e.t.Errorf("all parts: %+v, %v, want %+v", c, err, all)
+	}
+	return all
+}
+
+// checkParts checks the whole log in parts of so many entries.
+func (e *gatherEnv) checkParts(part int) core.AuditCheck {
 	e.t.Helper()
 	s := New(e.db, nil)
 	s.part.entries, s.part.chunk, s.part.time = part, max(2, part/10), time.Minute
@@ -69,10 +82,6 @@ func (e *gatherEnv) checkAll(part int) core.AuditCheck {
 	}
 	if err != nil {
 		e.t.Fatal(err)
-	}
-	// All parts put together are the same.
-	if c, err := s.AuditCheckAll(context.Background(), rc); err != nil || c.Checked != all.Checked || c.Start != all.Start || !c.Next.IsZero() || !reflect.DeepEqual(c.Broken, all.Broken) || c.Checked > 0 && (c.Hash == nil || !c.From.Equal(all.From) || c.To.Before(c.From)) {
-		e.t.Errorf("all parts: %+v, %v, want %+v", c, err, all)
 	}
 	return all
 }
@@ -264,7 +273,7 @@ func TestAuditCheckBeside(t *testing.T) {
 			}()
 		}
 		for left := 4; left > 0; {
-			if c := e.checkAll(200); c.Broken != nil {
+			if c := e.checkParts(200); c.Broken != nil {
 				t.Fatalf("a fault that isn't: %+v", c.Broken)
 			}
 			select {
@@ -444,6 +453,11 @@ func TestAuditCheckLate(t *testing.T) {
 		is("as written", 1)
 		storetest.Exec(t, e.tdb.SuperURL, "UPDATE audit_chain_heads SET new_since = NULL")
 		is("the log has forgotten since when", 100)
+		s := New(e.db, nil) // the parts tell each other
+		s.part.entries = 1
+		if c, err := s.AuditCheckAll(context.Background(), &core.RequestCtx{Org: e.org}, nil); err != nil || c.Late.Count != 2 || len(c.Late.At) != 2 || c.Unclear.Count != 1 {
+			t.Errorf("all at once: %+v, %v", c, err)
+		}
 	})
 }
 
@@ -470,6 +484,25 @@ func TestAuditCheckBetween(t *testing.T) {
 				t.Errorf("dropped %+v, %v", r, err)
 			}
 		})
+	})
+}
+
+// A part that begins anew, as what was checked is too old by now, counts anew.
+func TestAuditCheckAllAnew(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		storetest.CreateLeaf(t, e.tdb.OwnerURL, -20)
+		now := time.Now().UTC()
+		e.write(1, time.Date(now.Year(), now.Month()-20, 2, 0, 0, 0, 0, time.UTC))
+		first := e.write(1, now)
+		last := e.write(1, now)
+		storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO retention_policies (org_id, domain, rclass, changed_at) VALUES ($1, 'audit', 25, now())", uuid.UUID(e.org))
+		s := New(e.db, nil)
+		s.part.entries = 1
+		s.between = func() { storetest.Exec(t, e.tdb.SuperURL, "DELETE FROM retention_policies") }
+		hash := storetest.AuditEntries(t, e.tdb.SuperURL, e.org)[2].Hash
+		if c, err := s.AuditCheckAll(context.Background(), &core.RequestCtx{Org: e.org}, hash); err != nil || c.Broken != nil || c.Checked != 2 || !c.From.Equal(first) || !c.To.Equal(last) || c.Start != core.AuditContinues || !c.Expected.Equal(last) {
+			t.Errorf("%+v %+v, %v", c, c.Broken, err)
+		}
 	})
 }
 
