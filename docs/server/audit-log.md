@@ -49,9 +49,9 @@ memory (`Note`: a mutex and a map, no request waits for more) and writes a few e
 | `access.refused` | what is logged as `permission_denied`: the missing permission, or `token.not_allowed` for a route closed to tokens | the organisation's | who, with their token |
 
 - **Nothing that was typed or sent is kept.** An e-mail or a token that nobody has counts with all others as unknown.
-- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most. The unknown count as one of them.
+- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most. `throttled` and `token.throttled` count only between those with equally many others: they are answered from memory, so anybody can send enough of them to hide somebody. The unknown count as one of them.
 - **`diff`** is `count`, `from` and `to` (epoch ms), `reasons` with how many of each, `addresses`, `moreAddresses` and `others`, which is how many people or tokens the entry is of when it is of all others. `ip` is set if everything came from one address.
-- **Addresses:** 32 are kept for each person or token, by the "space saving" count: each with more than 1/32 of their refusals is among them, an IPv6 one as its `/64`. The entry has the ten heaviest, and `atLeast` is how many came from
+- **Addresses:** 32 are kept for each person or token, by the "space saving" count: each with more than 1/32 of their refusals is among them, an IPv6 one as its `/64`. The entry has the ten with the highest `atLeast`, which is how many came from
   each for certain. So however many addresses somebody uses, the memory stays small, and it is bounded by the people and tokens that there are.
 - **An attempt that is refused from memory** doesn't ask the database who it was for. It counts for the user if an attempt on this server has found them since it started, else as unknown.
 - **If writing fails** the counts are in the next write. Before that the gatherer looks, under the log's lock, whether the entries are there after all, since the answer to the commit may have been lost: so none is there twice. A crash loses up to 5 minutes.

@@ -60,6 +60,17 @@ func TestHeaviest(t *testing.T) {
 	if top := h.top(); len(top) != 1 || top[0] != (topAddress{"2001:db8:1:2::/64", 1000}) || h.only(1000).IsValid() {
 		t.Errorf("the addresses of one IPv6 client: %+v", top)
 	}
+	// 32 busy ones, then ten that came once and took the place of some: the entry shows the busy ones.
+	h = heaviest{}
+	for i := range 32_000 {
+		h.add(addr4(i % 32))
+	}
+	for i := range 10 {
+		h.add(addr4(1000 + i))
+	}
+	if top := h.top(); len(top) != shownAddresses || top[shownAddresses-1].AtLeast != 1000 {
+		t.Errorf("late ones push out the busy ones: %+v", top)
+	}
 	h = heaviest{}
 	h.add(netip.Addr{})
 	if len(h.cells) != 0 {

@@ -184,7 +184,8 @@ func (g *Gatherer) written(ctx context.Context, b *batch) (bool, error) {
 	return there, nil
 }
 
-// append writes the entries: of each action those with the most refusals, the most first, and one for all others.
+// append writes the entries: of each action those with the most refusals, the most first, and one for all others. What was refused because it
+// came too soon counts after all else: it is answered from memory, so anybody can send enough of it to hide somebody behind it.
 func (g *Gatherer) append(ctx context.Context, tx *store.OrgTx, b *batch) error {
 	for _, a := range core.AuditActions {
 		var ks []target
@@ -194,7 +195,7 @@ func (g *Gatherer) append(ctx context.Context, tx *store.OrgTx, b *batch) error 
 			}
 		}
 		slices.SortFunc(ks, func(x, y target) int {
-			return cmp.Or(cmp.Compare(b.tallies[y].count, b.tallies[x].count), cmp.Compare(x.kind, y.kind), slices.Compare(x.id[:], y.id[:]), slices.Compare(x.token[:], y.token[:]))
+			return cmp.Or(cmp.Compare(b.tallies[y].tried(), b.tallies[x].tried()), cmp.Compare(b.tallies[y].count, b.tallies[x].count), cmp.Compare(x.kind, y.kind), slices.Compare(x.id[:], y.id[:]), slices.Compare(x.token[:], y.token[:]))
 		})
 		for _, k := range ks[:min(len(ks), named)] {
 			if err := g.entry(ctx, tx, b, a, k, b.tallies[k], 0); err != nil {
@@ -243,6 +244,9 @@ func (g *Gatherer) entry(ctx context.Context, tx *store.OrgTx, b *batch, a core.
 	}
 	return err
 }
+
+// tried is how many of them were an attempt: a password or a token that was looked at, or a role.
+func (t *tally) tried() int64 { return t.count - t.reasons["throttled"] - t.reasons["token.throttled"] }
 
 // merge adds what o counted.
 func (t *tally) merge(o *tally) {
@@ -343,6 +347,11 @@ func (h *heaviest) merge(o heaviest) {
 	h.cells = cells[:min(len(cells), keptAddresses)]
 }
 
+// byCertain puts those first that the most came from for certain: a late one has the count of the one before it, but hardly any of its own.
+func byCertain(x, y cell) int {
+	return cmp.Or(cmp.Compare(y.count-y.over, x.count-x.over), byCount(x, y))
+}
+
 func byCount(x, y cell) int {
 	return cmp.Or(cmp.Compare(y.count, x.count), cmp.Compare(x.over, y.over), x.net.Addr().Compare(y.net.Addr()))
 }
@@ -361,13 +370,12 @@ type topAddress struct {
 	AtLeast int64  `json:"atLeast"`
 }
 
-// top is the shownAddresses with the highest counts.
+// top is the shownAddresses that the most came from for certain.
 func (h *heaviest) top() []topAddress {
-	cells := slices.SortedFunc(slices.Values(h.cells), byCount)
+	cells := slices.SortedFunc(slices.Values(h.cells), byCertain)
 	out := make([]topAddress, 0, shownAddresses)
 	for _, c := range cells[:min(len(cells), shownAddresses)] {
 		out = append(out, topAddress{Address: strings.TrimSuffix(c.net.String(), "/32"), AtLeast: c.count - c.over})
 	}
-	slices.SortStableFunc(out, func(x, y topAddress) int { return cmp.Compare(y.AtLeast, x.AtLeast) })
 	return out
 }

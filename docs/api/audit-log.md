@@ -138,7 +138,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 
 ## Refused attempts
 
-`sign_in.refused`, `token.refused` and `access.refused` (the role wasn't enough) each sum up some minutes: one entry for each of the ten people or tokens with the most refusals, and one for all others. They are written every 5 minutes by each server.
+`sign_in.refused`, `token.refused` and `access.refused` (the role wasn't enough) each sum up some minutes: one entry for each of the ten people or tokens with the most refusals, those that only came too soon last, and one for all others. They are written every 5 minutes by each server.
 
 ```sh
 api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&change=access" |
