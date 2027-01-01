@@ -16,6 +16,7 @@ import {
   SelectValue,
   type Key,
 } from 'react-aria-components';
+import { chip, chipLabel } from './FieldChip';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 import styles from './Select.module.css';
@@ -50,6 +51,8 @@ export interface SelectProps<K extends string> {
   label: string;
   /** For a place where what it is about can be seen: only a screen reader has the label. */
   hideLabel?: boolean;
+  /** The name stands in the field before the value, as in the filter chip of a board (`FieldChip`). */
+  isChip?: boolean;
   /** The selected option; null selects none and shows `placeholder` (#411's Scale). */
   value: K | null;
   /** Shown while `value` is null. */
@@ -64,6 +67,7 @@ export interface SelectProps<K extends string> {
 export function Select<K extends string>({
   label,
   hideLabel = false,
+  isChip = false,
   value,
   options,
   onChange,
@@ -92,8 +96,14 @@ export function Select<K extends string>({
       validationBehavior="aria"
       className={cx(styles['field'])}
     >
-      <Label className={cx(styles[hideLabel ? 'srOnly' : 'label'])}>{label}</Label>
-      <AriaButton className={cx(styles['trigger'])}>
+      <Label className={cx(styles[hideLabel || isChip ? 'srOnly' : 'label'])}>{label}</Label>
+      <AriaButton className={cx(isChip ? chip : styles['trigger'], isChip && styles['chip'])}>
+        {/* The label is its name already. */}
+        {isChip && (
+          <span className={chipLabel} aria-hidden="true">
+            {label}
+          </span>
+        )}
         <SelectValue className={cx(styles['value'])} />
         <Icon name="chevron-down" />
       </AriaButton>

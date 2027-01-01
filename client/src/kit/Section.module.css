@@ -290,6 +290,7 @@
    stands in it as a card of its own. */
 .section[data-padded] .sectionBody {
   margin: 0 var(--border-hairline) var(--border-hairline);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: var(--surface-1);
   padding: var(--space-2) var(--size-board-gap) var(--space-2);
 }
