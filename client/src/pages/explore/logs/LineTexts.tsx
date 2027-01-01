@@ -26,7 +26,7 @@ import {
 } from '../../../editor/lang/logql/lineTexts';
 import { readQuery, selects } from '../../../editor/lang/logql/read';
 import { follow, NO_ITEMS, ready, type LineItem } from '../../../explore/logs/lineItems';
-import { useDraftText, type Draft } from '../../../explore/query/draft';
+import { useDraft, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
 import { cx } from '../../../kit/cx';
@@ -94,7 +94,8 @@ function answerOf(items: readonly LineItem[], [d]: readonly Diagnostic[]) {
 
 export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element {
   const { draft, onEdit } = p;
-  const text = useDraftText(draft);
+  // At once, not a moment later as the chips: a press that follows a run is about the row that came of it.
+  const text = useDraft(draft, (d) => d);
   const q = useMemo(() => readQuery(text), [text]);
   const [patterns, setPatterns] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(() => lineRows(q, patterns), [q, patterns]);

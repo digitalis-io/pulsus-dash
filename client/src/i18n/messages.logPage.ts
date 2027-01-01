@@ -54,7 +54,7 @@ export const logPageMessages = {
   'line.field.n': '{name}, {k} of {n}',
   'line.or': 'or',
   'line.or.add': 'Or another one',
-  'line.case': 'Capitals count',
+  'line.case': 'Aa, capitals count',
   'line.case.on': 'Capitals count: Error isn’t error. Press for either',
   'line.case.off': 'Large and small letters are the same. Press to tell them apart',
   'line.row': '{k} of {n}, {words}',

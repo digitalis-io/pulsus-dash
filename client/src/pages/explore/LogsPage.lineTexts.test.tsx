@@ -68,7 +68,7 @@ describe('unit:log-line-texts', () => {
     expect(lines()).toEqual(['contains any of timeout or refused']);
     await choose('contains none of');
     expect(queryOf(s)).toBe(`${Q} != "timeout" or "refused"`);
-    await press('Capitals count', row(0));
+    await press('Aa, capitals count', row(0));
     expect(queryOf(s)).toBe(`${Q} !~ "(?i)timeout" or "(?i)refused"`);
     expect(lines()).toEqual(['contains none of timeout or refused']);
     await choose('matches none of');
@@ -102,7 +102,7 @@ describe('unit:log-line-texts', () => {
 
   it('the size of letters is remembered for the next row', async () => {
     const s = await open(`${Q} |= "a"`);
-    await press('Capitals count', row(0));
+    await press('Aa, capitals count', row(0));
     expect(queryOf(s)).toBe(`${Q} |~ "(?i)a"`);
     await add();
     write('b', 1);
