@@ -3,6 +3,7 @@
  * double with each letter. This one goes through a text once with all ways at a time (a Pike machine), so a text costs at the
  * most its letters times the pattern's states. What a pattern means is as in RE2, which the sources have: the leftmost place,
  * and there the way that the pattern names first. What isn't known here is refused, never guessed.
+ * (The stored patterns of boards have a smaller one, `vis/regexVm.ts`, for the subset that the server and the engine share.)
  */
 
 const MOST_STATES = 1_000;
