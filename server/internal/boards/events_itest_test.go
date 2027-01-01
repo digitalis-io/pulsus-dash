@@ -21,14 +21,14 @@ import (
 // deletions. Who sees which of it is in who_itest_test.go.
 
 // events are the moves and deletions of a board in their order, each as "kind@version from > to by", with the areas, the titles on the way
-// to a folder in Shared, "private", and S<n> for the version of a move to Personal that everybody knew.
+// to a folder in Shared, "private", "deleted" for a board that already was, and S<n> for the version of a move to Personal that everybody knew.
 func (e *env) events(t *testing.T, board string) []string {
 	t.Helper()
 	out := []string{}
 	for _, r := range storetest.QueryRows(t, e.db.SuperURL, `SELECT e.kind || '@' || e.version
 		|| coalesce(' ' || e.from_area, '') || coalesce('/' || array_to_string(e.from_titles, '/'), '')
 		|| ' >' || coalesce(' ' || e.to_area, '') || coalesce('/' || array_to_string(e.to_titles, '/'), '')
-		|| CASE WHEN e.private THEN ' private' ELSE '' END || coalesce(' S' || e.shared_version, ''), e.author_kind || coalesce(e.author_id::text, ''), e.uid
+		|| CASE WHEN e.private THEN ' private' ELSE '' END || CASE WHEN e.live THEN '' ELSE ' deleted' END || coalesce(' S' || e.shared_version, ''), e.author_kind || coalesce(e.author_id::text, ''), e.uid
 		FROM board_events e JOIN boards b ON b.id = e.board_id WHERE b.uid = $1 ORDER BY e.version, e.at`, board) {
 		if r[2] != board {
 			t.Errorf("an event of %s has the uid %s", board, r[2])
@@ -116,16 +116,16 @@ func TestBoardEvents(t *testing.T) {
 		folder(ada, shop, core.FolderChange{Title: ptr("Secret shop"), Parent: ptr(personal)})
 		want("a folder to Personal", one, "move@1 shared/Shop > personal"+a)
 		want("a folder to Personal", two, "move@1 shared/Shop/Money > personal"+a)
-		want("a folder to Personal", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal"+a)
+		want("a folder to Personal", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal deleted"+a)
 		folder(ada, shop, core.FolderChange{Title: ptr("Open"), Parent: ptr(root)})
 		want("and back", two, "move@1 shared/Shop/Money > personal"+a, "move@1 personal > shared/Open/Money"+a)
-		want("and back", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal"+a)
+		want("and back", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal deleted"+a)
 
 		// A folder deleted: its live boards go to the one around it, in Personal too.
 		_, err = e.svc.DeleteFolder(ctx, ada, pay, core.FolderDelete{})
 		ok(err)
 		want("its folder deleted", two, "move@1 shared/Shop/Money > personal"+a, "move@1 personal > shared/Open/Money"+a, "move@1 shared/Open/Money > shared/Open"+a)
-		want("its folder deleted", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal"+a)
+		want("its folder deleted", dead, "delete@1 shared/Shop/Payments >"+a, "move@1 shared/Shop/Money > personal deleted"+a)
 		in := e.boardAs(t, ada, "in secret", mine)
 		_, err = e.svc.DeleteFolder(ctx, ada, mine, core.FolderDelete{})
 		ok(err)

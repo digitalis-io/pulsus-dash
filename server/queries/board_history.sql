@@ -9,10 +9,10 @@
 -- One event of a kind for each board, whose rows the transaction holds and whose folder is already the new one. The titles of a way are joined by
 -- U+001F, which no title has; only those of a folder in Shared are kept. The database, not the caller, says what is private: what has no
 -- side in Shared, in the area of a person.
-INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
+INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, live, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
 SELECT b.org_id, b.id, e.id, sqlc.arg(kind), b.head_version, b.uid, sqlc.arg(author_kind), sqlc.narg(author_id),
   (f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001'
-    AND coalesce(sqlc.narg(from_area)::text, '') <> 'shared' AND coalesce(sqlc.narg(to_area)::text, '') <> 'shared'),
+    AND coalesce(sqlc.narg(from_area)::text, '') <> 'shared' AND coalesce(sqlc.narg(to_area)::text, '') <> 'shared'), b.deleted_at IS NULL,
   sqlc.narg(from_area)::text, sqlc.narg(to_area)::text,
   CASE WHEN sqlc.narg(from_area)::text = 'shared' AND sqlc.narg(to_area)::text = 'personal' THEN b.shared_version END,
   CASE WHEN sqlc.narg(from_area)::text = 'shared' THEN e.from_folder END,

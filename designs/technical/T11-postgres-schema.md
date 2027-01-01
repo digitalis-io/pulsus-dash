@@ -412,7 +412,7 @@ CREATE TABLE board_events (org_id uuid, board_id uuid, id uuid,
   kind text NOT NULL CHECK (kind IN ('move','delete','undelete')),
   version bigint NOT NULL, uid text NOT NULL,      -- the board's at that moment
   at timestamptz NOT NULL DEFAULT clock_timestamp(), author_kind text NOT NULL, author_id uuid,
-  private boolean NOT NULL,             -- T11-031
+  private boolean NOT NULL, live boolean NOT NULL,  -- T11-031; live: not deleted, but by this event
   from_area text, to_area text,         -- 'shared' or 'personal'
   shared_version bigint,                -- of a move to Personal: the board's
   from_folder uuid, from_titles text[], to_titles text[],  -- of folders in Shared only: the way from the top
