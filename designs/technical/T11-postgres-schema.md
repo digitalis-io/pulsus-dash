@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.84-rc · 2027-01-01 |
+| **Version** | 1.85-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1672,6 +1672,8 @@ visible event, which may be below the retention floor (T11-010).
 - *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
   all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
 - *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. The application MUST NOT write it.
+- *The check.* Whoever may read the log can have the chain checked, in parts bounded in entries and time. It MUST name the first entry that was changed, or that doesn't follow on from the one before it, and say when the end isn't the head or the oldest entry follows on from nothing that was there. Entries written and
+  months dropped while it runs MUST NOT be a fault. It can't find an owner of the database who works out the whole chain again, or who sets the head back.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
   actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
@@ -2762,3 +2764,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
 | 1.84-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |
+| 1.85-rc | 2027-01-01 | #992: T11-017 the check |

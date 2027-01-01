@@ -122,6 +122,31 @@ stops, and when the token is revoked or the role taken away while it runs: each 
 **To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Of a board, folder, contact point or saved query send `subject` in place of `resource`, the `resource.subject` of an entry you have: the uid may have gone to another thing meanwhile. Read the `id` from the file itself, since a spreadsheet may round a number that long.
 Each server runs one export at a time; another one gets a 429 with `Retry-After`.
 
+## Is it as it was written?
+
+Each entry has a hash over what it says and over the hash of the one before. A check follows them from the oldest entry that is kept, up to 20,000 entries or 2 seconds at a time:
+
+```sh
+api -X POST "$PULSUSIX/api/dash/v1/audit/check"
+```
+
+```json
+{"checked": 1234, "from": "2026-01-01T00:00:00.123456Z", "to": "2026-12-27T09:00:00.123456Z", "start": "first", "hash": "5f0c…"}
+```
+
+- **While `next` is there** the log goes on: ask again with `{"after": "<next>"}`. Without `next` and `broken` all of it is as it was written. What is written meanwhile is no fault.
+- **`broken`** is the first fault, and nothing after it was looked at:
+
+| `why` | What happened |
+|---|---|
+| `changed` | The entry `id` isn't as it was written |
+| `gap` | Between `after` and `id` something is missing, or one of the two was put in. Without `after`, what came before the oldest is missing |
+| `end` | The newest are missing, or some were put in at the end. `id` is the last one there |
+
+- **`start`** is `first` if the oldest is the very first entry, and `continues` if it follows on from one that is [too old to be kept](#how-long-it-is-kept).
+- **It can't find** somebody who owns the database and writes all hashes anew, or takes the newest entries away and sets the log's end back. Note `hash` with the `id` of that time somewhere else: if the entry is gone later, or its log no longer leads to that hash, somebody did.
+- It leaves no entry. Each server runs one check at a time; another one gets a 429 with `Retry-After`.
+
 ## Actions
 
 An action is the kind of thing and what was done to it: `board.update`, `silence.end`. The [OpenAPI document](../../api/openapi.yaml) has all of them as `AuditAction`.
@@ -196,4 +221,6 @@ api "$PULSUSIX/api/dash/v1/retention" | jq '.domains[] | select(.domain == "audi
 | 403 | `cross_origin` | The page of another site asked for an export |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
+| 400 | `audit.check.invalid` | The body of a check is something else than `after` |
+| 429 | `audit.check.busy` | Another check is running on this server |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

@@ -72,5 +72,10 @@ the clock right within that day: afterwards all that is too old by the wrong clo
 
 Backups have what the database had when they were made.
 
+## `audit_chain_broken`
+
+Somebody checked the log, and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). The application can't do that, as it may only add entries; whoever owns the database can. Compare that entry with
+a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same.
+
 `audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
 without new ones no change could be saved.

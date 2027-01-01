@@ -68,6 +68,22 @@ same chain. A new column must do the same.
 **The beginning.** Months go when nobody keeps them any more ([retention](retention.md#the-audit-log)). `audit_chain_cuts` then has the time and the hash of the last entry that went, so the chain can be followed from the oldest one
 that is left. A log without a cut has its first entry still. For logs that had lost months before [migration 59](database.md#schema-migration-59) the time is only that of just before the oldest entry.
 
+## The check
+
+`auditlog.Service.AuditCheck` (`auditlog/check.go`; `POST /api/dash/v1/audit/check`, permission `audit.read`, [for programs](../api/audit-log.md#is-it-as-it-was-written)) works out every hash again, and looks that each entry has the hash of the one before.
+
+- **In parts:** 20,000 entries or 2 s, read 500 at a time and fewer when their diffs are large, one in memory at once. `next` is the time of the last one; the next part reads that entry again for its hash, so parts join without a gap. If there is no such entry any more it is
+  `audit.after.invalid`; if it has become too old meanwhile, the check goes on from the oldest that is left.
+- **Written meanwhile:** the entries and the head are of one snapshot, and every writer changes both in one transaction.
+- **The beginning:** the oldest entry must follow on from the newest hidden one, else from the cut. `store.Db.AuditBefore` is the only read that looks below the floor, and gives nothing but the hash. It takes the lock of the drop, shared: a snapshot may have
+  the cut of before a drop, while the month is gone already.
+- **The end:** the last entry must be the head. If none is left above the floor, the newest hidden one or the cut must be.
+- **`reason`, `on_behalf_of` and a mask in `ip`** are in no hash, and nothing writes them: an entry with one is `changed`.
+- **Entries of older releases** hold, as fields are in the hash only when they are set. A server doesn't know the fields of a newer release, so during an update ask the newest one.
+- **A fault** is `audit_chain_broken` in the server's log too, with `why`, `entry` and `after`.
+
+Measured with 1,000,000 entries on PostgreSQL 16, all in memory: 51 parts, at most 1.8 s each. `TestAuditCheckMany` holds 45,000 with diffs of 2 MB to 60 MB more memory; `DASH_AUDIT_ROWS` sets how many.
+
 ## The mask
 
 `core.MaskAuditDiff` masks, as `[redacted-email]` unless it says otherwise,
@@ -176,7 +192,7 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere`, `TestAuditCheckRoute` (`gateway`); `TestAuditCheck`, `TestAuditCheckOld`, `TestAuditCheckBeside`, `TestAuditCheckMany` (`auditlog`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

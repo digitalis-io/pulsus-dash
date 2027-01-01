@@ -11,12 +11,10 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
@@ -47,7 +45,7 @@ func (e *gatherEnv) write(n int, at time.Time) time.Time {
 func (e *gatherEnv) checkAll(part int) core.AuditCheck {
 	e.t.Helper()
 	s := New(e.db, nil)
-	s.part.entries, s.part.chunk, s.part.time = part, 2, time.Minute
+	s.part.entries, s.part.chunk, s.part.time = part, max(2, part/10), time.Minute
 	rc := &core.RequestCtx{Org: e.org}
 	all, err := s.AuditCheck(context.Background(), rc, time.Time{})
 	for err == nil && !all.Next.IsZero() {
@@ -84,7 +82,7 @@ func TestAuditCheck(t *testing.T) {
 				t.Errorf("untouched, in parts of %d: %+v", part, c)
 			}
 		}
-		const set, one, forged = "UPDATE audit_events SET ", " WHERE at = $1", `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, prev_hash, hash) SELECT org_id, 13, at + $2::interval, $3, 'local', 'test', hash, $4 FROM audit_events WHERE at = $1`
+		const set, one, forged = "UPDATE audit_events SET ", " WHERE at = $1", `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, prev_hash, hash) SELECT org_id, 13, $2, $3, 'local', 'test', hash, $4 FROM audit_events WHERE at = $1`
 		type fault struct {
 			what string
 			do   func()
@@ -118,7 +116,7 @@ func TestAuditCheck(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				exec(forged, at[after], by.String(), id, hash[:])
+				exec(forged, at[after], when, id, hash[:])
 			}
 		}
 		faults = append(faults,
@@ -213,15 +211,14 @@ func TestAuditCheckOld(t *testing.T) {
 	})
 }
 
-// itest:audit-check-beside (T11-017): entries that are written while it runs, by many at once, and months that are dropped are no fault.
+// itest:audit-check-beside (T11-017): entries that are written while it runs, by many at once, are no fault.
 func TestAuditCheckBeside(t *testing.T) {
 	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
 		e.write(1, time.Now())
-		var stop atomic.Bool
-		done := make(chan error, 5)
+		done := make(chan error, 4)
 		for range 4 {
 			go func() {
-				for !stop.Load() {
+				for range 300 {
 					if err := e.db.Tx(context.Background(), e.org, func(ctx context.Context, tx *store.OrgTx) error {
 						_, err := tx.AppendAudit(ctx, core.AuditEvent{ID: uuid.New(), At: time.Now(), Actor: core.LocalActor(), Action: "test"})
 						return err
@@ -233,17 +230,20 @@ func TestAuditCheckBeside(t *testing.T) {
 				done <- nil
 			}()
 		}
-		for range 60 {
-			if c := e.checkAll(50); c.Broken != nil {
-				t.Errorf("a fault that isn't: %+v", c.Broken)
-				break
+		for left := 4; left > 0; {
+			if c := e.checkAll(200); c.Broken != nil {
+				t.Fatalf("a fault that isn't: %+v", c.Broken)
+			}
+			select {
+			case err := <-done:
+				if left--; err != nil {
+					t.Error(err)
+				}
+			default:
 			}
 		}
-		stop.Store(true)
-		for range 4 {
-			if err := <-done; err != nil {
-				t.Error(err)
-			}
+		if c := e.checkAll(200); c.Checked != 1201 || c.Broken != nil {
+			t.Errorf("in the end: %+v", c)
 		}
 	})
 }
@@ -256,26 +256,25 @@ func TestAuditCheckMany(t *testing.T) {
 	}
 	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
 		ctx := context.Background()
-		conn, err := pgx.Connect(ctx, e.tdb.SuperURL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = conn.Close(ctx) }()
-		at, i, prev, large := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Duration(n)*time.Microsecond), 0, []byte(nil), strings.Repeat("x", 2_000_000)
-		if _, err := conn.CopyFrom(ctx, pgx.Identifier{"audit_events"}, []string{"org_id", "rclass", "at", "id", "actor_kind", "action", "diff", "prev_hash", "hash"}, pgx.CopyFromFunc(func() ([]any, error) {
-			if i == n {
-				return nil, nil
+		at, prev, large := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Duration(n)*time.Microsecond), []byte(nil), strings.Repeat("x", 2_000_000)
+		for i := 0; i < n; {
+			var ats []time.Time
+			var ids, diffs []string
+			var prevs, hashes [][]byte
+			for ; len(ids) < 5_000 && i < n; i++ {
+				ev := core.AuditEvent{ID: uuid.New(), At: at.Add(time.Duration(i) * time.Microsecond), Actor: core.Actor{Kind: core.ActorLocal}, Action: "test", Diff: fmt.Appendf(nil, `{"n": %d, "title": "Checkout"}`, i)}
+				if i%(n/40) == 0 {
+					ev.Diff = []byte(`{"text": "` + large + `"}`)
+				}
+				hash, err := store.AuditHash(prev, e.org, ev)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ats, ids, diffs, prevs, hashes = append(ats, ev.At), append(ids, ev.ID.String()), append(diffs, string(ev.Diff)), append(prevs, prev), append(hashes, hash[:])
+				prev = hash[:]
 			}
-			ev := core.AuditEvent{ID: uuid.New(), At: at.Add(time.Duration(i) * time.Microsecond), Actor: core.Actor{Kind: core.ActorLocal}, Action: "test", Diff: fmt.Appendf(nil, `{"n": %d, "title": "Checkout"}`, i)}
-			if i%(n/40) == 0 {
-				ev.Diff = []byte(`{"text": "` + large + `"}`)
-			}
-			hash, err := store.AuditHash(prev, e.org, ev)
-			row := []any{uuid.UUID(e.org), 13, ev.At, ev.ID, "local", "test", ev.Diff, prev, hash[:]}
-			prev, i = hash[:], i+1
-			return row, err
-		})); err != nil {
-			t.Fatal(err)
+			storetest.Exec(t, e.tdb.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, diff, prev_hash, hash) SELECT $1, 13, x.at, x.id::uuid, 'local', 'test', x.diff::jsonb, x.prev, x.hash
+				FROM unnest($2::timestamptz[], $3::text[], $4::text[], $5::bytea[], $6::bytea[]) x (at, id, diff, prev, hash)`, uuid.UUID(e.org), ats, ids, diffs, prevs, hashes)
 		}
 		storetest.Exec(t, e.tdb.SuperURL, "INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, gen_random_uuid(), $3)", uuid.UUID(e.org), at, prev)
 		runtime.GC()

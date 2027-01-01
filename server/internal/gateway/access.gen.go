@@ -130,6 +130,7 @@ var operationAccess = map[string]access{
 	"POST /api/dash/v1/alerting/silences/{uid}/extend":                                {all: []core.Permission{"alert.silence"}, token: tokenAny},
 	"POST /api/dash/v1/alerting/templates/preview":                                    {all: []core.Permission{"alert.contact.write"}, token: tokenAny},
 	"POST /api/dash/v1/annotations":                                                   {all: []core.Permission{"annotation.write"}, token: tokenAny},
+	"POST /api/dash/v1/audit/check":                                                   {all: []core.Permission{"audit.read"}, token: tokenAny},
 	"POST /api/dash/v1/board-imports/lookup":                                          {all: []core.Permission{"board.read"}, token: tokenAny},
 	"POST /api/dash/v1/boards":                                                        {all: []core.Permission{"board.write"}, token: tokenAny},
 	"POST /api/dash/v1/boards/{uid}/versions/{n}/restore":                             {all: []core.Permission{"board.write"}, token: tokenAny},

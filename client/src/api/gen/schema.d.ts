@@ -1306,6 +1306,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/audit/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Whether the audit log is as it was written
+         * @description Follows the chain of hashes through one part of the log, up to 20,000 entries or 2 s, from the oldest entry that is kept or after the one named, to the first fault (T11-017). While next is there the log goes on: ask again with it as after. Entries that are written meanwhile are no fault. It changes nothing and leaves no entry. One runs at a time on each server. Hand-written handler; excluded from server generation.
+         */
+        post: operations["checkAuditLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/audit/{id}": {
         parameters: {
             query?: never;
@@ -5713,6 +5733,54 @@ export interface components {
             requestId?: string;
             /** @description Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export */
             diff?: unknown;
+        };
+        AuditCheckRequest: {
+            /** @description next of the part before; absent: from the oldest entry */
+            after?: string;
+        };
+        AuditCheck: {
+            /**
+             * Format: int64
+             * @description How many entries of this part are as they were written, up to the first fault
+             */
+            checked: number;
+            /**
+             * Format: date-time
+             * @description The time of the first of them; absent without any
+             */
+            from?: string;
+            /**
+             * Format: date-time
+             * @description The time of the last of them
+             */
+            to?: string;
+            /** @description The log goes on: send this as after. Absent when the check is done */
+            next?: string;
+            /**
+             * @description Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+             * @enum {string}
+             */
+            start?: "first" | "continues";
+            /** @description The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew */
+            hash?: string;
+            broken?: components["schemas"]["AuditBreak"];
+        };
+        /** @description The first fault; absent if there is none. What comes after it was not looked at */
+        AuditBreak: {
+            /**
+             * @description changed: the entry id is not as it was written. gap: it does not follow on from the one before it, so something between them is missing, or one of the two was put in. end: the log does not end with what was written last
+             * @enum {string}
+             */
+            why: "changed" | "gap" | "end";
+            /** @description The entry where it shows; of end the last one that is there, absent if none is left */
+            id?: string;
+            /**
+             * Format: date-time
+             * @description Its time
+             */
+            at?: string;
+            /** @description The id of the one before it; absent if it is the oldest */
+            after?: string;
         };
         AuditExportEnd: {
             /** @description Always true: the export is whole */
@@ -14817,6 +14885,68 @@ export interface operations {
                 };
             };
             /** @description Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    checkAuditLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AuditCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description What was found in this part */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditCheck"];
+                };
+            };
+            /** @description Another body (audit.check.invalid), or no entry has the id after (/after audit.after.invalid): check from the beginning */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Request body over 1 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Another check is running on this server (hint.reason audit.check.busy) */
+            429: {
+                headers: {
+                    /** @description Seconds */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Configuration store unavailable, or a read took more than 5 s (hint.reason audit.slow) */
             503: {
                 headers: {
                     [name: string]: unknown;
