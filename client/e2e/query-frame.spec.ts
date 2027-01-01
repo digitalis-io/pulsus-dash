@@ -156,7 +156,8 @@ test.describe('e2e:query-switch', () => {
         pages(page).getByRole('link', { name: new RegExp(`^${p.word}`) }),
       ).toHaveAttribute('aria-current', 'true');
       expect(await place()).toEqual(first);
-      expect(searchOf(page)).toEqual({ from: 'now-6h', to: 'now', refresh: 'off' });
+      // The logs have a query of their own to begin with.
+      expect(searchOf(page)).toMatchObject({ from: 'now-6h', to: 'now', refresh: 'off' });
       await expect(page.getByRole('button', { name: 'Clear' })).toBeVisible();
     }
   });

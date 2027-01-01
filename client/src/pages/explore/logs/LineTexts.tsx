@@ -42,8 +42,10 @@ export interface LineTextsProps {
   readonly onEdit: (e: Edit) => boolean;
   /** What the source said of the query that ran. */
   readonly diagnostics: readonly Diagnostic[];
-  /** The query for everything is there: a row that couldn't run for want of it does now. */
-  readonly canBegin: boolean;
+  /** Where the query looks. Once that is another, a row that had nowhere to look runs. */
+  readonly place: string;
+  /** Another one when another query has come, which no row of the one before is for (`TextQuery.visit`). */
+  readonly visit: () => string;
 }
 
 const CASE_KEY = 'pulsus-dash.logTextCase';
@@ -117,7 +119,7 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
   /** A field that gets the focus as soon as it is there. */
   const want = useRef<{ readonly id: number; readonly k: number } | null>(null);
   /** What a row asked that couldn't be run. */
-  const waits = useRef<LineAsk | null>(null);
+  const waits = useRef<{ readonly ask: LineAsk; readonly visit: string } | null>(null);
   /** A row that is going: nothing of it runs any more. */
   const going = useRef<number | null>(null);
   const { tip, on } = useTip();
@@ -152,22 +154,23 @@ export const LineTexts = memo(function LineTexts(p: LineTextsProps): JSX.Element
       setPatterns(next);
     }
     const isDone = onEdit({ do: 'line', at: i.row, ask: asks });
-    waits.current = isDone ? null : a;
+    waits.current = isDone ? null : { ask: a, visit: p.visit() };
     if (isDone && meaning === i.row?.meaning) setDraft(i.id, null);
   };
   // What was asked before there was a query to ask it in, unless it has been changed since.
   const later = useRef<() => void>(() => undefined);
   useEffect(() => {
     later.current = () => {
-      const a = waits.current;
-      const i = a === null ? undefined : items.find((x) => x.draft === a);
+      const w = waits.current;
       waits.current = null;
-      if (i !== undefined && a !== null) commit(i, a);
+      if (w === null || w.visit !== p.visit()) return;
+      const i = items.find((x) => x.draft === w.ask);
+      if (i !== undefined) commit(i, w.ask);
     };
   });
   useEffect(() => {
-    if (p.canBegin) later.current();
-  }, [p.canBegin]);
+    later.current();
+  }, [p.place]);
 
   const remove = (i: LineItem) => {
     going.current = i.id;

@@ -37,8 +37,8 @@ export function useLogQuery(
   /** The query for everything; null while it isn't known, or there is none. */
   everything: string | null,
 ): LogQueryControl {
-  const { draft, now, change, run, undo, redo, canUndo, settle, clear, amend, names } =
-    useTextQuery(q, saved, set, editor, tenant);
+  const text = useTextQuery(q, saved, set, editor, tenant);
+  const { draft, now, change, settle, amend, turnAway } = text;
   // The parsers that clicks added to a text in this visit.
   const [parsers] = useState(() => new Map<string, readonly FieldParser[]>());
   const apply = useCallback(
@@ -66,7 +66,7 @@ export function useLogQuery(
       // Another query is on its way.
       if (now() !== from) return;
       const typed = draft.get() !== from;
-      amend(() => to);
+      amend(() => to, true);
       if (typed) {
         setHeld({ of: to, value: from });
         return;
@@ -78,7 +78,25 @@ export function useLogQuery(
   );
   const value = held?.of === q ? held.value : q;
   return useMemo(
-    () => ({ draft, apply, fill, value, run, undo, redo, canUndo, settle, clear, names }),
-    [draft, apply, fill, value, run, undo, redo, canUndo, settle, clear, names],
+    () => ({
+      ...text,
+      apply,
+      fill,
+      value,
+      run: (to) => {
+        // Nothing asks for everything: what waits is for that.
+        if (to.trim() !== '') turnAway();
+        text.run(to);
+      },
+      undo: (by) => {
+        turnAway();
+        return text.undo(by);
+      },
+      redo: () => {
+        turnAway();
+        return text.redo();
+      },
+    }),
+    [text, apply, fill, value, turnAway],
   );
 }

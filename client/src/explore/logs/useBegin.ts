@@ -17,6 +17,18 @@ import type { LogFieldsAsk } from './useLogFields';
 const AGAIN_MS = 2_000;
 /** So often at most: a minute. */
 const MOST = 30;
+/** Failures in a row. */
+const MOST_FAILED = 3;
+
+/** The last answer, how often was asked since somebody did, and how often in vain since that answer. */
+interface Asked {
+  readonly answer: LogBegin;
+  readonly asked: number;
+  readonly failed: number;
+}
+
+const goesOn = (a: Asked | undefined): boolean =>
+  a?.answer.pending === true && a.asked < MOST && a.failed < MOST_FAILED;
 
 export interface Begin {
   readonly answer: LogBegin | null;
@@ -35,7 +47,7 @@ export function useBegin(ask: LogFieldsAsk, enabled: boolean): Begin {
   const anew = useRef(false);
   const filters = JSON.stringify(ask.filters.map((f) => [f.key, f.value]));
   const about = [ask.tenant, filters, ask.range];
-  const { data, error, isFetching, refetch } = useQuery<LogBegin>({
+  const { data, error, isFetching, refetch } = useQuery<Asked>({
     queryKey: ['logBegin', ...about, ask.epoch],
     enabled,
     staleTime: Infinity,
@@ -44,13 +56,14 @@ export function useBegin(ask: LogFieldsAsk, enabled: boolean): Begin {
     // After Refresh now the same stands until the answer is there.
     placeholderData: (prev, before) =>
       about.every((v, i) => before?.queryKey[i + 1] === v) ? prev : undefined,
-    refetchInterval: ({ state }) =>
-      state.data?.pending === true && state.dataUpdateCount < MOST ? AGAIN_MS : false,
+    refetchInterval: ({ state }) => (goesOn(state.data) ? AGAIN_MS : false),
     queryFn: async ({ signal, queryKey }) => {
       const f = await api.logFields();
       const retry = anew.current;
       anew.current = false;
-      return whenFree(
+      const before = queryClient.getQueryData<Asked>(queryKey);
+      const asked = retry || before === undefined ? 1 : before.asked + 1;
+      const answer = whenFree(
         signal,
         () => isShown(queryClient, queryKey),
         () =>
@@ -64,6 +77,13 @@ export function useBegin(ask: LogFieldsAsk, enabled: boolean): Begin {
             signal,
           ),
       );
+      try {
+        return { answer: await answer, asked, failed: 0 };
+      } catch (e) {
+        if (signal.aborted || before === undefined) throw e;
+        // What was found stays, and it is asked again a few times.
+        return { answer: before.answer, asked, failed: retry ? 1 : before.failed + 1 };
+      }
     },
   });
   const retry = useCallback(() => {
@@ -71,11 +91,11 @@ export function useBegin(ask: LogFieldsAsk, enabled: boolean): Begin {
     void refetch();
   }, [refetch]);
   return useMemo(() => {
-    const answer = data ?? null;
+    const isOn = goesOn(data);
+    // Once the asking has ended nothing more follows.
+    const answer = data === undefined ? null : { ...data.answer, pending: isOn };
     const text = answer?.text ?? null;
-    const isOpen =
-      text === null &&
-      (isFetching || answer?.pending === true || (answer === null && error === null));
+    const isOpen = text === null && (isFetching || isOn || (answer === null && error === null));
     const late = isApiError(error, 'timeout') ? 'slow' : 'failed';
     const why = text !== null || isOpen ? null : error !== null ? late : (answer?.reason ?? 'slow');
     return { answer, text, isOpen, why, retry };
@@ -93,23 +113,35 @@ export interface EverythingNote {
 
 const PERCENT = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 0 });
 
-/** Null for a query that isn't about everything. */
-export function everythingNote(q: LogQuery, begin: LogBegin | null): EverythingNote | null {
-  if (begin?.text == null || begin.label === null) return null;
-  const set = setIn(q, begin.text);
-  if (set.length === 0) return null;
+/**
+ * Null for a query that isn't about everything. `before`: answers for other times. A query may come from one of these, and then
+ * still leaves out what that says, though how much that is at this time isn't known.
+ */
+export function everythingNote(
+  q: LogQuery,
+  now: LogBegin | null,
+  before: readonly LogBegin[] = [],
+): EverythingNote | null {
+  let begin: LogBegin | null = null;
+  let set: readonly unknown[] = [];
+  for (const b of now === null ? before : [now, ...before]) {
+    const its = b.text === null ? [] : setIn(q, b.text);
+    if (its.length > set.length) [begin, set] = [b, its];
+  }
+  if (begin?.label == null) return null;
+  const isNow = begin === now;
   // The matchers that leave values out stand together or not at all.
   const left = set.length > 1 ? begin.without : [];
   const words = left.map(({ value, share }) =>
-    share !== undefined
+    share !== undefined && isNow
       ? tl('every.share', { value, share: PERCENT.format(share).replace('%', ' %') })
-      : begin.pending
+      : begin.pending || !isNow
         ? value
         : tl('every.unknown', { value }),
   );
   return {
     label: begin.label,
-    others: begin.covers === 'some',
+    others: isNow && begin.covers === 'some',
     without: words.length === 0 ? null : tl('every.without', { what: words.join('; ') }),
   };
 }

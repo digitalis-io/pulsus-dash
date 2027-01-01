@@ -747,10 +747,10 @@ Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-
 #### T09-030 — Nothing has to be chosen first
 **MUST** — The log page MUST open with the newest lines of everything (T07-042), their volume and fields, and show the query that runs. It MUST NOT ask for a service or label first as long as the source can answer without.
 
-1. What a person does before that query is there MUST wait for it and then run with it, unless they have changed it since. A text that they typed stays.
+1. What a person does before that query is there MUST wait for it and then run with it, unless they have changed it since. A text that they typed stays. It MUST NOT run on another query that came in between.
 2. Texts, words and conditions are added to it. The first *is* on a label MUST take the place of what was set for the person; nothing else does. *Clear*, and an edit that takes the last label away, lead back to it. It is no step of its own for Undo.
 3. A query without a label that has a value (`|= "x"`, `{}`, an empty text) MUST stay as typed until the person edits it. An edit puts the query for everything in, and Undo has what was typed.
-4. Another range, label filter or tenant has its own. It takes the place of the one before only while nothing was added to that.
+4. Another range, label filter or tenant has its own. It takes the place only of what the page filled in by itself and nobody has touched, not of the same text typed, linked or saved.
 5. What it leaves out, and that there are lines without its label, MUST be said at the lines, and what it leaves out in an alert that is made of it. When there is none the page MUST say why, and offer labels and values.
 
 Tests: `unit:logs-open`, `unit:logql-everything`, `e2e:logs-open`.

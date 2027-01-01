@@ -36,14 +36,15 @@ load or a board.
 
 [T09-030](../../designs/technical/T09-query-editors.md#t09-030--nothing-has-to-be-chosen-first). `useBegin` asks `POST query/logql/begin` ([T07-042](../server/pulsusdb.md#a-query-of-everything-t07-042)) when the
 query or the typed text has no label with a value, when some label has any value (`=~".+"`), and when an edit wants one. A query with a place of its own asks nothing. While the answer is `pending` it
-asks again every 2 s, 30 times at most. Each range, label filter, tenant and **Refresh now** is a question of its own.
+asks again every 2 s, 30 times at most. It ends after three failures in a row, too; without a query the page then says so (`why`), and *Try again* counts anew. Each range, label filter, tenant and **Refresh now** is a question of its own.
 
-- **`fill` puts it into the address** in place of an empty query, or of an older one for everything (`given`), without a step: Undo never stops at an empty page. A text that was typed
+- **`fill` puts it into the address** in place of an empty query, or of one that it filled in before and nobody has touched (`Step.isFilled`), without a step: Undo never stops at an empty page. The same text typed, linked, saved or left over after a click is the person's own. A text that was typed
   meanwhile stays in the field (`LogQueryControl.value` holds the field back).
 - **`editQuery` takes it as `everything`.** It is put into a text without a place, and when an edit takes the last label away. The first *is* on a label takes its matchers out, if the one with any value
   is among them. Without it such an edit is refused with `needs-label`.
-- **What waits:** a row of a text in `LineTexts` (`waits`), the words in the box (`waits: 'place'`), any other press (`later`). Each runs once the query is there, unless the text has been changed since.
-- **What the page says** follows from the query's text and the answer alone (`everythingNote`), so a reload and a link have it too. An alert made of it gets the sentence in its `prefill.note`.
+- **What waits:** a row of a text in `LineTexts` (`waits`), the words in the box (`waits: 'place'`), any other press (`later`). Each runs once the query is there, or a value was chosen, unless the text has been changed since.
+  It belongs to the query that it was asked in: a link, Back, a saved query, Undo or a run of another query is another `visit()`, and then it only stays where it was written.
+- **What the page says** follows from the query's text and the answer alone (`everythingNote`), so a reload and a link have it too. Where another range has another answer, the earlier ones of the visit still tell what the query leaves out, without a share. An alert made of it gets the sentence in its `prefill.note`.
 
 ## A click
 

@@ -53,8 +53,9 @@ export interface LogQueryBarProps {
   readonly q: string;
   /** What the text field follows. */
   readonly value: string;
-  /** The query for everything is there. */
-  readonly canBegin: boolean;
+  /** As of `LineTexts`. */
+  readonly place: string;
+  readonly visit: () => string;
   /** Null until the editor chunk has loaded. */
   readonly source: LogSource | null;
   readonly diagnostics: readonly Diagnostic[];
@@ -136,7 +137,8 @@ export function LogQueryBar({
         draft={p.draft}
         onEdit={p.onEdit}
         diagnostics={p.diagnostics}
-        canBegin={p.canBegin}
+        place={p.place}
+        visit={p.visit}
       />
       <div className={cx(styles['text'])}>
         <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>

@@ -53,6 +53,41 @@ test.describe('e2e:logs-open', () => {
     });
 });
 
+test.describe('e2e:logs-open looks', () => {
+  for (const theme of ['dark', 'light'] as const)
+    for (const width of [1440, 390])
+      test(`${theme}, ${String(width)} px: no focus is taken, what it is about is told, the fields filter`, async ({
+        page,
+      }) => {
+        await page.addInitScript((t) => {
+          localStorage.setItem('pulsus-dash.theme', t);
+          localStorage.setItem('pulsus-dash.sidebar', 'collapsed');
+        }, theme);
+        await page.setViewportSize({ width, height: 844 });
+        await open(page, '/t/demo/query/logql');
+        await expect(rows(page).first()).toBeVisible();
+        await expect.poll(() => q(page)).toBe(ALL);
+        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+        // The hint of the pointer is there for a screen reader too, and how many lines there are is said.
+        const card = page.locator('section[aria-labelledby="log-lines-title"]');
+        await expect(card).toContainText('Others may exist. The source can’t say.');
+        await expect(card.getByRole('status').first()).toContainText('newest first');
+        if (width === 390) {
+          await page.getByRole('button', { name: 'Fields', exact: true }).click();
+          await expect(page.getByRole('dialog', { name: 'Fields' })).toBeVisible();
+        }
+        await animationsDone(page);
+        expect(await axeSerious(page)).toEqual([]);
+        const value = page
+          .locator('[data-field="status"]')
+          .getByRole('row')
+          .filter({ hasText: '504' });
+        await value.hover();
+        await value.getByRole('button', { name: 'Only status 504' }).click();
+        await expect.poll(() => q(page)).toBe(`${ALL} | json | status="504"`);
+      });
+});
+
 test.describe('e2e:logs-open waits', () => {
   test.skip(PREVIEW, NEEDS_BFF);
   test.use({ baseURL: HTTP_BFF });

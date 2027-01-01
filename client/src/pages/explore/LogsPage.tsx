@@ -13,6 +13,7 @@ import { useCan } from '../../app/can';
 import { ApiContext, useApi } from '../../app/providers';
 import { isApiError } from '../../api/types';
 import type { SavedQuerySpec } from '../../api/savedQueries';
+import type { LogBegin } from '../../api/logFields';
 import type { LogLevel } from '../../data/logFrame';
 import { barSteps } from '../../data/step';
 import { levelField, levelValues, type KnownFields } from '../../editor/lang/logql/box';
@@ -103,6 +104,9 @@ const QUARTER_HOUR = 15 * 60_000;
 const ALERT_RANGE = '5m';
 
 const said = (text: string): readonly Notice[] => [{ text, near: [], name: null }];
+/** Shown only while that is so. */
+const LOOKING = said(tl('every.looking'));
+const NO_EVERYTHING = said(tl('every.none'));
 const whyNot = (r: Refusal | 'same'): readonly Notice[] => said(tl(`no.${r}`));
 
 /** The first line in sight gets the focus; from there the keys are the list's own (T26-008). */
@@ -170,10 +174,19 @@ function LogsView(): JSX.Element {
   const { draft, apply, fill, run, undo, redo } = query;
   const draftLacks = useDraft(draft, (d) => lacksPlace(readQuery(d)));
   if (draftLacks && !needsBegin) setNeedsBegin(true);
-  // While the query is just that, it is the one of the range that is chosen.
-  const [given, setGiven] = useState<ReadonlySet<string>>(() => new Set());
-  if (everything !== null && !given.has(everything)) setGiven(new Set([...given, everything]));
-  const isJustEverything = empty || given.has(q);
+  // What the page filled in by itself is the one of the range that is chosen, until somebody touches it.
+  const isFilled = query.isFilled();
+  const isJustEverything = empty || isFilled;
+  // Those of other times, which a query may still come from.
+  const [given, setGiven] = useState<{ readonly of: string; readonly all: readonly LogBegin[] }>({
+    of: tenant,
+    all: [],
+  });
+  const { answer } = begin;
+  if (given.of !== tenant) setGiven({ of: tenant, all: [] });
+  else if (answer?.text != null && !given.all.some((b) => b.text === answer.text)) {
+    setGiven({ of: tenant, all: [...given.all, answer] });
+  }
   useEffect(() => {
     if (everything !== null && isJustEverything && q !== everything) fill(q, everything);
   }, [everything, isJustEverything, q, fill]);
@@ -290,11 +303,15 @@ function LogsView(): JSX.Element {
   /** The fields that the box was read with: its notices are about these, not about those of the query that came of it. */
   const readWith = useRef<KnownFields | null>(null);
   /** The box waits for the query for everything, or for the fields, and goes on by itself. */
-  const [waits, setWaits] = useState<'place' | 'fields' | null>(null);
+  const [waits, setWaits] = useState<{
+    readonly for: 'place' | 'fields';
+    readonly visit: string;
+  } | null>(null);
   /** A press that waits for the query for everything. */
   const [later, setLater] = useState<{
     readonly text: string;
     readonly edits: Edit | readonly Edit[];
+    readonly visit: string;
   } | null>(null);
 
   const onBox = useCallback(
@@ -305,14 +322,18 @@ function LogsView(): JSX.Element {
     [box],
   );
   const { isOpen } = begin;
+  const { visit, turnAway } = query;
+  /** In which query `LOOKING` was said. */
+  const [lookedAt, setLookedAt] = useState('');
   /** What is said of an edit that couldn't be made. */
   const refusal = useCallback(
     (no: Refusal | 'same') => {
       if (no !== 'needs-label' || everything !== null) return whyNot(no);
       setNeedsBegin(true);
-      return said(tl(isOpen ? 'every.looking' : 'every.none'));
+      setLookedAt(visit());
+      return isOpen ? LOOKING : NO_EVERYTHING;
     },
-    [everything, isOpen],
+    [everything, isOpen, visit],
   );
   const edit = useCallback(
     (edits: Edit | readonly Edit[]): boolean => {
@@ -321,10 +342,14 @@ function LogsView(): JSX.Element {
       setNotices(no === null ? NO_NOTICES : refusal(no));
       // A row of a text waits by itself, as it can still be changed.
       const isRow = 'do' in edits && edits.do === 'line';
-      setLater(no === 'needs-label' && everything === null && !isRow ? { text, edits } : null);
+      setLater(
+        no === 'needs-label' && everything === null && !isRow
+          ? { text, edits, visit: visit() }
+          : null,
+      );
       return no === null || no === 'same';
     },
-    [apply, draft, everything, refusal],
+    [apply, draft, everything, refusal, visit],
   );
   const submit = useCallback(
     (text: string) => {
@@ -341,15 +366,17 @@ function LogsView(): JSX.Element {
         if (no !== null && no !== 'same') {
           setNotices(refusal(no));
           // It goes on once there is a query to look in.
-          setWaits(no === 'needs-label' && everything === null ? 'place' : null);
+          setWaits(
+            no === 'needs-label' && everything === null ? { for: 'place', visit: visit() } : null,
+          );
           return;
         }
       }
       box.set(plan.rest);
-      setWaits(plan.waits ? 'fields' : null);
+      setWaits(plan.waits ? { for: 'fields', visit: visit() } : null);
       setNotices(plan.notices);
     },
-    [known, q, run, apply, box, everything, refusal],
+    [known, q, run, apply, box, everything, refusal, visit],
   );
   // What waited goes on when there is a query to look in, or the fields are known.
   const latest = useRef({ submit, edit, waits });
@@ -357,18 +384,19 @@ function LogsView(): JSX.Element {
     latest.current = { submit, edit, waits };
   });
   useEffect(() => {
-    if (everything === null || later === null) return;
+    if (everything === null || later === null || later.visit !== visit()) return;
     // Its place may be another by now.
     if (later.text.trim() === '' || draft.get() === later.text) latest.current.edit(later.edits);
-  }, [everything, later, draft]);
+  }, [everything, later, draft, visit]);
   useEffect(() => {
     const l = latest.current;
     const goesOn =
-      l.waits === 'place'
-        ? everything !== null || !empty
-        : l.waits !== null && known !== null && !empty;
+      l.waits !== null &&
+      // Another query came: what it was written for is gone, and it stays in the box.
+      l.waits.visit === visit() &&
+      (l.waits.for === 'place' ? everything !== null || !empty : known !== null && !empty);
     if (goesOn) l.submit(box.get());
-  }, [known, empty, everything, box]);
+  }, [known, empty, everything, box, visit]);
 
   const choosePlace = useCallback(
     (label: string, value: string) => {
@@ -379,12 +407,12 @@ function LogsView(): JSX.Element {
       if (!edit([{ do: 'only', field, values: [value] }, ...(words?.edits ?? [])])) return;
       if (words !== null) {
         box.set(words.rest);
-        setWaits(words.waits ? 'fields' : null);
+        setWaits(words.waits ? { for: 'fields', visit: visit() } : null);
         setNotices(words.notices);
       }
       boxRef.current?.focus();
     },
-    [box, waits, labels.values, edit],
+    [box, waits, labels.values, edit, visit],
   );
   const onNear = (n: Notice, name: string) => {
     const edits = insteadOfText(draft.get(), n, name, readWith.current);
@@ -456,7 +484,8 @@ function LogsView(): JSX.Element {
     setNotices(NO_NOTICES);
     if (d.trim() === '') {
       setRunRefusal(null);
-      run(everything ?? '');
+      // As it is already: what was typed goes.
+      run(isFilled ? q : '');
       return;
     }
     if (overQueryLimit(d)) {
@@ -472,7 +501,7 @@ function LogsView(): JSX.Element {
     }
     setRunSeq((n) => n + 1);
     volume.rerun();
-  }, [draft, run, runReady, q, volume, everything]);
+  }, [draft, run, runReady, q, volume, isFilled]);
   const runText = (d: string) => {
     setNotices(NO_NOTICES);
     run(d);
@@ -554,6 +583,7 @@ function LogsView(): JSX.Element {
     pairsOf,
     nameOf: nameOfSpec,
     onOpen: () => {
+      turnAway();
       setNotices(NO_NOTICES);
       setWaits(null);
     },
@@ -575,8 +605,17 @@ function LogsView(): JSX.Element {
   };
 
   const mayAlert = useCan('alert.rule.write');
+  const isLooking = everything === null && lookedAt === visit();
+  const saidNow =
+    notices !== LOOKING
+      ? notices
+      : !isLooking
+        ? NO_NOTICES
+        : begin.why === null
+          ? LOOKING
+          : NO_EVERYTHING;
   // What a query about everything has and leaves out: in the head of the lines, and in the alert that is made of it.
-  const note = useMemo(() => everythingNote(read, begin.answer), [read, begin.answer]);
+  const note = useMemo(() => everythingNote(read, answer, given.all), [read, answer, given.all]);
   const without = note?.without ?? null;
   // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
   const onCreateAlert = useCallback((): string | null => {
@@ -710,9 +749,12 @@ function LogsView(): JSX.Element {
             draft={draft}
             onEdit={edit}
             notices={
-              waits === 'fields' && known === null && notices.length === 0
+              waits?.for === 'fields' &&
+              waits.visit === visit() &&
+              known === null &&
+              notices.length === 0
                 ? said(tl('box.waiting'))
-                : notices
+                : saidNow
             }
             onNear={onNear}
             narrow={narrow}
@@ -764,7 +806,7 @@ function LogsView(): JSX.Element {
                     setWaits(null);
                     setLater(null);
                     box.set('');
-                    query.clear(everything ?? '');
+                    if (!isFilled || dirty) query.clear('');
                   }
                 : null
             }
@@ -780,7 +822,8 @@ function LogsView(): JSX.Element {
             modules={modules}
             q={q}
             value={query.value}
-            canBegin={everything !== null}
+            place={`${everything ?? ''} ${String(lacksPlace(read))}`}
+            visit={visit}
             source={source}
             diagnostics={diagnostics}
             onDraft={onDraft}
@@ -873,7 +916,7 @@ function LogsView(): JSX.Element {
                   <Button
                     onPress={() => {
                       setNotices(NO_NOTICES);
-                      query.clear(everything ?? '');
+                      query.clear('');
                     }}
                   >
                     {tl('unread.again')}

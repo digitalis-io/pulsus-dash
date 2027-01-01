@@ -257,6 +257,7 @@ describe('unit:logs-open', () => {
     expect(queryOf(s)).toBe(PLAIN);
     setDraft('{pod="x"}');
     runKey();
+    await flush();
     setDraft(PLAIN);
     runKey();
     await flush();
@@ -280,7 +281,7 @@ describe('unit:logs-open', () => {
     '%s: what waited stays where it was written, and runs on no other query',
     async (how) => {
       const s = await open(how === 'Back' ? '{app="b"}' : undefined, false);
-      if (how === 'Back') await act(() => s.router.navigate(logsUrl()));
+      if (how === 'Back') await press('Clear');
       await waitFor(() => {
         expect(s.begins).toHaveLength(1);
       });
@@ -292,7 +293,6 @@ describe('unit:logs-open', () => {
       else if (how === 'link') await link(s, '{app="b"}');
       else await act(() => s.router.navigate(`${logsUrl('{app="b"}')}&saved=u1.e1`));
       await flush();
-      expect(screen.queryByText(/^Looking for the lines of everything/)).toBeNull();
       await s.begins[0]?.resolve(beginAnswer());
       await flush();
       expect(queryOf(s)).toBe('{app="b"}');
