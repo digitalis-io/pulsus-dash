@@ -59,11 +59,13 @@ export function noDataHint(d: Pick<RuleDraft, 'for' | 'interval'>): string {
     : ta('alerts.condition.tellNoDataChecks', { time: formatSpan(0, 3 * interval) });
 }
 
-/** What becomes of an alert that fires when its data stops: by the switch, and by `for` when that is longer than the hour. */
-export function stoppedHint(d: Pick<RuleDraft, 'for' | 'noDataAlert'>): string {
+/** What becomes of an alert that fires when its data stops: by the switch, and by `for` or three checks when they take longer than the hour. */
+export function stoppedHint(d: Pick<RuleDraft, 'for' | 'interval' | 'noDataAlert'>): string {
   if (d.noDataAlert) return ta('alerts.condition.stoppedOn');
   const wait = d.for === '0' ? 0 : (durationMs(d.for) ?? 0);
-  return ta('alerts.condition.stoppedOff', { time: formatSpan(0, Math.max(wait, GONE_HOLD_MS)) });
+  const checks = 2 * (durationMs(d.interval) ?? 0);
+  const time = formatSpan(0, Math.max(wait, checks, GONE_HOLD_MS));
+  return ta('alerts.condition.stoppedOff', { time });
 }
 
 export function ConditionBuilder({ draft, onChange, errorOf }: ConditionBuilderProps): JSX.Element {

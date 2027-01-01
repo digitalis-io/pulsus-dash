@@ -295,3 +295,50 @@ func TestDataGoneRoutes(t *testing.T) {
 		}
 	}
 }
+
+// itest:data-gone-routes, grouped by incident: an alert that fires again long after its data stopped is in a new incident here, and goes on in the
+// group, and so in the one incident outside, where it was told.
+func TestDataGoneIncident(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			e := newEnv(t, c)
+			pd := notifytest.PagerDutyEvents().NewRoute(t, nil)
+			e.pdCreate(t, e.pdContacts(), "cp-w", true, nil, pdInteg("pd", pd.Key))
+			r := e.ruleT(t, e.org, "a", "A")
+			d, _ := e.dispatcher(t, tt)
+			w := e.leader(t)
+			ig := e.incGrouper(t, w)
+			t0 := e.clock.Now()
+			e.route(t, d, w, e.org, incidentTree)
+			at := func(m, s int) time.Time {
+				return t0.Add(time.Duration(m)*time.Minute + time.Duration(s)*time.Second)
+			}
+			pass := func(m int) {
+				e.clock.Set(at(m, 1))
+				e.group(t, ig, w)
+				for s := range 4 {
+					e.passAt(t, d, w, at(m, 1+10*s))
+				}
+				e.settle(t)
+			}
+			e.fireI(t, e.org, r, 1, "firing", t0, "e1")
+			pass(0)
+			waitEvents(t, pd, 1, "the trigger")
+			id := e.fireI(t, e.org, r, 1, "normal", at(60, 0), "e1")
+			storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_events SET body = body || '{"unseen":"firing"}' WHERE id = $1`, id)
+			pass(60)
+			e.fireI(t, e.org, r, 1, "firing", at(24*60, 0), "e1")
+			pass(24 * 60)
+			waitEvents(t, pd, 2, "firing again")
+			if n := e.q("SELECT count(*)::text FROM incidents"); n != "2" {
+				t.Errorf("%s incidents here, want 2", n)
+			}
+			e.fireI(t, e.org, r, 1, "resolved", at(24*60+10, 0), "e1")
+			pass(24*60 + 10)
+			waitEvents(t, pd, 3, "the end")
+			if got := actions(pd.Events()); got != "trigger,trigger,resolve" || len(pd.Incidents()) != 1 {
+				t.Errorf("PagerDuty got %s in %d incidents, want one that is resolved at the end (%s)", got, len(pd.Incidents()), summary(e.sent(t, e.org)))
+			}
+		})
+	}
+}

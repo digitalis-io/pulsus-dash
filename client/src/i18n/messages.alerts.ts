@@ -217,9 +217,9 @@ export const alertsMessages = {
   'alerts.condition.tellNoDataChecks':
     'Once three checks in a row found none ({time}). Otherwise the rule is only shown as without data.',
   'alerts.condition.stoppedOn':
-    'A firing alert then becomes No data, and its incident or ticket stays open.',
+    'A firing alert then becomes No data. Its incident or ticket stays open.',
   'alerts.condition.stoppedOff':
-    'A firing alert ends here after {time} without data, unsaid, and its incident or ticket stays open.',
+    'A firing alert ends here after {time} without data, and nothing is sent. Its incident or ticket stays open.',
   'alerts.condition.tellNoDataHint':
     'Once it has been gone for the time in For, and for three checks at least. Otherwise the rule is only shown as without data.',
   'alerts.condition.errorPolicy': 'When the query fails',

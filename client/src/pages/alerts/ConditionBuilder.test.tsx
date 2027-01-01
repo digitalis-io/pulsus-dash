@@ -84,9 +84,16 @@ describe('conditions UI (#528 §4.1, §4.5, ALR-100)', () => {
     expect(noDataHint({ for: '3m', interval: '1m' })).toContain('gone for 3m.');
     expect(noDataHint({ for: '', interval: '1m' })).toContain('the time in For');
     // And what becomes of an alert that fires: held for an hour, or for as long as `for` when that is longer.
-    expect(stoppedHint({ for: '5m', noDataAlert: false })).toContain('after 1h without data');
-    expect(stoppedHint({ for: '2h', noDataAlert: false })).toContain('after 2h without data');
-    expect(stoppedHint({ for: '5m', noDataAlert: true })).toContain('becomes No data');
+    expect(stoppedHint({ for: '5m', interval: '1m', noDataAlert: false })).toContain(
+      'after 1h without data',
+    );
+    expect(stoppedHint({ for: '0', interval: '1h', noDataAlert: false })).toContain('after 2h');
+    expect(stoppedHint({ for: '2h', interval: '1m', noDataAlert: false })).toContain(
+      'after 2h without data',
+    );
+    expect(stoppedHint({ for: '5m', interval: '1m', noDataAlert: true })).toContain(
+      'becomes No data',
+    );
   });
 
   it('folds away what a failing query does, unless it was changed', async () => {
