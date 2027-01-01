@@ -17,7 +17,7 @@ export interface Steps {
 
 /** `about`: another question begins anew. */
 export function useSteps(
-  v: Pick<ListView<unknown>, 'pages' | 'rows' | 'state' | 'hasMore' | 'isAnswered' | 'more'>,
+  v: ListView<unknown>,
   about: string,
   enough: number,
 ): Steps {
