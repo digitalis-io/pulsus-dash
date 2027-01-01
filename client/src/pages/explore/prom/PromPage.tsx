@@ -41,6 +41,8 @@ import { Previews } from '../../../explore/prom/usePreviews';
 import { isFilled, isOfSeveral } from '../../../explore/prom/nowDrawn';
 import { mainOf, useRuns } from '../../../explore/prom/useSeveral';
 import { noteOf } from '../../../explore/prom/notes';
+import { promName } from '../../../explore/saved/promName';
+import type { SavedQuerySpec } from '../../../api/savedQueries';
 import { useLines } from '../../../explore/prom/useLines';
 import { useDrawing } from '../../../explore/prom/useDrawing';
 import { useMetricsNow, usePress, type PressedQuery } from '../../../explore/prom/usePress';
@@ -75,7 +77,7 @@ import { Tooltip } from '../../../kit/Tooltip';
 import { ContextSummary } from '../../../shell/ContextSummary';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
-import { readPromAsks } from '../../../state/promParams';
+import { readPromAsks, writePromAsks } from '../../../state/promParams';
 import { usePromAsks } from '../../../state/usePromAsks';
 import { useExploreFilters } from '../../../state/useExploreFilters';
 import { useExploreParams } from '../../../state/useExploreParams';
@@ -97,9 +99,16 @@ import { EarlierNote, type Beside } from './PageLines';
 import { fitWords, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
+import { SavedButton } from '../saved/SavedButton';
+import { nearList, useSavedQueries } from '../saved/useSavedQueries';
 import { useSave } from './useSave';
 
 const readWhole = (search: URLSearchParams): string => wholeOf(readPromAsks([...search]));
+/** The title that a panel of it would have: of what is drawn, if anything is. */
+function nameOfSpec({ queries }: SavedQuerySpec): string {
+  const drawn = queries.filter((x) => x.hidden !== true);
+  return promName((drawn.length === 0 ? queries : drawn).map((x) => x.text));
+}
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** The series table begins with the highest now. */
 const HIGHEST_NOW: SortState = { column: 'last', direction: 'descending' };
@@ -134,9 +143,9 @@ function PromView(): JSX.Element {
   const queryClient = useQueryClient();
   const { tenant } = useShellRoute();
   const time = useTimeContext();
-  const { window: win, dispatch, anchorMs, refreshEpoch, search, timeZone } = time;
+  const { window: win, dispatch, anchorMs, refreshEpoch, search, rest, timeZone } = time;
   const { params, set } = useExploreParams();
-  const { asks, set: setAsks } = usePromAsks();
+  const { asks, saved, set: setAsks } = usePromAsks();
   const { queries } = asks;
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
@@ -158,12 +167,12 @@ function PromView(): JSX.Element {
     trays.current = c;
   }, []);
   const setWhole = useCallback<SetQuery>(
-    ({ q: whole }, o) => {
-      setAsks(asksOf(whole), o);
+    ({ q: whole, saved: of }, o) => {
+      setAsks(asksOf(whole), of, o);
     },
     [setAsks],
   );
-  const query = useTextQuery(whole, setWhole, editorRef, tenant, inHand, readWhole);
+  const query = useTextQuery(whole, saved, setWhole, editorRef, tenant, inHand, readWhole);
   const { draft, act, amend, settle, change } = query;
   const pressed = useMemo<PressedQuery>(
     () => ({
@@ -564,6 +573,19 @@ function PromView(): JSX.Element {
     [pressNow, onHand, queries, hand],
   );
 
+  const pairsOf = useCallback((w: string) => writePromAsks(rest, asksOf(w)), [rest]);
+  const savedQueries = useSavedQueries({
+    lang: 'promql',
+    tenant,
+    saved,
+    names: query.names,
+    settle,
+    dirty,
+    pairsOf,
+    nameOf: nameOfSpec,
+    onOpen: onStart,
+  });
+  const isTyped = useDraft(draft, (d) => d.trim() !== '');
   const save = useSave({
     tenant,
     asks,
@@ -575,6 +597,9 @@ function PromView(): JSX.Element {
     filters,
     inspected,
     announce,
+    isTyped,
+    buttonRef: savedQueries.saveRef,
+    onQuery: savedQueries.onSave,
   });
 
   // --- the search over all lists, and the keys ---
@@ -588,7 +613,7 @@ function PromView(): JSX.Element {
     setAll('');
     setRunRefusal(null);
     setCleared((n) => n + 1);
-    act(() => wholeOf(NOTHING));
+    query.clear(wholeOf(NOTHING));
   };
   // A press that waits is what was done last: Undo takes that back, and Redo has nothing after it.
   const onUndo = useCallback((): boolean => stop() || undo(), [stop, undo]);
@@ -743,6 +768,11 @@ function PromView(): JSX.Element {
             >
               {tq('clear')}
             </Button>
+            <SavedButton
+              buttonRef={savedQueries.listRef}
+              onPress={savedQueries.onList}
+              onNear={nearList}
+            />
             {save.menu}
           </div>
           <ExploreFilters state={exploreFilters} />
@@ -779,6 +809,7 @@ function PromView(): JSX.Element {
             status={status}
             editorRef={editorRef}
             runButtonRef={runButtonRef}
+            over={savedQueries.line}
             lines={{
               hand,
               isAlone: isAlone(queries),
@@ -855,6 +886,7 @@ function PromView(): JSX.Element {
             {live}
           </p>
           {save.dialog}
+          {savedQueries.dialog}
         </div>
       </InspectorHost>
     </LineActionsContext.Provider>

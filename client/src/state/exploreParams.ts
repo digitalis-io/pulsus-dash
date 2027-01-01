@@ -31,7 +31,8 @@ export const DEFAULT_EXPLORE: ExploreParams = Object.freeze({
 });
 
 export const EXPLORE_KEYS: readonly string[] = ['q', 'rank', 'vis', 'rate'];
-const VIS_VALUES: readonly string[] = [
+/** The kinds of chart that the address takes. */
+export const VIS_VALUES = [
   'line',
   'bars',
   'heatmap',
@@ -39,11 +40,7 @@ const VIS_VALUES: readonly string[] = [
   'barchart',
   'pie',
   'stateTimeline',
-];
-
-function isVis(v: string): v is Exclude<VisParam, 'auto'> {
-  return VIS_VALUES.includes(v);
-}
+] as const satisfies readonly VisParam[];
 
 /**
  * `q`: the first value, and `more` the others; `vis`: the first valid value, else `auto`; `rate`: `off` if the first value
@@ -51,7 +48,7 @@ function isVis(v: string): v is Exclude<VisParam, 'auto'> {
  */
 export function readExploreParams(rest: readonly SearchParamPair[]): ExploreParams {
   const values = (key: string) => rest.filter(([k]) => k === key).map(([, v]) => v);
-  const vis = values('vis').find(isVis) ?? 'auto';
+  const vis = values('vis').flatMap((v) => VIS_VALUES.find((k) => k === v) ?? [])[0] ?? 'auto';
   const [q = '', ...more] = values('q');
   return {
     q,

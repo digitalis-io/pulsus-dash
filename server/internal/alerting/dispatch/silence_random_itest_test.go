@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,7 +36,8 @@ import (
 //   - the end of an alert that a silence held back isn't told in the group that it left while the message that tells it where it is waits its turn;
 //   - what a webhook hears last of an alert is true, in whatever order the messages after a silence are sent, singly or in digests;
 //   - nobody ever gets news that is older than what was already sent to it about the group (ADR-0086 §10), of every kind that keeps an order;
-//   - when all is over nothing is left open.
+//   - the marks that people see are those of the pods that run and of the silences that cover them now, after every pass;
+//   - when all is over nothing is left open, and no mark is outside a window of its silence or beside another of the same.
 //
 // In every fourth run, and in most of those with digests, the messages after a silence wait for some steps, in others none does, or none is ever sent. In those with digests every message
 // also waits for one of a few send tokens, and may be tried in vain (modelWorker).
@@ -46,7 +48,8 @@ func TestSilenceNeverLoses(t *testing.T) { neverLoses(t, modelKinds, 0, 150) }
 
 // TestSilenceNeverLosesFound: runs that once found a fault: two changes of the state between two deadlines; an alert that ended and began anew elsewhere, whose
 // message was put behind those of new alerts; a digest after a silence that was sent before an older one with the page of the alert that it says is over; an end that was told while the message
-// to another group waited in a digest on its way; one that was told so under a leader whose clock is behind, at a deadline in a state of the alert that was over by its events and of which no group had a copy.
+// to another group waited in a digest on its way; one that was told so under a leader whose clock is behind, at a deadline in a state of the alert that was over by its events and of which no group had a copy;
+// marks of an alert twice at one time, when under such a leader a state took the place of the one before.
 func TestSilenceNeverLosesFound(t *testing.T) {
 	t.Setenv("DASH_SILENCE_RUNS", "")
 	t.Setenv("DASH_SILENCE_FIRST", "")
@@ -55,6 +58,7 @@ func TestSilenceNeverLosesFound(t *testing.T) {
 	neverLoses(t, digestKinds, 2020, 5)
 	neverLoses(t, digestKinds, 2685, 5)
 	neverLoses(t, digestKinds, 900175, 5)
+	neverLoses(t, modelKinds, 125, 5)
 }
 
 // TestSilenceNeverLosesMoves: the same where alerts move between groups, by their state and by the policy, that are decided once a minute:
@@ -277,6 +281,26 @@ func (m *silenceModel) toldNow(lh byte, now time.Time) bool {
 	return false
 }
 
+// openMarks are the open marks of the pods, and wantOpen those that there must be.
+func (m *silenceModel) openMarks(t *testing.T) string {
+	t.Helper()
+	return m.q(`SELECT coalesce(string_agg(v, ' ' ORDER BY v COLLATE "C"), '') FROM (SELECT get_byte(a.labels_hash, 7) || ':' || a.state || ':' || s.uid AS v FROM silenced_alerts a
+		JOIN silences s ON s.org_id = a.org_id AND s.id = a.silence_id WHERE a.org_id = $1 AND a.rule_id = $2 AND a.muted_to IS NULL) x`, uuid.UUID(m.org), m.pod)
+}
+
+func (m *silenceModel) wantOpen(now time.Time) string {
+	var out []string
+	for lh, state := range m.pods {
+		for uid, s := range m.sils {
+			if state != "" && s.covers(lh, state, now) {
+				out = append(out, fmt.Sprintf("%d:%s:%s", lh, state, uid))
+			}
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, " ")
+}
+
 func (m *silenceModel) fail(t *testing.T, seed uint64, format string, a ...any) {
 	t.Helper()
 	for _, l := range m.trace {
@@ -296,6 +320,9 @@ func (m *silenceModel) step(t *testing.T, seed uint64) {
 	m.past = append(m.past, modelStep{now, maps.Clone(m.pods), maps.Clone(m.nodes)})
 	before := m.worker.waiting(t, m)
 	m.henv.pass(t, m.d, m.w)
+	if got, want := m.openMarks(t), m.wantOpen(now); got != want {
+		fail("the open marks are %q, want %q", got, want)
+	}
 	rows := m.decided(t)
 	waiting := m.worker.waiting(t, m)
 	m.worker.step(t, m)
@@ -725,6 +752,11 @@ func (m *silenceModel) run(t *testing.T, seed uint64) {
 		m.fail(t, seed, "all is over and %d incidents are open", len(m.pages))
 	}
 	for what, sql := range map[string]string{"groups": "SELECT count(*) FROM notify_groups WHERE org_id = $1",
+		"open marks": "SELECT count(*) FROM silenced_alerts WHERE org_id = $1 AND muted_to IS NULL",
+		"marks outside a window of their silence": `SELECT count(*) FROM silenced_alerts a WHERE a.org_id = $1 AND (a.muted_to <= a.muted_from OR a.muted_from < a.starts_at OR NOT EXISTS (SELECT 1
+			FROM silence_windows w WHERE w.org_id = a.org_id AND w.silence_id = a.silence_id AND w.starts_at <= a.muted_from AND w.ends_at >= a.muted_to))`,
+		"marks twice at one time": `SELECT count(*) FROM silenced_alerts a JOIN silenced_alerts b USING (org_id, rule_id, labels_hash, silence_id)
+			WHERE a.org_id = $1 AND a.ctid <> b.ctid AND a.muted_from < b.muted_to AND b.muted_from < a.muted_to`,
 		"open lineages": "SELECT count(*) FROM nflog_lineages WHERE org_id = $1 AND closed_at IS NULL"} {
 		if n := m.n(t, sql, uuid.UUID(m.org)); n != 0 {
 			m.fail(t, seed, "all is over and there are %d %s", n, what)

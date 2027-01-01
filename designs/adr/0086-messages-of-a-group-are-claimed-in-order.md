@@ -80,7 +80,8 @@ inhibited. The older one is skipped once the newer is delivered.** Digests have 
     - *Nobody stays ignorant.* An alert that still fires is told, by this message or by the delivered one that made it old. In doubt it is told twice. One that began and ended without the receiver hearing of it is left out, or told
       as ended by the message that has its end.
     - *What is left* goes on as a new job at the same place, with a key of its own, and gated as before when it is owner-of-origin work. A webhook hears of a single message's rest that its group is `firing`, not `resolved`,
-      as long as the latest delivered message has any alert of the group as firing or muted. With nothing left the message is skipped as in point 4. If what was sent can't be read, the message is put off, never sent unchecked.
+      as long as the latest delivered message has any alert of the group as firing or muted. That a group is over is news of the group: a message that says so while the latest delivered one has an alert firing or muted is old too, though each
+      end in it is true, and goes on as such a rest. With nothing left the message is skipped as in point 4. If what was sent can't be read, the message is put off, never sent unchecked.
 
 No migration and no setting; one index, `delivery_jobs_digests`, that `migrate` builds after the migrations.
 

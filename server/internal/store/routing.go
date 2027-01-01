@@ -199,6 +199,7 @@ type RoutingRuleHead struct {
 	ID              uuid.UUID
 	UID, Title, Sev string
 	DeletedAt       *time.Time
+	Notify          bool // of RuleHeads alone
 }
 
 // RuleHeads reads the rules' heads (a missing rule is absent).
@@ -217,7 +218,7 @@ func (t *OrgTx) RuleHeads(ctx context.Context, rules []uuid.UUID) (map[uuid.UUID
 	}
 	for _, r := range rows {
 		id := uuid.UUID(r.ID.Bytes)
-		out[id] = RoutingRuleHead{ID: id, UID: r.Uid, Title: r.Title, Sev: r.Severity, DeletedAt: stampPtr(r.DeletedAt)}
+		out[id] = RoutingRuleHead{ID: id, UID: r.Uid, Title: r.Title, Sev: r.Severity, DeletedAt: stampPtr(r.DeletedAt), Notify: r.Notify}
 	}
 	return out, nil
 }

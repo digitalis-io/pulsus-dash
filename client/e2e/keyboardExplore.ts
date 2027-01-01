@@ -42,6 +42,70 @@ async function overlayLoop(s: Script): Promise<void> {
   await expect(page.getByRole('dialog')).toBeHidden();
 }
 
+/** Saved queries (SRF-083) on a query page with an answer: the form, the line over the query, the list and its rows. */
+async function savedLoop(s: Script, field: string, openForm: () => Promise<void>): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
+  const NAME = 'textbox "Name"';
+  const line = page.locator('[data-saved-line]');
+  const closed = () => expect(page.getByRole('dialog')).toHaveCount(0);
+  const form = async () => {
+    await openForm();
+    await expect.poll(() => h.focusName()).toBe(NAME);
+  };
+  await form();
+  await s.on('radio "Personal"', 'ArrowRight');
+  await s.on('radio "Everybody"', 'ArrowLeft');
+  await s.on('button "Cancel"');
+  await closed();
+  await form();
+  await h.type('Keys');
+  await s.on('button "Save"');
+  await expect(line).toContainText('Keys · Personal');
+  // Changed, and saved over it.
+  await s.focus(field);
+  await press('ControlOrMeta+End');
+  await h.type(' ');
+  await s.on('button "Save changes"');
+  await expect(line).not.toContainText('changed since');
+  await form();
+  await s.on('radio "Change “Keys”"', 'ArrowDown');
+  await s.on('radio "Save as a new one"', 'ArrowUp');
+  await press('Escape');
+  await closed();
+
+  const FIND = 'searchbox "Find by name or query"';
+  const list = async () => {
+    await s.on('button "Saved queries"');
+    await expect.poll(() => h.focusName()).toBe(FIND);
+    await expect(page.locator('[data-saved-row]')).toHaveCount(1);
+  };
+  const MORE = 'button "More for “Keys”"';
+  await list();
+  await h.type('zzz');
+  await s.on('button "Clear the search"');
+  await s.menuItem(MORE, 'Rename…');
+  await expect.poll(() => h.focusName()).toBe(NAME);
+  await press('Enter');
+  await s.menuItem(MORE, 'Delete…');
+  await s.on('button "Cancel"');
+  await s.on('button "Close"');
+  await closed();
+  await list();
+  await press('ArrowDown');
+  await expect.poll(() => h.focusName()).toMatch(/^button "Keys /);
+  await press('Enter');
+  await closed();
+  await s.on('button "Go on without the name “Keys”"');
+  await expect(line).toHaveCount(0);
+  await list();
+  await s.menuItem(MORE, 'Delete…');
+  await s.on('button "Delete"');
+  await expect(page.getByText(/^Nothing is saved yet/)).toBeVisible();
+  await press('Escape');
+  await closed();
+}
+
 /** Each field and arrow in the rows of a query's functions, with what it opens. */
 async function stepFields(s: Script, q: string): Promise<void> {
   const { page, h } = s;
@@ -239,13 +303,16 @@ export async function promqlLoop(s: Script): Promise<void> {
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 2);
+    await s.menuItem('button "Save"', 'Copy link');
+
+    await s.goto(EXPLORE_RESULT);
+    await savedLoop(s, 'textbox "PromQL query"', () => s.menuItem('button "Save"', 'Save query…'));
 
     // Add to a board (SRF-082): a board there is, or a new one, and the way back.
     await s.goto(EXPLORE_RESULT);
     const FIND = 'searchbox "Find a board"';
     const addTo = async () => {
-      await s.menuItem('button "Save"', 1);
+      await s.menuItem('button "Save"', 'Add to a board');
       await expect.poll(() => h.focusName()).toBe(FIND);
     };
     await addTo();
@@ -276,7 +343,7 @@ export async function promqlLoop(s: Script): Promise<void> {
 
     // Create alert (#528 §3.5): a new rule with the query, handed over in navigation state.
     await s.goto(EXPLORE_RESULT);
-    await s.menuItem('button "Save"', 0);
+    await s.menuItem('button "Save"', 'Alert me');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
 
     // A query with two sides: which one the lists are about, and the steps of each.
@@ -483,6 +550,10 @@ export async function logqlLoop(s: Script): Promise<void> {
     await press('ArrowDown');
     await press('x');
     await expect.poll(q).toBe('{service_name="stub", level!="info"} | json | status!="504"');
+
+    await s.goto(LOGS_RESULT);
+    await expect(rows).toHaveCount(30);
+    await savedLoop(s, 'textbox "LogQL query"', () => s.on('button "Save query…"'));
 
     // Create alert (#528 §3.5).
     await s.goto(LOGS_RESULT);

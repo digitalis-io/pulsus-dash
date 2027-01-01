@@ -80,6 +80,7 @@ import type { PromBrowseApi } from './promBrowse';
 import type { TracesApi } from './traces';
 import type { UsersApi } from './users';
 import type { SilencesApi } from './silences';
+import type { SavedQueriesApi } from './savedQueries';
 import type { AlertRuleSpec } from '../alerts/spec';
 
 /**
@@ -164,6 +165,8 @@ export interface Api {
   tokens(): Promise<TokensApi>;
   /** Silences, loaded with the pages that have them. */
   silences(): Promise<SilencesApi>;
+  /** Saved queries, loaded when a query page first needs them. */
+  savedQueries(): Promise<SavedQueriesApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */
