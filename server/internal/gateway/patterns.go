@@ -198,7 +198,8 @@ func readPatterns(w http.ResponseWriter, r *http.Request, req *logPatternsReques
 }
 
 // servePatterns is POST /api/dash/v1/query/logql/patterns (T26-042).
-func (q *dataRoutes) servePatterns(w http.ResponseWriter, r *http.Request) {
+func (a *analysisRoutes) servePatterns(w http.ResponseWriter, r *http.Request) {
+	q := a.q
 	var req logPatternsRequest
 	pw, ok := readPatterns(w, r, &req)
 	if !ok {

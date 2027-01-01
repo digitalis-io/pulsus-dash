@@ -57,6 +57,8 @@ type Deps struct {
 	// BoardQueries reads the PromQL texts of the organisation's shared boards (boards.Service.SharedPromQueries), by which
 	// GET prom/start orders its lists (T07-036); nil: it answers without them, and says so.
 	BoardQueries func(ctx context.Context, org core.OrgID) ([]core.BoardQuery, error)
+	// BoardLogQueries reads their LogQL texts (boards.Service.SharedLogQueries), by which a query of everything prefers a label; nil: none.
+	BoardLogQueries func(ctx context.Context, org core.OrgID) ([]core.BoardQuery, error)
 	// Folders is the folder half of the boards service (#877); nil (or a zero Org) answers every
 	// folder route, and a board create into a folder, with 503.
 	Folders core.Folders
@@ -184,7 +186,6 @@ func New(d Deps) http.Handler {
 	r.Post("/api/dash/v1/query/promql/instant", q.serveInstant)
 	r.Post("/api/dash/v1/query/logql/range", q.serveLogsRange)
 	r.Post("/api/dash/v1/query/logql/volume", q.serveLogsVolume)
-	r.Post("/api/dash/v1/query/logql/patterns", q.servePatterns)
 	r.Post("/api/dash/v1/query/traceql/range", q.serveTraceqlRange)
 	newAnalysisRoutes(q).mount(r)
 	newOneTraceRoutes(q).mount(r)

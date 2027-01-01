@@ -182,7 +182,11 @@ type patternsResp struct {
 	StepMs        int64 `json:"step_ms"`
 	BaselineEmpty bool  `json:"baseline_empty"`
 	Truncated     bool  `json:"truncated"`
+	From          int64 `json:"from"`
+	To            int64 `json:"to"`
+	AsOf          int64 `json:"as_of"`
 	Patterns      []struct {
+		Level    string  `json:"level"`
 		Template string  `json:"template"`
 		Total    int64   `json:"total"`
 		Bins     []int64 `json:"bins"`
