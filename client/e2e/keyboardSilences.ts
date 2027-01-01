@@ -188,7 +188,7 @@ export async function silenceLoop(
     // With nothing silenced now the header of the pages around is as in the other parts.
     await seedSilences(page, none);
     for (const url of [LIST, `${LIST}/new`, `${LIST}/patch`]) await chrome(s, url);
-    // The dialog, from the page of an alert, whose other controls K1 drains.
+    // The dialog, from the page of an alert, whose other controls L20e drains.
     const quick = page.locator('[data-quick-silence]');
     await s.goto(HISTORY);
     await press('Tab');

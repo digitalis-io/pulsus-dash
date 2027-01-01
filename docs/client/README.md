@@ -351,15 +351,15 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 
 | Part | Tags | Loops |
 |---|---|---|
-| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L20b (the Rules room and the rule editor, #528), L22 (`shellLoops`, with `chrome()` for L20) |
+| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
 | K2 panel editor | `@kbd @kbd-a` | L27, without the Style and Overrides sections |
-| K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted; then the Overrides section (#565): drained empty and with an override of every property, its card menu and matchers scripted |
-| K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
+| K8 panel editor Style section, board list | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted; then the Overrides section (#565): drained empty and with an override of every property, its card menu and matchers scripted; then L23 |
+| K3 log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
 | K6 b-1 view tools 2 | `@kbd @kbd-b` | L37 (#877): folders three deep, the row menus and the way back; L24 on b-1's Errors and Request latency, and the b-1 View drain; then L27's legend colours (#888): the table that a small preview's Legend table opens, and every swatch of a line chart of twelve series, in the editor and on the board |
 | K4 b-3 and b-2 view tools, PromQL | `@kbd @kbd-c` | L24 on b-3 and b-2; L32, with every field in the rows of a query's functions and what it opens (`promqlLoop`) |
 | K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
 | K5 guard, sections, variables, filters, LogQL | `@kbd` | L28–L31, L33 (`logqlLoop`) |
-| K9 silences | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. K1's drain of an alert's page leaves the dialog to it. The dialog is one state wherever it was opened, and what is done to a silence is one control whatever its reason (`keyboardCoverage.ts`) |
+| K9 silences, alerts | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. Then L20b–L20e (`alertLoops`): the Rules room and the rule editor (#528), the contact points, the routing and the history. The dialog is one state wherever it was opened, and what is done to a silence is one control whatever its reason (`keyboardCoverage.ts`) |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;
@@ -380,10 +380,22 @@ only when both states agree, else waits two animation frames and reads again, th
 Without it, a dialog that opened during a read put its controls under the state before it (#130).
 When no read holds still, a collect after a keystroke collects nothing (the next keystroke collects
 again), while a drain's work list and an operating keystroke throw `keyboard: state changed during
-read ×3 (<state>)`, so the part fails loudly. The state is one page round trip (`readState`: the
-h1 text and the topmost overlay in one `evaluate`; `routeOf` maps the URL path and the h1 to the
-route pattern without touching the page). The cost of a stable read is that one extra state read
-per collect, per operating keystroke and per drain step.
+read ×3 (<state>)`, so the part fails loudly. The state is one page round trip (`look` in
+`e2e/keyboardPrint.ts`: the h1 text and the topmost overlay in one `evaluate`; `routeOf` maps the URL
+path and the h1 to the route pattern without touching the page).
+
+**Known pages.** Most keys only move the focus. `look` also returns a **print** of the page: a hash
+of every element, attribute, text and value and of whether each control is shown, less the
+attributes that say where the focus and the pointer are. Pages with the same state and print have the same controls,
+so the accessibility snapshot is taken once for each and its keys stand for the page when it comes
+again. `KEYBOARD_VERIFY=1` takes every snapshot anyway and fails the part when a known page
+has other controls: run a part with it after changing the print.
+
+**The way to a control.** From the start of a page to a control in its body the script takes the skip link, then Tab or
+Shift+Tab, whichever has fewer stops, round the end; when that doesn't get there it goes the other
+way. L1 goes through the sidebar and the header stop by stop. A segmented control that is entered from behind may
+have its last option as its tab stop: the arrow keys go on from there, as in a drain.
+
 Before Enter, Space, the arrow keys, Home, End, PageUp, PageDown, a typed text, and Escape in an
 overlay, it records the focused control as operated; Tab never counts. A grid, and a tree, is one control
 whatever it holds: `e2e:board-tree` and `unit:board-tree-keys` test a row's own keys, menu and link. The menu,
@@ -468,7 +480,7 @@ entry carries a comment naming the part(s) that operate it. The lists today (all
 | K1, K3, K8 | 0 | | |
 | K6 | 67 | from the redundant-drain rule when K6 was split from K3: b-1's board controls, panel menus, full screen buttons and Edit panel controls that K3 operates (every key K6 operated that K3 also operated, in one run on each engine: 99); then the clean-up removed 55 that K6 no longer collected on any engine, and `Full screen: Errors (copy)` was taken out again because its dialog's Filter lines is operated only by K6's drain. Without them K6 took 26 minutes on Firefox. #888 added the 24 colours of the three series' colour dialogs, which the swatches of the Legend table open | K3 |
 | K4 | 5 | the board log panels' `radio "Oldest first"` options (on the board, its `#2` copy, full screen and the panel editor) and `Full screen: Edge errors (copy)`: drain failures after #67's L34, which runs in K3. A radio group has one tab stop, so a drain cannot reach its second option (K4's four b-1 link skips were for L25–L26 and became unused when those loops moved to K7) | K3 |
-| K7 | 104 | the b-1 `link "Open in Query: Request rate"` and `radio "Oldest first"` (drain failures), and 68 from the redundant-drain rule: board controls and Edit panel, Share, variable and discard dialog controls that K3 or K4 operate. The rule gave 140; one clean-up removed 70 that K7 no longer collected on any engine, mostly controls inside dialogs whose openers are now skipped, and a later one removed the Edit panel's `Auto Visualisation` and `Query`, unbacked after #67. #888 added 34 by the redundant-drain rule, when the legend's swatches took K7 past its timeout: the editor's swatches, the 24 colours of the three series' colour dialogs, the board's `Display`, and options of Unit, Sort by and Visualisation. K7 still operates the swatches on the board | K1, K3, K4, K6 |
+| K7 | 103 | the b-1 `link "Open in Query: Request rate"` and `radio "Oldest first"` (drain failures), and 68 from the redundant-drain rule: board controls and Edit panel, Share, variable and discard dialog controls that K3 or K4 operate. The rule gave 140; one clean-up removed 70 that K7 no longer collected on any engine, mostly controls inside dialogs whose openers are now skipped, and a later one removed the Edit panel's `Auto Visualisation` and `Query`, unbacked after #67. #888 added 34 by the redundant-drain rule, when the legend's swatches took K7 past its timeout: the editor's swatches, the 24 colours of the three series' colour dialogs, the board's `Display`, and options of Unit, Sort by and Visualisation. K7 still operates the swatches on the board, and since the board list moved to K8 the board's `Done` | K1, K3, K4, K6 |
 | K2 | 191 | `Add panel`, `Share`, `Full screen: Edge p99` (drain failures), `radio "Oldest first"` (a drain failure after #67); 74 from the coverage-gap rule: 26 board controls (panel menus, legend buttons, Edit board, Save, Done…) and 48 in the Edit panel dialog, its selects and menus, the variable dialogs and the discard guard. The Edit panel's `Auto Visualisation`, the `Auto` option and `Query` were removed after #67 (unbacked); K2 operates them itself. #411 added 9 more by the redundant-drain rule: b-3's Edit-mode `Add widget`, `Tags`, `Display`, `Move or resize: Edge p99`, the log panel's `Filter lines`, `Wrap lines`, `Newest first`, `Previous error` and `Next error`, which K2's renamed-panel drains operated after K3 or K7 had, when K2 ran past its timeout. #888 added the legend's swatches: three on the board and three in the editor, and the 96 colours of the twelve bucket series, whose swatches it still operates, scripted before the renamed panel's drains (a drain enters the state twice for each) | K3, K4, K6, K7 |
 | K5 | 78 | `Share` and `radio "Oldest first"` (drain failures; the radio after #67); 71 from the coverage-gap rule (found on webkit): 49 board controls and 22 in the Edit panel, Add filter, Share board, variable and discard dialogs. The Request latency crosshair and, after #67, the Edit panel `Auto Visualisation` were removed when the split left it unbacked (K7 does not operate it), so K5 now operates it itself. #888 added the three swatches of the board's legend, which K7 operates | K1–K4, K7 |
 
