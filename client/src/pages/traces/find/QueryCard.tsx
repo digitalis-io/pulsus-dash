@@ -2,7 +2,15 @@
  * What to find (SRF-084): the conditions as chips, the box for words, and the text that they make, which can be edited. A press
  * on a chip changes that condition, its × takes it out; nothing else is hidden in them.
  */
-import { useRef, useState, type JSX, type ReactNode, type Ref } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { DialogTrigger } from 'react-aria-components';
 import type { TraceTags } from '../../../api/traces';
 import type { Diagnostic } from '../../../editor/lang/types';
@@ -71,12 +79,12 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
   const [openAt, setOpenAt] = useState<Place | null>(null);
   const close = (): void => {
     setOpenAt(null);
-    // With its chip gone the focus has nowhere to return to.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        chips.current?.querySelector<HTMLElement>('button')?.focus();
-    });
   };
+  /** With its chip gone the focus has nowhere to return to. */
+  const catchFocus = useCallback(() => {
+    if (document.activeElement === document.body)
+      chips.current?.querySelector<HTMLElement>('button')?.focus();
+  }, []);
   const box = { scope: p.scope, reading, tags: p.tags, tagsFailed: p.tagsFailed, onEdit };
   const field = {
     value: p.q,
@@ -155,6 +163,7 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
           className={cx(styles['popover'])}
         >
           <Dialog aria-label={tf('cond.change')}>
+            <WhenGone then={catchFocus} />
             <ConditionBox {...box} at={openAt} step={openAt?.step ?? 0} onDone={close} />
           </Dialog>
         </Popover>
@@ -214,6 +223,18 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
       {p.said}
     </section>
   );
+}
+
+/** Says that what it stands in has left the page, its motion included, and that the focus is back where it can be. */
+function WhenGone({ then }: { readonly then: () => void }): null {
+  useEffect(
+    () => () => {
+      // The box gives the focus back in the next frame.
+      requestAnimationFrame(() => requestAnimationFrame(then));
+    },
+    [then],
+  );
+  return null;
 }
 
 type BoxOf = Pick<
