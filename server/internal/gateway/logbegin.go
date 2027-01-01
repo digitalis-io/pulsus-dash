@@ -29,11 +29,12 @@ const (
 	beginReads      = 25 // for both
 	beginMeasured   = 5  // labels
 	beginNamed      = 50 // labels whose sizes one read tells
-	beginOthers     = 3  // labels by which another day is asked for lines without the chosen one
 	beginParts      = 10 // in which the size of what is left out is read
 	beginLeftOut    = 5  // values
 
-	beginAge      = 6 * time.Hour    // the limit of the source is about the streams of a month
+	beginAge      = 6 * time.Hour
+	beginFresh    = time.Hour        // then it is looked at again, beside the answer
+	beginLive     = 5 * time.Minute  // a time range that ended no longer ago is one of now
 	beginAgain    = 10 * time.Minute // after a look that couldn't see all
 	beginPause    = time.Minute      // after one that found nothing, or for a person who wants a new one
 	begunOfTenant = 4 << 20
@@ -65,7 +66,7 @@ type measured struct {
 
 func (m measured) total() int64 { return m.of[m.name] }
 
-// begun is what was chosen. Neither it nor a begunDay is changed once kept.
+// begun is what was chosen for a time. Neither it nor a begunRest is changed once kept.
 type begun struct {
 	label   string // "": none, for a reason
 	big     []string
@@ -78,11 +79,9 @@ type begun struct {
 	of      stretch
 }
 
-// begunDay is what a query leaves out, on one day.
-type begunDay struct {
-	covers  api.LogqlBeginResponseCovers
+// begunRest is what was chosen leaves out, in the time that it was chosen for.
+type begunRest struct {
 	without []api.LogLeftOut
-	of      stretch
 	at      time.Time
 }
 
@@ -91,7 +90,8 @@ type beginAsk struct {
 	*promAsk
 	a     *analysisRoutes
 	fs    []labelfilter.Filter
-	known string  // the key of what is known, of any time
+	known string  // the key of what is known of the time that is asked about
+	rules string  // the key of what the redactor takes out
 	of    stretch // that is measured
 	reads *atomic.Int64
 }
@@ -111,9 +111,14 @@ func (s stretch) lastPart(now int64) stretch {
 	return stretch{max(0, to-long.Milliseconds()), to}.onGrid()
 }
 
-// day is the key of all stretches of about this length that end on the same day.
-func (s stretch) day() string {
-	return strconv.FormatInt((s.to-1)/dayMs, 10) + " " + strconv.FormatInt((s.to-s.from)/(5*time.Hour).Milliseconds(), 10)
+// when is the time that s is about, for which one answer serves everybody: for a range that ends now all others of today that do, and are about as long;
+// for one of the past only the same. What was found for one time says nothing of another.
+func (s stretch) when(now int64) string {
+	of := s.lastPart(now)
+	if now-s.to >= beginLive.Milliseconds() || s.from >= now {
+		return of.key()
+	}
+	return "now " + strconv.FormatInt((of.to-1)/dayMs, 10) + " " + strconv.FormatInt((of.to-of.from)/(5*time.Hour).Milliseconds(), 10)
 }
 
 func (a *analysisRoutes) serveBegin(w http.ResponseWriter, r *http.Request) {
@@ -151,19 +156,31 @@ func (a *analysisRoutes) serveBegin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	rules, err := a.q.d.PulsusDB.RedactionKey(r.Context(), rc) // the values that are left out are kept as it leaves them
+	if err != nil {
+		a.refuse(w, r, err)
+		return
+	}
 	filters, _ := json.Marshal(append([]labelfilter.Filter{}, req.Filters...)) // strings only
-	b := &beginAsk{a: a, fs: req.Filters, known: key(rc, "begin", string(filters)), of: s.lastPart(a.q.now().UnixMilli()), reads: &atomic.Int64{}}
+	now := a.q.now().UnixMilli()
+	b := &beginAsk{a: a, fs: req.Filters, rules: rules, known: key(rc, "begin", rules, string(filters), s.when(now)), of: s.lastPart(now), reads: &atomic.Int64{}}
 	b.promAsk = a.prom.asking(rc, nil, b.of)
 	b.paced, b.retry = true, req.Retry
 	// The run ends by itself when the time is up, a moment before who waits for it does.
 	ctx, cancel := context.WithTimeout(r.Context(), wait+a.beginIn/10)
 	defer cancel()
-	c, kept := b.chosen()
+	alone := context.WithoutCancel(r.Context())
+	c, fresh := b.chosen()
+	kept := c != nil && (fresh || !b.retry)
+	if kept && !fresh && a.prom.mayRenew(b.known, a.q.now()) {
+		go func() { _, _ = a.runWithin(alone, a.beginIn, b.known, b.choose) }()
+	}
 	if !kept {
 		v, err := a.runWithin(ctx, a.beginIn, b.known, b.choose)
 		switch {
 		case err == nil:
 			c = v.(*begun)
+		case r.Context().Err() == nil && c != nil && c.label != "": // a retry in vain
 		case r.Context().Err() == nil && ctx.Err() != nil: // who asked didn't want to wait for it
 			c = &begun{reason: api.BeginSlow, further: true, at: a.q.now()}
 		default:
@@ -171,23 +188,23 @@ func (a *analysisRoutes) serveBegin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out := b.answer(c, context.WithoutCancel(r.Context()))
+	out := b.answer(alone, c)
 	a.done(r, "logql_begin", rc, "found", out.Text != nil, "without", len(out.Without), "covers", string(out.Covers), "pending", out.Pending, "kept", kept, "reads", b.reads.Load())
 	answerJSON(w, out)
 }
 
-// answer is the wire form of a choice, with what is known of its day. Without that it is measured, beside the answer.
-func (b *beginAsk) answer(c *begun, ctx context.Context) api.LogqlBeginResponse {
-	d, whole := b.dayOf(c)
-	if c.label == "" {
-		d.at = c.at
-	} else if !whole {
+// answer is the wire form of a choice, with what it leaves out. What isn't known of that is read beside the answer.
+func (b *beginAsk) answer(ctx context.Context, c *begun) api.LogqlBeginResponse {
+	d, whole := b.restOf(c)
+	if !whole {
+		of := *b
+		of.of, of.reads = c.of, &atomic.Int64{}
 		go func() {
-			_, _ = b.a.runWithin(ctx, b.a.beginIn, b.dayKey(c), func(ctx context.Context) (any, error) { return nil, b.measureDay(ctx, c) })
+			_, _ = b.a.runWithin(ctx, b.a.beginIn, b.restKey(c), func(ctx context.Context) (any, error) { return nil, of.measureRest(ctx, c) })
 		}()
 	}
-	out := api.LogqlBeginResponse{Without: d.without, Covers: d.covers, Pending: c.further && c.label == "" || c.label != "" && !whole, AsOf: d.at.UnixMilli()}
-	out.Measured.From, out.Measured.To = d.of.from, d.of.to
+	out := api.LogqlBeginResponse{Without: d.without, Covers: coversOf(c.label, c.by), Pending: c.further && c.label == "" || !whole, AsOf: d.at.UnixMilli()}
+	out.Measured.From, out.Measured.To = c.of.from, c.of.to
 	if c.label == "" {
 		out.Reason = &c.reason
 		return out
@@ -201,16 +218,19 @@ func (b *beginAsk) text(c *begun, fs []labelfilter.Filter) string {
 	return logplan.Streams(fs, logplan.Has(c.label), logplan.NotIn(c.label, c.big...))
 }
 
-func (b *beginAsk) dayKey(c *begun) string {
-	return b.known + "\x00day\x00" + b.of.day() + "\x00" + b.text(c, nil)
+func (b *beginAsk) restKey(c *begun) string {
+	return b.known + "\x00rest\x00" + strconv.FormatInt(c.at.UnixNano(), 10)
 }
 
-// dayOf is what is known of the day that is asked about; false: nothing yet.
-func (b *beginAsk) dayOf(c *begun) (*begunDay, bool) {
-	if v, _, ok := b.a.begun.get(b.dayKey(c), 0); ok {
-		return v.(*begunDay), true
+// restOf is what is known of what a choice leaves out; false: its shares weren't looked for yet.
+func (b *beginAsk) restOf(c *begun) (*begunRest, bool) {
+	d := &begunRest{without: make([]api.LogLeftOut, len(c.big)), at: c.at}
+	if len(c.big) == 0 {
+		return d, true
 	}
-	d := &begunDay{covers: api.CoversUnknown, without: make([]api.LogLeftOut, len(c.big)), of: b.of, at: c.at}
+	if v, _, ok := b.a.begun.get(b.restKey(c), 0); ok {
+		return v.(*begunRest), true
+	}
 	for i, v := range c.big {
 		d.without[i].Value = v
 	}
@@ -221,13 +241,29 @@ func (b *beginAsk) keep(key string, v any, size int, lasts time.Duration) {
 	b.a.begun.putAt(b.rc.Tenant.Binding.ID, key, found{v: v, size: size}, b.a.q.now(), lasts)
 }
 
-// chosen is the choice that is kept. A person may have it made anew, once a minute for everybody.
-func (b *beginAsk) chosen() (*begun, bool) {
+// chosen is the choice that is kept; nil: none. Not fresh: it is to be made anew, as it is old, or as a person wants that, once a minute for everybody.
+func (b *beginAsk) chosen() (c *begun, fresh bool) {
 	v, at, ok := b.a.begun.get(b.known, 0)
-	if !ok || b.retry && b.a.q.now().Sub(at) >= beginPause {
+	if !ok {
 		return nil, false
 	}
-	return v.(*begun), true
+	age := b.a.q.now().Sub(at)
+	return v.(*begun), age < beginFresh && (!b.retry || age < beginPause)
+}
+
+// stays reports whether the kept choice is better than one of a look that found nothing, or didn't see all: unless the source refuses it by now.
+func (b *beginAsk) stays(ctx context.Context, c *begun, refused []beginLabel) bool {
+	if c == nil || c.label == "" {
+		return false
+	}
+	if !slices.ContainsFunc(refused, func(x beginLabel) bool { return x.name == c.label }) {
+		return true
+	}
+	if len(c.big) == 0 {
+		return false
+	}
+	_, err := b.sizes(ctx, c.label, logplan.Has(c.label), logplan.NotIn(c.label, c.big...))
+	return !tooManyStreams(err)
 }
 
 var errBeginReads = errors.New("enough was read")
@@ -253,7 +289,7 @@ func (b *beginAsk) once(ctx context.Context, key string, f func(context.Context)
 // sizes are the bytes of the streams of a selector, by the values of a label, or for "" by the labels that it names.
 func (b *beginAsk) sizes(ctx context.Context, by string, ws ...logplan.Where) (*pulsusdb.LogSizes, error) {
 	sel := logplan.Streams(b.fs, ws...)
-	v, err := b.once(ctx, key(b.rc, "log sizes", b.of.key(), by, sel), func(ctx context.Context) (found, error) {
+	v, err := b.once(ctx, key(b.rc, "log sizes", b.rules, b.of.key(), by, sel), func(ctx context.Context) (found, error) {
 		x, err := b.a.q.d.PulsusDB.LogSizes(ctx, b.rc, pulsusdb.LogSizesQuery{Selector: sel, By: by, StartMs: b.of.from, EndMs: b.of.to})
 		if err != nil {
 			return found{}, err
@@ -281,7 +317,7 @@ func (b *beginAsk) match() pulsusdb.LogMatchQuery {
 // values are those of a label that can be asked for by name.
 func (b *beginAsk) values(ctx context.Context, label string) (names []string, all bool, err error) {
 	q := b.match()
-	v, err := b.once(ctx, key(b.rc, "log values", b.of.key(), label, q.Query), func(ctx context.Context) (found, error) {
+	v, err := b.once(ctx, key(b.rc, "log values", b.rules, b.of.key(), label, q.Query), func(ctx context.Context) (found, error) {
 		x, err := b.a.q.d.PulsusDB.LogLabelValues(ctx, b.rc, label, q)
 		if err != nil {
 			return found{}, err
@@ -305,7 +341,7 @@ func (b *beginAsk) values(ctx context.Context, label string) (names []string, al
 // the boards is in an answer but this order.
 func (b *beginAsk) labels(ctx context.Context) ([]beginLabel, error) {
 	q := b.match()
-	v, err := b.once(ctx, key(b.rc, "log label numbers", b.of.key(), q.Query), func(ctx context.Context) (found, error) {
+	v, err := b.once(ctx, key(b.rc, "log label numbers", b.rules, b.of.key(), q.Query), func(ctx context.Context) (found, error) {
 		x, err := b.a.q.d.PulsusDB.LogLabelNumbers(ctx, b.rc, q)
 		return found{v: x, size: 64 * len(x)}, err
 	})
@@ -412,18 +448,21 @@ func (b *beginAsk) measure(ctx context.Context, labels []beginLabel) (out beginL
 
 // choose finds the label with the most data, and what of it is too large. It gives what it has when the time is up.
 func (b *beginAsk) choose(ctx context.Context) (any, error) {
-	if c, ok := b.chosen(); ok { // by a run that ended just now
-		return c, nil
+	b.a.flights.stay(b.known) // who asked may not want to wait, and the next one goes on with it
+	before, fresh := b.chosen()
+	if fresh { // by a run that ended just now
+		return before, nil
 	}
+	var refused []beginLabel
 	c, lasts := &begun{at: b.a.q.now(), of: b.of}, beginAge
 	done := func() (any, error) {
 		if c.reads = int(b.reads.Load()); ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
 			return nil, ctx.Err()
 		}
-		b.keep(b.known, c, (len(c.labels)*(1+len(c.by))+16)*4*keptPerText, lasts)
-		if c.label != "" && len(c.big) == 0 { // all that there is to say was read
-			b.keepDay(c, &begunDay{covers: coversOf(c.label, c.by), without: []api.LogLeftOut{}, of: b.of, at: c.at}, lasts)
+		if lasts < beginAge && b.stays(ctx, before, refused) {
+			return before, nil
 		}
+		b.keep(b.known, c, (len(c.labels)*(1+len(c.by))+16)*4*keptPerText+maxPlaceBytes*len(c.big), lasts)
 		return c, nil
 	}
 	fail := func(err error) (any, error) {
@@ -447,7 +486,7 @@ func (b *beginAsk) choose(ctx context.Context) (any, error) {
 		return done()
 	}
 	l := b.measure(ctx, labels)
-	c.labels, c.by, err = labels, l.sizes, l.err
+	c.labels, c.by, refused, err = labels, l.sizes, l.refused, l.err
 	most := func(x, y measured) int {
 		return cmp.Or(cmp.Compare(x.total(), y.total()), cmp.Compare(x.uses, y.uses), cmp.Compare(x.values, y.values))
 	}
@@ -522,7 +561,7 @@ func (b *beginAsk) search(ctx context.Context, label beginLabel) (big []string, 
 	for parts := 0; ; {
 		big = slices.Sorted(maps.Keys(s.big))
 		left := slices.DeleteFunc(slices.Clone(names), s.isBig)
-		if len(big) > beginLeftOut || 2*len(big) > len(names) { // that isn't everything any more
+		if len(big) > beginLeftOut || len(left) == 0 || 2*len(big) > len(names) { // that isn't everything any more
 			return nil, 0, errTooLarge
 		}
 		hunting := slices.ContainsFunc(s.hot, func(n string) bool { return slices.Contains(left, n) })
@@ -552,9 +591,7 @@ func (b *beginAsk) search(ctx context.Context, label beginLabel) (big []string, 
 			unread = left
 		}
 		group := s.next(unread, now)
-		if logplan.FitPlaces(group) < len(group) {
-			return nil, 0, errTooLarge
-		}
+		group = group[:logplan.FitPlaces(group)]
 		switch x, err := b.sizes(ctx, label.name, logplan.In(label.name, group...)); {
 		case err == nil:
 			s.counted(group, now)
@@ -578,40 +615,17 @@ func coversOf(label string, by []measured) api.LogqlBeginResponseCovers {
 	return api.CoversUnknown
 }
 
-func (b *beginAsk) keepDay(c *begun, d *begunDay, lasts time.Duration) {
-	b.keep(b.dayKey(c), d, 1024+len(d.without)*maxPlaceBytes, lasts)
-}
-
-// measureDay finds out what a query leaves out on the day that is asked about, and whether it runs there at all. If not, another is looked for with the next request.
-func (b *beginAsk) measureDay(ctx context.Context, c *begun) error {
-	d, whole := b.dayOf(c)
+// measureRest reads the shares of what a choice leaves out.
+func (b *beginAsk) measureRest(ctx context.Context, c *begun) error {
+	d, whole := b.restOf(c)
 	if whole {
 		return nil
 	}
-	b.reads.Store(int64(c.reads))
+	if b.a.q.now().Sub(c.at) < beginAgain { // one look with that for the choice
+		b.reads.Store(int64(c.reads))
+	}
 	rest, err := b.sizes(ctx, c.label, logplan.Has(c.label), logplan.NotIn(c.label, c.big...))
-	if tooManyStreams(err) {
-		b.keep(b.known, c, 0, 0)
-		return nil
-	}
-	by := c.by
-	if c.of.day() != b.of.day() {
-		b.reads.Store(0)
-		by = nil
-		for _, m := range c.labels[:min(len(c.labels), beginOthers+1)] {
-			if m.name == c.label || err != nil {
-				continue
-			}
-			x, e := b.sizes(ctx, "", logplan.Has(m.name), logplan.Named(c.label))
-			if e == nil {
-				by = append(by, measured{m, x.Of})
-			} else if kindOf(e) != pulsusdb.KindTooBroad {
-				err = e
-			}
-		}
-	}
-	d.covers, d.at = coversOf(c.label, by), b.a.q.now()
-	if err == nil && len(c.big) > 0 {
+	if err == nil {
 		err = b.shares(ctx, c, d, rest.Total)
 	}
 	if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -621,19 +635,28 @@ func (b *beginAsk) measureDay(ctx context.Context, c *begun) error {
 	if err != nil && kindOf(err) != pulsusdb.KindTooBroad {
 		lasts = beginAgain
 	}
-	b.keepDay(c, d, lasts)
+	d.at = b.a.q.now()
+	b.keep(b.restKey(c), d, 1024+len(d.without)*maxPlaceBytes, lasts)
 	return nil
 }
 
 // shares reads the size of what is left out, in parts by the values of another label, since as a whole it is refused. Without one of the parts there is no number.
-func (b *beginAsk) shares(ctx context.Context, c *begun, d *begunDay, rest int64) error {
-	part := beginLabel{}
+func (b *beginAsk) shares(ctx context.Context, c *begun, d *begunRest, rest int64) error {
+	part, later := beginLabel{}, false
 	for _, l := range c.labels {
-		if l.name != c.label && l.values > part.values && l.values <= min(beginParts, beginReads-b.reads.Load()-2) {
-			part = l
+		if l.name == c.label || l.values <= part.values || l.values > beginParts {
+			continue
 		}
+		if l.values > beginReads-b.reads.Load()-2 {
+			later = true
+			continue
+		}
+		part = l
 	}
 	if part.name == "" {
+		if later { // enough was read in this look
+			return errBeginReads
+		}
 		return nil
 	}
 	names, all, err := b.values(ctx, part.name)
@@ -643,6 +666,9 @@ func (b *beginAsk) shares(ctx context.Context, c *begun, d *begunDay, rest int64
 	of, total := map[string]int64{}, rest
 	for _, n := range append(names, "") {
 		x, err := b.sizes(ctx, c.label, logplan.In(c.label, c.big...), logplan.In(part.name, n))
+		if later && tooManyStreams(err) { // smaller parts may do
+			return errBeginReads
+		}
 		if err != nil {
 			return err
 		}

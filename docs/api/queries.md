@@ -217,7 +217,7 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to}' |
 - **`covers`** is `some` when there are also lines without the label. `unknown` means that none were found, but others may exist: the source of data can't say.
 - **With `pending` `true` ask again after 2 seconds:** `covers` and the shares are still being read. The query can be used at once. Use the one of the last answer, which can be another.
 - Without a query `text` is `null`, and `reason` says why: `refused` (too many streams, whatever is left out), `slow`, or `no_labels` (there are no logs in the time). With `pending` the search goes on when you ask again.
-- The sizes are of the last day of your time range at most, and `measured` says of which time. The label is kept for 6 hours. `"retry": true` looks anew, once a minute for everybody.
+- The sizes are of the last day of your time range at most, and `measured` says of which time. For a range that ends now the label is kept for 6 hours and looked at again after one; a range of the past is looked at for itself. `"retry": true` looks anew, once a minute for everybody; if that finds nothing, you get the query that was there.
 - `filters` narrow all of it. They are not in `text`, so send them with the query as well.
 
 ## Lines and errors of each service

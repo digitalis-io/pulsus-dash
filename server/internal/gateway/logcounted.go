@@ -3,6 +3,8 @@ package gateway
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -90,9 +92,20 @@ func (a *analysisRoutes) countedOnce(ctx context.Context, rc *core.RequestCtx, s
 func countFields(s *sample) *fieldsCounted {
 	out := &fieldsCounted{sample: s.wire(), merged: s.merged}
 	out.fields, out.more = s.Fields(countedValues)
+	// Names and values are parts of the lines that they were found in: only copies let go of those.
+	for i := range out.fields {
+		f := &out.fields[i]
+		f.Name, f.Path = strings.Clone(f.Name), slices.Clone(f.Path)
+		for j, p := range f.Path {
+			f.Path[j] = strings.Clone(p)
+		}
+		for j, v := range f.Values {
+			f.Values[j].Value = strings.Clone(v.Value)
+		}
+	}
 	if k, lines, ok := s.Level(); ok {
 		f, _ := s.Field(k.Name, k.Source, 0)
-		out.level = &api.LogLevelField{Field: k.Name, Source: api.LogFieldSource(k.Source), Parsers: toParsers(f.Parsers), Lines: lines}
+		out.level = &api.LogLevelField{Field: strings.Clone(k.Name), Source: api.LogFieldSource(k.Source), Parsers: toParsers(f.Parsers), Lines: lines}
 	}
 	return out
 }

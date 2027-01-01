@@ -30,6 +30,7 @@ type streams struct {
 	n      int
 	bytes  int64
 	day    int
+	since  int64 // ms; 0: always
 }
 
 func (s streams) has() map[string]string {
@@ -46,12 +47,14 @@ type logWorld struct {
 	streams []streams
 	limit   int
 	silent  *regexp.Regexp // of what it is asked: kind, then selector
+	slow    time.Duration  // of every answer
 	lines   lineSource
 	mu      sync.Mutex
 	asked   []string
 }
 
 var (
+	patterns   sync.Map // text → *regexp.Regexp
 	oneMatcher = regexp.MustCompile(`([a-z_]+)(=~|!~|!=|=)("(?:[^"\\]|\\.)*")`)
 	beginKinds = map[string]string{"/api/logs/v1/detected_labels": "labels", "/api/logs/v1/volume": "sizes", "/api/logs/v1/patterns": "kinds", "/api/logs/v1/query": "count"}
 )
@@ -59,13 +62,18 @@ var (
 func (s *logWorld) fit(r *http.Request) (out []streams) {
 	ns, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
 	day := time.Unix(0, ns-1).UTC().Day()
+	matchers := oneMatcher.FindAllStringSubmatch(r.Form.Get("query"), -1)
 	for _, x := range s.streams {
-		has, ok := x.has(), x.day == 0 || x.day == day
-		for _, m := range oneMatcher.FindAllStringSubmatch(r.Form.Get("query"), -1) {
+		has, ok := x.has(), (x.day == 0 || x.day == day) && x.since*1e6 < ns
+		for _, m := range matchers {
 			text, _ := strconv.Unquote(m[3])
 			yes := has[m[1]] == text
 			if strings.HasSuffix(m[2], "~") {
-				yes = regexp.MustCompile("^(?:" + text + ")$").MatchString(has[m[1]])
+				re, ok := patterns.Load(text)
+				if !ok {
+					re, _ = patterns.LoadOrStore(text, regexp.MustCompile("^(?:"+text+")$"))
+				}
+				yes = re.(*regexp.Regexp).MatchString(has[m[1]])
 			}
 			ok = ok && yes != (m[2][0] == '!')
 		}
@@ -93,6 +101,7 @@ func (s *logWorld) serve(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
+	time.Sleep(s.slow)
 	fit, values := s.fit(r), map[string]map[string]int64{} // of a label, the bytes of each
 	n := 0
 	for _, x := range fit {
@@ -315,7 +324,7 @@ func TestLogBeginReads(t *testing.T) {
 	if n := len(v.began()); n > 6 {
 		t.Errorf("%d reads", n)
 	}
-	v.now = v.now.Add(5 * time.Hour) // the same day
+	v.now = v.now.Add(50 * time.Minute)
 	if out := v.once(time.Hour, ""); out.Pending || len(v.began()) != 0 {
 		t.Errorf("later that day: %+v", out)
 	}
@@ -397,7 +406,7 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 	}
 }
 
-// Another day is measured for itself; until then nothing is said of it, and a value that is too large only there is found.
+// Another day is measured for itself, and a value that is too large only there is found.
 func TestLogBeginOnAnotherDay(t *testing.T) {
 	s := shops(20)
 	yesterday := time.UnixMilli(toMs).UTC().AddDate(0, 0, -1).Day()
@@ -411,7 +420,7 @@ func TestLogBeginOnAnotherDay(t *testing.T) {
 	}
 	v.back = 24 * time.Hour
 	first := v.once(time.Hour, "")
-	if !first.Pending || first.Covers != api.CoversUnknown || *first.Text != `{service=~".+"}` || first.Measured.To > toMs-23*time.Hour.Milliseconds() {
+	if !first.Pending || *first.Text != `{service=~".+", service!="edge"}` || first.Measured.To > toMs-23*time.Hour.Milliseconds() {
 		t.Errorf("%+v", first)
 	}
 	if got := saidOf(v.begin("")); got != `{service=~".+", service!="edge"} without edge some` {

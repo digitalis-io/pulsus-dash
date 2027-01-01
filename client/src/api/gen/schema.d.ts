@@ -2357,7 +2357,7 @@ export interface paths {
         put?: never;
         /**
          * A query for the lines of everything, and what it leaves out
-         * @description A query of LogQL needs a label with a value. This finds the label whose streams have the most log data, from the sizes that PulsusDB knows, without reading a line, and leaves out the values whose streams PulsusDB refuses to read together with the others (T07-042). It answers as soon as there is a query, within 10 seconds; while `pending` is true, ask again after 2 seconds for the rest. The filters narrow all of it and are not in `text`. The label is kept for 6 hours for everybody, what is missing for the day it was measured for. Hand-written handler; excluded from server generation.
+         * @description A query of LogQL needs a label with a value. This finds the label whose streams have the most log data, from the sizes that PulsusDB knows, without reading a line, and leaves out the values whose streams PulsusDB refuses to read together with the others (T07-042). It answers as soon as there is a query, within 10 seconds; while `pending` is true, ask again after 2 seconds for the rest. The filters narrow all of it and are not in `text`. It is kept for up to 6 hours for everybody who asks for the same time; what was found for one time says nothing of another. Hand-written handler; excluded from server generation.
          */
         post: operations["postLogqlBegin"];
         delete?: never;

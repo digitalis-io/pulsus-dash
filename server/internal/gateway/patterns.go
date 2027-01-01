@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -81,7 +82,6 @@ type patternCoverage struct {
 type patternRow struct {
 	template string
 	level    string // the one with most lines
-	most     int64  // of them
 	total    int64
 	bins     [logplan.SparkBins]int64
 }
@@ -648,26 +648,34 @@ func (p *patternsRun) count(text string) (patternStatus, *pulsusdb.Completeness)
 func mergeRows(ps []pulsusdb.Pattern, from, to int64) (rows []patternRow, saturated bool) {
 	rows = make([]patternRow, 0, len(ps))
 	at := make(map[string]int, len(ps))
+	levels := make([][pulsusdb.LevelCritical + 1]int64, 0, len(ps)) // the lines of each row by level, whatever its spellings
 	for _, pt := range ps {
 		i, ok := at[pt.Template]
 		if !ok {
 			i = len(rows)
 			at[pt.Template] = i
-			rows = append(rows, patternRow{template: pt.Template})
+			rows = append(rows, patternRow{template: strings.Clone(pt.Template)})
+			levels = append(levels, [pulsusdb.LevelCritical + 1]int64{})
 		}
 		row := &rows[i]
-		lines := int64(0)
+		lines := &levels[i][pulsusdb.LevelOf([]pulsusdb.Label{{Name: "level", Value: pt.Level}})]
 		for _, s := range pt.Samples {
 			k := logplan.BinOf(s.Ms, from, to)
 			var o1, o2 bool
 			row.bins[k], o1 = satAdd(row.bins[k], s.Count)
 			row.total, o2 = satAdd(row.total, s.Count)
-			lines, _ = satAdd(lines, s.Count)
+			*lines, _ = satAdd(*lines, s.Count)
 			saturated = saturated || o1 || o2
 		}
-		if row.level == "" || lines > row.most {
-			row.level, row.most = pulsusdb.LevelOf([]pulsusdb.Label{{Name: "level", Value: pt.Level}}).String(), lines
+	}
+	for i, of := range levels {
+		most := pulsusdb.LevelCritical // of equals the worst
+		for l := range of {
+			if x := pulsusdb.Level(len(of) - 1 - l); of[x] > of[most] { // #nosec G115 -- 0 to 6
+				most = x
+			}
 		}
+		rows[i].level = most.String()
 	}
 	return rows, saturated
 }

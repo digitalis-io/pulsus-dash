@@ -71,6 +71,11 @@ export const head = (field: string, n: string) =>
   new RegExp(`^${field} ?, values: *${n.replace('+', '\\+')}$`);
 export const chips = () =>
   [...document.querySelectorAll('[data-log-chips] li')].map((c) => c.textContent);
+/** The rows of texts in the lines, in words. */
+export const lines = () =>
+  [...document.querySelectorAll('[data-line]')].map((r) =>
+    (r.getAttribute('aria-label') ?? '').replace(/^\d+ of \d+, /, ''),
+  );
 export const undoKey = async (o: KeyboardEventInit = {}) => {
   fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true, ...o });
   await flush();

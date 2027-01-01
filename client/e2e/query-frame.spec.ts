@@ -174,7 +174,21 @@ test.describe('e2e:query-switch', () => {
           }
           await page.setViewportSize({ width, height: 900 });
           const at = `${menu} ${String(width)}`;
-          // All three pages can be pressed, and none is over anything else in the header.
+          // The menu beside it has the same three, and the header no room for more than the time.
+          if (menu === 'expanded' && width >= 480 && width < 620) continue;
+          // All three pages can be pressed, as soon as the header has taken its form for this width.
+          const links = () =>
+            pages(page)
+              .getByRole('link')
+              .evaluateAll((els) =>
+                els.map((e) => {
+                  const b = e.getBoundingClientRect();
+                  const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+                  return b.width >= 24 && b.height >= 24 && e.contains(top);
+                }),
+              );
+          await expect.poll(links, { message: at }).toEqual([true, true, true]);
+          // None of them is over anything else in the header.
           const boxes = await page.getByRole('banner').evaluate((h) =>
             [...h.querySelectorAll('a, button, h1 ~ nav')]
               .filter((e) => e.tagName !== 'NAV' && e.getClientRects().length > 0)
@@ -183,18 +197,6 @@ test.describe('e2e:query-switch', () => {
                 return { x: b.x, y: b.y, r: b.right, b: b.bottom, t: e.textContent };
               }),
           );
-          // The menu beside it has the same three, and the header no room for more than the time.
-          if (menu === 'expanded' && width >= 480 && width < 620) continue;
-          const links = await pages(page)
-            .getByRole('link')
-            .evaluateAll((els) =>
-              els.map((e) => {
-                const b = e.getBoundingClientRect();
-                const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-                return b.width >= 24 && b.height >= 24 && e.contains(top);
-              }),
-            );
-          expect(links, at).toEqual([true, true, true]);
           for (const [i, a] of boxes.entries())
             for (const c of boxes.slice(i + 1))
               expect(

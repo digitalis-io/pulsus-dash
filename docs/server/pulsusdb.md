@@ -1744,16 +1744,19 @@ mistaken for the widest. The first is the one that shared boards ask for most (`
 3. More than 5 values, or half of them: the label isn't taken, and the next one is searched. When the reads are used up, the answer has `text: null` and `pending`, and the next request goes on where this one stopped.
 
 **What is missing.** `covers` is `some` when a measured label has bytes on streams without the chosen one, else `unknown`. The share of what is left out is read in parts, `{L=~"…", M="v"}` for each value of another label of at most ten and for `M=""`, since as a whole it is refused; if one of them is refused, too, there is no number.
-Where nothing is left out the first answer has all of this. Else it follows in a run of its own, `pending` until then.
+Where nothing is left out the first answer has all of this. Else the shares follow in a run of its own, `pending` until then. If the look for the query left too few reads for them, they are read 10 minutes later, when somebody asks.
 
 | Kept | For | By |
 |---|---|---|
-| The choice | 6 h; 10 min when a read was late or nothing has lines; 1 min when nothing was found in time. `retry` begins anew, once a minute for everybody | tenant binding, data scope, whether by access token, filters |
+| The choice, with `covers` and `measured` | 6 h; 10 min when a read was late or nothing has lines; 1 min when nothing was found in time. After an hour it is given while it is made anew. `retry` begins anew, once a minute for everybody | tenant binding, data scope, whether by access token, a hash of what the redactor takes out, filters, and the time (below) |
 | Values to leave out, where the search stands | 6 h | the same and the label |
-| `covers`, `without`, `share`, `measured` | 6 h; 10 min when a read was late | the same, the query, the day (UTC) on which the range ends and the length that was measured |
+| The shares | 6 h; 10 min when a read was late or missing | the same and the choice: with a new one they are read anew |
 | Sizes, numbers and values of labels | 5 min; pauses after a late or refused one as for the [lists](#lists-of-any-size-t07-041) | the same and the stretch, on the grid of the lists |
 
-On another day the kept query is answered at once with `covers: unknown` while that day is measured (up to 4 reads, and those for the shares). If PulsusDB refuses the query there, the choice is forgotten, and the next request looks for one that day.
+**One time never decides for another.** Ranges that end now (at most 5 minutes ago) and for which the last hour, 6 hours or day is measured share one choice on a day (UTC). Any other range has its own, shared only with who asks for the same.
+A look that finds no query, or that couldn't see all, leaves a kept one in place, unless PulsusDB refuses that by now. It goes on to its end, 10 s at most, when the one who asked doesn't wait.
+
+**Not checked:** a PulsusDB that refuses too many streams counts those of the whole month, but only the last day of the range is tried. In a range that reaches into the month before, or that had other large values last week, the query may be refused all the same; then the page has to say so. Newer ones refuse nothing.
 One look makes 25 reads at most, each of 4 s, one after the other, and ends after 10 s with the best it has. It ends, too, at the second late read, or at the first once something is measured.
 4 MiB of a tenant binding and 16 MiB in all are kept. A `$` in a value is written `\x24`, so that it isn't taken for a variable. The debug record is `logql_begin`, with numbers only.
 

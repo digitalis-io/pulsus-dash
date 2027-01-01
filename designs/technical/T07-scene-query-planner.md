@@ -1299,10 +1299,10 @@ of the data seen so far and the one that has most of it. Where the source refuse
 `{L=~".+", L!~"…"}`. It leaves out at most 5 values and half of them all; otherwise there is none, and the answer says why.
 
 What is left out MUST be said: each value, with its share of the bytes where that can be read, and whether there are lines without L. That all lines have L MUST NOT be said, since none of the source's answers can prove it. The query MUST NOT wait for this: it follows, and `pending` says so.
-Both are of the day that was measured and MUST NOT be given for another, which is measured for itself; a query that the source refuses there is looked for anew.
+What was found for one time, a query or that there is none, MUST NOT decide for people who ask about another. Ranges of about one length that end now are one time, for a day (UTC); of ranges that ended before only the same are.
 
 One look takes at most 25 reads, one after the other, and 10 s, and then gives the best that was found. A source that is late twice, or once after something was measured, MUST NOT be asked further in that look; what was late or refused rests as in T07-041.
-The choice is kept for 6 hours (10 minutes when the look couldn't see all), by tenant binding, data scope, kind of access and filters; all who ask at once share one look. The queries of boards only order the labels, and nothing of them is in the answer.
+The choice is kept for 6 hours (10 minutes when the look couldn't see all), by tenant binding, data scope, kind of access, filters, time and what the redactor takes out; after an hour it is given while it is looked at again. A look that finds no query, or couldn't see all, MUST leave a kept one in place, unless the source refuses that by now. All who ask at once share one look, which goes on to its end when one doesn't wait. The queries of boards only order the labels, and nothing of them is in the answer.
 
 Tests: `itest:log-begin`, `itest:logs-opened`.
 
