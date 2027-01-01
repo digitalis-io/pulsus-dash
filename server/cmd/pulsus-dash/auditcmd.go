@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"strconv"
 	"strings"
@@ -24,8 +25,10 @@ func cmdAuditCheck(ctx context.Context, e runEnv, args []string) int {
 	if !parseFlags(e, fs, args) {
 		return exitUsage
 	}
+	given := false // an empty one is a mistake too, such as of a file that is gone
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "expect" })
 	expect, err := hex.DecodeString(*kept)
-	if err != nil || *kept != "" && len(expect) != 32 {
+	if err != nil || given && len(expect) != 32 {
 		return fail(e, exitUsage, "--expect is a hash as this command prints it: 64 digits in hex")
 	}
 	u, err := openUsers(ctx, e, *path)
@@ -46,11 +49,11 @@ func cmdAuditCheck(ctx context.Context, e runEnv, args []string) int {
 		return fail(e, exitUsage, "the audit log couldn't be checked: "+err.Error())
 	}
 	out := printer(e.Stdout)
-	for _, line := range auditSaid(all, len(expect) > 0) {
+	for _, line := range auditSaid(all, given) {
 		out("%s", line)
 	}
 	switch {
-	case all.Broken != nil || len(expect) > 0 && all.Expected.IsZero():
+	case all.Broken != nil || given && all.Expected.IsZero():
 		return exitRuntime
 	case all.Unclear.Count+all.Late.Count > 0:
 		return exitUnclear
@@ -130,6 +133,8 @@ func auditSaid(c core.AuditCheck, expect bool) []string {
 	}
 	switch {
 	case !expect:
+	case c.Checked == 0 && c.Broken == nil && !c.Expected.IsZero():
+		out = append(out, fmt.Sprintf("The hash that you gave is still that of the last entry, %d of %s.", c.Expected.UnixMicro(), at(c.Expected)))
 	case !c.Expected.IsZero() && but == "":
 		out = append(out, "The hash that you gave is that of "+entry(c.Expected)+": all up to it is as it was then.")
 	case !c.Expected.IsZero():
