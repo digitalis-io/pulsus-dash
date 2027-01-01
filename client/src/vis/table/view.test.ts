@@ -3,7 +3,8 @@ import { instant } from '../../dev/categorySynth';
 import type { Thresholds } from '../thresholds';
 import { cellText, DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from './model';
 import { onTableMessage } from './table.worker';
-import { NO_QUERY, tableView, type TableQuery } from './view';
+import { NO_QUERY, tableView, tableViewHere, type TableQuery } from './view';
+import { atOnce } from './viewCore';
 import { parseExpr } from './expr';
 
 const TH: Thresholds = {
@@ -147,18 +148,41 @@ describe('unit:table-view', () => {
     const st = { models: new Map([[1, m]]) };
     const shown = (pattern: string) => {
       const filters = [{ field: 'host', op: 'regex', pattern }] as const;
-      const r = onTableMessage(st, { type: 'view', runId: 1, modelId: 1, q: q({ filters }) });
+      const r = atOnce(
+        onTableMessage(st, { type: 'view', runId: 1, modelId: 1, q: q({ filters }) }),
+      );
       return r !== null && 'issues' in r ? [r.shown, r.issues] : r;
     };
     expect(shown('.*foo')).toEqual([n, []]);
     expect(shown('error')).toEqual([n / 10, []]);
     expect(shown('\\w+-\\d+$')).toEqual([n, []]);
-    // On the page's own thread there is less time.
-    const own = tableView(
-      m,
-      q({ filters: [{ field: 'host', op: 'regex', pattern: '\\w+-\\d+$' }] }),
-    );
-    expect(own.errors).toHaveLength(1);
+    expect(shown('(request|[a-z0-9-]{1,40}-prod)\\.')).toEqual([0, []]);
+    const words = Array.from({ length: 20 }, (_, i) => `word${String(i)}x`).join('|');
+    expect(shown(`(${words})`)).toEqual([0, []]);
+  });
+
+  it('regex: what is done soon is done on the page, whatever the letters; the rest is for the worker', () => {
+    const n = 2_000;
+    const of = (text: (i: number) => string) => {
+      const dict = ['', ...Array.from({ length: n }, (_, i) => text(i))];
+      const host = Uint32Array.from({ length: n }, (_, i) => i + 1);
+      return {
+        ...model(),
+        n,
+        keys: dict.slice(1),
+        dict,
+        num: new Map(),
+        str: new Map([['host', host]]),
+      };
+    };
+    const by = (pattern: string) => q({ filters: [{ field: 'host', op: 'regex', pattern }] });
+    const japanese = of((i) => `リクエスト${String(i)}が失敗しました`.repeat(3));
+    expect(tableView(japanese, by('(?i)エラー')).errors).toEqual([]);
+    const names = of((i) => `web-service-with-a-long-name-${String(i).padStart(4, '0')}.internal`);
+    expect(tableView(names, by('[a-z0-9-]{1,40}-prod\\.')).errors).toEqual([]);
+    const long = of((i) => `${'a'.repeat(4_000)}${String(i)}`);
+    expect(tableViewHere(names, by('name'))?.shown).toBe(n);
+    expect(tableViewHere(long, by('a+b'))).toBeNull();
   });
 
   it('cmp and between on numbers; nulls never match', () => {

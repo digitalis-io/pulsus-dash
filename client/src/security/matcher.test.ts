@@ -55,6 +55,8 @@ describe('unit:matcher', () => {
     // Only where it is said.
     ['(?i:a)é', 'aÉ Aé', ['Aé']],
     ['(?i:é)[^é]', 'ÉÉ éé', ['ÉÉ']],
+    // A letter of three cases.
+    ['(?i)[z-\\x{100}]+|[\\x{3d0}-\\x{3d2}]', 'μ1β1Β', ['μ', 'β', 'Β']],
     ['(?i)[k-l]é', 'KÉ \u212aé', ['KÉ', '\u212aé']],
     // Whole letters, also those of two units.
     ['.', '😀a', ['😀', 'a']],

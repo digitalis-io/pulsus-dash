@@ -97,6 +97,34 @@ describe('capture', () => {
     expect(compileRegex('(a)b')?.size).toBe(3);
   });
 
+  it('refuses what isn’t in the subset at once, whatever stands before it', () => {
+    const t0 = performance.now();
+    for (const x of ['[^a]', '[^]a]', '[a]', '(a)', 'a{2}', '\\.', '[^\\]]'])
+      for (const end of [
+        '[a',
+        '[^',
+        '\\s',
+        '[a]]',
+        '{',
+        '(?=a)',
+        '[\\D]',
+        'a{17}',
+        '[[:alpha:]]',
+      ]) {
+        expect(compileRegex(x.repeat(49) + end), x + end).toBeNull();
+        expect(compileRegex(x.repeat(9)), x).not.toBeNull();
+      }
+    expect(compileCapture('[^a]'.repeat(5_000) + '[a')).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it('as deep as groups and repeats can go', () => {
+    const p = '(((|a){16}){16}){8}';
+    const program = compileRegex(p);
+    expect(program !== null && fullMatch(program, 'aaa')).toBe(true);
+    expect(first(p, 'aaa')).not.toBeNull();
+  });
+
   it('is linear on a pattern that makes a backtracking matcher explode', () => {
     const t0 = performance.now();
     expect(first('(a*a*a*a*a*a*a*a*)b', 'a'.repeat(3000))).toBeNull();

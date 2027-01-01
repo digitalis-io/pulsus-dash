@@ -154,6 +154,16 @@ describe('label values', () => {
       ['varFilterDropped'],
     ]);
     expect(q('label_values(up, pod)', '/.*/')).toEqual(['label_values(up, pod)', []]);
+    // A very long one, and one of more states than there may be.
+    for (const x of [
+      `/(a)${'b'.repeat(5_000)}/`,
+      `/${'([^a])'.repeat(100)}[a/`,
+      '/((((a|b){16}){16}){16})/',
+    ])
+      expect(q('label_values(up, pod)', x)).toEqual([
+        'label_values(up, pod)',
+        ['varFilterDropped'],
+      ]);
   });
 
   it('a filter that keeps a part gives a fixed list', () => {

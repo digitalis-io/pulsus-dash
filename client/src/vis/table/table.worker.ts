@@ -80,3 +80,4 @@ if (inDedicatedWorker()) {
     scope.postMessage(reply, 'order' in reply ? [reply.order.buffer] : []);
   };
 }
+export const answering = (st: TableWorkerState, post: (r: TableReply) => void) => (m: TableRequest) => { const r = onTableMessage(st, m); if (r !== null) post(r); return Promise.resolve(); };

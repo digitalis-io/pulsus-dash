@@ -324,3 +324,4 @@ export function tableViewCore(
   }
   return { order: Uint32Array.from(order), total: m.n, shown: order.length, groups, issues };
 }
+export const atOnce = <T,>(x: T): T => x;

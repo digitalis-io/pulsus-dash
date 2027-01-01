@@ -134,6 +134,39 @@ describe('unit:line-parts', () => {
     vi.unstubAllGlobals();
   });
 
+  it('one loop of frames, whoever goes and comes, and what is done is known when it is drawn', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+    const el = { getBoundingClientRect: () => ({ top: 0, bottom: 20 }) };
+    const lit = litOf([pattern('\\w+k')]);
+    const costly = `${'a '.repeat(9_000)}`;
+    // All of a drawing's work is done.
+    for (let i = 0; i < 40; i++) linePartsOf(`${costly}${String(i)}`, lit);
+    const line = (i: number) => `x${String(i)}k`;
+    for (let jump = 0; jump < 30; jump++) {
+      linePartsOf(line(jump), lit);
+      const off = lit?.later(line(jump), el, () => undefined);
+      expect(off).toBeDefined();
+      off?.();
+    }
+    expect(frames).toHaveLength(1);
+    const lines = Array.from({ length: 3_000 }, (_, i) => line(100 + i));
+    for (const x of lines) linePartsOf(x, lit);
+    const drawn = new Set<string>();
+    const woken: string[] = [];
+    for (const x of lines) lit?.later(x, el, () => woken.push(x));
+    while (frames.length > 0) {
+      frames.shift()?.(0);
+      // As React does: drawn after the frame, with nothing else done in between.
+      for (const x of woken.splice(0)) {
+        const places = lit?.placesIn(x);
+        if (places?.length === 1) drawn.add(x);
+      }
+    }
+    expect(drawn.size).toBe(3_000);
+    vi.unstubAllGlobals();
+  });
+
   it('a run without a gap isn’t gone through again from each of its letters', () => {
     const key = (n: number) => said(`${'k'.repeat(n)}=1`)[0];
     expect(key(100)).toBe(`key:${'k'.repeat(100)}`);

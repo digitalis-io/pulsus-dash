@@ -33,3 +33,4 @@ export function resolveView(core: ViewCore): View {
 export function tableView(m: ViewModel, q: TableQuery): View {
   return resolveView(tableViewCore(m, q));
 }
+export const tableViewHere = tableView;

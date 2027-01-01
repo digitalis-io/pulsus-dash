@@ -12,6 +12,7 @@ import { installResizeObserver } from '../../test/fakeResizeObserver';
 import type { Thresholds } from '../../vis/thresholds';
 import { DEFAULT_TABLE_OPTIONS, tableModel, type TableModel } from '../../vis/table/model';
 import { tableState, type TableState } from '../../vis/table/tableState';
+import type { TableReply, TableRequest } from '../../vis/table/table.worker';
 import { setTableViewEnv, type TableWorkerLike } from '../../vis/table/viewClient';
 import { TablePanel, type TablePanelProps } from './TablePanel';
 
@@ -324,61 +325,143 @@ describe('unit:table-filter-state', () => {
     expect(await screen.findByRole('dialog', { name: 'Filter job' })).toBeInTheDocument();
   });
 
-  it('one that worked and is too much work after a refresh says so then', () => {
+  /** Workers that answer when they are told to, each with what it was asked. */
+  const fakeWorkers = () => {
+    const all: { asked: TableRequest[]; w: TableWorkerLike; say: (r: object) => Promise<void> }[] =
+      [];
+    setTableViewEnv({
+      createWorker: () => {
+        const asked: TableRequest[] = [];
+        const w: TableWorkerLike = {
+          postMessage: (m) => void asked.push(m),
+          onmessage: null,
+          onerror: null,
+          terminate: () => undefined,
+        };
+        const say = async (r: object) => {
+          const last = asked.at(-1);
+          const runId = last?.type === 'view' ? last.runId : 0;
+          await act(async () => {
+            w.onmessage?.({
+              data: { runId, groups: null, issues: [], ...r },
+            } as MessageEvent<TableReply>);
+            await Promise.resolve();
+          });
+        };
+        all.push({ asked, w, say });
+        return w;
+      },
+    });
+    return all;
+  };
+  afterEach(() => {
+    setTableViewEnv(null);
+  });
+  const large = (n = 2_001) =>
+    tableModel(
+      [
+        {
+          ref: 'A',
+          legendFormat: null,
+          result: instant(
+            Array.from({ length: n }, (_, i) => ({
+              labels: { host: String(i), job: 'api' },
+              value: i,
+            })),
+          ),
+        },
+      ],
+      null,
+      DEFAULT_TABLE_OPTIONS,
+      { unit: { kind: 'none' }, thresholds: null, legendFormat: null },
+    );
+
+  it('one that worked and is too much for the page after a refresh goes to the worker, and says so if it is for that, too', async () => {
+    const workers = fakeWorkers();
     const m = model();
     const init = by('(\\w+\\s?)+(a|a)*a{50}:|^api$');
     const { rerender } = render(<Harness {...base(m)} init={init} />);
     expect(screen.getByText('20 of 40 rows')).toBeInTheDocument();
     expect(within(head()).getByText('Filtered')).toBeInTheDocument();
+    expect(workers).toHaveLength(0);
     const more = {
       ...m,
       num: new Map(m.num),
       dict: m.dict.map((x) => `${x}${'a'.repeat(500_000)}`),
     };
     rerender(<Harness {...base(more)} init={init} />);
-    expect(screen.getByText('40 of 40 rows, 1 filter isn’t used')).toBeInTheDocument();
+    expect(screen.getByText('Filtering 40 rows…')).toBeInTheDocument();
     expect(within(head()).queryByText('Filtered')).toBeNull();
+    const order = Uint32Array.from({ length: 40 }, (_, i) => i);
+    const issues = [{ index: 0, id: 'table.filter.regexWork', values: {} }];
+    await workers[0]?.say({ order, total: 40, shown: 40, issues });
+    expect(screen.getByText('40 of 40 rows, 1 filter isn’t used')).toBeInTheDocument();
     expect(
       within(head()).getByRole('button', { name: /^Not filtered: .*too much work/ }),
     ).toBeInTheDocument();
   });
 
   it('while the worker is at it, and when it fails, nothing says "Filtered"', async () => {
-    const r = instant(
-      Array.from({ length: 2_001 }, (_, i) => ({
-        labels: { host: String(i), job: 'api' },
-        value: i,
-      })),
-    );
-    const m = tableModel(
-      [{ ref: 'A', legendFormat: null, result: r }],
-      null,
-      DEFAULT_TABLE_OPTIONS,
-      {
-        unit: { kind: 'none' },
-        thresholds: null,
-        legendFormat: null,
-      },
-    );
-    let worker: TableWorkerLike | null = null;
-    setTableViewEnv({
-      createWorker: () =>
-        (worker = {
-          postMessage: () => undefined,
-          onmessage: null,
-          onerror: null,
-          terminate: () => undefined,
-        }),
-    });
-    render(<Harness {...base(m)} init={by('api')} />);
+    const workers = fakeWorkers();
+    render(<Harness {...base(large())} init={by('api')} />);
     expect(screen.getByText('Filtering 2,001 rows…')).toBeInTheDocument();
     expect(within(head()).queryByText('Filtered')).toBeNull();
     await act(async () => {
-      worker?.onerror?.(new Event('error'));
+      workers[0]?.w.onerror?.(new Event('error'));
       await Promise.resolve();
     });
     expect(screen.getByText('2,001 of 2,001 rows, 1 filter isn’t used')).toBeInTheDocument();
-    setTableViewEnv(null);
+  });
+
+  it('a table and its full screen are both filtered, each by a worker of its own, also after new data', async () => {
+    const workers = fakeWorkers();
+    const ended = vi.fn();
+    const both = (m: TableModel, isTwice = true) => (
+      <>
+        <Harness {...base(m)} init={by('api')} />
+        {isTwice && <Harness {...base(m)} init={by('api')} />}
+      </>
+    );
+    const { rerender } = render(both(large()));
+    expect(workers).toHaveLength(2);
+    rerender(both(large()));
+    await act(() => Promise.resolve());
+    expect(screen.getAllByText('Filtering 2,001 rows…')).toHaveLength(2);
+    for (const { say } of workers)
+      await say({ order: Uint32Array.from([1, 2]), total: 2_001, shown: 2 });
+    expect(screen.getAllByText('2 of 2,001 rows')).toHaveLength(2);
+    // The one that goes takes its worker along.
+    for (const { w } of workers) w.terminate = ended;
+    rerender(both(large(), false));
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the worker filters anew, the open box doesn’t show the fault of before', async () => {
+    const workers = fakeWorkers();
+    const m = large();
+    const field = (name: string, pattern: string) => ({
+      field: name,
+      op: 'regex' as const,
+      pattern,
+    });
+    const two = (s: TableState) => ({ ...s, filters: [field('job', '(?=a)'), field('host', '1')] });
+    render(<Harness {...base(m)} init={two} />);
+    const order = Uint32Array.from([1]);
+    const issues = [{ index: 0, id: 'table.filter.regexInvalid', values: {} }];
+    await workers[0]?.say({ order, total: 2_001, shown: 1, issues });
+    await userEvent.click(within(head()).getByRole('button', { name: /^Not filtered/ }));
+    const box = await screen.findByRole('dialog', { name: 'Filter job' });
+    expect(within(box).getByRole('alert')).toHaveTextContent('can’t be used here');
+    await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+    // Now the host's filter is the first, and the answer is still that of before.
+    const own = screen.getAllByRole('columnheader').find((h) => h.dataset['field'] === 'host');
+    own?.focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(
+      within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Filter…' }),
+    );
+    const other = await screen.findByRole('dialog', { name: 'Filter host' });
+    expect(within(other).queryByRole('alert')).toBeNull();
   });
 });
 
