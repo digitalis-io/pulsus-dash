@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,6 +135,102 @@ var AuditActions = []AuditAction{
 	{"secret.dek_retire", "data_key", AuditSystem},
 }
 
+// AuditResource names a thing by its kind and its uid, or its id for a kind without one.
+type AuditResource struct{ Kind, ID string }
+
+// AuditFilter says which entries of the audit log to read; what is zero leaves nothing out, and everything else must hold.
+type AuditFilter struct {
+	Actor, Token, Subject uuid.UUID
+	Changes               []AuditChange
+	Kinds                 []string // of resource
+	// Resource: of a board, folder, contact point or saved query the thing in Shared that has the uid now, and not an earlier one.
+	Resource         *AuditResource
+	From, To, Before time.Time // at >= From, < To, < Before
+}
+
+// ErrAuditSlow is a read of the audit log that took too long; a narrower filter may help.
+var ErrAuditSlow = errors.New("the audit log took too long to read")
+
+// AuditView is an entry as it is answered. Everybody who may read the log gets the same.
+type AuditView struct {
+	AuditEvent // Actor with its names; Diff is masked, and there in AuditLog.AuditEntry alone
+	Change     AuditChange
+	// Name is the thing's name now, "" if it has none or nobody can tell. Exists: it isn't deleted, so that a link leads somewhere; nil for a kind that isn't
+	// looked up, of which nobody can say.
+	Name   string
+	Exists *bool
+	// Withheld: the thing isn't for everybody to see now, or nobody can tell. Then there is no Name, Facts, Values and Diff, and HasDiff is false.
+	Withheld, HasDiff bool
+	// Facts is what the version of a board changed, as BoardVersionInfo.Changes. Values is the members of the diff that AuditValues names. Both are JSON or nil.
+	Facts, Values []byte
+}
+
+// AuditLog reads the audit log for whoever holds PermAuditRead.
+type AuditLog interface {
+	// AuditEntries is a page, the newest entry first, and whether there are more. It may be ErrAuditSlow.
+	AuditEntries(ctx context.Context, rc *RequestCtx, f AuditFilter, limit int) ([]AuditView, bool, error)
+	// AuditEntry is the entry of a time with its diff, or ErrNotFound.
+	AuditEntry(ctx context.Context, rc *RequestCtx, at time.Time) (AuditView, error)
+	// AuditExport writes the entry audit.export, with the format and the filter, and gives all entries before it that f leaves. Resource is the thing that it means when the first page is read, whatever becomes of it.
+	AuditExport(ctx context.Context, rc *RequestCtx, f AuditFilter, format string) (AuditPages, error)
+}
+
+// AuditPages gives the next entries of an export with their diffs, the newest first, as they are to be told at that moment, and whether there are more. It holds
+// none of the entries that it gave, and nothing open between two calls.
+type AuditPages func(ctx context.Context) ([]AuditView, bool, error)
+
+// AuditValues is what a sentence about an action needs of its diff: these members of it, and no others.
+var AuditValues = map[string][]string{
+	"user.update":             {"role", "active", "name"},
+	"silence.create":          {"until", "minutes"},
+	"silence.update":          {"until", "minutes"},
+	"silence.extend":          {"until", "minutes"},
+	"silence.end":             {"until", "minutes"},
+	"session.close":           {"everywhere"},
+	"retention_policy.update": {"from", "to"},
+	"sign_in.refused":         auditRefused,
+	"token.refused":           auditRefused,
+	"access.refused":          auditRefused,
+	"audit.export":            {"format", "filter"},
+}
+
+var auditRefused = []string{"count", "from", "to", "reasons", "addresses", "moreAddresses", "others"}
+
+// ChangeOf is the kind of change of an action; one that isn't in the list is AuditSystem.
+func ChangeOf(action string) AuditChange {
+	for _, a := range AuditActions {
+		if a.Name == action {
+			return a.Change
+		}
+	}
+	return AuditSystem
+}
+
+// AuditKindHasSubject reports whether entries of the kind carry the thing's own id, since its uid can pass on.
+func AuditKindHasSubject(kind string) bool {
+	switch kind {
+	case "board", "folder", "contact_point", "saved_query":
+		return true
+	}
+	return false
+}
+
+// Actions is the actions that Changes and Kinds leave, and false if the two leave everything, as all kinds of change together do.
+func (f AuditFilter) Actions() ([]string, bool) {
+	if len(f.Changes) == 0 && len(f.Kinds) == 0 {
+		return nil, false
+	}
+	out, left := []string{}, 0
+	for _, a := range AuditActions {
+		if (len(f.Changes) == 0 || slices.Contains(f.Changes, a.Change)) && (len(f.Kinds) == 0 || slices.Contains(f.Kinds, a.Resource)) {
+			out = append(out, a.Name)
+		} else {
+			left++
+		}
+	}
+	return out, left > 0
+}
+
 // EmailPattern matches an e-mail address anywhere in a text (#572's pattern), and MaskedEmail is what stands in its place. redact goes by
 // the same two.
 const (
@@ -141,8 +238,8 @@ const (
 	MaskedEmail  = "[redacted-email]"
 )
 
-// maskedHash stands for a hash that an address or an account is part of: whoever guesses that could confirm it.
-const maskedHash = "[redacted-hash]"
+// MaskedHash stands for a hash that an address or an account is part of: whoever guesses that could confirm it.
+const MaskedHash = "[redacted-hash]"
 
 var emailPattern = regexp.MustCompile(EmailPattern)
 
@@ -235,7 +332,7 @@ func maskValue(v any, at []string, places bool) any {
 
 // maskAt is what stands for a string at a place in a contact point, "" if the place holds no address. At or below one of the settings that hold
 // an address or an account, those of e-mail (from, to, cc, auth.username) and of Jira (email), it is MaskedEmail; for what a secret is bound
-// to, maskedHash: a hash over the account (auth.relay of e-mail, binding of Jira). The binding of a webhook, over its token's URL and
+// to, MaskedHash: a hash over the account (auth.relay of e-mail, binding of Jira). The binding of a webhook, over its token's URL and
 // certificates, goes with them, since the place alone doesn't tell the kind.
 func maskAt(at []string) string {
 	if len(at) < 4 || at[0] != "integrations" || at[2] != "settings" {
@@ -246,7 +343,7 @@ func maskAt(at []string) string {
 		case "to", "cc", "from", "email", "username":
 			return MaskedEmail
 		case "relay", "binding":
-			return maskedHash
+			return MaskedHash
 		}
 	}
 	return ""

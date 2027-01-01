@@ -1041,6 +1041,7 @@ export const messages = {
   'boards.error': 'Could not load the boards',
   'boards.personal': 'Personal',
   'boards.new': 'New board',
+  'boards.deleted': 'Deleted boards',
   'boards.newTitle': 'New board',
   'boards.import': 'Import dashboards…',
   'boards.name': 'Name',

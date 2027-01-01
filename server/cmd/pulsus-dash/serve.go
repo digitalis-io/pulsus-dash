@@ -32,6 +32,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/silenceapi"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/watchdog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/annotations"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auditlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/config"
@@ -229,9 +230,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
+	// What is refused is counted, and summed up in the audit log every 5 minutes and when the server stops (#992).
+	refusals := newRefusals(ctx, db, install.BootstrapOrg, logger)
+	defer refusals.stop(context.WithoutCancel(ctx))
 	// Sign-in (#60): whether it is required is read from the database, now and then every second. Every
 	// replica prunes ended sessions once an hour.
-	signIn, err := newAuth(ctx, cfg, signInOptions(db, install.BootstrapOrg, cfg.Server.PublicURL, ring, logger, reg))
+	signInOpts := signInOptions(db, install.BootstrapOrg, cfg.Server.PublicURL, ring, logger, reg)
+	signInOpts.Refused = refusals.Note
+	signIn, err := newAuth(ctx, cfg, signInOpts)
 	if err != nil {
 		return fail(e, exitRuntime, err.Error())
 	}
@@ -363,14 +369,14 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	hist := history.New(db, loader, sec).WithLogger(logger)
 	srv := &http.Server{
 		Handler: gateway.New(gateway.Deps{
-			Auth: signIn, Leavers: boardSvc, Registerer: reg,
+			Auth: signIn, Refused: refusals.Note, Leavers: boardSvc, Registerer: reg,
 			Logger: logger, Probe: db, SchemaLatest: store.SchemaLatest(),
 			Assets: set, Build: core.Build(store.SchemaLatest()), Bootstrap: db.BootstrapView,
 			Now: time.Now, PulsusDB: pdb,
 			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, BoardLogQueries: boardSvc.SharedLogQueries, Folders: boardSvc, BoardImports: boardSvc, BoardHistory: boardSvc, SavedQueries: savedqueries.New(db, az), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
-			AlertingStatus: status.Status, Retention: ret,
+			AlertingStatus: status.Status, Retention: ret, AuditLog: auditlog.New(db, loader), Stopping: ctx,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},
@@ -529,7 +535,16 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 		defer close(workerStopped)
 		stopWorker(shutdownCtx)
 	}()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
+	// What was refused until now is written beside them, and the rest once nobody asks any more: a request that outlasts the grace costs only that.
+	refusalsWritten := make(chan struct{})
+	go func() {
+		defer close(refusalsWritten)
+		_ = refusals.write(shutdownCtx) // what fails is kept for the last one
+	}()
+	err = srv.Shutdown(shutdownCtx)
+	<-refusalsWritten
+	refusals.stop(shutdownCtx)
+	if err != nil {
 		<-candStopped
 		<-workerStopped
 		return fail(e, exitRuntime, "shutdown: "+err.Error())
@@ -1036,4 +1051,41 @@ func leaderWork(ev, evStep, grp, disp, hb, rcaSweep leader.WorkFunc) leader.Work
 		fs = append(fs, rcaSweep)
 	}
 	return leader.Sequence(fs...)
+}
+
+// refusals is the gatherer of refused attempts with its loop.
+type refusals struct {
+	*auditlog.Gatherer
+	log     *slog.Logger
+	endLoop context.CancelFunc
+	ended   chan struct{}
+	once    sync.Once
+}
+
+func newRefusals(ctx context.Context, db *store.Db, org core.OrgID, log *slog.Logger) *refusals {
+	ctx, cancel := context.WithCancel(ctx)
+	r := &refusals{Gatherer: auditlog.NewGatherer(db, org, log), log: log, endLoop: cancel, ended: make(chan struct{})}
+	go func() {
+		defer close(r.ended)
+		r.Run(ctx)
+	}()
+	return r
+}
+
+// write writes what was refused, within ctx and 5 s.
+func (r *refusals) write(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return r.Write(ctx)
+}
+
+// stop ends the loop and writes what is left, once. Nothing comes after it, so a failure is a loss.
+func (r *refusals) stop(ctx context.Context) {
+	r.once.Do(func() {
+		r.endLoop()
+		<-r.ended
+		if err := r.write(ctx); err != nil {
+			r.log.WarnContext(ctx, "audit_refusals_not_written", "error", err.Error(), "help", "the server stops: the audit log lacks what was refused since the last write")
+		}
+	})
 }

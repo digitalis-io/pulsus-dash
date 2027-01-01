@@ -1,4 +1,4 @@
-// unit:saved-dialogs (SRF-083, IA-029): saving, finding, renaming and deleting, on both pages.
+// unit:saved-dialogs (SRF-083, IA-029): saving, finding, renaming and deleting, on every query page.
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SavedQueryNew } from '../../../api/savedQueries';
@@ -39,6 +39,7 @@ import {
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 vi.mock('../../../editor/logqlEditor', () => import('../../../test/fakeLogqlEditor'));
+vi.mock('../../../editor/traceqlEditor', () => import('../../../test/fakeTraceqlEditor'));
 
 let restore: () => void = () => undefined;
 beforeEach(() => {
@@ -120,7 +121,9 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const button = () => screen.getByRole('button', { name: 'Save query…' });
     // The log page has the query of everything by now, which can be saved.
     if (lang === 'logql') await shows(p, EVERYTHING);
-    else expect(button()).toBeDisabled();
+    else if (lang === 'promql') expect(button()).toBeDisabled();
+    // Traces begin with all requests.
+    else expect(button()).toBeEnabled();
     typeIn(lang, a);
     expect(button()).toBeEnabled();
     const d = await openSave(p.user);

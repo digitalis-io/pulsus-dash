@@ -1,6 +1,6 @@
 /** Moves between Shared and Personal (#879, plan §7): `unit:area-moves` and `unit:privacy-words`. */
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/types';
 import type { StubApi } from '../../api/StubApi';
@@ -477,6 +477,10 @@ describe('unit:area-share', () => {
     await waitFor(() => {
       expect(go).toBeEnabled();
     });
+    // Enter that is still held since the first question answers nothing.
+    const shop = within(d).getByRole('treeitem', { name: 'Shop' });
+    fireEvent.keyDown(shop, { key: 'Enter', repeat: true });
+    expect(sent).toHaveBeenCalledTimes(1);
     await user.click(go);
     await noDialog();
     expect(sent.mock.calls.at(-1)?.[2]).toEqual({ parent: 'shop', shares: 2 });

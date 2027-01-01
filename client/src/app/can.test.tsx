@@ -25,6 +25,7 @@ const ADMIN = [
   'alert.policy.write',
   'redaction.write',
   'retention.write',
+  'audit.read',
   'user.manage',
 ];
 const HELD = { viewer: VIEWER, responder: RESPONDER, editor: EDITOR, admin: ADMIN } as const;

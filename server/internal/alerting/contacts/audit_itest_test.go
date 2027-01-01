@@ -12,7 +12,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/contacts"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auditlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
+	"github.com/digitalis-io/pulsus-dash/server/internal/redact"
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/storetest"
 )
 
@@ -58,6 +60,26 @@ func TestAuditMasksEmail(t *testing.T) {
 			for _, s := range []string{"[redacted-email]", `"relay": "[redacted-hash]"`, `"path": "/integrations/0/settings/binding", "value": "[redacted-hash]"`, "relay.example.test", "https://jira.example.test", `"Ask [redacted-email]"`} {
 				if !strings.Contains(all, s) {
 					t.Errorf("the log doesn't have %q", s)
+				}
+			}
+			// What an administrator is answered has no secret either.
+			pol, err := redact.NewLoader(redact.LoaderOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			vs, _, err := auditlog.New(e.db, pol).AuditEntries(itestCtx(t), &core.RequestCtx{Org: e.org}, core.AuditFilter{}, 50)
+			if err != nil || len(vs) < 6 {
+				t.Fatalf("%d entries, %v", len(vs), err)
+			}
+			for _, v := range vs {
+				one, err := auditlog.New(e.db, pol).AuditEntry(itestCtx(t), &core.RequestCtx{Org: e.org}, v.At)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, s := range []string{"pw-0123456789", "token-0123456789", "@example", "Lovelace"} {
+					if strings.Contains(string(one.Diff)+string(one.Values), s) {
+						t.Errorf("%s answers %q", v.Action, s)
+					}
 				}
 			}
 			if t.Failed() {

@@ -122,6 +122,23 @@
   outline: none;
 }
 
+/* `scrolls`: never higher than the window less 24 px above and below; the body gives way. */
+.scrolls {
+  max-height: calc(100dvh - var(--space-12));
+}
+
+.scrolls > form {
+  min-height: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: var(--space-16);
+  overflow-y: auto;
+}
+
 /* `list` (#60): rows with a button each. */
 .list {
   width: calc(var(--space-16) * 10);

@@ -17,6 +17,9 @@ func TestSavedQuerySpec(t *testing.T) {
 	logs := func(rest string) string {
 		return `{"lang":"logql","queries":[{"ref":"A","text":"{a=\"b\"}"}]` + rest + `}`
 	}
+	traces := func(rest string) string {
+		return `{"lang":"traceql","queries":[{"ref":"A","text":"{ status = error }"}]` + rest + `}`
+	}
 	queries := func(lang, list string) string { return `{"lang":"` + lang + `","queries":[` + list + `]}` }
 	texts := func(a, b int) string {
 		return queries("promql", fmt.Sprintf(`{"ref":"A","text":%q},{"ref":"B","text":%q}`, strings.Repeat("a", a), strings.Repeat("é", b/2)+strings.Repeat("b", b%2)))
@@ -33,12 +36,15 @@ func TestSavedQuerySpec(t *testing.T) {
 		{"all of PromQL", `{"lang":"promql","queries":[{"ref":"A","text":"up","rate":false},{"ref":"C","text":"x","hidden":true},{"ref":"F","text":"sum("}],
 			"filters":[{"name":"env","value":"prod"},{"name":"service.name","value":"a"}],"chart":{"vis":"bars","rankBy":"p95","compare":"1d","limit":0}}`, ""},
 		{"all of LogQL", logs(`,"filters":[],"lines":{"order":"oldest","dedupe":"signature","view":"patterns","baseline":"1d"}`), ""},
+		{"the least of TraceQL", traces(""), ""},
+		{"all of TraceQL", traces(`,"traces":{"by":"resource.service.name"}`), ""},
 		{"empty objects", prom(`,"chart":{}`), ""},
+		{"an empty object of TraceQL", traces(`,"traces":{}`), ""},
 		{"no JSON", `{`, " " + invalid},
 		{"no object", `[]`, " " + invalid},
 		{"two values", prom("") + `{}`, " " + invalid},
 		{"no language", `{"queries":[{"ref":"A","text":"up"}]}`, "/lang " + invalid},
-		{"another language", queries("traceql", `{"ref":"A","text":"up"}`), "/lang " + invalid},
+		{"another language", queries("sql", `{"ref":"A","text":"up"}`), "/lang " + invalid},
 		{"a language in capitals", queries("PromQL", `{"ref":"A","text":"up"}`), "/lang " + invalid},
 		{"an unknown member", prom(`,"time":{}`), "/time " + invalid},
 		{"a member in another case", prom(`,"Chart":{}`), "/Chart " + invalid},
@@ -61,6 +67,18 @@ func TestSavedQuerySpec(t *testing.T) {
 		{"U+0000 in a text", queries("promql", `{"ref":"A","text":"x\u0000"}`), "/queries/0/text savedQueries.text.invalid"},
 		{"65,536 bytes", texts(65_000, 536), ""},
 		{"65,537 bytes", texts(65_000, 537), "/queries savedQueries.text.tooLong"},
+		{"two of TraceQL", queries("traceql", `{"ref":"A","text":"x"},{"ref":"B","text":"x"}`), "/queries " + invalid},
+		{"TraceQL B", queries("traceql", `{"ref":"B","text":"x"}`), "/queries/0/ref " + invalid},
+		{"rate of TraceQL", queries("traceql", `{"ref":"A","text":"x","rate":true}`), "/queries/0/rate " + invalid},
+		{"hidden TraceQL", queries("traceql", `{"ref":"A","text":"x","hidden":false}`), "/queries/0/hidden " + invalid},
+		{"filters of TraceQL", traces(filters(1)), "/filters " + invalid},
+		{"no filters of TraceQL", traces(`,"filters":[]`), "/filters " + invalid},
+		{"a chart of TraceQL", traces(`,"chart":{}`), "/chart " + invalid},
+		{"lines of TraceQL", traces(`,"lines":{}`), "/lines " + invalid},
+		{"traces of PromQL", prom(`,"traces":{}`), "/traces " + invalid},
+		{"traces of LogQL", logs(`,"traces":{"by":"name"}`), "/traces " + invalid},
+		{"a selection", traces(`,"traces":{"sel":"1,2,3,4"}`), "/traces/sel " + invalid},
+		{"a number as by", traces(`,"traces":{"by":1}`), "/traces/by " + invalid},
 		{"rate of LogQL", queries("logql", `{"ref":"A","text":"x","rate":true}`), "/queries/0/rate " + invalid},
 		{"hidden LogQL", queries("logql", `{"ref":"A","text":"x","hidden":false}`), "/queries/0/hidden " + invalid},
 		{"20 filters", prom(filters(20)), ""},
@@ -99,6 +117,24 @@ func TestSavedQuerySpec(t *testing.T) {
 		_, p := ParseSavedQuery([]byte(prom(`,"chart":{"compare":` + string(b) + `}`)))
 		if (p == nil) != ok || p != nil && *p != (FieldError{"/chart/compare", "savedQueries.compare.invalid"}) {
 			t.Errorf("compare %.20q: %+v", text, p)
+		}
+	}
+}
+
+// What a list of traces is by: an attribute that steps are told apart by, as TraceQL writes it.
+func TestSavedQueryBy(t *testing.T) {
+	for by, ok := range map[string]bool{"name": true, "kind": true, "status": true, "resource.service.name": true, "span.http-route": true, "event.a/b": true, "instrumentation.name": true,
+		`resource."a b"`: true, `span."a\"b\\"`: true, `span."\x24x"`: true, `span."日本"`: true, "span." + strings.Repeat("k", 1024): true, "span." + strings.Repeat("k", 1025): false,
+		"": false, " ": false, "duration": false, "trace:id": false, ".service.name": false, "scope.name": false, "parent.a": false, "span.": false, `span.""`: false, "span.a b": false,
+		"span.1a": false, " name": false, "name ": false, "name\n": false, `span."a`: false, `span."a"b"`: false, `span."\q"`: false, "span.`a`": false, "span.'a'": false,
+		"span.a\x00": false, "span.\"a\x00\"": false, "name, kind": false} {
+		b, err := json.Marshal(by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, p := ParseSavedQuery([]byte(`{"lang":"traceql","queries":[{"ref":"A","text":"{ }"}],"traces":{"by":` + string(b) + `}}`))
+		if (p == nil) != ok || p != nil && *p != (FieldError{"/traces/by", SavedQueryInvalid}) {
+			t.Errorf("by %.40q: %+v", by, p)
 		}
 	}
 }

@@ -124,20 +124,33 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
       data-picture=""
       actions={
         <>
-          {selected !== null && grid !== null && (
-            <SelectedTools
-              {...p}
-              grid={grid}
-              sel={selected}
-              onDrop={() => {
-                setDraft(null);
-                if (p.sel !== null) p.onSelect(null, { replace: false });
-              }}
-            />
-          )}
-          {selected === null && canTable && !table && (
-            <span className={cx(styles['hint'])}>{tf('pic.hint')}</span>
-          )}
+          <span className={cx(styles['tools'])}>
+            {selected !== null && grid !== null ? (
+              <SelectedTools
+                isHere={isInTime(grid, selected)}
+                onAdd={p.onAdd && (() => p.onAdd?.(selected))}
+                onZoom={() => {
+                  p.onZoom(selected);
+                }}
+                onDrop={() => {
+                  setDraft(null);
+                  if (p.sel !== null) p.onSelect(null, { replace: false });
+                }}
+              />
+            ) : (
+              <>
+                {canTable && !table && <span className={cx(styles['hint'])}>{tf('pic.hint')}</span>}
+                <span inert aria-hidden="true" className={cx(styles['kept'])}>
+                  <SelectedTools
+                    isHere
+                    onAdd={p.onAdd && nothing}
+                    onZoom={nothing}
+                    onDrop={nothing}
+                  />
+                </span>
+              </>
+            )}
+          </span>
           {canTable && !table && (
             <Tooltip label={tf('pic.table')} placement="bottom end">
               <IconButton
@@ -250,27 +263,25 @@ function selectedWords(p: OfSelection): Head {
   };
 }
 
-/** What can be done with what is selected. */
-function SelectedTools(
-  p: Omit<OfSelection, 'isDraft'> & { readonly onDrop: () => void },
-): JSX.Element {
-  const { sel } = p;
-  const isHere = isInTime(p.grid, sel);
+const nothing = (): void => undefined;
+
+/** What can be done with what is selected. Out of sight it keeps their line free where that is one of its own. */
+function SelectedTools(p: {
+  readonly isHere: boolean;
+  readonly onAdd: (() => void) | null;
+  readonly onZoom: () => void;
+  readonly onDrop: () => void;
+}): JSX.Element {
   return (
-    <span data-selected="" className={cx(styles['selected'])}>
-      {isHere && (
+    <span data-selected={p.onDrop === nothing ? undefined : ''} className={cx(styles['selected'])}>
+      {p.isHere && (
         <>
           {p.onAdd !== null && (
-            <Button variant="ghost" onPress={() => p.onAdd?.(sel)}>
+            <Button variant="ghost" onPress={p.onAdd}>
               {tf('pic.sel.add')}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            onPress={() => {
-              p.onZoom(sel);
-            }}
-          >
+          <Button variant="ghost" onPress={p.onZoom}>
             {tf('pic.sel.zoom')}
           </Button>
         </>

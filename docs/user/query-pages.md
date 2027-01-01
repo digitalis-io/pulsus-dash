@@ -16,8 +16,8 @@ The buttons stand in the same order on each page:
 |---|---|
 | **↶ Undo** | Takes back the last change of the query, pressed or typed. `Ctrl+Z` does too, and `Ctrl+Shift+Z` does it again |
 | **Clear** | Begins anew. Undo brings the query back |
-| **Saved** | Your saved queries and the shared ones. Metrics and logs |
-| **Save** | Keeps the query under a name. Metrics and logs |
+| **Saved** | Your saved queries and the shared ones, each page its own |
+| **Save** | Keeps the query under a name |
 | **Create alert** | Opens a new alert rule with the query. Metrics and logs |
 | **Share** | A link to what you see, with the time fixed if you like |
 | **Run** | Runs what you typed into the text. It is blue when that is another query than the one that shows, and pale otherwise |

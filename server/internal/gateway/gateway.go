@@ -90,6 +90,8 @@ type Deps struct {
 	// Retention is the retention class service (#641); nil (or a zero Org) answers its routes
 	// with 503.
 	Retention RetentionPolicies
+	// AuditLog reads the audit log (#992); nil (or a zero Org) answers its routes with 503.
+	AuditLog core.AuditLog
 	// ContactPoints is the contact-point service; nil (or a zero Org) answers every contact-point
 	// route with 503.
 	ContactPoints core.ContactPoints
@@ -131,6 +133,8 @@ type Deps struct {
 	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
 	// unchanged to their services (tests set a restricted one).
 	Scope func(core.Principal) core.DataScope
+	// Refused is told of each caller whose role or token isn't enough, as the log is; it must not wait for anything. Nil is nobody.
+	Refused func(core.Refusal)
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
 	// PushKey is the organisation's VAPID public key, 65 bytes (#662: push.PublicKey); nil (or a
@@ -144,6 +148,10 @@ type Deps struct {
 	HTTP2Limits HTTP2Limits
 	// traces are the bounds in time of one trace (T06-031); only tests set them.
 	traces traceTimes
+	// Stopping ends when the process begins to stop: an export of the audit log, which may take an hour, is cut then (#992). nil never ends.
+	Stopping context.Context //nolint:containedctx // the life of the process, not of a call
+	// audits are the bounds in time of an export of the audit log; only tests set them.
+	audits auditTimes
 }
 
 // HTTP2Limits are the client's range requests in flight over a multiplexed connection: in total,
@@ -216,6 +224,7 @@ func New(d Deps) http.Handler {
 	(&libraryRoutes{d: d}).mount(r)
 	(&policyRoutes{d: d}).mount(r)
 	(&retentionRoutes{d: d}).mount(r)
+	(&auditRoutes{d: d}).mount(r)
 	(&pushKeyRoutes{d: d}).mount(r)
 	badRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError

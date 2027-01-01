@@ -49,6 +49,10 @@
   --section-hue: var(--section-hue-6);
 }
 
+.section[data-hue='none'] {
+  --section-hue: var(--text-muted);
+}
+
 /* The hue over the whole tray (after), and its hairline ring (before). */
 .section::before,
 .section::after {
@@ -292,6 +296,7 @@
    stands in it as a card of its own. */
 .section[data-padded] .sectionBody {
   margin: 0 var(--border-hairline) var(--border-hairline);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   background: var(--surface-1);
   padding: var(--space-2) var(--size-board-gap) var(--space-2);
 }
@@ -314,18 +319,31 @@
   visibility: hidden;
 }
 
-/* On a phone the tools of a chart go on a line of their own where they have no room beside the title. */
-@media (width < 480px) {
-  .section[data-filled][data-padded] .sectionBar {
+@media (width < 800px) {
+  .section[data-wrapped] .sectionBar,
+  .section[data-wrapped] .sectionActions {
     flex-wrap: wrap;
-    row-gap: 0;
   }
 
-  .section[data-filled][data-padded] .sectionCount {
-    flex: 1 1 0;
+  /* In line with the title where they are under it. */
+  .section[data-wrapped] .sectionActions {
+    flex: 1 1 auto;
+    padding-inline-start: var(--space-1);
   }
+}
 
-  .section[data-filled][data-padded] .sectionActions {
-    flex: 0 1 auto;
-  }
+/* The tools of a chart go on a line of their own where they have no room beside the title. */
+.section[data-filled][data-padded] .sectionBar {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+/* Tools can go by its width. */
+.section[data-filled][data-padded] .sectionHeader {
+  container-type: inline-size;
+}
+
+/* It takes the room that is left, and never sends them there. */
+.section[data-filled][data-padded] .sectionCount {
+  flex: 1 1 0;
 }

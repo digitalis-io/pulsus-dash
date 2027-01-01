@@ -50,6 +50,7 @@ export const silenceMessages = {
   // The list.
   title: 'Silences',
   new: 'New silence',
+  actions: 'Actions for silences',
   loading: 'Loading silences…',
   failed: 'The silences could not be read. Some alerts may be silenced all the same.',
   old: 'The silences could not be read again. This is as of {time}.',

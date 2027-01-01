@@ -4,6 +4,7 @@
  */
 import { useId, useState, type JSX } from 'react';
 import { ToggleButton } from 'react-aria-components';
+import { HUES } from '../../../alerts/hues';
 import { useActs } from '../../../alerts/silences/acts';
 import { atOnceText, isLater, saveLabel } from '../../../alerts/silences/label';
 import { useNow, useSilences } from '../../../alerts/silences/reads';
@@ -104,8 +105,10 @@ export function QuickSilence(p: {
         <div className={cx(styles['quickLeft'])}>
           <div className={cx(styles['quickFields'])}>
             <Tray
-              icon="clock"
+              isFilled
+              hue={HUES.time}
               title={ts('form.long')}
+              name="long"
               level={3}
               right={
                 // Not the browser's own: the times below are easily taken for those of the wall clock.
@@ -162,8 +165,10 @@ export function QuickSilence(p: {
               )}
             </Tray>
             <Tray
-              icon="message"
+              isFilled
+              hue={HUES.reason}
               title={ts('form.why')}
+              name="why"
               level={3}
               right={<WhyNeeded saving={saving} />}
             >
@@ -177,7 +182,7 @@ export function QuickSilence(p: {
             atOnce={atOnceText(when, now, true)}
           />
         </div>
-        <Tray icon="tag" title={ts('form.what')} level={3} className={cx(styles['quickWhat'])}>
+        <Tray isFilled hue={HUES.labels} title={ts('form.what')} name="what" level={3}>
           <div
             className={cx(styles['lines'])}
             role="group"

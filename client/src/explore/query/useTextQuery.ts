@@ -112,7 +112,8 @@ export interface Whole {
   readonly subscribe: (l: () => void) => () => void;
 }
 const ONE_FIELD = { is: '', all: [''] } as const;
-const TEXT_ALONE: Whole = {
+/** A page that asks for nothing but its text. */
+export const TEXT_ALONE: Whole = {
   textOf: (whole) => whole,
   withText: (_, text) => text,
   moved: () => undefined,

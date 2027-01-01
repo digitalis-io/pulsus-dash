@@ -347,6 +347,78 @@ test.describe('e2e:traces-find', () => {
       expect(await found()).toEqual([]);
     });
 
+  for (const width of [390, 500, 640, 700, 768, 1024])
+    test(`with a selection nothing is wider than ${String(width)} px, and its buttons are in sight`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const at = (h: number, m: number) => Date.UTC(2026, 10, 18, h, m);
+      await shown(page, `&sel=${[at(14, 20), at(14, 35), 2 ** 31, 2 ** 33].join(',')}`);
+      const card = page.locator('[data-picture]');
+      await expect(card.getByRole('button', { name: 'Zoom to this time' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const right = await page
+        .getByRole('main')
+        .evaluate((el) =>
+          Math.max(
+            ...[...el.querySelectorAll('section')].map((e) => e.getBoundingClientRect().right),
+          ),
+        );
+      expect(right).toBeLessThanOrEqual(width);
+      // Beside the open menu the app's header has too little room between 480 and 700 px, on every page.
+      if (width < 480 || width >= 700)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+      const room = await card.evaluate((el) => {
+        const edge = el.getBoundingClientRect();
+        const all = [...el.querySelectorAll('h2, button')].map((b) => b.getBoundingClientRect());
+        return {
+          isIn: all.every((b) => b.left >= edge.left && b.right <= edge.right),
+          hits: all.some((a, i) =>
+            all
+              .slice(i + 1)
+              .some(
+                (b) =>
+                  a.left < b.right - 1 &&
+                  b.left < a.right - 1 &&
+                  a.top < b.bottom - 1 &&
+                  b.top < a.bottom - 1,
+              ),
+          ),
+        };
+      });
+      expect(room).toEqual({ isIn: true, hits: false });
+    });
+
+  for (const width of [400, 560, 768, 1024, 1440])
+    test(`a level drag at ${String(width)} px selects one row, and the picture stays where it is`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await shown(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const before = await picture(page).boundingBox();
+      if (before === null) throw new Error('no picture');
+      const y = before.y + before.height * 0.5;
+      await page.mouse.move(before.x + before.width * 0.4, y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + before.width * 0.8, y, { steps: 6 });
+      await expect(page.locator('[data-selected]')).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      // Once more, for what moved under the pointer.
+      await page.mouse.move(before.x + before.width * 0.9, y);
+      await page.mouse.up();
+      await expect.poll(() => searchOf(page)['sel']).toBeDefined();
+      const [, , min, max] = (searchOf(page)['sel'] ?? '').split(',').map(Number);
+      expect((max ?? 0) / (min ?? 1)).toBe(2);
+      await expect(page.getByRole('heading', { name: 'Traces in the selection' })).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      await page.getByRole('button', { name: 'Drop the selection' }).click();
+      await expect(page.locator('[data-selected]')).toHaveCount(0);
+      expect(await picture(page).boundingBox()).toEqual(before);
+    });
+
   test('on a phone all is under each other, and nothing is wider than the window', async ({
     page,
   }) => {

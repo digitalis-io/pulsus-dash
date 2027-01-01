@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.79-rc · 2027-01-01 |
+| **Version** | 1.84-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -112,8 +112,8 @@ conventions of §4.0.
 | [ENT-014](../product/11-enterprise.md#ent-014--group-to-team-and-role-mapping) | §4.2 `idp_group_mappings`; `grants.source='idp'` read-only | `itest:idp-managed-grants` |
 | [ENT-015](../product/11-enterprise.md#ent-015--api-tokens) | §4.2 `api_tokens.expires_at NOT NULL`, `permissions`, `scope_id` | `itest:token-expiry-scope` |
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.2 `kiosks`, `kiosk_pairings` | `itest:kiosk-pairing` |
-| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email` |
-| [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `bench:pg-audit-filter` (10⁴ events, ≤ 50 ms) |
+| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds` |
+| [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `itest:audit-filter`; `itest:audit-filter-model`; `bench:pg-audit-filter` (2 × 10⁵ events, 13 and 84 months, ≤ 50 ms) |
 | [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors` | `itest:audit-export-cursor` |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.1 RLS on every table (from #59: `orgs`, `tenant_bindings`; from #61: `folders`, `boards`, `board_versions`, `audit_events` and its partitions, `audit_chain_heads`, `stars`, `recent_views`; from #64: `annotations`; partial, roadmap Table 2.1c); §4.11 drop-partition retention; T11-001 no extensions | `itest:rls-isolation`; `itest:retention-drop`; `itest:no-extensions` (vanilla PG 15) |
 | [ENT-021](../product/11-enterprise.md#ent-021--large-artefacts-in-optional-object-storage) | §4.15 object references with `lo_blobs` fallback | `itest:object-store-fallback` |
@@ -476,13 +476,13 @@ back as it was sent, while `jsonb` would write a number like 1e-16383 out in ful
   version, checked under the board's row lock and after the ETag. An unchanged spec writes neither version nor record.
 - *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
 
-**Saved queries (migration 54, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
+**Saved queries (migrations 54 and 58, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
 stands in the row.
 
 ```sql
 CREATE TABLE saved_queries (org_id uuid, id uuid, uid text NOT NULL,
   owner_id uuid,                        -- whose Personal area it is in; null: Shared
-  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql')),
+  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql','traceql')),
   created_by_kind text NOT NULL, created_by uuid,  -- who made it; written once
   spec jsonb NOT NULL, etag bigint NOT NULL,       -- etag: the time in ms at the create, then +1 for each change
   updated_at timestamptz NOT NULL DEFAULT now(), updated_by_kind text NOT NULL, updated_by uuid,
@@ -1667,7 +1667,16 @@ visible event, which may be below the retention floor (T11-010).
 - *Mask.* E-mail addresses MUST be masked before the lock and the hash: in `diff`, `[redacted-email]` stands for every string at or below `to`, `cc`, `from`, `email` and
   `username` in the settings of a contact point's integration, by its place, and in every diff for what the pattern of T18-024 finds; `[redacted-hash]` stands for `relay` and `binding` there, since those of e-mail and Jira are hashes over the account that a guess could confirm. In free text an address that the pattern doesn't find stays (`root@mailhost`). Events from before can't be
   changed, so an answer with a diff masks it again.
+- *Address.* `ip` MUST be the client's address as the sign-in counts it (ADR-0089): the peer's, or behind a listed proxy the last forwarded one that isn't a proxy. An address that a client can choose MUST NOT be stored, so there is none while
+  `server.trusted_proxies` isn't set; commands and the server's own work have none.
+- *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
+  all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
+- *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
+  actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
+  Shared isn't enough: a board's deletion MUST have been everybody's to see (T11-031), and a folder's has a diff. A filter by the uid of a board, folder, contact point or saved query means the thing in Shared that has it now, and is the same for every reader. Labels of alerts
+  in a diff, and the names of rules and incidents, MUST be masked by the redaction policy (T18-024) as their own API masks them; if it can't be used they are withheld.
+- *Export (ENT-018).* `audit.export` MUST be committed before anything is read, and the export has what is older than it, page by page, by the same rule as any answer. Access MUST be asked for again at each page. A filter by a uid means one thing for the whole export. One that can't be finished MUST be cut, and every form of the file MUST say itself that it is whole, since not every way to the caller shows a cut. A server that stops cuts it at once.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
 - The SIEM exporter (ENT-019) reads by `(org_id, at, id)` after `audit_export_cursors` and is
@@ -2744,3 +2753,7 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |
 | 1.78-rc | 2027-01-01 | Migration 56: §4.6 `notify_alerts.unseen` (T16-003) |
 | 1.79-rc | 2027-01-01 | #992 (migration 57): §4.7 `audit_events.subject_id`, `subject_version` and four indexes; T11-017 the subject, the fields in the hash, the mask, the list of actions; T11-013 note on the builds |
+| 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log, and what an answer withholds; §3 ENT-018 its tests |
+| 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
+| 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
+| 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |

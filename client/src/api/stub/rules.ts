@@ -278,6 +278,8 @@ function existingPanelLink(
 export class StubRules {
   private readonly rules = new Map<string, Stored>();
   private readonly states = new Map<string, StubRuleState>();
+  /** What manages a rule from its source. */
+  private readonly managed = new Map<string, string>();
   /** Idempotency-Keys of creates (#629): the canonical spec each was sent with and its rule. */
   private readonly keys = new Map<string, { readonly canon: string; readonly answer: AlertRule }>();
   /** The batches' keys (#527): their specs and their answers, in request order. */
@@ -328,7 +330,8 @@ export class StubRules {
     }
   }
 
-  private summary(r: Stored): AlertRuleSummary {
+  private summary(r: Stored): AlertRuleSummary & { readonly managedBy?: string } {
+    const managedBy = this.managed.get(r.uid);
     return {
       uid: r.uid,
       title: r.spec.title,
@@ -339,6 +342,7 @@ export class StubRules {
       updatedBy: { kind: 'local', name: this.author() },
       links: { count: (r.spec.links ?? []).length },
       paused: r.paused,
+      ...(managedBy === undefined ? {} : { managedBy }),
     };
   }
 
@@ -375,6 +379,7 @@ export class StubRules {
   }
 
   private rule(r: Stored): AlertRule {
+    const lastEvalAt = this.states.get(r.uid)?.lastEvalAt;
     return {
       ...this.summary(r),
       etag: String(r.etag),
@@ -382,6 +387,7 @@ export class StubRules {
       schemaVersion: r.spec.queries.some((q) => q.scrapeMs !== undefined) ? 2 : 1,
       spec: structuredClone(r.spec),
       folder: ROOT_FOLDER.uid,
+      ...(lastEvalAt === undefined ? {} : { lastEvalAt }),
       linkStatus: this.evals(r.spec).map(({ link: l, ev }) => {
         const title = this.boardTitle(l.board);
         return {
@@ -1030,15 +1036,23 @@ export class StubRules {
     return { items, next: all.length > limit && last !== undefined ? key(last) : null };
   }
 
-  /** Adds each spec that passes a save's checks (the `pulsus-dash.stub.rules` hook). */
-  seed(specs: readonly unknown[]): void {
-    for (const spec of specs) {
+  /**
+   * Adds each spec that passes a save's checks (the `pulsus-dash.stub.rules` hook), with what is in its place in `states`
+   * (`pulsus-dash.stub.ruleStates`).
+   */
+  seed(specs: readonly unknown[], states: readonly unknown[]): void {
+    specs.forEach((spec, i) => {
       try {
-        this.create(spec as AlertRuleSpec);
+        const { uid } = this.create(spec as AlertRuleSpec);
+        const { managedBy, ...state } = (states[i] ?? {}) as Partial<StubRuleState> & {
+          readonly managedBy?: string;
+        };
+        if (state.state !== undefined) this.setState(uid, state as StubRuleState);
+        if (managedBy !== undefined) this.managed.set(uid, managedBy);
       } catch {
         // A spec the save refuses is skipped.
       }
-    }
+    });
   }
 
   preview(
