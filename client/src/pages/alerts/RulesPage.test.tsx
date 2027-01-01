@@ -14,6 +14,7 @@ import {
 } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { requestTimeout } from '../../data/requestTimeout';
+import { installResizeObserver, resizeOf } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../test/renderApp';
 import { dataNote, RuleStateTag } from './RulesPage';
 
@@ -657,7 +658,7 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
         );
       });
 
-      await user.click(screen.getByRole('button', { name: /Kind$/ }));
+      await user.click(screen.getByRole('button', { name: /^Kind/ }));
       await user.click(await screen.findByRole('option', { name: 'Absence' }));
       await waitFor(() => {
         expect(list).toHaveBeenLastCalledWith(
@@ -665,7 +666,7 @@ describe('Rules room filters (#529 §3.6, ALR-102)', () => {
           expect.anything(),
         );
       });
-      await user.click(screen.getByRole('button', { name: /Severity$/ }));
+      await user.click(screen.getByRole('button', { name: /^Severity/ }));
       await user.click(await screen.findByRole('option', { name: /SEV1/ }));
       await waitFor(() => {
         expect(list).toHaveBeenLastCalledWith(
@@ -962,5 +963,72 @@ describe('Rules room export and managed rows (#672 §4.3, ALR-103)', () => {
     });
     expect(locationOf(router)).toBe(at);
     expect(get).not.toHaveBeenCalled();
+  });
+});
+
+describe('Rules room: as the boards (T08 §4.7)', () => {
+  /** jsdom has no layout: the page is as wide as is said. */
+  const wide = (px: number): void => {
+    const page = document.querySelector('[data-rule-filters]')?.closest<HTMLElement>('[data-page]');
+    if (page == null) throw new Error('no page');
+    Object.defineProperty(page, 'clientWidth', { value: px, configurable: true });
+    act(() => {
+      resizeOf(page, px, 600);
+    });
+  };
+
+  it('has only the columns that there is room for, and a note reaches across them', async () => {
+    installResizeObserver();
+    const api = new StubApi();
+    const { uid } = await api.createAlertRule({ ...SPEC, kind: 'threshold' });
+    api.setStubRuleState(uid, { state: 'firing', counts: { firing: 1 }, lastEvalStatus: 'noData' });
+    renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+    const all = [
+      'Rule',
+      'State',
+      'Last evaluated',
+      'Kind',
+      'Severity',
+      'Owner team',
+      'Links',
+      'Version',
+      'Updated',
+      'Silence',
+    ];
+    expect(heads()).toEqual(all);
+    const left = (...gone: string[]) => all.filter((h) => !gone.includes(h));
+    for (const [px, expected] of [
+      [1180, all],
+      [900, left('Kind', 'Version')],
+      [763, left('Kind', 'Version', 'Updated', 'Last evaluated')],
+      [507, ['Rule', 'State', 'Severity', 'Silence']],
+      [341, ['Rule', 'State', 'Severity']],
+    ] as const) {
+      wide(px);
+      expect(heads()).toEqual(expected);
+      const row = document.querySelector(`[data-rule-row="${uid}"]`);
+      expect(row?.children).toHaveLength(expected.length);
+      expect(document.querySelector(`[data-rule-note="${uid}"] td`)).toHaveAttribute(
+        'colspan',
+        String(expected.length),
+      );
+    }
+  });
+
+  it('names a filter as it reads, and has its actions in the order of the other pages', async () => {
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    renderApp('/t/demo/alerts/rules?severity=SEV2', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    expect(screen.getByRole('button', { name: 'Kind All' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Severity .* SEV2$/ })).toBeInTheDocument();
+    const actions = screen.getByRole('group', { name: 'Actions for rules' });
+    expect([...actions.children].map((a) => a.textContent)).toEqual([
+      'Import',
+      'Export',
+      'New rule',
+    ]);
   });
 });

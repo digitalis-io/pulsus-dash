@@ -1,13 +1,5 @@
 /** What the pages and forms of silences have in common: a section, icons, and the tokens of a scope. */
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type HTMLAttributes,
-  type JSX,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useLayoutEffect, useRef, type HTMLAttributes, type JSX, type ReactNode } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import type { SilenceRef, SilenceScope } from '../../../api/silences';
 import { tokensOf, type Names, type Token } from '../../../alerts/silences/scope';
@@ -92,26 +84,6 @@ export function valueOf(start: number, now: number) {
     'aria-valuemin': Math.min(value, 0),
     'aria-valuemax': Math.max(value, 366 * DAY_MIN),
   };
-}
-
-/** The width of an element, `fallback` until it has one. */
-export function useWidth(ref: RefObject<HTMLElement | null>, fallback: number): number {
-  const [width, setWidth] = useState(fallback);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (el === null) return undefined;
-    const read = (): void => {
-      if (el.clientWidth > 0) setWidth(el.clientWidth);
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const o = new ResizeObserver(read);
-    o.observe(el);
-    return () => {
-      o.disconnect();
-    };
-  }, [ref]);
-  return width;
 }
 
 const TOKEN_PIC: Readonly<Record<Token['kind'], Glyph>> = {

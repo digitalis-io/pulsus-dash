@@ -66,6 +66,7 @@ import styles from './Alerts.module.css';
 import { download } from './download';
 import { FilterCombo } from './FilterCombo';
 import { ImportDialog } from './ImportDialog';
+import { useWidth } from './shared/useWidth';
 import { relativeTime } from './shared/relativeTime';
 import { ManagedBadge } from './ManagedBadge';
 import { SilenceButton } from './silences/SilenceButton';
@@ -237,6 +238,19 @@ function healthOf(rule: AlertRuleListItem): State {
   return state === undefined ? 'unknown' : RULE_STATE_HEALTH[state];
 }
 
+/** How wide the page must be for each column that isn't always there, in px: those that say least go first. */
+const ROOM = {
+  kind: 1066,
+  version: 1066,
+  updated: 898,
+  evaluated: 798,
+  links: 686,
+  team: 558,
+  silence: 372,
+} as const;
+/** Below this the columns that stay are narrower, so that the title has a part of it. */
+const NARROW = 446;
+
 function kindLabel(kind: string): string {
   return kind === 'absence' ? ta('alerts.kind.absence') : ta('alerts.kind.threshold');
 }
@@ -252,6 +266,11 @@ export function RulesPage(): JSX.Element {
   const mayWrite = useCan('alert.rule.write');
   const maySilence = useCan('alert.silence');
   const searchRef = useRef<HTMLInputElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const width = useWidth(page, Infinity);
+  const has = (c: keyof typeof ROOM): boolean =>
+    width >= ROOM[c] && (c !== 'silence' || maySilence);
+  const columns = 3 + Object.keys(ROOM).filter((c) => has(c as keyof typeof ROOM)).length;
 
   // `/` focuses the search (§4.5), outside text fields.
   useEffect(() => {
@@ -435,7 +454,11 @@ export function RulesPage(): JSX.Element {
           </>
         }
       >
-        <table className={cx(listTable, styles['ruleTable'])} aria-label={ta('alerts.rules.title')}>
+        <table
+          className={cx(listTable, styles['ruleTable'])}
+          aria-label={ta('alerts.rules.title')}
+          data-narrow={width < NARROW ? '' : undefined}
+        >
           <thead>
             <tr>
               <th scope="col" className={cx(styles['colTitle'])}>
@@ -444,20 +467,40 @@ export function RulesPage(): JSX.Element {
               <th scope="col" className={cx(styles['colState'])}>
                 {ta('alerts.rules.columns.state')}
               </th>
-              <th scope="col">{ta('alerts.rules.columns.evaluated')}</th>
-              <th scope="col" className={cx(styles['colKind'])}>
-                {ta('alerts.rules.columns.kind')}
-              </th>
+              {has('evaluated') && (
+                <th scope="col" className={cx(styles['colEvaluated'])}>
+                  {ta('alerts.rules.columns.evaluated')}
+                </th>
+              )}
+              {has('kind') && (
+                <th scope="col" className={cx(styles['colKind'])}>
+                  {ta('alerts.rules.columns.kind')}
+                </th>
+              )}
               <th scope="col" className={cx(styles['colSeverity'])}>
                 {ta('alerts.rules.columns.severity')}
               </th>
-              <th scope="col">{ta('alerts.rules.columns.team')}</th>
-              <th scope="col">{ta('alerts.rules.columns.links')}</th>
-              <th scope="col" className={cx(styles['colVersion'])}>
-                {ta('alerts.rules.columns.version')}
-              </th>
-              <th scope="col">{ta('alerts.rules.columns.updated')}</th>
-              {maySilence && (
+              {has('team') && (
+                <th scope="col" className={cx(styles['colTeam'])}>
+                  {ta('alerts.rules.columns.team')}
+                </th>
+              )}
+              {has('links') && (
+                <th scope="col" className={cx(styles['colLinks'])}>
+                  {ta('alerts.rules.columns.links')}
+                </th>
+              )}
+              {has('version') && (
+                <th scope="col" className={cx(styles['colVersion'])}>
+                  {ta('alerts.rules.columns.version')}
+                </th>
+              )}
+              {has('updated') && (
+                <th scope="col" className={cx(styles['colUpdated'])}>
+                  {ta('alerts.rules.columns.updated')}
+                </th>
+              )}
+              {has('silence') && (
                 <th scope="col" className={cx(styles['colSilence'])}>
                   <span className={cx(styles['srOnly'])}>{ta('alerts.rules.columns.silence')}</span>
                 </th>
@@ -507,40 +550,55 @@ export function RulesPage(): JSX.Element {
                   <td>
                     <RuleStateTag rule={r} />
                   </td>
-                  {r.lastEvalAt === undefined || r.state === undefined ? (
-                    <td className={cx(styles['meta'])} data-last-eval="">
-                      {r.state === undefined ? '—' : ta('alerts.rules.never')}
-                    </td>
-                  ) : (
-                    <td
-                      className={cx(styles['meta'])}
-                      data-last-eval=""
-                      title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
-                    >
-                      {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                  {has('evaluated') &&
+                    (r.lastEvalAt === undefined || r.state === undefined ? (
+                      <td className={cx(styles['meta'])} data-last-eval="">
+                        {r.state === undefined ? '—' : ta('alerts.rules.never')}
+                      </td>
+                    ) : (
+                      <td
+                        className={cx(styles['meta'])}
+                        data-last-eval=""
+                        title={`${formatDate(r.lastEvalAt, timeZone)}, ${formatTime(r.lastEvalAt, timeZone)}`}
+                      >
+                        {relativeTime(r.lastEvalAt, r.readAt, timeZone)}
+                      </td>
+                    ))}
+                  {has('kind') && (
+                    <td>
+                      <span className={cx(styles['kindTag'])} data-kind={r.kind}>
+                        {kindLabel(r.kind)}
+                      </span>
                     </td>
                   )}
                   <td>
-                    <span className={cx(styles['kindTag'])} data-kind={r.kind}>
-                      {kindLabel(r.kind)}
-                    </span>
-                  </td>
-                  <td>
                     <SeverityTag severity={r.severity} />
                   </td>
-                  <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
-                    {r.ownerTeam ?? '—'}
-                  </td>
-                  <td>
-                    <LinkCell links={r.links} />
-                  </td>
-                  <td className={cx(styles['meta'], styles['mono'])}>
-                    {ta('alerts.rules.version', { n: r.version })}
-                  </td>
-                  <td className={cx(styles['meta'])} data-relative-time="" title={r.updatedBy.name}>
-                    {relativeTime(ms, r.readAt, timeZone)}
-                  </td>
-                  {maySilence && (
+                  {has('team') && (
+                    <td className={cx(styles['meta'], styles['mono'])} data-owner-team="">
+                      {r.ownerTeam ?? '—'}
+                    </td>
+                  )}
+                  {has('links') && (
+                    <td>
+                      <LinkCell links={r.links} />
+                    </td>
+                  )}
+                  {has('version') && (
+                    <td className={cx(styles['meta'], styles['mono'])}>
+                      {ta('alerts.rules.version', { n: r.version })}
+                    </td>
+                  )}
+                  {has('updated') && (
+                    <td
+                      className={cx(styles['meta'])}
+                      data-relative-time=""
+                      title={r.updatedBy.name}
+                    >
+                      {relativeTime(ms, r.readAt, timeZone)}
+                    </td>
+                  )}
+                  {has('silence') && (
                     <td className={cx(styles['colSilence'])}>
                       <SilenceButton
                         as="icon"
@@ -555,15 +613,11 @@ export function RulesPage(): JSX.Element {
                   {row}
                   {note !== null && (
                     <tr
-                      className={cx(
-                        styles['noteRow'],
-                        litRow['lit'],
-                        StateEncoding[healthOf(r)].className,
-                      )}
+                      className={cx(styles['noteRow'], StateEncoding[healthOf(r)].className)}
                       data-rule-note={r.uid}
                       data-health={healthOf(r)}
                     >
-                      <td colSpan={maySilence ? 10 : 9} className={cx(litRow['lit'])}>
+                      <td colSpan={columns} className={cx(litRow['lit'])}>
                         {note}
                       </td>
                     </tr>
@@ -588,7 +642,7 @@ export function RulesPage(): JSX.Element {
   }
 
   return (
-    <div className={cx(pages['page'], styles['rulesPage'])}>
+    <div ref={page} className={cx(pages['page'], styles['rulesPage'])} data-page="rules">
       <Bar
         label={ta('alerts.rules.actions')}
         chosen={
