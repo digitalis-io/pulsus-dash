@@ -48,7 +48,8 @@ export const mapMessages = {
   find: 'These traces',
   'find.tip': 'Find the traces that the map is counted from',
   table: 'Table',
-  'table.tip': 'The same as a table (Shift+T)',
+  'table.tip': 'Table: the same in words and numbers (Shift+T)',
+  'map.tip': 'Map: back to the picture (Shift+T)',
   map: 'Map',
   // Choosing an attribute.
   'by.title': 'Tell the steps apart by',
