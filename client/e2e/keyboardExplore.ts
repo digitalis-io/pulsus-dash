@@ -210,7 +210,7 @@ export async function promqlLoop(s: Script): Promise<void> {
     await press('End');
     await press('Space');
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeFocused();
     await s.on('button "Run"');
     await s.on('button "Undo"');
     await expect.poll(() => s.search()['q']).toBe('http_requests_total');
@@ -462,18 +462,19 @@ export async function logqlLoop(s: Script): Promise<void> {
 
     await s.focus('textbox "LogQL query"');
     await press('End');
-    await press('Shift+Enter');
+    await press('Enter');
+    await expect(rows).toHaveCount(30);
     // Nothing else is written than what shows, so Run is pale, and the button before it has the focus.
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
     await s.focus('textbox "LogQL query"');
     await press('End');
     await press('Space');
     await press('Escape');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeFocused();
     await s.on('button "Run"');
-    await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
 
     await s.on('slider "Crosshair: Log volume"', 'ArrowRight');
 
