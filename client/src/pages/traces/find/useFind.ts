@@ -377,8 +377,11 @@ export function useFind(a: {
   readonly by: TraceAttribute | null;
   /** The list was asked for, though the time is long. */
   readonly isLongWanted: boolean;
+  /** Nothing is read for this query. */
+  readonly isStopped: boolean;
 }) {
-  const { scope: s, reading: r, time, sel, by } = a;
+  const { scope: s, reading: r, sel, by } = a;
+  const time = a.isStopped ? null : a.time;
   const isLong = s.to - s.from > LONG && !a.isLongWanted;
   const picture = usePicture(s, r, time);
   const pictureState = stateOf(picture);
@@ -391,7 +394,7 @@ export function useFind(a: {
     pictureState.isOld ? undefined : p,
     pictureState.isOld || pictureState.isReading,
   );
-  const groups = useGroups(s, r, by, !isLong);
+  const groups = useGroups(s, r, by, !isLong && !a.isStopped);
   const { before } = groups;
   const events = useEvents(s);
 

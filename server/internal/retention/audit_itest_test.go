@@ -456,6 +456,22 @@ func TestAuditRetentionConfirm(t *testing.T) {
 		if _, changed, err := h.svc.Set(itestCtx(t), rc(h.a), core.RetentionAudit, 13, fmt.Sprintf("84@%d", ms-23*3_600_000)); err != nil || !changed {
 			t.Errorf("confirmed within a day: %v, %v", changed, err)
 		}
+		// One asks for 25 months while there are 37, another sets 13 meanwhile: what the first one confirms would now be a longer time.
+		h.put(t, h.b, 37)
+		var e *core.RetentionConfirmError
+		if _, _, err := h.svc.Set(itestCtx(t), rc(h.b), core.RetentionAudit, 25, ""); !errors.As(err, &e) {
+			t.Fatal(err)
+		}
+		h.put(t, h.b, 13)
+		for _, confirm := range []string{e.Confirm, "x"} {
+			var now *core.RetentionChangedError
+			if _, changed, err := h.svc.Set(itestCtx(t), rc(h.b), core.RetentionAudit, 25, confirm); changed || !errors.As(err, &now) || now.Class != 13 || h.months(t, h.b) != within(13) {
+				t.Errorf("confirmed with %q for another class: %v, %v, %d are seen", confirm, changed, err, h.months(t, h.b))
+			}
+		}
+		if _, changed, err := h.svc.Set(itestCtx(t), rc(h.b), core.RetentionAudit, 25, ""); err != nil || !changed {
+			t.Errorf("a longer one without a confirmation: %v, %v", changed, err)
+		}
 	})
 }
 

@@ -30,12 +30,14 @@ afterEach(() => {
 const R = 'rate(http_requests_total[w])';
 const G = 'http_requests_in_flight';
 const steps = () => screen.findByRole('list', { name: /^Functions of the query/ });
-const field = async (name: string | RegExp) => within(await steps()).findByRole('button', { name });
+/** A field by what it is, which its value follows. */
+const field = async (name: string) =>
+  within(await steps()).findByRole('button', { name: (all) => all.startsWith(`${name}: `) });
 const input = async (name: string) => within(await steps()).findByRole('textbox', { name });
 const long = (s: string) => s.replaceAll('[w]', '[$__rate_interval]');
 
 /** Opens a field, and chooses in it. */
-async function choose(name: string | RegExp, option: string | RegExp): Promise<void> {
+async function choose(name: string, option: string | RegExp): Promise<void> {
   const user = userEvent.setup();
   await user.click(await field(name));
   await user.click(
@@ -49,7 +51,7 @@ async function type(name: string, text: string): Promise<void> {
 }
 
 describe('unit:applied-steps values', () => {
-  it.each<readonly [string, string | RegExp, string | RegExp, string]>([
+  it.each<readonly [string, string, string | RegExp, string]>([
     [R, 'Time of rate', '5m', 'rate(http_requests_total[5m])'],
     [R, 'Unit of rate', 'per minute', `${R} * 60`],
     [`sum(${R} * 60)`, 'Unit of rate', 'per second', `sum(${R})`],
@@ -136,7 +138,7 @@ describe('unit:applied-steps values', () => {
     await waitFor(() => {
       expect(p.text()).toMatch(/@ 17698\d{5}\)$/);
     });
-    expect(await field('Moment')).toHaveAccessibleDescription('2026-01-31 14:00');
+    expect(await field('Moment')).toHaveAccessibleName('Moment: 2026-01-31 14:00');
   });
 
   it('by some labels, or by all but some; several without closing', async () => {
@@ -175,7 +177,7 @@ describe('unit:applied-steps the limit of a bucket', () => {
   ])('%s says so, and keeps it', async (q, says, more, want) => {
     const p = await openProm(long(q));
     const labels = await field('Labels of sum');
-    expect(labels).toHaveAccessibleDescription(says);
+    expect(labels).toHaveAccessibleName(`Labels of sum: ${says}`);
     if (want === '') return;
     await user.click(labels);
     await tick(more);
@@ -196,7 +198,7 @@ describe('unit:applied-steps the limit of a bucket', () => {
   });
   it('isn’t shown under the percentile that needs it', async () => {
     const p = await openProm(long(`histogram_quantile(0.95, sum by (le) (${H}))`));
-    expect(await field('Labels of sum')).toHaveAccessibleDescription('all together');
+    expect(await field('Labels of sum')).toHaveAccessibleName('Labels of sum: all together');
     await user.click(await field('Labels of sum'));
     expect(screen.queryByRole('option', { name: 'le' })).toBeNull();
     await tick('route');
@@ -230,7 +232,7 @@ describe('unit:applied-steps one side of two', () => {
     await openProm(`sum(${G}) / sum(payments_pool_waiting)`);
     await user.click(
       (
-        await within(await steps()).findAllByRole('button', { name: 'Labels of sum' })
+        await within(await steps()).findAllByRole('button', { name: /^Labels of sum: / })
       )[0] as Element,
     );
     expect(await screen.findByRole('dialog')).toHaveTextContent(
@@ -348,7 +350,7 @@ describe('unit:two-metrics', () => {
     await user.click(await within(dialog).findByRole('option', { name: /^cache_misses_total/ }));
     await waitText(p, 'rate(cache_hits_total[w]) / rate(cache_misses_total[w]) * 100');
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await field('How they pair')).toHaveAccessibleDescription('9 of 9');
+    expect(await field('How they pair')).toHaveAccessibleName('How they pair: 9 of 9');
   });
 
   it('says before the press how many have a partner, and after it', async () => {
@@ -464,7 +466,9 @@ describe('unit:two-metrics a label of another metric', () => {
       await user.click(await within(dialog).findByRole('option', { name: /^firmware/ }));
     }
     await waitText(p, `rate(press_strokes_total[w]) * on (press) ${LENT}`);
-    expect(await field('Labels of group_left')).toHaveAccessibleDescription('firmware');
+    expect(await field('Labels of group_left')).toHaveAccessibleName(
+      'Labels of group_left: firmware',
+    );
     search('function', 'group_left');
     expect(rows('function')).toEqual(['group_left, a label from another metric, on']);
   });
@@ -554,9 +558,9 @@ describe('unit:applied-steps labels made of others', () => {
   it('a part of one, with what it gives', async () => {
     const p = await openProm('node_memory_free_bytes');
     const { user, dialog } = await ask('label_replace', /^label_replace, /);
-    await user.click(within(dialog).getByRole('button', { name: 'From' }));
+    await user.click(within(dialog).getByRole('button', { name: /^From: / }));
     await user.click(await screen.findByRole('option', { name: 'instance' }));
-    await user.click(await screen.findByRole('button', { name: 'Part' }));
+    await user.click(await screen.findByRole('button', { name: /^Part: / }));
     await user.click(await screen.findByRole('option', { name: 'up to the :' }));
     expect(await screen.findByText(/^(10\.0\.\d\.\d+):9100 gives \1$/)).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'New label' }), 'host{Enter}');
@@ -574,9 +578,9 @@ describe('unit:applied-steps labels made of others', () => {
   it('a pattern that only the database can read is taken, one that is none isn’t', async () => {
     const p = await openProm('node_memory_free_bytes');
     const { user, dialog } = await ask('label_replace', /^label_replace, /);
-    await user.click(within(dialog).getByRole('button', { name: 'From' }));
+    await user.click(within(dialog).getByRole('button', { name: /^From: / }));
     await user.click(await screen.findByRole('option', { name: 'instance' }));
-    await user.click(await screen.findByRole('button', { name: 'Part' }));
+    await user.click(await screen.findByRole('button', { name: /^Part: / }));
     await user.click(await screen.findByRole('option', { name: 'a pattern' }));
     await user.type(screen.getByRole('textbox', { name: 'New label' }), 'host');
     const pattern = await screen.findByRole('textbox', { name: 'Pattern' });
@@ -618,7 +622,7 @@ describe('unit:pattern-form', () => {
     const user = userEvent.setup();
     const { p, text } = await open();
     if (how !== 'contains') {
-      await user.click(screen.getByRole('button', { name: 'How it fits' }));
+      await user.click(screen.getByRole('button', { name: /^How it fits: / }));
       await user.click(await screen.findByRole('option', { name: how }));
     }
     fireEvent.change(text, { target: { value: words } });

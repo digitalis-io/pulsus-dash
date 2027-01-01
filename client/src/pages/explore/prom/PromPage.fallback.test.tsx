@@ -135,7 +135,7 @@ describe('Explore › Metrics fallback', () => {
     expect(textbox()).toHaveValue('up');
     // A press on what was typed gives the query that runs already.
     setDraft('max(up)');
-    fireEvent.click(await screen.findByRole('button', { name: /^max, .*, on$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take max out' }));
     await waitFor(() => {
       expect(textbox()).toHaveValue('up');
     });

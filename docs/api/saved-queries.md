@@ -2,7 +2,7 @@
 
 These examples use `$PULSUSIX`, `$HEADERS` and `api` from [Start here](start-here.md).
 
-A **saved query** is what the page for metrics (PromQL) or for logs (LogQL) shows, kept under a name: the queries, the filters over them and how
+A **saved query** is what the page for metrics (PromQL), for logs (LogQL) or for traces (TraceQL) shows, kept under a name: the queries, the filters over them and how
 they are drawn. The time range isn't part of it.
 
 It is in one of two areas:
@@ -71,7 +71,7 @@ api "$PULSUSIX/api/dash/v1/saved-queries?lang=promql" | jq '.items[] | {uid, tit
 ```
 
 - The shared ones and your own, the last changed first. There are no pages, and nothing is left out: an area holds at most 500.
-- `lang` is `promql` or `logql`; without it you get both.
+- `lang` is `promql`, `logql` or `traceql`; without it you get all.
 - `text` is how the first query begins, at most 300 characters, and `queries` is how many there are. Read one to get its `spec`.
 - `private` beside `items` is `false` while nobody has to sign in: then everybody shares one Personal area.
 
@@ -127,12 +127,12 @@ It is gone for good, and its `uid` is free. The mark of a deleted one doesn't fi
 
 | Field | What it says |
 |---|---|
-| `lang` | `promql` or `logql` |
-| `queries` | One to six. `ref` is a letter from `A` to `F`, in ascending order; gaps are fine. LogQL has one, `A` |
+| `lang` | `promql`, `logql` or `traceql` |
+| `queries` | One to six. `ref` is a letter from `A` to `F`, in ascending order; gaps are fine. LogQL and TraceQL have one, `A` |
 | `queries[].text` | The query. All texts together have at most 65,536 bytes |
 | `queries[].rate` | PromQL only. `false` draws a bare counter as it is; otherwise its rate is drawn |
 | `queries[].hidden` | PromQL only. `true`: it is there, and not drawn |
-| `filters` | The filters over the query: `[{"name": "env", "value": "prod"}]`, at most 20, each name once |
+| `filters` | The filters over the query: `[{"name": "env", "value": "prod"}]`, at most 20, each name once. Not for TraceQL |
 | `chart.vis` | PromQL only, as all of `chart`: `line`, `bars`, `heatmap`, `stat`, `barchart`, `pie` or `stateTimeline`. Without it the page chooses |
 | `chart.rankBy` | By what a "top 10" chooses its series: `mean` (the usual), `max`, `p95`, `last`, or `step` for a new choice at each point |
 | `chart.compare` | An earlier time drawn beside the present: `1d`, `1h30m`; from 1 second to 5 years, at most 64 characters |
@@ -141,6 +141,7 @@ It is gone for good, and its `uid` is free. The mark of a deleted one doesn't fi
 | `lines.dedupe` | Repeated lines are shown once: `exact`, `numbers` or `signature` |
 | `lines.view` | `patterns` in place of lines |
 | `lines.baseline` | What patterns are compared with: `prev`, the range before, or `1d`, a day ago. Without it, a week ago |
+| `traces.by` | TraceQL only: what the rows of the list are told apart by, as TraceQL writes it: `name`, `kind`, `status`, or an attribute after `resource.`, `span.`, `event.` or `instrumentation.`, in quotes if need be (`span."a b"`). Without it the page chooses |
 
 For logs:
 
@@ -150,6 +151,16 @@ api "$PULSUSIX/api/dash/v1/saved-queries" -H 'Content-Type: application/json' --
   "spec": {"lang": "logql", "queries": [{"ref": "A", "text": "{app=\"checkout\"} |= \"timeout\""}], "lines": {"order": "oldest", "dedupe": "numbers"}}
 }' > logs.json
 api -X DELETE "$PULSUSIX/api/dash/v1/saved-queries/checkout-timeouts" -H "If-Match: $(jq .etag logs.json)"
+```
+
+For traces. Whether whole requests are looked for or every step is in the text: `nestedSetParent < 0` is the first step of a request.
+
+```sh
+api "$PULSUSIX/api/dash/v1/saved-queries" -H 'Content-Type: application/json' --data-binary '{
+  "uid": "failed-requests", "title": "Failed requests", "area": "shared",
+  "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ nestedSetParent < 0 && status = error }"}], "traces": {"by": "resource.service.name"}}
+}' > traces.json
+api -X DELETE "$PULSUSIX/api/dash/v1/saved-queries/failed-requests" -H "If-Match: $(jq .etag traces.json)"
 ```
 
 ## Your own

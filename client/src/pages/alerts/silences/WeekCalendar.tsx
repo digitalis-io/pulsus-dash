@@ -18,7 +18,8 @@ import { DAY_MIN, dateOf, localOf, momentOf, weekdayOf } from '../../../alerts/s
 import { formatHourMinute } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Pic, Placed, useWidth, valueOf } from './parts';
+import { Pic, Placed, valueOf } from './parts';
+import { useWidth } from '../shared/useWidth';
 import styles from './When.module.css';
 
 /** A phone has room for three days. */

@@ -9,6 +9,7 @@ import { REST_MS } from '../../../explore/lists/rest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   card,
+  field,
   later,
   listApi,
   openProm,
@@ -36,7 +37,7 @@ const page = (items: readonly ListedName[], more: Partial<ListPage<ListedName>> 
 const down = () => Promise.reject(new ApiError('unavailable', 'x'));
 const never = () => new Promise<never>(() => undefined);
 const enter = (kind: 'metric' | 'label' | 'value') => {
-  fireEvent.keyDown(card(kind).querySelector('[data-tray-search]') as Element, { key: 'Enter' });
+  fireEvent.keyDown(field(kind), { key: 'Enter' });
 };
 /** The stub, but `own` for some requests. */
 const withNames = (own: (a: NamesRequest) => Promise<ListPage<ListedName>> | null) =>
@@ -189,7 +190,7 @@ describe('unit:prom-lists-honest labels', () => {
     search('label', 'servi');
     enter('label');
     await waitFor(() => {
-      expect(within(card('value')).getByRole('heading')).toHaveTextContent('service');
+      expect(card('value')).toHaveAccessibleName('Values of service');
     });
   });
 });
@@ -416,5 +417,84 @@ describe('unit:prom-lists-honest the second of two metrics', () => {
     expect(
       await screen.findByRole('option', { name: /^db_seconds/ }, { timeout: 2_000 }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('unit:prom-lists-honest with a metric chosen', () => {
+  /** A source of 6,700 metrics, a hundred a page. */
+  const MANY = Array.from({ length: 6_700 }, (_, i) =>
+    entry(`made_${String(i).padStart(4, '0')}_level`, { type: 'gauge' }),
+  );
+  const large = () =>
+    withNames((a) => {
+      if (a.what !== 'metrics' || a.only !== undefined || a.find !== undefined) return null;
+      const from = Number(a.after ?? 0);
+      return Promise.resolve(
+        page(
+          [
+            ...(from === 0 ? [entry('http_requests_in_flight', { type: 'gauge' })] : []),
+            ...MANY.slice(from, from + 100),
+          ],
+          { total: { n: MANY.length, is: 'exact' }, next: String(from + 100) },
+        ),
+      );
+    });
+
+  it('the list that stands aside isn’t read on: no more requests than choosing took before', async () => {
+    const { api, lists } = large();
+    const p = await openProm(undefined, { api });
+    const calls = () => Object.values(lists).reduce((n, f) => n + f.mock.calls.length, 0);
+    const further = () =>
+      lists.names.mock.calls.filter((c) => c[1].what === 'metrics' && c[1].after !== undefined)
+        .length;
+    /** Until nothing has been asked for half a second. */
+    const quiet = async () => {
+      for (let before = -1; before !== calls();) {
+        before = calls();
+        await later(500);
+      }
+    };
+    await quiet();
+    let [n, pages] = [calls(), further()];
+    await press('metric', /^http_requests_in_flight, /);
+    await waitText(p, 'http_requests_in_flight');
+    await quiet();
+    expect(further()).toBe(pages);
+    expect(calls() - n).toBeLessThanOrEqual(9);
+    const grid = within(card('metric')).getByRole('grid');
+    expect(grid).toHaveAttribute('aria-rowcount', '2');
+    await press('label', /^service,/);
+    await row('value', /^service checkout/);
+    await quiet();
+    [n, pages] = [calls(), further()];
+    await press('value', /^service checkout/);
+    await quiet();
+    expect(further()).toBe(pages);
+    expect(calls() - n).toBeLessThanOrEqual(5);
+  });
+
+  it('no number stands at Labels before those of the metric are there', async () => {
+    const waiting: (() => void)[] = [];
+    const { api } = listApi({
+      facets: async (t, a, s) => {
+        await new Promise<void>((r) => void waiting.push(r));
+        return stubPromBrowse.facets(t, a, s);
+      },
+    });
+    const p = await openProm(undefined, { api });
+    const head = () => card('label').querySelector('h3')?.nextElementSibling?.textContent ?? '';
+    await waitFor(() => {
+      expect(head()).toBe('14');
+    });
+    await press('metric', /^http_requests_in_flight, /);
+    await waitText(p, 'http_requests_in_flight');
+    await later(50);
+    // The rows from before stay, and nobody takes their number for its.
+    expect(rows('label').length).toBeGreaterThan(5);
+    expect(head()).not.toMatch(/\d/);
+    await waitFor(() => {
+      for (const go of waiting.splice(0)) go();
+      expect(head()).toBe('3 of 14');
+    });
   });
 });

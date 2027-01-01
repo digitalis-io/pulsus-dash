@@ -1,9 +1,20 @@
 /**
- * The four lists beside each other (T09 §4.9): metrics, labels, values and functions, each narrowed by what is chosen in the
+ * The lists of the page (T09 §4.9): metrics, labels and values one below the other, and over the page the functions, each narrowed by what is chosen in the
  * others, in any order. They are read from the text as it stands, also while it is typed; what they show of the data is
  * about the text that has rested.
  */
-import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { DialogTrigger } from 'react-aria-components';
+import { createPortal } from 'react-dom';
 import type { ListCount, ListedName } from '../../../api/lists';
 import type { Facets, FacetValues } from '../../../api/promBrowse';
 import type { MetricKind, PromEdit } from '../../../editor/lang/promql/edit';
@@ -14,7 +25,6 @@ import { useExamples, useNumbers } from '../../../explore/lists/useNumbers';
 import {
   chosen,
   filtersOf,
-  groupsOf,
   matchersOf,
   needOf,
   reading as readOnce,
@@ -50,15 +60,25 @@ import { isCompared, takenOut, viewOf, type Row } from '../../../explore/prom/vi
 import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
+import { Button } from '../../../kit/Button';
+import { cx } from '../../../kit/cx';
+import { Dialog } from '../../../kit/Dialog';
+import { Icon } from '../../../kit/Icon';
+import { Popover } from '../../../kit/Popover';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
 import { leftOf, useListNote } from '../browse/listWords';
-import { Columns, useColumnTab } from '../browse/QueryFrame';
+import { OneList } from '../browse/OneList';
+import { Stack, type Folds, type Stacked, type StackHandle } from '../browse/Stack';
+import { Tip, useTip } from '../browse/Tip';
+import { afterGone } from '../browse/traysContext';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
-import { FunctionsTray } from './FunctionsTray';
+import { FunctionsTray, hasFunction } from './FunctionsTray';
 import { LabelsTray } from './LabelsTray';
 import { MetricsTray, useMetricsList } from './MetricsTray';
 import { PageLines, type Beside } from './PageLines';
+import styles from './PromPage.module.css';
+import { TILES } from './smallChart';
 import { MOST_VALUES, ValuesTray } from './ValuesTray';
 
 /** Groups of values of a metric's labels that are read ahead of the rows in sight. */
@@ -110,20 +130,27 @@ export interface PromListsProps {
   readonly onOut: (at: number) => void;
   /** What is drawn beside them. */
   readonly beside: Beside;
+  /** Where the lists stand, and where the functions; null: not in sight. */
+  readonly left: HTMLElement | null;
+  readonly top: HTMLElement | null;
+  readonly folds: Folds;
+  readonly stack: Ref<StackHandle>;
+  /** Goes into the search over everything. */
+  readonly toSearch: () => void;
 }
 
 export interface PromFit {
-  /** The best first. */
-  readonly metrics: readonly Metric[];
+  /** To start from, the best first, and how many there are of what was chosen; null: nothing was. */
+  readonly tiles: { readonly metrics: readonly Metric[]; readonly n: number | null };
   readonly n: number;
   readonly total: number;
   /** Whether `n` counts the filters too. */
   readonly isKnown: boolean;
   /** The filter that leaves nothing of the metric's series; null: there are some, or nobody knows. */
   readonly empties: { readonly label: string; readonly words: string; readonly n: number } | null;
-  /** Something was chosen that they fit. */
-  readonly narrowed: boolean;
 }
+
+export const NO_TILES: PromFit['tiles'] = { metrics: [], n: null };
 
 /** Keeps a list of names in the state only when it has changed. */
 function useSeen(): readonly [readonly string[], (names: readonly string[]) => void] {
@@ -154,11 +181,24 @@ function placeOf(id: FnId): string | null {
 }
 
 export function PromLists(p: PromListsProps): JSX.Element {
+  const { stack, left: leftAt, top: topAt, folds } = p;
   const { scope, query, all, rate, onFit, onAll } = p;
   const { press, toggle, autoOf } = p.press;
   const { queries, hand: inQuery, onOut, beside } = p;
   const metrics = useMetricsNow(scope);
-  const { tab, onTab, isSeen } = useColumnTab();
+  // What nobody looks at reads nothing.
+  const isSeen = (kind: string) =>
+    leftAt !== null && (all.trim() !== '' || !folds.folded.includes(kind));
+  const [isBrowsing, setBrowsing] = useState(false);
+  const [isFnOpen, setFnOpen] = useState(false);
+  /** Opened again while it still goes away it begins anew, with the focus in its search. */
+  const [nOpened, setOpened] = useState(0);
+  const openFunctions = (isOpen: boolean) => {
+    setFnOpen(isOpen);
+    if (isOpen) setOpened((n) => n + 1);
+    // The next time another one is looked for.
+    if (!isOpen) setOwn((o) => ({ ...o, function: '' }));
+  };
 
   const text = useDraftText(query.draft);
   const reading = readOnce(text);
@@ -181,7 +221,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
   );
   const need = useMemo(() => needOf(reading, auto), [reading, auto]);
 
-  // The label in hand: the one pressed, else the first that is asked about.
+  // The label in hand: the one pressed, else the first that the query filters by.
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   // Another query has a label of its own in hand, and sides of its own.
   const letter = queries[inQuery]?.letter;
@@ -191,7 +231,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
     setPicked(undefined);
     setSide(null);
   }
-  const first = [...filtersOf(selectors).keys()][0] ?? groupsOf(reading.root)[0] ?? null;
+  const first = [...filtersOf(selectors).keys()][0] ?? null;
   const hand = picked === undefined ? first : picked;
   const [own, setOwn] = useState({ metric: '', label: '', value: '', function: '' });
   const setWords = (id: keyof typeof own) => (words: string) => {
@@ -478,7 +518,10 @@ export function PromLists(p: PromListsProps): JSX.Element {
       // It was found among all labels; its own are looked at now.
       if (e.label !== hand) setOwn((o) => ({ ...o, value: '' }));
     }
-    if (e?.do === 'metric') setOwn((o) => ({ ...o, metric: '' }));
+    if (e?.do === 'metric') {
+      setOwn((o) => ({ ...o, metric: '' }));
+      setBrowsing(false);
+    }
     if (all !== '') onAll('');
   };
   const b: Browsing = {
@@ -499,6 +542,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
     may,
   };
 
+  const isAll = all.trim() !== '';
+  // With a metric its labels and values are what is looked for next: the list of all stands aside, a press away.
+  const isShort = named.length > 0 && !isBrowsing && own.metric === '' && !isAll;
   // The tiles below show them too, as long as there is no metric.
   const shown = useMetricsList(b, own.metric, isSeen('metric') || named.length === 0);
   // Nothing is left of the metric's series: which filter is it?
@@ -526,14 +572,17 @@ export function PromLists(p: PromListsProps): JSX.Element {
   const { list } = shown;
   const total = shown.total?.n ?? 0;
   const fits = shown.fit?.n ?? 0;
+  /** To start from. Once a metric is chosen they stay as they are until its chart is there: nothing is read for them any more. */
+  const tiles = useRef<PromFit['tiles']>(NO_TILES);
   useEffect(() => {
+    if (list.chosen.length === 0)
+      tiles.current = { metrics: list.good.slice(0, TILES), n: shown.narrowed ? fits : null };
     onFit({
-      metrics: [...list.family, ...list.good].slice(0, 8),
+      tiles: tiles.current,
       n: fits,
       total,
       isKnown: shown.isKnown,
       empties,
-      narrowed: shown.narrowed,
     });
   }, [onFit, list, total, fits, shown.narrowed, shown.isKnown, empties]);
 
@@ -610,133 +659,210 @@ export function PromLists(p: PromListsProps): JSX.Element {
     ofMetric.some((l) => l.name === hand) ||
     hand === 'le';
 
-  return (
-    <Columns
-      tab={tab}
-      onTab={onTab}
-      columns={{
-        what: {
-          title: tq('metrics'),
-          said: saidWords.metric,
-          card: <MetricsTray b={b} own={own.metric} onOwn={setWords('metric')} shown={shown} />,
-        },
-        labels: {
-          title: tq('labels'),
-          said: saidWords.label,
-          card: (
-            <LabelsTray
-              b={b}
-              own={own.label}
-              onOwn={setWords('label')}
-              hand={hand}
-              onHand={onHand}
-              onSide={setSide}
-              labels={listedLabels}
-              kept={labels === null}
-              others={others}
-              nOthers={isMetric ? without(looked.base, ownNames) : null}
-              onMore={seenLabels.more}
-              nMore={isMetric && !isSearch ? 0 : leftOf(seenLabels)}
-              note={
-                isMetric && !isSearch
-                  ? null
-                  : isBroad && !isSearch
-                    ? { text: tq('labels.names') }
-                    : isPart
-              }
-              isLooking={isSearch && !seenLabels.isAnswered}
-              lent={lent}
-              onPattern={(label) => {
-                onHand(label);
-                setPatternOpen(true);
-              }}
-              n={
-                isMetric
-                  ? { n: inSight?.length ?? 0, is: 'exact' }
-                  : isSearch
-                    ? { n: seenLabels.rows.length, is: seenLabels.isHere ? 'exact' : 'at_least' }
-                    : without(shownLabels, NO_NAMES)
-              }
-              total={isMetric || !(narrows || isSearch) ? null : without(ofAll, NO_NAMES)}
-              onSight={onLabels}
-              failed={isFailed || (!isMetric && some.failed)}
-              onRetry={() => {
-                if (isMetric) retryFacets();
-                else retryLabels();
-              }}
-            />
-          ),
-        },
-        values: {
-          title: tq('values'),
-          said: saidWords.value,
-          card: (
-            <ValuesTray
-              b={b}
-              own={own.value}
-              onOwn={setWords('value')}
-              hand={hand}
-              onHand={onHand}
-              isPatternOpen={isPatternOpen}
-              onPatternOpen={setPatternOpen}
-              labels={inSight}
-              has={hasHand}
-              values={values}
-              ofMetric={kept.of}
-              examples={examples}
-              numbers={numbers}
-              onSight={onGroups}
-              partly={isMetric && facets.some((f) => f.data?.complete === false)}
-              failed={isMetric && isFailed}
-              failedGroups={failedGroups}
-              onRetry={() => {
-                if (isMetric) retryFacets();
-                else retryLabels();
-              }}
-            />
-          ),
-        },
-        functions: {
-          title: tq('functions'),
-          said: saidWords.function,
-          card: (
-            <FunctionsTray
-              b={b}
-              own={own.function}
-              onOwn={setWords('function')}
-              onFunction={onFunction}
-              onAgain={(fn) => {
-                b.press({ do: 'add', fn, arg: { again: true } });
-              }}
-              isServerRate={isServerRate}
-              rows={rows}
-              page={{
-                on: new Set([
-                  ...(beside.cmp === null ? [] : (['earlier'] as const)),
-                  ...(beside.line === null ? [] : (['limit'] as const)),
-                ]),
-                toggle: (id) => {
-                  if (id === 'earlier') beside.set({ cmp: beside.cmp === null ? '1d' : null });
-                  else
-                    beside.set({ line: beside.line === null ? Number(limitOf(p.highest)) : null });
-                },
-              }}
-              steps={
-                <AppliedSteps
-                  b={b}
-                  rows={rows}
-                  onServerRate={isServerRate ? p.onServerRate : null}
-                  onEdit={p.onEdit}
-                  own={
-                    beside.cmp === null && beside.line === null ? null : <PageLines b={beside} />
-                  }
-                />
-              }
-            />
-          ),
+  const functions = (
+    <FunctionsTray
+      b={b}
+      own={own.function}
+      onOwn={setWords('function')}
+      onFunction={onFunction}
+      onAgain={(fn) => {
+        b.press({ do: 'add', fn, arg: { again: true } });
+      }}
+      // Of the chips over the page nobody sees enough behind an open list.
+      onDone={() => {
+        openFunctions(false);
+        // Found by the search over everything it goes with its list.
+        if (isAll) afterGone(p.toSearch);
+      }}
+      isServerRate={isServerRate}
+      rows={rows}
+      page={{
+        on: new Set([
+          ...(beside.cmp === null ? [] : (['earlier'] as const)),
+          ...(beside.line === null ? [] : (['limit'] as const)),
+        ]),
+        toggle: (id) => {
+          if (id === 'earlier') beside.set({ cmp: beside.cmp === null ? '1d' : null });
+          else beside.set({ line: beside.line === null ? Number(limitOf(p.highest)) : null });
         },
       }}
     />
+  );
+  const lists: readonly Stacked[] = [
+    {
+      id: 'metric',
+      said: saidWords.metric,
+      node: (
+        <MetricsTray
+          b={b}
+          own={own.metric}
+          onOwn={setWords('metric')}
+          shown={shown}
+          onAll={
+            isShort
+              ? () => {
+                  setBrowsing(true);
+                }
+              : null
+          }
+        />
+      ),
+    },
+    {
+      id: 'label',
+      said: saidWords.label,
+      node: (
+        <LabelsTray
+          b={b}
+          own={own.label}
+          onOwn={setWords('label')}
+          hand={hand}
+          onHand={onHand}
+          onSide={setSide}
+          labels={listedLabels}
+          kept={labels === null}
+          others={others}
+          nOthers={isMetric ? without(looked.base, ownNames) : null}
+          onMore={seenLabels.more}
+          nMore={isMetric && !isSearch ? 0 : leftOf(seenLabels)}
+          note={
+            isMetric && !isSearch
+              ? null
+              : isBroad && !isSearch
+                ? { text: tq('labels.names') }
+                : isPart
+          }
+          isLooking={isSearch && !seenLabels.isAnswered}
+          lent={lent}
+          onPattern={(label) => {
+            onHand(label);
+            setPatternOpen(true);
+          }}
+          n={
+            isMetric
+              ? { n: inSight?.length ?? 0, is: 'exact' }
+              : isSearch
+                ? { n: seenLabels.rows.length, is: seenLabels.isHere ? 'exact' : 'at_least' }
+                : without(shownLabels, NO_NAMES)
+          }
+          total={isMetric || narrows || isSearch ? without(ofAll, NO_NAMES) : null}
+          onSight={onLabels}
+          // Under filters that nobody can look up there are no numbers either, and the filters are what is said.
+          failed={isFailed || (!isMetric && !isBroad && some.failed)}
+          onRetry={() => {
+            if (isMetric) retryFacets();
+            else retryLabels();
+          }}
+        />
+      ),
+    },
+    {
+      id: 'value',
+      said: saidWords.value,
+      node: (
+        <ValuesTray
+          b={b}
+          own={own.value}
+          onOwn={setWords('value')}
+          hand={hand}
+          onHand={onHand}
+          isPatternOpen={isPatternOpen}
+          onPatternOpen={setPatternOpen}
+          labels={inSight}
+          has={hasHand}
+          nMetrics={
+            // The number of those that fit the filters, and nothing but these.
+            narrows && shown.refused === null && shown.need === null && shown.words.trim() === ''
+              ? shown.fit
+              : null
+          }
+          values={values}
+          ofMetric={kept.of}
+          examples={examples}
+          numbers={numbers}
+          onSight={onGroups}
+          partly={isMetric && facets.some((f) => f.data?.complete === false)}
+          failed={isMetric && isFailed}
+          failedGroups={failedGroups}
+          onRetry={() => {
+            if (isMetric) retryFacets();
+            else retryLabels();
+          }}
+        />
+      ),
+    },
+  ];
+  return (
+    <>
+      {leftAt !== null && (
+        <In at={leftAt}>
+          <Stack
+            ref={stack}
+            lists={lists}
+            // The search goes over them too.
+            also={
+              isAll && !isFnOpen && hasFunction(all)
+                ? { id: 'function', said: saidWords.function, node: functions }
+                : null
+            }
+            folds={folds}
+            isSearch={isAll}
+          />
+        </In>
+      )}
+      {topAt !== null && (
+        <Above
+          at={topAt}
+          isOpen={isFnOpen}
+          nOpened={nOpened}
+          onOpenChange={openFunctions}
+          list={functions}
+        >
+          <AppliedSteps
+            b={b}
+            rows={rows}
+            onServerRate={isServerRate ? p.onServerRate : null}
+            onEdit={p.onEdit}
+            own={beside.cmp === null && beside.line === null ? null : <PageLines b={beside} />}
+          />
+        </Above>
+      )}
+    </>
+  );
+}
+
+/** Elsewhere on the page. */
+const In = (p: { readonly at: HTMLElement; readonly children: ReactNode }) =>
+  createPortal(p.children, p.at);
+
+/** Over the page: the functions of the query, and the button that opens the list of all. */
+function Above(p: {
+  readonly at: HTMLElement;
+  readonly isOpen: boolean;
+  /** How often it was opened. */
+  readonly nOpened: number;
+  readonly onOpenChange: (isOpen: boolean) => void;
+  readonly list: ReactNode;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const { tip, on } = useTip();
+  return createPortal(
+    <div className={cx(styles['functions'])} {...on} data-functions="">
+      {p.children}
+      <DialogTrigger isOpen={p.isOpen} onOpenChange={p.onOpenChange}>
+        <Button variant="ghost" data-functions-open="">
+          <Icon name="plus" />
+          {tq('functions.open')}
+        </Button>
+        <Popover placement="bottom start">
+          <Dialog aria-label={tq('functions')} className={cx(styles['functionsBox'])}>
+            <OneList key={p.nOpened}>{p.list}</OneList>
+          </Dialog>
+        </Popover>
+      </DialogTrigger>
+      <Tip tip={tip} />
+    </div>,
+    p.at,
   );
 }
 

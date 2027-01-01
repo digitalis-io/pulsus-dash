@@ -9,6 +9,7 @@ import type { paths } from './gen/schema';
 import { HttpApi } from './HttpApi';
 import { StubApi } from './StubApi';
 import { refusal } from '../shell/tree/text';
+import { isUidTaken } from './savedQueries';
 import type { ApiError } from './types';
 
 const json = (status: number, body: unknown): Response =>
@@ -39,6 +40,9 @@ describe('HttpApi folders', () => {
     const folder = { uid: 'f', title: 'F', parent: 'root' };
     const made = client(json(201, folder));
     expect(await made.api.createFolder('demo', 'F', 'root')).toEqual(folder);
+    const own = client(json(201, folder));
+    await own.api.createFolder('demo', 'F', 'root', 'f');
+    expect(own.sent[0]?.body).toEqual({ uid: 'f', title: 'F', parent: 'root' });
     const changed = client(json(200, folder));
     await changed.api.updateFolder('demo', 'f', { parent: 'g' });
     const gone = client(json(200, { boards: 2, folders: 1 }));
@@ -110,6 +114,16 @@ describe('HttpApi folders', () => {
   });
 });
 
+it.each([
+  [409, { code: 'conflict', message: 'x', hint: { reason: 'uid_taken' } }, 'conflict'],
+  [403, { code: 'forbidden', message: 'x' }, 'forbidden'],
+])('a create that is refused is no create without an answer: %i', async (status, error, kind) => {
+  const { api } = client(json(status, { error }));
+  const e: unknown = await api.createFolder('demo', 'F', 'root', 'f').catch((x: unknown) => x);
+  expect((e as ApiError).kind).toBe(kind);
+  expect(isUidTaken(e)).toBe(status === 409);
+});
+
 it('a change of the folders reaches the other tabs, which read the tree again', async () => {
   const ports: ((m: PrefsMessage) => void)[] = [];
   const open = (i: number) => () => ({
@@ -127,8 +141,11 @@ it('a change of the folders reaches the other tabs, which read the tree again', 
   const api = new StubApi(seedWith({}));
   const stop = [here, there].map((qc, i) => createBoardPrefs(api, qc, open(i)).connect());
   there.setQueryData(['boardTree', 'x'], {});
+  // Where a deleted board goes, and whether its folder is there.
+  there.setQueryData(['deletedBoards', 'x', ''], {});
   await invalidateBoardFolders(here);
   expect(there.getQueryState(['boardTree', 'x'])?.isInvalidated).toBe(true);
+  expect(there.getQueryState(['deletedBoards', 'x', ''])?.isInvalidated).toBe(true);
   stop.forEach((f) => {
     f();
   });

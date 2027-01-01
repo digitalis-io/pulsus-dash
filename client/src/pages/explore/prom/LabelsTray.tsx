@@ -286,7 +286,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
           <Marked pieces={marked(name, words)} />
         </span>
         {about === '' ? (
-          <span className={cx(styles['number'], styles['ofKind'])}>{n}</span>
+          <span className={cx(styles['number'])}>{n}</span>
         ) : (
           <span className={cx(styles['asked'])} data-tip={about} data-tip-cut="">
             {about}
@@ -345,7 +345,8 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       title={<span>{tq('labels')}</span>}
       name={tq('labels')}
       count={
-        labels === null || n === null
+        // Those from before, which stay until the metric's own are there, are none of its.
+        labels === null || p.kept || n === null
           ? null
           : p.total === null || p.total.n <= (p.n?.n ?? 0)
             ? n

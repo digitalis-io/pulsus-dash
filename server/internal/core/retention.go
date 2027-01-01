@@ -102,6 +102,14 @@ type RetentionConfirmError struct {
 	More    bool
 }
 
+// RetentionChangedError refuses a confirmation for another class of the audit log than the one it has now, Class, when the new one would be longer than that: who was asked whether entries may be hidden
+// would bring back what somebody else has hidden meanwhile.
+type RetentionChangedError struct{ Class int64 }
+
+func (*RetentionChangedError) Error() string {
+	return "the retention of the audit log was changed meanwhile"
+}
+
 func (*RetentionConfirmError) Error() string {
 	return "a shorter retention of the audit log needs a confirmation"
 }

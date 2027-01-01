@@ -1,9 +1,7 @@
-/* Cards of lists beside each other (T09 §4.9, VL-030). Each kind of thing has its colour: in its card, in what is chosen
-   there and in the query. A tint is a layer of the kind's own colour at the opacity of a token. */
+/* Lists to choose from, in sections below each other (T09 §4.9), or two beside each other in a box. Their hue is that of the section. */
 .trays {
-  --tray-gap: calc(var(--space-2) - var(--border-hairline));
-  --tray-head: calc(var(--space-10) + var(--space-0-5));
-  --tray-usual: 1.5fr var(--tray-gap) 0.9fr var(--tray-gap) 0.95fr var(--tray-gap) 1.2fr;
+  --tray-gap: var(--size-board-gap);
+  --tray-usual: 1fr var(--tray-gap) 1.25fr;
   --row-height: var(--size-control);
   --tray-tall: clamp(calc(var(--space-10) * 7), 40dvh, calc(var(--space-10) * 11));
 
@@ -42,7 +40,7 @@
 
 .handleFlat {
   position: relative;
-  height: calc(var(--space-2) + var(--space-0-5));
+  height: var(--size-board-gap);
   cursor: row-resize;
   touch-action: none;
 }
@@ -62,132 +60,6 @@
 
 .handle:focus-visible::before {
   inset-block: 10%;
-}
-
-/* A card. */
-.tray {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-  box-shadow: var(--elevation-card);
-}
-
-.tray[data-kind='metric'] {
-  --kind: var(--query-metric);
-}
-
-.tray[data-kind='label'] {
-  --kind: var(--query-label);
-}
-
-.tray[data-kind='value'] {
-  --kind: var(--query-value);
-}
-
-.tray[data-kind='function'] {
-  --kind: var(--query-function);
-}
-
-/* The tint of the head, and the ring with a brighter edge on top. */
-.tray::before,
-.tray::after {
-  position: absolute;
-  z-index: -1;
-  pointer-events: none;
-  content: '';
-}
-
-.tray::before {
-  inset: 0 0 auto;
-  height: var(--tray-head);
-  background: linear-gradient(180deg, var(--kind), transparent 166%);
-  opacity: var(--opacity-query-head);
-}
-
-.tray::after {
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 var(--border-hairline) var(--kind),
-    inset 0 var(--border-hairline) 0 var(--kind);
-  opacity: var(--opacity-query-ring);
-}
-
-.head {
-  display: flex;
-  flex: none;
-  gap: var(--space-2);
-  align-items: center;
-  height: var(--tray-head);
-  margin-bottom: var(--space-1);
-  padding: 0 var(--space-2) 0 calc(var(--space-3) + var(--space-0-5));
-}
-
-.title {
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--kind);
-  font-size: var(--font-size-bar-title);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-lg);
-  white-space: nowrap;
-}
-
-.title > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.count {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.search {
-  flex: none;
-  width: 46%;
-  height: var(--size-target-min);
-  margin-left: auto;
-  padding: 0 calc(var(--space-2) - var(--border-hairline));
-  border: 0;
-  border-radius: var(--radius);
-  outline: 0;
-  background: var(--field);
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
-  color: var(--text);
-  font-size: var(--font-size-sm);
-}
-
-.tray:is([data-kind='label'], [data-kind='value']) .search {
-  width: 37%;
-}
-
-.search::placeholder {
-  color: var(--text-muted);
-  opacity: 1;
-}
-
-.search:focus {
-  box-shadow: 0 0 0 var(--space-0-5) var(--kind);
-}
-
-.search:disabled {
-  opacity: 0.5;
 }
 
 /* Its list. */
@@ -229,9 +101,10 @@
 
 .row {
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
-  height: var(--row-height);
+  height: var(--row-height, var(--size-control));
   border-radius: var(--radius);
 }
 
@@ -295,9 +168,56 @@
   text-overflow: ellipsis;
 }
 
+/* A long name gives way in its middle (`CutName`): the part that tells it apart stays, as far as there is room. */
+.twoParts:has(> [data-end]) {
+  display: flex;
+}
+
+.twoParts > :is([data-begin], [data-end]) {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.twoParts > [data-begin] {
+  flex: 0 1 auto;
+  min-width: var(--space-8);
+}
+
+.twoParts > [data-end] {
+  flex: none;
+  max-width: calc(100% - var(--space-8));
+}
+
+/* … also beside a title, which else has what doesn't fit whole left out. */
+.beside {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* What is chosen shows its whole name (`WholeName`), on two lines if it must: its row grows. */
+.name.whole {
+  padding: var(--space-1) 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.item:has(.whole) {
+  height: auto;
+  min-height: calc(var(--item) * var(--border-hairline));
+}
+
+.row:has(.whole) {
+  height: auto;
+  min-height: var(--row-height, var(--size-control));
+}
+
 .main mark {
   background: none;
-  color: var(--kind);
+  color: var(--section-hue, var(--accent));
   font-weight: var(--font-weight-semibold);
 }
 
@@ -307,7 +227,7 @@
   align-self: stretch;
   display: grid;
   align-items: center;
-  width: clamp(var(--space-10), 22%, calc(var(--space-16) + var(--space-2)));
+  width: var(--space-8);
   color: var(--type);
 }
 
@@ -373,18 +293,14 @@
   margin-right: var(--space-1);
 }
 
-/* Chosen, or in hand: filled with the colour of its kind. On light no sheen, under which white would fade. */
+/* Chosen, or in hand: as in the other lists of the app. */
 .row:is([data-state='on'], [data-state='hand']) {
-  background: linear-gradient(180deg, var(--accent-sheen), transparent 60%), var(--kind);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--accent-sheen);
-  color: var(--query-on);
+  background: var(--row-selected);
+  color: var(--text-on-row-selected);
 }
 
-:global(:root[data-theme='light']) .row:is([data-state='on'], [data-state='hand']) {
-  background: var(--kind);
-}
-
-.row:is([data-state='on'], [data-state='hand']) :is(.number, .words, .asked, .label, mark, .small) {
+.row:is([data-state='on'], [data-state='hand'])
+  :is(.number, .words, .asked, .label, .name, mark, .small) {
   color: inherit;
 }
 
@@ -397,22 +313,22 @@
   opacity: 0.68;
 }
 
-/* A bar under a value: its share of the longest. */
-.row[data-bar]::after {
+/* Behind a value: its share of the most. */
+.row[data-bar]::before {
   position: absolute;
-  bottom: var(--border-hairline);
-  left: calc(var(--space-8) - var(--space-0-5));
-  width: calc((100% - var(--space-10)) * var(--bar));
-  height: calc(var(--space-0-5) + var(--border-hairline));
-  border-radius: var(--radius-tag);
-  background: linear-gradient(90deg, transparent calc(-100% + var(--space-4)), var(--kind));
-  opacity: 0.8;
+  z-index: -1;
+  inset-block: var(--border-hairline);
+  left: 0;
+  width: calc(100% * var(--bar, 0));
+  border-radius: var(--radius-xs);
+  background: linear-gradient(
+    180deg,
+    var(--bar-colour, var(--section-hue, var(--accent))),
+    transparent 220%
+  );
   content: '';
+  opacity: var(--opacity-plane);
   pointer-events: none;
-}
-
-.row:is([data-state='on'], [data-state='hand'])[data-bar]::after {
-  display: none;
 }
 
 /* Small buttons in rows and heads: what shows is smaller than what can be pressed. */
@@ -490,23 +406,15 @@
 }
 
 .small[data-on] {
-  color: var(--query-on);
+  color: var(--text-on-accent);
 }
 
 .small[data-on]::before {
-  background: var(--kind);
+  background: var(--accent-fill);
   box-shadow: none;
 }
 
-.row:is([data-state='on'], [data-state='hand']) .small[data-on] {
-  color: var(--kind);
-}
-
-.row:is([data-state='on'], [data-state='hand']) .small[data-on]::before {
-  background: var(--query-on);
-}
-
-.row:is([data-state='on'], [data-state='hand']) .small:not([data-on]):hover::before {
+.row:is([data-state='on'], [data-state='hand']) .small:hover::before {
   background: var(--accent-sheen);
 }
 
@@ -549,13 +457,13 @@
 }
 
 .small[data-tick][data-on] {
-  color: var(--kind);
+  color: var(--section-hue, var(--accent));
 }
 
 .small[data-tick][data-on] .tick {
-  background: var(--kind);
+  background: var(--accent-fill);
   box-shadow: none;
-  color: var(--query-on);
+  color: var(--text-on-accent);
 }
 
 /* Which of several queries it is. */
@@ -566,8 +474,8 @@
   width: calc(var(--space-4) + var(--border-hairline));
   height: calc(var(--space-4) + var(--border-hairline));
   border-radius: var(--radius-xs);
-  background: var(--query-on);
-  color: var(--kind);
+  background: var(--text-on-row-selected);
+  color: var(--section-hue, var(--accent));
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
 }
@@ -587,8 +495,10 @@
   height: calc(var(--space-2) + var(--space-0-5));
 }
 
-.row:is([data-state='on'], [data-state='not']) .tick {
-  box-shadow: inset 0 0 0 var(--border-hairline) currentcolor;
+.row[data-state='on'] .tick {
+  background: var(--accent-fill);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--accent-sheen);
+  color: var(--text-on-accent);
 }
 
 .label {
@@ -601,12 +511,12 @@
   text-overflow: ellipsis;
 }
 
-/* What is asked of a label, in the colour of values. */
+/* What is asked of a label. */
 .asked {
   flex: 0 1 auto;
   min-width: var(--space-6);
   overflow: hidden;
-  color: var(--query-value);
+  color: var(--accent);
   font-size: var(--font-size-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -615,10 +525,6 @@
 .name:has(+ .asked) {
   flex: 1 0 auto;
   max-width: 72%;
-}
-
-.ofKind {
-  color: var(--kind);
 }
 
 /* Where a thing comes from: it gives way to its name. */
@@ -666,23 +572,49 @@
 
 .heading {
   padding-top: var(--space-1);
-  color: var(--kind);
-  font-size: var(--font-size-xs);
+  color: var(--section-hue, var(--accent));
+  font-size: var(--font-size-md);
   font-weight: var(--font-weight-semibold);
 }
 
+.headingName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--section-hue, var(--accent));
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .heading[data-fn-group] {
-  color: var(--fn, var(--kind));
+  color: var(--fn, var(--section-hue, var(--accent)));
 }
 
 .more,
 .link {
   border: 0;
   background: none;
-  color: var(--kind);
+  color: var(--section-hue, var(--accent));
   font-size: var(--font-size-sm);
   text-align: left;
   cursor: pointer;
+}
+
+/* What is chosen alone: as high as it is. */
+.grid:has(+ .foot) > .pinned {
+  max-height: none;
+}
+
+.grid:has(+ .foot) > .list {
+  flex: none;
+  padding: 0;
+}
+
+.foot {
+  flex: none;
+  height: var(--size-control);
+  margin: 0 var(--space-2) var(--space-1);
 }
 
 .more {
@@ -741,7 +673,7 @@
 }
 
 .waiting > i {
-  height: var(--row-height);
+  height: var(--row-height, var(--size-control));
   padding: calc(var(--space-2) + var(--border-hairline)) var(--space-2);
 }
 
@@ -865,14 +797,8 @@
     display: block;
   }
 
-  .tray {
+  .cards > * {
     height: 100%;
-  }
-
-  /* A smaller letter makes the phone zoom in. */
-  .search {
-    height: var(--space-8);
-    font-size: var(--font-size-lg);
   }
 
   .small {
@@ -887,10 +813,6 @@
 }
 
 @media (forced-colors: active) {
-  .tray {
-    border: var(--border-hairline) solid CanvasText;
-  }
-
   .row:is([data-state='on'], [data-state='hand']) {
     forced-color-adjust: none;
     background: Highlight;
@@ -900,4 +822,16 @@
   .type::after {
     background: CanvasText;
   }
+}
+
+/* One list in a popover, as high as that. */
+.oneList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.oneList > * {
+  flex: 1;
+  min-height: 0;
 }

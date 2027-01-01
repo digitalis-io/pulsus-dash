@@ -57,6 +57,8 @@ export interface ModalDialogProps {
    * dialog is for, at a glance. Decorative: the dialog's name stays the title.
    */
   icon?: IconName;
+  /** It is never higher than the window: its `DialogBody` scrolls, and what stands around that stays in sight. */
+  scrolls?: boolean;
   /** The dialog's content is still loading (`aria-busy`; #752: an on-demand dialog's shell). */
   busy?: boolean;
 }
@@ -100,6 +102,7 @@ export function ModalDialog({
   tag,
   material = 'solid',
   icon,
+  scrolls = false,
   busy = false,
 }: ModalDialogProps) {
   const [closing, setClosing] = useState(false);
@@ -175,6 +178,7 @@ export function ModalDialog({
           className={cx(
             styles['dialog'],
             size === 'default' ? undefined : (styles[size] ?? styles['editor']),
+            scrolls && styles['scrolls'],
           )}
         >
           <Heading slot="title" className={cx(styles['title'])}>
@@ -195,6 +199,44 @@ export function ModalDialog({
         </AriaDialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+/** What scrolls in a dialog with `scrolls`, or in a form in it. The keyboard gets to it while there is more than fits. */
+export function DialogBody({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [isLong, setLong] = useState(false);
+  // After each render, as what is in it may have changed, and when its room changes.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return undefined;
+    const measure = (): void => {
+      setLong(el.scrollHeight > el.clientHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [children]);
+  return (
+    <div
+      ref={ref}
+      role="group"
+      aria-label={label}
+      className={cx(styles['body'])}
+      {...(isLong ? { tabIndex: 0 } : {})}
+    >
+      {children}
+    </div>
   );
 }
 

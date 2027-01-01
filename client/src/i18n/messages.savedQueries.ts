@@ -1,4 +1,4 @@
-/** The words of saved queries (`tsq`), a catalogue of its own for the two query pages. */
+/** The words of saved queries (`tsq`), a catalogue of its own for the query pages. */
 import { fill } from './t';
 
 const savedQueriesMessages = {
@@ -42,6 +42,7 @@ const savedQueriesMessages = {
   'queries.many': '{n} queries',
   'hidden.one': 'one of them hidden',
   'hidden.many': '{n} of them hidden',
+  'rows.by': 'Rows by {by}',
 
   // Finding.
   find: 'Find by name or query',

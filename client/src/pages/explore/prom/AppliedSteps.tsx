@@ -1,5 +1,5 @@
 /**
- * The functions of the query in the order they work (T09 §4.9), a row each: its real name, its values as fields, and
+ * The functions of the query in the order they work (T09 §4.9), a chip each over the page: its real name, its values as fields, and
  * buttons to move it and to take it out. What nobody has a name for stands as written by hand.
  */
 import { useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
@@ -16,8 +16,8 @@ import { takenOut, type Row } from '../../../explore/prom/view';
 import { tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
+import { chipOf } from '../../../kit/FieldChip';
 import { useTimeZone } from '../../../state/timeZone';
-import browse from '../browse/browse.module.css';
 import { SmallButton } from '../browse/TrayRow';
 import type { Browsing } from './browsing';
 import { Choice, LabelsChoice, Opens, Typed } from './fields/fields';
@@ -85,15 +85,9 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
   const { own = null } = p;
   if (rows.length === 0 && p.onServerRate === null && own === null) return null;
   return (
-    <ul
-      ref={list}
-      className={cx(browse['pinned'], styles['steps'])}
-      aria-label={tq('step.list')}
-      data-steps=""
-      data-scroll-fade=""
-    >
+    <ul ref={list} className={cx(styles['steps'])} aria-label={tq('step.list')} data-steps="">
       {p.onServerRate !== null && (
-        <li className={cx(styles['step'])}>
+        <li className={cx(chipOf, styles['step'])}>
           <div className={cx(styles['given'])}>
             <code>rate</code>
             <small>{tq('step.server')}</small>
@@ -127,7 +121,7 @@ export function AppliedSteps(p: AppliedStepsProps): JSX.Element | null {
         );
       })}
       {more > 0 && (
-        <li className={cx(styles['step'])}>
+        <li className={cx(chipOf, styles['step'])}>
           <div className={cx(styles['given'])}>
             <small>{tq('step.more', { n: more })}</small>
           </div>
@@ -188,7 +182,7 @@ function StepRow(p: {
     // Its fields and buttons take the keys; those for the order work from any of them.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <li
-      className={cx(styles['step'])}
+      className={cx(chipOf, styles['step'])}
       data-hand={isHand ? '' : undefined}
       data-step={row.fn ?? step.fn}
       data-row={p.id}

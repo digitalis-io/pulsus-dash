@@ -98,7 +98,11 @@ func toRetentionJSON(p core.RetentionPolicy) retentionPolicyJSON {
 // otherwise (logged unless cancelled).
 func (a *retentionRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
 	var ask *core.RetentionConfirmError
+	var now *core.RetentionChangedError
 	switch {
+	case errors.As(err, &now):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: "the audit log is kept for another time than the one that was confirmed",
+			Hint: hint("reason", "retention.audit.changed", "class", now.Class)})
 	case errors.As(err, &ask):
 		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: `entries of the audit log would go: send hint.confirm as "confirm" to do it`,
 			Hint: hint("reason", "retention.audit.confirm", "confirm", ask.Confirm, "floor", ask.Floor.UTC(), "entries", ask.Entries, "more", ask.More, "back_days", int(core.AuditRetentionBack/(24*time.Hour)))})

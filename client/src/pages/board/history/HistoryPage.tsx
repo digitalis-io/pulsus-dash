@@ -3,19 +3,28 @@
  * words; the saves that one person made in a row are one row that opens, and moves, deletions and returns
  * stand between them. Shown by day.
  */
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import type { BoardVersionInfo, BoardVersionList } from '../../../api/boardHistory';
-import { isApiError } from '../../../api/types';
+import {
+  isUnanswered,
+  type BoardVersionInfo,
+  type BoardVersionList,
+} from '../../../api/boardHistory';
+import { BoardConflictError, isApiError, type SaveResult } from '../../../api/types';
+import { useCan } from '../../../app/can';
 import { preloadRoute } from '../../../app/routeModules';
 import { useApi, useSession } from '../../../app/providers';
+import { invalidateMoved } from '../../../boards/queries';
 import { formatDate, formatDayMonth } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { LoadFailed } from '../../../kit/LoadFailed';
 import { usePageTitle } from '../../../shell/PageTitle';
+import { focusLost, useAfterDialog } from '../../../shell/tree/focusLost';
+import { PageNote } from '../../../shell/tree/PageNote';
+import { NO_NOTE, type Note } from '../../../shell/tree/TreeNote';
 import { AreaGlyph } from '../../../shell/tree/FolderGlyph';
 import { contextSearchString } from '../../../state/contextSearch';
 import { useClock, useTimeContext } from '../../../state/useTimeContext';
@@ -24,6 +33,7 @@ import pages from '../../pages.module.css';
 import { rowsOf, timeOf, writtenInPersonal, type Row, type Span } from './fold';
 import styles from './History.module.css';
 import { EventRow, SavesRow, VersionRow, type RowContext } from './HistoryRows';
+import { RestoreDialog, type Head } from './RestoreDialog';
 import { listed, tbh } from './text';
 
 /** So many gaps are named; of more it says "some versions". */
@@ -98,6 +108,50 @@ function useHistory(tenant: string, uid: string) {
   });
 }
 
+/** A restore that can be taken back: the board that it made, and the version that was live before. */
+interface Restored {
+  readonly etag: string;
+  readonly before: number;
+}
+
+/** The version whose dialog is open, what the line at the foot says, and Undo: a restore of the version before. */
+function useRestore(tenant: string, uid: string, onLost: () => void) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const mayWrite = useCan('board.write');
+  const [asked, setAsked] = useState<{ version: BoardVersionInfo; head: Head } | null>(null);
+  const [note, setNote] = useState<Note<Restored>>(NO_NOTE);
+  const endNote = useCallback(() => {
+    setNote(NO_NOTE);
+  }, []);
+  const done = ({ board: b, changed }: SaveResult, from: number, before?: number): void => {
+    const text = changed
+      ? tbh('restored.done', { n: b.version, from })
+      : tbh('restored.same', { n: from });
+    setNote(changed && before !== undefined ? { text, undo: { etag: b.etag, before } } : { text });
+  };
+  const undo = async ({ etag, before: n }: Restored): Promise<void> => {
+    endNote();
+    // The button had the focus, and goes.
+    onLost();
+    try {
+      const r = await (await api.boardHistory()).restore(uid, n, etag, {});
+      queryClient.setQueryData(['board', tenant, uid], r.board);
+      done(r, n);
+    } catch (e) {
+      const id =
+        e instanceof BoardConflictError
+          ? 'undo.late'
+          : isUnanswered(e)
+            ? 'undo.unsure'
+            : 'undo.failed';
+      setNote({ text: tbh(id, { n }) });
+    }
+    void invalidateMoved(queryClient, true);
+  };
+  return { mayWrite, asked, setAsked, note, endNote, done, undo };
+}
+
 export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly tenant: string }) {
   usePageTitle(tbh('title'));
   const q = useHistory(tenant, uid);
@@ -135,7 +189,21 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
       card.current?.focus();
   };
 
+  const restore = useRestore(tenant, uid, () => {
+    card.current?.focus();
+  });
+  /** A version was restored from its row, which may go into a fold once the list is read again. */
+  const hasRestored = useRef(false);
+  const afterDialog = useAfterDialog();
+
   const read = q.data?.pages;
+  useEffect(() => {
+    if (!hasRestored.current) return;
+    hasRestored.current = false;
+    afterDialog(() => {
+      if (focusLost()) card.current?.focus();
+    });
+  }, [read, afterDialog]);
   const now = Math.max(clock.now(), anchorMs);
   const shown = useMemo(() => {
     const head = read?.[0]?.board;
@@ -215,7 +283,14 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
       if (!next.delete(v.version)) next.add(v.version);
       setWhole(next);
     },
+    onRestore:
+      head.deleted || !restore.mayWrite
+        ? null
+        : (version) => {
+            restore.setAsked({ version, head });
+          },
   };
+  const { asked } = restore;
   return (
     <div className={cx(pages['page'], styles['page'])}>
       <div className={cx(styles['bar'])}>
@@ -289,6 +364,24 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
         )}
         <InPersonal {...personal} />
       </section>
+      <PageNote note={restore.note} onUndo={(r) => void restore.undo(r)} onEnd={restore.endNote} />
+      {asked !== null && (
+        <RestoreDialog
+          tenant={tenant}
+          uid={uid}
+          {...asked}
+          self={self}
+          when={row}
+          onClose={() => {
+            restore.setAsked(null);
+          }}
+          onUnsure={() => void refetch()}
+          onDone={(r, before) => {
+            hasRestored.current = true;
+            restore.done(r, asked.version.version, before);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
 import { useNarrow } from '../../../explore/query/useNarrow';
 import { tl } from '../../../i18n/messages.logPage';
 import { cx } from '../../../kit/cx';
+import { searchBox, searchInput } from '../../../kit/SearchField';
 import styles from './LogBox.module.css';
 
 export interface LogSearchBoxHandle {
@@ -180,7 +181,7 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
     // Its blur is that of what is in it.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
-      className={cx(styles['search'])}
+      className={searchBox}
       role="search"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
@@ -188,7 +189,7 @@ export function LogSearchBox({ ref, ...p }: LogSearchBoxProps): JSX.Element {
     >
       <input
         ref={input}
-        className={cx(styles['input'])}
+        className={searchInput}
         type="text"
         role="combobox"
         aria-label={tl('box.label')}

@@ -19,8 +19,10 @@ import { formatMoment } from '../../../i18n/format';
 import { count, tf } from '../../../i18n/messages.tracesFind';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
+import { IconButton } from '../../../kit/IconButton';
 import { inTextField } from '../../../kit/inTextField';
+import { Section } from '../../../kit/Section';
+import { HUES } from '../../explore/browse/hues';
 import { Tooltip } from '../../../kit/Tooltip';
 import type { TraceSelected } from '../../../state/tracesParams';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
@@ -88,6 +90,11 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
   const [draft, setDraft] = useState<TraceSelected | null>(null);
   const shown = draft ?? p.sel;
   const canTable = grid !== null && grid.rows > 0;
+  const selected = grid !== null && shown !== null && !state.isOld ? shown : null;
+  const head =
+    grid !== null && selected !== null
+      ? selectedWords({ ...p, grid, sel: selected, isDraft: draft !== null })
+      : pictureWords(p);
 
   // Shift+T anywhere on the page but in a field (T22-013).
   useEffect(() => {
@@ -106,83 +113,107 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
   }, []);
 
   return (
-    <section
-      className={cx(styles['card'], styles['picture'])}
+    <Section
+      hue={HUES.result}
+      isFilled
+      isPadded
+      title={head.title}
+      count={head.about}
       aria-label={tf(p.ofRequests ? 'pic.name' : 'pic.name.steps')}
       data-old={state.isOld ? '' : undefined}
       data-picture=""
+      actions={
+        <>
+          <span className={cx(styles['tools'])}>
+            {selected !== null && grid !== null ? (
+              <SelectedTools
+                isHere={isInTime(grid, selected)}
+                onAdd={p.onAdd && (() => p.onAdd?.(selected))}
+                onZoom={() => {
+                  p.onZoom(selected);
+                }}
+                onDrop={() => {
+                  setDraft(null);
+                  if (p.sel !== null) p.onSelect(null, { replace: false });
+                }}
+              />
+            ) : (
+              <>
+                {canTable && !table && <span className={cx(styles['hint'])}>{tf('pic.hint')}</span>}
+                <span inert aria-hidden="true" className={cx(styles['kept'])}>
+                  <SelectedTools
+                    isHere
+                    onAdd={p.onAdd && nothing}
+                    onZoom={nothing}
+                    onDrop={nothing}
+                  />
+                </span>
+              </>
+            )}
+          </span>
+          {canTable && !table && (
+            <Tooltip label={tf('pic.table')} placement="bottom end">
+              <IconButton
+                icon="list"
+                aria-label={tf('pic.table')}
+                onPress={() => {
+                  setDraft(null);
+                  setTable(true);
+                }}
+              />
+            </Tooltip>
+          )}
+        </>
+      }
     >
-      <header className={cx(styles['picHead'])}>
-        {grid !== null && shown !== null && !state.isOld ? (
-          <Selected
-            {...p}
-            grid={grid}
-            sel={shown}
-            isDraft={draft !== null}
-            onDrop={() => {
-              setDraft(null);
-              if (p.sel !== null) p.onSelect(null, { replace: false });
-            }}
-          />
-        ) : (
-          <>
-            <PictureWords {...p} />
-            <span className={cx(styles['grow'])} />
-            {canTable && !table && <span className={cx(styles['hint'])}>{tf('pic.hint')}</span>}
-          </>
-        )}
-        {canTable && !table && (
-          <Tooltip label={tf('pic.table')} placement="bottom end">
-            <Button
-              variant="ghost"
-              className={cx(styles['icon'])}
-              aria-label={tf('pic.table')}
-              onPress={() => {
-                setDraft(null);
-                setTable(true);
+      <div className={cx(styles['filling'])}>
+        {state.error !== null && <Failed words={tf('pic.failed')} state={state} />}
+        <div ref={sizeRef} className={cx(styles['stage'])}>
+          {picture === null || grid === null ? (
+            state.isReading && <Slow words={tf('pic.reading')} />
+          ) : grid.rows === 0 ? (
+            <div className={cx(styles['nothing'])}>
+              <p>{tf('pic.none')}</p>
+              <p>{tf('pic.none.out')}</p>
+            </div>
+          ) : table ? (
+            <GridTable
+              grid={grid}
+              ofRequests={p.ofRequests}
+              now={p.now}
+              timeZone={p.timeZone}
+              onClose={() => {
+                setTable(false);
               }}
-            >
-              <Icon name="list" />
-            </Button>
-          </Tooltip>
-        )}
-      </header>
-      {state.error !== null && <Failed words={tf('pic.failed')} state={state} />}
-      <div ref={sizeRef} className={cx(styles['stage'])}>
-        {picture === null || grid === null ? (
-          state.isReading && <Slow words={tf('pic.reading')} />
-        ) : grid.rows === 0 ? (
-          <div className={cx(styles['nothing'])}>
-            <p>{tf('pic.none')}</p>
-            <p>{tf('pic.none.out')}</p>
-          </div>
-        ) : table ? (
-          <GridTable
-            grid={grid}
-            ofRequests={p.ofRequests}
-            now={p.now}
-            timeZone={p.timeZone}
-            onClose={() => {
-              setTable(false);
-            }}
-          />
-        ) : (
-          <Cells {...p} grid={grid} shown={shown} setDraft={setDraft} />
-        )}
+            />
+          ) : (
+            <Cells {...p} grid={grid} shown={shown} setDraft={setDraft} />
+          )}
+        </div>
       </div>
-    </section>
+    </Section>
   );
 }
 
+/** What a panel's head says. */
+interface Head {
+  readonly title: string;
+  readonly about: string;
+}
+
 /** How many there are, and whether all of them were counted. */
-function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
+function pictureWords(p: Omit<DurationsProps, 'sizeRef'>): Head {
   const { picture, uncounted } = p;
-  const missing = p.eventsFailed && <span>{tf('pic.noEvents')}</span>;
+  const name = tf(p.ofRequests ? 'pic.name' : 'pic.name.steps');
+  const missing = p.eventsFailed ? tf('pic.noEvents') : '';
   if (p.state.isOld) {
     const { from, to } = p.state.of;
-    return <span>{tf('pic.old', { time: timeBetween(from, to, p.now, p.timeZone) })}</span>;
+    return {
+      title: name,
+      about: tf('pic.old', { time: timeBetween(from, to, p.now, p.timeZone) }),
+    };
   }
-  if (picture === null || picture.grid.rows === 0) return missing || null;
+  if (picture === null || picture.grid.rows === 0) return { title: name, about: missing };
   const { grid, traces, isCut, notes } = picture;
   const said = notesWords(tf('pic.cut'), traces === null && isCut, notes);
   const how =
@@ -191,22 +222,17 @@ function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
       : uncounted !== null && isCut
         ? tf(`pic.sample.${uncounted}`, { n: count(traces.length) })
         : tf('pic.allFound');
-  return (
-    <>
-      <p className={cx(styles['amount'])}>
-        <b>{amount(grid.total, p.ofRequests)}</b> {how}
-        {said !== '' && `. ${said}`}
-      </p>
-      {missing}
-    </>
-  );
+  return {
+    title: amount(grid.total, p.ofRequests),
+    about: [how, said, missing].filter((x) => x !== '').join('. '),
+  };
 }
 
 /**
  * How many are selected: as the picture counts them; where it can't, as the list has them, if it has all. Blank: nobody
  * knows.
  */
-function amountOf(p: Parameters<typeof Selected>[0]): string {
+function amountOf(p: OfSelection): string {
   const { grid, sel, listed, ofRequests } = p;
   const n = countOf(grid, sel);
   if (n !== null) return tf('pic.selected', { n: count(n), all: amount(grid.total, ofRequests) });
@@ -219,58 +245,51 @@ function amountOf(p: Parameters<typeof Selected>[0]): string {
   );
 }
 
-/** What is selected, and what can be done with it. */
-function Selected(
-  p: Omit<DurationsProps, 'sizeRef'> & {
-    readonly grid: DurationGrid;
-    readonly sel: TraceSelected;
-    /** It isn't ended yet, so nothing is listed for it. */
-    readonly isDraft: boolean;
-    readonly onDrop: () => void;
-  },
-) {
+type OfSelection = Omit<DurationsProps, 'sizeRef'> & {
+  readonly grid: DurationGrid;
+  readonly sel: TraceSelected;
+  /** It isn't ended yet, so nothing is listed for it. */
+  readonly isDraft: boolean;
+};
+
+function selectedWords(p: OfSelection): Head {
   const { grid, sel, now, timeZone } = p;
-  const isHere = isInTime(grid, sel);
+  const name = tf(p.ofRequests ? 'pic.name' : 'pic.name.steps');
+  if (!isInTime(grid, sel)) return { title: name, about: tf('pic.sel.out') };
+  const n = amountOf(p);
+  return {
+    title: n === '' ? name : n,
+    about: `${between(sel.min, sel.max)}, ${timeBetween(sel.from, sel.to, now, timeZone)}`,
+  };
+}
+
+const nothing = (): void => undefined;
+
+/** What can be done with what is selected. Out of sight it keeps their line free where that is one of its own. */
+function SelectedTools(p: {
+  readonly isHere: boolean;
+  readonly onAdd: (() => void) | null;
+  readonly onZoom: () => void;
+  readonly onDrop: () => void;
+}): JSX.Element {
   return (
-    <div className={cx(styles['selected'])} data-selected="">
-      <span>
-        {isHere ? (
-          <>
-            <b>{amountOf(p)}</b> {between(sel.min, sel.max)},{' '}
-            {timeBetween(sel.from, sel.to, now, timeZone)}
-          </>
-        ) : (
-          tf('pic.sel.out')
-        )}
-      </span>
-      {isHere && (
+    <span data-selected={p.onDrop === nothing ? undefined : ''} className={cx(styles['selected'])}>
+      {p.isHere && (
         <>
           {p.onAdd !== null && (
-            <Button className={cx(styles['small'])} onPress={() => p.onAdd?.(sel)}>
+            <Button variant="ghost" onPress={p.onAdd}>
               {tf('pic.sel.add')}
             </Button>
           )}
-          <Button
-            className={cx(styles['small'])}
-            onPress={() => {
-              p.onZoom(sel);
-            }}
-          >
+          <Button variant="ghost" onPress={p.onZoom}>
             {tf('pic.sel.zoom')}
           </Button>
         </>
       )}
       <Tooltip label={tf('pic.sel.drop')} placement="bottom end">
-        <Button
-          variant="ghost"
-          className={cx(styles['icon'])}
-          aria-label={tf('pic.sel.drop')}
-          onPress={p.onDrop}
-        >
-          <Icon name="x" />
-        </Button>
+        <IconButton icon="x" aria-label={tf('pic.sel.drop')} onPress={p.onDrop} />
       </Tooltip>
-    </div>
+    </span>
   );
 }
 

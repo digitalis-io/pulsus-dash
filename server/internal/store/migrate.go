@@ -322,7 +322,7 @@ const (
 // followUps are the steps, in order.
 var followUps = []func(ctx context.Context, conn *sql.Conn) error{validateRouteIDs, ensureNotifyAlertsKey, ensureInstancesActive, ensureTransitionsRule, ensureContactFallback,
 	ensureContactHeartbeat, validateRuleAuthorName, validateRuleLinkCheckedHead, ensureIncidentMemberActive, ensureIncidentsMerged,
-	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup, ensureSilences}
+	ensureOwnerRouting, ensureTransitionsOpen, ensureDeliveriesGroup, ensureSilences, validateSavedQueryLang}
 
 // The locks that hold others up (#851). A statement that waits for a lock on a table's parent, or on an index
 // that writes use, makes every later write wait behind it, also the results of messages that were sent: a
@@ -840,6 +840,11 @@ func validateRuleLinkCheckedHead(ctx context.Context, conn *sql.Conn) error {
 		}
 	}
 	return nil
+}
+
+// validateSavedQueryLang validates the CHECK of languages that migration 58 adds NOT VALID.
+func validateSavedQueryLang(ctx context.Context, conn *sql.Conn) error {
+	return validateConstraint(ctx, conn, "saved_queries", "saved_queries_lang_check")
 }
 
 // validateConstraint validates a NOT VALID CHECK of a follow-up (a scan under SHARE UPDATE

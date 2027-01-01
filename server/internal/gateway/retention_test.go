@@ -129,6 +129,13 @@ func TestRetentionRoutes(t *testing.T) {
 	if want := `{"error":{"code":"conflict","hint":{"back_days":7,"confirm":"37@1764547200000","entries":1000000,"floor":"2025-12-01T00:00:00Z","more":true,"reason":"retention.audit.confirm"},"message":"entries of the audit log would go: send hint.confirm as \"confirm\" to do it"}}`; st != http.StatusConflict || string(b) != want {
 		t.Errorf("PUT audit without confirm = %d %s, want %s", st, b, want)
 	}
+	f.err = fmt.Errorf("wrapped: %w", &core.RetentionChangedError{Class: 13})
+	st, body = doRetention(t, f, http.MethodPut, route+"/audit", `{"class":25,"confirm":"37@1764547200000"}`)
+	b, _ = json.Marshal(body)
+	if want := `{"error":{"code":"conflict","hint":{"class":13,"reason":"retention.audit.changed"},"message":"the audit log is kept for another time than the one that was confirmed"}}`; st != http.StatusConflict || string(b) != want {
+		t.Errorf("PUT audit with the confirm for another class = %d %s, want %s", st, b, want)
+	}
+	f.err = nil
 	if st, body := doRetention(t, f, http.MethodPut, route+"/audit", `{"class":13,"confirm":"37@1764547200000"}`); st != http.StatusOK || body["changed"] != true {
 		t.Errorf("PUT audit with confirm = %d %v", st, body)
 	}

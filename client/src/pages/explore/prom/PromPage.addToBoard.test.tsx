@@ -1,4 +1,4 @@
-// unit:add-to-board: from Save to a panel on a board, by hand and by keys (SRF-082, IA-029).
+// unit:add-to-board: from the chart to a panel on a board, by hand and by keys (SRF-082, IA-029).
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -43,13 +43,11 @@ async function open(o: { api?: StubApi; q?: string; extra?: string; permissions?
   return { ...app, api };
 }
 
-const saveMenu = async (user: User) => {
-  await user.click(await screen.findByRole('button', { name: 'Save' }));
-  return screen.findByRole('menu', { name: 'Save' });
+const press = async (user: User) => {
+  await user.click(await screen.findByRole('button', { name: 'Add to a board' }));
 };
 async function openDialog(user: User): Promise<HTMLElement> {
-  const menu = await saveMenu(user);
-  await user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+  await press(user);
   const d = await dialog('Add to a board');
   await within(d).findByRole('tree', { name: 'Board' });
   return d;
@@ -214,43 +212,35 @@ describe('unit:add-to-board from the page', () => {
     });
   });
 
-  it('Escape leaves it, with nothing changed and the focus on Save', async () => {
+  it('Escape leaves it, with nothing changed and the focus on its button', async () => {
     const { user, api } = await open();
     const save = vi.spyOn(api, 'saveBoard');
     await openDialog(user);
     await user.keyboard('{Escape}');
     await noDialog();
     await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to a board' }));
     });
     expect(save).not.toHaveBeenCalled();
   });
 
   it('isn’t offered to somebody who may not write boards, nor for a query that doesn’t run', async () => {
-    const { user } = await open({ permissions: ['query.read', 'board.read', 'alert.rule.write'] });
-    const menu = await saveMenu(user);
-    expect(
-      within(menu)
-        .getAllByRole('menuitem')
-        .map((m) => m.textContent),
-    ).toEqual(['Save query…', 'Alert me', 'Copy link']);
+    await open({ permissions: ['query.read', 'board.read', 'alert.rule.write'] });
+    expect(screen.getByRole('button', { name: 'Create alert' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Add to a board' })).toBeNull();
     cleanup();
     localStorage.clear();
-    const app = renderApp(url('{job="a"}'), { api: personalApi() });
+    // Without a metric nothing is drawn that could go on a board.
+    renderApp(url('{job="a"}'), { api: personalApi() });
     await ready();
-    const m = await saveMenu(app.user);
-    expect(within(m).getByRole('menuitem', { name: /^Add to a board/ })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    expect(screen.queryByRole('button', { name: 'Add to a board' })).toBeNull();
   });
 
   it('a query too long for its filters says why it can’t be added', async () => {
     const q = Array.from({ length: 500 }, () => 'up').join(' or ');
     const app = renderApp(url(q, '&f=job%3Da'), { api: personalApi() });
     await ready();
-    const menu = await saveMenu(app.user);
-    await app.user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+    await press(app.user);
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('Take the label filters away');
     });
@@ -284,8 +274,7 @@ describe('unit:add-to-board from the page', () => {
       return read(...a);
     });
     const { user } = await open({ api });
-    const menu = await saveMenu(user);
-    await user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+    await press(user);
     const d = await dialog('Add to a board');
     const title = within(d).getByRole('textbox', { name: 'Panel title' });
     await user.clear(title);
@@ -311,8 +300,7 @@ describe('unit:add-to-board from the page', () => {
     const api = personalApi();
     const read = vi.spyOn(api, 'getBoardTree').mockRejectedValue(new ApiError('network', 'x'));
     const { user } = await open({ api });
-    const menu = await saveMenu(user);
-    await user.click(within(menu).getByRole('menuitem', { name: 'Add to a board' }));
+    await press(user);
     const d = await dialog('Add to a board');
     const again = await within(d).findByRole('button', { name: 'Try again' });
     read.mockRestore();

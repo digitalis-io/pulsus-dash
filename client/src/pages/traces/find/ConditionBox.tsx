@@ -8,6 +8,7 @@ import type { Groups, TraceAttribute, TraceTags } from '../../../api/traces';
 import { count, tf } from '../../../i18n/messages.tracesFind';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { Section } from '../../../kit/Section';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import { fieldWords } from '../../../traces/query/chips';
 import { apply, onlyAs, whyNot, type Edit, type Place } from '../../../traces/query/edit';
@@ -15,6 +16,7 @@ import { isAttribute, takesSize, type Field } from '../../../traces/query/field'
 import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
 import { areAlike, sameValue, type Value } from '../../../traces/query/value';
 import browse from '../../explore/browse/browse.module.css';
+import { HUES } from '../../explore/browse/hues';
 import { Trays } from '../../explore/browse/Trays';
 import { FieldTray, fieldGroups, type FieldGroup } from './FieldTray';
 import { besides, hasFirst, listText, type Press } from './asks';
@@ -134,9 +136,15 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
             title: tf('values.title'),
             card:
               field === null ? (
-                <section className={cx(browse['tray'])} data-kind="value" data-tray="value">
+                <Section
+                  hue={HUES.value}
+                  heading="h3"
+                  isFilled
+                  title={<span>{tf('values.title')}</span>}
+                  data-tray="value"
+                >
                   <p className={cx(browse['state'])}>{tf('values.choose')}</p>
-                </section>
+                </Section>
               ) : (
                 <Values
                   key={`${JSON.stringify(field)} ${String(held(slot, field, reading).step)}`}
@@ -277,12 +285,14 @@ function Values(p: {
       />
     );
   return (
-    <section className={cx(browse['tray'])} data-kind="value" data-tray="value" aria-label={name}>
-      <header className={cx(browse['head'])}>
-        <h3 className={cx(browse['title'])}>
-          <span>{name}</span>
-        </h3>
-      </header>
+    <Section
+      hue={HUES.value}
+      heading="h3"
+      isFilled
+      title={<span>{name}</span>}
+      data-tray="value"
+      aria-label={name}
+    >
       {above}
       <div className={cx(browse['state'])}>
         {op === 'has' || op === 'hasNot' ? (
@@ -305,6 +315,6 @@ function Values(p: {
           />
         )}
       </div>
-    </section>
+    </Section>
   );
 }

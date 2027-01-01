@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.87-rc · 2027-01-01 |
+| **Version** | 1.88-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -476,13 +476,13 @@ back as it was sent, while `jsonb` would write a number like 1e-16383 out in ful
   version, checked under the board's row lock and after the ETag. An unchanged spec writes neither version nor record.
 - *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
 
-**Saved queries (migration 54, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
+**Saved queries (migrations 54 and 58, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
 stands in the row.
 
 ```sql
 CREATE TABLE saved_queries (org_id uuid, id uuid, uid text NOT NULL,
   owner_id uuid,                        -- whose Personal area it is in; null: Shared
-  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql')),
+  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql','traceql')),
   created_by_kind text NOT NULL, created_by uuid,  -- who made it; written once
   spec jsonb NOT NULL, etag bigint NOT NULL,       -- etag: the time in ms at the create, then +1 for each change
   updated_at timestamptz NOT NULL DEFAULT now(), updated_by_kind text NOT NULL, updated_by uuid,
@@ -1991,7 +1991,7 @@ periods, e.g. 84 monthly partitions for `alert_history`) regardless of org count
 created only for classes that at least one org uses.
 
 *The audit log (#992, migration 59):* an entry can't be moved, so all stay in the partitions of class 13, and a class is a floor only. A month MUST NOT be dropped before it is over for every organisation. What is hidden of one that keeps less stays on disk for that long.
-A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told, and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
+A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, the confirmation MUST be of what was told (if the class has changed since, it MUST be refused, also where the new one would now be longer), and for 7 days nothing that it hides is dropped and every longer class shows it again, whatever was chosen in between. The database MUST see to those 7 days itself, whoever changes the row. After a jump of its clock, or days without a run, nothing is dropped until the runs have gone on for a day. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
 function that drops can't read the policies or the log, it MUST fail and drop nothing.
 
 #### T11-010 — Expired rows are invisible before they are dropped
@@ -2766,7 +2766,8 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log, and what an answer withholds; §3 ENT-018 its tests |
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
-| 1.84-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |
-| 1.85-rc | 2027-01-01 | #992 (migration 59): T11-017 the hash is that of the event as it is stored, and says so; `audit_chain_heads.new_since`; the time of a cut |
-| 1.86-rc | 2027-01-01 | #992: T11-017 the check |
-| 1.87-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |
+| 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |
+| 1.85-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |
+| 1.86-rc | 2027-01-01 | #992 (migration 59): T11-017 the hash is that of the event as it is stored, and says so; `audit_chain_heads.new_since`; the time of a cut |
+| 1.87-rc | 2027-01-01 | #992: T11-017 the check |
+| 1.88-rc | 2027-01-01 | #992: T11-017 the check: events of the old form, what was cut off, a hash that was kept |

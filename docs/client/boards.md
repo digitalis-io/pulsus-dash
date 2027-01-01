@@ -134,6 +134,26 @@ widget never reaches anything on this page.
 - **The header's room** (`useRoom` in `BoardPlace.tsx`, on the width of the bar's left part): the folders' names shrink before the board's does; below 420 px all but the last folder are in "…", with Boards, below 300 px
   that one too, and below 200 px the way isn't there. The star and the folder button stay.
 
+## Deleted boards (#990, SRF-092)
+
+`/t/{tenant}/deleted-boards` is a lazy route for `board.write`, in `pages/boards/`.
+
+| File | What |
+|---|---|
+| `DeletedBoards.tsx` | The page: reads 50 at a time (`useInfiniteQuery`, `['deletedBoards', tenant, q]`, never taken as fresh), the rows, and bringing one back at once |
+| `madeFolders.ts` | The folders that a dialog makes again, and what is said of them |
+| `BringBackDialog.tsx` | What is asked first: where to, and whether everyone may see it. A `ChangeDialog` with the `FolderPicker` of Move to… |
+| `BoardTable.tsx` | The table, its heads, the way to a folder, the date and the line of what went wrong, for the Boards page and for this one |
+| `deletedText.ts`, `i18n/messages.deletedBoards.ts` | The strings, and what a refusal means |
+
+- **The search** is the server's and in the address (`q`, `useSearchText`), as on the Boards page. The server doesn't look past accents, so what the page has read of all deleted boards is searched too (`foundOf`); while older ones aren't read, an empty answer says so. Until the server answers, it is neither counted nor said that there are none.
+- **A board that is back** keeps its row: the page remembers it by its uid and when it was deleted, so one that is deleted again is a deleted board again. Any change of the boards or folders, here or in another window, reads this list again (`invalidateBoardFolders`, and `boardTree` on the channel), and a failed read leaves the rows. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
+- **Where to** is always sent, also without a question: the folder that the row names. If that was deleted since, or went to the other area, the server refuses, the page says so and the list is read again. So a board never comes back into the folder around it unasked.
+- **The folder made again** (`POST /folders`) gets a uid of the dialog's choice, one for each place, so a second try after a lost answer is about that folder alone: `uid_taken` means that it is there. Somebody else's folder of that name is refused as a name that is taken. Nothing is moved: if another place is chosen, the first folder stays. Before it is used again its place is looked at: if somebody moved it, the dialog says where it is and the next press makes another. When the dialog is done, the tree is read, and the page says of each folder that is left where it was made, that it is empty if that is so, and that the board may be in it if no answer came. Cancel stops what comes next, but not what was sent, and the page says it after that.
+- **Widths.** The list changes by its own room, not by the window's, and so does the Boards page's (`BoardTable`): below the name stand the place, then when and by whom. That is below 960 px with places, and below 752 px without. The Boards page's buttons wrap.
+- **Refusals.** `private` opens the dialog, or asks in it. `not_deleted` and a 404 read the list again. A cursor that isn't valid any more reads it from the start. Only an error without an answer (`isUnanswered`) is told as not known.
+- **Not yet:** looking at a deleted board as it was comes with the page of a version.
+
 ## The history of a board (#990, SRF-023)
 
 `board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. All below `pages/board/history/`.
@@ -143,6 +163,7 @@ widget never reaches anything on this page.
 | `HistoryPage.tsx` | Reads the pages of 50 (`useInfiniteQuery`, `['boardHistory', tenant, uid]`, never taken as fresh), groups the rows by day in the page's time zone, and says what was written in Personal |
 | `fold.ts` | `rowsOf`: versions and events in one order, with runs of saves; `writtenInPersonal` |
 | `changeText.ts` | `sentences`: the server's facts in words, each with the part of the board that gives it its hue; `together`: the facts of several saves as those of one |
+| `RestoreDialog.tsx`, `restoreText.ts` | The dialog of a restore, and what it will change, in words; `HistoryPage` has the line with **Undo** |
 | `HistoryRows.tsx`, `Mark.tsx` | The rows, their marks and tiles |
 | `i18n/messages.boardHistory.ts`, `text.ts` | The strings, loaded with the page |
 | `api/boardHistory.ts`, `api/http/`, `api/stub/` | The client's half, on demand (`Api.boardHistory`) |
@@ -162,7 +183,13 @@ widget never reaches anything on this page.
 - **The address** keeps the time and the variables of the board, so that **Open board** goes back to what was there. Opened from a list, it has the link state of the list's own links, and passes it on: the board then opens at its saved time. `BoardPlace` shows the board as the last step of the way (`below`).
 - **The note of a save** is in `BoardPage`, for the next save, and goes with it, with **Discard** and with taking theirs. While there is nothing to save it is kept out of sight, and not sent. In the toolbar its room is kept from the start of Edit mode, so the first change moves nothing.
 - **The stub** notes saves, moves and deletions in a journal (`StubApi`), and has a made-up past for its first board, which is at version 14.
-- **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and the buttons at the end.
+- **A restore goes over one board only:** the one whose `etag` the page had when the dialog opened, and the preview is read after that, so that it is never older. On `BoardConflictError` the dialog takes the version and the `etag` of `current`, says who saved, and reads the
+  preview again before **Restore** works. `showPrivate` is sent if, and only if, the preview has said `private`, as the dialog then does too. A 409 without `current` is told by `hint.reason`.
+- **A question is answered by a press of its own** (`ChangeDialog`, `question`), in every dialog of this family. The text comes first and takes the focus after a refusal; the button has words of its own, is a new element, and works only once the text and all that belongs to it have been there for `ANSWER_MS`. Enter that repeats
+  because it is held sends nothing. So a double click, a held key or a press begun before never agrees to what nobody has read. Move to… asks by it too for the held key and the moment; **Delete** of a board says **Delete anyway** when somebody saved meanwhile.
+- **Undo** is a restore of the version that was live before, with the `etag` of the answer: if somebody has saved since, it changes nothing and says so.
+- **Shared parts.** The dialog is the board tree's `ChangeDialog`, whose `body` scrolls (`ModalDialog` with `scrolls`, and `DialogBody` in it) while the note and the buttons stay in sight, the line with **Undo** its `PageNote` (`shell/tree/`), as on the Boards page.
+- **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and more buttons at the end.
 
 ## What a panel sends (ADR-0021)
 

@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -70,7 +71,10 @@ import type { InspectOrigin } from '../../../inspector/types';
 import { LineActionsContext, type LineActions } from '../../../logs/lineActions';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { Button } from '../../../kit/Button';
+import { useNarrow } from '../../../explore/query/useNarrow';
+import { ChipRow } from '../../../kit/Bar';
 import { cx } from '../../../kit/cx';
+import { SearchField } from '../../../kit/SearchField';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { readPromAsks, writePromAsks } from '../../../state/promParams';
@@ -84,7 +88,12 @@ import { barchartModel } from '../../../vis/barchart';
 import { canIsolate } from '../../../vis/framePlan';
 import { piePlan } from '../../../vis/pie';
 import { useExploreAlertModel } from '../../board/AlertLayer';
-import { QueryFrame, type FrameHandle } from '../browse/QueryFrame';
+import { focusRun } from '../browse/QueryActions';
+import { ExplorerLayout } from '../browse/ExplorerLayout';
+import frame from '../browse/frame.module.css';
+import { useFolds, type StackHandle } from '../browse/Stack';
+import { toSearch } from '../browse/traysContext';
+import { useQueryKeys } from '../browse/useQueryKeys';
 import { useFlat } from '../ExploreAlerts';
 import { ExploreFilters } from '../ExploreFilters';
 import { FieldActions } from '../logs/FieldActions';
@@ -92,11 +101,11 @@ import { QueryStatus, statusView } from '../QueryStatus';
 import { ResultCard } from '../ResultCard';
 import { MetricTiles } from './MetricTiles';
 import { EarlierNote, type Beside } from './PageLines';
-import { fitWords, PromLists, type PromFit } from './PromLists';
+import { fitWords, NO_TILES, PromLists, type PromFit } from './PromLists';
 import styles from './PromPage.module.css';
 import { QueryLine } from './QueryLine';
-import { SavedButton } from '../saved/SavedButton';
-import { nearList, useSavedQueries } from '../saved/useSavedQueries';
+import { SavedButton, SaveQueryButton } from '../saved/SavedButton';
+import { nearList, nearSave, useSavedQueries } from '../saved/useSavedQueries';
 import { useSave } from './useSave';
 
 const readWhole = (search: URLSearchParams): string => wholeOf(readPromAsks([...search]));
@@ -109,13 +118,15 @@ const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** The series table begins with the highest now. */
 const HIGHEST_NOW: SortState = { column: 'last', direction: 'descending' };
 const NO_FIT: PromFit = {
-  metrics: [],
+  tiles: NO_TILES,
   n: 0,
   total: 0,
   isKnown: false,
   empties: null,
-  narrowed: false,
 };
+
+/** The lists that fold. */
+const LISTS = ['metric', 'label', 'value'] as const;
 
 export function PromPage(): JSX.Element {
   const api = useApi();
@@ -158,7 +169,14 @@ function PromView(): JSX.Element {
 
   const editorRef = useRef<PromQLEditorHandle>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
-  const frame = useRef<FrameHandle>(null);
+  const statusId = useId();
+  const stack = useRef<StackHandle>(null);
+  const box = useRef<HTMLInputElement>(null);
+  const folds = useFolds(LISTS);
+  const narrow = useNarrow();
+  const [sheet, setSheet] = useState(false);
+  const [left, setLeft] = useState<HTMLElement | null>(null);
+  const [top, setTop] = useState<HTMLElement | null>(null);
   const setWhole = useCallback<SetQuery>(
     ({ q: whole, saved: of }, o) => {
       setAsks(asksOf(whole), of, o);
@@ -318,8 +336,7 @@ function PromView(): JSX.Element {
     return editor.createPromSource({ api, queryClient, tenant, window });
   }, [editor, api, queryClient, tenant]);
   const onEscape = useCallback(() => {
-    if (runButtonRef.current !== null) runButtonRef.current.focus();
-    else frame.current?.into();
+    focusRun(runButtonRef);
   }, []);
   // The Inspector closes when Explore runs another query (T25-012); ✎ focuses the editor (T25-015).
   const originKey = useCallback(() => queries.map((x) => x.text).join('\n'), [queries]);
@@ -390,12 +407,21 @@ function PromView(): JSX.Element {
     stopPress();
     setRunRefusal(null);
   }, [stopPress]);
+  const toBox = useCallback(() => {
+    box.current?.focus();
+  }, []);
+  const toMetrics = useCallback(() => {
+    // With little room the lists are out of sight.
+    if (narrow) box.current?.focus();
+    else toSearch(document.body, 'metric');
+  }, [narrow]);
   const { onHand, onOut, onHide, onMore, isFull } = useLines({
     query,
     hand,
     inHand,
     queries,
     editor: editorRef,
+    toMetrics,
     onStart,
     announce,
   });
@@ -591,9 +617,6 @@ function PromView(): JSX.Element {
     filters,
     inspected,
     announce,
-    isTyped,
-    buttonRef: savedQueries.saveRef,
-    onQuery: savedQueries.onSave,
   });
 
   // --- the search over all lists, and the actions ---
@@ -616,6 +639,9 @@ function PromView(): JSX.Element {
     if (!stop()) redo();
   }, [stop, redo]);
 
+  const undoNow = query.canUndo || dirty || press.waits ? onUndo : null;
+  useQueryKeys({ box, onUndo: undoNow, onRedo, onFold: folds.turnAll });
+
   const empty = isAlone(queries) && q.trim() === '';
   const own = run.shown?.result;
   const isEmpty = !dirty && own?.kind === 'series' && own.series.length === 0;
@@ -631,7 +657,6 @@ function PromView(): JSX.Element {
                 ? tq('run.metrics.one')
                 : tq('run.metrics', { n: count(fit.n) })
               : t('explore.query.run'),
-          note: dirty ? tq('notRun') : null,
         }
       : null;
   // Waiting for the chart's size takes no time that anybody sees.
@@ -697,14 +722,42 @@ function PromView(): JSX.Element {
         onEditQuery={onEditQuery}
         {...(save.onInspectorAlert === null ? {} : { onCreateAlert: save.onInspectorAlert })}
       >
-        <QueryFrame
-          ref={frame}
+        <ExplorerLayout
           page="metrics"
-          search={{ value: all, label: tq('all'), onChange: setAll }}
-          filters={<ExploreFilters state={exploreFilters} />}
+          of={tenant}
+          given={<ExploreFilters state={exploreFilters} />}
+          title={t('explore.query.title')}
+          asked={
+            <ChipRow>
+              <div ref={setTop} className={cx(styles['top'])} />
+              <SearchField
+                ref={box}
+                isWide
+                aria-label={tq('all')}
+                placeholder={tq('all')}
+                value={all}
+                data-query-search=""
+                onChange={setAll}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                    if (narrow) setSheet(true);
+                    else stack.current?.into();
+                  } else if (e.key === 'Escape' && all !== '') setAll('');
+                  else return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                after={
+                  <kbd className={cx(frame['key'])} aria-hidden="true">
+                    /
+                  </kbd>
+                }
+              />
+            </ChipRow>
+          }
           actions={{
-            onUndo: query.canUndo || dirty || press.waits ? onUndo : null,
-            onRedo,
+            onUndo: undoNow,
             onClear: empty && !dirty && cmp === null && line === null ? null : onClear,
             saved: (
               <SavedButton
@@ -713,29 +766,23 @@ function PromView(): JSX.Element {
                 onNear={nearList}
               />
             ),
-            save: save.menu,
+            save: savedQueries.onSave !== null && (
+              <SaveQueryButton
+                buttonRef={savedQueries.saveRef}
+                onPress={savedQueries.onSave}
+                onNear={nearSave}
+                isDisabled={empty && !isTyped}
+              />
+            ),
+            alert: save.alert,
+            run: {
+              on: onRun,
+              isReady: canRun !== null && runReady,
+              describedBy: statusId,
+              ref: runButtonRef,
+              ...(canRun === null ? {} : { label: canRun.label }),
+            },
           }}
-          columns={
-            <PromLists
-              key={`${tenant} ${cleared}`}
-              scope={scope}
-              query={query}
-              press={press}
-              queries={queries}
-              hand={hand}
-              onOut={onOut}
-              beside={{ cmp, line, set: setBeside, vis, isForAll: isSeveral }}
-              all={all}
-              onAll={setAll}
-              rate={rate}
-              drawn={drawn}
-              onServerRate={onServerRate}
-              last={last}
-              highest={highest}
-              onEdit={onEditQuery}
-              onFit={setFit}
-            />
-          }
           query={
             <QueryLine
               modules={modules}
@@ -745,11 +792,10 @@ function PromView(): JSX.Element {
               onDraft={onDraft}
               onRun={onRun}
               onEscape={onEscape}
-              run={canRun}
-              runReady={runReady}
+              statusId={statusId}
+              isReady={runReady}
               status={status}
               editorRef={editorRef}
-              runButtonRef={runButtonRef}
               over={savedQueries.line}
               lines={{
                 hand,
@@ -766,6 +812,45 @@ function PromView(): JSX.Element {
                 onCopy: isFull ? null : onMore,
               }}
             />
+          }
+          pick={{
+            label: tq('lists'),
+            isOpen: sheet,
+            onOpenChange: setSheet,
+            lists: <div ref={setLeft} className={cx(frame['slot'])} />,
+          }}
+          beside={
+            <>
+              <PromLists
+                key={`${tenant} ${cleared}`}
+                scope={scope}
+                query={query}
+                press={press}
+                queries={queries}
+                hand={hand}
+                onOut={onOut}
+                beside={{ cmp, line, set: setBeside, vis, isForAll: isSeveral }}
+                all={all}
+                onAll={setAll}
+                rate={rate}
+                drawn={drawn}
+                onServerRate={onServerRate}
+                last={last}
+                highest={highest}
+                onEdit={onEditQuery}
+                onFit={setFit}
+                left={left}
+                top={top}
+                folds={folds}
+                stack={stack}
+                toSearch={toBox}
+              />
+              <p aria-live="polite" className={cx(styles['srOnly'])}>
+                {live}
+              </p>
+              {save.dialog}
+              {savedQueries.dialog}
+            </>
           }
         >
           {isAny ? (
@@ -795,6 +880,7 @@ function PromView(): JSX.Element {
               onRank={onRank}
               onNarrow={onNarrow}
               chartRef={chartRef}
+              tools={save.board}
               status={
                 isSeveral
                   ? total.shown === null
@@ -816,8 +902,8 @@ function PromView(): JSX.Element {
             </p>
           ) : (
             <MetricTiles
-              metrics={fit.metrics}
-              fit={fit.narrowed ? fit.n : null}
+              metrics={fit.tiles.metrics}
+              fit={fit.tiles.n}
               previews={previews}
               onChoose={(m) => {
                 press.press([{ do: 'metric', name: m.name }]);
@@ -825,12 +911,7 @@ function PromView(): JSX.Element {
               }}
             />
           )}
-          <p aria-live="polite" className={cx(styles['srOnly'])}>
-            {live}
-          </p>
-          {save.dialog}
-          {savedQueries.dialog}
-        </QueryFrame>
+        </ExplorerLayout>
       </InspectorHost>
     </LineActionsContext.Provider>
   );

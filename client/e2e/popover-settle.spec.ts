@@ -30,9 +30,12 @@ async function wideBy(page: Page): Promise<number> {
 async function watchOverflow(page: Page): Promise<void> {
   await page.evaluate(() => {
     const root = document.documentElement;
-    window.__overflow = 0;
+    window.__overflow = -Infinity;
     const tick = (): void => {
-      window.__overflow = Math.max(window.__overflow ?? 0, root.scrollWidth - root.clientWidth);
+      window.__overflow = Math.max(
+        window.__overflow ?? -Infinity,
+        root.scrollWidth - root.clientWidth,
+      );
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

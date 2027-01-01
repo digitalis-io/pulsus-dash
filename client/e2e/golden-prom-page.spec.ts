@@ -1,6 +1,6 @@
 /** `golden:prom-page` (VL-030): the PromQL page before a metric and with a query, in both themes, and on a phone. */
 import { expect, test, type Page } from '@playwright/test';
-import { open } from './helpers.ts';
+import { animationsDone, open } from './helpers.ts';
 
 const WIN = 'from=2026-11-19T12:00:00.000Z&to=2026-11-19T13:00:00.000Z&refresh=off';
 const QUERY = 'sum by (route) (rate(http_requests_total{service="checkout"}[$__rate_interval]))';
@@ -13,10 +13,19 @@ async function shown(page: Page, theme: 'dark' | 'light', q: string, more = ''):
     page,
     `/t/demo/query/promql?${WIN}${q === '' ? '' : `&q=${encodeURIComponent(q)}`}${more}`,
   );
-  await expect(page.locator('[data-waiting]')).toHaveCount(0);
+  // What is below the end of a list is read when somebody gets there.
+  const waits = () =>
+    page.locator('[data-waiting]').evaluateAll(
+      (all) =>
+        all.filter((x) => {
+          const end = x.closest('[data-scroll-fade]')?.getBoundingClientRect().bottom ?? Infinity;
+          return x.getBoundingClientRect().top < end;
+        }).length,
+    );
+  await expect.poll(waits).toBe(0);
   await expect(page.locator('[data-editor-host]')).toBeVisible();
   // The small charts come a moment after the rows, those in sight together.
-  await expect(page.locator('[data-tray="metric"] [data-mini-line]').nth(6)).toBeAttached();
+  if (q === '') await expect(page.locator('main ul [data-mini-line]').nth(3)).toBeAttached();
   if (q !== '') await page.locator('[data-chart-frame][data-frame-ready="true"]').waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await page.mouse.move(2, 2);
@@ -40,7 +49,7 @@ for (const theme of ['dark', 'light'] as const)
   test(`folded ${theme}`, async ({ page }) => {
     await shown(page, theme, QUERY);
     await page.keyboard.press('\\');
-    await expect(page.locator('[data-strip]')).toBeVisible();
+    await expect(page.locator('[data-tray][data-collapsed]')).toHaveCount(3);
     await expect(page.locator('main')).toHaveScreenshot(`folded-${theme}.png`, {
       mask: [page.getByRole('status').filter({ hasText: /series · step/ })],
     });
@@ -61,9 +70,18 @@ const STEPS =
 for (const theme of ['dark', 'light'] as const)
   test(`functions of a query ${theme}`, async ({ page }) => {
     await shown(page, theme, STEPS);
-    const card = page.locator('[data-tray="function"]');
-    await expect(card.getByText(/^\d+ of \d+$/)).toBeVisible();
-    await expect(card).toHaveScreenshot(`functions-${theme}.png`);
+    await expect(page.locator('[data-steps]').getByText(/^\d+ of \d+$/)).toBeVisible();
+    await page.locator('[data-functions-open]').click();
+    await expect(page.getByRole('dialog', { name: 'Functions' })).toBeVisible();
+    await animationsDone(page);
+    await expect(page.getByRole('dialog', { name: 'Functions' })).toHaveScreenshot(
+      `functions-${theme}.png`,
+    );
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Functions' })).toHaveCount(0);
+    await page.mouse.move(2, 2);
+    await expect(page.locator('section[data-query]')).toHaveScreenshot(`steps-${theme}.png`);
   });
 
 test('phone', async ({ page }) => {

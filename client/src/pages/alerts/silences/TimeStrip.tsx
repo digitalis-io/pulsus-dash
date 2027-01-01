@@ -22,7 +22,8 @@ import {
 } from '../../../alerts/silences/zoned';
 import { formatHourMinute } from '../../../i18n/format';
 import { cx } from '../../../kit/cx';
-import { Placed, useWidth, valueOf } from './parts';
+import { Placed, valueOf } from './parts';
+import { useWidth } from '../shared/useWidth';
 import styles from './When.module.css';
 
 interface View {

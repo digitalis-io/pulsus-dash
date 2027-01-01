@@ -101,6 +101,9 @@ const around = (from: number, to: number): [number, number] => [
 
 const name = (a: TraceAttribute | null): string | null => (a === null ? null : fieldText(a));
 
+/** The page's own keys. */
+export const FIND_KEYS: readonly string[] = ['by', 'q', 'sel', 'show', 'view'];
+
 export function readFind(rest: Pairs): FindAsks {
   const [from = 0, to = 0, min = 0, max = 0] = wholes(first(rest, 'sel'), ',', 4) ?? [];
   return {

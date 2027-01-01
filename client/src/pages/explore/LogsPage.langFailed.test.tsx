@@ -70,13 +70,13 @@ describe('unit:logs-page', () => {
     expect(textbox().closest('[data-editor-host]')).not.toBeNull();
     expect(textbox()).toHaveValue('{app="a"}');
     await waitFor(() => {
-      expect(runButton()).toBeEnabled();
-    });
-    await waitFor(() => {
       expect(s.logs).toHaveLength(1);
     });
 
     setDraft('{app="b"}');
+    await waitFor(() => {
+      expect(runButton()).toBeEnabled();
+    });
     fireEvent.click(runButton());
     await waitFor(() => {
       expect(s.logs.at(-1)?.req.query).toBe('{app="b"}');
