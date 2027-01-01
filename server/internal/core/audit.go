@@ -134,6 +134,44 @@ var AuditActions = []AuditAction{
 	{"secret.dek_retire", "data_key", AuditSystem},
 }
 
+// AuditResource names a thing by its kind and its uid, or its id for a kind without one.
+type AuditResource struct{ Kind, ID string }
+
+// AuditFilter says which entries of the audit log to read; what is zero leaves nothing out, and everything else must hold.
+type AuditFilter struct {
+	Actor, Token, Subject uuid.UUID
+	Changes               []AuditChange
+	Kinds                 []string // of resource
+	// Resource: of a board, folder, contact point or saved query the thing in Shared that has the uid now, and not an earlier one.
+	Resource         *AuditResource
+	From, To, Before time.Time // at >= From, < To, < Before
+}
+
+// AuditKindHasSubject reports whether entries of the kind carry the thing's own id, since its uid can pass on.
+func AuditKindHasSubject(kind string) bool {
+	switch kind {
+	case "board", "folder", "contact_point", "saved_query":
+		return true
+	}
+	return false
+}
+
+// Actions is the actions that Changes and Kinds leave, and false if the two leave everything, as all kinds of change together do.
+func (f AuditFilter) Actions() ([]string, bool) {
+	if len(f.Changes) == 0 && len(f.Kinds) == 0 {
+		return nil, false
+	}
+	out, left := []string{}, 0
+	for _, a := range AuditActions {
+		if (len(f.Changes) == 0 || slices.Contains(f.Changes, a.Change)) && (len(f.Kinds) == 0 || slices.Contains(f.Kinds, a.Resource)) {
+			out = append(out, a.Name)
+		} else {
+			left++
+		}
+	}
+	return out, left > 0
+}
+
 // EmailPattern matches an e-mail address anywhere in a text (#572's pattern), and MaskedEmail is what stands in its place. redact goes by
 // the same two.
 const (
