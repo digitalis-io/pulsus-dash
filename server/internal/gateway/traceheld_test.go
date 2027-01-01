@@ -44,6 +44,11 @@ func stripOf(t *testing.T, h api.TraceHeld) (out []heldStretch) {
 func pathOf(t *testing.T, name string) (out []heldStretch, errors int) {
 	t.Helper()
 	tr, _ := tracegen.Named(name)
+	return pathIn(t, tr)
+}
+
+func pathIn(t *testing.T, tr tracegen.Trace) (out []heldStretch, errors int) {
+	t.Helper()
 	var steps []tracefacts.Step
 	var values []pulsusdb.TraceValue
 	id := func(s string) uint64 { n, _ := strconv.ParseUint(s, 16, 64); return n }

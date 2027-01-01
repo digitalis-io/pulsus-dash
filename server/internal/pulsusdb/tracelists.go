@@ -151,7 +151,7 @@ type StepsOf struct {
 	DurationMs int64
 	Matched    int // how many steps it has in the time asked for
 	Steps      []StepOf
-	// Unusable is how many of the steps that were answered have no id or no beginning, as on the page of one trace. They aren't among Steps,
+	// Unusable is how many of the steps that were answered have no usable id or no beginning, as on the page of one trace. They aren't among Steps,
 	// of which there may be none.
 	Unusable int
 }
@@ -261,8 +261,8 @@ func (r *stepsReader) step(d *upstreamDecoder) error {
 		var text string
 		switch key {
 		case "spanID":
-			if text, err = readString(d); err == nil && text != "" {
-				s.ID, err = stepID(text)
+			if text, err = readString(d); err == nil {
+				s.ID, _ = stepID(text) // one that is none is 0
 			}
 		case "name":
 			text, err = readString(d)
@@ -327,9 +327,11 @@ func (r *stepsReader) attribute(s *StepOf, l Label, typ string, seen *uint8) err
 		if strings.Trim(l.Value, "0") == "" {
 			return nil // the first step
 		}
-		var err error
-		s.Parent, err = stepID(l.Value)
-		return err
+		var ok bool
+		if s.Parent, ok = stepID(l.Value); !ok {
+			s.Flags |= tracefacts.Orphan
+		}
+		return nil
 	case l.Name == "kind" && *seen&sawKind == 0:
 		*seen |= sawKind
 		s.Kind = word(kindWords)
@@ -353,12 +355,12 @@ func (r *stepsReader) attribute(s *StepOf, l Label, typ string, seen *uint8) err
 }
 
 // stepID reads the id of a step, up to 16 hex digits.
-func stepID(text string) (uint64, error) {
+func stepID(text string) (uint64, bool) {
 	id, err := strconv.ParseUint(text, 16, 64)
 	if err != nil {
-		return 0, protocolError()
+		return 0, false
 	}
-	return id, nil
+	return id, true
 }
 
 func cutUTF8To(s string, n int) string {

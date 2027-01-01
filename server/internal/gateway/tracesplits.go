@@ -171,7 +171,10 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		out.Items = append(out.Items, api.TraceSplit{Attribute: toAPIAttribute(x.at), Values: x.Values, Coverage: float32(x.Coverage), Score: float32(x.Score)})
 	}
 	s.merge(comps...)
-	all = unread.all() && !s.c.Stopped
+	all = unread.all() && !s.c.Stopped && first.traces > 0
+	if first.traces == 0 && first.bad == 0 && !s.c.Stopped {
+		s.info(counted(len(ids), "trace wasn't found again", "traces weren't found again"))
+	}
 	if missed > 0 {
 		all = false
 		s.missing(counted(missed, "read of the steps failed or took too long, so fewer traces were looked at", "reads of the steps failed or took too long, so fewer traces were looked at"))
