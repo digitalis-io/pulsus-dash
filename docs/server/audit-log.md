@@ -65,6 +65,9 @@ same chain. A new column must do the same.
 
 `storetest.BrokenAudit` checks a chain in a test.
 
+**The beginning.** Months go when nobody keeps them any more ([retention](retention.md#the-audit-log)). `audit_chain_cuts` then has the time and the hash of the last entry that went, so the chain can be followed from the oldest one
+that is left. A log without a cut has its first entry still. For logs that had lost months before [migration 59](database.md#schema-migration-59) the time is only that of just before the oldest entry.
+
 ## The mask
 
 `core.MaskAuditDiff` masks, as `[redacted-email]` unless it says otherwise,

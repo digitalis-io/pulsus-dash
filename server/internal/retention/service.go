@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -25,7 +28,9 @@ const (
 	defaultQuota    = 20
 	defaultBudget   = 30 * time.Minute
 	heldAlertAge    = 7 * 24 * time.Hour
-	unitJobs        = "notification_jobs"
+	// maxGoing is how far the entries are counted that a shorter class of the audit log would hide.
+	maxGoing = 1_000_000
+	unitJobs = "notification_jobs"
 )
 
 // Service reads and changes retention policies and converges their rows.
@@ -67,6 +72,10 @@ func policyOf(r store.RetentionRow) core.RetentionPolicy {
 		p.ChangedAt = &at
 		p.Converging = r.ConvergedAt == nil
 	}
+	if r.BackUntil != nil {
+		until := r.BackUntil.UTC()
+		p.BackUntil = &until
+	}
 	return p
 }
 
@@ -95,7 +104,11 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) ([]core.Retentio
 // class writes nothing (changed false); otherwise the class changes, the maintenance creates the
 // class's leaves, and the change is audited, all before the commit, from which every binary's
 // reads use the new floor.
-func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64) (core.RetentionPolicy, bool, error) {
+//
+// A shorter class of the audit log needs the confirm of the *core.RetentionConfirmError that it is without, which says what would go; nothing is written. One of another class, or of
+// more than a day ago, is refused again. It hides that at once, and for
+// core.AuditRetentionBack nothing of it is dropped and a longer class brings it back.
+func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm string) (core.RetentionPolicy, bool, error) {
 	spec, err := core.RetentionSpec(d)
 	if err != nil {
 		return core.RetentionPolicy{}, false, err
@@ -119,11 +132,21 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			return nil
 		}
 		from = cur.Class
-		row, err := tx.SetRetentionClass(ctx, string(d), class, rc.Actor.ID)
-		if err != nil {
-			return err
+		if d == core.RetentionAudit && class < from {
+			floor, _, err := tx.AuditEntriesGoing(ctx, class, 0)
+			if err != nil {
+				return err
+			}
+			if !confirms(confirm, from, floor) {
+				_, n, err := tx.AuditEntriesGoing(ctx, class, maxGoing+1)
+				if err != nil {
+					return err
+				}
+				return &core.RetentionConfirmError{Confirm: confirmOf(from, floor), Floor: floor.UTC(), Entries: min(n, maxGoing), More: n > maxGoing}
+			}
 		}
-		if _, err := tx.MaintainAlertingPartitions(ctx); err != nil {
+		row, err := setClass(ctx, tx, d, class, rc.Actor.ID)
+		if err != nil {
 			return err
 		}
 		diff, err := json.Marshal(map[string]int64{"from": from, "to": class})
@@ -149,6 +172,34 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			"request_id", rc.RequestID)
 	}
 	return p, changed, nil
+}
+
+// confirmOf names what a person was shown before they shorten the audit log: the class that it has, and the floor that it would get.
+func confirmOf(from int64, floor time.Time) string {
+	return fmt.Sprintf("%d@%d", from, floor.UnixMilli())
+}
+
+// confirms is whether confirm is of that class and, as the floor moves on with time, of a floor less than a day from this one.
+func confirms(confirm string, from int64, floor time.Time) bool {
+	class, at, _ := strings.Cut(confirm, "@")
+	ms, err := strconv.ParseInt(at, 10, 64)
+	return err == nil && class == strconv.FormatInt(from, 10) && floor.Sub(time.UnixMilli(ms)).Abs() < 24*time.Hour
+}
+
+// setClass changes the class: of an alerting domain with the partitions for it, of the audit log while none are dropped.
+func setClass(ctx context.Context, tx *store.OrgTx, d core.RetentionDomain, class int64, by uuid.UUID) (store.RetentionRow, error) {
+	if d == core.RetentionAudit {
+		if err := tx.LockAuditPartitions(ctx); err != nil {
+			return store.RetentionRow{}, err
+		}
+		return tx.SetAuditRetention(ctx, class, by)
+	}
+	row, err := tx.SetRetentionClass(ctx, string(d), class, by)
+	if err != nil {
+		return row, err
+	}
+	_, err = tx.MaintainAlertingPartitions(ctx)
+	return row, err
 }
 
 // ConvergeReport is one Converge run: the organisations and (policy, unit) pairs visited, the
@@ -341,5 +392,16 @@ func (s *Service) RecordHeld(ctx context.Context, held, busy int) {
 	}
 	if age > heldAlertAge {
 		s.logger.ErrorContext(ctx, "retention_drop_held", "held", held, "busy", busy, "pending_age_seconds", int64(age.Seconds()))
+	}
+}
+
+// RecordAuditHeld records how many expired months of the audit log this replica's last maintenance kept, as the last one before it was more than 2 days ago by the database's clock, or
+// ahead of it: either nothing ran, or the clock has jumped. They go once it has run steadily for a day, so an operator has that day to look.
+func (s *Service) RecordAuditHeld(ctx context.Context, months int) {
+	if s.m != nil {
+		s.m.auditHeld.Set(float64(months))
+	}
+	if months > 0 {
+		s.logger.WarnContext(ctx, "audit_drop_waits", "months", months, "hint", "no maintenance for 2 days, or the clock of the database jumped: check it; the months go after a steady day")
 	}
 }

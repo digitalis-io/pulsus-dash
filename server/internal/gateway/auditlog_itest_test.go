@@ -137,6 +137,21 @@ func TestAuditOnlyAdministrators(t *testing.T) {
 				}
 			}
 		}
+		// How long the log is kept no token changes, whatever its role; a person who is administrator does.
+		const keep = "/api/dash/v1/retention/audit"
+		if w := e.ask("PUT", keep, strings.NewReader(`{"class":84}`), admin.auth()...); w.Code != 403 || !strings.Contains(w.Body.String(), "token.not_allowed") {
+			t.Errorf("a token changes how long the log is kept: %d %s", w.Code, w.Body)
+		}
+		if w := e.ask("PUT", "/api/dash/v1/retention/alert_history", strings.NewReader(`{"class":25}`), admin.auth()...); w.Code != 200 {
+			t.Errorf("a token changes the alert history: %d %s", w.Code, w.Body)
+		}
+		if w := e.call(core.RoleEditor, "PUT", keep, strings.NewReader(`{"class":84}`)); w.Code != 403 {
+			t.Errorf("an editor changes how long the log is kept: %d", w.Code)
+		}
+		e.must(core.RoleAdmin, "PUT", keep, `{"class":84}`, 200)
+		if l, _ := e.audit(admin, "kind=retention_policy&resource=retention_policy:audit"); len(l) != 1 || l[0].Actor.Name != e.ada.Name || string(*l[0].Values) != `{"from":13,"to":84}` {
+			t.Errorf("the change in the log: %+v", l)
+		}
 		for _, id := range []string{"1", "x", "-1", uuid.NewString()} {
 			if w := e.ask("GET", "/api/dash/v1/audit/"+id, nil, admin.auth()...); w.Code != 404 {
 				t.Errorf("entry %s: %d %s", id, w.Code, w.Body)

@@ -19,6 +19,7 @@ Source: `server/migrations/00025_retention_classes.sql`, `server/queries/retenti
 |---|---|---|---|---|
 | `alert_history` | `alert_transitions`, `notification_deliveries`, `notification_job_log`, `alert_notifications` | month | 3, 6, 13, 25, 37 | 13 |
 | `eval_health` | `rule_eval_stats` | day | 30, 90 | 30 |
+| `audit` ([below](#the-audit-log)) | `audit_events` | month | 13, 25, 37, 61, 84 | 13 |
 
 The marks of silenced alerts and the ended silences (`silenced_alerts`, `silences`) aren't partitioned. The dispatcher's daily prune deletes those that ended before the floor of `alert_history`
 ([silences](silences.md#what-people-see)).
@@ -27,7 +28,7 @@ The marks of silenced alerts and the ended silences (`silenced_alerts`, `silence
 support, `PUT` refused with `422`) because the release before #641 counts only class 30 in its
 alerting status; #641's status query counts every class, so with #641 as the previous release
 both releases of a roll answer the same evaluation counts (`TestEvalHealth90OldBinary`). The
-other domains of T11 Table 4.11a (`anomaly`, `pyramids`, `change_events`, `audit`) come with their
+other domains of T11 Table 4.11a (`anomaly`, `pyramids`, `change_events`) come with their
 tables. `core.RetentionDomains` lists the domains; `TestRetentionDomainsMatchSQL` checks that the
 SQL side agrees with it.
 
@@ -43,6 +44,26 @@ domain has its default class.
 | `floor_min` | set by a change to a **longer** class: the floor the shorter class had then. Rows older than it had expired and may already be dropped, so they stay hidden |
 | `converged_at` | set once every converge unit of the domain was found clean under this `changed_at`; `NULL` while the earlier class's rows remain |
 | `purged_rows`, `moved_rows` | the converge job's counts since the change |
+| `back_until`, `back_floor` | for `audit` only: until when a shorter class can be taken back, and the floor from before it. They stay until that time is over, also after a longer class |
+
+## The audit log
+
+The domain `audit` differs from the others ([migration 59](database.md#schema-migration-59)), since an entry can't be moved or changed:
+
+- **One set of partitions.** Every entry is stamped 13, whatever the class: that is a name now, and not a time. So there is nothing to converge, and a change is converged at once.
+- **The floor** is that of the policy, bound by `pulsus_bind_org` for this release and the one before. The floor that they pass isn't used.
+- **A month is dropped** by `pulsus_audit_partitions_maintain` once it is over for every organisation. One that keeps less than another has hidden entries on the disk until then.
+- **A shorter class can be taken back for 7 days** (`core.AuditRetentionBack`). It hides at once what is older, but for that time the drop keeps it, and every longer class shows it again,
+  whatever was chosen in between. Two shorter classes in a row are taken back together. After the 7 days a longer class holds from then on only (`floor_min`).
+- **The database sees to that**, and not the statement: the trigger `pulsus_audit_class` works out `floor_min`, `back_until` and `back_floor` from the row as it was, whoever changes the class and whatever they write in those columns. So the
+  application's role can't shorten the 7 days. It can still change a class without an entry in the log, as it can everything of an organisation. A row that the owner of the database or a superuser inserts stays as it is, so that a restore keeps it. `backUntil` in an answer is `pulsus_audit_back`: absent once all is back.
+- **A jump of the clock drops nothing at first.** If the last run of the drop was more than 2 days ago by the database's clock, or is as far ahead, months that are over wait until the runs have gone on steadily for a day. `install_state` has the
+  last run (`audit_run_at`), since when they are steady (`audit_run_since`) and how many months wait (`audit_held`). A jump of less than 2 days isn't noticed, and the 7 days end that much sooner.
+- **A change and a drop exclude each other** by an advisory lock, so that what is taken back at the last moment isn't dropped.
+- **The chain goes on.** Before a month goes, the last entry of each log in it is kept in `audit_chain_cuts`: its time and hash, which the oldest entry left follows on from. The application can only read that table.
+- **If the function lacks a right**, that is one of the policies `retention_classes` on `retention_policies` and `audit_maintain` on `audit_events` and `audit_chain_cuts`, it fails with `audit_maintain_rights` and drops nothing. It makes no
+  new months then either, and `/readyz` [says so](database.md#audit-partitions).
+- **Who:** a person with `retention.write`, never an access token.
 
 ## Floors
 
@@ -182,9 +203,15 @@ domains table above. `503` means the store is unavailable.
 property) and answers `{"policy": RetentionPolicy, "changed": bool}`. The same class writes nothing
 and answers `changed: false`.
 
+For `audit`, a class shorter than the one now needs a `"confirm"` beside it. Without it nothing is written, and the answer is a 409 with `hint.confirm`, the text to send back, and what would go: `hint.floor`, the time before which entries are hidden, and `hint.entries`, how many, counted up to 1,000,000
+(`hint.more` is `true` beyond that), and `hint.back_days`. The text names the class that it has now and the floor: with another class by then, or after a day, it is refused again.
+
 | Status | When |
 |---|---|
-| 400 `retention.schema.invalid` | not exactly `{"class": <integer>}` |
+| 400 `retention.schema.invalid` | not exactly `{"class": <integer>}`, maybe with `confirm` |
+| 400 `/confirm retention.confirm.invalid` | `confirm` isn't a text |
+| 403 `token.not_allowed` | an access token changes `audit` |
+| 409 `retention.audit.confirm` | a shorter class of `audit` without the `confirm` for it |
 | 400 `/class retention.class.invalid` | a non-integer class, or a class the domain does not offer |
 | 404 `retention.domain.unknown` | an unknown domain |
 | 413 | a body over 1 KiB |
@@ -192,14 +219,14 @@ and answers `changed: false`.
 
 `RetentionPolicy` has `domain`, `unit` (`month` or `day`), `class`, `default`, `classes` (the
 classes offered now), `floor`, `changedAt` (absent while the domain has its default) and
-`converging` (rows of an earlier class remain).
+`converging` (rows of an earlier class remain). `backUntil` is there for `audit` while a longer class would bring entries back.
 
 ## Audit
 
 | Action | Actor | Resource | Diff |
 |---|---|---|---|
 | `retention_policy.update` | the request's actor | `retention_policy` / the domain | `{"from": 13, "to": 6}` |
-| `retention_policy.converge` | `system` | `retention_policy` / the domain | `{"class": 6, "moved": M, "purged": P}` |
+| `retention_policy.converge` (not for `audit`) | `system` | `retention_policy` / the domain | `{"class": 6, "moved": M, "purged": P}` |
 
 ## Metrics and logs
 
@@ -207,9 +234,10 @@ classes offered now), `floor`, `changedAt` (absent while the domain has its defa
 |---|---|
 | `dash_retention_held_leaves` | expired leaves this replica's last maintenance kept for another class's organisation |
 | `dash_retention_busy_leaves` | expired leaves it could not lock within 5 s (retried on the next run) |
+| `dash_retention_audit_held_months` | months of the audit log that are over, and wait since the database's clock may have jumped |
 | `dash_retention_pending_age_seconds` | time since the oldest unconverged change (0 when none), set by each converge run |
 
-The error record `retention_drop_held` is logged when a maintenance holds leaves while a change
+The warning `audit_drop_waits` (`months`) is logged while months of the audit log wait ([what to do](../operations/audit-log.md#what-stays-on-the-disk)). The error record `retention_drop_held` is logged when a maintenance holds leaves while a change
 has been converging for more than 7 days. Its usual cause is a stuck delivery job or a failing
 converge job. See the [operations page](../operations/alerting.md#retention). The converge run logs
 `retention converged` with `orgs`, `pairs`, `converged`, `purged` and `moved`; a change logs

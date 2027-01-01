@@ -39,7 +39,7 @@ Each later month gets its indexes when it is made.
 ## E-mail addresses in older entries
 
 From this release on, addresses are masked before an entry is written. Entries from before keep the addresses of contact points that they were written with, in the database and in
-its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month after 13 months.
+its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month ([below](#what-stays-on-the-disk)).
 
 ## Network addresses
 
@@ -57,3 +57,20 @@ Wrong passwords, bad tokens and missing roles are summed up in the log every 5 m
 often than for the one they are after leaves that one in the entry for all others, which has no names. An e-mail that a server hasn't looked up, as its address was held back already, counts as unknown. If such an entry (`others`) has many, look at its addresses, and at `sign_in_refused` for them.
 
 `audit_refusals_not_written` in the log: the database didn't take them. They are kept and written later, unless the server was stopping. A server that is killed loses those of the last 5 minutes.
+
+## What stays on the disk
+
+An organisation keeps its log for 13 months, or for 25, 37, 61 or 84 if an administrator chose so ([for programs](../api/audit-log.md#how-long-it-is-kept)). Older entries are hidden at that moment. They are deleted by whole months, in the daily run, and only when
+
+- the month is over for **every** organisation in the database: if one keeps 84 months, hidden entries of all others stay on the disk for 84 months too;
+- nobody can take a shorter time back any more, which is possible for 7 days. To undo a mistake, choose the longer time again within them.
+
+**The time is counted by the database alone**, in UTC and by its own clock, and not by the servers: so all servers, those of the release before too, show and delete the same, and a server whose clock is wrong changes nothing. Keep the clock of the database right.
+
+`audit_drop_waits` in the log, and `dash_retention_audit_held_months` above 0: months are due, but nothing ran for 2 days by the database's clock, or that clock has jumped. They are deleted once the runs have gone on for a day. If no server ran for days, there is nothing to do; but a server that never runs for a little over a day at a time, and is off for more than 2 days in between, deletes nothing: let it run that long once in a while. Else put
+the clock right within that day: afterwards all that is too old by the wrong clock is gone.
+
+Backups have what the database had when they were made.
+
+`audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
+without new ones no change could be saved.

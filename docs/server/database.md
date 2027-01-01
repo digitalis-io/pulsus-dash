@@ -103,9 +103,9 @@ The boards API that uses these tables is described in [the boards API page](boar
 ### Audit partitions
 
 `audit_events` is partitioned the way T11 specifies for retention-managed tables (T11-008,
-T11-009): `PARTITION BY LIST (rclass)`, then each class `PARTITION BY RANGE (at)` monthly. Only the
-default audit class, 13 months, exists (`audit_events_r13`); every row is stamped `rclass` 13 until
-per-organisation retention policies exist. Leaves are named `audit_events_r13_YYYY_MM` and span
+T11-009): `PARTITION BY LIST (rclass)`, then each class `PARTITION BY RANGE (at)` monthly. Only one
+audit class exists (`audit_events_r13`): every row is stamped `rclass` 13, however long its organisation
+keeps its log ([retention](retention.md#the-audit-log)). Leaves are named `audit_events_r13_YYYY_MM` and span
 `[YYYY-MM-01 00:00 UTC, next month)`. There is no `DEFAULT` partition (T11-021): an insert whose
 month has no leaf fails with SQLSTATE `23514`, and the save that caused it answers 503.
 
@@ -114,7 +114,7 @@ schema-qualified, manage the leaves:
 
 | Function | What it does |
 |---|---|
-| `pulsus_audit_partitions_maintain(months_ahead)` | `SECURITY DEFINER`, owned by `pulsus_owner` (creating and detaching a partition needs the parent's owner). Takes an advisory lock, so concurrent callers serialise. Creates the leaves of the current UTC month and the next `months_ahead` months (1–12, else SQLSTATE `22023`), each with RLS enabled, forced and the `org_isolation` policy, and no privilege for `PUBLIC` or `pulsus_app`. Then detaches and drops every leaf whose upper bound is more than 13 months old. Returns `created`, `dropped` and `horizon`. Lock timeout 5 s |
+| `pulsus_audit_partitions_maintain(months_ahead)` | `SECURITY DEFINER`, owned by `pulsus_owner` (creating and detaching a partition needs the parent's owner). Takes an advisory lock, so concurrent callers serialise. Creates the leaves of the current UTC month and the next `months_ahead` months (1–12, else SQLSTATE `22023`), each with RLS enabled, forced and the `org_isolation` policy, and no privilege for `PUBLIC` or `pulsus_app`. Then detaches and drops every leaf that is older than every organisation keeps or can take back ([retention](retention.md#the-audit-log)), and notes the last entry of each log in it in `audit_chain_cuts`. After a gap or a jump of more than 2 days it drops nothing until it has run steadily for a day. Returns `created`, `dropped` and `horizon`. Lock timeout 5 s |
 | `pulsus_audit_partition_horizon()` | The number of consecutive valid leaves after the current month (0–12), or −1 when the current month has no valid leaf |
 | `pulsus_audit_leaf_state(month)` | `ok`, `absent` or `collision` for one month's leaf name |
 
@@ -127,8 +127,8 @@ audit_partition_collision: public.audit_events_r13_YYYY_MM exists but is not the
 ```
 
 (SQLSTATE `PD001`), and the horizon stops counting at that month. Drop or rename the relation, then
-let the next run create the leaf. A leaf is dropped only once every row in it is older than 13
-months, so up to one month of expired rows can remain on disk; the retention floor hides them.
+let the next run create the leaf. A leaf is dropped only once every row in it is older than
+every organisation keeps, so expired rows can remain on disk; the retention floor hides them.
 
 **Who calls it.** `migrate` runs `maintain(3)` after the migrations on every run that is not a dry
 run, also when nothing was pending; an error fails `migrate` (exit 1). `serve` runs it right after
@@ -164,8 +164,8 @@ record. This is the observable alert until the self-telemetry exporter publishes
 SELECT public.pulsus_bind_org($1::uuid, $2::timestamptz)
 ```
 
-`$2` is the audit floor, the current time minus 13 months (the default `audit` class). The function
-sets `pulsus.org_id` and `pulsus.floor.audit`, and for the `alert_history` and `eval_health`
+`$2` was the audit floor; it isn't used since [migration 59](#schema-migration-59). The function
+sets `pulsus.org_id` and `pulsus.floor.audit`, from the organisation's policy or 13 months, and for the `alert_history` and `eval_health`
 domains the organisation's class (`pulsus.rclass.<domain>`, which inserts stamp) and floor
 (`pulsus.floor.<domain>`), from its retention policy or the default class (13 months, 30 days),
 in UTC. The history tables also apply the committed policy floor in their RLS
@@ -1613,6 +1613,21 @@ rewritten, and nothing is filled in.
 - **Its lock** is `ACCESS EXCLUSIVE` on `audit_events` and every month of it, with a wait of 1.2 s; else it lets go and tries again, 35 times, as in [migration 52](#schema-migration-52).
 - A schema-56 server beside it writes entries without the two columns, in the same chain (`TestAuditHashNewFields`).
 - There is no Down section; the reverse drops the indexes and the columns.
+
+## Schema (migration 59)
+
+How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-017). Additive: the release before it goes on beside it, by the same functions.
+
+| Object | What it is |
+|---|---|
+| `retention_policies` | The domain `audit` with 13, 25, 37, 61 and 84 months; `back_until` and `back_floor`. The trigger `retention_policies_audit` sets them and `floor_min` for that domain, and refuses to move a row to another domain or organisation |
+| `install_state` | `audit_run_at`, `audit_run_since` and `audit_held`, of the daily drop |
+| `pulsus_audit_back` | Until when a longer class would show entries again |
+| `audit_chain_cuts` | One row for each log whose first months are gone: `at` and `hash` of the last entry that went. The migration writes the first from the `prev_hash` of each log's oldest entry, or from `audit_chain_heads` if no entry is left. If the release before drops a month at the very moment of the migration, its cut is missing until the next month goes. `pulsus_app` may only read it |
+| `audit_maintain` | Policies by which `pulsus_audit_partitions_maintain` reads the log and writes the cuts |
+| `pulsus_bind_settings`, `pulsus_retention_default`, `pulsus_audit_partitions_maintain` | Replaced, with the same parameters: the floor and the drop go by the policies, in UTC |
+
+It takes a lock on `audit_events`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
 
 ## Row-level security
 
