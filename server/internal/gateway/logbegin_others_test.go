@@ -160,3 +160,15 @@ func TestLogBeginWithoutNames(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLogBeginWithLongNames(t *testing.T) {
+	var s []streams
+	name := func(i int) string { return fmt.Sprintf("%s%03d", strings.Repeat("n", 120), i) }
+	for i := range 600 {
+		s = append(s, streams{labels: "service=" + name(i), n: 1 + i/599*5000, bytes: 10})
+	}
+	v := visitLogs(t, &logWorld{streams: s, limit: 1000})
+	if got := saidOf(v.begin("")); got != fmt.Sprintf(`{service=~".+", service!="%s"} without %s unknown`, name(599), name(599)) {
+		t.Errorf("%.200s", got)
+	}
+}
