@@ -389,7 +389,7 @@ test.describe('e2e:board-variables (fake)', () => {
     await page.reload();
     await expect(field).toHaveValue('');
     await expect(panel(page, 'Uptime of (empty)')).toBeVisible();
-    await page.getByRole('button', { name: 'Share' }).click();
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
     await page.getByRole('button', { name: 'Copy link' }).click();
     await expect
       .poll(() => page.evaluate(() => navigator.clipboard.readText()))

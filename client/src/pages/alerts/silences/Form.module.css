@@ -5,18 +5,17 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--size-page-padding)
   );
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
   min-width: 0;
   min-height: calc(var(--space-16) * 10);
 }
 
 :global(body:has([data-engine-mode-banner])) .page {
   height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--size-page-padding) -
       var(--space-6)
   );
 }
@@ -38,19 +37,19 @@
   min-height: 0;
 }
 
-.what {
+.columns > [data-silence-card='what'] {
   grid-area: what;
 }
 
-.when {
+.columns > [data-silence-card='when'] {
   grid-area: when;
 }
 
-.mutes {
+.columns > [data-silence-card='mutes'] {
   grid-area: mutes;
 }
 
-.reasonCard {
+.columns > [data-silence-card='why'] {
   grid-area: why;
 }
 
@@ -109,8 +108,7 @@
   gap: var(--space-3);
   padding: var(--space-6);
   border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
+  background: var(--surface-2);
 }
 
 .unread > div {
@@ -467,7 +465,7 @@
 }
 
 /* As high as the other column, whatever is in its list. */
-.quickWhat {
+.quick > [data-silence-card='what'] {
   min-height: calc(var(--space-16) * 5.75);
   contain: size;
 }
@@ -602,11 +600,11 @@ p.line,
       'mutes why' auto / calc(var(--space-16) * 4.4) minmax(0, 1fr);
   }
 
-  .mutes {
+  .columns > [data-silence-card='mutes'] {
     max-height: calc(var(--space-16) * 6);
   }
 
-  .what {
+  .columns > [data-silence-card='what'] {
     contain: size;
   }
 }
@@ -617,30 +615,21 @@ p.line,
     flex-direction: column;
   }
 
-  .what {
+  .columns > [data-silence-card='what'] {
     height: calc(var(--space-16) * 6.75);
   }
 
-  .when header {
-    flex-wrap: wrap;
-  }
-
-  /* A line of its own when the zone, which must be readable, leaves no room beside the title. */
-  .when header > div {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-  }
-
-  .when .zone {
+  /* It must be readable. */
+  .columns .zone {
     flex: none;
   }
 
-  .mutes {
+  .columns > [data-silence-card='mutes'] {
     order: 1;
     min-height: calc(var(--space-16) * 3);
   }
 
-  .reasonCard {
+  .columns > [data-silence-card='why'] {
     order: 2;
   }
 
@@ -673,14 +662,14 @@ p.line,
     z-index: 1;
   }
 
-  .quickWhat {
+  .quick > [data-silence-card='what'] {
     order: -1;
     flex: none;
     min-height: 0;
     contain: none;
   }
 
-  .quickWhat .scroll {
+  .quick > [data-silence-card='what'] .scroll {
     max-height: calc(var(--space-16) * 2.25);
   }
 

@@ -21,6 +21,7 @@ import {
   openUserMenu,
   SHELL_PAGES,
 } from './helpers.ts';
+import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -237,6 +238,37 @@ test.describe('e2e:a11y-rooms axe', () => {
       // The suggestions of a rule's own labels are open while a label is typed.
       await panel.getByRole('button', { name: 'Remove label 1' }).click();
       await expect(panel.getByText('This route takes every alert.')).toBeVisible();
+      await clean();
+    });
+  }
+
+  // The list of rules (T08 §4.7): its filters as chips, one open, and nothing found; also on a phone.
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${theme} alert rules: list, filters, empty, narrow`, async ({ page }) => {
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      await seedRules(page);
+      const clean = async (): Promise<void> => {
+        expect(await seriousViolations(page)).toEqual([]);
+        expect(await smallTargets(page)).toEqual([]);
+      };
+      await open(page, '/t/demo/alerts/rules?severity=SEV2&team=storefront');
+      await expect(page.locator('[data-rule-row]')).toHaveCount(1);
+      await clean();
+      await page.getByRole('button', { name: /^Kind/ }).click();
+      await expect(page.getByRole('option', { name: 'Absence' })).toBeVisible();
+      await clean();
+      await page.getByRole('option', { name: 'Absence' }).click();
+      await expect(page.getByText('No rule matches')).toBeVisible();
+      await clean();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await open(page, '/t/demo/alerts/rules');
+      await expect(page.locator('[data-rule-row]')).toHaveCount(ruleSeeds.length);
+      await clean();
+      await seedSilences(page);
+      await open(page, '/t/demo/alerts/silences');
+      await expect(page.locator('[data-silence]')).toHaveCount(6);
       await clean();
     });
   }
@@ -816,7 +848,6 @@ test.describe('e2e:a11y-rooms explore', () => {
         .first()
         .waitFor();
       await page.getByRole('button', { name: 'Function', exact: true }).click();
-      await page.getByRole('button', { name: 'Find a function' }).click();
       await page.getByRole('searchbox', { name: 'Find a function' }).fill('percent');
       expect(await seriousViolations(page), 'filtered').toEqual([]);
     });

@@ -54,6 +54,8 @@ async function held(q = Q, extra = '') {
   spyRange(api, [S1]);
   const p = await openProm(q, { api, extra });
   if (q === Q) await row('value', /^service checkout, \d/);
+  // The editor comes by itself, later than the lists on a busy machine.
+  await screen.findByRole('textbox', { name: 'PromQL query' });
   return {
     ...p,
     pressSlow: async () => {

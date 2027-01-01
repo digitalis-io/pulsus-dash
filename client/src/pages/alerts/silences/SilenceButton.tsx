@@ -17,7 +17,11 @@ const preload = (): void => {
   form.load().catch(() => undefined);
 };
 
-function Form(p: { readonly target: Target; readonly onClose: () => void }): JSX.Element | null {
+/** The short form over the page that it was opened from. */
+export function SilenceDialog(p: {
+  readonly target: Target;
+  readonly onClose: () => void;
+}): JSX.Element | null {
   const chunk = useChunk(form);
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
@@ -47,6 +51,8 @@ export function SilenceButton(p: {
   readonly describedBy?: string;
   /** The alert is over: no button, but a form that is open stays. */
   readonly isOver?: boolean;
+  /** The page shows the dialog (`SilenceDialog`), for where the button may go while it is open. */
+  readonly onOpen?: (target: Target) => void;
 }): JSX.Element | null {
   const may = useCan('alert.silence');
   const [open, setOpen] = useState(false);
@@ -67,14 +73,15 @@ export function SilenceButton(p: {
         onHoverStart={preload}
         onFocus={preload}
         onPress={() => {
-          setOpen(true);
+          if (p.onOpen === undefined) setOpen(true);
+          else p.onOpen(target);
         }}
       >
         <Icon name="bell-off" />
         {as !== 'icon' && <span>{ts('form.silence')}</span>}
       </Button>
       {open && (
-        <Form
+        <SilenceDialog
           target={target}
           onClose={() => {
             setOpen(false);

@@ -9,6 +9,7 @@ import type { Silence } from '../../../api/silences';
 import { useCan } from '../../../app/can';
 import { useSession } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
+import { HUES } from '../../../alerts/hues';
 import { useActs, type Acts } from '../../../alerts/silences/acts';
 import { isSoon, useEnded, useNow, useSilences } from '../../../alerts/silences/reads';
 import { namesOf } from '../../../alerts/silences/scope';
@@ -29,10 +30,16 @@ import {
 } from '../../../alerts/silences/words';
 import { dateOf, DAY, localOf } from '../../../alerts/silences/zoned';
 import { formatHourMinute } from '../../../i18n/format';
+import { Bar } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
+import { ButtonLink } from '../../../kit/ButtonLink';
 import { cx } from '../../../kit/cx';
+import { EmptyState } from '../../../kit/EmptyState';
+import { Icon } from '../../../kit/Icon';
 import { Menu, MenuItem } from '../../../kit/Menu';
+import { panelCard } from '../../../kit/panelCard';
 import { Popover } from '../../../kit/Popover';
+import litRow from '../../../kit/row.module.css';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
@@ -197,7 +204,12 @@ function ActiveCard(p: { readonly s: Silence; readonly c: Ctx }): JSX.Element {
   const isOnce = s.schedule?.repeat === undefined;
   return (
     <li
-      className={cx(styles['card'], soon && StateEncoding.degraded.className)}
+      className={cx(
+        panelCard,
+        styles['card'],
+        soon && litRow['litCard'],
+        soon && StateEncoding.degraded.className,
+      )}
       data-silence={s.uid}
       data-soon={soon ? '' : undefined}
     >
@@ -376,14 +388,10 @@ function EndedRow({ s, c }: { readonly s: Silence; readonly c: Ctx }): JSX.Eleme
       note={how}
       actions={
         s.scope !== undefined && (
-          <Link
-            to={c.pathTo(s, 'copy')}
-            className={cx(styles['again'])}
-            aria-label={named(ts('again'), s)}
-          >
-            <Pic name="copy" />
+          <ButtonLink to={c.pathTo(s, 'copy')} aria-label={named(ts('again'), s)}>
+            <Icon name="copy" />
             {ts('again')}
-          </Link>
+          </ButtonLink>
         )
       }
     />
@@ -434,18 +442,9 @@ export function SilencesPage(): JSX.Element {
   active.sort((a, b) => (a.window?.end ?? 0) - (b.window?.end ?? 0));
   const over = ended.data?.pages.flatMap((p) => p.items) ?? [];
 
-  const create = may ? (
-    <Link
-      to={{ pathname: `${base}/new`, search: contextSearchString(search) }}
-      className={cx(styles['create'])}
-      onPointerEnter={() => {
-        preloadRoute('silenceForm');
-      }}
-    >
-      <Pic name="plus" />
-      {ts('new')}
-    </Link>
-  ) : undefined;
+  /** Nothing of any kind, and nothing ever was. */
+  const isBare =
+    all.length === 0 && ended.data !== undefined && !ended.isError && over.length === 0;
 
   if (open.isPending) {
     return (
@@ -464,7 +463,24 @@ export function SilencesPage(): JSX.Element {
   }
   return (
     <div className={cx(styles['page'])} data-silences="">
-      {!may && <p className={cx(styles['viewer'])}>{ts('viewer')}</p>}
+      <Bar
+        label={ts('actions')}
+        chosen={!may && <p className={cx(styles['viewer'])}>{ts('viewer')}</p>}
+        actions={
+          may && (
+            <ButtonLink
+              variant="primary"
+              to={{ pathname: `${base}/new`, search: contextSearchString(search) }}
+              onPointerEnter={() => {
+                preloadRoute('silenceForm');
+              }}
+            >
+              <Icon name="plus" />
+              {ts('new')}
+            </ButtonLink>
+          )
+        }
+      />
       {open.isError && (
         <div className={cx(styles['notice'])} role="alert">
           <p>{ts('old', { time: momentText(open.dataUpdatedAt - ahead, now, timeZone) })}</p>
@@ -494,70 +510,96 @@ export function SilencesPage(): JSX.Element {
           </ul>
         </div>
       )}
-      <Tray icon="bell-off" title={ts('list.now')} name="now" right={create}>
-        {active.length === 0 ? (
-          <p className={cx(styles['fine'], StateEncoding.ok.className)}>
-            <Pic name="check" />
-            {ts('list.now.none')}
-          </p>
-        ) : (
-          <ul className={cx(styles['cards'])}>
-            {active.map((s) => (
-              <ActiveCard key={s.uid} s={s} c={c} />
-            ))}
-          </ul>
-        )}
-      </Tray>
-      <div className={cx(styles['pair'])}>
-        <Tray icon="calendar" title={ts('list.planned')} name="planned">
-          {once.length === 0 ? (
-            <None>{ts('list.planned.none')}</None>
-          ) : (
-            <ul className={cx(styles['rows'])}>
-              {once.map((s) => (
-                <PlannedRow key={s.uid} s={s} c={c} />
-              ))}
-            </ul>
-          )}
-        </Tray>
-        <Tray icon="repeat" title={ts('list.repeats')} name="repeats">
-          {repeats.length === 0 ? (
-            <None>{ts('list.repeats.none')}</None>
-          ) : (
-            <ul className={cx(styles['rows'])}>
-              {repeats.map((s) => (
-                <RepeatRow key={s.uid} s={s} c={c} />
-              ))}
-            </ul>
-          )}
-        </Tray>
-      </div>
-      <Tray icon="history" title={ts('list.ended')} name="ended" className={cx(styles['ended'])}>
-        {ended.isError && over.length === 0 ? (
-          <div className={cx(styles['none'])} role="alert">
-            <p>{ts('list.ended.failed')}</p>
-            <Button onPress={() => void ended.refetch()}>{ts('retry')}</Button>
-          </div>
-        ) : over.length === 0 ? (
-          <None>{ts(ended.isPending ? 'loading' : 'list.ended.none')}</None>
-        ) : (
-          <ul className={cx(styles['rows'])}>
-            {over.map((s) => (
-              <EndedRow key={s.uid} s={s} c={c} />
-            ))}
-          </ul>
-        )}
-        {ended.hasNextPage && (
-          <div className={cx(styles['more'])}>
-            <Button
-              isDisabled={ended.isFetchingNextPage}
-              onPress={() => void ended.fetchNextPage()}
+      {isBare ? (
+        <EmptyState title={ts('list.now.none')} />
+      ) : (
+        <>
+          <Tray hue={HUES.muted} title={ts('list.now')} name="now" count={active.length || null}>
+            {active.length === 0 ? (
+              <p className={cx(styles['fine'], StateEncoding.ok.className)}>
+                <Pic name="check" />
+                {ts('list.now.none')}
+              </p>
+            ) : (
+              <ul className={cx(styles['cards'])}>
+                {active.map((s) => (
+                  <ActiveCard key={s.uid} s={s} c={c} />
+                ))}
+              </ul>
+            )}
+          </Tray>
+          <div className={cx(styles['pair'])}>
+            <Tray
+              isPadded
+              hue={HUES.time}
+              title={ts('list.planned')}
+              name="planned"
+              count={once.length || null}
             >
-              {ts('list.more')}
-            </Button>
+              {once.length === 0 ? (
+                <None>{ts('list.planned.none')}</None>
+              ) : (
+                <ul className={cx(styles['rows'])}>
+                  {once.map((s) => (
+                    <PlannedRow key={s.uid} s={s} c={c} />
+                  ))}
+                </ul>
+              )}
+            </Tray>
+            <Tray
+              isPadded
+              hue={HUES.repeats}
+              title={ts('list.repeats')}
+              name="repeats"
+              count={repeats.length || null}
+            >
+              {repeats.length === 0 ? (
+                <None>{ts('list.repeats.none')}</None>
+              ) : (
+                <ul className={cx(styles['rows'])}>
+                  {repeats.map((s) => (
+                    <RepeatRow key={s.uid} s={s} c={c} />
+                  ))}
+                </ul>
+              )}
+            </Tray>
           </div>
-        )}
-      </Tray>
+          <Tray
+            isPadded
+            hue={HUES.past}
+            title={ts('list.ended')}
+            name="ended"
+            count={
+              over.length === 0 ? null : `${String(over.length)}${ended.hasNextPage ? '+' : ''}`
+            }
+          >
+            {ended.isError && over.length === 0 ? (
+              <div className={cx(styles['none'])} role="alert">
+                <p>{ts('list.ended.failed')}</p>
+                <Button onPress={() => void ended.refetch()}>{ts('retry')}</Button>
+              </div>
+            ) : over.length === 0 ? (
+              <None>{ts(ended.isPending ? 'loading' : 'list.ended.none')}</None>
+            ) : (
+              <ul className={cx(styles['rows'])}>
+                {over.map((s) => (
+                  <EndedRow key={s.uid} s={s} c={c} />
+                ))}
+              </ul>
+            )}
+            {ended.hasNextPage && (
+              <div className={cx(styles['more'])}>
+                <Button
+                  isDisabled={ended.isFetchingNextPage}
+                  onPress={() => void ended.fetchNextPage()}
+                >
+                  {ts('list.more')}
+                </Button>
+              </div>
+            )}
+          </Tray>
+        </>
+      )}
     </div>
   );
 }

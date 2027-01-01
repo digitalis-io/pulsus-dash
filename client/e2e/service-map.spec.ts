@@ -92,7 +92,8 @@ test.describe('e2e:service-map', () => {
     await page.keyboard.press('Shift+T');
     await page.getByRole('button', { name: /^Told apart by/ }).focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('textbox', { name: 'Find an attribute' }).focus();
+    // It opens ready to type in.
+    await expect(page.getByRole('searchbox', { name: 'Find an attribute' })).toBeFocused();
     await page.keyboard.type('pod');
     await page.keyboard.press('Enter');
     await expect(page.getByText('264 k8s.pod.name')).toBeVisible();

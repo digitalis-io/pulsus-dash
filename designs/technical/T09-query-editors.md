@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.52-rc · 2027-01-01 |
+| **Version** | 1.55-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -601,7 +601,7 @@ reads 300 ms after the last key, and only if the filters or the words are new. T
 
 **Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first). The chosen metrics have none: they have the large chart. They are read last of all, for what is in sight once it has rested for 200 ms, one read
 at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
-Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
+Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`, `e2e:prom-page-start`,
 `bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
 
 **Several queries** (SRF-030, up to six) are in one chart, each with a letter of its own, A to F, which stays when another one goes. Whatever is kept of a query (its last answer and earlier lines until the next come, the history of the field) is kept by its letter: nothing is ever shown or written under the letter of another. One of them is worked on: the lists, the functions and the field are about that one, whose letter is filled and stands beside its metric too. The others show as text; a press takes one in
@@ -648,11 +648,11 @@ data. Test: `unit:prom-generic`.
 #### T09-022 — A saved query is the address in named fields
 **MUST** —
 
-1. What the PromQL or the LogQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
-   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with. A new key of either page MUST be
+1. What the PromQL, the LogQL or the TraceQL page saves MUST be all that its address asks for, and opening it MUST give the same address back: each query with its letter, whether it is hidden and drawn without its rate; the
+   label filters; the kind of chart, how a top chooses its lines, the earlier time and the limit; of log lines their order, how equal ones are folded, the view and what patterns are compared with; of traces what the rows of the list are told apart by. A new key of any of these pages MUST be
    saved or be named here as not saved.
-2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`). Every other key that isn't the page's own stays too.
-3. A blank query isn't saved. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
+2. Not saved, and left as they are when one is opened: the time range, the refresh, and how one likes to read lines (`wrap`, `pretty`, `minimap`) or to see the picture of traces (`show`, `view`). A selection in that picture (`sel`) is a part of its time range: it isn't saved, is no change, and goes when a saved query is opened. Every other key that isn't the page's own stays too.
+3. A blank query isn't saved; but on the page that finds traces it is all requests, and saved as the text of that. What is as usual isn't written, and MUST NOT count as a change; nor does the order of the keys.
 4. What the server refuses (a text that is too long, U+0000) MUST be sent as it stands and the refusal shown: nothing is cut or left out to get past it.
 5. `saved=<uid>.<etag>` in the address says which one was opened and in which state. A `saved` that can't be read says nothing, and the query runs all the same.
 
@@ -663,7 +663,7 @@ data. Test: `unit:prom-generic`.
    done all the same, and the state that a change has made is remembered beyond the page, for the tenant and the person, until a reload. The page has been left as soon as another one is asked for, also while that one's code is on its way.
 
 It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through the readers and writers of the address alone. The page offers a name: that of a panel with these queries, or how the text begins. Tests: `prop:saved-address`,
-`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`, `unit:saved-own`.
+`unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`, `unit:saved-traces`; for 6 to 8 `unit:query-steps`, `unit:saved-line`, `unit:saved-late`, `unit:saved-once`, `unit:saved-own`.
 
 #### T09-023 — The addresses of traces
 **MUST** — What a page of traces shows MUST be in its address, beside the shared keys of time, so that a link, Undo and a saved query give the same page back:
@@ -752,7 +752,7 @@ each that runs is one step of Undo.
 
 5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
    lines keep their room: at least 20 at 1440 × 900.
-6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings.
+6. **What is looked for is lit** in the lines, for every text of a row that isn't a *not*, and for a pattern that is a list of texts. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. Any other pattern is lit nowhere, and finds the same lines at the source. On a label's value a person's pattern MUST run in the browser only as a flat row of letters, signs, classes and groups with two repeats at the most, none on a group and none counted.
 
 Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts`.
 
@@ -1092,3 +1092,6 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
 | 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
 | 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
+| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if it is a list of texts; on a label's value the browser runs one only as a flat row with two repeats at the most |
+| 1.54-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
+| 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |

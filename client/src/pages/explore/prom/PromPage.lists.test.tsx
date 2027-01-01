@@ -488,6 +488,23 @@ describe('unit:prom-lists', () => {
     await waitText(p, 'sum(rate(node_disk_io_time_seconds_total{device="sda"}[w]))');
   });
 
+  it('once a draft names a metric, the tiles and their number stay as they were', async () => {
+    await openProm('{service="checkout"}');
+    const tiles = (await screen.findByText('14 metrics')).closest('section') as HTMLElement;
+    const names = () =>
+      within(tiles)
+        .getAllByRole('button')
+        .map((b) => b.ariaLabel);
+    const before = names();
+    await screen.findByRole('textbox', { name: 'PromQL query' });
+    setDraft('kube_pod_info{device="sda"}');
+    await waitFor(() => {
+      expect(head('metric')).toBe('1 of 1,224');
+    });
+    expect(within(tiles).getByText('14 metrics')).toBeVisible();
+    expect(names()).toEqual(before);
+  });
+
   it('two sides: a side can be chosen, and what one side lacks is said before the press', async () => {
     const q = 'http_requests_in_flight / gateway_client_requests_total';
     const p = await openProm(q);

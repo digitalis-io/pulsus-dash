@@ -5,9 +5,10 @@ export type List = 'metric' | 'label' | 'value' | 'function';
 
 export const card = (page: Page, kind: List): Locator => page.locator(`[data-tray="${kind}"]`);
 
-/** The list of all functions, which closes after a press. */
+/** The list of all functions, which opens with its search and closes after a press. */
 export async function openFunctions(page: Page): Promise<Locator> {
   await page.locator('[data-functions-open]').click();
+  await card(page, 'function').locator('[data-tree-filter] input').waitFor();
   return card(page, 'function');
 }
 

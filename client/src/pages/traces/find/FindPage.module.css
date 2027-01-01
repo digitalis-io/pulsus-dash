@@ -294,13 +294,59 @@
 
 /* --- the picture --- */
 
+/* What can be done with a selection comes while it is drawn, so nothing may move for it: where the head is narrow these tools
+   have a line of their own from the beginning, and the hint stands in it until then. */
+.tools {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+}
+
+.tools > * {
+  grid-area: 1 / 1;
+}
+
 .hint {
   font-size: var(--font-size-sm);
 }
 
+.kept {
+  display: none;
+}
+
+@container (width < 640px) {
+  .tools {
+    width: 100cqi;
+  }
+
+  .kept {
+    display: block;
+    visibility: hidden;
+  }
+
+  /* Under the swatch of the title. */
+  .hint {
+    padding-inline-start: var(--space-1);
+  }
+}
+
 .selected {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+}
+
+/* One line of them on a phone. */
+@container (width < 400px) {
+  .tools {
+    margin-inline-end: calc(-1 * var(--space-1));
+  }
+
+  .selected > button {
+    padding-inline: var(--space-1);
+    font-size: var(--font-size-sm);
+  }
 }
 
 .stage {

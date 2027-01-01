@@ -24,6 +24,7 @@ const (
 	savedQueryCompareInvalid  = "savedQueries.compare.invalid"
 	savedQueryTextBytes       = 65_536
 	savedQueryRefs            = "ABCDEF"
+	savedQueryByKeyBytes      = 1024 // as traces.MaxKeyBytes
 	savedQueryCompareLength   = 64
 	savedQueryCompareShortest = 1000
 	savedQueryCompareLongest  = 5 * 31_536_000_000
@@ -36,6 +37,7 @@ type SavedQuery struct {
 	Filters []labelfilter.Filter `json:"filters,omitempty"`
 	Chart   *SavedQueryChart     `json:"chart,omitempty"`
 	Lines   *SavedQueryLines     `json:"lines,omitempty"`
+	Traces  *SavedQueryTraces    `json:"traces,omitempty"`
 }
 
 // SavedQueryText is one query. Rate, absent as true, and Hidden are a PromQL query's.
@@ -62,13 +64,20 @@ type SavedQueryLines struct {
 	Baseline *string `json:"baseline,omitempty"`
 }
 
+// SavedQueryTraces is what TraceQL is shown by: the attribute that the rows of the list are told apart by, as TraceQL writes it. Absent: the
+// page chooses.
+type SavedQueryTraces struct {
+	By *string `json:"by,omitempty"`
+}
+
 var (
 	savedQueryShape = valueType{kind: kObject, shape: []field{{"lang", true, tString},
 		{"queries", true, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"ref", true, tString}, {"text", true, tString},
 			{"rate", false, tBool}, {"hidden", false, tBool}}}}},
 		{"filters", false, valueType{kind: kArray, elem: &valueType{kind: kObject, shape: []field{{"name", true, tString}, {"value", true, tString}}}}},
 		{"chart", false, valueType{kind: kObject, shape: []field{{"vis", false, tString}, {"rankBy", false, tString}, {"compare", false, tString}, {"limit", false, tNumber}}}},
-		{"lines", false, valueType{kind: kObject, shape: []field{{"order", false, tString}, {"dedupe", false, tString}, {"view", false, tString}, {"baseline", false, tString}}}}}}
+		{"lines", false, valueType{kind: kObject, shape: []field{{"order", false, tString}, {"dedupe", false, tString}, {"view", false, tString}, {"baseline", false, tString}}}},
+		{"traces", false, valueType{kind: kObject, shape: []field{{"by", false, tString}}}}}}
 
 	// The values are those of the address: client/src/state/exploreParams.ts and logsParams.ts.
 	savedQueryKinds     = []string{"line", "bars", "heatmap", "stat", "barchart", "pie", "stateTimeline"}
@@ -76,6 +85,10 @@ var (
 	savedQueryDedupes   = []string{"exact", "numbers", "signature"}
 	savedQueryViews     = []string{"patterns"}
 	savedQueryBaselines = []string{"prev", "1d"}
+
+	// An attribute that steps can be told apart by, as isAttribute and fieldText of client/src/traces/query/field.ts have it: what every step
+	// has, or a scope and a key, in quotes if need be.
+	savedQueryBy = regexp.MustCompile(`^(?:name|kind|status|(?:resource|span|event|instrumentation)\.([A-Za-z_][0-9A-Za-z_.\-/]*|".+"))$`)
 
 	// A time such as 1d or 1h30m, as agoMs of client/src/state/promParams.ts reads it.
 	compareTime  = regexp.MustCompile(`^([0-9]+(ms|[smhdwy]))+$`)
@@ -117,7 +130,7 @@ func (q SavedQuery) problem() *FieldError {
 	switch q.Lang {
 	case "promql":
 		most = len(savedQueryRefs)
-	case "logql":
+	case "logql", "traceql":
 	default:
 		return wrong("/lang")
 	}
@@ -144,6 +157,9 @@ func (q SavedQuery) problem() *FieldError {
 	}
 	if bytes > savedQueryTextBytes {
 		return &FieldError{"/queries", savedQueryTextTooLong}
+	}
+	if q.Filters != nil && q.Lang == "traceql" {
+		return wrong("/filters") // its page has none
 	}
 	if p := labelfilter.Check(q.Filters); p != nil {
 		return wrong(p.Pointer)
@@ -181,6 +197,14 @@ func (q SavedQuery) problem() *FieldError {
 		choices = append(choices, choice{"/lines/order", l.Order, savedQueryOrders}, choice{"/lines/dedupe", l.Dedupe, savedQueryDedupes},
 			choice{"/lines/view", l.View, savedQueryViews}, choice{"/lines/baseline", l.Baseline, savedQueryBaselines})
 	}
+	if t := q.Traces; t != nil {
+		if q.Lang != "traceql" {
+			return wrong("/traces")
+		}
+		if t.By != nil && !isTraceAttribute(*t.By) {
+			return wrong("/traces/by")
+		}
+	}
 	for _, c := range choices {
 		if c.value != nil && !slices.Contains(c.of, *c.value) {
 			return wrong(c.pointer)
@@ -192,6 +216,23 @@ func (q SavedQuery) problem() *FieldError {
 // isBlank reports a text of white space alone, as the server or the page sees it: to the page U+FEFF is white space too.
 func isBlank(s string) bool {
 	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }) == ""
+}
+
+// isTraceAttribute reports an attribute that the page for traces can list by.
+func isTraceAttribute(s string) bool {
+	m := savedQueryBy.FindStringSubmatch(s)
+	if m == nil || strings.ContainsRune(s, 0) {
+		return false
+	}
+	key := m[1]
+	if strings.HasPrefix(key, `"`) {
+		k, err := strconv.Unquote(key)
+		if err != nil || k == "" {
+			return false
+		}
+		key = k
+	}
+	return len(key) <= savedQueryByKeyBytes
 }
 
 // isCompareTime reports a time of at most 64 characters, from 1 s to 5 years, summed in floating point like the client's.

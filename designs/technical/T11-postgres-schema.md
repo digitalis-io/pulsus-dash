@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.83-rc · 2027-01-01 |
+| **Version** | 1.84-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -476,13 +476,13 @@ back as it was sent, while `jsonb` would write a number like 1e-16383 out in ful
   version, checked under the board's row lock and after the ETag. An unchanged spec writes neither version nor record.
 - *The previous release* knows no record: a board it saves has a head past its newest record, thus an edited one.
 
-**Saved queries (migration 54, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
+**Saved queries (migrations 54 and 58, SRF-083).** What a query page shows, under a name. They have no folder, no versions and no soft delete, so the area
 stands in the row.
 
 ```sql
 CREATE TABLE saved_queries (org_id uuid, id uuid, uid text NOT NULL,
   owner_id uuid,                        -- whose Personal area it is in; null: Shared
-  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql')),
+  title text NOT NULL, lang text NOT NULL CHECK (lang IN ('promql','logql','traceql')),
   created_by_kind text NOT NULL, created_by uuid,  -- who made it; written once
   spec jsonb NOT NULL, etag bigint NOT NULL,       -- etag: the time in ms at the create, then +1 for each change
   updated_at timestamptz NOT NULL DEFAULT now(), updated_by_kind text NOT NULL, updated_by uuid,
@@ -2756,3 +2756,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log, and what an answer withholds; §3 ENT-018 its tests |
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
+| 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |
