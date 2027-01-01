@@ -100,6 +100,16 @@ export function drawnLines(lines: readonly MapLine[], at: Placed): DrawnLine[] {
   });
 }
 
+const AROUND = 12;
+/** Scrolls `el` no further than it must for `r` to be in sight. */
+function bringIn(el: HTMLElement | null, r: Rect): void {
+  if (el === null || el.clientWidth === 0) return;
+  const to = (from: number, size: number, at: number, long: number): number =>
+    at - AROUND < from ? at - AROUND : Math.max(from, at + long + AROUND - size);
+  el.scrollLeft = to(el.scrollLeft, el.clientWidth, r.x, r.w);
+  el.scrollTop = to(el.scrollTop, el.clientHeight, r.y, r.h);
+}
+
 /** What stays bright; null: all. */
 function brightOf(lines: readonly MapLine[], c: Chosen): ReadonlySet<string> | null {
   if (c.key === null) return null;
@@ -139,6 +149,8 @@ export function Stage(p: StageProps): JSX.Element {
     let last = NaN;
     let cancel = (): void => undefined;
     const step = (now: number): void => {
+      // The system may have asked for rest since.
+      if (reducedMotion()) return;
       if (!Number.isNaN(last))
         phase.current = (phase.current + ((now - last) / 1000) * SPEED) % DASH_LENGTH;
       last = now;
@@ -150,6 +162,12 @@ export function Stage(p: StageProps): JSX.Element {
       cancel();
     };
   }, [runs, ask]);
+
+  // What is chosen beside the map comes into sight on it; the page itself stays where it is.
+  const shown = chosen.key === null ? undefined : at.rects.get(chosen.key);
+  useLayoutEffect(() => {
+    if (shown !== undefined) bringIn(world.current?.parentElement ?? null, shown);
+  }, [shown]);
 
   const boxes = useMemo(() => columns.flatMap((c) => c.boxes), [columns]);
   // Names stand without what nearly all of them begin with.
@@ -377,15 +395,14 @@ function Box(p: {
         p.onPress(b.key);
       }}
     >
-      <b>
+      {/* The same words as the label's, which has the whole name. */}
+      <b aria-hidden="true">
         {(state !== null || isMaybe(b)) && (
-          <i aria-hidden="true">
-            {state === null || b.look === 'untold' ? MAYBE : StateEncoding[state].glyph}
-          </i>
+          <i>{state === null || b.look === 'untold' ? MAYBE : StateEncoding[state].glyph}</i>
         )}
         <span>{hasOwnName(b) && name.startsWith(p.start) ? name.slice(p.start.length) : name}</span>
       </b>
-      <small data-state={stateWords(b) === '' ? undefined : ''}>
+      <small aria-hidden="true" data-state={stateWords(b) === '' ? undefined : ''}>
         {subParts(b).map((x) => (
           <span key={x}>{x}</span>
         ))}
