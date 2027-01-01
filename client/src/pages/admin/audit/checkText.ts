@@ -1,6 +1,6 @@
 /** What a check of the audit log found (ENT-017, #992), in the words of `pulsus-dash audit check`. */
 import type { AuditCheck } from '../../../api/audit';
-import { formatDate, formatTime } from '../../../i18n/format';
+import { formatDate, formatTime, formatZoneShort } from '../../../i18n/format';
 import { tau, type AuditTextId } from './words';
 
 const NUMBER = new Intl.NumberFormat('en-GB');
@@ -43,16 +43,27 @@ export function joined(all: AuditCheck | null, part: AuditCheck): AuditCheck {
   };
 }
 
+export const count = (n: number): string => NUMBER.format(n);
 export const entries = (n: number): string =>
-  n === 1 ? tau('check.entry') : tau('check.entries', { n: NUMBER.format(n) });
+  n === 1 ? tau('check.entry') : tau('check.entries', { n: count(n) });
 
-/** An id is the time of its entry in microseconds. */
-export const msOf = (id: string): number => Number(id) / 1000;
+const at = (ms: number, timeZone: string, fraction = ''): string =>
+  `${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)}${fraction} ${formatZoneShort(timeZone, ms)}`;
 
-export const moment = (at: string | number, timeZone: string): string => {
-  const ms = new Date(at).getTime();
-  return `${formatDate(ms, timeZone)}, ${formatTime(ms, timeZone)}`;
-};
+export const moment = (iso: string | undefined, timeZone: string): string =>
+  at(Date.parse(iso ?? '') || 0, timeZone);
+
+/** The times of entries by their ids, which are these times in microseconds: as exact as it takes to tell them apart. */
+export function namesOf(ids: readonly string[], timeZone: string): ReadonlyMap<string, string> {
+  const names = ids.map((id) => at(Number(id) / 1000, timeZone));
+  return new Map(
+    ids.map((id, i) => {
+      const name = names[i] ?? '';
+      const isOne = names.indexOf(name) === names.lastIndexOf(name);
+      return [id, isOne ? name : at(Number(id) / 1000, timeZone, `.${id.slice(-6)}`)];
+    }),
+  );
+}
 
 /** Entries of which nobody can tell. */
 export const isOpen = (c: AuditCheck): boolean => c.unclear !== undefined || c.late !== undefined;
@@ -65,8 +76,8 @@ export function foundOf(
 ): readonly Line[] {
   const n = entries(c.checked);
   const span = {
-    from: moment(c.from ?? 0, timeZone),
-    to: moment(c.to ?? 0, timeZone),
+    from: moment(c.from, timeZone),
+    to: moment(c.to, timeZone),
     n: isOpen(c) ? tau('check.but', { n }) : n,
   };
   return [
@@ -89,8 +100,9 @@ function outcome(
         : b.why === 'gap' && b.after === undefined
           ? 'check.start'
           : `check.${b.why}`;
-    const at = moment(b.at ?? 0, timeZone);
-    const after = b.after === undefined ? '' : moment(msOf(b.after), timeZone);
+    const names = namesOf([b.id ?? '0', b.after ?? '0'], timeZone);
+    const at = names.get(b.id ?? '0') ?? '';
+    const after = names.get(b.after ?? '0') ?? '';
     return [
       { text: tau(why, { at, after }), tone: 'failing' },
       ...(c.checked === 0 ? [] : [{ text: tau('check.before', span) }]),
@@ -113,7 +125,7 @@ function compared(c: AuditCheck, timeZone: string, isWhole: boolean): readonly L
     return isWhole && c.broken === undefined
       ? [{ text: tau('check.expected.none'), tone: 'failing' }]
       : [{ text: tau('check.expected.notYet') }];
-  const at = moment(msOf(c.expected), timeZone);
+  const at = namesOf([c.expected], timeZone).get(c.expected) ?? '';
   const is: AuditTextId =
     c.checked === 0 && c.broken === undefined
       ? 'check.expected.last'

@@ -114,8 +114,11 @@ export function AuditPage(): JSX.Element {
     toList,
   };
   const keep = useAuditKeep(timeZone);
+  /** An entry that the check has led to doesn't wait for the list. */
+  const [led, setLed] = useState('');
   const check = useAuditCheck(timeZone, (id) => {
     toList();
+    setLed(id);
     set({ entry: id });
     // It may be far down; one that the list doesn't have stands over it.
     requestAnimationFrame(() => {
@@ -185,9 +188,7 @@ export function AuditPage(): JSX.Element {
       >
         {(isOld || (q.isError && !q.isFetchNextPageError)) && failed}
         {open !== '' &&
-          !isWrong &&
-          all !== undefined &&
-          !q.isPlaceholderData &&
+          (q.isError || led === open || (all !== undefined && !q.isPlaceholderData)) &&
           !entries.some((e) => e.id === open) && (
             <Linked
               key={open}

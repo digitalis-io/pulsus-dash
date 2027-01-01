@@ -290,6 +290,19 @@ describe('unit:audit-keep: answers', () => {
     expect(await screen.findByText('It wasn’t changed.')).toBeInTheDocument();
   });
 
+  it('a lost one beside somebody else’s change: says both', async () => {
+    const { user, keep, store } = await open();
+    await begin(user, 61);
+    keep.mockImplementationOnce(async () => {
+      await store.keep(84);
+      throw lost();
+    });
+    await press(user, 'Keep for 61 months');
+    await within(dialog()).findByText(
+      /^It has changed meanwhile: it is kept for 84 months now\. No answer came, so it may still/,
+    );
+  });
+
   it('a late one, when the dialog is closed already, is told on the page', async () => {
     const { user, keep, store } = await open();
     await begin(user, 61);
