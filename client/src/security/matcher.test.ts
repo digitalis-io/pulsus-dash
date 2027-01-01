@@ -2,7 +2,8 @@
 // safe, and its work, which is counted.
 import { describe, expect, it } from 'vitest';
 import raw from '../../../wire/fixtures/logql/patterns.json?raw';
-import { Matcher, matcherOf, textOf, type How } from './matcher';
+import { Matcher, matcherOf, type How } from './matcher';
+import { textOf } from './plainText';
 
 const LOTS = 1e9;
 const made = (source: string, how?: How) => {

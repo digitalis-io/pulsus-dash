@@ -3,7 +3,8 @@
  * shape alone, whatever wrote the line (logfmt, JSON, an access log). The parts join back to the line.
  */
 import { createContext } from 'react';
-import { matcherOf, textOf } from '../security/matcher';
+import { matcherOf } from '../security/matcher';
+import { textOf } from '../security/plainText';
 
 export type PartKind = 'key' | 'value' | 'number' | 'time' | 'bad' | null;
 /** The colours that a program gives its text in a terminal, by their number there: red is 1, cyan 6. */
