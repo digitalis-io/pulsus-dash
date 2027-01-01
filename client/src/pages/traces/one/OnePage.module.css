@@ -1,8 +1,5 @@
 /* One trace: the sentence, what stands out, the lanes and the moment fill the window; nothing scrolls but a long chain. */
 .page {
-  /* The names' column and the room at the right of the lanes, as `traces/draw/scene.ts` has them. */
-  --names: calc(var(--space-16) * 2 + var(--space-12) + var(--space-0-5));
-
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-2) + var(--space-0-5));
@@ -282,6 +279,28 @@
   white-space: nowrap;
 }
 
+/* What the colours of the rows say. */
+.legend,
+.legend ul {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--space-3) + var(--space-0-5));
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.legend ul {
+  flex: 0 1 auto;
+}
+
+.legend li {
+  color: var(--text);
+}
+
 /* --- the lanes --- */
 
 .stage {
@@ -290,6 +309,7 @@
   min-width: 0;
   /* What the lanes need; the page is longer then, and scrolls. */
   min-height: calc(max(var(--least, 0), 260) * var(--border-hairline));
+  max-height: calc(max(var(--most, 1000000), 260) * var(--border-hairline));
   overflow: hidden;
   border-radius: var(--radius-md);
   background: var(--surface-1);
@@ -304,6 +324,30 @@
   border-radius: inherit;
   outline-offset: calc(var(--size-focus-ring) * -1);
   cursor: grab;
+}
+
+/* Rows scroll, by the browser's own means; the canvas stays and draws what is in sight. */
+.scroll {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.rows {
+  overflow: hidden auto;
+  overscroll-behavior-y: auto;
+}
+
+.rows > .lanes {
+  position: sticky;
+  top: 0;
+  display: block;
+}
+
+.rows::after {
+  display: block;
+  height: calc(var(--more, 0) * var(--border-hairline));
+  content: '';
 }
 
 .lanes[data-whole] {
@@ -341,7 +385,7 @@
   position: absolute;
   right: calc(var(--space-3) + var(--space-0-5));
   bottom: var(--border-hairline);
-  left: var(--names);
+  left: calc(var(--names, 0) * var(--border-hairline));
   height: calc(var(--space-3) - var(--border-hairline));
   cursor: grab;
   touch-action: none;
@@ -589,6 +633,16 @@
 }
 
 /* --- the sheet of a step --- */
+
+/* A name is never cut: two may differ in their last word only. */
+.pairs > div {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+
+.pairs dt {
+  display: block;
+  overflow-wrap: anywhere;
+}
 
 .numbers {
   display: flex;

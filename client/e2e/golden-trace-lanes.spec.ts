@@ -24,6 +24,10 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.getByText('818 ms')).toBeVisible();
     await expect(page.locator('main')).toHaveScreenshot(`typical-${theme}.png`);
   });
+  test(`rows ${theme}`, async ({ page }) => {
+    await shown(page, theme, 9);
+    await expect(page.locator('main')).toHaveScreenshot(`rows-${theme}.png`);
+  });
   test(`crowded ${theme}`, async ({ page }) => {
     test.setTimeout(90_000);
     await shown(page, theme, 2);
@@ -34,6 +38,12 @@ for (const theme of ['dark', 'light'] as const) {
 test('broken', async ({ page }) => {
   await shown(page, 'dark', 4);
   await expect(page.locator('main')).toHaveScreenshot('broken-dark.png');
+});
+
+test('a large trace of one service', async ({ page }) => {
+  test.setTimeout(90_000);
+  await shown(page, 'dark', 10);
+  await expect(page.locator('main')).toHaveScreenshot('rows-large-dark.png');
 });
 
 test('closer', async ({ page }) => {

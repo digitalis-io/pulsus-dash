@@ -1,9 +1,11 @@
 /**
  * The mark in the header while alerts are silenced (ALR-077): how many silences hold, what is about to end, and those that can't be
  * read; and, when the silences themselves can't be read, that nobody knows, or since when. It leads to the list. The message after a save or an end is here too, since the mark is on every page. Loaded by itself,
- * after the page.
+ * after the page. The name of the page comes first in the header: where that has little room the mark leaves out its button and
+ * its words, then all but the bell and its number (`useRoom`), or the time when one is about to end, with a "?" for what isn't known; a
+ * screen reader has the words all the same.
  */
-import { useEffect, useRef, type JSX } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import { useActs } from '../../../alerts/silences/acts';
@@ -29,6 +31,33 @@ const OWN = ['silences', 'silenceNew', 'silenceEdit'];
 /** So many are named in the tooltip. */
 const NAMED = 8;
 const SAID_MS = 9_000;
+
+type Room = 'all' | 'time' | 'bell';
+/** From these widths (px) of the header's part with the name on, the mark shows all of it, or the time without words. */
+const ROOM_ALL = 640;
+const ROOM_TIME = 460;
+
+/** What of the mark fits beside the name. The part's width doesn't go by what is in it. */
+function useRoom(mark: HTMLElement | null): Room {
+  const part = mark?.parentElement ?? null;
+  const follow = useCallback(
+    (changed: () => void) => {
+      if (part === null || typeof ResizeObserver === 'undefined') return () => undefined;
+      const sizes = new ResizeObserver(changed);
+      sizes.observe(part);
+      return () => {
+        sizes.disconnect();
+      };
+    },
+    [part],
+  );
+  return useSyncExternalStore(follow, () => {
+    const width = part?.clientWidth ?? 0;
+    // 0: nothing is laid out.
+    if (width === 0 || width >= ROOM_ALL) return 'all';
+    return width >= ROOM_TIME ? 'time' : 'bell';
+  });
+}
 
 /** The message, over the lower edge of the window; it stays while the pointer or the focus is on it. */
 function SaidMessage(): JSX.Element {
@@ -89,13 +118,21 @@ function Mark(): JSX.Element | null {
   const zone = useTimeZone();
   const ahead = useAhead();
   const read = useSilences('now');
+  const [mark, setMark] = useState<HTMLElement | null>(null);
+  const room = useRoom(mark);
+  const box = {
+    ref: setMark,
+    className: cx(styles['mark']),
+    'data-silence-mark': '',
+    'data-room': room,
+  };
   const { data } = read;
   const doubt = doubtOf(read);
   const list = { pathname: `/t/${tenant}/alerts/silences`, search: contextSearchString(search) };
   if (data === undefined) {
     if (doubt === null) return null;
     return (
-      <div className={cx(styles['mark'])} data-silence-mark="">
+      <div {...box}>
         <Tooltip label={ts('mark.unknown.why')} placement="bottom end" wide>
           <Focusable>
             <Link to={list} className={cx(styles['link'])} aria-label={ts('mark.unknown')}>
@@ -125,8 +162,12 @@ function Mark(): JSX.Element | null {
   const soon = on.filter((s) => isSoon(s, now));
   const [first] = soon;
   const text = on.length === 0 ? ts('mark.none') : tn('mark.on', on.length);
+  const ends = left((soon.length === 1 ? first : soon.at(-1))?.window?.end);
+  // With room for the bell only: the time instead of the number when one is about to end, and "?" for what isn't known.
+  const number = on.length > 0 ? String(on.length) : '';
+  const brief = `${first === undefined ? number : ends}${unread > 0 || old !== null ? '?' : ''}`;
   return (
-    <div className={cx(styles['mark'])} data-silence-mark="">
+    <div {...box}>
       <Tooltip label={lines.join('\n')} placement="bottom end" wide>
         <Focusable>
           <Link
@@ -135,12 +176,24 @@ function Mark(): JSX.Element | null {
             aria-label={old === null ? text : `${text}, ${ts('mark.old', { time: old })}`}
           >
             <Icon name="bell-off" className={cx(on.length > 0 && styles['bell'])} />
-            <span>
-              <b>{on.length === 0 ? text : on.length}</b>
-              {on.length > 0 && (
-                <span className={cx(styles['word'])}>{text.replace(/^\d+/, '')}</span>
-              )}
-            </span>
+            {room === 'bell' ? (
+              <b
+                className={cx(
+                  first !== undefined && StateEncoding.degraded.className,
+                  first !== undefined && styles['ends'],
+                )}
+                data-brief=""
+              >
+                {brief}
+              </b>
+            ) : (
+              <span>
+                <b>{on.length === 0 ? text : on.length}</b>
+                {on.length > 0 && (
+                  <span className={cx(styles['word'])}>{text.replace(/^\d+/, '')}</span>
+                )}
+              </span>
+            )}
           </Link>
         </Focusable>
       </Tooltip>
@@ -156,9 +209,9 @@ function Mark(): JSX.Element | null {
             <span className={cx(styles['word'])}>
               {tn('mark.soon', soon.length, { time: '' }).trimEnd()}{' '}
             </span>
-            {left((soon.length === 1 ? first : soon.at(-1))?.window?.end)}
+            {ends}
           </span>
-          {may && soon.length === 1 && (
+          {may && room === 'all' && soon.length === 1 && (
             <Button
               aria-label={ts('more.name', { what: ts('more.60'), reason: first.reason })}
               isDisabled={acts.busy !== null}

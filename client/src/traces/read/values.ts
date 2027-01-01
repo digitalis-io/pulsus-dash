@@ -4,7 +4,14 @@
  */
 import { attributeText, type TraceAttribute } from '../../api/traces';
 import type { TraceReader } from './columns';
-import { FLAG, KIND, LANES, type SplitChoice, type TraceColumns } from './protocol';
+import {
+  FLAG,
+  KIND,
+  LANES,
+  type SplitChoice,
+  type TraceColumns,
+  type TraceSplit,
+} from './protocol';
 
 /** Key, type, text: places in the lists of the trace. */
 export type Attr = readonly [key: number, type: string, text: number];
@@ -242,23 +249,29 @@ export function scoreOf(c: TraceColumns, of: Int32Array): number {
 
 export const NAME: TraceAttribute = { intrinsic: 'name' };
 
-/** What splits the trace, and by which values: what was asked for, what was liked before, or what the rule says. */
+/**
+ * What splits the trace, and by which values: what was asked for, what was liked before, or what the rule says. `rows`: a row
+ * for each step, if that was chosen or nothing splits the trace; `by` still tells who held it.
+ */
 export function chosen(
   r: TraceReader,
   c: TraceColumns,
   splits: readonly SplitChoice[],
-  asked: TraceAttribute | null,
-  liked: TraceAttribute | null,
-): { readonly by: TraceAttribute; readonly values: StepValues } {
+  asked: TraceSplit | null,
+  liked: TraceSplit | null,
+): { readonly by: TraceAttribute; readonly values: StepValues; readonly rows: boolean } {
+  const [best] = splits;
+  const splitting = best !== undefined && best.score > 0;
+  const by = splitting ? best.by : NAME;
+  const ruled = { by, values: valuesOf(r, c, by) };
   for (const [by, least] of [
     [asked, 1],
     [liked, 2],
   ] as const) {
     if (by === null) continue;
+    if (by === 'rows') return { ...ruled, rows: true };
     const values = valuesOf(r, c, by);
-    if (values.values.length >= least) return { by, values };
+    if (values.values.length >= least) return { by, values, rows: false };
   }
-  const [best] = splits;
-  const by = best !== undefined && best.score > 0 ? best.by : NAME;
-  return { by, values: valuesOf(r, c, by) };
+  return { ...ruled, rows: !splitting };
 }

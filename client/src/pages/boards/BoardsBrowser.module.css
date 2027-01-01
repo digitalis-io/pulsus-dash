@@ -245,6 +245,12 @@
   min-width: calc(var(--space-16) + var(--space-2));
 }
 
+/* An area alone ("Shared /") is shorter than that, and never cut. */
+.area {
+  flex: none;
+  min-width: 0;
+}
+
 .last {
   flex: 0 1 max-content;
   min-width: calc(var(--space-16) + var(--space-2));

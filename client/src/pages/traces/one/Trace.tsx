@@ -9,29 +9,34 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
-import type { TraceAttribute } from '../../../api/traces';
-import { attributeText } from '../../../api/traces';
-import { to } from '../../../i18n/messages.tracesOne';
+import { count, to } from '../../../i18n/messages.tracesOne';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { cx } from '../../../kit/cx';
 import { inTextField } from '../../../kit/inTextField';
 import { useOneTraceParams } from '../../../state/useOneTraceParams';
 import { useResolvedTheme } from '../../../theme/useResolvedTheme';
 import { holderAt } from '../../../traces/draw/find';
+import { failuresOf, shownRows, stepsOf } from '../../../traces/draw/rows';
 import { sceneOf } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { idOf, stepOf } from '../../../traces/read/columns';
-import { FAILED, type TraceColumns, type TraceFacts } from '../../../traces/read/protocol';
+import {
+  FAILED,
+  type TraceColumns,
+  type TraceFacts,
+  type TraceSplit,
+} from '../../../traces/read/protocol';
 import type { TraceRead, TraceStore } from '../../../traces/read/store';
 import { Head } from './Head';
 import { Lanes, type LanesHandle } from './Lanes';
 import type { Counts } from './lanesView';
+import { splitText } from './liked';
 import { Moment } from './Moment';
 import { StepSheet } from './StepSheet';
 import { StepTable } from './StepTable';
 import { useBefore } from './useBefore';
 import { useLogs } from './useLogs';
-import { laneOfStep, laneWords, stepName } from './words';
+import { laneWords, placeOfStep, stepName } from './words';
 import styles from './OnePage.module.css';
 
 interface At {
@@ -73,6 +78,14 @@ function beginning(cols: TraceColumns, facts: TraceFacts, step: string | null): 
   return { selected, cursor, pinned: true };
 }
 
+interface Unfolded {
+  readonly of: TraceColumns;
+  readonly runs: ReadonlySet<number>;
+  /** The run that was opened or folded last, -1: none. */
+  readonly last: number;
+}
+
+const NO_RUNS: ReadonlySet<number> = new Set();
 const NOTHING_JOINED: Counts = { heaped: 0, joined: 0 };
 
 export function Trace(p: {
@@ -81,8 +94,8 @@ export function Trace(p: {
   readonly cols: TraceColumns;
   readonly facts: TraceFacts;
   readonly store: TraceStore;
-  readonly liked: TraceAttribute | null;
-  readonly onSplit: (by: TraceAttribute) => void;
+  readonly liked: TraceSplit | null;
+  readonly onSplit: (by: TraceSplit) => void;
   readonly onAgain: () => void;
   /** That not all of it could be read. */
   readonly notice: ReactNode;
@@ -98,13 +111,18 @@ export function Trace(p: {
     setOf(cols);
     setAt(beginning(cols, facts, asks.step));
   }
+  // The runs that are open, for as long as it is this trace: another split leaves their numbers as they are.
+  const { rows } = facts;
+  const [unfolded, setUnfolded] = useState<Unfolded>({ of: cols, runs: NO_RUNS, last: -1 });
+  const runs = unfolded.of === cols ? unfolded.runs : NO_RUNS;
+  const shownNow = useMemo(() => (rows === null ? null : shownRows(rows, runs)), [rows, runs]);
   const [counts, setCounts] = useState(NOTHING_JOINED);
   const [table, setTable] = useState(false);
   const { text: said, announce } = usePoliteAnnouncer();
   const lanes = useRef<LanesHandle>(null);
 
   // What was chosen, or Back to it: the first facts came with it.
-  const asked = asks.split === null ? '' : attributeText(asks.split);
+  const asked = asks.split === null ? '' : splitText(asks.split);
   const splitBy = useRef(asked);
   useEffect(() => {
     if (splitBy.current === asked) return;
@@ -176,15 +194,34 @@ export function Trace(p: {
 
   const say = (i: number, ns: number): void => {
     const held = facts.held[i] ?? 0;
+    const [place, name] = [placeOfStep(scene, i), stepName(scene, i)];
     const words = {
       at: took(ns),
-      lane: laneOfStep(scene, i),
-      step: stepName(scene, i),
+      step: place === null ? name : `${place}, ${name}`,
       ns: took(held > 0 ? held : (cols.end[i] ?? 0) - (cols.start[i] ?? 0)),
     };
     const text = to(held > 0 ? 'say.held' : 'say.step', words);
     announce(cols.status[i] === FAILED ? to('say.failed', { said: text }) : text);
   };
+  const sayRun = (run: number, i: number): void => {
+    if (rows === null) return;
+    const n = count(stepsOf(rows, run).length);
+    const [step, ns] = [stepName(scene, i), took(rows.runTook[run] ?? 0)];
+    const own = rows.runFailed[run] ?? 0;
+    const below = failuresOf(rows, rows.line.indexOf(-1 - run)).length - own;
+    const words = { run: to('rows.run', { n, step }), ns };
+    const text = to(runs.has(run) ? 'say.run.open' : 'say.run', words);
+    const said = own > 0 ? to('say.run.failed', { said: text, n: count(own) }) : text;
+    announce(below > 0 ? to('say.run.below', { said, n: count(below) }) : said);
+  };
+  // Opened or folded, it says so, however often it was pressed before the page was rendered.
+  const spoken = useRef(unfolded);
+  useEffect(() => {
+    if (spoken.current === unfolded) return;
+    spoken.current = unfolded;
+    const [first] = rows === null ? [] : stepsOf(rows, unfolded.last);
+    if (unfolded.last >= 0 && first !== undefined) sayRun(unfolded.last, first);
+  });
   /** Chooses a step and the moment it held longest; `show` brings it into sight. */
   const go = (i: number): void => {
     const ns = middleOf(cols, facts, i);
@@ -226,6 +263,7 @@ export function Trace(p: {
         facts={facts}
         before={before}
         counts={table ? NOTHING_JOINED : counts}
+        shown={table ? null : shownNow}
         onSplit={p.onSplit}
         onGo={go}
         onAgain={p.onAgain}
@@ -247,6 +285,7 @@ export function Trace(p: {
         <Lanes
           ref={lanes}
           scene={scene}
+          shown={shownNow}
           words={words}
           silhouettes={read.silhouettes}
           usual={before.usual}
@@ -261,8 +300,24 @@ export function Trace(p: {
           onCloser={(from, until) => {
             store.closer(from, until);
           }}
+          onFold={(run) => {
+            // Two taps may come before the page is rendered: each goes on from the one before.
+            setUnfolded((was) => {
+              const next = new Set(was.of === cols ? was.runs : NO_RUNS);
+              if (!next.delete(run)) next.add(run);
+              return { of: cols, runs: next, last: run };
+            });
+          }}
+          onRow={(i, run) => {
+            const ns = middleOf(cols, facts, i);
+            setAt({ selected: i, cursor: ns, pinned: true });
+            if (run < 0) say(i, ns);
+            else sayRun(run, i);
+            if (isOpen) openStep(i);
+          }}
           onPress={(i, ns) => {
-            setAt(({ pinned }) => ({ selected: i, cursor: ns, pinned: !pinned || i >= 0 }));
+            const cursor = ns ?? middleOf(cols, facts, i);
+            setAt(({ pinned }) => ({ selected: i, cursor, pinned: !pinned || i >= 0 }));
             if (i >= 0) openStep(i, true);
             else if (isOpen) closeStep();
           }}

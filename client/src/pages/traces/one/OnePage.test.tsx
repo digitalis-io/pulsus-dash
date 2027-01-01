@@ -147,7 +147,12 @@ describe('unit:trace-page', () => {
       within(menu)
         .getAllByRole('menuitemradio')
         .map((x) => x.textContent),
-    ).toEqual(['service.name8 values', 'k8s.pod.name8 values', 'name of the step']);
+    ).toEqual([
+      'service.name8 values',
+      'k8s.pod.name8 values',
+      'name of the step',
+      'one row for each step',
+    ]);
     await user.click(within(menu).getByRole('menuitemradio', { name: /name of the step/ }));
     await waitFor(async () => {
       expect(await sentence()).toHaveTextContent(
@@ -166,7 +171,7 @@ describe('unit:trace-page', () => {
 
   it.each([
     [6, /^made-up-packing held this request for 5\.14 s of 9\.40 s, in wrap\./, /^4 hall:/],
-    [5, /^read held this trace for 410 ms of 900 ms/, /^\d+ name of the step:/],
+    [5, /^read held this trace for 410 ms of 900 ms/, /^One row for each step:/],
   ])('trace %i has no service, and the page has no such word', async (n, words, split) => {
     renderApp(page(n));
     expect(await sentence()).toHaveTextContent(words);
@@ -238,6 +243,137 @@ describe('unit:trace-page', () => {
       await screen.findByRole('button', { name: /more steps between aren’t listed/ }),
     ).toBeDisabled();
     expect(deep()).toHaveLength(5_000);
+  });
+});
+
+describe('a trace that nothing splits', () => {
+  const rowsSplit = { name: 'One row for each step: change what the rows are' };
+  const moment = () => screen.getByRole('region', { name: 'At this moment' });
+
+  it('shows a row for each step, says what the colour tells, and counts what is folded', async () => {
+    renderApp(page(9));
+    expect(await sentence()).toHaveTextContent(/^SELECT stock held this request for/);
+    expect(screen.getByRole('button', rowsSplit)).toBeVisible();
+    expect(screen.getByText('59 steps,')).toBeInTheDocument();
+    expect(screen.getByText('30 steps folded into 2 rows')).toBeInTheDocument();
+    const colours = within(screen.getByRole('list', { name: 'The colour is the kind of step' }));
+    expect(colours.getAllByRole('listitem').map((x) => x.textContent)).toEqual([
+      'own work',
+      'calls another',
+      'serves a call',
+      'sends a message',
+    ]);
+    expect(screen.getByRole('application')).toHaveAccessibleName(/^One row for each of 59 steps/);
+  });
+
+  it('says a name once: at the moment, among the callers, in the details and when it is spoken', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    expect(moment().textContent).toMatch(/SELECT stock/);
+    expect(moment().textContent).not.toMatch(/SELECT stock SELECT stock/);
+    screen.getByRole('application').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByText(/^[\d.]+ ms: load lines, held it for/)).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    const sheet = await screen.findByRole('complementary', { name: 'load lines' });
+    expect(sheet.textContent.match(/load lines/g)).toHaveLength(1);
+    const callers = within(sheet).getAllByRole('button', { name: /^(GET \/basket|load basket) / });
+    expect(callers.map((x) => x.textContent)).toEqual(['GET /basket 640 ms', 'load basket 324 ms']);
+  });
+
+  it('tells the failures of a run from those below its steps', async () => {
+    const root = step(null, 'import', 0, 1000);
+    const calls = Array.from({ length: 12 }, (_, k) =>
+      step(root, 'write order', k * 80, k * 80 + 70),
+    );
+    const inner = step(calls[5] ?? root, 'INSERT', 405, 450, { status: 2 });
+    const { user } = renderApp(page(1), { api: made([root, ...calls, inner]) });
+    await sentence();
+    screen.getByRole('application').focus();
+    // The run held longest: to the row above it, and back.
+    await user.keyboard('{ArrowUp}{ArrowDown}');
+    expect(
+      await screen.findByText(/^12 × write order, folded\..*, 1 failed below them$/),
+    ).toBeInTheDocument();
+  });
+
+  it('by the keys from row to row, and a run opens with Space', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    const rows = screen.getByRole('application');
+    rows.focus();
+    // From the run that held longest: the row below it, and back.
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByText(/: sign pictures, /)).toBeInTheDocument();
+    await user.keyboard('{ArrowUp}');
+    expect(
+      await screen.findByText(/^18 × SELECT stock, folded\. Space opens them/),
+    ).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(await screen.findByText('12 steps folded into 1 row')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^18 × SELECT stock, open, each in a row of its own/),
+    ).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(await screen.findByText(/: SELECT stock, /)).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
+    expect(await screen.findByText(/^18 × SELECT stock, folded\./)).toBeInTheDocument();
+    // Two before the page is rendered: open, and folded again.
+    act(() => {
+      for (let k = 0; k < 2; k++)
+        rows.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    });
+    expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
+  });
+
+  it('a long name of an attribute can break where its words end, and is never cut', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    const sheet = await openFromTable(user, 'GET /basket', 0);
+    const key = await within(sheet).findByText('http.request.method_original');
+    expect(key.querySelectorAll('wbr')).toHaveLength(3);
+    expect(within(sheet).getByText('http.request.method')).toBeInTheDocument();
+  });
+
+  it('lanes and rows are a choice for any trace, kept in the address', async () => {
+    const { user, router } = renderApp(page(1));
+    await sentence();
+    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'one row for each step' }));
+    expect(await screen.findByRole('button', rowsSplit)).toBeVisible();
+    expect(locationOf(router)).toContain('split=rows');
+    // What splits the trace still says who held it, and gives the colour.
+    expect(await sentence()).toHaveTextContent(/^made-up-fraud held this request/);
+    expect(screen.getByRole('list', { name: 'The colour is the service.name' })).toBeVisible();
+    await user.click(screen.getByRole('button', rowsSplit));
+    await user.click(await screen.findByRole('menuitemradio', { name: /^name of the step/ }));
+    expect(await screen.findByRole('button', { name: /^\d+ name of the step:/ })).toBeVisible();
+  });
+
+  it('with more values than colours the line names no colour as what it isn’t', async () => {
+    const at = (k: number) => ({ resource: { hall: `hall ${String(k)}` } });
+    const root = step(null, 'root', 0, 1000, { kind: 3, ...at(0) });
+    const calls = Array.from({ length: 9 }, (_, k) =>
+      step(root, 'work', k * 50, k * 50 + 10 + k, { kind: 2, ...at(k + 1) }),
+    );
+    renderApp(`${page(1)}?split=rows`, { api: made([root, ...calls]) });
+    await sentence();
+    const line = screen.getByRole('list', { name: 'The colour is the hall' });
+    const words = within(line)
+      .getAllByRole('listitem')
+      .map((x) => x.textContent);
+    // Who held longest have one each; of ten values the three that held least share the last.
+    expect(words).toEqual([
+      'hall 0',
+      'hall 4',
+      'hall 5',
+      'hall 6',
+      'hall 7',
+      'hall 8',
+      'hall 9',
+      'the others',
+    ]);
   });
 });
 
@@ -401,7 +537,7 @@ describe('a trace that isn’t whole', () => {
     await user.click(await screen.findByRole('button', { name: 'Read again' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The connection broke off.');
     // Another split is worked out, and a step not opened before has its attributes.
-    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
+    await user.click(screen.getByRole('button', { name: /: change what the rows are$/ }));
     await user.click(await screen.findByRole('menuitemradio', { name: /name of the step/ }));
     const sheet = await openFromTable(user, 'root', 0);
     expect(await within(sheet).findAllByText('None')).toHaveLength(2);

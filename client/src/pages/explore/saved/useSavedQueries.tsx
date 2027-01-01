@@ -20,7 +20,7 @@ import { isApiError } from '../../../api/types';
 import { useCan } from '../../../app/can';
 import { useApi } from '../../../app/providers';
 import type { StepNames } from '../../../explore/query/useTextQuery';
-import { Changes } from '../../../explore/saved/saving';
+import type { Own } from '../../../explore/saved/own';
 import { addressOf, isAsSaved, logSpecOf, promSpecOf } from '../../../explore/saved/spec';
 import { tsq } from '../../../i18n/messages.savedQueries';
 import { t } from '../../../i18n/t';
@@ -126,7 +126,6 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
   useEffect(() => {
     latest.current = { ...p, search, rest };
   });
-  const [changes] = useState(() => new Changes());
 
   const uid = saved?.uid ?? null;
   const read = useQuery({
@@ -167,6 +166,12 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     if (of !== null) setTold({ of, text, isLost });
   };
 
+  /** A change has made another state of `q`: for the page as it is now, and for when one comes back to where it was sent. */
+  const became = (q: SavedQuery, sent: string, own: Own): void => {
+    latest.current.names.became(q.uid, sent, q.etag);
+    own.states.became(q.uid, sent, q.etag);
+  };
+
   // --- the dialogs ---
 
   const listRef = useRef<HTMLButtonElement>(null);
@@ -203,7 +208,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     // Before the state after the change is known: the place is that of the press.
     const isStill = isThere();
     keep(q);
-    if (sent !== null) names.became(q.uid, sent, q.etag);
+    if (sent !== null) became(q, sent, p.names.own);
     if (isStill) {
       setTold(null);
       if (sent === null) names.give(q);
@@ -244,8 +249,9 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
     setTold(null);
     setBusy(true);
     const isThere = placeNow();
+    const { own } = p.names;
     try {
-      const { q } = await changes.change(
+      const { q } = await own.changes.change(
         await api.savedQueries(),
         open.uid,
         now.etag,
@@ -253,7 +259,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
         { title: open.title, area: open.area },
       );
       keep(q);
-      latest.current.names.became(q.uid, now.etag, q.etag);
+      became(q, now.etag, own);
       announce(tsq('said.saved', { title: q.title }));
       // The button goes with the change, and the focus with it.
       focusIfLost(() => (isThere() && from?.isConnected === false ? saveRef.current : null));
@@ -261,7 +267,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
       const current = currentOf(e);
       if (current !== null) keep(current);
       const isLost = current !== null || isApiError(e, 'notFound');
-      tell(refusalOf(e).text, isLost, now);
+      tell(refusalOf(e, own.changes).text, isLost, now);
     }
     setBusy(false);
   };
@@ -334,13 +340,13 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
             onClose={close}
             props={{
               lang,
-              changes,
+              changes: p.names.own.changes,
               here: placeNow,
               onClose: close,
               onOpen: onOpened,
               onRenamed: (q, sent) => {
                 keep(q);
-                latest.current.names.became(q.uid, sent, q.etag);
+                became(q, sent, p.names.own);
               },
               onSeen: keep,
               onDeleted: (gone) => {
@@ -360,7 +366,7 @@ export function useSavedQueries(p: SavedInput): SavedQueries {
               props={{
                 tenant: p.tenant,
                 what: dialog.what,
-                changes,
+                changes: p.names.own.changes,
                 onClose: close,
                 onSaved: (q, sent) => {
                   onSaved(q, sent, dialog.isThere);
