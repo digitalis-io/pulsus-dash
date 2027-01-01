@@ -31,7 +31,6 @@ export const logPageMessages = {
   // The text.
   'text.placeholder.short': 'Or LogQL: {app="x"}',
   'text.copyLink': 'Copy link',
-  'text.undo': 'Undo',
   'text.close': 'Add the closing bracket',
 
   // Why a click can't be done.

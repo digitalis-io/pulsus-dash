@@ -22,6 +22,7 @@ const key = (k: string, at: Element = document.body, o: Partial<KeyboardEventIni
   fireEvent.keyDown(at, { key: k, ...o });
 const strip = () => screen.queryByRole('group', { name: 'The columns, folded' });
 const part = (name: RegExp) => screen.getByRole('button', { name });
+const text = () => screen.findByRole('textbox', { name: 'PromQL query' });
 const isFolded = () => strip() !== null;
 const fold = () => screen.getByRole('button', { name: 'Fold the columns' });
 
@@ -43,7 +44,7 @@ describe('unit:query-frame folding', () => {
     for (const k of ['metric', 'label', 'value', 'function'] as const)
       expect(card(k)).not.toBeVisible();
     // The query and its text stay.
-    expect(screen.getByRole('textbox', { name: 'PromQL query' })).toBeVisible();
+    expect(await text()).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Open the columns' }));
     expect(isFolded()).toBe(false);
     expect(card('metric')).toBeVisible();
@@ -127,11 +128,11 @@ describe('unit:query-frame folding', () => {
   it('from the field of the text, Escape goes to the strip when there are no lists', async () => {
     await openProm(Q);
     fireEvent.click(fold());
-    const text = screen.getByRole('textbox', { name: 'PromQL query' });
+    const field = await text();
     act(() => {
-      text.focus();
+      field.focus();
     });
-    key('Escape', text);
+    key('Escape', field);
     expect(part(/^Metrics /)).toHaveFocus();
   });
 });
@@ -141,7 +142,7 @@ describe('unit:query-frame keys', () => {
     const p = await openProm(Q);
     const all = screen.getByRole('textbox', { name: /^Search metrics, labels/ });
     const own = card('metric').querySelector('[data-tray-search]') as HTMLElement;
-    for (const field of [all, own, screen.getByRole('textbox', { name: 'PromQL query' })])
+    for (const field of [all, own, await text()])
       for (const k of ['\\', '/', 'x', 'g']) key(k, field);
     expect(isFolded()).toBe(false);
     expect(p.text()).toBe(Q);

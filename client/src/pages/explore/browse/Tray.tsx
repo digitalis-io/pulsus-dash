@@ -1,8 +1,8 @@
 /** One card: its title with a number, its search field, and its list. */
-import { useContext, type JSX, type ReactNode } from 'react';
+import { useContext, useId, type JSX, type ReactNode } from 'react';
 import { cx } from '../../../kit/cx';
 import styles from './browse.module.css';
-import { TraysContext } from './traysContext';
+import { SaidContext, TraysContext } from './traysContext';
 
 export type TrayKind = 'metric' | 'label' | 'value' | 'function';
 
@@ -30,13 +30,19 @@ export interface TrayProps {
 export function Tray(p: TrayProps): JSX.Element {
   const { search: s } = p;
   const trays = useContext(TraysContext);
+  const said = useContext(SaidContext).get(p.kind);
+  const saidId = useId();
   return (
     <section
       className={cx(styles['tray'])}
       data-kind={p.kind}
       data-tray={p.kind}
       aria-label={p.name}
+      aria-describedby={said === undefined ? undefined : saidId}
     >
+      <span id={saidId} hidden>
+        {said}
+      </span>
       <header className={cx(styles['head'])}>
         <h3 className={cx(styles['title'])}>{p.title}</h3>
         {p.count != null && <span className={cx(styles['count'])}>{p.count}</span>}

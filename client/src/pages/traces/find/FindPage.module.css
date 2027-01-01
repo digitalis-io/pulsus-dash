@@ -194,22 +194,6 @@
   box-shadow: 0 0 0 calc(var(--border-hairline) * 2) var(--focus);
 }
 
-.tools {
-  display: flex;
-  flex: none;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.undoIcon {
-  background: currentcolor;
-  mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
-}
-
-.icon[data-disabled] .undoIcon {
-  opacity: 0.45;
-}
-
 .line {
   display: flex;
   gap: var(--space-2);

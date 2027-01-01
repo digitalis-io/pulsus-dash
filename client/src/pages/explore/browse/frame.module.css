@@ -1,0 +1,417 @@
+/* The frame of the query pages (SRF-093): the search and the actions, the columns or their heads alone, the text and its result
+   fill the window; only what is in them scrolls. */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+  );
+  /* As dense as its lists: closer to the edges of the window than other pages. */
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  min-height: calc(var(--space-16) * 10);
+  min-width: 0;
+}
+
+/* The line about the chart engine takes its height from the page, not from the bottom of the chart. */
+:global(body:has([data-engine-mode-banner])) .page {
+  height: calc(
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+      var(--space-6)
+  );
+}
+
+.srOnly {
+  position: absolute;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.top {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+  margin-bottom: calc(var(--space-2) - var(--border-hairline));
+}
+
+.all {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  height: calc(var(--space-8) - var(--space-0-5));
+  padding: 0 var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+}
+
+.all:focus-within {
+  box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--focus);
+}
+
+.all > span {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  color: var(--accent);
+}
+
+.all input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--font-size-md);
+}
+
+.all input::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.all kbd {
+  padding: 0 calc(var(--space-1) + var(--border-hairline));
+  border-radius: var(--radius-tag);
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--border-control);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: calc(var(--space-1) + var(--space-0-5));
+  align-items: center;
+}
+
+.icon {
+  width: var(--size-control);
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.icon[data-hovered] {
+  color: var(--text);
+}
+
+.icon[data-disabled] {
+  opacity: 0.45;
+}
+
+.undoIcon {
+  width: calc(var(--space-3) + var(--space-0-5));
+  height: calc(var(--space-3) + var(--space-0-5));
+  background: currentcolor;
+  mask: url('../../../icons/undo-2.svg') center / contain no-repeat;
+}
+
+.icon.isFolded {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+/* The heads alone: each as wide as its column, in its colour. Between two stands the room of their edge. */
+.strip {
+  display: grid;
+  grid-template-columns: var(--tray-widths, var(--tray-usual));
+  margin-bottom: calc(var(--space-2) + var(--space-0-5));
+}
+
+.strip[hidden] {
+  display: none;
+}
+
+.part:nth-child(2) {
+  grid-column: 3;
+}
+
+.part:nth-child(3) {
+  grid-column: 5;
+}
+
+.part:nth-child(4) {
+  grid-column: 7;
+}
+
+.part {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  height: calc(var(--space-8) + var(--space-0-5));
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  isolation: isolate;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--elevation-card);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.part[data-kind='metric'] {
+  --kind: var(--query-metric);
+}
+
+.part[data-kind='label'] {
+  --kind: var(--query-label);
+}
+
+.part[data-kind='value'] {
+  --kind: var(--query-value);
+}
+
+.part[data-kind='function'] {
+  --kind: var(--query-function);
+}
+
+.part::before,
+.part::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  content: '';
+}
+
+.part::before {
+  z-index: -1;
+  background: linear-gradient(180deg, var(--kind), transparent 166%);
+  opacity: var(--opacity-query-head);
+}
+
+.part::after {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--border-hairline) var(--kind);
+  opacity: var(--opacity-query-ring);
+}
+
+.part:is(:hover, [data-hovered])::after {
+  opacity: 1;
+}
+
+.part:is(:focus-visible, [data-focus-visible]) {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+}
+
+.part > b {
+  flex: none;
+  color: var(--kind);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.part > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Metrics, logs, traces: in the header. */
+.switch {
+  display: flex;
+  flex: none;
+  gap: var(--space-0-5);
+  padding: var(--space-0-5);
+  border-radius: var(--radius);
+  background: var(--segment-track);
+}
+
+.switch > a {
+  display: flex;
+  gap: calc(var(--space-2) - var(--border-hairline));
+  align-items: baseline;
+  height: calc(var(--space-8) - var(--space-0-5));
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  line-height: calc(var(--space-8) - var(--space-0-5));
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.switch > a > span {
+  align-self: center;
+}
+
+.switch > a:hover {
+  color: var(--text);
+}
+
+.switch > a:focus-visible {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+}
+
+.switch > a[aria-current] {
+  background: var(--segment-thumb);
+  box-shadow: var(--elevation-1);
+  color: var(--text);
+}
+
+.switch > a[aria-current] > span {
+  color: var(--accent);
+}
+
+.switch b {
+  font-size: calc(var(--font-size-md) + var(--border-hairline));
+  font-weight: var(--font-weight-semibold);
+}
+
+.switch small {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* By the room that the header has for it: without the languages, then the signs alone. */
+@container (width < 520px) {
+  .switch small {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container (width < 340px) {
+  .switch > a {
+    padding: 0 var(--space-2);
+  }
+}
+
+/* With the menu open in a window hardly wider than a phone's, that is all there is room for. */
+@container (width < 110px) {
+  .switch {
+    display: none;
+  }
+}
+
+/* A phone's header has a line for it. */
+@media (width < 480px) {
+  .switch {
+    flex: 1;
+  }
+
+  .switch > a {
+    flex: 1;
+    justify-content: center;
+    padding: 0 var(--space-1);
+  }
+}
+
+@container (width < 270px) {
+  .switch {
+    flex: none;
+  }
+
+  .switch > a {
+    min-width: var(--size-control);
+  }
+
+  .switch b {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* A narrower window, then a phone: the page scrolls. */
+@media (width < 1000px) {
+  .page {
+    height: auto;
+    min-height: 0;
+  }
+}
+
+@media (width < 700px) {
+  .page {
+    margin: 0 calc(-1 * var(--space-2));
+  }
+
+  .top {
+    flex-wrap: wrap;
+  }
+
+  .all {
+    flex-basis: 100%;
+    height: calc(var(--space-8) + var(--space-0-5));
+  }
+
+  .all input {
+    font-size: var(--font-size-lg);
+  }
+
+  .all kbd {
+    display: none;
+  }
+
+  .top > .actions {
+    margin-left: auto;
+  }
+
+  /* Tabs, whose own is ringed. */
+  .strip {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: calc(var(--space-1) + var(--border-hairline));
+    margin-bottom: calc(var(--space-1) + var(--space-0-5));
+  }
+
+  .part:nth-child(n) {
+    flex-direction: column;
+    grid-column: auto;
+    gap: 0;
+    align-items: flex-start;
+    justify-content: center;
+    height: calc(var(--space-12) - var(--space-0-5));
+    padding: 0 var(--space-2);
+  }
+
+  .part > b {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--font-size-sm);
+    text-overflow: ellipsis;
+  }
+
+  .part > span {
+    max-width: 100%;
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+  }
+
+  .part[data-selected]::after {
+    box-shadow: inset 0 0 0 calc(var(--border-hairline) * 1.5) var(--kind);
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .part,
+  .switch > a[aria-current] {
+    border: var(--border-hairline) solid CanvasText;
+  }
+
+  .part[data-selected] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}

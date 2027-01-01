@@ -22,7 +22,8 @@ const PAGES = [
   { path: 'traceql', word: 'Traces', title: 'Traces', q: '{ status = error }' },
 ] as const;
 
-const banner = () => within(screen.getByRole('banner'));
+// A card has a header of its own, which counts as one here.
+const banner = () => within(screen.getAllByRole('banner')[0] as HTMLElement);
 const pages = () => within(banner().getByRole('navigation', { name: 'What to query' }));
 
 describe('unit:query-switch', () => {

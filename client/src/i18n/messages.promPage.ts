@@ -92,13 +92,9 @@ export const promPageMessages = {
   // Above the lists.
   all: 'Search metrics, labels, values and functions at once',
   undo: 'Undo',
-  clear: 'Clear',
   save: 'Save',
   'save.alert': 'Alert me',
   'save.link': 'Copy link',
-  tabs: 'What to choose',
-  width: 'Width of {left}, beside {right}',
-  height: 'Height of the lists',
   of: '{n} of {all}',
   retry: 'Try again',
   words: 'Name or plain words',
@@ -142,6 +138,14 @@ export const promPageMessages = {
   'chart.none': 'No data for this time and these filters.',
   'chart.other': 'No small chart: the query has other filters for it than for the first metric.',
   'chart.failed': 'The small chart couldn’t be read.',
+
+  // What is chosen in a column, in short.
+  'said.metric': 'none yet',
+  'said.by': 'by {labels}',
+  'said.without': 'by all but {labels}',
+  'said.ungrouped': 'not grouped',
+  'said.any': 'any',
+  'said.none': 'none',
 
   // Labels.
   labels: 'Labels',
