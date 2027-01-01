@@ -107,7 +107,7 @@ func rawJSON(b []byte) *json.RawMessage {
 
 func toAPIVersionInfo(v core.BoardVersionInfo) api.BoardVersionInfo {
 	return api.BoardVersionInfo{Version: v.Version, SchemaVersion: v.SchemaVersion, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Private: v.Private,
-		Source: present(api.BoardVersionInfoSource(v.Source)), Message: present(v.Message), RestoredFrom: present(v.RestoredFrom), Changes: rawJSON(v.Changes)}
+		Source: present(api.BoardVersionInfoSource(v.Source)), Message: present(v.Message), ImportName: present(v.ImportName), RestoredFrom: present(v.RestoredFrom), Changes: rawJSON(v.Changes)}
 }
 
 // GetBoardVersion answers GET /boards/{uid}/versions/{n}.
@@ -124,7 +124,7 @@ func (h *boardHistory) GetBoardVersion(ctx context.Context, req api.GetBoardVers
 	}
 	i := toAPIVersionInfo(v.BoardVersionInfo)
 	return api.GetBoardVersion200JSONResponse{Version: i.Version, SchemaVersion: i.SchemaVersion, CreatedAt: i.CreatedAt, Author: i.Author, Private: i.Private,
-		Source: present(api.BoardVersionSource(v.Source)), Message: i.Message, RestoredFrom: i.RestoredFrom, Changes: i.Changes,
+		Source: present(api.BoardVersionSource(v.Source)), Message: i.Message, ImportName: i.ImportName, RestoredFrom: i.RestoredFrom, Changes: i.Changes,
 		Spec: rawJSON(v.Spec), Unreadable: present(api.BoardVersionUnreadable(v.Unreadable))}, nil
 }
 

@@ -528,7 +528,7 @@ export interface paths {
         };
         /**
          * List the versions of a board, with what each changed
-         * @description The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else's Personal area isn't there, but for the version that was live when the board came to Shared, which has no source, message, restoredFrom and changes (T11-031).
+         * @description The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else's Personal area isn't there, but for the version that was live when the board came to Shared, which has no source, message, importName, restoredFrom and changes (T11-031).
          */
         get: operations["listBoardVersions"];
         put?: never;
@@ -5363,12 +5363,14 @@ export interface components {
             /** @description Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared */
             private: boolean;
             /**
-             * @description Absent for a version that the caller sees only because it was live when the board came to Shared, as message, restoredFrom and changes are
+             * @description Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
              * @enum {string}
              */
             source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
             /** @description The note of whoever saved it */
             message?: string;
+            /** @description The name of the file it was imported from, if it had one */
+            importName?: string;
             /**
              * Format: int64
              * @description The version that was restored
@@ -5393,6 +5395,7 @@ export interface components {
             /** @enum {string} */
             source?: "ui" | "api" | "git" | "terraform" | "import" | "ai" | "restore" | "provisioning";
             message?: string;
+            importName?: string;
             /** Format: int64 */
             restoredFrom?: number;
             changes?: components["schemas"]["BoardChanges"];

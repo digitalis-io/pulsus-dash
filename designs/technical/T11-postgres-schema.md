@@ -583,7 +583,7 @@ the database. What it can't work out within that is absent, and is never written
 In a board that somebody may open, they MUST see of its history exactly this, and a hidden version MUST answer as a number that was never used:
 
 - *A version* that isn't private, that is their own or the local principal's. Where `private` is null, also one of a board that never was in Personal (`shared_version` is null) or above `shared_version`, and one that could be read when the board left Shared, by the event of that move.
-- *A version that was live* when the board came to Shared, `shared_version` or that of such an event, for everybody; and the live version for whoever may open the board. If nothing else shows it, without its note, its source and its facts.
+- *A version that was live* when the board came to Shared, `shared_version` or that of such an event, for everybody; and the live version for whoever may open the board. If nothing else shows it, without its note, its source, the file it was imported from and its facts.
 - The facts of a version only if the version shows by more than having been live, and the one before shows too: they name what was in that one.
 - *An event* that isn't private, or is their own or the local principal's.
 - *A deleted board* in Shared, if the event in `delete_event` shows; without one, if its head shows by more than having been live. In one's own area the same.

@@ -529,7 +529,7 @@ paths:
       summary: 'List the versions of a board, with what each changed'
       x-permission: board.read
       tags: [boards]
-      description: 'The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else''s Personal area isn''t there, but for the version that was live when the board came to Shared, which has no source, message, restoredFrom and changes (T11-031).'
+      description: 'The versions of a board, newest first, with what each changed, and the moves, deletions and returns between them (SRF-023). Also of a deleted board, for whoever may edit boards. What was written in somebody else''s Personal area isn''t there, but for the version that was live when the board came to Shared, which has no source, message, importName, restoredFrom and changes (T11-031).'
       parameters:
         - { name: uid, in: path, required: true, schema: { type: string } }
         - { name: before, in: query, required: false, description: Versions older than this one, schema: { type: integer, format: int64, minimum: 1 } }
@@ -5128,8 +5128,9 @@ components:
         author: { $ref: '#/components/schemas/Author' }
         schemaVersion: { type: integer, format: int64, description: 'The schema it was written in' }
         private: { type: boolean, description: 'Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared' }
-        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning], description: 'Absent for a version that the caller sees only because it was live when the board came to Shared, as message, restoredFrom and changes are' }
+        source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning], description: 'Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are' }
         message: { type: string, description: 'The note of whoever saved it' }
+        importName: { type: string, description: 'The name of the file it was imported from, if it had one' }
         restoredFrom: { type: integer, format: int64, description: 'The version that was restored' }
         changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What changed since the version before. Absent for the first version, and when it isn''t known' }
     BoardVersion:
@@ -5145,6 +5146,7 @@ components:
         private: { type: boolean }
         source: { type: string, enum: [ui, api, git, terraform, import, ai, restore, provisioning] }
         message: { type: string }
+        importName: { type: string }
         restoredFrom: { type: integer, format: int64 }
         changes: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage }
         spec: { allOf: [ { $ref: '#/components/schemas/BoardSpec' } ], x-go-type: json.RawMessage }

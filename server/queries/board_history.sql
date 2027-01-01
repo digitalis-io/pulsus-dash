@@ -89,10 +89,10 @@ page AS MATERIALIZED (
     AND (sqlc.narg(before)::bigint IS NULL OR s.version < sqlc.narg(before)::bigint)
     AND (sqlc.narg(numbers)::bigint[] IS NULL OR s.version = ANY(sqlc.narg(numbers)::bigint[]))
   ORDER BY s.version DESC LIMIT sqlc.arg(lim)::int)
-SELECT g.version, g.schema_version, g.created_at, g.author_kind, g.author_id, g.source, g.message, g.restored_from, g.changes,
+SELECT g.version, g.schema_version, g.created_at, g.author_kind, g.author_id, g.source, g.message, g.restored_from, g.changes, i.source_name AS import_name,
   (g.mine OR g.everybodys)::boolean AS whole, (NOT g.everybodys)::boolean AS private,
   coalesce((SELECT true FROM s p WHERE p.version = g.before_it AND (p.mine OR p.everybodys OR p.was_live) LIMIT 1), false)::boolean AS after_shown
-FROM page g ORDER BY g.version DESC;
+FROM page g LEFT JOIN board_imports i ON i.org_id = sqlc.arg(org_id) AND i.board_id = sqlc.arg(board) AND i.version = g.version ORDER BY g.version DESC;
 
 -- name: BoardEvents :many
 -- After HistoryBoard. What happened from version from_version on and before the version before, newest first, each if it isn't private or the viewer did it.

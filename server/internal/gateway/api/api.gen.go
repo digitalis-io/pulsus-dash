@@ -8736,6 +8736,7 @@ type BoardVersion struct {
 	Author       Author           `json:"author"`
 	Changes      *json.RawMessage `json:"changes,omitempty"`
 	CreatedAt    time.Time        `json:"createdAt"`
+	ImportName   *string          `json:"importName,omitempty"`
 	Message      *string          `json:"message,omitempty"`
 	Private      bool             `json:"private"`
 	RestoredFrom *int64           `json:"restoredFrom,omitempty"`
@@ -8774,6 +8775,9 @@ type BoardVersionInfo struct {
 	Changes   *json.RawMessage `json:"changes,omitempty"`
 	CreatedAt time.Time        `json:"createdAt"`
 
+	// ImportName The name of the file it was imported from, if it had one
+	ImportName *string `json:"importName,omitempty"`
+
 	// Message The note of whoever saved it
 	Message *string `json:"message,omitempty"`
 
@@ -8786,12 +8790,12 @@ type BoardVersionInfo struct {
 	// SchemaVersion The schema it was written in
 	SchemaVersion int64 `json:"schemaVersion"`
 
-	// Source Absent for a version that the caller sees only because it was live when the board came to Shared, as message, restoredFrom and changes are
+	// Source Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
 	Source  *BoardVersionInfoSource `json:"source,omitempty"`
 	Version int64                   `json:"version"`
 }
 
-// BoardVersionInfoSource Absent for a version that the caller sees only because it was live when the board came to Shared, as message, restoredFrom and changes are
+// BoardVersionInfoSource Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
 type BoardVersionInfoSource string
 
 // BoardVersionList defines model for BoardVersionList.

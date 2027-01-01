@@ -1788,7 +1788,7 @@ Every version stays, those of deleted boards too. Beside its spec a version keep
 The code is in `boards/history.go`, `boards/specs.go` and `queries/board_history.sql`.
 
 **Reading.** `GET …/versions` has a page of versions and in `events` what happened from the oldest of them on and before `before`, on the last page also what is older; at most 200, the newest. `GET …/versions/{n}` has the spec in
-the newest schema; `schemaVersion` is the one it was written in. `GET …/versions/{n}/diff/{other}` works out every fact between the two, uncut, and the RFC 6902 patch. All three also answer for a deleted board, to
+the newest schema; `schemaVersion` is the one it was written in, and `importName` the file that an import was made from, by its [record](#imported-boards). `GET …/versions/{n}/diff/{other}` works out every fact between the two, uncut, and the RFC 6902 patch. All three also answer for a deleted board, to
 callers with `board.write`; to others it is unknown.
 
 **Who sees what** ([T11-031](../../designs/technical/T11-postgres-schema.md#t11-031--what-was-written-in-private-stays-private)). Everything here is for a caller who may open the board:
@@ -1796,7 +1796,7 @@ callers with `board.write`; to others it is unknown.
 | | Everybody | Its author |
 |---|---|---|
 | A version written in Shared, or in the one area of all while sign-in is off | yes | yes |
-| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `restoredFrom` and `changes` | yes, with `private` true |
+| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `importName`, `restoredFrom` and `changes` | yes, with `private` true |
 | What a version changed | if the version before shows too | the same |
 | A move, a deletion | unless it was inside somebody's Personal | yes |
 | A deleted board | unless it was deleted in somebody's Personal | yes, if they may edit boards |
