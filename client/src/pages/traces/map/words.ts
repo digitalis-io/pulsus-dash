@@ -1,10 +1,10 @@
 /** What the map says: names, numbers and sentences, from the kinds and numbers of `boxes.ts` and `said.ts`. */
 import type { TraceAttribute, TraceValue } from '../../../api/traces';
-import { count, tm } from '../../../i18n/messages.tracesMap';
+import { count, tm, type MapMessageId } from '../../../i18n/messages.tracesMap';
 import { took } from '../../../traces/draw/took';
 import { valueWords } from '../../../traces/query/chips';
 import { attributeWords } from '../one/words';
-import { isMaybe, type MapBox, type MapLine } from './boxes';
+import { troublesOf, worstOf, type MapBox, type MapLine, type Trouble } from './boxes';
 import type { Column } from './layout';
 import type { Said } from './said';
 
@@ -62,34 +62,46 @@ export function rateWords(a: number | null): string {
 
 export const timesWords = (x: number): string => (x >= 10 ? count(Math.round(x)) : digits(x));
 
-/** What is wrong with it, blank for nothing; a failure is told also when it is no reason for a look. */
-export function stateWords(b: MapBox): string {
-  if (b.gone) return tm('box.gone');
-  if (b.of.length > 0) {
-    const n = b.of.filter((x) => x.look !== null).length;
-    const few = b.of.filter((x) => x.few || x.seen !== null).length;
-    const maybe = b.of.filter(isMaybe).length;
-    if (n > 0) return n === 1 ? tm('box.look.one') : tm('box.look', { n: count(n) });
-    if (few > 0) return few === 1 ? tm('box.few.one') : tm('box.few', { n: count(few) });
-    return maybe === 0
-      ? ''
-      : maybe === 1
-        ? tm('box.maybe.one')
-        : tm('box.maybe', { n: count(maybe) });
+function troubleWords(b: MapBox, t: Trouble): string {
+  switch (t) {
+    case 'failed':
+    case 'few':
+      return tm('box.failed', { n: percent(b.failed) });
+    case 'slow':
+      return tm('box.times', { n: timesWords(b.times ?? 0) });
+    case 'untold':
+    case 'maybe':
+      return tm('box.untold', { n: percent(b.untold?.most ?? 0) });
+    case 'seen':
+      return tm('box.seen', { n: percent(b.seen?.share ?? 0) });
   }
-  if (b.look === 'failed' || b.few) return tm('box.failed', { n: percent(b.failed) });
-  if (isMaybe(b)) return tm('box.untold', { n: percent(b.untold?.most ?? 0) });
-  if (b.seen !== null) return tm('box.seen', { n: percent(b.seen) });
-  if (b.look === 'slow') return tm('box.times', { n: timesWords(b.times ?? 0) });
-  return '';
 }
+
+const some = (n: number, one: MapMessageId, more: MapMessageId): string[] =>
+  n === 0 ? [] : [n === 1 ? tm(one) : tm(more, { n: count(n) })];
+
+/** All that is wrong with it, what weighs most first; a failure is told also when it is no reason for a look. */
+export function stateParts(b: MapBox): readonly string[] {
+  if (b.gone) return [tm('box.gone')];
+  if (b.of.length === 0) return troublesOf(b).map((t) => troubleWords(b, t));
+  const worst = b.of.map(worstOf);
+  const n = b.of.filter((x) => x.look !== null).length;
+  const few = worst.filter((t) => t === 'few' || t === 'seen').length;
+  const maybe = worst.filter((t) => t === 'maybe').length;
+  return [
+    ...some(n, 'box.look.one', 'box.look'),
+    ...some(few, 'box.few.one', 'box.few'),
+    ...some(maybe, 'box.maybe.one', 'box.maybe'),
+  ];
+}
+export const stateWords = (b: MapBox): string => stateParts(b).join(', ');
 
 /** Under the name: what is wrong, and how often. The first stays where there is no room for both. */
 export function subParts(b: MapBox): readonly string[] {
-  const state = stateWords(b);
-  if (b.gone) return [state];
+  const state = stateParts(b);
+  if (b.gone) return state;
   const many = b.of.length > 0 ? `${tm('box.some', { n: count(b.of.length) })}, ` : '';
-  return [...(state === '' ? [] : [state]), `${many}${rateWords(b.rate)}`];
+  return [...state, `${many}${rateWords(b.rate)}`];
 }
 export const subWords = (b: MapBox): string => subParts(b).join(', ');
 
@@ -116,15 +128,24 @@ function anyOf(names: readonly string[]): string {
 }
 
 export function saidWords(s: Said, by: TraceAttribute): string {
-  if (s.t === 'nothing')
-    return s.few === 0
-      ? tm('said.nothing')
-      : s.few === 1
-        ? tm('said.few.one')
-        : tm('said.few', { n: count(s.few) });
+  if (s.t === 'nothing') {
+    const [but] = [
+      ...some(s.few, 'said.few.one', 'said.few'),
+      ...some(s.lines, 'said.few.calls.one', 'said.few.calls'),
+      ...some(s.maybe, 'said.maybe.one', 'said.maybe'),
+    ];
+    return but ?? tm('said.nothing');
+  }
+  if (s.t === 'seen') {
+    const first = tm('said.seen', { who: nameOf(s.box, by), n: percent(s.box.seen?.share ?? 0) });
+    return [first, ...some(s.more, 'said.seen.more.one', 'said.seen.more')].join(' ');
+  }
   if (s.t === 'calls') {
     const [a, b, n] = [nameOf(s.from, by), nameOf(s.to, by), percent(s.line.failed)];
-    const first = s.from === s.to ? tm('said.calls.own', { n, a }) : tm('said.calls', { n, a, b });
+    const first =
+      s.from === s.to
+        ? tm('said.calls.own', { n, a })
+        : tm(s.to.seen === null ? 'said.calls' : 'said.calls.seen', { n, a, b });
     if (s.more === 0) return first;
     const more =
       s.more === 1 ? tm('said.calls.more.one') : tm('said.calls.more', { n: count(s.more) });

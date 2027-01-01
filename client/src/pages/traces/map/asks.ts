@@ -1,22 +1,17 @@
-/** What the map asks for, and where a box or a line of it leads (SRF-087): the texts of queries, none typed by anybody. */
+/** Where a box or a line of the map leads (SRF-087): the texts of queries, none typed by anybody. */
 import type { TraceAttribute } from '../../../api/traces';
 import { contextSearchString, type ContextSearch } from '../../../state/contextSearch';
 import { writeFind } from '../../../state/tracesParams';
-import { apply } from '../../../traces/query/edit';
+import { apply, conditionText, onlyAs } from '../../../traces/query/edit';
 import { sameField } from '../../../traces/query/field';
-import { FIRST, readQuery, type Condition, type Reading } from '../../../traces/query/read';
+import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
 import type { Value } from '../../../traces/query/value';
+import { asked, DURATION, FAILED, hasFirst, isAbout, isOfAll, WHOLE } from '../find/asks';
 import type { MapBox } from './boxes';
-
-/** What a blank query is: all requests, by their first steps. */
-const START = `{ ${FIRST} }`;
-
-/** Nothing typed is all requests; the server then counts all calls, and not a sample of them. */
-export const askedOf = (q: string): string => (q.trim() === '' ? START : q);
 
 /** Whether the address has no condition of its own. */
 export const isAll = (q: string): boolean => {
-  const r = readQuery(askedOf(q));
+  const r = readQuery(asked(q));
   return (
     r.kind === 'query' &&
     r.tail === null &&
@@ -24,19 +19,6 @@ export const isAll = (q: string): boolean => {
       s.items.every((i) => i.kind === 'condition' && i.condition.kind === 'first'),
     )
   );
-};
-
-/** Why calls can't be counted for a query; null: they can. What is made of the steps, such as a rate, is left out. */
-export function uncounted(r: Reading): 'two-steps' | 'by-hand' | null {
-  if (r.kind === 'hand' || r.tail?.kind === 'hand') return 'by-hand';
-  return r.steps.length > 1 ? 'two-steps' : null;
-}
-
-const FAILED: Condition = {
-  kind: 'is',
-  field: { intrinsic: 'status' },
-  not: false,
-  values: [{ type: 'keyword', value: 'error' }],
 };
 
 const is = (field: TraceAttribute, value: Value | null): Condition => ({
@@ -55,28 +37,87 @@ export function conditionOf(b: MapBox, by: TraceAttribute): Condition | null {
   return b.attribute === null || b.value === null ? null : is(b.attribute, b.value);
 }
 
-/** The query for the requests that go through a box, or those of which its steps failed. */
-export function through(q: string, c: Condition, failed: boolean): string {
-  const text = apply(readQuery(askedOf(q)), { do: 'only', condition: c });
-  if (!failed) return text;
-  const r = readQuery(text);
-  // The step that has the value is the one that failed.
-  const step = r.steps.findLastIndex((s) =>
-    s.items.some(
-      (i) =>
-        i.kind === 'condition' &&
-        'field' in i.condition &&
-        'field' in c &&
-        sameField(i.condition.field, c.field),
-    ),
-  );
-  return apply(r, { do: 'add', condition: FAILED, step: Math.max(0, step) });
+/** The query without what is made of its steps. */
+const stepsOf = (q: string): Reading =>
+  readQuery(apply(readQuery(asked(q)), { do: 'count', count: null }));
+
+/** The conditions of a step, each in its one form. */
+const textsOf = (r: Reading, step: number): readonly (string | null)[] =>
+  (r.steps[step]?.items ?? []).map((i) => (i.kind === 'hand' ? null : conditionText(i.condition)));
+
+/**
+ * The query for those of the requests of the map that have a step with these conditions. The map's own conditions may be met by
+ * another step, so these stand in a `{ … }` of their own, unless nothing is asked for but requests.
+ */
+function withStep(r: Reading, conditions: readonly Condition[]): string {
+  const own = conditions.map(conditionText);
+  const has = r.steps.some((_, k) => {
+    const there = textsOf(r, k);
+    return own.every((t) => there.includes(t));
+  });
+  if (has) return r.text;
+  const [first, ...more] = conditions;
+  if (first === undefined) return r.text;
+  if (onlyAs(r) === 'instead')
+    return more.reduce(
+      (text, condition) => apply(readQuery(text), { do: 'add', condition }),
+      apply(r, { do: 'only', condition: first }),
+    );
+  // All that a `{ … }` asks for is one of them: the others are of the same step.
+  const [alone] = r.steps.length === 1 ? textsOf(r, 0) : [];
+  if (
+    r.steps[0]?.items.length === 1 &&
+    alone !== undefined &&
+    alone !== null &&
+    own.includes(alone)
+  )
+    return conditions.reduce(
+      (text, condition) => apply(readQuery(text), { do: 'add', condition }),
+      r.text,
+    );
+  return apply(r, { do: 'addStep', conditions });
 }
 
+/** The query for the requests of the map that go through a box, or those of which its steps failed. */
+export const through = (q: string, c: Condition, failed: boolean): string =>
+  withStep(stepsOf(q), failed ? [c, FAILED] : [c]);
+
 /** The query for the requests that go through both ends of a line. */
-export function throughBoth(q: string, a: Condition, b: Condition): string {
-  const one = through(q, a, false);
-  return apply(readQuery(one), { do: 'addStep', conditions: [b] });
+export const throughBoth = (q: string, a: Condition, b: Condition): string =>
+  withStep(readQuery(withStep(stepsOf(q), [a])), [b]);
+
+/**
+ * The query for the map of the requests through a box. Calls are counted only for a single `{ … }`, so this can't be had beside
+ * conditions that another step may meet: `two-steps`. One on the same attribute gives way; those on whole requests stay. `here`:
+ * the map is of these already.
+ */
+export function onlyThrough(
+  q: string,
+  c: Condition,
+): { readonly q: string } | { readonly why: 'two-steps' | 'here' } {
+  const r = stepsOf(q);
+  const [step] = r.steps;
+  if (r.kind === 'hand' || r.steps.length > 1) return { why: 'two-steps' };
+  if (step !== undefined && textsOf(r, 0).includes(conditionText(c))) return { why: 'here' };
+  const ofFirst = hasFirst(r, 0);
+  const kept: Condition[] = [];
+  for (const i of step?.items ?? []) {
+    if (i.kind === 'hand' || i.variable) return { why: 'two-steps' };
+    const { condition: own } = i;
+    if (own.kind === 'first') continue;
+    if (isOfAll(own)) kept.push(own);
+    else if (ofFirst && own.kind === 'range' && sameField(own.field, DURATION))
+      kept.push({ ...own, field: WHOLE });
+    else if (
+      ofFirst ||
+      !('field' in c) ||
+      !isAbout(own.field, c.field) ||
+      own.kind !== 'is' ||
+      own.not
+    )
+      return { why: 'two-steps' };
+  }
+  return { q: `{ ${[...kept, c].map(conditionText).join(' && ')} }` };
 }
 
 /** The page that finds traces, for a query. */

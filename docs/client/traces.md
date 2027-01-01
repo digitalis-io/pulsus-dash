@@ -127,7 +127,7 @@ isn't the one for the number 1. What can't be read says nothing.
 | `asks.ts` | What is asked for a query: the texts of the picture, the search and the list, whether the source can count it, and what a press makes of the text |
 | `useFind.ts` | The reads, behind one gate of four, each with a state of its own |
 | `bucketGrid.ts`, `paintGrid.ts`, `Durations.tsx`, `GridTable.tsx` | The picture: as numbers, on a 2D canvas, with the hand and the keys, as a table |
-| `needsLook.ts`, `GroupList.tsx` | Which values need a look (T23-047), and the list |
+| `needsLook.ts`, `GroupList.tsx` | Which values need a look (T23-047, by `../needs.ts`), and the list |
 | `slowest.ts` | The slowest of more than a search gives: a duration above which 50 to 990 are, by up to 12 counts |
 | `slot.ts` | The condition that the box is about: where it stands, and where it stood when its only value is out |
 | `TraceList.tsx` | The traces, each a link with `at` |
@@ -242,14 +242,18 @@ hide them: while the run is folded those below its steps, too. The number beside
 
 | Module | What it does |
 |---|---|
-| `useMap.ts` | the reads: `calls`; with over 60 boxes also `splits` and `groups` by both attributes. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
-| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); what is `around` a box |
+| `../needs.ts` | `needOf`: what needs a look, the one rule of the map and the page that finds traces |
+| `../reads.ts` | the reads that both pages have, `splits` and `tags`, and `ask`: a place at the page's gate, and one more try while the server is busy |
+| `MapPage.tsx` | what the map is told apart by, and what stands there without one. That `splits` failed isn't the same as that nothing splits: then there is an error and no map |
+| `join.ts` | what joins over 60 boxes: the attribute and its value for each box, kept while the question is the same. One read tells them for all steps; what it lacks, or all when it is refused for too many values, is asked for by name, and so is only what is new after a refresh. What couldn't be read is joined by distance, and `failed` says so |
+| `useMap.ts` | the read of `calls`, then `join.ts`. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
+| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`), what may have been to it (`untold`, never added up, since one call may stand at several); `troublesOf` has all of these in one order, by which words, colours, list and table go; `usualRate`; what is `around` a box |
 | `fold.ts` | at most 60 boxes. Single, in this order: what is chosen with those beside it, what needs a look or fails, what was single before. 16 places are left for joined ones |
 | `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
-| `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order. `placed`: px, for a room; a map that needs more scrolls |
+| `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order, for three answers that say otherwise; `withGone` keeps what is gone as long. `placed`: px, for a room; a map that needs more scrolls |
 | `curves.ts`, `paintLines.ts` | the lines as cubics, which is nearest to the pointer, and their picture on a Canvas 2D |
 | `said.ts`, `words.ts` | the sentence as kinds and boxes, and all words of it |
-| `asks.ts` | the queries that a box or line leads to, as edits of the page's own query |
+| `asks.ts` | the queries that a box or line leads to. The map's own conditions may be met by another step than the box's, so it gets a `{ … }` of its own (`through`); `onlyThrough` has to do with one, or says why it can't |
 | `Map.tsx`, `Stage.tsx`, `Side.tsx`, `MapTable.tsx`, `Head.tsx` | the page: the boxes are buttons over the canvas of lines, with one Tab stop |
 
 - **What is chosen** is in the address by its value. Two boxes may have the same value (one that records and one that doesn't), and a joined box has none: which one was pressed is kept in the page.
@@ -275,6 +279,8 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
 | `unit:map-layout`, `unit:sentences` | what needs a look, joining, columns, places, lines and the sentence of the map: `pages/traces/map/map.test.ts` |
+| `prop:map-truth` | thousands of made-up answers: all that is said of each box is true, and nothing that is wrong is left out: `pages/traces/map/map.property.test.ts`. A seed that fails goes into `KEPT` |
+| `unit:map-ways` | what a box leads to, judged by the requests that are found: `pages/traces/map/asks.test.ts` |
 | `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
 | `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` | the same in a browser, and through the server: `e2e/service-map.spec.ts`, `service-map-http.spec.ts`, `golden-service-map.spec.ts` |
 | `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |

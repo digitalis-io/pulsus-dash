@@ -6,13 +6,40 @@ import { count, tm } from '../../../i18n/messages.tracesMap';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import { took } from '../../../traces/draw/took';
-import { byNeed, isBad, isMaybe, type MapData } from './boxes';
-import { columnWords, nameOf, percent, rateWords, timesWords, waitWords } from './words';
+import { LEAST } from '../needs';
+import { byNeed, isBad, type MapBox, type MapData } from './boxes';
+import {
+  columnWords,
+  nameOf,
+  percent,
+  rateWords,
+  stateParts,
+  timesWords,
+  waitWords,
+} from './words';
 import { attributeWords } from '../one/words';
 import type { Chosen } from './Stage';
 import styles from './MapPage.module.css';
 
 const SEP = '\u0000';
+
+/** What the table says of a box. */
+export const boxCells = (b: MapBox, by: TraceAttribute): readonly string[] => [
+  nameOf(b, by),
+  columnWords({ tier: b.tier, andMore: false }),
+  rateWords(b.rate),
+  `${percent(b.failed)} %`,
+  b.usual === null ? '' : `${percent(b.usual.failed)} %`,
+  b.p95 === null ? '' : took(b.p95),
+  b.times === null ? '' : tm('box.times', { n: timesWords(b.times) }),
+  [
+    ...stateParts(b),
+    b.few || (b.seen !== null && b.seen.count < LEAST) ? tm('state.few') : '',
+    b.recorded ? '' : tm('key.outside'),
+  ]
+    .filter((x) => x !== '')
+    .join(', '),
+];
 
 export function MapTable(p: {
   readonly data: MapData;
@@ -57,6 +84,7 @@ export function MapTable(p: {
         tm('table.column'),
         tm('table.calls.s'),
         tm('facts.failed'),
+        tm('table.failed.usual'),
         tm('facts.p95'),
         tm('facts.usual'),
         tm('table.state'),
@@ -64,29 +92,7 @@ export function MapTable(p: {
       rows: [...data.boxes].sort(byNeed).map((b) => ({
         key: b.key,
         drawn: true,
-        cells: [
-          names.get(b.key) ?? '',
-          columnWords({ tier: b.tier, andMore: false }),
-          rateWords(b.rate),
-          `${percent(b.failed)} %`,
-          b.p95 === null ? '' : took(b.p95),
-          b.times === null ? '' : tm('box.times', { n: timesWords(b.times) }),
-          [
-            b.look !== null
-              ? tm(`state.${b.look}`)
-              : b.seen !== null
-                ? tm('state.seen')
-                : b.few
-                  ? tm('state.few')
-                  : isMaybe(b)
-                    ? tm('state.untold')
-                    : '',
-            b.recorded ? '' : tm('key.outside'),
-            b.gone ? tm('box.gone') : '',
-          ]
-            .filter((x) => x !== '')
-            .join(', '),
-        ],
+        cells: boxCells(b, by),
       })),
     };
   }, [what, data, by, names]);

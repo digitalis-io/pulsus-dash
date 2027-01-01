@@ -31,7 +31,11 @@ export function attributeGroups(
   first: AttributeGroup,
   tags: readonly TraceKeyAttribute[],
   scopes: readonly ('resource' | 'span')[],
+  /** Another use of it: none with its key is offered. */
+  taken: TraceAttribute | null,
 ): AttributeGroup[] {
+  const isFree = (a: TraceAttribute): boolean =>
+    taken === null || !('key' in taken) || !('key' in a) || a.key !== taken.key;
   const known = new Set(first.of.map((e) => attributeText(e.attribute)));
   const groups = scopes.map((scope): AttributeGroup => ({
     title: scope === 'resource' ? 'by.resource' : 'by.span',
@@ -40,7 +44,9 @@ export function attributeGroups(
       .sort((a, b) => (a.key < b.key ? -1 : 1))
       .map((attribute) => ({ attribute })),
   }));
-  return [first, ...groups].filter((g) => g.of.length > 0);
+  return [first, ...groups]
+    .map((g) => ({ ...g, of: g.of.filter((e) => isFree(e.attribute)) }))
+    .filter((g) => g.of.length > 0);
 }
 
 type Item = TrayItem &
@@ -57,6 +63,8 @@ export function AttributeMenu(p: {
   readonly words: string;
   readonly groups: readonly AttributeGroup[];
   readonly isReading: boolean;
+  /** Why some are missing. */
+  readonly failed: string | null;
   readonly chosen: TraceAttribute | null;
   readonly onOpen: () => void;
   readonly onChoose: (a: TraceAttribute) => void;
@@ -191,6 +199,7 @@ function Choices(
         about={words}
         empty={p.isReading ? <Waiting /> : <p className={cx(browse['state'])}>{tm('by.none')}</p>}
       />
+      {p.failed !== null && <p className={cx(browse['state'])}>{p.failed}</p>}
     </Tray>
   );
 }

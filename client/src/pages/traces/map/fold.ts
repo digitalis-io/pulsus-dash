@@ -21,22 +21,25 @@ const ROOM = 16;
 
 /** Where most steps of each value are, by the second attribute. */
 export interface Second {
-  readonly by: TraceAttribute;
-  /** By the value's `type value`, blank for none. */
+  /** Null: that couldn't be read. */
+  readonly by: TraceAttribute | null;
+  /** By the value's `type value`. One that isn't here wasn't told; null: most of its steps haven't got the attribute. */
   readonly of: ReadonlyMap<string, TraceValue | null>;
+  /** For some values it couldn't be read. */
+  readonly failed: boolean;
 }
 
-const textOf = (v: TraceValue | null | undefined): string =>
+export const textOf = (v: TraceValue | null | undefined): string =>
   v == null ? '' : `${v.type} ${v.value}`;
 
 /** From `groups` by the first attribute and the second. */
-export function secondOf(by: TraceAttribute, rows: Groups['rows']): Second {
+export function secondOf(rows: Groups['rows']): Map<string, TraceValue | null> {
   const most = new Map<string, { count: number; value: TraceValue | null }>();
   for (const { values, count } of rows) {
     const key = textOf(values[0]);
     if (count > (most.get(key)?.count ?? -1)) most.set(key, { count, value: values[1] ?? null });
   }
-  return { by, of: new Map([...most].map(([k, v]) => [k, v.value])) };
+  return new Map([...most].map(([k, v]) => [k, v.value]));
 }
 
 /** What of `splits` may join them: it has fewer values than there are boxes to join, and not one alone. */
@@ -63,8 +66,19 @@ const joinKey = (j: JoinedBy): string =>
 function joinedBy(b: MapBox, second: Second | null): JoinedBy {
   if (b.tier === null) return { t: 'uncalled' };
   if (!b.recorded) return { t: 'outside' };
-  if (second === null) return { t: 'tier', tier: b.tier };
-  return { t: 'value', by: second.by, value: second.of.get(textOf(b.value)) ?? null };
+  const value = second?.of.get(textOf(b.value));
+  // Not told is not the same as none.
+  return second === null || second.by === null || value === undefined
+    ? { t: 'tier', tier: b.tier }
+    : { t: 'value', by: second.by, value };
+}
+
+/** The share of failed calls of all: by how often they are called, since the numbers of calls may be of a sample here and of all there. */
+function shareOf(of: readonly MapBox[]): number {
+  const isRated = of.every((b) => b.rate !== null);
+  const weight = (b: MapBox): number => (isRated ? (b.rate ?? 0) : b.count);
+  const all = of.reduce((n, b) => n + weight(b), 0);
+  return all === 0 ? 0 : of.reduce((n, b) => n + b.failed * weight(b), 0) / all;
 }
 
 /** One box of several; of one that one. */
@@ -85,7 +99,7 @@ function joined(j: JoinedBy, of: readonly MapBox[]): MapBox {
     ),
     count,
     rate: rates.length === 0 ? null : rates.reduce((a, b) => a + b, 0),
-    failed: count === 0 ? 0 : of.reduce((n, b) => n + b.failed * b.count, 0) / count,
+    failed: shareOf(of),
     // Percentiles don't add up.
     p95: null,
     usual: null,
@@ -98,38 +112,40 @@ function joined(j: JoinedBy, of: readonly MapBox[]): MapBox {
     of: sorted,
     joined: j,
     gone: false,
+    away: 0,
   };
 }
 
 /** Lines between what the boxes became; those within one box say nothing, but for a box that calls itself. */
 function linesOf(lines: readonly MapLine[], into: ReadonlyMap<string, string>): MapLine[] {
-  const sums = new Map<string, MapLine>();
-  const share = (a: MapLine, b: MapLine, of: 'failed' | 'waited'): number | null => {
-    const known = [a, b].filter((l) => l[of] !== null);
-    const n = known.reduce((s, l) => s + l.count, 0);
-    return n === 0 ? null : known.reduce((s, l) => s + (l[of] ?? 0) * l.count, 0) / n;
-  };
+  const sets = new Map<string, MapLine[]>();
   for (const l of lines) {
     const [from, to] = [into.get(l.from), into.get(l.to)];
     if (from === undefined || to === undefined) continue;
     if (from === to && from.startsWith('+')) continue;
-    const key = `${from}\n${to}`;
-    const was = sums.get(key);
-    sums.set(
-      key,
-      was === undefined
-        ? { ...l, from, to }
-        : {
-            from,
-            to,
-            count: was.count + l.count,
-            rate: was.rate === null && l.rate === null ? null : (was.rate ?? 0) + (l.rate ?? 0),
-            failed: share(was, l, 'failed') ?? 0,
-            waited: share(was, l, 'waited'),
-          },
-    );
+    const own = { ...l, from, to };
+    const set = sets.get(`${from}\n${to}`);
+    if (set === undefined) sets.set(`${from}\n${to}`, [own]);
+    else set.push(own);
   }
-  return [...sums.values()];
+  return [...sets.values()].flatMap((of) => {
+    const [first] = of;
+    if (first === undefined || of.length === 1) return of;
+    const sum = (some: readonly MapLine[], f: (l: MapLine) => number): number =>
+      some.reduce((n, l) => n + f(l), 0);
+    // Of those of which it is known.
+    const told = of.filter((l) => l.waited !== null);
+    const [count, known] = [sum(of, (l) => l.count), sum(told, (l) => l.count)];
+    return [
+      {
+        ...first,
+        count,
+        rate: of.every((l) => l.rate === null) ? null : sum(of, (l) => l.rate ?? 0),
+        failed: count === 0 ? 0 : sum(of, (l) => l.failed * l.count) / count,
+        waited: known === 0 ? null : sum(told, (l) => (l.waited ?? 0) * l.count) / known,
+      },
+    ];
+  });
 }
 
 /**

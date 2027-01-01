@@ -11,7 +11,7 @@ import { chipsOf } from '../../../traces/query/chips';
 import { apply } from '../../../traces/query/edit';
 import { readQuery } from '../../../traces/query/read';
 import { ShareButton } from '../../alerts/history/ShareButton';
-import { askedOf } from './asks';
+import { asked } from '../find/asks';
 import type { MapData } from './boxes';
 import type { Said } from './said';
 import { MAYBE } from './Stage';
@@ -126,7 +126,7 @@ export function Conditions({
   readonly q: string;
   readonly onQuery: (q: string) => void;
 }): JSX.Element {
-  const reading = readQuery(askedOf(q));
+  const reading = readQuery(asked(q));
   const { steps, hand } = chipsOf(reading);
   const chips = [...steps.flat().filter((c) => c.condition?.kind !== 'first')];
   return (

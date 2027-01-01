@@ -3,12 +3,20 @@
  * is chosen: its numbers, who calls it, whom it calls, and the ways to its traces and logs. It is always there, so that a
  * press moves nothing.
  */
-import { useMemo, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Focusable } from 'react-aria-components';
 import { Link } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
 import { findNames, marked } from '../../../explore/prom/names';
-import { count, tm } from '../../../i18n/messages.tracesMap';
+import { count, tm, type MapMessageId } from '../../../i18n/messages.tracesMap';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
@@ -17,20 +25,24 @@ import type { ContextSearch } from '../../../state/contextSearch';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import { took } from '../../../traces/draw/took';
 import { Marked } from '../../explore/browse/TrayRow';
-import { conditionOf, findHref, through, throughBoth } from './asks';
+import { LEAST } from '../needs';
+import type { ReadScope } from '../reads';
+import { conditionOf, findHref, onlyThrough, through, throughBoth } from './asks';
 import {
   byNeed,
   byRate,
   isBad,
   isHinted,
   isMaybe,
+  usualRate,
+  worstOf,
   type MapBox,
   type MapData,
   type MapLine,
+  type Trouble,
 } from './boxes';
 import { MAYBE, type Chosen } from './Stage';
 import { useBoxLogs } from './useBoxLogs';
-import type { MapScope } from './useMap';
 import { nameOf, percent, rateWords, stateWords, subWords, waitWords } from './words';
 import styles from './MapPage.module.css';
 
@@ -38,7 +50,7 @@ import styles from './MapPage.module.css';
 const SHOWN = 80;
 
 export interface SideProps {
-  readonly scope: MapScope;
+  readonly scope: ReadScope;
   readonly search: ContextSearch;
   /** The query as the address has it. */
   readonly q: string;
@@ -50,7 +62,10 @@ export interface SideProps {
   /** Of the address, where nothing on the map is so. */
   readonly missing: string | null;
   readonly isNear: boolean;
+  /** Not all calls are in the answer. */
+  readonly isCut: boolean;
   readonly findRef: RefObject<HTMLInputElement | null>;
+  readonly ownRef: RefObject<HTMLElement | null>;
   readonly onBox: (key: string | null) => void;
   readonly onLine: (from: string, to: string) => void;
   readonly onNear: (on: boolean) => void;
@@ -59,8 +74,33 @@ export interface SideProps {
   readonly naming: ReactNode;
 }
 
+/**
+ * A press beside the map takes away what was pressed: the keys, and who has the page read, go on at what came for it, and back again.
+ * `left`: what was chosen when somebody pressed there.
+ */
+function useFocusAfter(
+  left: Chosen | null,
+  { chosen, ownRef, findRef }: Pick<SideProps, 'chosen' | 'ownRef' | 'findRef'>,
+): void {
+  const before = useRef(chosen);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = chosen;
+    if (was === chosen || was !== left) return;
+    const row =
+      was.key === null
+        ? null
+        : ownRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(was.key)}"]`);
+    const to =
+      chosen.key === null
+        ? (row ?? findRef.current)
+        : ownRef.current?.querySelector<HTMLElement>('h3');
+    to?.focus();
+  }, [chosen, left, ownRef, findRef]);
+}
+
 export function Side(p: SideProps): JSX.Element {
-  const { all, shown, chosen } = p;
+  const { all, shown, chosen, ownRef } = p;
   const at = useMemo(
     () => new Map([...all.boxes, ...shown.boxes].map((b) => [b.key, b])),
     [all, shown],
@@ -70,14 +110,37 @@ export function Side(p: SideProps): JSX.Element {
   const lineOf = (of: MapData): MapLine | undefined =>
     of.lines.find((l) => l.from === chosen.key && l.to === chosen.into);
   const line = lineOf(shown) ?? lineOf(all);
+  const [left, setLeft] = useState<Chosen | null>(null);
+  useFocusAfter(left, p);
+  const q: SideProps = {
+    ...p,
+    onBox: (key) => {
+      setLeft(chosen);
+      p.onBox(key);
+    },
+    onLine: (from, to) => {
+      setLeft(chosen);
+      p.onLine(from, to);
+    },
+  };
   return (
-    <aside className={cx(styles['card'], styles['side'])} aria-label={tm('side.title')}>
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc is that of the button above
+    <aside
+      ref={ownRef}
+      className={cx(styles['card'], styles['side'])}
+      aria-label={tm('side.title')}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || box === undefined) return;
+        e.preventDefault();
+        q.onBox(null);
+      }}
+    >
       {box === undefined ? (
-        <List {...p} />
+        <List {...q} />
       ) : line !== undefined && into !== undefined ? (
-        <LineFacts key={`${box.key}\n${into.key}`} {...p} line={line} a={box} b={into} />
+        <LineFacts key={`${box.key}\n${into.key}`} {...q} line={line} a={box} b={into} />
       ) : (
-        <BoxFacts key={box.key} {...p} box={box} at={at} />
+        <BoxFacts key={box.key} {...q} box={box} at={at} />
       )}
     </aside>
   );
@@ -112,7 +175,7 @@ function Row(p: {
 }): JSX.Element {
   return (
     <li>
-      <button type="button" className={cx(styles['row'])} onClick={p.onPress}>
+      <button type="button" className={cx(styles['row'])} data-row={p.box.key} onClick={p.onPress}>
         <Mark box={p.box} />
         <b title={p.name}>
           {p.words === undefined ? p.name : <Marked pieces={marked(p.name, p.words)} />}
@@ -130,10 +193,47 @@ function Row(p: {
 
 const isIll = (b: MapBox): boolean => b.look === 'failed' || b.look === 'untold' || isHinted(b);
 
+/** The parts of the list, each box in one of them: that of what weighs most. */
+const PARTS: readonly (readonly [Trouble, MapMessageId])[] = [
+  ['failed', 'side.look'],
+  ['seen', 'side.seen'],
+  ['few', 'side.few'],
+  ['maybe', 'side.maybe'],
+];
+export const partOf = (b: MapBox): Trouble | null => (b.look !== null ? 'failed' : worstOf(b));
+
+/** The first of many rows, and the others at a press. */
+function Rows({
+  title,
+  of,
+}: {
+  readonly title: string;
+  readonly of: readonly JSX.Element[];
+}): JSX.Element | null {
+  const [whole, setWhole] = useState(false);
+  if (of.length === 0) return null;
+  return (
+    <section>
+      <h3>{title}</h3>
+      <ul>{whole ? of : of.slice(0, SHOWN)}</ul>
+      {!whole && of.length > SHOWN && (
+        <Button
+          variant="ghost"
+          className={cx(styles['small'])}
+          onPress={() => {
+            setWhole(true);
+          }}
+        >
+          {tm('side.more', { n: count(of.length) })}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 function List(p: SideProps): JSX.Element {
   const { all, by, missing, findRef } = p;
   const [words, setWords] = useState('');
-  const [whole, setWhole] = useState(false);
   const named = useMemo(
     () =>
       all.boxes
@@ -144,11 +244,6 @@ function List(p: SideProps): JSX.Element {
   );
   const found = useMemo(() => findNames(named, words), [named, words]);
   const isSearch = words.trim() !== '';
-  const look = isSearch ? [] : found.filter((x) => x.box.look !== null);
-  const seen = isSearch ? [] : found.filter((x) => x.box.seen !== null);
-  const few = isSearch ? [] : found.filter((x) => x.box.look === null && x.box.few);
-  const maybe = isSearch ? [] : found.filter((x) => x.box.look === null && isMaybe(x.box));
-  const rest = isSearch ? found : found.filter((x) => x.box.look === null && !isHinted(x.box));
   const row = ({ box, name }: (typeof named)[number]): JSX.Element => (
     <Row
       key={box.key}
@@ -162,35 +257,10 @@ function List(p: SideProps): JSX.Element {
       }}
     />
   );
-  const room = whole ? Infinity : SHOWN;
-  const part = (
-    id:
-      | 'side.look'
-      | 'side.seen'
-      | 'side.few'
-      | 'side.maybe'
-      | 'side.others'
-      | 'side.all'
-      | 'side.found',
-    of: readonly (typeof named)[number][],
-  ): JSX.Element | null =>
-    of.length === 0 ? null : (
-      <section>
-        <h3>{tm(id, { n: count(of.length) })}</h3>
-        <ul>{of.slice(0, room).map(row)}</ul>
-        {of.length > room && (
-          <Button
-            variant="ghost"
-            className={cx(styles['small'])}
-            onPress={() => {
-              setWhole(true);
-            }}
-          >
-            {tm('side.more', { n: count(of.length) })}
-          </Button>
-        )}
-      </section>
-    );
+  const part = (id: MapMessageId, of: readonly (typeof named)[number][]): JSX.Element => (
+    <Rows key={id} title={tm(id, { n: count(of.length) })} of={of.map(row)} />
+  );
+  const rest = isSearch ? found : found.filter((x) => partOf(x.box) === null);
   const [first] = found;
   return (
     <>
@@ -220,16 +290,15 @@ function List(p: SideProps): JSX.Element {
         </p>
       )}
       <div className={cx(styles['rows'])} data-scroll-fade="">
-        {part('side.look', look)}
-        {part('side.seen', seen)}
-        {part('side.few', few)}
-        {part('side.maybe', maybe)}
+        {!isSearch &&
+          PARTS.map(([t, id]) =>
+            part(
+              id,
+              found.filter((x) => partOf(x.box) === t),
+            ),
+          )}
         {part(
-          isSearch
-            ? 'side.found'
-            : look.length + seen.length + few.length + maybe.length > 0
-              ? 'side.others'
-              : 'side.all',
+          isSearch ? 'side.found' : rest.length < found.length ? 'side.others' : 'side.all',
           rest,
         )}
         {found.length === 0 && <p className={cx(styles['note'])}>{tm('side.none')}</p>}
@@ -258,7 +327,7 @@ function Title({ box: b, name }: { readonly box: MapBox; readonly name: string }
   return (
     <header className={cx(styles['title'])}>
       <Mark box={b} />
-      <h3>{name}</h3>
+      <h3 tabIndex={-1}>{name}</h3>
       {state !== '' && (
         <span
           className={cx(
@@ -275,16 +344,11 @@ function Title({ box: b, name }: { readonly box: MapBox; readonly name: string }
 }
 
 /** The numbers of now beside those of the day before. */
-function Numbers(p: {
-  readonly box: MapBox;
-  readonly name: string;
-  /** How long the time is, s. */
-  readonly seconds: number;
-}): JSX.Element {
+function Numbers(p: { readonly box: MapBox; readonly name: string }): JSX.Element {
   const { box: b, name } = p;
   const { usual } = b;
-  // Of two samples the numbers of calls say nothing.
-  const often = usual === null || b.sampled ? null : rateWords(usual.count / p.seconds);
+  const before = usualRate(b);
+  const often = before === null ? null : rateWords(before);
   const rows: (readonly [string, string, string | null])[] = [
     [tm('facts.calls'), rateWords(b.rate), often],
     [tm('facts.failed'), `${percent(b.failed)} %`, usual && `${percent(usual.failed)} %`],
@@ -355,6 +419,28 @@ function NoWay({
   );
 }
 
+/** Of two steps of a request calls can't be counted, so the map can't always be of fewer. */
+function Only({
+  to,
+  onQuery,
+}: {
+  readonly to: ReturnType<typeof onlyThrough>;
+  readonly onQuery: (q: string) => void;
+}): JSX.Element {
+  if ('why' in to) return <NoWay why={tm(`act.only.${to.why}`)}>{tm('act.only')}</NoWay>;
+  return (
+    <Button
+      variant="ghost"
+      className={cx(styles['go'])}
+      onPress={() => {
+        onQuery(to.q);
+      }}
+    >
+      {tm('act.only')}
+    </Button>
+  );
+}
+
 const untoldWords = (u: NonNullable<MapBox['untold']>): string =>
   u.count === 1
     ? tm('facts.untold.one')
@@ -363,6 +449,8 @@ const untoldWords = (u: NonNullable<MapBox['untold']>): string =>
 function aboutWords(b: MapBox): readonly string[] {
   if (b.gone) return [tm('facts.gone')];
   const n = count(b.count);
+  // Calls of the sample and all there were can't be told as one number.
+  const isMixed = b.of.some((x) => x.sampled) && b.of.some((x) => !x.sampled);
   return [
     ...(b.of.length > 0
       ? [tm('facts.joined')]
@@ -370,11 +458,20 @@ function aboutWords(b: MapBox): readonly string[] {
         ? []
         : [tm(b.value === null ? 'facts.unnamed' : 'facts.outside')]),
     ...(b.tier === null && b.of.length === 0 ? [tm('facts.uncalled')] : []),
-    ...(b.seen === null ? [] : [tm('facts.seen', { n: percent(b.seen) })]),
+    ...(b.seen === null
+      ? []
+      : [
+          tm('facts.seen', { n: percent(b.seen.share), own: percent(b.failed) }),
+          ...(b.seen.count < LEAST ? [tm('facts.seen.few', { n: count(b.seen.count) })] : []),
+        ]),
     ...(b.untold === null ? [] : [untoldWords(b.untold)]),
-    b.few && b.of.length === 0
-      ? tm('facts.few', { n })
-      : tm(b.sampled || !b.recorded ? 'facts.sampled' : 'facts.counted', { n }),
+    ...(isMixed
+      ? []
+      : [
+          b.few && b.of.length === 0
+            ? tm('facts.few', { n })
+            : tm(b.sampled || !b.recorded ? 'facts.sampled' : 'facts.counted', { n }),
+        ]),
   ];
 }
 
@@ -413,9 +510,7 @@ function BoxFacts(
       <Back onBox={p.onBox} />
       <div className={cx(styles['rows'], styles['facts'])} data-scroll-fade="">
         <Title box={b} name={name} />
-        {!b.gone && (
-          <Numbers box={b} name={name} seconds={Math.max(1, (scope.to - scope.from) / 1000)} />
-        )}
+        {!b.gone && <Numbers box={b} name={name} />}
         {aboutWords(b).map((x) => (
           <p key={x} className={cx(styles['note'])}>
             {x}
@@ -451,18 +546,24 @@ function BoxFacts(
             </Button>
           )}
           {condition !== null && !b.gone && (
-            <Button
-              variant="ghost"
-              className={cx(styles['go'])}
-              onPress={() => {
-                p.onQuery(through(q, condition, false));
-              }}
-            >
-              {tm('act.only')}
-            </Button>
+            <Only to={onlyThrough(q, condition)} onQuery={p.onQuery} />
           )}
         </div>
-        {b.of.length > 0 && <Members {...p} box={b} />}
+        <Rows
+          title={tm('facts.members')}
+          of={b.of.map((m) => (
+            <Row
+              key={m.key}
+              box={m}
+              name={nameOf(m, by)}
+              note={subWords(m)}
+              isBad={isIll(m)}
+              onPress={() => {
+                p.onBox(m.key);
+              }}
+            />
+          ))}
+        />
         {!b.gone && (
           <>
             <section>
@@ -470,7 +571,13 @@ function BoxFacts(
               <ul>{callers.map((l) => row(l, l.from))}</ul>
               {callers.length === 0 && (
                 <p className={cx(styles['note'])}>
-                  {tm(b.tier === null ? 'col.none' : 'facts.by.none')}
+                  {tm(
+                    b.tier === null
+                      ? 'col.none'
+                      : b.tier === 0 && !p.isCut
+                        ? 'facts.by.none'
+                        : 'facts.by.unsure',
+                  )}
                 </p>
               )}
             </section>
@@ -483,41 +590,6 @@ function BoxFacts(
         )}
       </div>
     </>
-  );
-}
-
-function Members({ box, by, onBox }: SideProps & { readonly box: MapBox }): JSX.Element {
-  const [whole, setWhole] = useState(false);
-  const n = box.of.length;
-  return (
-    <section>
-      <h3>{tm('facts.members')}</h3>
-      <ul>
-        {box.of.slice(0, whole ? n : SHOWN).map((m) => (
-          <Row
-            key={m.key}
-            box={m}
-            name={nameOf(m, by)}
-            note={subWords(m)}
-            isBad={isIll(m)}
-            onPress={() => {
-              onBox(m.key);
-            }}
-          />
-        ))}
-      </ul>
-      {!whole && n > SHOWN && (
-        <Button
-          variant="ghost"
-          className={cx(styles['small'])}
-          onPress={() => {
-            setWhole(true);
-          }}
-        >
-          {tm('side.more', { n: count(n) })}
-        </Button>
-      )}
-    </section>
   );
 }
 
@@ -554,7 +626,7 @@ function LineFacts(
       <Back onBox={p.onBox} />
       <div className={cx(styles['rows'], styles['facts'])} data-scroll-fade="">
         <header className={cx(styles['title'])}>
-          <h3>
+          <h3 tabIndex={-1}>
             {isItself ? tm('line.itself', { a: from }) : tm('line.title', { a: from, b: to })}
           </h3>
         </header>

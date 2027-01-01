@@ -67,6 +67,8 @@ export interface StageProps {
   readonly onLine: (from: string, to: string) => void;
   /** To the field that finds a box. */
   readonly onFind: () => void;
+  /** To what is known of what is chosen, where that stands below the map. */
+  readonly onFacts: () => void;
   readonly say: (key: string) => void;
 }
 
@@ -164,10 +166,16 @@ export function Stage(p: StageProps): JSX.Element {
   }, [runs, ask]);
 
   // What is chosen beside the map comes into sight on it; the page itself stays where it is.
+  // A refresh that leaves it where it was scrolls nothing: somebody may be looking elsewhere by now.
   const shown = chosen.key === null ? undefined : at.rects.get(chosen.key);
+  const broughtIn = useRef('');
   useLayoutEffect(() => {
-    if (shown !== undefined) bringIn(world.current?.parentElement ?? null, shown);
-  }, [shown]);
+    const place =
+      shown === undefined ? '' : `${String(shown.x)} ${String(shown.y)} ${chosen.key ?? ''}`;
+    if (shown !== undefined && place !== broughtIn.current)
+      bringIn(world.current?.parentElement ?? null, shown);
+    broughtIn.current = place;
+  }, [shown, chosen.key]);
 
   const boxes = useMemo(() => columns.flatMap((c) => c.boxes), [columns]);
   // Names stand without what nearly all of them begin with.
@@ -309,6 +317,7 @@ export function Stage(p: StageProps): JSX.Element {
           })}
         </div>
       </div>
+      <Foot chosen={chosen} known={known} by={by} onFacts={p.onFacts} />
       <Key boxes={boxes} hasBad={bad.length > 0} start={start} />
       {tip !== null && <Tip of={tip} boxes={known} lines={lines} by={by} />}
     </div>
@@ -413,6 +422,38 @@ function Box(p: {
   );
 }
 
+/** In a small window the facts are below the map, out of sight: what is chosen, and the way there. */
+function Foot({
+  chosen,
+  known,
+  by,
+  onFacts,
+}: {
+  readonly chosen: Chosen;
+  readonly known: ReadonlyMap<string, MapBox>;
+  readonly by: TraceAttribute;
+  readonly onFacts: () => void;
+}): JSX.Element | null {
+  const box = known.get(chosen.key ?? '');
+  if (box === undefined) return null;
+  const into = known.get(chosen.into ?? '');
+  const name = nameOf(box, by);
+  return (
+    <button type="button" className={cx(styles['foot'])} onClick={onFacts}>
+      <span>
+        {into === undefined ? (
+          <>
+            <b>{name}</b> {subWords(box)}
+          </>
+        ) : (
+          <b>{tm('line.title', { a: name, b: nameOf(into, by) })}</b>
+        )}
+      </span>
+      <span>{tm('foot.facts')}</span>
+    </button>
+  );
+}
+
 /** What the forms and colours mean, of those that are there. */
 function Key({
   boxes,
@@ -446,6 +487,12 @@ function Key({
         <li className={StateEncoding.failing.className}>
           <i data-key="state">{MAYBE}</i>
           {tm('key.untold')}
+        </li>
+      )}
+      {has((b) => isHinted(b) && !isMaybe(b)) && (
+        <li className={StateEncoding.failing.className}>
+          <i data-key="seen" />
+          {tm('key.seen')}
         </li>
       )}
       {has((b) => b.look === 'slow') && (

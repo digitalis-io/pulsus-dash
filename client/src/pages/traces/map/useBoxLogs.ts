@@ -8,11 +8,11 @@ import { contextSearchString, type ContextSearch } from '../../../state/contextS
 import { DEFAULT_LOGS, writeLogsParams } from '../../../state/logsParams';
 import { selectorOf, type Logs } from '../one/useLogs';
 import type { MapBox } from './boxes';
-import type { MapScope } from './useMap';
+import type { ReadScope } from '../reads';
 
 /** Null: it has none, for it isn't somewhere that steps ran, or several. */
 export function useBoxLogs(
-  s: MapScope,
+  s: ReadScope,
   search: ContextSearch,
   by: TraceAttribute,
   b: MapBox,
