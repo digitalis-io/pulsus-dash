@@ -217,17 +217,33 @@ func (c *chain) end() error {
 	return nil
 }
 
-// AuditCheckAll checks the whole log, part after part, and puts them together.
-func (s *Service) AuditCheckAll(ctx context.Context, rc *core.RequestCtx, _ []byte) (core.AuditCheck, error) {
-	all, err := s.AuditCheck(ctx, rc, core.AuditCheckQuery{})
+// AuditCheckAll checks the whole log, part after part, and puts them together; expect is as in core.AuditCheckQuery.
+func (s *Service) AuditCheckAll(ctx context.Context, rc *core.RequestCtx, expect []byte) (core.AuditCheck, error) {
+	c, err := s.follow(ctx, rc, core.AuditCheckQuery{Expect: expect}, time.Time{})
+	all := c.out
 	for err == nil && !all.Next.IsZero() {
-		var part core.AuditCheck
-		part, err = s.AuditCheck(ctx, rc, core.AuditCheckQuery{After: all.Next})
+		if c, err = s.follow(ctx, rc, core.AuditCheckQuery{After: all.Next, Expect: expect}, c.since); err != nil {
+			break
+		}
+		part := c.out
+		if part.Start != "" { // what was checked is too old by now: it began anew
+			all = part
+			continue
+		}
 		if part.Checked > 0 {
 			all.To, all.Hash = part.To, part.Hash
 		}
 		all.Checked += part.Checked
 		all.Next, all.Broken = part.Next, part.Broken
+		for _, x := range []struct{ all, part *core.AuditSome }{{&all.Unclear, &part.Unclear}, {&all.Late, &part.Late}} {
+			for _, at := range x.part.At {
+				x.all.Add(at)
+			}
+			x.all.Count += x.part.Count - len(x.part.At)
+		}
+		if !part.Expected.IsZero() {
+			all.Expected = part.Expected
+		}
 	}
 	return all, err
 }

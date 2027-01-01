@@ -1399,7 +1399,7 @@ the merge train), nightly (release blocker).
 | `itest:audit-check-many`, `unit:audit-check-route` | #992: 45,000 entries and large diffs in bounded parts, time and memory; the answer, the log, what is refused, one at a time | PR | yes |
 | `itest:audit-check-before`, `unit:audit-spellings` | #992: Entries of the release before hold however their numbers were sent, random ones too, are unclear if that can't be found out, and never `changed` by it; one of this release never passes for one of those | PR | yes |
 | `itest:audit-check-late`, `itest:audit-check-expect` | #992: Old entries long after the first new one are named; a hash that was kept is found in its part, and nobody's isn't | PR | yes |
-| `itest:audit-check-command` | #992: What `audit check` says of an empty, a sound and a broken log, and its exit codes | PR | yes |
+| `itest:audit-check-command` | #992: What `audit check` says of an empty, a sound and a broken log, of entries of which nobody can tell, and of a hash that was kept, and its exit codes | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
 | `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
