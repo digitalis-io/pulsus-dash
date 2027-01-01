@@ -390,6 +390,50 @@ func TestRestOfGroupThatFires(t *testing.T) {
 	}
 }
 
+// TestEndRetriedWhileGroupFires: "B ended, all is over" is put off, and a digest tells meanwhile that C fires. The end of B is still told, and the group, by the same request, is one that fires, not over;
+// also when that is put off once more and what was told since changes.
+func TestEndRetriedWhileGroupFires(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		later []string // what a digest tells when the message was put off again
+		want  string
+	}{
+		{"it goes on firing", nil, "firing"},
+		{"it is over after all", []string{"-C"}, "resolved"},
+		{"another fires", []string{"D"}, "firing"},
+	} {
+		eachCluster(t, tc.name, func(t *testing.T, e *env) {
+			rc := newReceiver(t, func(i int, w http.ResponseWriter, _ *http.Request) {
+				if i == 0 || i == 2 && tc.later != nil {
+					soon(w)
+				}
+			})
+			l := e.laneQ(e.digestPoint(t, rc.URL, 0), "g")
+			l.add(t, l.of("-B"))
+			e.start(t, wopts{})
+			putOff := func(n int) {
+				t.Helper()
+				waitFor(t, 20*time.Second, "the put-off", func() bool {
+					return rc.count() == n && storetest.QueryInt(t, e.tdb.SuperURL, "SELECT count(*) FROM delivery_jobs WHERE done_at IS NULL AND attempt = 1 AND claim_expires_at IS NULL") == 1
+				})
+			}
+			putOff(1)
+			waitFor(t, 20*time.Second, "the digest", e.done(t, addDigest("rate_limit")(t, e, l, "C")))
+			e.allDue(t)
+			if tc.later != nil {
+				putOff(3)
+				waitFor(t, 20*time.Second, "the later digest", e.done(t, addDigest("rate_limit")(t, e, l, tc.later...)))
+				e.allDue(t)
+			}
+			e.nonePending(t)
+			rs := rc.all()
+			if s := saidOf(t, rs[len(rs)-1].body); s.Status != tc.want || s.names() != "resolved B" {
+				t.Errorf("the last request says %s, %q; want %s and the end of B", s.Status, s.names(), tc.want)
+			}
+		})
+	}
+}
+
 // TestRestKeepsGate (#703): what is left of a digest with owner-of-origin work is gated as the digest was: no worker of an earlier release claims it, and when it is refused, no short form is sent.
 func TestRestKeepsGate(t *testing.T) {
 	orderClusters(t, func(t *testing.T, e *env) {

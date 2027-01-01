@@ -4,6 +4,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -180,6 +181,12 @@ func (e *henv) emitQuiet(t *testing.T, rule uuid.UUID, lh byte, state, to string
 	t.Helper()
 	id := e.emitL(t, e.org, rule, lh, to, at, labels)
 	storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_events SET body = body || jsonb_build_object('quietEnd', jsonb_build_array($2::text)) WHERE id = $1`, id, state)
+}
+
+// podEndsQuietly is podIs of an event that ends the alert of the state without a message.
+func (x *podEnv) podEndsQuietly(t *testing.T, lh byte, node, state, to string, s int) {
+	t.Helper()
+	x.emitQuiet(t, x.pod, lh, state, to, x.at(s), map[string]string{"app": "shop", "pod": fmt.Sprintf("shop-%d", lh), "node": node})
 }
 
 // itest:quiet-end: in a routed organisation an alert that ends without a message leaves its group: the others go on and their end is told

@@ -148,6 +148,9 @@ func (d *Dispatcher) ingest(ctx context.Context, w writer, org core.OrgID, left 
 		d.batch[org] = min(size*2, ingestBatch)
 	}
 	if folded > 0 {
+		if o := d.marks[org]; o != nil {
+			o.folded = true
+		}
 		_ = d.hooks.call(ctx, hookIngestCommitted, "")
 	}
 	return nil

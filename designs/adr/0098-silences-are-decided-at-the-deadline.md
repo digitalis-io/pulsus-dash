@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3) and new alerts first (§4); then the API (T16 §5.1) |
+| **Status** | Proposed (2026-12-30); built in parts: the tables, what a silence matches and its schedules; then the decisions of the dispatcher (§1 to §3) and new alerts first (§4); then the API (T16 §5.1); then what people see (§11) |
 | **Amends** | [ADR-0077](0077-policy-groups-by-receiver-and-label-set.md) §8 (its sentence on silenced alerts as sources), [ADR-0086](0086-messages-of-a-group-are-claimed-in-order.md) (new alerts are claimed first, and pass marked messages of their lane) |
 | **Applies** | [ADR-0073](0073-leader-elected-alert-evaluation.md) (the fenced leader), [ADR-0076](0076-notification-episodes-and-lineages.md) (episodes and lineages), [ADR-0012](0012-derived-state-in-postgres.md) |
 | **Source** | Epic #12; owner decisions of 30 December 2026 |
@@ -49,6 +49,8 @@ thing: nobody is told about these alerts from then until then.
    by which to count them.
 10. **A silenced alert is a source** for inhibition as before: a silence stops messages, it doesn't say that the fault is gone. Else
     silencing a node would page all that runs on it.
+11. **What people see is apart from what is decided.** Which alert which silence muted from when to when is kept in rows of its own (`silenced_alerts`), which the leader brings up to date beside the decisions, by the same matching. No decision
+    reads them, and they have their own transactions: a failure delays a display, never a message. They and the ended silences are kept as long as the organisation's alert history.
 
 ## Consequences
 
@@ -65,7 +67,7 @@ thing: nobody is told about these alerts from then until then.
   ordinary one until a worker has tried it. If it then has to wait for a token again, the old group's end can arrive before it. The alert is told after that, not lost.
 - An alert that begins anew under a leader whose clock is behind the last one's by more than the time since its end counts as going on, so its page may wait with the messages after a silence.
 - Such a leader can decide at a time at which, by the events, the alert was in a state that is over by now and of which no group has a copy. The old group's end then waits until the leader's clock is past that state, which is about as long as the clock is behind at most.
-- A deadline reads the active silences. With none that is one indexed read.
+- A deadline reads the active silences. With none that is one indexed read. Each pass reads them once more for the marks, and compares all alerts that run when a silence or an alert changed.
 
 ## Alternatives considered
 

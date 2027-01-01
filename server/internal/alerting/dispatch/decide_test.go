@@ -62,6 +62,8 @@ func TestFoldTable(t *testing.T) {
 			[]Episode{ep(a, "firing", 0, tp(5), 2)}},
 		{"ended without a message, other state", []Episode{ep(a, "nodata", 0, nil, 2)}, quietly(evt(3, a, "firing", 10), "nodata"),
 			[]Episode{ep(a, "firing", 10, nil, 3)}},
+		{"with all of its unbroken run", []Episode{ep(a, "firing", 0, tp(2), 2), ep(a, "firing", 3, tp(6), 3), ep(a, "nodata", 6, nil, 3)},
+			quietly(evt(4, a, "", 10), "nodata"), []Episode{ep(a, "firing", 0, tp(2), 2)}},
 		{"another state's end is told", []Episode{ep(a, "firing", 0, nil, 2)}, quietly(evt(3, a, "", 10), "nodata"),
 			[]Episode{ep(a, "firing", 0, tp(10), 3)}},
 		{"a hold ends nothing", []Episode{ep(a, "nodata", 0, nil, 2)}, quietly(held(3, a, 10), "nodata"), []Episode{ep(a, "nodata", 0, nil, 3)}},

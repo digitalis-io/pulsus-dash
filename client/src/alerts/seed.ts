@@ -24,11 +24,16 @@ export interface AlertSeed {
 /** At most this many label filters on a rule (T16 §5.3 `filters`). */
 export const MAX_FILTERS = 20;
 
-/** The inspected series of `req`: a point's, or a value's that has a key. */
+const TILES: ReadonlySet<string> = new Set(['stat', 'gauge', 'bullet']);
+
+/** The inspected series of `req`: a point's, a value's that has a key, or that of a tile, which stands for one line as the single number does. */
 function seriesOf(req: InspectRequest): { key: string; labels: Labels } | null {
   const t = req.target;
   if (t.type === 'point') return { key: t.key, labels: t.labels };
   if (t.type === 'value' && t.key !== null) return { key: t.key, labels: t.labels };
+  if (t.type === 'mark' && TILES.has(t.target.kind) && t.target.members === null) {
+    return { key: t.target.mark.key, labels: t.target.mark.labels };
+  }
   return null;
 }
 

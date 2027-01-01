@@ -141,10 +141,21 @@ export const nextWindow = (w: When, now: number): SilenceWindow | null =>
 export const heldStart = (w: When, now: number): number =>
   nextWindow(w, now)?.start ?? startOf(w, now);
 
+/** A shorter time between two windows is no break: the server makes one of them. */
+const JOINED = 15 * MIN;
+/** The most days without a break that the server takes, and some more. */
+const MAX_DAYS = 32;
+
 /** When it ends, if it would hold from now on; else null. */
 export function holdsUntil(w: When, now: number): number | null {
-  const next = nextWindow(w, now);
-  return next !== null && next.start <= now ? next.end : null;
+  const [next, ...rest] = windowsIn(w, now, now, now + MAX_DAYS * DAY);
+  if (next === undefined || next.start > now) return null;
+  let { end } = next;
+  for (const x of rest) {
+    if (x.start - end >= JOINED) break;
+    end = Math.max(end, x.end);
+  }
+  return end;
 }
 
 /* ---- Changes ---- */

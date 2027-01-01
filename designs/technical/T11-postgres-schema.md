@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.75-rc · 2026-12-31 |
+| **Version** | 1.76-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -974,6 +974,8 @@ CREATE INDEX silence_windows_ends ON silence_windows (org_id, ends_at);
 CREATE TABLE silenced_alerts (org_id uuid, rule_id uuid, labels_hash bytea, starts_at timestamptz, state text,   -- what people see
   silence_id uuid, muted_from timestamptz, muted_to timestamptz,
   PRIMARY KEY (org_id, rule_id, labels_hash, silence_id, starts_at, state, muted_from));
+-- silenced_alerts and silences aren't partitioned: the daily prune deletes marks that ended before the floor of 'alert_history', then silences
+-- whose last window ended before it and that no mark names
 CREATE TABLE rule_eval_stats (org_id uuid, rclass smallint NOT NULL, hour timestamptz NOT NULL, rule_id uuid,
   evals int, errors int, missed int, missed_ticks timestamptz[], dur_p50_ms int, dur_max_ms int,
   PRIMARY KEY (org_id, rclass, hour, rule_id)) PARTITION BY LIST (rclass);   -- domain 'eval_health', 30 d, daily
@@ -2676,5 +2678,6 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.74-rc | 2026-12-31 | [ADR-0086](../adr/0086-messages-of-a-group-are-claimed-in-order.md) §10: §4.6 a digest's member has a place from `delivery_order_seq`; T11-013 the follow-up index `delivery_jobs_digests`; no migration |
 | 1.73-rc | 2026-12-31 | §4.6 what `delivery_jobs.after_mute` and the digest cause `after_mute` do ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §4) |
 | 1.72-rc | 2026-12-31 | Migration 54: §4.3 `saved_queries` and new T11-028; §3 SRF-083 |
+| 1.76-rc | 2026-12-31 | §4.6 how long `silenced_alerts` and `silences` are kept ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md) §11); no migration |
 | 1.75-rc | 2026-12-31 | §4.3 saved queries of leavers: what the audit log has |
 | 1.68-rc | 2026-12-28 | #423 part A: T11-016 a cut panel judges nothing; an open page hears of an update |

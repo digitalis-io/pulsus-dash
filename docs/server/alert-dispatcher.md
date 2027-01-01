@@ -37,6 +37,7 @@ One dispatcher pass has a budget of 1.5 s:
    at most 1,000 outbox events (below). Each transaction is bounded by what is left of that
    third; a batch that misses it is rolled back (`alerting_dispatch_failed stage=ingest`) and the
    organisation's next batch is halved (down to one event), a quick one doubles it back.
+   Then the [marks of silenced alerts](silences.md#what-people-see) are brought up to date, in at most another third. No message depends on them.
 3. **Flush**, the rest of the budget and never less than two thirds of it, so a slow backlog
    cannot starve due groups: round-robin over the organisations, at most 20 due groups per
    organisation and round, one fenced transaction per deadline, the budget checked before each.
@@ -450,7 +451,8 @@ still bad, and nobody that it is.
 - **The new group is asked soon.** In the same transaction such a copy gets the mark `asked`, if it has none, and its group a look now, once. The old group asks again a second after the new one is
   due, 5 s later at the least and 5 minutes at the most.
 - **A copy takes over the mark.** One that opens in the group of the alert's last copy starts with the mark of that, and one that comes to another group with `moved`, or with `asked` when no copy before it had another mark (`cameWith`; `heldCopies` at the ingest, `applyPlan` at a switch). It is stored with the copy, so any number of changes between two deadlines pass it on. The
-  group is looked at in the same pass or the next. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
+  group is looked at in the same pass or the next. When the pass that decides a deadline takes in the change too, the new copy was made before the old one had its mark: the decision then passes the mark on, along all changes since
+  (`markMoved`), but not to a group that has told the alert already. So an alert that was never told, or that is moved away and back, is told at the end of the silence too.
 - **When no group has a copy** of the state in which the alert runs by the history, the end waits too, and asks again after 5 s. That happens under a leader whose clock is behind the last one's: at its W the alert is in a state that the
   events have ended already. Once its clock is past that, the state after it has its copy, or the alert is over.
 - A group that was never decided gets no look: its first deadline is near, and its GroupWait holds.
@@ -481,7 +483,7 @@ A muted alert must not change its group's rhythm, and its end must not wait for 
   came. A new leader starts afresh. A group whose regular deadline is due isn't looked at. There are no looks while a
   policy switch is pending; they follow in the pass after it.
 
-**What isn't built yet:** what was muted when isn't recorded for people to see.
+What was muted when is recorded apart, [for people to see](silences.md#what-people-see).
 
 ### New alerts first
 
@@ -854,7 +856,9 @@ its routed version (at least 4 h) — it deletes, per organisation:
   group's next and deferred deadline, and the visibility of every unconsumed event, so no undecided
   or future deadline loses a source it needs (#635);
 - at most 10,000 `rule_routes` rows of rules deleted more than 30 days ago, or of route ids in
-  neither the routed nor the head version not seen for 30 days.
+  neither the routed nor the head version not seen for 30 days;
+- in transactions of their own, all marks of silenced alerts and all silences older than the organisation's alert history
+  ([what stays](silences.md#what-people-see)).
 
 It logs `dispatch state pruned` with the counts of rows actually deleted, or
 `alerting_dispatch_prune_failed`.
@@ -873,7 +877,7 @@ by the dispatcher:
 | `dash_alerting_dispatch_jobs_total` | counter | delivery jobs enqueued |
 | `dash_alerting_dispatch_skipped_total` | counter; `reason` (`no_receiver`, `no_integration`) | deadlines that would have notified but had nowhere to go |
 | `dash_alerting_dispatch_deferred_total` | counter | deadlines waiting for their rule's events up to the cutoff |
-| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `look`, `stamp`, `gauges`, `cutover`) | failed steps |
+| `dash_alerting_dispatch_failed_total` | counter; `stage` (`orgs`, `ingest`, `decode`, `due`, `flush`, `look`, `marks`, `stamp`, `gauges`, `cutover`) | failed steps |
 | `dash_alerting_policy_pending_seconds` | gauge | how long the oldest saved policy not yet switched to has been seen pending by this leader term |
 | `dash_alerting_policy_cutover_deferred_total` | counter | cuts dropped because a deadline before B was left (a failing or unreached group) |
 | `dash_alerting_dispatch_cutover_total` | counter; `outcome` (`switched`, `waiting`, `deferred`, `failed`) | switch attempts |
@@ -888,6 +892,11 @@ by the dispatcher:
 | `dash_alerting_incident_route_hold_seconds` | histogram | how long an organisation's ingest waited for the incident grouper, per wait |
 | `dash_alerting_owner_receiver_total` | counter; `source` (`origin`, `alert_entity`, `frozen`, `route`, `kept`) | owner-of-origin deadlines by where their receiver came from (#703) |
 | `dash_alerting_owner_view_unavailable_total` | counter; `reason` (`error`, `timeout`, `busy`) | ownership views not available to a pass (#703) |
+| `dash_alerting_silences_active` | gauge | silences in effect, without those that can't be read |
+| `dash_alerting_muted_alerts` | gauge; `by` (`silence`) | alerts that a silence covers now, each once |
+| `dash_alerting_unmuted_total` | counter | alerts told after a silence held them back, for the first time or again; one that goes to two groups counts in each |
+| `dash_alerting_silence_read_failed_total` | counter | deadlines and looks put off because the silences could not be read |
+| `dash_alerting_silence_marks_failed_total` | counter | failed attempts to write the marks that people see |
 | `dash_alerting_silences_unreadable` | gauge | active silences that this release can't read: they mute nothing |
 | `dash_alerting_look_overdue_seconds` | gauge | how late the oldest look at a group with a silenced alert is (0 when none is due) |
 
@@ -1000,6 +1009,9 @@ Silences (ADR-0098): the unit tests `TestUnmutedDecision`, `TestInterimDecidesAs
 `TestSilencedRunStart`); `TestSilenceNeverLoses` and, with moves between groups that are decided once a minute, `TestSilenceNeverLosesMoves`:
 300 and 120 random runs with silences saved, extended, narrowed, ended and expiring, pauses, nodes that inhibit, edited contact points, policy switches and leaders
 with clocks up to 30 s off, checked against a model of what a person must have been told (`DASH_SILENCE_RUNS` sets the runs per version of PostgreSQL, `DASH_SILENCE_FIRST` the first seed).
+The model also compares the open marks with the silences after every pass, and at the end each mark with the windows. `silence_marks_itest_test.go` (`itest:silence-marks`): `TestSilenceMarks` (when marks begin and end),
+`TestSilenceMarksFailing` (every message goes, and the times are right afterwards), `TestSilenceMovedAtDeadline`, `TestSilenceMovedAlreadyTold`, `TestSilencePrune`; `bench:silence-marks` (`TestSilenceMarksBench`, with `DASH_BENCH=1`): 10,000 alerts
+are compared with 200 silences in 70 ms (budget 150 ms), and the end of a silence on all of them is written in 4 passes, on PostgreSQL 16 without a port forwarder between (one adds 0.4 s of waits).
 `TestClockBehindKeepsIngest` covers a leader whose clock is behind the last one's. `bench:silence-deadline` (`TestSilenceDeadlineBench`, with `DASH_BENCH=1`): 2,000 groups,
 200 active silences, and the end of a silence on all of them. Measured on PostgreSQL 16 in several runs: a deadline takes 4 to 6 ms at p95 without a silence and 4 to 11 ms with 200; the median
 grows by 1 to 6 ms, so the budget of 5 ms more at p95 isn't always kept on a machine with other work; 2,000 firing groups are told again in 100 passes, 50 s (budget 90 s).

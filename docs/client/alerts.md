@@ -1008,7 +1008,7 @@ chip for 4 s, else opens the window with the inspect; in Explore it builds the w
 navigates. A row's **Edit** (the badge's list, the menu's list, the Inspector's Alerts) opens the
 window on the rule; outside a board it links to the rule page.
 
-**The seed and the draft.** The window opens from a seed fixed at open: a board inspect's series
+**The seed and the draft.** The window opens from a seed fixed at open: a board inspect's series, of a line, a single number or a tile
 (its displayed key and source ref, `displayedSource`), its `entity_id`, the window, and
 `suggestThreshold` over the series' visible values (above: the largest rounded up to two
 significant digits; 1.437 → 1.5), else over the default ref's (the first expression, else the
@@ -1615,7 +1615,8 @@ again.
 **Time.** All that the forms draw is worked out in the zone of the form: the person's (the header's), or that of the repeat being changed, which the page then says. `when.test.ts` holds the windows against the cases of the server's own
 test. "Now" and lengths go out as `minutes`, so the server's clock counts. A time that repeats is moved from the one that was taken hold of, or the next one, never from the first of the series, which can be long over (`heldStart`, `moved`); all its weekdays move with
 it, also by a press on a free place (`placed`). After every change its next time is in sight, which can be earlier than the one that was moved, and the form says above Save when it would hold at once
-(`atOnceText`).
+(`atOnceText`), and until when: over all times that follow within a quarter of an hour, which the server joins (`holdsUntil`). Nothing is said, and nothing drawn, before the end that a time would have had which somebody ended:
+the server starts no other before it.
 
 **"Now" is the server's.** Every list of silences brings the `Date` of its answer; when the browser's clock is off by 5 s or more, `useNow` and `serverNow` correct it, so times left are right on a computer whose clock is wrong.
 What holds is what the server's `state` says; the time only decides when to read again.

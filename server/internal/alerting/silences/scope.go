@@ -302,14 +302,14 @@ func (c Condition) holds(labels map[string]string) bool {
 	return false
 }
 
-// Active is a silence with a window now, which ends at End.
+// Active is a silence with a window now, which ends at End. Since is when it began to hold as it is now.
 type Active struct {
-	ID     uuid.UUID
-	UID    string
-	Etag   int64
-	Reason string
-	By     core.Actor
-	End    time.Time
+	ID         uuid.UUID
+	UID        string
+	Etag       int64
+	Reason     string
+	By         core.Actor
+	End, Since time.Time
 	Matcher
 }
 
@@ -352,7 +352,7 @@ func (c *Cache) Load(rows []store.ActiveSilence) (active []Active, bad []Unreada
 			continue
 		}
 		a := e.Active
-		a.End = r.End
+		a.End, a.Since = r.End, r.Since
 		active = append(active, a)
 	}
 	c.read = read
@@ -379,7 +379,7 @@ func load(r store.ActiveSilence) (Active, error) {
 		copy(k[:], b)
 		keys = append(keys, k)
 	}
-	return Active{ID: r.ID, UID: r.UID, Etag: r.Etag, Reason: r.Reason, By: r.By, End: r.End, Matcher: s.Matcher(keys)}, nil
+	return Active{ID: r.ID, UID: r.UID, Etag: r.Etag, Reason: r.Reason, By: r.By, End: r.End, Since: r.Since, Matcher: s.Matcher(keys)}, nil
 }
 
 // Covering is the silence that mutes a: of those that match, the one whose window ends last, then the lowest uid.

@@ -194,6 +194,39 @@ func TestSilenceDecisions(t *testing.T) {
 				t.Errorf("incidents %s, want the one", got)
 			}
 		}},
+		{"turns NoData and Firing again in the silence, by a rule that no longer tells of missing data", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.podIs(t, 1, "n1", "nodata", 20)
+			x.pass(t, 61)
+			x.podEndsQuietly(t, 1, "n1", "nodata", "firing", 70)
+			x.pass(t, 121, 181, 241)
+			x.heard(t, "in the silence", "trigger", first1)
+			x.pass(t, 252)
+			x.heard(t, "after it", "trigger,trigger", first1, "new_alerts[shop-1:firing|]")
+			if got := x.incidents(); got != "open" {
+				t.Errorf("incidents %s, want the one", got)
+			}
+		}},
+		{"turns NoData in the silence and ends without a message", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.podIs(t, 1, "n1", "nodata", 20)
+			x.pass(t, 61)
+			x.podEndsQuietly(t, 1, "n1", "nodata", "normal", 70)
+			x.pass(t, 121, 181, 252)
+			x.heard(t, "after it", "trigger,resolve", first1)
+			x.idle(t)
+		}},
+		{"is Firing without data in the silence and ends without a message", silOptions{}, func(t *testing.T, x *silEnv) {
+			x.told(t)
+			x.silence(t, "s", podsScope, 10, 250)
+			x.pass(t, 61)
+			x.podEndsQuietly(t, 1, "n1", "firing", "normal", 70)
+			x.pass(t, 121, 181, 252)
+			x.heard(t, "after it", "trigger,resolve", first1)
+			x.idle(t)
+		}},
 		{"a silence of the firing state only", silOptions{}, func(t *testing.T, x *silEnv) {
 			x.told(t)
 			x.silence(t, "s", `{"conditions":[{"label":"pulsus_state","op":"is","values":["firing"]}]}`, 10, 1000)
@@ -757,7 +790,7 @@ func TestSilenceSaveRace(t *testing.T) {
 // TestSilenceFailover: the leader is lost before or after the commit of the decision at the end of a silence, or of the wake after an
 // early end: the alert is told once.
 func TestSilenceFailover(t *testing.T) {
-	for _, step := range []string{"before the commit", "after the commit", "in the wake", "after the wake", "in the silence"} {
+	for _, step := range []string{"before the commit", "after the commit", "in the wake", "after the wake", "in the silence", "in the marks", "after the marks"} {
 		t.Run(step, func(t *testing.T) {
 			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
 				x := newSilEnv(t, c, silOptions{interim: interim})
@@ -786,6 +819,21 @@ func TestSilenceFailover(t *testing.T) {
 					x.end(t, "s")
 					crash(hookFlushAfterNflog, "unmuted")
 					at = 102
+				case "in the marks": // each time that the marks are written, and that is no reason to send nothing
+					crash(hookMarksBeforeCommit, "")
+				case "after the marks": // the pass ends there
+					ctx, cancel := context.WithCancel(itestCtx(t))
+					x.d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+						if p == hookMarksWritten {
+							cancel()
+						}
+						return nil
+					})
+					x.clock.Set(x.at(at))
+					if err := x.d.work(ctx, x.w); err == nil {
+						t.Error("the pass went on after its leader was lost")
+					}
+					x.takeOver(t)
 				case "in the silence":
 					x.takeOver(t)
 					x.pass(t, 100)

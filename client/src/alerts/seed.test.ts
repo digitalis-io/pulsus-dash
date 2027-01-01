@@ -51,6 +51,49 @@ describe('seedFromInspect (ALR-010)', () => {
     expect(asked).toEqual([['B', K]]);
   });
 
+  const MARK = { key: K, labels: LABELS, name: 'a', value: 1.2, state: null };
+  const tile = (o: { key?: string; kind?: 'stat' | 'pie'; members?: [] | null }) =>
+    request({
+      type: 'mark',
+      target: {
+        panelId: 'p-1',
+        kind: o.kind ?? 'stat',
+        title: 'p99 latency',
+        mark: { ...MARK, key: o.key ?? K, baseline: null, anomaly: null },
+        members: o.members ?? null,
+        unit: { kind: 'none' },
+        window: WINDOW,
+        query: null,
+      },
+    });
+
+  it("a tile of several: its line's labels, entity and threshold, as the single number has them", () => {
+    const seed = seedFromInspect(
+      tile({}),
+      (ref, key) => (ref === 'B' && key === K ? [0.8, 1.2] : []),
+      () => 'B',
+    );
+    expect(seed).toEqual({
+      series: { key: K, labels: LABELS, ref: 'B' },
+      entityId: 'checkout-api',
+      window: WINDOW,
+      threshold: 1.2,
+    });
+  });
+
+  it.each([
+    ['a tile without labels for several lines', tile({ members: [] })],
+    ['a slice of a pie', tile({ kind: 'pie' })],
+  ])('%s: the window only', (_what, req) => {
+    expect(
+      seedFromInspect(
+        req,
+        () => [1],
+        () => 'A',
+      ),
+    ).toEqual({ window: WINDOW, threshold: null });
+  });
+
   it('a target without a series: the window only', () => {
     const s = seedFromInspect(
       request({
