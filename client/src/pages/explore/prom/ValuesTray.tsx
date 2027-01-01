@@ -11,7 +11,6 @@ import { useRested } from '../../../explore/lists/rest';
 import { useList } from '../../../explore/lists/useList';
 import { useLooked } from '../../../explore/lists/useLooked';
 import { useNumbers } from '../../../explore/lists/useNumbers';
-import { useDelayedFlag } from '../../../explore/useDelayedFlag';
 import { filtersOf, matchersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
 import { GROUP_VALUES, type LabelNumbers } from '../../../explore/prom/lists';
@@ -22,7 +21,7 @@ import { count, tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, leftOf, listNote } from '../browse/listWords';
+import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
@@ -98,8 +97,6 @@ const pickValues = (rows: readonly ListedValue[], words: string): readonly Liste
   const at = rows.map((x) => [x, x.value.toLowerCase().indexOf(low)] as const);
   return [...at.filter(([, i]) => i === 0), ...at.filter(([, i]) => i > 0)].map(([x]) => x);
 };
-/** So long a list may take before it says that it is still being read. */
-const STILL_READING_MS = 600;
 
 /** A bar for each of the values as long as its number, but none when they are all about the same. */
 function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | undefined {
@@ -144,10 +141,6 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   );
   const isAnywhere = words !== '' && label === null;
   const found = useList(b.scope, anywhere, { find: rested, enabled: isAnywhere && rested !== '' });
-  const isLate = useDelayedFlag(
-    isListed && look.state === 'reading' && look.rows.length > 0,
-    STILL_READING_MS,
-  );
 
   // As the labels: what stood there stays while it is read anew, so that no row goes from under a press.
   const about = b.named.join(' ');
@@ -274,7 +267,6 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     if (words !== '' && list.length > 1) list.unshift({ key: ' like', height: h, what: 'like' });
     if (!isLoading && shown > got.length)
       list.push(note(tq('values.type', { n: count(shown - got.length) })));
-    if (isLate) list.push(note(tq('list.reading')));
     return {
       pinned: [
         ...conditions.map((m): Item => ({
@@ -296,7 +288,6 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     look,
     counts,
     isAnywhere,
-    isLate,
     failedGroups,
     label,
     labels,
@@ -550,7 +541,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     <p className={cx(styles['state'])}>{tq('values.nothing')}</p>
   );
 
-  const said = isListed ? listNote(look) : null;
+  const part = useListNote(look);
+  const said = isListed ? part : null;
   const onEnter = useEnter(words, !isListed || look.isAnswered, () => {
     const v = items.find((x) => x.what === 'value');
     if (v?.what === 'value') tick(v.v, false);

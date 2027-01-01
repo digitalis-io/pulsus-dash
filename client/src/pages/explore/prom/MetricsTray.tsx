@@ -14,12 +14,11 @@ import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { alikeOf, longestOf, marked } from '../../../explore/prom/names';
 import { useAnyMetric, useFamily, useFits } from '../../../explore/prom/reads';
 import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
-import { useDelayedFlag } from '../../../explore/useDelayedFlag';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, leftOf, listNote } from '../browse/listWords';
+import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
@@ -128,7 +127,6 @@ type Item = TrayItem &
     | { readonly what: 'about'; readonly m: Metric }
     | { readonly what: 'heading'; readonly text: string }
     | { readonly what: 'rest' }
-    | { readonly what: 'waits' }
   );
 
 export interface MetricsTrayProps {
@@ -169,9 +167,6 @@ function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): re
   return out;
 }
 
-/** What is there is shown meanwhile, and said to be a part only when it lasts. */
-const STILL_READING_MS = 600;
-
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
 const charted = (xs: readonly Item[]): readonly string[] =>
   xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [chartName(x.m)] : []));
@@ -183,14 +178,11 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
   const hasRest = (shown.rest?.n ?? 0) > 0;
   const fits = useFits(b.scope, open ? shown.check : null, list.rest);
   const isChecked = shown.check === null || fits.size >= list.rest.length;
-  const isReading = useDelayedFlag(view.state === 'reading' && !shown.isWaiting, STILL_READING_MS);
   const items = useMemo(() => {
     const rest =
       shown.check === null ? list.rest : list.rest.filter((m) => fits.get(m.name) === false);
-    const all = itemsOf({ ...list, rest }, hasRest, open, h);
-    const last: Item = { key: 'h waits', height: h, still: true, what: 'waits' };
-    return isReading ? [...all, last] : all;
-  }, [list, hasRest, open, h, isReading, shown.check, fits]);
+    return itemsOf({ ...list, rest }, hasRest, open, h);
+  }, [list, hasRest, open, h, shown.check, fits]);
   const pinned = useMemo(
     () =>
       list.chosen.flatMap((m): Item[] => [
@@ -262,12 +254,6 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
         return (
           <div role="gridcell" className={cx(styles['heading'])}>
             {x.text}
-          </div>
-        );
-      case 'waits':
-        return (
-          <div role="gridcell" className={cx(styles['note'])}>
-            {tq('list.reading')}
           </div>
         );
       case 'about': {
@@ -360,6 +346,7 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
       {words === '' ? tq('metrics.none.all') : tq('metrics.none', { words })}
     </p>
   );
+  const isPart = useListNote(view);
   // Of use only while a metric is still looked for.
   const isIdle = refused === 'broad' && list.chosen.length > 0 && words === '';
   const about =
@@ -369,7 +356,7 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
         : { text: tq('metrics.names'), onRetry: shown.retry }
       : view.missing.includes('types')
         ? { text: tq('metrics.types'), onRetry: shown.retry }
-        : listNote(view);
+        : isPart;
   const note = isIdle || about === null ? null : <Note {...about} />;
   const n = shown.fit === null ? null : countWords(shown.fit);
   const all = total === null ? null : countWords(total);

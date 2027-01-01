@@ -44,7 +44,7 @@ import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
-import { leftOf, listNote } from '../browse/listWords';
+import { leftOf, useListNote } from '../browse/listWords';
 import { Columns, useColumnTab } from '../browse/QueryFrame';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
@@ -324,6 +324,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
       : null;
   }, [isMetric, ofMetric, shownLabels, labelOf]);
   const isSearch = labelWords.trim() !== '';
+  const isPart = useListNote(looked);
   // While those of a metric are read the last ones stay, without their numbers: a row that goes from under the pointer
   // between its down and its up takes the press with it. What the metric hasn't is refused when that is known.
   const [stood, setStood] = useState<readonly LabelNumbers[] | null>(null);
@@ -628,7 +629,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               nOthers={isMetric ? without(looked.base, ownNames) : null}
               onMore={looked.more}
               nMore={isMetric && !isSearch ? 0 : leftOf(looked)}
-              note={isMetric && !isSearch ? null : isBroad ? null : listNote(looked)}
+              note={isMetric && !isSearch ? null : isBroad ? null : isPart}
               isLooking={isSearch && !looked.isAnswered}
               lent={lent}
               onPattern={(label) => {

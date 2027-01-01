@@ -1,6 +1,7 @@
 /** What a card says of a list that isn't whole, so that none looks as if it were (SRF-091); null: nothing. */
 import type { ListCount } from '../../../api/lists';
 import type { ListView } from '../../../explore/lists/useList';
+import { useDelayedFlag } from '../../../explore/useDelayedFlag';
 import { count, tq } from '../../../i18n/messages.promPage';
 
 export interface ListNote {
@@ -8,7 +9,15 @@ export interface ListNote {
   readonly onRetry?: () => void;
 }
 
-export function listNote(v: Omit<ListView<unknown>, 'pages'>): ListNote | null {
+/** So long a list may take before it says that it is still being read. */
+const STILL_READING_MS = 600;
+
+export function useListNote(v: Parameters<typeof listNote>[0]): ListNote | null {
+  const isLate = useDelayedFlag(v.state === 'reading' && v.rows.length > 0, STILL_READING_MS);
+  return isLate ? { text: tq('list.reading') } : listNote(v);
+}
+
+function listNote(v: Omit<ListView<unknown>, 'pages'>): ListNote | null {
   switch (v.state) {
     case 'some':
       return { text: tq(v.minFind === 3 ? 'list.some.3' : 'list.some') };
