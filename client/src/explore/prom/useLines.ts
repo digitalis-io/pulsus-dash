@@ -85,7 +85,13 @@ export function useLines(p: LinesInput) {
       // It begins with a metric.
       else
         requestAnimationFrame(() => {
-          document.querySelector<HTMLElement>('[data-tray="metric"] [data-tray-search]')?.focus();
+          const field = document.querySelector<HTMLElement>(
+            '[data-tray="metric"] [data-tray-search]',
+          );
+          field?.focus();
+          // Folded, the head of the metrics leads there.
+          if (document.activeElement !== field)
+            document.querySelector<HTMLElement>('[data-strip] [data-kind="metric"]')?.focus();
         });
     },
     [onStart, act, said, toEditor],

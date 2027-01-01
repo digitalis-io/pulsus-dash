@@ -18,3 +18,6 @@ export const TraysContext = createContext<TraysControl>({
   into: () => false,
   search: () => undefined,
 });
+
+/** What is chosen in each card, by its id. */
+export const SaidContext = createContext<ReadonlyMap<string, string | undefined>>(new Map());

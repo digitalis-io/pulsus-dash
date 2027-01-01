@@ -3,7 +3,7 @@
 **Query › LogQL** is for finding log lines. You need to know neither the names of the fields nor the LogQL language: choose a service, click what you want
 to see or not, and read the query that comes of it. If you know the language, write it. For developers: [the log page](../client/log-page.md).
 
-The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
+**Metrics | Logs | Traces** at the top, and the buttons beside the box, are the same [on all query pages](query-pages.md). The tenant in the address chooses the data source. The time range, the auto-refresh interval and **Refresh now** in the header apply here as on boards.
 
 ## Start: where to look
 
@@ -47,7 +47,7 @@ Each part of the query is a **chip** beside the box. Click a chip to turn it int
 The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
 language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.
 
-- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again.
+- **Undo** takes back the last change of the query, whether you clicked or typed it. So does **Ctrl+Z** (**⌘Z** on macOS) outside a text field; **Ctrl+Shift+Z** does it again. **Clear** begins anew, with the question where to look.
   They change the query only: the time, the order and Wrap lines stay, and you stay on the page. The browser's **Back** goes back through all of it.
 - With the box empty, **Backspace** goes to the chips. There **←** and **→** move, and **Backspace** takes one away.
 - One label has to stay: the database takes no query without one.
@@ -364,7 +364,7 @@ under **Warnings**; other notes under **Notes**.
 
 ## Saved queries
 
-**Save query…** keeps what the page asks for under a name.
+**Save** keeps what the page asks for under a name.
 
 | | |
 |---|---|
@@ -375,7 +375,7 @@ What stands in the query is saved, run or not. So are the label filters, the ord
 
 **Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
 
-**Find one.** **Saved queries** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
+**Find one.** **Saved** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
 to what was there before.
 
 **⋯** beside a query has:
@@ -385,12 +385,12 @@ to what was there before.
 
 **Which one is open** stands in a line over the query, with *changed since* once the page shows something else:
 
-- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save query…**.
+- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save**.
 - **Save as a new one…** stands there if your role can't change shared queries.
 - **×** goes on without the name. The query stays.
 - **Try again** stands there if the name couldn't be read. The query itself runs all the same.
 
-If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved queries**.
+If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved**.
 
 The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
 

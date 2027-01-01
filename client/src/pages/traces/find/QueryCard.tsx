@@ -27,6 +27,7 @@ import { chipsOf, type Chip } from '../../../traces/query/chips';
 import { whyNot, type Edit, type Place } from '../../../traces/query/edit';
 import type { Reading } from '../../../traces/query/read';
 import { ShareButton } from '../../alerts/history/ShareButton';
+import { QueryActions, type Act } from '../../explore/browse/QueryActions';
 import { QueryFallback } from '../../explore/QueryFallback';
 import { FAILED } from './asks';
 import { ConditionBox, type OnEdit } from './ConditionBox';
@@ -43,8 +44,8 @@ export interface QueryCardProps {
   /** Words, or whatever the box takes; false: nothing could be made of them. */
   readonly onTyped: (text: string) => boolean;
   readonly boxRef: Ref<HTMLInputElement>;
-  readonly onUndo: (() => void) | null;
-  readonly onClear: (() => void) | null;
+  readonly onUndo: Act;
+  readonly onClear: Act;
 
   readonly modules: QueryModules;
   /** The text that runs. */
@@ -168,27 +169,7 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
           </Dialog>
         </Popover>
         <WordBox boxRef={boxRef} onTyped={p.onTyped} />
-        <div className={cx(styles['tools'])}>
-          <Tooltip label={tf('undo')} placement="bottom end">
-            <Button
-              variant="ghost"
-              className={cx(styles['icon'])}
-              aria-label={tf('undo')}
-              isDisabled={p.onUndo === null}
-              onPress={() => p.onUndo?.()}
-            >
-              <span className={cx(styles['undoIcon'])} aria-hidden="true" />
-            </Button>
-          </Tooltip>
-          <Button
-            variant="ghost"
-            className={cx(styles['small'])}
-            isDisabled={p.onClear === null}
-            onPress={() => p.onClear?.()}
-          >
-            {tf('clear')}
-          </Button>
-        </div>
+        <QueryActions onUndo={p.onUndo} onClear={p.onClear} />
       </div>
       <div className={cx(styles['line'])}>
         {Editor === 'failed' ? (
