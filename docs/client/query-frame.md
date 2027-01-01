@@ -10,7 +10,7 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 | `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
 | `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
 | `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions |
-| `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own |
+| `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own. `hint` has all of it where it is cut; with `isWhole` it wraps and is never cut |
 | `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
 | `SearchField` | The search of a variable's values | The box for words |
 | `row.module.css` | | A row lit by its state (`StateEncoding`): failed, slow |
@@ -41,10 +41,15 @@ A section with a list, and one with a chart:
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
 | `over` | A field over the title, as the search |
+| `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |
+
+**Layers.** The body of a section is below its strip, whatever `z-index` is in it. What has to come over the strip or out of the section goes to the browser's top layer: a popover of the kit, a chart's readout, or the suggestions of a query, which `editor/topLayer.ts` puts there.
+
+**Icons in forced colours** take the system's colour of the text around them. On a ground that keeps its own colour, set `--forced-icon` to a system colour (`ColourField.module.css`).
 
 ## Other pages of these parts
 
-*Rules* and *Silences* under Alerts are built of them too, and the other alert pages follow.
+*History*, *Rules*, *Silences*, *Routing* and *Contact points* under Alerts are built of them too, and the other alert pages follow.
 
 | Part | There |
 |---|---|
@@ -54,7 +59,7 @@ A section with a list, and one with a chart:
 | `Section` | Every box. The hues are in `alerts/hues.ts`, one for each kind of thing; what is over has none (`hue="none"`), as amber is for what ends soon. With `isWrapped` the actions go under the title on a narrow page |
 | `table.ts` (`listTable`) | A list in a table, in a `Section` with `isPadded`. The Boards page has the same table (`composes`) as a card of its own |
 | `row.module.css` (`lit`, `litCard`) | What fires, waits or has no data. In a table it goes on the first cell, as a row can't have it; `litCard` goes with a `panelCard` |
-| `panelCard` | A silence that holds now |
+| `panelCard` | A silence that holds now, a route |
 | `EmptyState` | Nothing there yet, or nothing found: under the row, in place of all sections |
 
 ## The skeleton, in `client/src/pages/explore/browse/`

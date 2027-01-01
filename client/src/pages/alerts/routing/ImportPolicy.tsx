@@ -15,6 +15,7 @@ import { tr } from '../../../alerts/routing/t';
 import type { Answer } from '../../../alerts/routing/useAnswer';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { Icon } from '../../../kit/Icon';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
 import styles from './Routing.module.css';
@@ -48,7 +49,10 @@ export function ImportButton(p: {
         }
       }}
     >
-      <Button isDisabled={p.isDisabled}>{tr('import')}</Button>
+      <Button variant="ghost" isDisabled={p.isDisabled}>
+        <Icon name="import" />
+        {tr('import')}
+      </Button>
     </FileTrigger>
   );
 }

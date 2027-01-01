@@ -86,3 +86,23 @@
   width: var(--space-3);
   height: var(--space-3);
 }
+
+/* As long as it has to be, on as many lines. */
+.whole {
+  max-width: 100%;
+}
+
+.whole .part {
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  height: auto;
+  min-height: calc(var(--size-control) - var(--border-hairline) * 2);
+}
+
+.whole :is(.chipLabel, .chipValue) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

@@ -95,6 +95,23 @@
   width: max(calc(var(--space-16) * 2), calc(33cqi - var(--space-16) * 2.5));
 }
 
+/* A badge beside the title needs its line whole, so they begin to grow where it has that. */
+.ruleTable[data-managed] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(20cqi - var(--space-16) * 1.75));
+}
+
+.ruleTable[data-managed] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(20cqi - var(--space-16) * 1.5));
+}
+
+.ruleTable[data-managed][data-few] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(45cqi - var(--space-16) * 5));
+}
+
+.ruleTable[data-managed][data-few] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(45cqi - var(--space-16) * 4.75));
+}
+
 /* A chip that has to be cut ends in "…", as the texts beside it. */
 .ruleTable .chip {
   display: inline-block;
@@ -147,6 +164,23 @@
 
 .ruleTable[data-narrow] .colSeverity {
   width: calc(var(--space-16) * 1.25);
+}
+
+/* No title is cut where there are two columns, and the severity is under the state. */
+.ruleTable[data-tight] td:first-child :is(a, .titleManaged > a) {
+  overflow-wrap: anywhere;
+  line-height: var(--line-height-normal);
+  white-space: normal;
+}
+
+.ruleTable[data-tight] tbody tr:not(.noteRow) td {
+  padding-block: var(--space-1);
+}
+
+.ruleTable[data-tight] .stateTag + .sevTag {
+  display: flex;
+  width: fit-content;
+  margin-block-start: var(--space-0-5);
 }
 
 /* One button, whatever the others take. */
@@ -1288,9 +1322,15 @@
 }
 
 /* The words alone, on as many lines as they need. */
-.ruleTable[data-narrow] .managedChip {
-  padding-inline: var(--space-1);
+.ruleTable[data-narrow] :is(.managedChip, .propose) {
+  text-align: start;
   white-space: normal;
+}
+
+.ruleTable[data-narrow] .managedChip {
+  min-width: 0;
+  padding-inline: var(--space-1);
+  overflow-wrap: anywhere;
 }
 
 .ruleTable[data-narrow] :is(.managedChip > [aria-hidden], .managedSep) {

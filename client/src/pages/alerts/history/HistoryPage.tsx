@@ -16,6 +16,7 @@ import {
 import type { PressEvent } from 'react-aria-components';
 import { useLocation } from 'react-router';
 import { isApiError, type AlertEventPage, type EventState } from '../../../api/types';
+import { HUES } from '../../../alerts/hues';
 import { keyOf, type EventList, type Row } from '../../../alerts/history/eventList';
 import { th } from '../../../alerts/history/t';
 import { ts } from '../../../alerts/silences/t';
@@ -28,6 +29,8 @@ import {
 import { formatDate, formatMoment } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { EmptyState } from '../../../kit/EmptyState';
+import { Section } from '../../../kit/Section';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString, LINK_NOTICE_KEY } from '../../../state/contextSearch';
@@ -437,11 +440,10 @@ export function HistoryPage(): JSX.Element {
   let body: JSX.Element;
   if (view.at === null && view.failed !== null) {
     body = (
-      <div className={cx(styles['empty'])} role="alert">
-        <p className={cx(styles['emptyTitle'])}>
-          {th(tooLong(view.failed) ? 'history.failed.tooLong' : 'history.failed')}
-        </p>
-        <Button onPress={s.retry}>{th('history.retry')}</Button>
+      <div role="alert">
+        <EmptyState title={th(tooLong(view.failed) ? 'history.failed.tooLong' : 'history.failed')}>
+          <Button onPress={s.retry}>{th('history.retry')}</Button>
+        </EmptyState>
       </div>
     );
   } else if (view.at === null) {
@@ -468,42 +470,81 @@ export function HistoryPage(): JSX.Element {
     body = view.searching ? (
       <></>
     ) : (
-      <div className={cx(styles['empty'])} data-search="">
-        <p className={cx(styles['emptyTitle'])}>
-          {th('history.noMatch', { time: searched ?? moment(view.asked.from) })}
-        </p>
-        <p className={cx(styles['hint'])}>{th('history.noMatch.hint')}</p>
-        <Button onPress={onSearch}>{th('history.keep')}</Button>
+      <div data-search="">
+        <EmptyState title={th('history.noMatch', { time: searched ?? moment(view.asked.from) })}>
+          <div className={cx(styles['why'])}>
+            <p>{th('history.noMatch.hint')}</p>
+            <Button onPress={onSearch}>{th('history.keep')}</Button>
+          </div>
+        </EmptyState>
       </div>
     );
   } else {
     const range = { from: moment(view.asked.from), to: moment(to) };
     body = (
-      <div className={cx(styles['empty'])}>
-        <p className={cx(styles['emptyTitle'])}>
-          {reasons.length > 0
+      <EmptyState
+        title={
+          reasons.length > 0
             ? th('history.unproven')
-            : th(anyFilter ? 'history.none.filtered' : 'history.none', range)}
-        </p>
-        {reasons.length > 0 && (
-          <ul className={cx(styles['reasons'])}>
-            {reasons.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-        )}
-        {to - view.asked.from < DAY_MS && (
-          <Button
-            onPress={() => {
-              dispatch({ type: 'setRange', from: 'now-24h', to: 'now' });
-            }}
-          >
-            {th('history.lastDay')}
-          </Button>
-        )}
-      </div>
+            : th(anyFilter ? 'history.none.filtered' : 'history.none', range)
+        }
+      >
+        <div className={cx(styles['why'])}>
+          {firing === 0 && (
+            <p className={cx(pages['muted'])}>{th('history.asOf', { time: moment(now) })}</p>
+          )}
+          {reasons.length > 0 && (
+            <ul className={cx(styles['reasons'])}>
+              {reasons.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          )}
+          {to - view.asked.from < DAY_MS && (
+            <Button
+              onPress={() => {
+                dispatch({ type: 'setRange', from: 'now-24h', to: 'now' });
+              }}
+            >
+              {th('history.lastDay')}
+            </Button>
+          )}
+        </div>
+      </EmptyState>
     );
   }
+
+  // In the head of the list, which stays in sight; without a list, above what is said instead.
+  const about =
+    firing > 0 ? (
+      <span className={cx(styles['firing'], StateEncoding.failing.className)}>
+        <span aria-hidden="true">●</span>{' '}
+        {checked === null
+          ? th('history.firing', { n: firing })
+          : th('history.firing.stale', { n: firing, time: moment(checked) })}
+      </span>
+    ) : (
+      th('history.asOf', { time: moment(now) })
+    );
+  const toFiring =
+    firing > 0 && !(params.state === 'firing' && search.to === 'now') ? (
+      <Button
+        variant="ghost"
+        onPress={() => {
+          set({ ...NO_HISTORY_FILTER, state: 'firing' }, { replace: false, live: true });
+        }}
+      >
+        {th('history.firing.show')}
+      </Button>
+    ) : undefined;
+  const fresh = news !== null && (
+    <>
+      {news}
+      <Button variant="primary" onPress={onShow}>
+        {th('history.new.show')}
+      </Button>
+    </>
+  );
 
   return (
     <div ref={page} className={cx(pages['page'], styles['page'])}>
@@ -545,50 +586,31 @@ export function HistoryPage(): JSX.Element {
           </Button>
         </div>
       )}
-      {view.at !== null && (
-        // Always here, so that no row moves when something is said in it; it stays in sight.
-        <div
-          className={cx(
-            styles['status'],
-            firing > 0 && styles['firing'],
-            StateEncoding.failing.className,
-          )}
+      {view.at !== null && list.rows.length > 0 ? (
+        <Section
+          hue={HUES.events}
+          title={th('history.title')}
+          count={about}
+          undo={toFiring}
+          news={fresh}
+          isPadded
         >
-          {firing > 0 ? (
-            <>
-              <span className={cx(styles['firingText'])}>
-                <span aria-hidden="true">●</span>
-                {checked === null
-                  ? th('history.firing', { n: firing })
-                  : th('history.firing.stale', { n: firing, time: moment(checked) })}
-              </span>
-              {!(params.state === 'firing' && search.to === 'now') && (
-                <Button
-                  variant="ghost"
-                  onPress={() => {
-                    set({ ...NO_HISTORY_FILTER, state: 'firing' }, { replace: false, live: true });
-                  }}
-                >
-                  {th('history.firing.show')}
-                </Button>
-              )}
-            </>
-          ) : (
-            <span className={cx(styles['hint'])}>{th('history.asOf', { time: moment(now) })}</span>
+          <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
+        </Section>
+      ) : (
+        <>
+          {view.at !== null && (firing > 0 || news !== null) && (
+            <div className={cx(styles['status'])}>
+              {about}
+              {toFiring}
+              <div role="status" className={cx(styles['news'])}>
+                {fresh}
+              </div>
+            </div>
           )}
-          <div role="status" className={cx(styles['news'])}>
-            {news !== null && (
-              <>
-                {news}
-                <Button variant="primary" onPress={onShow}>
-                  {th('history.new.show')}
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
+          <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
+        </>
       )}
-      <div className={cx(waiting && s.before !== null && styles['waiting'])}>{body}</div>
       {view.at !== null && (
         <div className={cx(styles['foot'])} aria-live="polite" data-search="">
           {view.searching ? (

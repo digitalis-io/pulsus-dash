@@ -1,6 +1,7 @@
 /** The alert history's strings (#792), apart from the catalogue so they load with its page. */
 export const historyMessages = {
   'history.title': 'History',
+  'history.actions': 'Actions for the history',
   'history.list': 'Alert history',
   // Filters.
   'history.show': 'Show',
@@ -13,7 +14,7 @@ export const historyMessages = {
   'history.interrupted.hint':
     'Ended without resolving: no data, an error, back to pending, a pause or a deleted rule',
   'history.severity': 'Severity',
-  'history.severity.all': 'All severities',
+  'history.severity.all': 'All',
   'history.rule': 'Rule',
   'history.rule.chip': 'Rule: {title}',
   'history.label': 'Label',

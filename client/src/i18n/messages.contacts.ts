@@ -13,8 +13,10 @@ export const contactsMessages = {
   'contacts.list.usedBy': 'Used by',
   'contacts.list.health': 'Health',
   'contacts.list.updated': 'Updated',
+  'contacts.editor.updated': 'Updated {time}',
   'contacts.list.failed': 'The contact points could not be loaded.',
   'contacts.list.retry': 'Retry',
+  'contacts.list.actions': 'Actions for contact points',
   'contacts.list.empty': 'Alerts have nowhere to go yet',
   'contacts.list.emptyBody':
     'A contact point is where alerts are sent: a Slack channel, an email address, a webhook. Add the first one and alerts reach you as soon as it is saved.',

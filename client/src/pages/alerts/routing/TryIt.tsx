@@ -9,6 +9,7 @@ import {
   type RoutingSimulation,
 } from '../../../api/types';
 import { tc } from '../../../alerts/contacts/t';
+import { HUES } from '../../../alerts/hues';
 import { nodeAt } from '../../../alerts/routing/change';
 import {
   matchersText,
@@ -22,6 +23,7 @@ import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { Section } from '../../../kit/Section';
 import { SuggestField } from '../../../kit/SuggestField';
 import base from '../contacts/Contacts.module.css';
 import { EMPTY, LabelRows, type Row } from './LabelRows';
@@ -219,104 +221,111 @@ export function TryIt(p: {
         : null;
 
   return (
-    <section className={cx(base['card'], styles['try'])} aria-label={tr('try')} data-try="">
-      <h2 className={cx(base['sideTitle'])}>{tr('try')}</h2>
-      <SuggestField
-        label={tr('try.rule')}
-        value={q}
-        items={(rules.data?.items ?? []).map((r) => ({ id: r.uid, text: r.title }))}
-        onChange={(text) => {
-          setQ(text);
-          setOwn(true);
-          typed();
-        }}
-        onPick={choose}
-      />
-      {rules.isError && (
-        <p className={cx(base['line'], base['hint'])}>
-          {tr('try.rules')}
-          <Button className={cx(base['quiet'])} onPress={() => void rules.refetch()}>
-            {tc('contacts.list.retry')}
-          </Button>
-        </p>
-      )}
-      <LabelRows
-        rows={rows}
-        labels={p.labels}
-        hint={(name) => (open.includes(name) ? tr(name === STATE ? 'try.state' : 'try.query') : '')}
-        onChange={(r) => {
-          setRows(
-            r.map((x) =>
-              x.key === undefined ? { ...x, key: `#${String((keys.current += 1))}` } : x,
-            ),
-          );
-          typed();
-        }}
-      />
-      <div className={cx(base['field'])} role="status" aria-busy={answer.busy || needs.busy}>
-        {wrong && (
-          <p className={cx(base['line'])}>
-            {tr('unchecked')}
-            <Button
-              className={cx(base['quiet'])}
-              onPress={() => {
-                if (needs.error !== null) needs.retry();
-                if (answer.error !== null) answer.retry();
-              }}
-            >
-              {tc('contacts.list.retry')}
-            </Button>
-          </p>
-        )}
-        {none && !wrong && <p className={cx(base['hint'])}>{tr('try.empty')}</p>}
-        {unfinished && <p className={cx(base['hint'])}>{tr('try.fix')}</p>}
-        {gone && <p className={cx(base['hint'])}>{tr('try.gone')}</p>}
-        {needs.data?.apart === true && <p className={cx(base['hint'])}>{tr('try.apart')}</p>}
-        {(answer.busy || needs.busy) && data !== null && (
-          <p className={cx(base['hint'])}>{tr('updating')}</p>
-        )}
-        {data !== null && (
-          <>
-            {filled?.quiet === true && !gone && q === filled.title && (
-              <strong>{tr('try.quiet')}</strong>
-            )}
-            <h3 className={cx(base['sideTitle'])}>{tr('try.goes')}</h3>
-            {without.length > 0 && (
-              <p className={cx(base['hint'])}>
-                {tr('try.without', { labels: without.join(', ') })}
+    <div className={cx(styles['try'])}>
+      <Section hue={HUES.labels} title={tr('try')} data-try="" isPadded>
+        <div className={cx(styles['fields'])}>
+          <SuggestField
+            label={tr('try.rule')}
+            value={q}
+            items={(rules.data?.items ?? []).map((r) => ({ id: r.uid, text: r.title }))}
+            onChange={(text) => {
+              setQ(text);
+              setOwn(true);
+              typed();
+            }}
+            onPick={choose}
+          />
+          {rules.isError && (
+            <p className={cx(base['line'], base['hint'])}>
+              {tr('try.rules')}
+              <Button className={cx(base['quiet'])} onPress={() => void rules.refetch()}>
+                {tc('contacts.list.retry')}
+              </Button>
+            </p>
+          )}
+          <LabelRows
+            rows={rows}
+            labels={p.labels}
+            hint={(name) =>
+              open.includes(name) ? tr(name === STATE ? 'try.state' : 'try.query') : ''
+            }
+            onChange={(r) => {
+              setRows(
+                r.map((x) =>
+                  x.key === undefined ? { ...x, key: `#${String((keys.current += 1))}` } : x,
+                ),
+              );
+              typed();
+            }}
+          />
+          <div className={cx(base['field'])} role="status" aria-busy={answer.busy || needs.busy}>
+            {wrong && (
+              <p className={cx(base['line'])}>
+                {tr('unchecked')}
+                <Button
+                  className={cx(base['quiet'])}
+                  onPress={() => {
+                    if (needs.error !== null) needs.retry();
+                    if (answer.error !== null) answer.retry();
+                  }}
+                >
+                  {tc('contacts.list.retry')}
+                </Button>
               </p>
             )}
-            {data.matches.map((m) => (
-              <RouteCard
-                key={m.at.join()}
-                id="-"
-                to={target(m.receiver)}
-                owner={m.ownerOfOrigin}
-                how={[
-                  ...(m.at.length === 0 ? [tr('try.root')] : []),
-                  onePer(m.groupBy),
-                  tr('try.wait', { s: m.timings.groupWaitMs / 1000 }),
-                ]}
-              />
-            ))}
-            {data.inhibition.inhibitedBy !== null && (
-              <strong>{tr('try.muted', { name: data.inhibition.inhibitedBy.name })}</strong>
+            {none && !wrong && <p className={cx(base['hint'])}>{tr('try.empty')}</p>}
+            {unfinished && <p className={cx(base['hint'])}>{tr('try.fix')}</p>}
+            {gone && <p className={cx(base['hint'])}>{tr('try.gone')}</p>}
+            {needs.data?.apart === true && <p className={cx(base['hint'])}>{tr('try.apart')}</p>}
+            {(answer.busy || needs.busy) && data !== null && (
+              <p className={cx(base['hint'])}>{tr('updating')}</p>
             )}
-            {data.inhibition.scope === 'readable' && (
-              <p className={cx(base['hint'])}>{tr('try.readable')}</p>
+            {data !== null && (
+              <>
+                {filled?.quiet === true && !gone && q === filled.title && (
+                  <strong>{tr('try.quiet')}</strong>
+                )}
+                <h3 className={cx(base['sideTitle'])}>{tr('try.goes')}</h3>
+                {without.length > 0 && (
+                  <p className={cx(base['hint'])}>
+                    {tr('try.without', { labels: without.join(', ') })}
+                  </p>
+                )}
+                {data.matches.map((m) => (
+                  <RouteCard
+                    key={m.at.join()}
+                    id="-"
+                    to={target(m.receiver)}
+                    owner={m.ownerOfOrigin}
+                    how={[
+                      ...(m.at.length === 0 ? [tr('try.root')] : []),
+                      onePer(m.groupBy),
+                      tr('try.wait', { s: m.timings.groupWaitMs / 1000 }),
+                    ]}
+                  />
+                ))}
+                {data.inhibition.inhibitedBy !== null && (
+                  <strong>{tr('try.muted', { name: data.inhibition.inhibitedBy.name })}</strong>
+                )}
+                {data.inhibition.scope === 'readable' && (
+                  <p className={cx(base['hint'])}>{tr('try.readable')}</p>
+                )}
+                <ol className={cx(styles['list'])}>
+                  {steps.map((s) => (
+                    <li key={s.at.join()} data-on={s.matched}>
+                      {numberOf(s.at)} {routeText(nodeAt(tree, s.at))}
+                      <span className={cx(base['hint'])}>{stepText(s)}</span>
+                    </li>
+                  ))}
+                </ol>
+                {note !== null && (
+                  <p className={cx(base['hint'])}>{tr(note, { n: policy.version })}</p>
+                )}
+              </>
             )}
-            <ol className={cx(styles['list'])}>
-              {steps.map((s) => (
-                <li key={s.at.join()} data-on={s.matched}>
-                  {numberOf(s.at)} {routeText(nodeAt(tree, s.at))}
-                  <span className={cx(base['hint'])}>{stepText(s)}</span>
-                </li>
-              ))}
-            </ol>
-            {note !== null && <p className={cx(base['hint'])}>{tr(note, { n: policy.version })}</p>}
-          </>
-        )}
-      </div>
-    </section>
+          </div>
+        </div>
+      </Section>
+    </div>
   );
 }

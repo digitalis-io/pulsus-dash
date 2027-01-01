@@ -88,6 +88,23 @@
     top: var(--size-header);
     container-type: scroll-state;
   }
+
+  .section[data-news] .sectionHeader {
+    container-type: scroll-state inline-size;
+  }
+}
+
+/* What is new has to be seen there too: the strip stays, opaque all the time. */
+@supports not (container-type: scroll-state) {
+  .section[data-news] .sectionHeader {
+    position: sticky;
+    top: var(--size-header);
+    container-type: inline-size;
+  }
+
+  .section[data-news] .sectionBar {
+    background: var(--section-well);
+  }
 }
 
 .sectionBar {
@@ -198,8 +215,11 @@
   margin-inline-start: auto;
 }
 
+/* A layer of its own, so nothing in it is drawn over the strip while that stays in sight. What has to come over the strip or out
+   of the section is in the browser's top layer: popovers, a chart's readout, the suggestions of a query (`editor/topLayer.ts`). */
 .sectionBody {
   position: relative;
+  isolation: isolate;
   min-width: 0;
   padding: var(--space-2) var(--size-board-gap) var(--size-board-gap);
 }
@@ -226,6 +246,88 @@
 .sectionName {
   display: inline-flex;
   align-items: center;
+}
+
+.sectionNews {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+/* It takes no room in the strip, not even a gap. */
+.section[data-news='none'] .sectionNews {
+  position: absolute;
+}
+
+/* One line, with news and without; the title is for who hears it where it has no room. */
+@container (width < 560px) {
+  .section[data-news] .sectionBar {
+    flex-wrap: nowrap;
+  }
+
+  .section[data-news='some'] .sectionTitle {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Not while somebody is on it. */
+  .section[data-news='some'] .sectionUndo:not(:focus-within) {
+    display: none;
+  }
+
+  .section[data-news] .sectionCount {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .section[data-news='some'] .sectionCount {
+    padding-inline-start: var(--space-2);
+  }
+}
+
+@container (width < 320px) {
+  /* Long words of it on two lines; the number gives way while somebody is on what stands behind it. */
+  .section[data-news='some'] .sectionNews {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-block: calc(-1 * var(--space-1));
+    line-height: var(--line-height-tight);
+    white-space: normal;
+  }
+
+  .section[data-news='some'] .sectionNews > button {
+    flex: none;
+  }
+
+  .section[data-news='some'] .sectionCount {
+    flex-shrink: 1000;
+  }
+
+  .section[data-news='some'] .sectionCount:has(+ .sectionUndo:focus-within) {
+    display: none;
+  }
+
+  .section[data-news] .sectionTitle {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .section[data-news] .sectionCount {
+    padding-inline-start: var(--space-2);
+  }
 }
 
 /* A list in place of panels: it scrolls in the height that the page gives it, and its strip stays by itself. */
