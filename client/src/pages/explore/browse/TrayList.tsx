@@ -28,6 +28,8 @@ export interface TrayItem {
   readonly height: number;
   /** A heading or a note: the arrows pass over it. */
   readonly still?: boolean;
+  /** Of one on top: as high as it is, whatever `height` says. */
+  readonly isLoose?: boolean;
 }
 
 /** Whether a row is where Tab gets to. */
@@ -38,6 +40,8 @@ export interface TrayListProps<T extends TrayItem> {
   readonly label: string;
   readonly pinned: readonly T[];
   readonly items: readonly T[];
+  /** Held below them, always in sight. */
+  readonly foot?: readonly T[];
   readonly row: (item: T, tab: Tab) => ReactNode;
   /** A key on a row that isn't the list's own; false when it isn't the row's either. */
   readonly onKey: (item: T, key: string) => boolean;
@@ -59,9 +63,10 @@ const FIRST_HEIGHT = 480;
 const PAGE = 10;
 /** So many rows before its end a list asks for more. */
 const NEAR = 20;
+const NO_ITEMS: readonly never[] = [];
 
 export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
-  const { id, pinned, items, onSight, onMore, about } = p;
+  const { id, pinned, items, foot = NO_ITEMS, onSight, onMore, about } = p;
   const trays = useContext(TraysContext);
   const grid = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -76,8 +81,8 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
   const slice = useMemo(() => sliceOf(offsets, view.top, view.height), [offsets, view]);
   const seen = useMemo(() => inSight(offsets, view.top, view.height), [offsets, view]);
   const rows = useMemo(
-    () => [...pinned, ...items].filter((x) => x.still !== true),
-    [pinned, items],
+    () => [...pinned, ...items, ...foot].filter((x) => x.still !== true),
+    [pinned, items, foot],
   );
   const stop = rows.some((x) => x.key === active) ? active : (rows[0]?.key ?? null);
 
@@ -115,6 +120,35 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     begun.current = about;
     if (scroller.current !== null) scroller.current.scrollTop = 0;
   }, [about]);
+
+  // A press puts a row on top, or takes one away: the list scrolls by as much, so what is under the pointer stays there and
+  // a second press takes the same thing out. A short list gets the room for that.
+  const top = useRef<HTMLDivElement>(null);
+  const isPressed = useRef(false);
+  const was = useRef({ about, height: 0 });
+  const goal = useRef<number | null>(null);
+  const [room, setRoom] = useState(0);
+  const inAll = offsets[items.length] ?? 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const height = top.current?.offsetHeight ?? 0;
+    const by = height - was.current.height;
+    const isSame = was.current.about === about;
+    was.current = { about, height };
+    if (el === null) return;
+    if (!isSame) {
+      goal.current = null;
+      setRoom(0);
+    } else if (by !== 0 && isPressed.current) {
+      const to = Math.max(0, el.scrollTop + by);
+      goal.current = to;
+      setRoom(to === 0 ? 0 : Math.max(0, to + el.clientHeight - inAll));
+    }
+    if (goal.current === null) return;
+    // Again once the room is there.
+    el.scrollTop = goal.current;
+    if (Math.abs(el.scrollTop - goal.current) < 1) goal.current = null;
+  }, [pinned, about, room, inAll]);
 
   const find = useCallback((key: string): HTMLElement | null => {
     for (const el of grid.current?.querySelectorAll<HTMLElement>('[data-key]') ?? [])
@@ -163,6 +197,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     const away = (e: PointerEvent) => {
       if (!(e.target instanceof Node) || grid.current?.contains(e.target) !== true)
         held.current = false;
+      isPressed.current = e.target instanceof Node && grid.current?.contains(e.target) === true;
     };
     document.addEventListener('pointerdown', away, true);
     return () => {
@@ -215,7 +250,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     e.stopPropagation();
   };
 
-  const count = pinned.length + items.length;
+  const count = pinned.length + items.length + foot.length;
   const draw = (list: readonly T[], from: number) =>
     list.map((x, i) => (
       <div
@@ -223,7 +258,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
         role="row"
         aria-rowindex={from + i + 1}
         data-key={x.key}
-        className={cx(styles['item'])}
+        className={cx(styles[x.isLoose === true ? 'loose' : 'item'])}
         ref={cssVar('--item', String(x.height))}
       >
         {p.row(x, x.key === stop ? 0 : -1)}
@@ -258,7 +293,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       }}
     >
       {pinned.length > 0 && (
-        <div className={cx(styles['pinned'])} role="rowgroup">
+        <div ref={top} className={cx(styles['pinned'])} role="rowgroup" data-pinned="">
           {draw(pinned, 0)}
         </div>
       )}
@@ -282,11 +317,16 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
         {draw(items.slice(slice.from, slice.to), pinned.length + slice.from)}
         <div
           role="presentation"
-          ref={cssVar('--item', String(slice.after))}
+          ref={cssVar('--item', String(slice.after + room))}
           className={cx(styles['item'])}
         />
         {items.length === 0 && p.empty}
       </div>
+      {foot.length > 0 && (
+        <div className={cx(styles['foot'])} role="rowgroup">
+          {draw(foot, pinned.length + items.length)}
+        </div>
+      )}
     </div>
   );
 }

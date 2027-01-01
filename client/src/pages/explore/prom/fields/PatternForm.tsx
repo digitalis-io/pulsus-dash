@@ -3,11 +3,14 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import { isApiError } from '../../../../api/types';
 import type { PromEdit } from '../../../../editor/lang/promql/edit';
 import type { Matcher } from '../../../../editor/lang/promql/read';
-import { patternOf } from '../../../../editor/lang/promql/values';
+import {
+  patternOf,
+  patternWords,
+  type PatternHow,
+} from '../../../../editor/lang/patternWords';
 import { matchersOf } from '../../../../explore/prom/asked';
 import { useRested } from '../../../../explore/lists/rest';
 import { useFacets } from '../../../../explore/prom/reads';
-import { patternWords, type PatternHow } from '../../../../explore/prom/words';
 import { count, whyNot } from '../../../../i18n/messages.promPage';
 import { ts } from '../../../../i18n/messages.promSteps';
 import { Button } from '../../../../kit/Button';

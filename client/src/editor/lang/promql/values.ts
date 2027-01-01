@@ -1,4 +1,5 @@
 /** Filters: values ticked, turned round and taken off, patterns, and on which side of a query they are written (T09-020). */
+import { patternOf } from '../patternWords';
 import { listPattern, quote, quoteWith } from '../strings';
 import { hasLabel, type Facts } from './facts';
 import { lets, Lines } from './meet';
@@ -491,21 +492,6 @@ export interface PatternEdit {
   readonly on?: boolean;
 }
 
-/** What is written for words such as "starts with". */
-export function patternOf(e: Pick<PatternEdit, 'how' | 'text'>): string {
-  const plain = listPattern([e.text]);
-  switch (e.how) {
-    case 'contains':
-      return `.*${plain}.*`;
-    case 'starts':
-      return `${plain}.*`;
-    case 'ends':
-      return `.*${plain}`;
-    default:
-      return e.text;
-  }
-}
-
 export function editPattern(w: Work, e: PatternEdit): void {
   const { label } = e;
   if (label === '__name__') refuse('hand');
@@ -516,7 +502,7 @@ export function editPattern(w: Work, e: PatternEdit): void {
     return;
   }
   if (e.text === '') refuse('same');
-  const condition: Condition = { op: e.not ? '!~' : '=~', value: patternOf(e) };
+  const condition: Condition = { op: e.not ? '!~' : '=~', value: patternOf({ how: e.how, text: e.text }) };
   const same = (m: Matcher) =>
     m.label === label && !m.variable && m.op === condition.op && m.value === condition.value;
   const held = scopeOf(w, e.at).filter((s) => s.matchers.some(same));
@@ -591,6 +577,29 @@ export interface ConditionEdit {
 export const dropCondition = (w: Work, e: ConditionEdit): void => {
   takeOff(w, e, (m) => m.op === e.op && m.value === e.value);
 };
+
+/** The same condition the other way round: “is not” for “is”. Only its sign changes, whatever it says. */
+export interface TurnEdit extends Omit<ConditionEdit, 'do'> {
+  readonly do: 'turn';
+}
+
+const TURNED: Readonly<Record<MatchOp, MatchOp>> = { '=': '!=', '!=': '=', '=~': '!~', '!~': '=~' };
+
+export function turnCondition(w: Work, e: TurnEdit): void {
+  const { label } = e;
+  if (label === '__name__') refuse('hand');
+  const mine = (s: Selector) =>
+    s.matchers.filter((m) => m.label === label && m.op === e.op && m.value === e.value);
+  const held = scopeOf(w, e.at).filter((s) => mine(s).length > 0);
+  checkOff(w, held, label);
+  const lines = new Lines(w.facts, label, 'there');
+  const wasEmpty = lines.isEmpty(w.root);
+  w.change((d) => {
+    for (const s of held)
+      for (const m of mine(s)) d.own(s, m.opAt.from, m.opAt.to, TURNED[m.op]);
+  });
+  if (!wasEmpty && lines.isEmpty(w.root)) refuse('wouldEmpty');
+}
 
 function takeOff(w: Work, e: ClearEdit | ConditionEdit, goes: (m: Matcher) => boolean): void {
   const { label } = e;

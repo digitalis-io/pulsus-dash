@@ -10,7 +10,7 @@ import { conditionRows } from './chosenRows';
 const rowsOf = (q: string, at: number | null = null) => {
   const r = readProm(q);
   const one = at === null ? undefined : r.selectors[at];
-  return conditionRows(r, one === undefined ? r.selectors : [one], at);
+  return conditionRows(one === undefined ? r.selectors : [one], at);
 };
 const says = (q: string) => rowsOf(q).map(chosenSays);
 const press = (q: string, edits: readonly PromEdit[], metrics = {}) => {
@@ -46,7 +46,7 @@ describe('unit:chosen-rows', () => {
       for (const row of rows) {
         n++;
         const turned = press(q, row.turn);
-        if (turned.startsWith('! ')) expect(turned).toBe('! hand');
+        if (turned.startsWith('! ')) expect(['! hand', '! sameSides']).toContain(turned);
         else {
           // Nothing but signs of comparison; twice round is the same text.
           const signs = (t: string) => t.replace(/(!=|=~|!~|=)/g, '?');
@@ -54,7 +54,7 @@ describe('unit:chosen-rows', () => {
           expect(rowsOf(turned).map((x) => x.values)).toContainEqual(row.values);
         }
         const gone = press(q, row.out);
-        if (gone.startsWith('! ')) expect(gone).toBe('! hand');
+        if (gone.startsWith('! ')) expect(['! hand', '! sameSides']).toContain(gone);
         else expect(rowsOf(gone).some((x) => x.key === row.key)).toBe(false);
       }
     }

@@ -206,6 +206,17 @@
   overflow: hidden auto;
 }
 
+.grid:has(> .foot) > .pinned {
+  max-height: 34%;
+}
+
+/* What was typed, as it is: always in sight. */
+.foot {
+  flex: none;
+  padding: var(--space-0-5) calc(var(--space-2) - var(--border-hairline));
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
 .list {
   flex: 1;
   min-height: 0;
@@ -340,6 +351,132 @@
 .miniFoot {
   stop-color: currentcolor;
   stop-opacity: 0;
+}
+
+/* Chosen, on top of its column: what it is about, a switch, and its values. */
+.loose {
+  padding-bottom: var(--space-1);
+}
+
+.chosen {
+  position: relative;
+  display: flex;
+  gap: var(--space-1);
+  align-items: flex-start;
+  min-height: calc(var(--space-8) - var(--space-0-5));
+  padding: var(--space-0-5) var(--space-0-5) var(--space-0-5) var(--space-2);
+  border-radius: var(--radius);
+  isolation: isolate;
+  font-size: var(--font-size-sm);
+}
+
+.chosen::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--kind);
+  opacity: calc(var(--opacity-query-chip) * 1.25);
+  content: '';
+}
+
+.chosen:has([data-main]:focus-visible) {
+  outline: calc(var(--border-hairline) * 2) solid var(--focus);
+  outline-offset: calc(var(--border-hairline) * -2);
+}
+
+.says {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.says > * {
+  max-width: 100%;
+}
+
+.about {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  min-height: var(--size-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--query-label);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.about:focus-visible {
+  outline: none;
+}
+
+.about > small,
+.says > small {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+}
+
+.cut {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.switch {
+  display: inline-flex;
+  flex: none;
+}
+
+/* Two sides of one thing: a track, and the side that is on. */
+.switch > .small {
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+}
+
+.switch > .small::before {
+  inset-block: var(--space-0-5);
+  border-radius: 0;
+  background: var(--field);
+}
+
+.switch > .small:first-child::before {
+  border-radius: var(--radius-xs) 0 0 var(--radius-xs);
+}
+
+.switch > .small:last-child::before {
+  left: calc(var(--border-hairline) * -1);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+}
+
+.switch > .small[data-on] {
+  font-weight: var(--font-weight-semibold);
+}
+
+.switch > .small[data-on]::before {
+  background: var(--kind);
+}
+
+.chosenValue {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--size-target-min);
+}
+
+/* One of several: it goes by itself. */
+.chosenValue > .small {
+  margin: 0 calc(var(--space-1) * -1) 0 calc(var(--space-0-5) * -1);
 }
 
 /* A number at the end of a row, whose room is there before it is. */
@@ -883,6 +1020,11 @@
   .tick {
     width: var(--space-4);
     height: var(--space-4);
+  }
+
+  .about,
+  .chosenValue {
+    min-height: var(--space-8);
   }
 }
 

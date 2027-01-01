@@ -1,25 +1,7 @@
 /** Conditions on a label in plain words, for its row. */
 import type { Matcher } from '../../editor/lang/promql/read';
+import { patternWords, type PatternHow } from '../../editor/lang/patternWords';
 import type { Asked } from './asked';
-
-const ESCAPED = /\\([\\^$.*+?()[\]{}|/-])/g;
-const isPlain = (p: string) => !/[\\^$.*+?()[\]{}|]/.test(p.replace(ESCAPED, ''));
-const plain = (p: string) => p.replace(ESCAPED, '$1');
-
-export type PatternHow = 'contains' | 'starts' | 'ends' | 'matches';
-
-/** What a pattern says in words: `.*x.*` contains x; any other matches as it is written. */
-export function patternWords(value: string): { readonly how: PatternHow; readonly text: string } {
-  const inner = (from: number, to: number) => value.slice(from, value.length - to);
-  const forms: readonly [boolean, string, PatternHow][] = [
-    [value.startsWith('.*') && value.endsWith('.*'), inner(2, 2), 'contains'],
-    [value.endsWith('.*'), inner(0, 2), 'starts'],
-    [value.startsWith('.*'), inner(2, 0), 'ends'],
-  ];
-  for (const [is, text, how] of forms)
-    if (is && text !== '' && isPlain(text)) return { how, text: plain(text) };
-  return { how: 'matches', text: value };
-}
 
 const SAYS: Readonly<Record<PatternHow, readonly [yes: string, no: string]>> = {
   contains: ['contains', 'doesn’t contain'],

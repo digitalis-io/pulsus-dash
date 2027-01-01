@@ -44,14 +44,12 @@ export const queryFrameMessages = {
   'chosen.group': 'Group by',
   'chosen.group.name': 'grouped by {label}',
   'chosen.hand': 'written by hand',
-  'chosen.switch': '{label}: is, or is not',
-  'chosen.switch.words': 'The line: has it, or doesn’t',
+  'chosen.switch': 'The other way round: {words}',
   'chosen.out': 'Take out: {words}',
   'chosen.value.out': 'Take out only {value}',
   'chosen.edit': 'Change: {words}',
   'chosen.forYou': 'set for you',
   'chosen.more': '{n} more',
-  'chosen.open': 'Show the values of {label}',
 
   // A list that isn't whole says so, and why.
   'list.some': 'There are more than these. Type to find others.',
