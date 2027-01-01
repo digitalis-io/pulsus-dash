@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -82,4 +83,31 @@ func TestLogBeginIsRenewed(t *testing.T) {
 		t.Error(got)
 	}
 	eventually(t, "it is looked at again", func() bool { return v.at(0, "") == `{service=~".+"} some` })
+}
+
+func TestLogBeginKeepsAGoodOne(t *testing.T) {
+	// Silent wholly; for all but one label, so that there is something worse.
+	for _, silent := range []string{`.`, `^sizes .*service=~"\.\+"`} {
+		v := visitLogs(t, &logWorld{streams: append(shops(9), streams{labels: "host=h", n: 1, bytes: 1})})
+		const good = `{service=~".+"} some`
+		if got := saidOf(v.begin("")); got != good {
+			t.Error(got)
+		}
+		v.now = v.now.Add(10 * time.Minute)
+		v.hush(regexp.MustCompile(silent))
+		v.once(time.Hour, `,"retry":true`)
+		if got := saidOf(v.once(time.Hour, "")); got != good {
+			t.Errorf("after somebody tried again while %q is silent: %s", silent, got)
+		}
+	}
+	// But one that the source refuses by now isn't good.
+	v := visitLogs(t, &logWorld{streams: shops(9), limit: 300})
+	v.begin("")
+	v.mu.Lock()
+	v.streams = shops(200, "edge", "mesh")
+	v.mu.Unlock()
+	v.now = v.now.Add(10 * time.Minute)
+	if out := v.once(time.Hour, `,"retry":true`); out.Text != nil && *out.Text == `{service=~".+"}` {
+		t.Error("the query that is refused is given again")
+	}
 }
