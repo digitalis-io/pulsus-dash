@@ -190,7 +190,13 @@ describe('unit:change-text: several facts', () => {
 });
 
 describe('unit:change-text: several saves as one', () => {
-  const all = (...saves: BoardChange[][]): string => words(...together(saves));
+  const all = (...saves: (BoardChange[] | null)[]): string => words(...together(saves));
+  const variable = (did: 'added' | 'removed', name: string): BoardChange => ({
+    what: 'variable',
+    did,
+    id: name,
+    name,
+  });
 
   it('says each panel once, with all that changed of it', () => {
     expect(
@@ -200,13 +206,52 @@ describe('unit:change-text: several saves as one', () => {
 
   it('leaves out what one adds and another removes', () => {
     expect(all([came('added', 'A')], [panel('A', ['query'])], [came('removed', 'A')])).toBe('');
-    expect(all([came('removed', 'A')], [came('added', 'A')])).toBe('');
+    expect(all([variable('added', 'x')], [variable('removed', 'x')])).toBe('');
+  });
+
+  it('never leaves out what one removes and another adds: the id may be another thing’s', () => {
+    const errors = { ...came('removed', 'Errors'), id: 'p-2' };
+    const latency = { ...came('added', 'Latency'), id: 'p-2' };
+    expect(all([errors], [latency])).toBe('Removed Errors | Added Latency');
+    // What comes later is about the new one.
+    const later = { ...panel('Lag', ['title'], { from: 'Latency', to: 'Lag' }), id: 'p-2' };
+    expect(all([errors], [latency], [later])).toBe('Removed Errors | Added Lag');
+    expect(all([errors], [latency], [{ ...latency, did: 'removed' }])).toBe('Removed Errors');
+    const section = (did: 'added' | 'removed', name: string): BoardChange => ({
+      what: 'section',
+      did,
+      id: 's-1',
+      name,
+    });
+    expect(all([section('removed', 'Hosts')], [section('added', 'Pods')])).toBe(
+      'Removed the section Hosts | Added the section Pods',
+    );
+  });
+
+  it('says so of what was taken away and made again under its name', () => {
+    expect(all([came('removed', 'A')], [came('added', 'A')])).toBe('Removed A and added it again');
+    expect(all([variable('removed', 'x')], [variable('added', 'x')])).toBe(
+      'Removed the variable x and added it again',
+    );
+  });
+
+  it('says what was removed by the name that it had at first', () => {
+    const renamed = { ...panel('B', ['title'], { from: 'A', to: 'B' }), id: 'p' };
+    expect(all([renamed], [{ ...came('removed', 'B'), id: 'p' }])).toBe('Removed A');
+  });
+
+  it('follows two panels that change their ids for each other’s', () => {
+    const a = { ...came('added', 'A'), id: 'p-1' };
     expect(
       all(
-        [{ what: 'variable', did: 'added', name: 'x' }],
-        [{ what: 'variable', did: 'removed', name: 'x' }],
+        [a],
+        [
+          { ...panel('B', ['query']), id: 'p-1', was: 'p-2' },
+          { ...panel('A', ['look']), id: 'p-2', was: 'p-1' },
+        ],
+        [{ ...came('removed', 'B'), id: 'p-1' }],
       ),
-    ).toBe('');
+    ).toBe('Added A | Removed B');
   });
 
   it('a panel that was added and then changed was added, under its last name', () => {
