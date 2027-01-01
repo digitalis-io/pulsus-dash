@@ -187,3 +187,28 @@ func TestLogBeginReadsTheShareLater(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestLogBeginRetryRenewsTheShare(t *testing.T) {
+	world := func(large int64) []streams {
+		s := shops(20, "edge")
+		for i := range s {
+			s[i].labels += fmt.Sprintf(" rack=r%d", i%10)
+			if s[i].n > 1 {
+				s[i].bytes = large
+			}
+		}
+		return s
+	}
+	v := visitLogs(t, &logWorld{streams: world(20), limit: 300})
+	if got := saidOf(v.begin("")); !strings.Contains(got, "edge 0.67") {
+		t.Error(got)
+	}
+	v.mu.Lock()
+	v.streams = world(1)
+	v.mu.Unlock()
+	v.now = v.now.Add(30 * time.Minute)
+	v.once(time.Hour, `,"retry":true`)
+	if got := saidOf(v.begin("")); !strings.Contains(got, "edge 0.09") {
+		t.Error(got)
+	}
+}
