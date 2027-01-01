@@ -186,6 +186,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
     leftAt !== null && (all.trim() !== '' || !folds.folded.includes(kind));
   const [isBrowsing, setBrowsing] = useState(false);
   const [isFnOpen, setFnOpen] = useState(false);
+  const openFunctions = (isOpen: boolean) => {
+    setFnOpen(isOpen);
+    // The next time another one is looked for.
+    if (!isOpen) setOwn((o) => ({ ...o, function: '' }));
+  };
 
   const text = useDraftText(query.draft);
   const reading = readOnce(text);
@@ -652,7 +657,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
       }}
       // Of the chips over the page nobody sees enough behind an open list.
       onDone={() => {
-        setFnOpen(false);
+        openFunctions(false);
       }}
       isServerRate={isServerRate}
       rows={rows}
@@ -729,7 +734,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
           }
           total={isMetric || narrows || isSearch ? without(ofAll, NO_NAMES) : null}
           onSight={onLabels}
-          failed={isFailed || (!isMetric && some.failed)}
+          // Under filters that nobody can look up there are no numbers either, and the filters are what is said.
+          failed={isFailed || (!isMetric && !isBroad && some.failed)}
           onRetry={() => {
             if (isMetric) retryFacets();
             else retryLabels();
@@ -792,7 +798,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
         </In>
       )}
       {topAt !== null && (
-        <Above at={topAt} isOpen={isFnOpen} onOpenChange={setFnOpen} list={functions}>
+        <Above at={topAt} isOpen={isFnOpen} onOpenChange={openFunctions} list={functions}>
           <AppliedSteps
             b={b}
             rows={rows}

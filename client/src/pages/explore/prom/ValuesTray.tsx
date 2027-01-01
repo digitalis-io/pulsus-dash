@@ -112,8 +112,9 @@ function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | 
   return (n) => (n === null ? undefined : n / most);
 }
 
-/** About as many letters of a name stand beside the title. */
+/** About as many letters of a name stand beside the title, and of its end. */
 const ROOM = 16;
+const END = 10;
 
 /** Of what the values are: of the label in hand; else of the metric, or of those that have what is chosen. */
 function Within({
@@ -140,7 +141,9 @@ function Within({
   }
   const text =
     label === null ? tq('values.in', { metric: name }) : tq('values.of', { label: name });
-  const at = cutsOf([name], ROOM).get(name);
+  const word = cutsOf([name], ROOM).get(name);
+  // A long last word is cut too: both ends of it would leave nothing to read.
+  const at = word === undefined ? undefined : Math.max(word, name.length - END);
   return (
     <span className={cx(styles['beside'], styles['twoParts'])} data-tip={text} data-tip-cut="">
       <CutName

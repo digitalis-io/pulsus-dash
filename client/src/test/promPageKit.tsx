@@ -1,5 +1,5 @@
 /** Shared steps of the PromQL page's tests: its four cards, and a stub whose lists count their reads. */
-import { act, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import type { PromBrowseApi } from '../api/promBrowse';
 import { stubPromBrowse } from '../api/stub/promBrowse';
@@ -92,13 +92,15 @@ export function listApi(own: Partial<PromBrowseApi> = {}): { api: StubApi; lists
 
 export async function openProm(
   q?: string,
-  o: { tenant?: string; extra?: string; api?: StubApi } = {},
+  // `isNarrow`: the lists are in their sheet, and nobody has opened it.
+  o: { tenant?: string; extra?: string; api?: StubApi; isNarrow?: boolean } = {},
 ) {
   const r = openExplore(url(q, o.extra ?? '', o.tenant ?? 'demo'), {
     ...(o.api === undefined ? {} : { api: o.api }),
   });
   await waitFor(() => {
-    expect(rows('metric').length).toBeGreaterThan(0);
+    if (o.isNarrow === true) expect(steps()).toBeVisible();
+    else expect(rows('metric').length).toBeGreaterThan(0);
   });
   const text = () => new URLSearchParams(r.router.state.location.search).get('q') ?? '';
   return { ...r, text };
@@ -118,3 +120,15 @@ export const later = (ms: number): Promise<void> =>
   act(async () => {
     await new Promise((r) => setTimeout(r, ms));
   });
+
+/** What a button says of itself when the keys get to it; nothing without a hint. */
+export function hintOf(el: HTMLElement): string {
+  fireEvent.keyDown(document.body, { key: 'Tab' });
+  act(() => {
+    el.blur();
+    el.focus();
+  });
+  return document.querySelector('[role="tooltip"]')?.textContent ?? '';
+}
+export const alertButton = () => screen.getByRole('button', { name: 'Create alert' });
+export const boardButton = () => screen.getByRole('button', { name: 'Add to a board' });

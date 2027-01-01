@@ -673,11 +673,10 @@ describe('PromPage keys and controls', () => {
     openExplore(url('up'));
     await ready();
     const box = await screen.findByRole('textbox', { name: 'PromQL query' });
-    // To Run while there is something to run, else back to the lists.
-    await screen.findByRole('button', { name: /^http_requests_total, counter/ });
+    // To Run while there is something to run, else to the action before it.
     box.focus();
     fireEvent.keyDown(box, { key: 'Escape' });
-    expect(document.activeElement?.closest('[data-tray]')).toHaveAttribute('data-tray', 'metric');
+    expect(screen.getByRole('button', { name: 'Share' })).toHaveFocus();
     setDraft('up + 1');
     box.focus();
     fireEvent.keyDown(box, { key: 'Escape' });

@@ -244,7 +244,6 @@ export const promPageMessages = {
   blank: 'A query without a metric or a filter would read everything. Choose one first.',
 
   // Several queries: each has a letter, and the lists are about the one in hand.
-  'query.nth': 'Query {letter}',
   'query.other': 'Query {letter}: {text}',
   'query.switch': 'Work on query {letter}. Alt+Shift+↑ and ↓ go through them.',
   'query.new': 'Add query',
