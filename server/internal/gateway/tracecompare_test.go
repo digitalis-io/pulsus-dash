@@ -301,11 +301,17 @@ func TestCompareRows(t *testing.T) {
 
 // heldWhile is the most heap that f kept live, looked at every 20 ms.
 func heldWhile(f func()) int64 {
+	// The least of three looks: what is made while the collector runs counts as live, which on a busy machine is much, and what is held is there
+	// each time.
 	live := func() int64 {
-		var m runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&m)
-		return int64(m.HeapAlloc) //nolint:gosec // far smaller
+		least := uint64(math.MaxInt64)
+		for range 3 {
+			var m runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&m)
+			least = min(least, m.HeapAlloc)
+		}
+		return int64(least) //nolint:gosec // far smaller
 	}
 	before := live()
 	var most atomic.Int64
