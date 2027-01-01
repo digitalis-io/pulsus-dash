@@ -108,9 +108,16 @@ function RowLabels({
 }
 
 /** The line in its parts. Put together they are the line, codes and all. */
-const LineText = memo(function LineText({ text }: { readonly text: string }): ReactNode {
+const LineText = memo(function LineText({
+  text,
+  isPrinted,
+}: {
+  readonly text: string;
+  readonly isPrinted: boolean;
+}): ReactNode {
   const { lit } = useContext(LinePartsContext);
-  return linePartsOf(text, lit).map((p, k) =>
+  const isWrapped = useContext(LineRoomContext) === null;
+  return linePartsOf(text, lit, isPrinted || isWrapped).map((p, k) =>
     p.kind === null && !p.lit && p.code === undefined && p.ink === undefined ? (
       p.text
     ) : (
@@ -228,7 +235,7 @@ export function LogRowContent(props: {
         data-log-line=""
         data-log-nested={props.nested === true ? '' : undefined}
       >
-        <LineText text={props.text ?? row.line} />
+        <LineText text={props.text ?? row.line} isPrinted={props.text !== undefined} />
       </span>
       {props.text === undefined && <FoundBeyond line={row.line} />}
     </>

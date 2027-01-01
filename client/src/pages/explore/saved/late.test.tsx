@@ -121,7 +121,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     async (when) => {
       const { s, p, was } = await onto(lang);
       const answer = when === 'after' ? hold(s, 'create') : null;
-      const d = await openSave(p.user, lang);
+      const d = await openSave(p.user);
       if (when === 'before') await go(p, -1);
       await asNew(p, lang, d);
       if (when === 'after') await go(p, -1);
@@ -145,7 +145,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
 
   it('Back and Forward again: it is the place that was saved, and has the name', async () => {
     const { p } = await onto(lang);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await go(p, 1);
     await asNew(p, lang, d);
@@ -162,7 +162,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     await openOne(p.user, 'Alpha');
     await openOne(p.user, 'Twin');
     await says('Twin · Personal');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await says('Alpha · Personal');
     await asNew(p, lang, d);
@@ -182,7 +182,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
       p,
       pathname + (lang === 'promql' ? `${search}&${look}` : search.replace('&q=', `&${look}&q=`)),
     );
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await go(p, -1);
     await asNew(p, lang, d);
     await noDialog();
@@ -194,7 +194,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     const answer = hold(s, 'create');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await asNew(p, lang, d);
     await go(p, elsewhere(p, 'sandbox'));
     await answer.go();
@@ -210,7 +210,7 @@ describe.each(LANGS)('unit:saved-late %s: saving', (lang) => {
     await openOne(p.user, 'Beta');
     await edit(lang, p, other);
     const answer = hold(s, 'update');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await save(p.user, d);
     await go(p, -2);
     await answer.go();
@@ -315,7 +315,7 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
   it('so it is for a new one: it is saved, and the page is left', async () => {
     const { s, p } = await onto(lang);
     const answer = hold(s, 'create');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await asNew(p, lang, d);
     const boards = toBoards(p);
     await answer.go();

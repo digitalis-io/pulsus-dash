@@ -28,7 +28,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/lineParts.ts` | The parts of a line by their shape, what is lit in it, a terminal's codes, and what was found out of sight |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
-| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
+| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LogFieldsRail`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
 
 The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
 load or a board.
@@ -84,7 +84,7 @@ that makes an edit and says whether it could, and what the source said of the qu
 
 ## The lines in their parts
 
-`LinePartsContext` turns the parts on, for this page alone; a panel's lines are plain. `linePartsOf` cuts a line by shape, without any name built in:
+Lines are coloured here and in the log panels of boards. `LinePartsContext` has what this page's query looks for, which is lit here alone. `linePartsOf` cuts a line by shape, without any name built in:
 
 | Part | Colour |
 |---|---|
@@ -95,10 +95,10 @@ that makes an edit and says whether it could, and what the source said of the qu
 | Words of an error, a status from 500 on behind a request | `level-error`; on light the text's colour, underlined |
 | Found by a text or a pattern of the query (`litOf`) | on `query-value` |
 
-- Together the parts are the line, letter by letter. A line has parts in its first 2,000 letters and about 40 at most.
+- Together the parts are the line, letter by letter. A line that goes on out of sight has parts in its first 2,000 letters and about 40 at most; one that is wrapped or printed, in 8,000 letters and about 600.
 - **A terminal's codes** (`ESC[32m`) stay in the text without any width, so a copy has them. Plain text behind one has the colour that it names.
 - **Found out of sight:** where the first hit lies beyond the letters in sight (`LineRoomContext`), a piece of its surroundings stands at the row's end.
-- Each row has its level's colour at its edge, and errors and warnings a tint. The cards are those of the metrics page (`browse.module.css`), in the hues of VL-030.
+- Each row has its level's colour at its edge, and errors and warnings a tint. The fields, the volume and the lines are sections of the kit ([the skeleton](query-frame.md)), and the tools of the lines stand in their head where there is room (`LogStream`'s `toolsIn`).
 
 The page fills the window from 1,000 px on: only the fields, the lines and many rows of texts scroll.
 
@@ -134,6 +134,7 @@ The page fills the window from 1,000 px on: only the fields, the lines and many 
 - At most the last 31 days are asked for (`isCut`), as the server takes no more.
 - The fields are one grid with one stop for Tab. Arrows, Home and End move; `o` is Only, `x` is Not.
 - Every surface ends at the list's right side, every number and button 6 px before it, and the scroll bar stands 8 px beside it. The values of a field scroll without a bar of their own.
+- The head says how many fields there are, and "2 of 5" when a query has narrowed them (`useOfAll`). The glass opens the search.
 - Under 1,000 px they are a sheet from the bottom (`useNarrow`).
 
 ## What is read, and when

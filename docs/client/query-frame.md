@@ -1,46 +1,90 @@
-# The frame of the query pages
+# The skeleton of the query pages
 
 What metrics, logs and traces share (SRF-093, [T09 §4.12](../../designs/technical/T09-query-editors.md#412-the-frame-of-the-query-pages), [ADR-0105](../../designs/adr/0105-one-frame-for-the-query-pages.md)). How one uses it: [the query pages](../user/query-pages.md).
-The metrics page is in the frame. Logs and traces have `PageSwitch` and `QueryActions` so far.
+Boards are the standard. The query pages are built of the same parts of the kit, so they look like a board without a style of their own.
 
-| Module, in `client/src/pages/explore/browse/` | What it does |
-|---|---|
-| `QueryFrame.tsx` | `QueryFrame`: the search, the actions, the order of the parts, the keys, whether the columns are folded. `Columns`: the four columns |
-| `QueryActions.tsx` | Undo, the columns, Clear, Saved, Save: the one place that has their order |
-| `PageSwitch.tsx` | The switch, in the header through `InTitle` (`shell/PageTitle.tsx`) |
-| `Strip.tsx` | The heads alone: `Strip` in place of the columns, `Tabs` on a phone |
-| `Trays.tsx`, `Tray.tsx`, `TrayList.tsx`, `TrayRow.tsx` | The cards, their sizes and lists ([the PromQL page](prom-page.md)) |
-| `frameContext.ts` | How `Columns` finds the frame |
+## The parts, in `client/src/kit/`
 
-## The contract
+| Part | What it is on a board | On a query page |
+|---|---|---|
+| `Section` | A section: a tray in its hue with the title strip | Each list, the chart, the results |
+| `Panel.module.css`, `panelCard` | The card of a panel, its header, tools and body | A small chart to start from, a message in place of the results |
+| `Bar`, `ChipRow` | The row over a board: what is chosen at the left, the actions at the right | What is asked, and the actions |
+| `FieldChip`, `SetChip` | A variable in the row of filters | A condition, with an × of its own |
+| `QueryField` | The query's field in the panel editor | The text of the query, and what is said of it below |
+| `SearchField` | The search of a variable's values | The box for words |
+| `row.module.css` | | A row lit by its state (`StateEncoding`): failed, slow |
+
+- **A page draws no box and no head.** `--material-card`, `--elevation-card` and the numbered `--section-hue-1` to `-6` belong to the kit. `ci:token-lint` (`kit-surface`) reports them in any other style sheet. Those that drew their own before are listed in
+  `scripts/lib/kitSurfaces.ts`. One that takes the part of the kit has to leave the list: the check fails until it does. None is added.
+- **What is in a section** takes its colour from `--section-hue`, which the section sets.
+- **Something is missing in a part:** give the part an option, and use it on a board too. Don't style it from outside.
+
+A section with a list, and one with a chart:
 
 ```tsx
-<QueryFrame
-  page="metrics"                                  // which of the switch is this one
-  search={{ value, label, onChange }}
-  filters={<ExploreFilters … />}                  // of a board; in sight also when folded
-  actions={{ onUndo, onRedo, onClear, saved, save }}   // null: there is nothing to do, and the button is pale
-  columns={<MyLists … />}                         // draws <Columns columns={{ what, labels, values, functions }} />
-  query={<MyText … />}
-  ref={frame}                                     // frame.current.into(): to the first list, or to the strip
->
-  {result}
-</QueryFrame>
+<Section hue={HUES.label} isFilled title="Fields" count="17 of 40" actions={<MyButton />}>
+  <MyList />        {/* scrolls by itself */}
+</Section>
+
+<Section hue={HUES.result} isFilled isPadded title="Volume" count="6,144 lines">
+  <MyChart />       {/* up to the edge, on the ground that charts paint */}
+</Section>
 ```
 
-- **`columns` is an element, not the four cards.** What is in the cards is known by a component of the page with state of its own, which *Clear* may begin anew without touching the text or the result. It draws `Columns`, which finds the frame by
-  its context.
-- **Each column** is `{ title, said, card }`. `card` is a `Tray`. `said` is what is chosen in it, in a few words read from the text (for PromQL `explore/prom/chosenWords.ts`), and never empty: "none yet", "not grouped", "any". The strip and the
-  tabs show it, and it describes the column's region.
-- **The kinds** of `Tray` are `metric`, `label`, `value` and `function`, whatever the page: they are the colours.
-- **The frame owns the keys** `/`, `\`, Undo and Redo on the window, never in a text field or a dialog. A page in it must not listen for them too.
+| Option of `Section` | What it does |
+|---|---|
+| `hue` | 1 to 6. On the query pages from `browse/hues.ts`, so a kind of list has the same one on each page |
+| `count`, `undo` | Beside the title: how many, and a small button that takes back what narrows them |
+| `actions` | At the right of the strip |
+| `isFolded`, `onToggle` | With `onToggle` it has the arrow |
+| `isFilled` | It has the height that the page gives, and its content scrolls |
+| `isPadded` | Room around the content, as a chart has |
+| `over` | A field over the title, as the search |
 
-## Folding
+## The skeleton, in `client/src/pages/explore/browse/`
 
-`Trays` hides the cards with `<Activity>`: their state and their scroll stay, their effects end, so a list that is folded reads nothing for its rows. The strip is always there on a wide screen, `hidden` while it isn't used: so in the commit the focus is
-still where it was, and can go along. It goes to a list only in the effect after, when the lists have said again how they are entered.
+| Module | What it does |
+|---|---|
+| `ExplorerLayout.tsx` | The order, widths and gaps of all parts: what is asked, the text, the lists at the left, the chart over the results |
+| `QueryActions.tsx` | `QueryBar`: Undo, Clear, Saved, Save, Create alert, Share, Run. The one place that has their order |
+| `ListSection.tsx` | A `Section` with the glass in its head, which opens the search over the title |
+| `Stack.tsx` | Several lists one below the other: folding, and the arrows from one to the next |
+| `Sheet.tsx` | The lists from the bottom, where there is no room beside the results (under 1,000 px) |
+| `useOfAll.ts` | "17 of 40" in the head of a list |
+| `PageSwitch.tsx` | The switch, in the header through `InTitle` (`shell/PageTitle.tsx`) |
+| `Tray.tsx`, `TrayList.tsx`, `TrayRow.tsx` | The lists of the metrics page ([the PromQL page](prom-page.md)) |
+| `Trays.tsx` | Cards beside each other, in the box for a condition |
 
-Folded or not is `pulsus-dash.queryFolded`, the sizes are `pulsus-dash.queryColumns`. Both belong to the device (`state/storageKeys.ts`), not to the address or the person.
+A page, in short:
+
+```tsx
+<ExplorerLayout
+  page="logs"                       // which of the switch is this one
+  of={tenant}                       // another one draws the charts and results anew
+  title="Query"                     // the name of the region of what is asked
+  asked={<MyChips />}               // in controls: ChipRow, SetChip, SearchField
+  actions={{
+    onUndo, onClear,                // null: there is nothing to do, and the button is pale
+    saved, save,                    // the buttons, where the page has them
+    alert: { on },                  // absent: no alert is made here
+    run: { on, isReady, describedBy, ref },
+  }}
+  query={<QueryField … />}          // the text
+  pick={{ label, lists, isOpen, onOpenChange }}   // null: this query has no lists
+  chart={<Section …><MyChart /></Section>}
+  whole={null}                      // in place of chart and results
+>
+  <Section …><MyResults /></Section>
+</ExplorerLayout>
+```
+
+- **Run is pale while the query that is written is the one that shows** (`isReady`). A button that turns pale under the focus gives it to the one before it; `focusRun` does the same for `Escape` in the text. To read the same query again there is
+  **Refresh now** in the header, and the key of the text field.
+- **The search in a head** stays open as long as it holds words, and takes the focus when its button opened it, not when the list comes back with words in it. `Escape` and its × empty it, close it and give the focus back to the button.
+- **How many of how many.** `useOfAll` keeps the names from when nothing was chosen, for one source, time range and attribute. It says "of" only when all that are in the list now were among them. Opened by a link it doesn't know, and says the number alone.
+- **Folding** (`Stack`) is kept as `pulsus-dash.queryFolds` in this browser. While something is searched for none is folded.
+- **Keys** are in `useQueryKeys.ts` for metrics, and in the pages of logs and traces, never in a text field or a dialog.
 
 ## The switch
 
@@ -50,4 +94,5 @@ and the next switch takes the focus.
 
 ## Tests
 
-`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`), `e2e:query-frame` and `e2e:query-switch` (`query-frame.spec.ts`), `golden:prom-page`. A change of `browse/` runs the tests of all three pages.
+`unit:query-frame` (`PromPage.frame.test.tsx`, `chosenWords.test.ts`), `unit:query-switch` (`PageSwitch.test.tsx`: also the order of the actions on all three pages), `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface` (`scripts/token-lint.test.ts`), `e2e:query-frame` and
+`e2e:query-switch` (`query-frame.spec.ts`), `golden:prom-page`, `golden:traces-find`. A change of `browse/` runs the tests of all three pages; a change of a part in the kit runs the goldens of the boards as well.

@@ -1,12 +1,16 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { lintCss, lintTokens } from './token-lint.ts';
+import type { KitSurfaceLists } from './lib/kitSurfaces.ts';
+import { lintCss, lintSurfaces, lintTokens } from './token-lint.ts';
 
 const fixtures = fileURLToPath(new URL('./__fixtures__/token-lint/', import.meta.url));
 const clientRoot = fileURLToPath(new URL('..', import.meta.url));
 
+const NONE = { boxes: [], hues: [] };
+
 async function findings(root: string): Promise<string[]> {
-  const list = await lintTokens(root);
+  // The list is that of the real tree.
+  const list = await (root === clientRoot ? lintTokens(root) : lintTokens(root, NONE));
   return [...new Set(list.map((f) => `${f.rule} ${f.file}:${String(f.line ?? 0)}`))].sort();
 }
 
@@ -118,5 +122,39 @@ describe('unit:shadow-token (VL-004)', () => {
       '.x { box-shadow: 0 2px 6px var(--backdrop); }',
     ).filter((x) => x.rule === 'shadow-token');
     expect(f?.message).toBe('drop shadows come only from the elevation tokens (VL-004)');
+  });
+});
+
+describe('unit:kit-surface (T08 §4.7)', () => {
+  const PAGE = 'src/pages/X.module.css';
+  const BOX = '.x {\n  background: var(--material-card), var(--surface-1);\n}\n';
+  const HEAD = '.x {\n  --hue: var(--section-hue-3);\n}\n';
+  const said = (file: string, text: string, lists: KitSurfaceLists = NONE) =>
+    lintSurfaces([{ file, text }], lists).map((f) => `${f.rule} ${f.file}:${String(f.line ?? 0)}`);
+
+  it('a page draws no card and no head of a section itself', () => {
+    expect(said(PAGE, BOX)).toEqual([`kit-surface ${PAGE}:2`]);
+    expect(said(PAGE, '.x {\n  box-shadow: var(--y, var(--elevation-card));\n}')).toEqual([
+      `kit-surface ${PAGE}:2`,
+    ]);
+    expect(said(PAGE, HEAD)).toEqual([`kit-surface ${PAGE}:2`]);
+  });
+
+  it('the kit does, and whatever is in a section has its hue', () => {
+    expect(said('src/kit/X.module.css', `${BOX}${HEAD}`)).toEqual([]);
+    expect(said(PAGE, '.x { color: var(--section-hue, var(--accent)); }')).toEqual([]);
+  });
+
+  it('who is listed may, each for its own, and only as long as it does', () => {
+    expect(said(PAGE, BOX, { boxes: [PAGE], hues: [] })).toEqual([]);
+    expect(said(PAGE, HEAD, { boxes: [], hues: [PAGE] })).toEqual([]);
+    expect(said(PAGE, HEAD, { boxes: [PAGE], hues: [] })).toEqual([
+      `kit-surface ${PAGE}:2`,
+      `kit-surface ${PAGE}:0`,
+    ]);
+    expect(said(PAGE, '.x { color: var(--text); }', { boxes: [PAGE], hues: [] })).toEqual([
+      `kit-surface ${PAGE}:0`,
+    ]);
+    expect(lintSurfaces([], { boxes: [PAGE], hues: [] })).toHaveLength(1);
   });
 });

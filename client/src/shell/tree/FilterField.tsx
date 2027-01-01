@@ -31,9 +31,9 @@ export function FilterField({
   text: string;
   /** What was found; null: nothing is looked for. */
   count: number | null;
-  /** It lies over the Boards row, and takes the focus as it opens. */
+  /** It lies over the row of a title, and takes the focus as it opens. */
   over?: boolean;
-  /** Asked as it opens: whether it takes the focus; absent: only `over`. */
+  /** Asked as it opens: whether it takes the focus; absent: `over` does. */
   takesFocus?: () => boolean;
   /** What the empty field says. */
   hint?: string;
@@ -54,7 +54,7 @@ export function FilterField({
   }, [announce, now]);
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current as HTMLInputElement);
-  const isWanted = useRef(() => over || takesFocus?.() === true);
+  const isWanted = useRef(() => takesFocus?.() ?? over);
   useLayoutEffect(() => {
     if (isWanted.current()) input.current?.focus();
   }, []);

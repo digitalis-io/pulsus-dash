@@ -44,6 +44,8 @@ describe('unit:traces-find-page', () => {
 
   it('a place, failed only, the slowest: four presses to the slowest failed request of one place', async () => {
     const { user, query, router } = await open();
+    // What the list is by comes of the data.
+    await screen.findByRole('region', { name: /^How each/ });
     await user.click(await list().findByRole('button', { name: /^made-up-fraud/ }));
     expect(query()).toBe('{ resource.service.name = "made-up-fraud" }');
     await user.click(screen.getByRole('button', { name: 'Failed only' }));
@@ -58,6 +60,23 @@ describe('unit:traces-find-page', () => {
     expect(all).toBeInTheDocument();
     await user.click(traces().getAllByRole('link')[0] ?? document.body);
     expect(router.state.location.pathname).toMatch(/\/query\/traceql\/trace\/[0-9a-f]{32}$/);
+  });
+
+  it('a condition narrows the list: its head says of how many', async () => {
+    const { user } = await open('&by=name');
+    const part = await screen.findByRole('region', { name: /^How each/ });
+    const head = () => part.querySelector('[class*="sectionCount"]')?.textContent ?? '';
+    await waitFor(() => {
+      expect(head()).toMatch(/^\d+$/);
+    });
+    const all = head();
+    await user.type(
+      screen.getByRole('textbox', { name: /^Find by words/ }),
+      'service.name:made-up-fraud{Enter}',
+    );
+    await waitFor(() => {
+      expect(head()).toMatch(new RegExp(`^\\d+ of ${all}$`));
+    });
   });
 
   it('the value that is chosen stays among the others; another takes its place, and once more takes it out', async () => {

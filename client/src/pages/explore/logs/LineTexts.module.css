@@ -228,8 +228,9 @@
   display: none;
 }
 
+/* As everything that is said of the query; its field has the mark. */
 .note[data-wrong] {
-  color: var(--level-warn);
+  color: var(--text);
 }
 
 /* The choice and × in one line, the fields below. */

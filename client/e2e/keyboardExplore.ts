@@ -471,9 +471,17 @@ export async function logqlLoop(s: Script): Promise<void> {
     await s.focus('textbox "LogQL query"');
     await press('End');
     await press('Shift+Enter');
+    // Nothing else is written than what shows, so Run is pale, and the button before it has the focus.
+    await press('Escape');
+    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
+    await s.focus('textbox "LogQL query"');
+    await press('End');
+    await press('Space');
     await press('Escape');
     await expect(page.getByRole('button', { name: 'Run' })).toBeFocused();
     await s.on('button "Run"');
+    await expect(page.getByRole('button', { name: 'Run' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Share' })).toBeFocused();
 
     await s.on('slider "Crosshair: Log volume"', 'ArrowRight');
 
@@ -576,8 +584,9 @@ export async function logqlLoop(s: Script): Promise<void> {
     await s.on('button "Undo"');
     await expect.poll(q).toBe('{service_name="stub"} | json | status!="504"');
     await expect(rows).toHaveCount(30);
-    await s.on('searchbox "Find a field"');
-    await press('Tab');
+    await s.on('button "Find a field"');
+    await expect(page.getByRole('searchbox', { name: 'Find a field' })).toBeFocused();
+    await press('ArrowDown');
     await press('ArrowDown');
     await press('x');
     await expect.poll(q).toBe('{service_name="stub", level!="info"} | json | status!="504"');

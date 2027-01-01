@@ -1,19 +1,9 @@
-.header,
 .toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-control);
-}
-
-.lang {
-  padding: 0 var(--space-2);
-  border: var(--border-hairline) solid var(--hairline);
-  border-radius: var(--radius-tag);
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
 }
 
 .picker {
@@ -97,11 +87,6 @@
   container: bars-note-slot / inline-size;
 }
 
-.hint {
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-}
-
 .statusRow {
   display: flex;
   align-items: center;
@@ -135,55 +120,6 @@
   font-size: var(--font-size-sm);
 }
 
-/* Explore › Logs: the results column, its width the run's (plan #66 Part C §3.9). */
-.results {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-/* The Log lines card's list: a fixed height the stream virtualises in (plan #66 Part C §3.11). */
-.streamHost {
-  height: var(--size-log-stream);
-  min-height: 0;
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--size-target-min);
-  padding: 0 var(--space-3);
-  border: var(--border-hairline) solid var(--hairline);
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--font-size-sm);
-}
-
-.chip[data-selected] {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.chip[data-focus-visible] {
-  outline: var(--size-focus-ring) solid var(--focus);
-  outline-offset: var(--size-focus-offset);
-}
-
-.sent {
-  min-width: 0;
-  max-width: 50%;
-  overflow: hidden;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .chartHost {
   position: relative;
   min-width: 0;
@@ -194,11 +130,6 @@
   display: grid;
   place-items: center;
   height: var(--size-chart);
-}
-
-/* The bar chart (#173 Part 3b §4.4): a chart's height, and the meter's line under it. */
-.bars {
-  height: calc(var(--size-chart) + var(--size-control));
 }
 
 .shimmer {

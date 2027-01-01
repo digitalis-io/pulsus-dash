@@ -384,14 +384,18 @@ describe('unit:log-page the fields', () => {
 
   it('finds a field, more fields too', async () => {
     await open(Q);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a field' }), {
-      target: { value: 'rar' },
-    });
+    // The glass in the head opens the field; Escape closes it and gives the focus back.
+    await press('Find a field');
+    const find = screen.getByRole('searchbox', { name: 'Find a field' });
+    expect(find).toHaveFocus();
+    fireEvent.change(find, { target: { value: 'rar' } });
     expect(within(grid()).getByRole('button', { name: /^rare ?x/ })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Find a field' }), {
-      target: { value: 'zzz' },
-    });
+    fireEvent.change(find, { target: { value: 'zzz' } });
     expect(screen.getByText('No field matches “zzz”')).toBeInTheDocument();
+    fireEvent.keyDown(find, { key: 'Escape' });
+    expect(screen.queryByText('No field matches “zzz”')).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Find a field' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Find a field' })).toHaveFocus();
   });
 
   it('is one stop for Tab, with arrows, o and x', async () => {

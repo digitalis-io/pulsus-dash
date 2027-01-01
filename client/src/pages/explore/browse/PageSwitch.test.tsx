@@ -91,16 +91,24 @@ describe('unit:query-switch', () => {
 });
 
 describe('unit:query-switch the order of the actions', () => {
-  const ORDER = ['Undo', 'Clear', 'Saved queries', /^Save\b(?! changes)/];
+  const ORDER = [
+    'Undo',
+    'Clear',
+    'Saved queries',
+    /^Save\b(?! changes)/,
+    'Create alert',
+    'Share',
+    'Run',
+  ];
   for (const p of PAGES)
-    it(`${p.path}: Undo, Clear, Saved, Save`, async () => {
+    it(`${p.path}: Undo, Clear, Saved, Save, Create alert, Share, Run`, async () => {
       renderApp(`/t/demo/query/${p.path}?${TIME}&q=${encodeURIComponent(p.q)}`);
       const clear = await screen.findByRole('button', { name: 'Clear' });
       expect(clear).toBeEnabled();
-      const main = within(screen.getByRole('main'));
+      const main = within(screen.getByRole('group', { name: 'Actions' }));
       const there = ORDER.flatMap((name) => main.queryAllByRole('button', { name }).slice(0, 1));
-      // Traces can't be saved yet.
-      expect(there).toHaveLength({ promql: 4, logql: 4, traceql: 2 }[p.path]);
+      // Traces can't be saved yet, and no alert is made of them.
+      expect(there).toHaveLength({ promql: 7, logql: 7, traceql: 4 }[p.path]);
       for (const [i, b] of there.slice(1).entries())
         expect(
           (there[i] as HTMLElement).compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,

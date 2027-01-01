@@ -65,8 +65,11 @@ export const promqlTheme = EditorView.theme({
     textUnderlineOffset: 'var(--space-1)',
   },
   // What a click has just changed (T09 §4.10).
-  // The words keep their contrast on the wash; the line makes it seen.
-  '.cm-lit': { backgroundColor: 'var(--accent-wash)', boxShadow: LIT_LINE },
+  // The words keep their contrast on the wash, which lies on the lightest ground; the line makes it seen.
+  '.cm-lit': {
+    background: 'linear-gradient(var(--accent-wash), var(--accent-wash)), var(--surface-1)',
+    boxShadow: LIT_LINE,
+  },
   '.cm-tooltip': {
     background: 'var(--surface-2)',
     color: 'var(--text)',

@@ -21,6 +21,7 @@ import browse from '../../explore/browse/browse.module.css';
 import frame from '../../explore/browse/frame.module.css';
 import { HUES } from '../../explore/browse/hues';
 import { ListSection } from '../../explore/browse/ListSection';
+import { useOfAll } from '../../explore/browse/useOfAll';
 import { MiniLine } from '../../explore/browse/MiniLine';
 import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
@@ -29,7 +30,7 @@ import { Failed, Slow } from './Reading';
 import { nameOf, notesWords, percent, rate } from './said';
 import { notesOf, type Found } from './useFind';
 import { goRows } from './useRow';
-import type { Uncounted } from './asks';
+import { ANY, type Uncounted } from './asks';
 import styles from './FindPage.module.css';
 
 /** More rows than a person looks through; the rest comes when it is asked for. */
@@ -40,6 +41,8 @@ export interface GroupListProps {
   readonly found: Pick<Found, 'groups' | 'groupsState' | 'before' | 'beforeIs' | 'isLong'>;
   /** Null while it isn't known yet. */
   readonly by: TraceAttribute | null;
+  /** The time as it is written. */
+  readonly range: string;
   readonly splits: Splits | null;
   /** Attributes that steps or where they ran have. */
   readonly fields: readonly FieldGroup[] | null;
@@ -113,6 +116,19 @@ export function GroupList(p: GroupListProps): JSX.Element {
     </li>
   );
 
+  const keys = useMemo(
+    () =>
+      groups === null || groups.completeness.truncated
+        ? null
+        : groups.rows.flatMap((g) => (g.values[0] == null ? [] : [JSON.stringify(g.values[0])])),
+    [groups],
+  );
+  const nValues = useOfAll({
+    of: `${p.range}|${words}`,
+    keys,
+    isAll: groups?.asked === ANY && !state.isOld,
+  });
+
   const title = (key: string, text: string, state?: string) => (
     <li key={key}>
       <h3
@@ -132,6 +148,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
     <ListSection
       hue={HUES.label}
       title={<ByMenu {...p} words={words} />}
+      count={uncounted === null && !found.isLong ? nValues : null}
       aria-label={by === null ? tf('by.title') : tf('list.name', { by: words })}
       data-old={state.isOld ? '' : undefined}
       data-groups=""
