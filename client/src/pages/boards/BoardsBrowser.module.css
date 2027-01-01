@@ -388,7 +388,7 @@
   white-space: nowrap;
 }
 
-/* A phone has room for the name and the day of the last change, or where a match is. */
+/* A phone has room for the day, not for the time. */
 @media (width < 480px) {
   .find {
     flex-basis: 100%;
@@ -406,23 +406,8 @@
   }
 
   .adders > * > [aria-hidden='true'],
-  .time,
-  .lead {
+  .time {
     display: none;
-  }
-
-  .by,
-  .table[data-found] .date {
-    display: none;
-  }
-
-  .name,
-  .table[data-found] .name {
-    width: 50%;
-  }
-
-  .place {
-    width: auto;
   }
 }
 
@@ -439,14 +424,25 @@
   }
 }
 
-/* Deleted boards without room for the columns: below the name where it was, then when and by whom. */
+/* A list without room for its columns: below the name where the board is or was, then when and by whom. */
 .room {
-  container: deleted / inline-size;
+  container: room / inline-size;
 }
 
-@container deleted (width < 960px) {
+.rows[data-wide] {
+  container: rows / inline-size;
+}
+
+/* A list without places needs less room: until then there are no “rows” that the rules below could ask. */
+@container room (width < 752px) {
+  .rows {
+    container: rows / inline-size;
+  }
+}
+
+@container rows (width < 960px) {
   /* Only for screen readers. */
-  .table[data-deleted] thead {
+  .table.table thead {
     position: absolute;
     display: block;
     width: var(--border-hairline);
@@ -455,7 +451,7 @@
     clip-path: inset(50%);
   }
 
-  .table[data-deleted] tbody tr {
+  .table.table tbody tr {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -463,45 +459,77 @@
     padding: var(--space-1) 0 var(--space-1) var(--space-6);
   }
 
-  .table[data-deleted] tbody tr + tr {
+  /* The first line ends after the name and the button. */
+  .table.table tbody tr::after {
+    flex: 1 0 100%;
+    content: '';
+  }
+
+  .table.table tbody tr + tr {
     border-top: var(--border-hairline) solid var(--hairline);
   }
 
-  .table[data-deleted] tbody tr:hover {
+  .table.table tbody tr:is(:hover, [data-menu]) {
     background: var(--surface-hover);
   }
 
-  .table[data-deleted] tbody td {
+  .table.table tbody tr:first-child {
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  .table.table tbody tr:last-child {
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+  }
+
+  .table.table tbody tr:only-child {
+    border-radius: var(--radius-md);
+  }
+
+  .table.table tbody td {
     display: block;
     height: auto;
     border: 0;
     background: none;
   }
 
-  .table[data-deleted] :is(.name, .place, .date, .by, .actions) {
+  /* The row that Enter opens, all of it. */
+  .browser:has(input:focus) .table[data-found] tbody tr:first-child {
+    background: var(--accent-wash);
+    box-shadow: inset var(--space-0-5) 0 0 var(--accent);
+  }
+
+  .browser:has(input:focus) .table[data-found] tbody tr:first-child td {
+    background: none;
+  }
+
+  .browser:has(input:focus) .table[data-found] tbody tr:first-child td:first-child {
+    box-shadow: none;
+  }
+
+  .table.table :is(.name, .place, .date, .by, .actions) {
     width: auto;
   }
 
-  .table[data-deleted] .name {
+  .table.table .name {
     flex: 1 1 0;
     margin-left: calc(0px - var(--space-6));
   }
 
-  .table[data-deleted] .actions {
+  .table.table .actions {
     flex: none;
   }
 
-  .table[data-deleted] .place {
+  .table.table .place {
     flex: 1 0 100%;
     order: 1;
   }
 
-  .table[data-deleted] :is(.date, .by) {
+  .table.table :is(.date, .by) {
     flex: none;
     order: 1;
   }
 
-  .table[data-deleted] .by {
+  .table.table .by {
     flex: 0 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -509,22 +537,22 @@
   }
 
   /* As text after its picture: it goes on in the next line, and is never cut. */
-  .table[data-deleted] .was {
+  .table.table .was {
     row-gap: 0;
   }
 
-  .table[data-deleted] .way {
+  .table.table :is(.way, .placeLink) {
     display: block;
     overflow-wrap: anywhere;
     white-space: normal;
   }
 
-  .table[data-deleted] .way > :first-child {
+  .table.table :is(.way, .placeLink) > :first-child {
     display: inline-block;
     vertical-align: middle;
   }
 
-  .table[data-deleted] :is(.lead, .last) {
+  .table.table :is(.lead, .last) {
     display: inline;
     white-space: normal;
   }
