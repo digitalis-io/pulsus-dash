@@ -26,6 +26,7 @@ export const USER_KEYS = [
   'pulsus-dash.boardTree.view',
   'pulsus-dash.alerts.ownerTeam',
   'pulsus-dash.editor.splits',
+  'pulsus-dash.logTextCase',
   'pulsus-dash.traceShown',
   'pulsus-dash.engine-failed',
   'pulsus-dash.engine-failed-reason',

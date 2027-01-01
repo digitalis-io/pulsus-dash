@@ -1,5 +1,5 @@
 /**
- * The parts of the query as chips (SRF-081), read from its text as that is typed. A press on a chip turns it into its
+ * The parts of the query as chips (SRF-081), read from its text as that is typed; its texts are rows (`LineTexts.tsx`). A press on a chip turns it into its
  * opposite, × takes it away; what can't be changed so says why.
  */
 import { memo, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -25,7 +25,10 @@ export interface LogChipsProps {
 export const LogChips = memo(function LogChips(p: LogChipsProps): JSX.Element | null {
   const text = useDraftText(p.draft);
   const chips = useMemo(
-    () => chipsOf(text).map((c) => ({ ...c, words: levelWords(c, p.level) ?? c.words })),
+    () =>
+      chipsOf(text)
+        .filter((c) => c.kind !== 'text')
+        .map((c) => ({ ...c, words: levelWords(c, p.level) ?? c.words })),
     [text, p.level],
   );
   if (chips.length === 0) return null;

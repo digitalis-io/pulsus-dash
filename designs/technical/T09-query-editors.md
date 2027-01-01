@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2027-01-01 |
+| **Version** | 1.43-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -86,7 +86,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
-| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019, T09-029 | `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `e2e:log-line-texts`: text in the lines; `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.4 (`kind: cardinality`) | `itest:suggest-cardinality`: a seeded metric with 3.2k series, 2.9k from `pod`, returns `pod` as the largest entry with its count |
@@ -716,6 +716,19 @@ wait. Each word taken otherwise than it may have been meant MUST carry the reaso
 
 Tests: `unit:logql-reader`, `unit:log-page`.
 
+#### T09-029 — Text in the lines is a row that is changed where it stands
+**MUST** — Each filter of the line MUST be a row, read from the query's text: a choice (contains, matches the pattern, has an IP address, and the opposite of
+each), its texts, of which one is enough, and whether capitals count. A change of a row MUST change only its sign and its texts, in the quotes they had, and
+each that runs is one step of Undo.
+
+1. **Capitals** that don't count are written as `(?i)` before the escaped text or the pattern, and read back as that. What was chosen as a pattern stays one while the page is open, though it reads like a text.
+2. **What no choice says exactly stays as written** and runs: a sign that the source doesn't know (`|>`), a variable, `word(…)`, texts and addresses in one filter, `(?i)` in some texts only. Such a row can be taken away, and where its opposite is
+   certain be turned into that.
+3. **A new row** goes behind the texts that are there and before the parsers, and after a stage that changes the line. Rows behind such a stage say that they look at the changed line.
+4. **What is surely wrong** in a pattern or an address, and an empty text, MUST be said at its field while it is typed, and MUST NOT be sent; what was typed stays. What isn't known to be wrong is sent, and the source's answer stands at the row when it is certain which one it is about.
+
+Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `e2e:log-line-texts`.
+
 ### 4.11 Trace queries by controls: the text is the truth
 
 The find page of traces has a control for every task ([SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language)) and shows the TraceQL text below them. As on the log page (§4.10) the text
@@ -884,7 +897,7 @@ sent (#63 Part C).
 **MUST** — Matcher regexes MUST be screened before run, and a regex that fails the screen MUST be a
 diagnostic, not a run error. Until the WASM crates land, the screen is a TS check for the constructs
 RE2 rejects (lookaround, backreferences, possessive quantifiers); with them, `pulsus-re2`'s compile
-budget in the editor worker, the same bound PulsusDB applies.
+budget in the editor worker, the same bound PulsusDB applies. For text in the lines this is T09-029 item 4.
 
 ## 9. Failure modes & degradation
 
@@ -1009,3 +1022,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.40-rc | 2027-01-01 | T09-022: one's own changes are known after the page is left; when a page counts as left |
 | 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
 | 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
+| 1.43-rc | 2027-01-01 | New T09-029: text in the lines as rows; T09-016 refers to it |

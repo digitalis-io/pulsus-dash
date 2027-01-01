@@ -1,6 +1,6 @@
 /**
- * The query of the log page: the search box with the parts of the query as chips, and always the LogQL text under them
- * (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
+ * The query of the log page: the search box with the parts of the query as chips, a row for each text in the
+ * lines, and always the LogQL text under them (SRF-081). What couldn't be done as asked is said below, with a way out where there is one.
  */
 import { useId, type JSX, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Diagnostic, LogSource } from '../../../editor/lang/types';
@@ -16,6 +16,7 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { IconButton } from '../../../kit/IconButton';
 import { QueryFallback } from '../QueryFallback';
+import { LineTexts } from './LineTexts';
 import styles from './LogBox.module.css';
 import { LogChips } from './LogChips';
 import { LogSearchBox, type LogSearchBoxHandle, type LogSearchBoxProps } from './LogSearchBox';
@@ -24,7 +25,8 @@ export interface LogQueryBarProps {
   readonly box: Omit<LogSearchBoxProps, 'ref' | 'onBack'>;
   readonly boxRef: RefObject<LogSearchBoxHandle | null>;
   readonly draft: Draft;
-  readonly onEdit: (e: Edit) => void;
+  /** False when it couldn't be made. */
+  readonly onEdit: (e: Edit) => boolean;
   readonly notices: readonly Notice[];
   /** Puts a name in place of the one that was typed. */
   readonly onNear: (n: Notice, name: string) => void;
@@ -115,6 +117,7 @@ export function LogQueryBar({
           )}
         </div>
       </div>
+      <LineTexts draft={p.draft} onEdit={p.onEdit} diagnostics={p.diagnostics} />
       <div className={cx(styles['text'])}>
         <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>
         {Editor !== null && p.source !== null ? (

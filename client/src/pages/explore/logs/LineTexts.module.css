@@ -1,0 +1,282 @@
+/* Text in the lines (T09-029): rows whose columns are in line with each other. */
+.texts {
+  display: grid;
+  grid-template-columns:
+    auto max-content minmax(min(calc(var(--space-16) * 4), 100%), max-content)
+    repeat(3, max-content) 1fr;
+  row-gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-2) var(--space-3);
+}
+
+.row {
+  --hue: var(--query-gauge);
+
+  display: grid;
+  grid-column: 1 / -2;
+  grid-template-columns: subgrid;
+  column-gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.row[data-kind='pattern'] {
+  --hue: var(--query-function);
+}
+
+.row[data-kind='address'] {
+  --hue: var(--query-label);
+}
+
+/* What is looked for, by its colour; crossed out when lines with it are left out. */
+.sign {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--size-control);
+  height: var(--size-target-min);
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  color: var(--hue);
+  font: var(--font-weight-semibold) var(--font-size-xs) / 1 var(--font-mono);
+  font-variant-ligatures: none;
+}
+
+.sign::before {
+  position: absolute;
+  inset: 0;
+  background: currentcolor;
+  content: '';
+  opacity: var(--opacity-tint-header);
+}
+
+.row[data-not] .sign::after {
+  position: absolute;
+  width: 100%;
+  height: var(--size-chart-line);
+  background: currentcolor;
+  content: '';
+  rotate: -40deg;
+}
+
+.choice {
+  min-width: calc(var(--space-16) * 2.5);
+}
+
+.byHand {
+  color: var(--text-muted);
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.or {
+  color: var(--text-muted);
+}
+
+/* As wide as its text. */
+.input {
+  flex: 1;
+  field-sizing: content;
+  min-width: calc(var(--space-16) * 2);
+  max-width: 100%;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+  border: var(--border-hairline) solid var(--border-field);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-variant-ligatures: none;
+}
+
+.input::placeholder {
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  opacity: 1;
+}
+
+.input:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--level-warn);
+}
+
+.source {
+  min-width: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  font-variant-ligatures: none;
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.changed {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.more {
+  display: contents;
+}
+
+.more:not(:has(*)) {
+  display: block;
+}
+
+.tool,
+.remove,
+.add {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-control);
+  height: var(--size-control);
+  padding: 0 calc(var(--space-1) + var(--space-0-5));
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+.add {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-inline-start: calc((var(--space-1) + var(--space-0-5)) * -1);
+}
+
+:is(.tool, .add) > span {
+  width: calc(var(--size-icon) * 0.75);
+  height: calc(var(--size-icon) * 0.75);
+}
+
+.tool:hover,
+.remove:hover,
+.add:hover:not([aria-disabled='true']) {
+  background: var(--row-hover);
+  color: var(--text);
+}
+
+.add[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.tool[aria-pressed='true'] {
+  background: var(--accent-wash);
+  color: var(--accent);
+}
+
+/* Off, it says that the letters' size doesn't matter. */
+.case[aria-pressed='false'] {
+  text-decoration: line-through;
+}
+
+.tool:focus-visible,
+.remove:focus-visible,
+.add:focus-visible {
+  outline: var(--size-focus-ring) solid var(--focus);
+  outline-offset: 0;
+}
+
+.note {
+  grid-column: 3 / -1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.note:empty {
+  display: none;
+}
+
+.note[data-wrong] {
+  color: var(--level-warn);
+}
+
+/* The choice and × in one line, the fields below. */
+@container (width < 700px) {
+  .texts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+
+  .row {
+    grid-column: 1;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    row-gap: var(--space-1);
+  }
+
+  .row > :is(.case, .remove) {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .row > .remove {
+    grid-column: 4;
+    justify-self: end;
+  }
+
+  .fields {
+    grid-row: 2;
+    grid-column: 1 / 4;
+  }
+
+  .more > .tool {
+    grid-row: 2;
+    grid-column: 4;
+    align-self: end;
+  }
+
+  .note {
+    grid-row: 3;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (width < 700px) {
+  /* 16 px: a smaller field makes a phone zoom in. */
+  .input {
+    height: calc(var(--size-control) + var(--space-2));
+    font-size: var(--font-size-lg);
+  }
+
+  .tool,
+  .remove,
+  .add {
+    min-width: calc(var(--size-control) + var(--space-2));
+    height: calc(var(--size-control) + var(--space-2));
+  }
+}
+
+@media (forced-colors: active) {
+  .tool[aria-pressed='true'] {
+    border: var(--border-hairline) solid CanvasText;
+  }
+}
