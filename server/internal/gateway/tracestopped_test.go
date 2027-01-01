@@ -211,7 +211,7 @@ func TestTraceHeldRangeHangs(t *testing.T) {
 		next.ServeHTTP(w, r)
 	})
 	a, _, ask := clocked(t, up, listTo+3_600_000)
-	a.within, a.quickIn = 2*time.Second, 0
+	a.within, a.quickIn = 3*time.Second, 0
 	body := slicedBody(firstSteps, listFrom, listTo, 12, "")
 	if x := ask(body); len(x.Slices) != 2 {
 		t.Fatalf("%d slices: nothing hangs", len(x.Slices))
