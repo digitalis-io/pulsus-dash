@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.84-rc · 2027-01-01 |
+| **Version** | 1.89-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -1669,7 +1669,7 @@ visible event, which may be below the retention floor (T11-010).
   changed, so an answer with a diff masks it again.
 - *Address.* `ip` MUST be the client's address as the sign-in counts it (ADR-0089): the peer's, or behind a listed proxy the last forwarded one that isn't a proxy. An address that a client can choose MUST NOT be stored, so there is none while
   `server.trusted_proxies` isn't set; commands and the server's own work have none.
-- *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
+- *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every minute, and when it stops: for each action an entry for each of the ten people or tokens with the most (those refused for coming too soon MUST NOT push out others), and one for
   all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
@@ -2757,3 +2757,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
 | 1.84-rc | 2027-01-01 | Migration 58: §4.3 `saved_queries.lang` takes `traceql` |
+| 1.89-rc | 2027-01-01 | #992: T11-017 refused attempts are written every minute |

@@ -40,7 +40,7 @@ There is none while the setting isn't there, since the peer may then be a proxy 
 ## Refused attempts
 
 A wrong password, a token that isn't good and a role that isn't enough are in the log, but never one by one: an entry takes the one lock of the organisation, which whoever has no right to anything must not hold. So `auditlog.Gatherer` counts them in
-memory (`Note`: a mutex and a map, no request waits for more) and writes a few entries every 5 minutes, and when the server stops. Each server writes its own. The lines in the server's log stay as they are.
+memory (`Note`: a mutex and a map, no request waits for more) and writes a few entries every minute (`gatherEvery`), none if there was nothing, and when the server stops. Each server writes its own. The lines in the server's log stay as they are.
 
 | Action | Counted | `resource_id` | Actor |
 |---|---|---|---|
@@ -49,12 +49,12 @@ memory (`Note`: a mutex and a map, no request waits for more) and writes a few e
 | `access.refused` | what is logged as `permission_denied`: the missing permission, or `token.not_allowed` for a route closed to tokens | the organisation's | who, with their token |
 
 - **Nothing that was typed or sent is kept.** An e-mail or a token that nobody has counts with all others as unknown.
-- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most. `throttled` and `token.throttled` count only between those with equally many others: they are answered from memory, so anybody can send enough of them to hide somebody. The unknown count as one of them.
+- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most each time, so 47,520 a day for each server if all three kinds of refusals go on without a pause, from more than ten each. `throttled` and `token.throttled` count only between those with equally many others: they are answered from memory, so anybody can send enough of them to hide somebody. The unknown count as one of them.
 - **`diff`** is `count`, `from` and `to` (epoch ms), `reasons` with how many of each, `addresses`, `moreAddresses` and `others`, which is how many people or tokens the entry is of when it is of all others. `ip` is set if everything came from one address.
 - **Addresses:** 32 are kept for each person or token, by the "space saving" count: each with more than 1/32 of their refusals is among them, an IPv6 one as its `/64`. The entry has the ten with the highest `atLeast`, which is how many came from
   each for certain. So however many addresses somebody uses, the memory stays small, and it is bounded by the people and tokens that there are.
 - **An attempt that is refused from memory** doesn't ask the database who it was for. It counts for the user if an attempt on this server has found them since it started, else as unknown.
-- **If writing fails** the counts are in the next write. Before that the gatherer looks, under the log's lock, whether the entries are there after all, since the answer to the commit may have been lost: so none is there twice. A crash loses up to 5 minutes.
+- **If writing fails** the counts are in the next write. Before that the gatherer looks, under the log's lock, whether the entries are there after all, since the answer to the commit may have been lost: so none is there twice. A write has 30 s, so it has ended before the next is due. An entry covers a minute, or more after writes that failed: `from` and `to` are the first and the last refusal, and the entry's own time is when it was written. A crash loses up to a minute.
 - **When the server stops** it writes at once, beside the requests that still run, and once more after them, both within `server.shutdown_grace` and 5 seconds each. If that fails, the log says `audit_refusals_not_written`.
 
 ## The chain

@@ -138,7 +138,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 
 ## Refused attempts
 
-`sign_in.refused`, `token.refused` and `access.refused` (the role wasn't enough) each sum up some minutes: one entry for each of the ten people or tokens with the most refusals, those that only came too soon last, and one for all others. They are written every 5 minutes by each server.
+`sign_in.refused`, `token.refused` and `access.refused` (the role wasn't enough) each sum up a minute, or more if the log couldn't be written for a while: one entry for each of the ten people or tokens with the most refusals, those that only came too soon last, and one for all others. Each server writes them every minute, if there are any; `at` is when it did, `from` and `to` are the first and the last refusal.
 
 ```sh
 api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&change=access" |
@@ -152,7 +152,7 @@ api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&change=access" |
 The `values` of such an entry, here 412 attempts for one user from one address:
 
 ```text
-{"count": 412, "from": 1798361700000, "to": 1798361990000, "reasons": {"failed": 9, "throttled": 403},
+{"count": 412, "from": 1798361700000, "to": 1798361749000, "reasons": {"failed": 3, "throttled": 409},
  "addresses": [{"address": "192.0.2.7", "atLeast": 412}], "moreAddresses": false}
 ```
 
