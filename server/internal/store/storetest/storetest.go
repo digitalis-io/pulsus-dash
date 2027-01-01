@@ -137,6 +137,9 @@ func newDB(t testing.TB, c Cluster, options string) *TestDB {
 	t.Cleanup(func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+		if got := unlistedActions(t, withUserDB(t, c.SuperURL, "", name)); got != nil {
+			t.Errorf("%s: actions in the audit log that core.AuditActions doesn't have: %v", c.Name, got)
+		}
 		dc, err := pgx.Connect(cctx, c.SuperURL)
 		if err != nil {
 			t.Errorf("%s: cleanup connect: %v", c.Name, err)

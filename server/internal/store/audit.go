@@ -63,10 +63,16 @@ func (t *OrgTx) UserEvents(ctx context.Context) ([]UserEvent, error) {
 }
 
 // AppendAudit appends ev to the organisation's hash chain inside the caller's transaction
-// (T11-017): it takes the organisation's audit lock (AuditLocked reports it from then on),
+// (T11-017): it masks the e-mail addresses in the diff (core.MaskAuditDiff), takes the organisation's audit lock (AuditLocked reports it from then on),
 // reads the chain head, stamps at strictly after the previous event, inserts the row and moves
 // the head. A rollback undoes both. It returns the event as stored.
 func (t *OrgTx) AppendAudit(ctx context.Context, ev core.AuditEvent) (core.AuditEvent, error) {
+	// What needs no lock comes before it: every other change of the organisation waits for that.
+	diff, err := core.MaskAuditDiff(ev.ResourceKind, ev.Diff)
+	if err != nil {
+		return ev, fmt.Errorf("store: %w", err)
+	}
+	ev.Diff = diff
 	t.auditLocked = true
 	if err := t.q.AuditLock(ctx, pgUUID(t.org)); err != nil {
 		return ev, fmt.Errorf("store: audit lock: %w", err)

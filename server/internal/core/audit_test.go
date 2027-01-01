@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// MaskAuditDiff (T11-017): the addresses of a contact point go by their place, whatever their form and however the patch is cut; in every
+// unit:audit-mask (T11-017): the addresses of a contact point go by their place, whatever their form and however the patch is cut; in every
 // other diff an address goes by its look, and nothing else changes.
 func TestMaskAuditDiff(t *testing.T) {
 	const m = `"[redacted-email]"`
