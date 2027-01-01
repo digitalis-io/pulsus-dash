@@ -33,6 +33,7 @@ import { useFindParams } from '../../../state/useFindParams';
 import { whyWords } from '../../../traces/query/chips';
 import type { Edit } from '../../../traces/query/edit';
 import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
+import { PageSwitch } from '../../explore/browse/PageSwitch';
 import { likedSplit, likeSplit } from '../one/liked';
 import {
   asked,
@@ -325,6 +326,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
 
   return (
     <div className={cx(styles['page'])} data-find-page="">
+      <PageSwitch page="traces" />
       <QueryCard
         scope={scope}
         reading={drafted}

@@ -237,10 +237,13 @@ func (s *Source) answer(read *Read, r *http.Request) answer {
 	case "log labels", "log numbers", "log values", "tags", "tag values":
 		return s.w.other(read)
 	}
+	s.mu.Lock()
 	if read.To.IsZero() {
 		read.To = s.o.Now()
 	}
+	s.mu.Unlock()
 	var sels []selector
+	byPattern := false
 	for _, m := range read.Match {
 		ms, ok := matchersOf(m)
 		if !ok {
@@ -250,13 +253,16 @@ func (s *Source) answer(read *Read, r *http.Request) answer {
 		if read.Kind == "names" {
 			own = metricName
 		}
-		read.Found = read.Found || slices.ContainsFunc(ms, func(m matcher) bool { return m.name == own && m.op == "=~" })
+		byPattern = byPattern || slices.ContainsFunc(ms, func(m matcher) bool { return m.name == own && m.op == "=~" })
 		sel, err := s.w.selectorOf(ms)
 		if err != nil {
 			return answer{status: http.StatusUnprocessableEntity, cost: costInMemory}
 		}
 		sels = append(sels, sel)
 	}
+	s.mu.Lock()
+	read.Found = byPattern
+	s.mu.Unlock()
 	if read.Kind == "series" && len(sels) == 0 {
 		return bad
 	}
