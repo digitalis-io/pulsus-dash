@@ -143,8 +143,8 @@ class Letters {
     this.#anyCase = anyCase;
     this.#cost = Math.ceil(Math.log2(this.#of.length + 1));
     this.common = Uint8Array.from({ length: 128 }, (_, c) => {
-      const low = plain(c);
-      return Number(this.#look(c, low, cased(low, 'toUpperCase')));
+      const low = c >= 65 && c <= 90 ? c + 32 : c;
+      return Number(this.#look(c, low, low >= 97 && low <= 122 ? low - 32 : low));
     });
   }
 
