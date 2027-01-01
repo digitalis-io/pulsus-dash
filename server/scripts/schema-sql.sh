@@ -2,9 +2,9 @@
 # ci:schema-sql: generates the reviewed DDL (deploy/schema.sql and deploy/roles.sql) from the
 # embedded migrations. A throwaway PostgreSQL 16 container (tmpfs, no volume, removed on exit) gets
 # the roles of server/deploy/postgres-roles.sql and the database; `pulsus-dash migrate` applies
-# every migration as pulsus_owner; then pg_dump writes the schema. The monthly audit leaves
-# (audit_events_r13_YYYY_MM) depend on the date the dump runs, so they are left out:
-# pulsus_audit_partitions_maintain creates them.
+# every migration as pulsus_owner; then pg_dump writes the schema. The partitions of
+# a month or a day (such as audit_events_r13_YYYY_MM) depend on the date the dump runs, so they are
+# left out, whichever table they belong to: the partition functions create them.
 #
 # Usage: schema-sql.sh [--out DIR | --check]
 #   --out DIR  write schema.sql and roles.sql into DIR (default: <root>/deploy)
@@ -64,14 +64,19 @@ SCHEMA_SQL_OWNER_URL="postgres://pulsus_owner@localhost:$PORT/pulsus_dash?sslmod
 VERSION=$(sed -n 's/^schema at version \([0-9]*\).*/\1/p' "$T/migrate.log" | tail -1)
 [ -n "$VERSION" ] || { cat "$T/migrate.log" >&2; echo "schema-sql: migrate printed no version" >&2; exit 1; }
 
-# pg_dump DUMP_FLAGS...: the schema without the date-dependent audit and alerting leaves. The
+# The partitions that hold a span of time, found by their bounds and not by a list of names: a new
+# partitioned table needs no change here. One that a migration itself makes with fixed dates would be left out, too: there is none.
+LEAVES=$(psql_c -d pulsus_dash -At -c "SELECT format('--exclude-table=%I.%I', n.nspname, c.relname)
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relispartition AND pg_get_expr(c.relpartbound, c.oid) ~ '^FOR VALUES FROM \(''[0-9]{4}-' ORDER BY 1")
+[ -n "$LEAVES" ] || { echo "schema-sql: migrate created no partitions of a month or a day" >&2; exit 1; }
+mapfile -t EXCLUDE <<< "$LEAVES"
+
+# dump DUMP_FLAGS...: pg_dump of the schema without those partitions. The
 # \restrict and \unrestrict lines carry a random key per run; they are dropped so the output is
 # reproducible.
 dump() {
-  "$DOCKER" exec "$NAME" pg_dump -U postgres -d pulsus_dash --schema-only --no-owner \
-    --exclude-table='public.audit_events_r13_*' --exclude-table='public.alert_transitions_r13_*' \
-    --exclude-table='public.rule_eval_stats_r30_*' --exclude-table='public.notification_deliveries_r13_*' \
-    --exclude-table='public.notification_job_log_r13_*' --exclude-table='public.alert_notifications_r13_*' "$@" \
+  "$DOCKER" exec "$NAME" pg_dump -U postgres -d pulsus_dash --schema-only --no-owner "${EXCLUDE[@]}" "$@" \
     | grep -v -E '^\\(un)?restrict '
 }
 dump --no-privileges > "$T/dump.sql"
@@ -89,11 +94,11 @@ dump | grep -E '^(GRANT|REVOKE) ' > "$T/grants.sql"
 --
 -- Contents: the objects (pg_dump --schema-only --no-owner --no-privileges), row-level security
 -- (ENABLE, FORCE and the org_isolation policies) with them; then the grants; then the migration
--- record. The roles are in roles.sql. Left out: the monthly audit leaves
--- (audit_events_r13_YYYY_MM), which pulsus_audit_partitions_maintain creates, the alerting leaves
--- (alert_transitions_r13_YYYY_MM, rule_eval_stats_r30_YYYY_MM_DD,
--- notification_deliveries_r13_YYYY_MM), which pulsus_alerting_partitions_maintain creates, and
--- every row.
+-- record. The roles are in roles.sql. Left out: every
+-- partition of a month or a day, because they go by the date: the audit leaves
+-- (audit_events_r13_YYYY_MM), which pulsus_audit_partitions_maintain creates, and the alerting
+-- leaves (such as alert_transitions_r13_YYYY_MM and rule_eval_stats_r30_YYYY_MM_DD), which
+-- pulsus_alerting_partitions_maintain creates; and every row.
 --
 -- A DBA-managed database: roles.sql as a superuser; this whole file as pulsus_owner in pulsus_dash
 -- (pulsus_owner must own every object: pulsus_audit_partitions_maintain is SECURITY DEFINER);
