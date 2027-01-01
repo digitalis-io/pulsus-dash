@@ -1,0 +1,22 @@
+/**
+ * The history of boards (SRF-023; `docs/server/boards-api.md`): versions with what each changed, and the moves and
+ * deletions between them. The pages of a board's history load the client's half (`Api.boardHistory`).
+ */
+import type { components } from './gen/schema';
+
+type S = components['schemas'];
+
+/** One fact about what changed. */
+export type BoardChange = Readonly<S['BoardChange']>;
+export type BoardChanges = Readonly<S['BoardChanges']>;
+/** Without `source` it is one that the reader sees only because it was live when the board came to Shared. */
+export type BoardVersionInfo = Readonly<S['BoardVersionInfo']>;
+/** `version` is the board's at that moment: it happened after that one and before the next. */
+export type BoardHistoryEvent = Readonly<S['BoardHistoryEvent']>;
+export type BoardVersionList = Readonly<S['BoardVersionList']>;
+
+/** Errors: `notFound` for a board that isn't there or that the reader may not see, `unavailable`, `network`. */
+export interface BoardHistoryApi {
+  /** At most 50 versions older than `before`, or the newest, newest first. */
+  list(uid: string, before?: number, signal?: AbortSignal): Promise<BoardVersionList>;
+}

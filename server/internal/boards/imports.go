@@ -20,7 +20,7 @@ func (s *Service) ImportBoard(ctx context.Context, rc *core.RequestCtx, raw []by
 
 // ReplaceImport implements core.BoardImports.
 func (s *Service) ReplaceImport(ctx context.Context, rc *core.RequestCtx, uid string, ifMatch int64, raw []byte, message string, i core.BoardImport) (core.SaveResult, error) {
-	return s.save(ctx, rc, uid, ifMatch, raw, message, &i)
+	return s.save(ctx, rc, uid, ifMatch, raw, message, saveAs{imported: &i})
 }
 
 // sourceOf is the source of a version: 'import' or 'ui'.

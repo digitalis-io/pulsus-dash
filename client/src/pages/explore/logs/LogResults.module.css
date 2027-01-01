@@ -68,6 +68,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.without {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
 .legend {
   display: flex;
   flex-wrap: wrap;

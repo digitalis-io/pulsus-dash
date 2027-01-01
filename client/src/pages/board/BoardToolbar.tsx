@@ -5,12 +5,15 @@
  * and Done. In Edit mode the toolbar is a tray (`data-mode`, #282 Part 2a §4.3).
  */
 import { useEffect, useState } from 'react';
+import { Input } from 'react-aria-components';
+import { preloadRoute } from '../../app/routeModules';
 import { formatHourMinute } from '../../i18n/format';
 import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
+import { Tooltip } from '../../kit/Tooltip';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import type { WidgetDef } from '../../widgets/registry';
 import { AddWidgetMenu } from './AddWidgetMenu';
@@ -19,6 +22,8 @@ import { BoardShare } from './BoardShare';
 import { BoardTagsButton } from './BoardTagsButton';
 import { BoardVariablesButton, type BoardVariablesButtonProps } from './BoardVariablesButton';
 
+/** The server's limit of a note. */
+const NOTE_MAX = 500;
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -53,7 +58,7 @@ function Updated() {
 
 export type BoardToolbarProps =
   /** Null: the user's role can't edit boards. */
-  | { mode: 'view'; onEdit: (() => void) | null }
+  | { mode: 'view'; onEdit: (() => void) | null; onHistory: () => void }
   | {
       mode: 'edit';
       /** A save or Discard's reload is in flight: every edit control is disabled. */
@@ -75,6 +80,9 @@ export type BoardToolbarProps =
       variables: Omit<BoardVariablesButtonProps, 'busy'>;
       onSaveTime: (on: boolean) => void;
       onSaveRefreshZone: (on: boolean) => void;
+      /** The note that goes with the next save, in the board's history. */
+      note: string;
+      onNote: (note: string) => void;
       onDiscard: () => void;
       onSave: () => void;
       onDone: () => void;
@@ -90,6 +98,18 @@ export function BoardToolbar(props: BoardToolbarProps) {
         data-mode="view"
       >
         <Updated />
+        <Tooltip label={t('board.historyHint')} placement="bottom end">
+          <Button
+            variant="ghost"
+            onHoverStart={() => {
+              preloadRoute('boardHistory');
+            }}
+            onPress={props.onHistory}
+          >
+            <Icon name="history" />
+            <span className={cx(styles['historyName'])}>{t('board.history')}</span>
+          </Button>
+        </Tooltip>
         <BoardShare />
         {props.onEdit !== null && (
           <Button variant="primary" onPress={props.onEdit}>
@@ -133,15 +153,33 @@ export function BoardToolbar(props: BoardToolbarProps) {
       >
         {t('board.saveRefreshZone')}
       </Checkbox>
-      <Button onPress={props.onDiscard} isDisabled={busy || !dirty}>
-        {t('board.discard')}
-      </Button>
-      <Button variant="primary" onPress={props.onSave} isDisabled={busy || !dirty}>
-        {t('board.save')}
-      </Button>
-      <Button onPress={props.onDone} isDisabled={busy}>
-        {t('board.done')}
-      </Button>
+      <div className={cx(styles['saving'])}>
+        {/* Its room is kept, so that the first change moves nothing. */}
+        <Input
+          aria-label={t('board.note')}
+          placeholder={t('board.note')}
+          className={cx(styles['saveNote'])}
+          data-off={dirty ? undefined : ''}
+          maxLength={NOTE_MAX}
+          value={props.note}
+          readOnly={busy}
+          onChange={(e) => {
+            props.onNote(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && dirty) props.onSave();
+          }}
+        />
+        <Button onPress={props.onDiscard} isDisabled={busy || !dirty}>
+          {t('board.discard')}
+        </Button>
+        <Button variant="primary" onPress={props.onSave} isDisabled={busy || !dirty}>
+          {t('board.save')}
+        </Button>
+        <Button onPress={props.onDone} isDisabled={busy}>
+          {t('board.done')}
+        </Button>
+      </div>
     </div>
   );
 }

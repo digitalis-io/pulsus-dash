@@ -147,7 +147,8 @@ test.describe('e2e:app-layout', () => {
     ] as const) {
       await nav(page).getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL((u) => u.pathname === path);
-      expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      // The logs have a query of their own to begin with.
+      expect(Object.fromEntries(new URL(page.url()).searchParams)).toMatchObject({
         from: 'now-6h',
         to: 'now',
         refresh: '30s',

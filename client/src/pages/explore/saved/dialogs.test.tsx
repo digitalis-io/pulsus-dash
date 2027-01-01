@@ -56,6 +56,7 @@ const seeds = (lang: Lang): Seed[] => [
   { uid: 'a', title: 'Alpha', spec: specOf(lang, TEXTS[lang].a) },
   { uid: 'b', title: 'Beta', area: 'shared', by: LEE, spec: specOf(lang, TEXTS[lang].b) },
 ];
+const EVERYTHING = '{service_name=~".+", service_name!="edge"}';
 const radios = (d: HTMLElement) =>
   within(d)
     .getAllByRole('radio')
@@ -118,7 +119,9 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const p = await openPage(lang, s);
     const button = () =>
       screen.getByRole('button', { name: lang === 'promql' ? 'Save' : 'Save query…' });
-    expect(button()).toBeDisabled();
+    // The log page has the query of everything by now, which can be saved.
+    if (lang === 'logql') await shows(p, EVERYTHING);
+    else expect(button()).toBeDisabled();
     typeIn(lang, a);
     expect(button()).toBeEnabled();
     if (lang === 'promql') {
@@ -137,6 +140,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     await save(p.user, d);
     await shows(p, a);
     await says(`${a} · Personal`);
+    expect(await all(s, lang)).toEqual([`${a} (personal): ${a}`]);
   });
 
   it('changes the open one, or makes another of it', async () => {
@@ -606,4 +610,35 @@ describe('unit:saved-dialogs PromQL alone', () => {
     });
     expect(await inLine('Go on without the name “up by job”')).toBeEnabled();
   });
+});
+
+describe('unit:saved-dialogs on the log page before it has a query', () => {
+  const a = TEXTS.logql.a;
+  it.each(['while the dialog is open', 'before it'])(
+    'saves what is typed as typed, when the query of everything comes %s',
+    async (when) => {
+      const s = await savedApi();
+      const real = await s.api.logFields();
+      let answer: () => void = () => undefined;
+      const held = new Promise<void>((r) => {
+        answer = r;
+      });
+      s.api.logFields = () =>
+        Promise.resolve({ ...real, begin: (...x) => held.then(() => real.begin(...x)) });
+      const p = await openPage('logql', s);
+      expect(screen.getByRole('button', { name: 'Save query…' })).toBeDisabled();
+      typeIn('logql', a);
+      const filled = async () => {
+        answer();
+        await shows(p, EVERYTHING);
+      };
+      if (when === 'before it') await filled();
+      const d = await openSave(p.user, 'logql');
+      if (when !== 'before it') await filled();
+      await save(p.user, d);
+      await shows(p, a);
+      await says(`${a} · Personal`);
+      expect(await all(s, 'logql')).toEqual([`${a} (personal): ${a}`]);
+    },
+  );
 });

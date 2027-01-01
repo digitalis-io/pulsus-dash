@@ -10,6 +10,8 @@ import { expect } from 'vitest';
 import type { ReactNode } from 'react';
 import { StubApi } from '../api/StubApi';
 import type {
+  LogBegin,
+  LogBeginRequest,
   LogField,
   LogFieldsApi,
   LogFieldsRequest,
@@ -64,6 +66,7 @@ export interface ScriptedLogsPageApi {
   readonly fields: Deferred<LogFieldsRequest, LogFieldsResult>[];
   readonly values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[];
   readonly places: Deferred<LogPlacesRequest, LogPlacesResult>[];
+  readonly begins: Deferred<LogBeginRequest, LogBegin>[];
 }
 
 function deferredCall<R, T>(
@@ -119,13 +122,15 @@ export function scriptedLogsPageApi(): ScriptedLogsPageApi {
   const fields: Deferred<LogFieldsRequest, LogFieldsResult>[] = [];
   const values: Deferred<LogFieldValuesRequest, LogFieldValuesResult>[] = [];
   const places: Deferred<LogPlacesRequest, LogPlacesResult>[] = [];
+  const begins: Deferred<LogBeginRequest, LogBegin>[] = [];
   const routes: LogFieldsApi = {
+    begin: (tenant, req, signal) => deferredCall(begins, tenant, req, signal),
     fields: (tenant, req, signal) => deferredCall(fields, tenant, req, signal),
     values: (tenant, req, signal) => deferredCall(values, tenant, req, signal),
     places: (tenant, req, signal) => deferredCall(places, tenant, req, signal),
   };
   api.logFields = () => Promise.resolve(routes);
-  return { api, logs, volume, fields, values, places };
+  return { api, logs, volume, fields, values, places, begins };
 }
 
 /** Installs the log stream's jsdom layout (`fakeLayout`); returns the restore function. */
@@ -318,6 +323,17 @@ export function placesAnswer(
   ]);
   return { places: new Map(places), complete, asOf: W0 + HOUR };
 }
+
+/** A query for everything that leaves `without` out, or why there is none. */
+export const beginAnswer = (o: Partial<LogBegin> = {}): LogBegin => ({
+  text: '{app=~".+", app!="edge"}',
+  label: 'app',
+  without: [{ value: 'edge', share: 0.4 }],
+  covers: 'unknown',
+  pending: false,
+  reason: null,
+  ...o,
+});
 
 /** A field with `values` as `[value, lines]`. */
 export const logField = (

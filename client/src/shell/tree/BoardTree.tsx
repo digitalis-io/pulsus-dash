@@ -185,7 +185,7 @@ export function BoardTree(p: BoardTreeProps) {
   if (found === null ? matches !== null : matches?.query !== sought)
     setMatches(found && { query: sought, view: TreeView.found(found.model, found.open) });
   const view = matches?.view ?? own;
-  const current = routeId === 'board' ? (uid ?? null) : null;
+  const current = routeId === 'board' || routeId === 'boardHistory' ? (uid ?? null) : null;
   /** With a filter the tree is there also while Boards is closed, which it then is again. */
   const seen = shown || sought !== '';
   const { inPage, phase } = useUnfold(seen, p.animate);

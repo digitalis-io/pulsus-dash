@@ -15,7 +15,7 @@ import (
 // boardHistory implements the routes of the history of boards (#990, SRF-023) over Deps.BoardHistory.
 type boardHistory struct{ b boards }
 
-// The versions of one page.
+// The versions, or the deleted boards, of one page.
 const (
 	versionsDefault = 50
 	versionsMax     = 200
@@ -28,8 +28,16 @@ func (h *boardHistory) available() bool {
 func (e errResponse) VisitListBoardVersionsResponse(w http.ResponseWriter) error { return e.write(w) }
 func (e errResponse) VisitGetBoardVersionResponse(w http.ResponseWriter) error   { return e.write(w) }
 func (e errResponse) VisitDiffBoardVersionsResponse(w http.ResponseWriter) error { return e.write(w) }
+func (e errResponse) VisitPreviewBoardRestoreResponse(w http.ResponseWriter) error {
+	return e.write(w)
+}
+func (e errResponse) VisitRestoreBoardVersionResponse(w http.ResponseWriter) error {
+	return e.write(w)
+}
+func (e errResponse) VisitListDeletedBoardsResponse(w http.ResponseWriter) error { return e.write(w) }
+func (e errResponse) VisitReturnBoardResponse(w http.ResponseWriter) error       { return e.write(w) }
 
-// failed is boards.fail, with what only a history says: a version that can't be read, and a source of earlier versions that doesn't answer. What the
+// failed is boards.fail, with what only a history says: a version that can't be read or that was written in private, a board that isn't deleted, and a source of earlier versions that doesn't answer. What the
 // caller may not see is ErrNotFound, whose answer is that of every unknown board.
 func (h *boardHistory) failed(ctx context.Context, op string, err error) errResponse {
 	var ue *core.VersionUnreadableError
@@ -37,10 +45,25 @@ func (h *boardHistory) failed(ctx context.Context, op string, err error) errResp
 	case errors.As(err, &ue):
 		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: ue.Error(),
 			Hint: hint("reason", "version_unreadable", "why", ue.Why, "version", ue.Version)}}}
+	case errors.Is(err, core.ErrVersionPrivate):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "private")}}}
+	case errors.Is(err, core.ErrBoardNotDeleted):
+		return errResponse{status: http.StatusConflict, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Conflict, Message: err.Error(), Hint: hint("reason", "not_deleted")}}}
 	case errors.Is(err, core.ErrVersionsAway):
 		return errResponse{status: http.StatusServiceUnavailable, body: api.ErrorEnvelope{Error: api.ErrorBody{Code: api.Unavailable, Message: err.Error(), Hint: hint("reason", "versions_away")}}}
 	}
 	return h.b.fail(ctx, op, err, nil)
+}
+
+// pageLimit is the limit of a page of versions or of deleted boards.
+func pageLimit(asked *int32) (int, *errResponse) {
+	if asked == nil {
+		return versionsDefault, nil
+	}
+	if *asked < 1 || *asked > versionsMax {
+		return 0, invalidFields([]spec.FieldError{{Pointer: "/limit", MessageKey: "boards.limit.invalid"}})
+	}
+	return int(*asked), nil
 }
 
 // ListBoardVersions answers GET /boards/{uid}/versions.
@@ -51,16 +74,15 @@ func (h *boardHistory) ListBoardVersions(ctx context.Context, req api.ListBoardV
 	if !uidPattern.MatchString(req.Uid) {
 		return errNotFound, nil
 	}
-	before, limit := int64(0), versionsDefault
+	before := int64(0)
 	if req.Params.Before != nil {
 		if before = *req.Params.Before; before < 1 {
 			return *invalidFields([]spec.FieldError{{Pointer: "/before", MessageKey: "boards.before.invalid"}}), nil
 		}
 	}
-	if req.Params.Limit != nil {
-		if limit = int(*req.Params.Limit); limit < 1 || limit > versionsMax {
-			return *invalidFields([]spec.FieldError{{Pointer: "/limit", MessageKey: "boards.limit.invalid"}}), nil
-		}
+	limit, bad := pageLimit(req.Params.Limit)
+	if bad != nil {
+		return *bad, nil
 	}
 	p, err := h.b.deps.BoardHistory.ListBoardVersions(ctx, rcFrom(ctx), req.Uid, before, limit)
 	if err != nil {
@@ -106,7 +128,7 @@ func rawJSON(b []byte) *json.RawMessage {
 }
 
 func toAPIVersionInfo(v core.BoardVersionInfo) api.BoardVersionInfo {
-	return api.BoardVersionInfo{Version: v.Version, SchemaVersion: v.SchemaVersion, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Private: v.Private,
+	return api.BoardVersionInfo{Version: v.Version, SchemaVersion: v.SchemaVersion, CreatedAt: v.CreatedAt.UTC(), Author: author(v.Author), Private: v.Private, Others: v.Others,
 		Source: present(api.BoardVersionInfoSource(v.Source)), Message: present(v.Message), ImportName: present(v.ImportName), RestoredFrom: present(v.RestoredFrom), Changes: rawJSON(v.Changes)}
 }
 
@@ -123,7 +145,7 @@ func (h *boardHistory) GetBoardVersion(ctx context.Context, req api.GetBoardVers
 		return h.failed(ctx, "version", err), nil
 	}
 	i := toAPIVersionInfo(v.BoardVersionInfo)
-	return api.GetBoardVersion200JSONResponse{Version: i.Version, SchemaVersion: i.SchemaVersion, CreatedAt: i.CreatedAt, Author: i.Author, Private: i.Private,
+	return api.GetBoardVersion200JSONResponse{Version: i.Version, SchemaVersion: i.SchemaVersion, CreatedAt: i.CreatedAt, Author: i.Author, Private: i.Private, Others: i.Others,
 		Source: present(api.BoardVersionSource(v.Source)), Message: i.Message, ImportName: i.ImportName, RestoredFrom: i.RestoredFrom, Changes: i.Changes,
 		Spec: rawJSON(v.Spec), Unreadable: present(api.BoardVersionUnreadable(v.Unreadable))}, nil
 }

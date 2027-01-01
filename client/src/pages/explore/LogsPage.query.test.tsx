@@ -20,6 +20,7 @@ import {
   undoKey,
 } from '../../test/logPageSteps';
 import {
+  beginAnswer,
   fieldsAnswer,
   flush,
   installLogsLayout,
@@ -163,10 +164,14 @@ describe('unit:log-page chips and text', () => {
     expect(queryOf(s)).toBe('{app="a"} | detected_level="info"');
   });
 
-  it('the last label stays, and the page says why', async () => {
-    const s = await open(Q);
+  it('without its last label the query is of everything, whose own label stays', async () => {
+    const s = await open(`${Q} |= "x"`);
     await press('Remove “app is a”');
-    expect(queryOf(s)).toBe(Q);
+    expect(s.begins).toHaveLength(1);
+    await s.begins[0]?.resolve(beginAnswer());
+    expect(queryOf(s)).toBe('{app=~".+", app!="edge"} |= "x"');
+    await press('Remove “has app”');
+    expect(queryOf(s)).toBe('{app=~".+", app!="edge"} |= "x"');
     expect(
       screen.getByText('A query needs a service or another label: this one has to stay.'),
     ).toBeInTheDocument();
@@ -706,13 +711,16 @@ describe('unit:log-page keys', () => {
 });
 
 describe('unit:log-page states', () => {
-  it('before any query: places to choose, and the words in the box go along', async () => {
+  it('without a query for everything: places to choose, and the words in the box go along', async () => {
     const s = await open(undefined);
+    await s.begins[0]?.resolve(beginAnswer({ text: null, label: null, reason: 'refused' }));
     expect(await screen.findByRole('button', { name: 'shop' })).toBeInTheDocument();
     type('slow status:502');
     await enter();
     expect(
-      screen.getByText('Choose where to look first: a query needs a service or another label.'),
+      screen.getByText(
+        'There is no query for the lines of everything. Choose a label and value below.',
+      ),
     ).toBeInTheDocument();
     expect(box()).toHaveValue('slow status:502');
     await press('shop');

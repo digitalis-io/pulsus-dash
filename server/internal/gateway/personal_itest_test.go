@@ -205,6 +205,16 @@ func boardVisibility(t *testing.T, on bool) {
 			for _, p := range []string{"", "?before=2&limit=1", "?limit=0", "/1", "/2", "/1/diff/2", "/1/diff/1"} {
 				s.do("GET", "/boards/"+uid+"/versions"+p, nil)
 			}
+			for _, n := range []string{"1", "2", "9"} {
+				s.do("GET", "/boards/"+uid+"/versions/"+n+"/restore", nil)
+				for _, body := range []string{`{}`, `{"showPrivate":true}`, `{"no":1}`} {
+					s.do("POST", "/boards/"+uid+"/versions/"+n+"/restore", []byte(body))
+					s.do("POST", "/boards/"+uid+"/versions/"+n+"/restore", []byte(body), "If-Match", `"1"`)
+				}
+			}
+			for _, body := range []string{`{}`, `{"folder":"root"}`, `{"folder":"personal"}`, `{"folder":"nope"}`} {
+				s.do("POST", "/deleted-boards/"+uid+"/restore", []byte(body))
+			}
 			for _, to := range []string{"root", "personal", "nope", uid} {
 				s.do("PUT", "/boards/"+uid+"/folder", []byte(`{"folder":"`+to+`"}`))
 				s.do("PUT", "/boards/"+uid+"/folder", []byte(`{"folder":"`+to+`","confirm":true}`))

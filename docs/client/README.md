@@ -131,6 +131,7 @@ zone) are passed by closure.
 | `/t/:tenant`                                                                  | `AppShell`. Loader: the session; a tenant the user has no binding for → 404 (standalone Not found); a non-canonical search → `replace()` to the canonical one                                                                 |
 | `/t/:tenant` (index)                                                          | `replace()` to `/t/:tenant/boards`, keeping the (canonical) search                                                                                                                                                            |
 | `/t/:tenant/boards`, `board/:uid`, `query/promql`, `query/logql`, `admin` | Lazy pages; `TimeRangeDialog` is lazy too                                                                                                                                                                                     |
+| `/t/:tenant/board/:uid/history/*` | Lazy `HistoryPages`: [the history of a board](boards.md#the-history-of-a-board-990-srf-023) |
 | `/t/:tenant/query/promql` (loader)                                         | A non-canonical `q`, `vis` or `rate` → `replace()` to the canonical search ([Query](explore.md#url-keys-ia-022))                                                                                                            |
 | `/t/:tenant/query/logql` (loader)                                            | A non-canonical `q`, `dir` or `wrap` → `replace()` to the canonical search ([Query: the LogQL page](explore.md#url-keys)) |
 | `/t/:tenant/dev/gallery`                                                      | Lazy `GalleryPage`, the chart gallery ([Charts](charts.md#the-chart-gallery)). Development and stub builds only (`import.meta.env.DEV` or `VITE_API_MODE` ≠ `http`); no sidebar entry, no breadcrumb, no `routeModules` entry |
@@ -539,7 +540,8 @@ constant itself, as the `ApiContext` default does, so the http build holds no `S
 | `getSession()` | `{user, org, tenants, defaultTenant, server, canSignOut}` |
 | `listBoards(tenant)` | `{items, truncated}`; an item is `{uid, title, version, updatedAt, updatedBy}` |
 | `getBoard(tenant, uid)` | `Board`: the item plus `etag` and `spec` (generated `BoardSpec`) |
-| `createBoard(tenant, spec)`, `saveBoard(tenant, uid, etag, spec)`, `deleteBoard(tenant, uid, etag)` | `Board`, `{board, changed}`, nothing |
+| `boardHistory()` | The history of boards, loaded with its page ([Boards](boards.md#the-history-of-a-board-990-srf-023)) |
+| `createBoard(tenant, spec)`, `saveBoard(tenant, uid, etag, spec, message?)`, `deleteBoard(tenant, uid, etag)` | `Board`, `{board, changed}`, nothing |
 | `listStarred(tenant)` | `BoardRef[]` (`{uid, title}`), in the server's order (title, then uid) |
 | `setStarred(tenant, uid, starred)` | nothing; star of an unknown or deleted board → `notFound`; unstar is idempotent |
 | `listRecent(tenant)` | `BoardRef[]`: the `RECENT_LIMIT` (5) most recently opened, newest first |

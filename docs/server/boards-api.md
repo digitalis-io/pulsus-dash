@@ -1513,6 +1513,10 @@ match `^[a-z0-9-]{1,40}$`, an unknown or deleted board, or a board of another or
 | `GET /api/dash/v1/boards/{uid}/versions?before=…&limit=…` | `limit` 1–200, default 50 | 200 `BoardVersionList` `{"board","items","events","more"}`, newest first ([history](#history)) | 400, 404, 503 |
 | `GET /api/dash/v1/boards/{uid}/versions/{n}` | — | 200 `BoardVersion`, with `spec` or `unreadable` | 404, 503 |
 | `GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other}` | — | 200 `{"from","to","changes","patch"}` | 404, 409, 503 |
+| `GET /api/dash/v1/boards/{uid}/versions/{n}/restore` | needs `board.write` | 200 `BoardRestorePreview` ([restoring](#restoring-a-version)) | 404, 409, 503 |
+| `POST /api/dash/v1/boards/{uid}/versions/{n}/restore` | `If-Match`; `{"message":"…","showPrivate":true}`, both optional | 200 `{"board":Board,"changed":true}`, header `ETag` | 400, 404, 409, 413, 428, 503 |
+| `GET /api/dash/v1/deleted-boards?q=…&limit=…&cursor=…` | needs `board.write`; `limit` 1–200, default 50 | 200 `{"items":[DeletedBoard…],"nextCursor":"…"}` ([deleted boards](#deleted-boards)) | 400, 503 |
+| `POST /api/dash/v1/deleted-boards/{uid}/restore` | `{"folder":"…","showPrivate":true}`, both optional | 200 `BoardReturned` | 400, 404, 409, 413, 503 |
 | `GET /api/dash/v1/boards/{uid}/import` | — | 200 `{"version","name","converter","created_at","report"}` ([imported boards](#imported-boards)) | 404, 503 |
 | `POST /api/dash/v1/board-imports/lookup` | `{"keys":["…"]}`, 1 to 200 | 200 `{"items":[…]}` | 400, 413, 503 |
 | `GET /api/dash/v1/board-tree` | — | 200 `{"folders":[{"uid","title","parent"}…],"boards":[{"uid","title","folder"}…],"truncated":false,"private":false}` ([folders](#folders)) | 503 |
@@ -1780,12 +1784,12 @@ all can read. A release before migration 49 refuses `import` with `board.json.un
 ### Delete
 
 A delete is a soft delete: the board gets `deleted_at` and a new ETag, and its versions, its [history](#history) and its audit
-events stay. A deleted board answers 404 and leaves the list, the starred list and the recent list.
+events stay. A deleted board answers 404 and leaves the list, the starred list and the recent list, until it is [brought back](#deleted-boards).
 
 ### History
 
-Every version stays, those of deleted boards too. Beside its spec a version keeps what it changed, and beside the versions stand the moves and deletions, which make none (migration 55, [the tables](database.md#schema-migration-55)).
-The code is in `boards/history.go`, `boards/specs.go` and `queries/board_history.sql`.
+Every version stays, those of deleted boards too. Beside its spec a version keeps what it changed, and beside the versions stand the moves, deletions and returns, which make none (migration 55, [the tables](database.md#schema-migration-55)).
+The code is in `boards/history.go`, `boards/specs.go`, `boards/restore.go`, `boards/deleted.go` and `queries/board_history.sql`.
 
 **Reading.** `GET …/versions` has a page of versions and in `events` what happened from the oldest of them on and before `before`, on the last page also what is older; at most 200, the newest. `GET …/versions/{n}` has the spec in
 the newest schema; `schemaVersion` is the one it was written in, and `importName` the file that an import was made from, by its [record](#imported-boards). `GET …/versions/{n}/diff/{other}` works out every fact between the two, uncut, and the RFC 6902 patch. All three also answer for a deleted board, to
@@ -1796,7 +1800,7 @@ callers with `board.write`; to others it is unknown.
 | | Everybody | Its author |
 |---|---|---|
 | A version written in Shared, or in the one area of all while sign-in is off | yes | yes |
-| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `importName`, `restoredFrom` and `changes` | yes, with `private` true |
+| A version written in somebody's Personal | only if it was live when the board came to Shared: who and when and the spec, without `source`, `message`, `importName`, `restoredFrom` and `changes` | yes, with `private` true; `others` says whether anybody else sees it |
 | What a version changed | if the version before shows too | the same |
 | A move, a deletion | unless it was inside somebody's Personal | yes |
 | A deleted board | unless it was deleted in somebody's Personal | yes, if they may edit boards |
@@ -1818,7 +1822,7 @@ A spec that can't be read leaves its row in the list. `unreadable` says `newer` 
 rule pinned to a new panel write them; the first version has none.
 
 ```json
-{"v": 1, "more": 0, "items": [
+{"v": 2, "more": 0, "items": [
   {"what": "panel", "did": "changed", "id": "p-3", "name": "Latency", "parts": ["query", "thresholds"]},
   {"what": "panel", "did": "changed", "id": "p-4", "name": "CPU Usage", "parts": ["kind"], "from": "line", "to": "table"},
   {"what": "layout", "did": "changed", "n": 4}]}
@@ -1829,21 +1833,69 @@ rule pinned to a new panel write them; the first version has none.
 | `title` | `from`, `to` |
 | `section` | `id`, `name`; changed: `parts` of `title` (with `from`, `to`) and `open`. Without an id, `parts` `["order"]`: the sections came into another order |
 | `panel` | `id`, `name`; changed: `parts` of `title`, `query`, `kind`, `look`, `thresholds`, `fields`, `options`, `description`, `step`, `section`. `from` and `to` are the titles or the kinds; a panel whose title and kind both changed has two facts |
-| `variable` | `name`, its label or else its name. Without one, `parts` `["order"]` |
+| `variable` | `id`, its name; `name`, its label or else its name. Without them, `parts` `["order"]` |
 | `time`, `refresh`, `zone` | `from`, `to`, each absent for none; of the time the two ends with a space between |
 | `tags` | `n`, how many were put on and taken off |
 | `layout` | `n`, how many panels were moved or resized within their section |
 | `other` | Nothing: something changed that none of these says |
 
 `did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by title and panels, by id and title, by title where both
-boards have one such section, then by id, since an import numbers them by their place. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
+boards have one such section, then by id, since an import numbers them by their place. A panel or section of which only the id changed has a fact
+with `was` and no `parts`, after all others and not counted in `more`: no news, but whoever reads several saves as one can follow it, as an id is free again once its panel is removed. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
 most 80 code points. `look` is the legend, the unit, the names of series, the axes and the options of drawing; `options` the other options. Facts under another `v` are worked out again by whoever reads them.
 
-**Moves and deletions** (`boards/events.go`). One event for a board that is moved or deleted; for a folder that goes to the other area one for each board in it; for a folder that is deleted one for each live board, which goes to the folder around it. There
+**Moves, deletions and returns** (`boards/events.go`). One event for a board that is moved, deleted or brought back; for a folder that goes to the other area one for each board in it; for a folder that is deleted one for each live board, which goes to the folder around it. There
 is none for a folder moved within its area, for the deletion of a leaver's area and for the day sign-in is turned on. A deleted board gets one when its folder goes to Personal, not when it comes to Shared. An event has no name of a folder in Personal.
 
 **Private** is what is written or done in the Personal area of a person, and nothing in the one area of all while sign-in is off. It stays marked when the board goes to Shared
 ([T11-031](../../designs/technical/T11-postgres-schema.md#t11-031--what-was-written-in-private-stays-private)).
+
+### Restoring a version
+
+`POST …/versions/{n}/restore` saves the board as it was in version n, as the next version: `source` is `restore`, `restoredFrom` is n, and `message` the note. Nothing is taken out of the history, so Undo is another restore. Only a live
+board can be restored; a deleted one is 404 until it is brought back.
+
+1. The version's row is read as the caller may see it, and its spec through `versionSpecs.Read`, in no transaction that holds a lock.
+2. Then it is a save, with its checks, link states and audit event (`board.restore`, without a patch in Personal). Under the board's row lock the server asks again whether this is the same board and the caller still sees the version, and then
+   compares: a board that is as the version already is answered with `changed` false, whatever `If-Match` says. So a request can be sent twice and makes one version.
+
+| Refusal | |
+|---|---|
+| 404 | the board or the version isn't there or is hidden, always the same bytes |
+| 409 with `current` | somebody saved meanwhile, as for a save |
+| 409 `version_unreadable`, with `why` and `version` | that version can't be read, or the live board: then `version` is the live one. Nothing is written over a board by a newer release |
+| 409 `private` | the version was written in private and never was live in Shared, and the board is in Shared now. Not for the version that came to Shared, which everybody has seen, and not when nothing would be written. With `showPrivate` true it is restored, and everyone who can open the board sees it |
+| 400 | what a save would refuse, such as a time zone that this server doesn't know and the live board doesn't have |
+
+**The preview** (`GET`) writes nothing. `same` says that a restore would change nothing, `private` that it needs `showPrivate`, `changes` has at most 50 facts from the live board to the version. `rules` has the alert rules
+whose link would become unlinked (`after` `unlinked`, with `reason`) or come to differ (`drifted`), by `linkstate.Preview`, the same rules that the save uses. A rule that is unlinked or differs already isn't there. `state` is how the rule is now. Of
+rules that the caller may not read only `hidden` is told.
+
+### Deleted boards
+
+`GET /deleted-boards` has those that the caller may bring back, the last deleted first: with [what of a history shows](#history), so what somebody deleted in their Personal area is in nobody else's list. Only who may edit boards has the list. A row says beforehand:
+
+| Member | |
+|---|---|
+| `folder`, `place`, `area` | where the board would come back to: the folder's uid and the titles on the way to it |
+| `folderGone` | the way to the folder it was deleted in, if that is deleted too. The board is in the folder around that one by now |
+| `private` | it was deleted in somebody's Personal area and came to Shared with its folder: a leaver's area, or a folder that an older server shared. Only that person finds it, and everybody sees it once it is back |
+| `linkTaken`, `linkOpens` | another board [got its uid](#ids-of-the-callers-choice), so it has another one; and which board its old link opens, if the caller may see that. For a board that has no event in its history the [audit log](database.md) tells, for 13 months and not of a board in Personal: there `linkTaken` may be false though the uid went away |
+| `deletedBy` | absent for a board deleted before migration 55, by an older server, or with the area of a leaver |
+
+`uid` is the one that the board has now. `nextCursor` goes into `cursor` for the next page.
+
+`POST /deleted-boards/{uid}/restore` brings it back: the same board with its versions, its stars and its new ETag. Its version stays. Without `folder` it goes where it is, at the top of its area if that folder is deleted. `folder` has to be
+in the same area (400 `boards.folder.area`), since a return doesn't change the area.
+
+- **Who sees it.** A board whose row has `private` true needs `showPrivate` true, as everybody who can open boards sees it afterwards. Without it the answer is 409 with the reason `private`, and nothing is written. So a board that was private
+  never shows to others without somebody saying so, here as with a move to Shared and a restore.
+
+- **Locks.** It holds the folder, then the board's row, and then asks for the board again. If the board got another folder, uid or area meanwhile it starts again, three times at most, and answers 503 after that. So a board never comes back
+  into a folder that is being deleted.
+- **Alert rules** that were linked to the board are linked to it again ([a board that comes back](rule-link-lifecycle.md#a-board-that-comes-back)).
+- **Sent twice.** If coming back was the last that happened to a live board the answer is 200 with `changed` false. Any other live board is 409 with the reason `not_deleted`.
+- The audit event is `board.undelete`, with both folders when it came back into another one in Shared.
 
 ### Starred and recent boards
 
