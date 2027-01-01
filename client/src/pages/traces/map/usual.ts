@@ -11,11 +11,10 @@ const MOST = 20;
 /** Pairs of tenant and attribute; anything else that stands there is nothing. */
 function kept(): (readonly [string, string])[] {
   try {
-    const all: unknown = JSON.parse(safeStorage()?.getItem(KEY) ?? '[]');
-    return (Array.isArray(all) ? (all as unknown[]) : []).flatMap((x) => {
-      const [tenant, by] = Array.isArray(x) ? (x as unknown[]) : [];
-      return typeof tenant === 'string' && typeof by === 'string' ? [[tenant, by] as const] : [];
-    });
+    const all = JSON.parse(safeStorage()?.getItem(KEY) ?? '[]') as unknown[];
+    return all.filter(
+      (x): x is [string, string] => Array.isArray(x) && x.every((y) => typeof y === 'string'),
+    );
   } catch {
     return [];
   }

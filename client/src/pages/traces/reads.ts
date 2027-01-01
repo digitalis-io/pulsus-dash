@@ -54,17 +54,7 @@ export async function onceMore<T>(signal: AbortSignal, read: () => Promise<T>): 
   } catch (e) {
     if (!isApiError(e, 'unavailable')) throw e;
   }
-  await new Promise((done) => {
-    const timer = setTimeout(done, AGAIN_MS);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        done(null);
-      },
-      { once: true },
-    );
-  });
+  await new Promise((done) => setTimeout(done, AGAIN_MS));
   signal.throwIfAborted();
   return read();
 }

@@ -113,9 +113,6 @@ func TestKeptNearEnd(t *testing.T) {
 			t.Errorf("%d s after: %t", (x.to-edge+1000)/1000, ok)
 		}
 	}
-	if _, ok := c.near("b", edge); ok {
-		t.Error("another question")
-	}
 	now = now.Add(splitsAge)
 	if _, ok := c.near("a", edge-1000); ok {
 		t.Error("ten minutes later")

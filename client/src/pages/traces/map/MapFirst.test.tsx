@@ -77,11 +77,14 @@ async function opened(more = '&by=resource.shop') {
 
 const FIRST = madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': {}, 'a>c': {} }, { traces: 100 });
 const SAME = madeCalls({ a: {}, b: {}, c: {} }, { 'a>b': {}, 'a>c': { failed: 0.5 } });
-const MORE = madeCalls({ a: {}, b: {}, c: {}, bb: {} }, { 'a>b': {}, 'a>bb': {}, 'a>c': {} });
+const MORE = madeCalls(
+  { a: {}, b: { failed: 1 }, c: {}, bb: {} },
+  { 'a>b': {}, 'a>bb': {}, 'a>c': {} },
+);
 
 describe('unit:map-first', () => {
-  it('shows the map of 100 requests as what it is, then that of all, with each box where it was', async () => {
-    const { calls, from } = await opened();
+  it('shows the map of 100 requests as what it is, then that of all with each box where it was; a refresh asks for all alone', async () => {
+    const { calls, from, user } = await opened();
     await waitFor(() => {
       expect(from()).toEqual([100]);
     });
@@ -96,19 +99,13 @@ describe('unit:map-first', () => {
     expect(sentence()).toHaveTextContent('50 % of the calls from a to c fail, by what a records.');
     expect(sentence()).not.toHaveTextContent('So far');
     expect([/^a,/, /^b,/, /^c,/].map(place)).toEqual(was);
-  });
-
-  it('a refresh has a map to go on from, so it asks for the whole one alone', async () => {
-    const { calls, from, user } = await opened();
-    await calls.answer(0, FIRST);
-    await calls.answer(1, SAME);
     await user.click(screen.getByRole('button', { name: 'Refresh now' }));
     await waitFor(() => {
       expect(from()).toEqual([100, 1000, 1000]);
     });
   });
 
-  it('what is pointed at doesn’t move away: a map with other places waits, and says that it is there', async () => {
+  it('what is pointed at doesn’t move away: a map with other places waits and says so, its sentence doesn’t', async () => {
     const { calls } = await opened();
     await calls.answer(0, FIRST);
     await map();
@@ -116,6 +113,7 @@ describe('unit:map-first', () => {
     fireEvent.pointerOver(box(/^c,/));
     await calls.answer(1, MORE);
     await there();
+    expect(sentence()).toHaveTextContent(/^.b fails 100 % of its calls\./);
     expect(place(/^c,/)).toBe(was);
     expect(screen.queryByRole('button', { name: /^bb,/ })).toBeNull();
     expect(screen.getByText('counted from 100 requests so far')).toBeInTheDocument();
@@ -123,22 +121,6 @@ describe('unit:map-first', () => {
     fireEvent.pointerOver(await map());
     expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
     expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
-  });
-
-  it('while it waits the sentence is that of the whole map, and a press shows it', async () => {
-    const { calls } = await opened();
-    await calls.answer(0, FIRST);
-    await map();
-    fireEvent.pointerOver(box(/^c,/));
-    await calls.answer(
-      1,
-      madeCalls({ a: {}, b: { failed: 1 }, c: {}, bb: {} }, { 'a>b': {}, 'a>bb': {}, 'a>c': {} }),
-    );
-    const show = await there();
-    expect(sentence()).toHaveTextContent(/b fails 100 % of its calls\./);
-    expect(sentence()).not.toHaveTextContent('So far');
-    fireEvent.click(show);
-    expect(await screen.findByRole('button', { name: /^bb,/ })).toBeInTheDocument();
   });
 
   it('a chosen box is no reason to wait: it stays chosen', async () => {
@@ -220,17 +202,14 @@ describe('unit:map-first', () => {
     expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
   });
 
-  it('nor a row beside the map that is pointed at, whose order follows the numbers', async () => {
+  it('nor a row beside the map that is pointed at, whose order follows the numbers; a press shows them', async () => {
     const { calls } = await opened();
     await calls.answer(0, FIRST);
     await map();
     const side = within(screen.getByRole('complementary', { name: 'On the map' }));
     fireEvent.pointerOver(side.getByRole('button', { name: /^c/ }));
     await calls.answer(1, SAME);
-    await there();
-    expect(screen.getByText('counted from 100 requests so far')).toBeInTheDocument();
-    fireEvent.pointerLeave(screen.getByRole('main'));
-    fireEvent.pointerOver(await map());
+    fireEvent.click(await there());
     expect(await screen.findByText('counted from 1,000 requests')).toBeInTheDocument();
   });
 

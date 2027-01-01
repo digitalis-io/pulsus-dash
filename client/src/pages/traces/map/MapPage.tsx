@@ -49,7 +49,7 @@ const isSameKey = (a: TraceAttribute | null, b: TraceAttribute | null): boolean 
 /** The attribute somebody chose before, where a map can be made by it: the names of steps are no places. */
 function likedPlace(): TraceAttribute | null {
   const by = likedSplit();
-  return by === null || 'intrinsic' in by || by === 'rows' || 'intrinsic' in by ? null : by;
+  return by === null || by === 'rows' || 'intrinsic' in by ? null : by;
 }
 
 function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
@@ -95,7 +95,9 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
     begin !== null && best?.some((i) => attributeText(i.attribute) === attributeText(begin));
   const by = own ?? (best === undefined || stays ? begin : (best[0]?.attribute ?? NAME));
   const isFound =
-    by === null || found.some(([q, x]) => q === query && attributeText(x) === attributeText(by));
+    by === null ||
+    'intrinsic' in by ||
+    found.some(([q, x]) => q === query && attributeText(x) === attributeText(by));
   if (own === null && best !== undefined && !isFound)
     setFound([...found.filter(([q]) => q !== query), [query, by]]);
   const top = isAll(asks.q) ? best?.[0]?.attribute : undefined;

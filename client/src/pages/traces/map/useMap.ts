@@ -127,16 +127,13 @@ export function useMap(
       };
       if (begun.question === asked.question) return mapFrom(TRACES, signal);
       const early = new AbortController();
-      const end = (): void => {
-        early.abort();
-      };
-      signal.addEventListener('abort', end, { once: true });
+      const either = AbortSignal.any([signal, early.signal]);
       let timer: number | undefined;
       try {
         // Its failure is none: the whole one comes all the same. Nor is it an answer that there is nothing.
-        const got = mapFrom(FIRST, early.signal).then(
+        const got = mapFrom(FIRST, either).then(
           (a) => {
-            if (early.signal.aborted || a.data.boxes.length === 0) return;
+            if (either.aborted || a.data.boxes.length === 0) return;
             begun.question = asked.question;
             setFirst(a);
           },
@@ -153,8 +150,7 @@ export function useMap(
         return all;
       } finally {
         window.clearTimeout(timer);
-        signal.removeEventListener('abort', end);
-        end();
+        early.abort();
       }
     },
   });

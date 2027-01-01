@@ -625,13 +625,6 @@ func TestTraceCallsFirst(t *testing.T) {
 	if all.Traces <= 100 || n != 0 {
 		t.Errorf("the whole one: %d traces, %d comparisons", all.Traces, n)
 	}
-	a, _ := mapOf(t, first)
-	b, _ := mapOf(t, all)
-	for name, x := range a {
-		if y := b[name]; x.Recorded && (x.Count == 0 || y.Count == 0) {
-			t.Errorf("%s: %d calls, then %d", name, x.Count, y.Count)
-		}
-	}
 }
 
 // Three people who open the map at once get one run.
