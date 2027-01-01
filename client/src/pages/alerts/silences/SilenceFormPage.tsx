@@ -12,8 +12,16 @@ import { useNow, useSilence, useSilences } from '../../../alerts/silences/reads'
 import { useSaving } from '../../../alerts/silences/saving';
 import { namesOf } from '../../../alerts/silences/scope';
 import { ts } from '../../../alerts/silences/t';
-import { again, fromSchedule, newWhen, toSchedule, type When } from '../../../alerts/silences/when';
+import {
+  again,
+  fromSchedule,
+  holdsUntil,
+  newWhen,
+  toSchedule,
+  type When,
+} from '../../../alerts/silences/when';
 import { zoneText } from '../../../alerts/silences/words';
+import { MIN } from '../../../alerts/silences/zoned';
 import { partOf, wrongText } from '../../../alerts/silences/wrong';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -85,6 +93,10 @@ function Editor(p: {
   const part = partOf(counted.wrong) ?? partOf(saving.error);
   const wrong = part === null ? null : wrongText(counted.wrong ?? saving.error);
   const begun = of?.state === 'active';
+  // Its time would be now, but somebody ended it: the server starts no other before that one's end, however it is changed.
+  const endedUntil = of === null || begun ? null : holdsUntil(start.when, now);
+  const next = counted.fresh ? counted.shown?.windows[0] : undefined;
+  const isLaterThere = of !== null && next !== undefined && next.start > now + MIN;
   const zone = useTimeContext().timeZone;
   const isOtherZone = when.zone !== zone;
   const zoneNote = ts(isOtherZone ? 'when.zone.other' : 'when.zone', { zone: when.zone });
@@ -161,6 +173,7 @@ function Editor(p: {
             when={when}
             now={now}
             begun={begun}
+            notBefore={endedUntil ?? now}
             reason={reason}
             others={others}
             shown={shown}
@@ -183,7 +196,11 @@ function Editor(p: {
               saving={saving}
               label={of === null ? saveLabel(when, now) : ts('save.change')}
               icon={of === null ? 'bell-off' : 'check'}
-              atOnce={begun ? null : atOnceText(when, now, of === null)}
+              atOnce={
+                begun || endedUntil !== null || isLaterThere
+                  ? null
+                  : atOnceText(when, now, of === null)
+              }
               onStale={() => {
                 if (saving.stale !== null) p.restart(saving.stale, 'change');
               }}

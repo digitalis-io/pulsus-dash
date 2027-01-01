@@ -757,7 +757,7 @@ func TestSilenceSaveRace(t *testing.T) {
 // TestSilenceFailover: the leader is lost before or after the commit of the decision at the end of a silence, or of the wake after an
 // early end: the alert is told once.
 func TestSilenceFailover(t *testing.T) {
-	for _, step := range []string{"before the commit", "after the commit", "in the wake", "after the wake", "in the silence"} {
+	for _, step := range []string{"before the commit", "after the commit", "in the wake", "after the wake", "in the silence", "in the marks", "after the marks"} {
 		t.Run(step, func(t *testing.T) {
 			bothPaths(t, func(t *testing.T, c storetest.Cluster, interim bool) {
 				x := newSilEnv(t, c, silOptions{interim: interim})
@@ -786,6 +786,21 @@ func TestSilenceFailover(t *testing.T) {
 					x.end(t, "s")
 					crash(hookFlushAfterNflog, "unmuted")
 					at = 102
+				case "in the marks": // each time that the marks are written, and that is no reason to send nothing
+					crash(hookMarksBeforeCommit, "")
+				case "after the marks": // the pass ends there
+					ctx, cancel := context.WithCancel(itestCtx(t))
+					x.d.withHook(func(_ context.Context, p hookPoint, _ string) error {
+						if p == hookMarksWritten {
+							cancel()
+						}
+						return nil
+					})
+					x.clock.Set(x.at(at))
+					if err := x.d.work(ctx, x.w); err == nil {
+						t.Error("the pass went on after its leader was lost")
+					}
+					x.takeOver(t)
 				case "in the silence":
 					x.takeOver(t)
 					x.pass(t, 100)
