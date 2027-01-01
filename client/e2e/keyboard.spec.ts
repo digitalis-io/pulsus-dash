@@ -240,6 +240,7 @@ async function shellLoops(s: Script): Promise<void> {
       'tree "Boards"',
       'link "PromQL metrics"',
       'link "LogQL logs"',
+      'link "TraceQL traces"',
       'link "Service map"',
       'link "History"',
       'link "Rules"',
@@ -296,6 +297,7 @@ async function shellLoops(s: Script): Promise<void> {
     for (const [name, path] of [
       ['PromQL metrics', '/t/demo/query/promql'],
       ['LogQL logs', '/t/demo/query/logql'],
+      ['TraceQL traces', '/t/demo/query/traceql'],
       ['Service map', '/t/demo/query/traceql/map'],
       ['History', '/t/demo/alerts/history'],
       ['Rules', '/t/demo/alerts/rules'],

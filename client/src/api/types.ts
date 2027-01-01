@@ -456,7 +456,7 @@ export interface ApiErrorDetail {
 
 /** The optional parts of an `ApiError`. */
 export interface ApiErrorExtra {
-  /** The spec problems of an `invalid` error. */
+  /** The spec problems of an `invalid` error, or what is wrong with a query, by its key. */
   fields?: readonly FieldError[];
   /** The BFF's answer to a failed query or check. */
   detail?: ApiErrorDetail;
@@ -466,7 +466,7 @@ export interface ApiErrorExtra {
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
-  /** The spec problems; empty unless `kind` is `invalid`. */
+  /** The spec problems; empty unless `kind` is `invalid`, or `queryInvalid` with a key of the server's. */
   readonly fields: readonly FieldError[];
   /** `{}` unless a query or check failed with something to say. */
   readonly detail: ApiErrorDetail;

@@ -94,8 +94,8 @@ type outsideText struct {
 	taken    int64                     // those that have one and whose call was recorded
 }
 
-// callCount counts the calls of a sample of traces, one trace after the other, by reads that run at once.
-type callCount struct {
+// callTally counts the calls of a sample of traces, one trace after the other, by reads that run at once.
+type callTally struct {
 	split traceplan.Attribute
 	names []traceplan.Attribute
 	fixed bool // the first of names was asked for
@@ -106,6 +106,7 @@ type callCount struct {
 	seen                                                int      // traces that were answered
 	unusable                                            int      // steps
 	nobody                                              callLuck // calls of which it isn't known who was called
+	unanswered                                          callLuck // calls to a box whose name nobody answered by, and which may be another name of somebody who records
 	refused                                             int      // calls that nobody took, with a text of the attribute that was asked for that can't be held
 	matched, matchedWhole                               int64
 	at                                                  map[pulsusdb.TraceValue]int32
@@ -121,8 +122,8 @@ type callCount struct {
 	sentAll, innerAll int64
 }
 
-func newCallCount(split traceplan.Attribute, names []traceplan.Attribute, fixed bool) *callCount {
-	c := &callCount{split: split, names: names, fixed: fixed, seed: maphash.MakeSeed(), at: map[pulsusdb.TraceValue]int32{}, pairs: map[[2]int32]*callSum{},
+func newCallTally(split traceplan.Attribute, names []traceplan.Attribute, fixed bool) *callTally {
+	c := &callTally{split: split, names: names, fixed: fixed, seed: maphash.MakeSeed(), at: map[pulsusdb.TraceValue]int32{}, pairs: map[[2]int32]*callSum{},
 		sent: map[sendKind]*callSum{}, taken: map[takenKind]int64{}, texts: make([]outsideText, callOutside)}
 	for i := range c.texts {
 		c.texts[i] = outsideText{known: map[pulsusdb.TraceValue]int16{}, sent: map[int16]int64{}, fineSent: map[int16]bool{}, placed: map[int16]map[int32]int64{}}
@@ -131,7 +132,7 @@ func newCallCount(split traceplan.Attribute, names []traceplan.Attribute, fixed 
 }
 
 // asked are the attributes to read of each step.
-func (c *callCount) asked() []traceplan.Attribute {
+func (c *callTally) asked() []traceplan.Attribute {
 	if c.split.Scope == "" {
 		return c.names
 	}
@@ -139,7 +140,7 @@ func (c *callCount) asked() []traceplan.Attribute {
 }
 
 // place is the number of a value; -1 when there are too many to hold.
-func (c *callCount) place(v pulsusdb.TraceValue) int32 {
+func (c *callTally) place(v pulsusdb.TraceValue) int32 {
 	at, ok := c.at[v]
 	if !ok {
 		if c.room += len(v.Value) + 200; c.room > callHeld {
@@ -153,7 +154,7 @@ func (c *callCount) place(v pulsusdb.TraceValue) int32 {
 }
 
 // text is the number of a step's text for the k-th name, or why it has none. The one that was asked for may also be a number.
-func (c *callCount) text(s *pulsusdb.StepOf, k int) int16 {
+func (c *callTally) text(s *pulsusdb.StepOf, k int) int16 {
 	v := s.Values[len(s.Values)-len(c.names)+k]
 	asked := k == 0 && c.fixed
 	if v.Type == "" || v.Type == "string" && v.Value == "" {
@@ -197,7 +198,7 @@ type callStepOf struct {
 }
 
 // take reads off a trace what is counted of it later: only when a read has ended it is known whether its traces are whole.
-func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
+func (c *callTally) take(x *pulsusdb.StepsOf, matched int) callTrace {
 	out := callTrace{matched: matched, unusable: x.Unusable}
 	if len(x.Steps) == 0 {
 		return out
@@ -232,7 +233,7 @@ func (c *callCount) take(x *pulsusdb.StepsOf, matched int) callTrace {
 }
 
 // add counts the traces of a read that has ended. stopped: the source stopped it early, so each of them may be a part.
-func (c *callCount) add(traces []callTrace, stopped bool) {
+func (c *callTally) add(traces []callTrace, stopped bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := range traces {
@@ -240,7 +241,7 @@ func (c *callCount) add(traces []callTrace, stopped bool) {
 	}
 }
 
-func (c *callCount) one(x *callTrace, stopped bool) {
+func (c *callTally) one(x *callTrace, stopped bool) {
 	c.seen++
 	if c.unusable += x.unusable; len(x.steps) == 0 {
 		return
@@ -306,7 +307,7 @@ func (c *callCount) one(x *callTrace, stopped bool) {
 }
 
 // took counts a call that somebody recorded taking.
-func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
+func (c *callTally) took(call tracefacts.Call, steps []callStepOf) {
 	s := &steps[call.From]
 	from, to := s.in, steps[call.To].in
 	if from < 0 || to < 0 {
@@ -339,7 +340,7 @@ func (c *callCount) took(call tracefacts.Call, steps []callStepOf) {
 }
 
 // hasSent looks at which names a step that sent a call has, and whether it failed.
-func (c *callCount) hasSent(s *callStepOf, taken bool) {
+func (c *callTally) hasSent(s *callStepOf, taken bool) {
 	fine := s.status != tracefacts.Failed
 	if fine {
 		c.fine++
@@ -361,7 +362,7 @@ func (c *callCount) hasSent(s *callStepOf, taken bool) {
 }
 
 // lost counts a call that nobody recorded taking.
-func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
+func (c *callTally) lost(call tracefacts.Call, steps []callStepOf) {
 	s := &steps[call.From]
 	if s.in < 0 {
 		return
@@ -392,7 +393,7 @@ func (c *callCount) lost(call tracefacts.Call, steps []callStepOf) {
 // naming are the places in names of the attributes that name what records nothing, in the order in which they are tried: as T23-041 chooses what
 // splits, a text is to be new at a call to elsewhere and not within a place. An attribute whose texts go to several places that did record is none: it
 // says how somebody was called, not who. One with a single text comes after all others, since it tells nothing apart.
-func (c *callCount) naming() []int {
+func (c *callTally) naming() []int {
 	type choice struct {
 		at, texts, long int
 		score           float64
@@ -466,7 +467,7 @@ type callNumbers struct {
 	now, before groupsRead
 	counted     bool       // else found is known
 	found       int64      // how many steps the query finds in all
-	usual       *callCount // the sample of a day before
+	usual       *callTally // the sample of a day before
 }
 
 // callBox is a box of the map.
@@ -528,7 +529,7 @@ type callLink struct {
 }
 
 // answer puts the boxes and the calls together. All reads are over.
-func (c *callCount) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftOut) error {
+func (c *callTally) answer(n *callNumbers, out *api.TraceCallsResponse, s *leftOut) error {
 	boxes, scale, err := c.boxes(n, s)
 	if err != nil {
 		return err
@@ -621,7 +622,7 @@ func toFloat32(v *float64) *float32 {
 
 // boxes are first those of the sample, in the order of c.places, then those that the source alone knows. scale is how many calls a second one call
 // of the sample stands for; of whole traces alone it is another number. nil: that can't be told.
-func (c *callCount) boxes(n *callNumbers, s *leftOut) (boxes []*callBox, scale func(whole bool) *float64, err error) {
+func (c *callTally) boxes(n *callNumbers, s *leftOut) (boxes []*callBox, scale func(whole bool) *float64, err error) {
 	names := namesOf(n.by, n.now.counts, n.before.counts)
 	now, before := map[groupKey]*groupNumbers{}, map[groupKey]*groupNumbers{}
 	if n.exact {
@@ -702,7 +703,7 @@ func times(scale *float64, n int64) *float64 {
 
 // links are the calls between boxes. A call that nobody recorded taking goes to who was called (whose), whose side must be late, lost or
 // down; else to a box for the text that names it, or to one for all of which nobody says where they went. Those boxes are added to all.
-func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCallsResponse, scale func(whole bool) *float64) []*callLink {
+func (c *callTally) links(places []*callBox, all *[]*callBox, out *api.TraceCallsResponse, scale func(whole bool) *float64) []*callLink {
 	at := map[[2]*callBox]*callLink{}
 	var links []*callLink
 	add := func(from int32, to *callBox, sum *callSum, whole bool) {
@@ -757,11 +758,15 @@ func (c *callCount) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 				break
 			}
 		}
-		if key.name < 0 {
-			c.nobody.n, c.nobody.failed = c.nobody.n+sum.n, c.nobody.failed+sum.failed
-			for _, to := range may[k] {
-				places[to].untold.n, places[to].untold.failed = places[to].untold.n+sum.n, places[to].untold.failed+sum.failed
-			}
+		mayBe, luck := may[k], &c.nobody
+		if key.name >= 0 {
+			mayBe, luck = c.mayBeToo(key.name, key.text, mayBe, like[lostName{k.from, k.name}]), &c.unanswered
+		}
+		if key.name < 0 || len(mayBe) > 0 {
+			luck.n, luck.failed = luck.n+sum.n, luck.failed+sum.failed
+		}
+		for _, to := range mayBe {
+			places[to].untold.n, places[to].untold.failed = places[to].untold.n+sum.n, places[to].untold.failed+sum.failed
 		}
 		b := outside[key]
 		if b == nil {
@@ -830,7 +835,7 @@ func mayHaveBeen(places []*callBox) string {
 }
 
 // say says what the sample doesn't tell.
-func (c *callCount) say(s *leftOut, places []*callBox) {
+func (c *callTally) say(s *leftOut, places []*callBox) {
 	if c.parts > 0 {
 		s.info(counted(c.parts, "trace has over 100 steps or reaches far beyond the time, so a part of it was looked at", "traces have over 100 steps or reach far beyond the time, so a part of each was looked at") + "; calls of the others aren't here")
 	}
@@ -845,10 +850,14 @@ func (c *callCount) say(s *leftOut, places []*callBox) {
 		if c.nobody.failed > 0 {
 			text += "; " + strconv.FormatInt(c.nobody.failed, 10) + " of them failed"
 		}
-		if may := mayHaveBeen(places); may != "" {
+		if may := mayHaveBeen(places); may != "" && c.unanswered.n == 0 {
 			text += "; some may have been to " + may
 		}
 		s.info(text)
+	}
+	if c.unanswered.n > 0 {
+		s.info(counted(int(c.unanswered.n), "call went only to where nobody ever answered, so it may have been to another one", "calls went only to where nobody ever answered, so those may have been to others") +
+			"; some may have been to " + mayHaveBeen(places))
 	}
 	if c.refused > 0 {
 		s.info(counted(c.refused, "call has a value of the attribute that was asked for which can't name a box: it is too long, a list, or one of too many", "calls have values of the attribute that was asked for which can't name a box: they are too long, lists, or too many"))

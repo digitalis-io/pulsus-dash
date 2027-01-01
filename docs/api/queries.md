@@ -285,6 +285,62 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 - The list has the 10,000 largest metrics. When `completeness.truncated` is `true` there are more: `total.metrics` and `matched`
   are then "at least", and a metric that isn't found may be a small one. Ask for it with `match`.
 
+## Lists of any size
+
+`lists/names` lists the metrics, however many there are, a page at a time. Those that shared boards use come first, then the largest:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to, limit: 1}' |
+  api "$PULSUSIX/api/dash/v1/lists/names?tenant=default" -H 'Content-Type: application/json' --data-binary @-
+```
+
+```json
+{
+  "items": [{"name": "http_requests_total", "type": "counter", "help": "Requests served", "series": {"n": 1200, "is": "exact"}, "uses": 14, "checked": true, "many": false}],
+  "listed": "all", "total": {"n": 7261, "is": "exact"}, "next": "eyJ0IjoxNzY3...", "min_find": 1,
+  "window": {"from": 1767272400000, "to": 1767279600000}, "basis": {"of": "source"}, "as_of": 1767276120000, "missing": [],
+  "completeness": {"truncated": false, "warnings": [], "infos": []}
+}
+```
+
+**All of them, or one:** send `next` as `after` for the next page, with everything else as it was, until there is no `next`. All pages are of the list that the first one was of, whatever changes meanwhile, as long as the server that answers keeps it: up to an hour, and less when many others are asked for. Otherwise the page goes on behind the last entry in the list that is there, and says `changed: true` if that is another one: then entries may come twice or be missing. A program that needs each of them once begins again when it sees that, or drops those it has. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
+
+```sh
+LISTS="$PULSUSIX/api/dash/v1/lists/names?tenant=default"
+ask() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to} + '"$1" |
+  api "$LISTS" -H 'Content-Type: application/json' --data-binary @-; }
+ask '{find: "request", limit: 200}' | jq -r '.items[].name'
+ask '{only: ["http_requests_total", "gone_total"]}' | jq -c '{listed, names: [.items[].name]}'
+```
+
+```json
+{"listed": "all", "names": ["http_requests_total"]}
+```
+
+**Is that all?** Look at `listed` before you take anything for missing:
+
+| `listed` | `reason` | Means |
+|---|---|---|
+| `all` | | everything that fits, in `window`. What isn't in it isn't there |
+| `some` | none | there are over 10,000. Look for a part of the name, three letters or more (`min_find`) |
+| `some` | `slow` | PulsusDB didn't answer in time. Ask again at `retry_at` |
+| `some` | `refused` | the search was too much for PulsusDB. Filter by a label with `matchers`, or look for the whole name |
+| `some` | `reading` | only with `wait: false`: nothing was read for this answer |
+
+A program that needs a complete list must check for `all`; HTTP 200 alone doesn't say so.
+
+- **Numbers** are `exact`, `about` or `at_least`, or left out when nobody knows. `series` is of the whole metric and of now, whatever `matchers` say; for a time range that is over it says `about`.
+- `window` is the time that was read: whole hours, and over 7 days whole days.
+- `checked: false` marks an entry that is known only from shared boards, or only of now. It may not be there in this time range; `only` tells.
+- `as_of` is when the oldest part of the answer was read.
+- A histogram is one entry, and `parts` are its names at the source; they are left out where not all of them are known, as for some in a list that isn't whole, or found by their endings (`_sum`); `only` with the entry's name tells them. `find` and `only` know it by any of them.
+- `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
+- `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
+- `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
+- `matchers` and `filters` are those of the next section, and `metric` is short for a matcher of the name.
+
+Labels and values, and the same for logs and traces, come later under the same two addresses; until then they are refused with `lists.not_yet`.
+
 ## Finding metrics, labels and values
 
 These seven routes are what the PromQL page asks. Their answers are kept for some minutes for everybody (`as_of` says since when), so ask as often as you like.
@@ -574,6 +630,7 @@ jq '. + {query: "{ }", by: [{scope: "resource", key: "service.name"}], usual: tr
 - `usual` is the same length of time a day before. It isn't there when that time has no such step. If it couldn't be read, or not to its end, it isn't there either and `completeness` says so; the same goes for `line`.
 - With `points`, 1 to 48, each row has a `line`: how many steps there were in equal slices of the time. Only slices that lie wholly in it are there, so there may be fewer.
 - **Some hundreds of values are the most.** The source gives at most 1,000 numbers a read, and there is one for each value and status (`unset`, `ok`, `error`) of its steps: so more than 500 values that each have two are refused with 422, and perhaps fewer, as each also has two lengths. Of more than 500 that weren't refused, the 500 with the most steps come back.
+- `stopped` is true when the source didn't count to the end: then the numbers of all rows are too small. When only rows were left out it is false, the numbers of the others are whole, and `completeness` says what is missing.
 - For a few attributes the source writes the text `nil` for steps without them. That is `null` here, and `infos` says so.
 
 **What is different about some requests**: those that began in a time and took a length, against all others of the query.
@@ -628,7 +685,7 @@ jq '{slices: (.slices | length), second: (.slices[1] | {at, to, traces, longest:
 - `held` says how long the steps of each value held a request, the longest first: the **median** over the `traces` of the slice, its 20 most recent ones at most. A value that isn't listed held nothing in at least half of them. Medians don't add up to the median of whole requests.
 - **From 3 slices on they are whole ones of a round length**, such as 5 minutes, at the same places whenever you ask. So there may be fewer than `slices`; the first may begin before `from`, or up to one slice after it when there would be one too many; and the last may end after `to`. Draw each at its own `at` and `to`. One or two slices are the time just as asked.
 - A trace of which nobody can tell who held it isn't counted in `traces`; `infos` says how many those were. Nor is one whose first step has no length. `about`, when it is there, is how many of `traces` were worked out from a part of their steps.
-- **The first answer for a long time takes some seconds**, as a day in 48 slices is 61 reads of the data source. Slices that are over for 5 minutes are kept for a day, so the next request reads the newest one or two. If the time runs out, `truncated` is `true`, the slices that are missing aren't there, and asking again goes on from there. When the data source fails for a slice, `warnings` says so; the others are read all the same, and it is tried again after them. If the source stopped early, the slice is there, `truncated` is `true`, and it is read again the next time.
+- **The first answer for a long time takes some seconds**, as a day in 48 slices is 62 reads of the data source. Slices that are over for 5 minutes are kept for a day, so the next request reads the newest one or two. If the time runs out, `truncated` is `true`, the slices that are missing aren't there, and asking again goes on from there, also when the data source is slow. While a slice takes longer than there is time for, each answer comes only when the time is over: a shorter `timeout_ms` helps. When the data source fails for a slice, `warnings` says so; the others are read all the same, and it is tried again after them. If the source stopped early, the slice is there, `truncated` is `true`, and it is read again the next time.
 
 **Who calls whom** among the requests of a query, by the values of one attribute:
 
@@ -654,7 +711,7 @@ jq '{traces, node: (.nodes[] | select(.value.value == "made-up-payments")), call
 - **What sent no steps of its own** is there too, with `"recorded": false`: a database, or another company's service. Its `attribute` and `value` are what its callers say of it; without a `value` nobody says what it is. Its numbers are its callers': how often, with what luck and how long they waited.
   Which attribute names it is found by rule, and `outside` lists those that were found, in order. To have another one tried first, send `"outside": {"scope": "span", "key": "…"}`.
 - **If nobody recorded taking a call**, its step is late or lost, or whoever was called is down. It is counted for a value only if that is proven: by an address with the value's own name, or because recorded calls just like it, of the same step name and from the same value, went there alone, and no more of them lack a taker than have one. `infos` says how many.
-  Else it goes to a box that is named by an attribute, or to the one without a name. `infos` says how many it isn't known of who was called, and how many of them failed; and every value that they may have been to has them as `untold`, such as `{"count": 30, "failed": 1}`. **A value with `untold` failures may be worse off than its numbers say.**
+  Else it goes to a box that is named by an attribute, or to the one without a name. `infos` says how many it isn't known of who was called, and how many of them failed. A box at which nobody ever answered may be a new address of a value that is there, and `infos` says that, too. Every value that such calls may have been to has them as `untold`, such as `{"count": 30, "failed": 1}`. **A value with `untold` failures may be worse off than its numbers say.**
   Where nothing at all tells two calls apart, a few failures of a service that records nothing can still be counted for the only other one called so.
 
 For all six:

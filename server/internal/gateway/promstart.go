@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -166,6 +167,36 @@ func (q *promAsk) gather(ctx context.Context, first func(context.Context) error,
 	return missing, err
 }
 
+// listPart is what is read beside a list: about its entries.
+type listPart struct {
+	name api.ListMissing
+	read func(context.Context) error
+}
+
+// beside runs first, and the parts one after the other beside it, so that each finds a place at once: a request has two. Where it has one,
+// first may keep that for long, and comes last. missing is what couldn't be read, or not in about the time after which a list is slow.
+func (q *promAsk) beside(ctx context.Context, first func(context.Context), parts []listPart) (missing []api.ListMissing) {
+	rest := func() {
+		ctx, cancel := context.WithTimeout(ctx, q.p.lists.slow*11/10)
+		defer cancel()
+		for _, p := range parts {
+			if q.p.a.caught(ctx, func() error { return p.read(ctx) }) != nil {
+				missing = append(missing, p.name)
+			}
+		}
+	}
+	if cap(q.t.ch) == 1 {
+		rest()
+		first(ctx)
+		return missing
+	}
+	var wg sync.WaitGroup
+	wg.Go(rest)
+	first(ctx)
+	wg.Wait()
+	return missing
+}
+
 func (q *promAsk) startMetrics(ctx context.Context) (any, bool, error) {
 	var names *textList
 	var at time.Time
@@ -255,13 +286,21 @@ func (q *promAsk) startLabels(ctx context.Context) (any, bool, error) {
 	return out, len(missing) > 0 || of.partial, nil
 }
 
+// aboutMetrics is what the metadata says of each metric.
+type aboutMetrics struct {
+	of    map[string]pulsusdb.MetricMetadata
+	apart apart
+}
+
+// seriesOfMetrics is how many series each metric has now.
+type seriesOfMetrics struct {
+	of    map[string]int64
+	apart apart
+}
+
 // metadata is the first entry of each metric, its help shortened.
 func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetadata, apart, error) {
-	type metadata struct {
-		of    map[string]pulsusdb.MetricMetadata
-		apart apart
-	}
-	v, _, err := q.once(ctx, key(q.rc, "prom metadata"), promListAge, true, func(ctx context.Context) (found, error) {
+	v, _, err := q.once(ctx, key(q.rc, aboutKey), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.Metadata(ctx, q.rc, pulsusdb.MetadataQuery{Limit: maxLimit})
 		if err != nil {
 			return found{}, err
@@ -286,12 +325,12 @@ func (q *promAsk) metadata(ctx context.Context) (map[string]pulsusdb.MetricMetad
 			size += len(n) + len(m.Type) + len(m.Help) + len(m.Unit) + 4*keptPerText
 		}
 		of := apartOf(r.Completeness, len(r.Metrics), maxLimit)
-		return found{&metadata{out, of}, size, of.is}, nil
+		return found{&aboutMetrics{out, of}, size, of.is}, nil
 	})
 	if err != nil {
 		return nil, apart{}, err
 	}
-	x := v.(*metadata)
+	x := v.(*aboutMetrics)
 	return x.of, x.apart, nil
 }
 
@@ -320,11 +359,7 @@ func (t listedTypes) of(name string) promplan.MetricKind {
 }
 
 func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, apart, error) {
-	type counts struct {
-		of    map[string]int64
-		apart apart
-	}
-	v, _, err := q.once(ctx, key(q.rc, "prom series"), promListAge, true, func(ctx context.Context) (found, error) {
+	v, _, err := q.once(ctx, key(q.rc, countsKey), promListAge, true, func(ctx context.Context) (found, error) {
 		r, err := q.p.a.q.d.PulsusDB.SeriesCounts(ctx, q.rc)
 		if err != nil {
 			return found{}, err
@@ -335,12 +370,12 @@ func (q *promAsk) seriesCounts(ctx context.Context) (map[string]int64, apart, er
 			size += len(m.Name) + 2*keptPerText
 		}
 		of := apartOf(r.Completeness, len(r.Metrics), pulsusdb.MaxMetricCounts)
-		return found{&counts{out, of}, size, of.is}, nil
+		return found{&seriesOfMetrics{out, of}, size, of.is}, nil
 	})
 	if err != nil {
 		return nil, apart{}, err
 	}
-	x := v.(*counts)
+	x := v.(*seriesOfMetrics)
 	return x.of, x.apart, nil
 }
 
@@ -416,7 +451,10 @@ func (q *promAsk) sample(ctx context.Context) (*labelSample, apart, error) {
 
 // boardUses is how many queries of the shared boards name each metric and label. It holds names that nobody has to
 // hide: every member may open a shared board.
-type boardUses struct{ metrics, labels map[string]int64 }
+type boardUses struct {
+	metrics, labels map[string]int64
+	histograms      map[string]int64 // by the name without _bucket, _count and _sum: a query that names two of them counts once
+}
 
 func (q *promAsk) uses(ctx context.Context) (*boardUses, error) {
 	d := q.p.a.q.d
@@ -441,7 +479,7 @@ func (q *promAsk) uses(ctx context.Context) (*boardUses, error) {
 }
 
 func usesOf(ctx context.Context, qs []core.BoardQuery) (*boardUses, int) {
-	out, size := &boardUses{map[string]int64{}, map[string]int64{}}, 0
+	out, size := &boardUses{map[string]int64{}, map[string]int64{}, map[string]int64{}}, 0
 	count := func(m map[string]int64, names []string, uses int64) {
 		for _, n := range names {
 			if len(n) > promplan.MaxLabelBytes {
@@ -460,6 +498,11 @@ func usesOf(ctx context.Context, qs []core.BoardQuery) (*boardUses, int) {
 		metrics, labels := promplan.Uses(x.Text)
 		count(out.metrics, metrics, x.Uses)
 		count(out.labels, labels, x.Uses)
+		for i, n := range metrics {
+			metrics[i], _ = histogramBase(n)
+		}
+		slices.Sort(metrics)
+		count(out.histograms, slices.Compact(metrics), x.Uses)
 	}
 	return out, size
 }

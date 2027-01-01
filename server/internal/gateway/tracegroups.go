@@ -219,6 +219,7 @@ func (a *analysisRoutes) groupsOf(ctx context.Context, t *turns, q tracesAsked, 
 		}
 		out.Rows[i] = row
 	}
+	out.Stopped = now.comps[0].Stopped || now.comps[1].Stopped
 	out.Completeness = toAPI(s.c)
 	return out, nil
 }

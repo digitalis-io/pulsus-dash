@@ -118,27 +118,64 @@ func TestTraceCallsNinth(t *testing.T) {
 	}
 }
 
-// What names calls is remembered also for a time that ends later than now.
+// What names calls is remembered, also for a time that ends later than now: if it is from a hundred traces, or from all there are in a time that is over.
+// From fewer, or when nothing was found, the next request asks again.
 func TestTraceCallsRemembered(t *testing.T) {
-	src := callSource{weight: 1, traces: slices.Repeat([][]callStep{{{place: "a", under: -1, kind: "server"}}}, 60)}
-	up := newLogUpstream(t, src.serve)
-	a := analysisServer(up.URL, pulsusdb.Options{})
-	now := listFrom + 1_800_000
-	a.q.d.Now = func() time.Time { return time.UnixMilli(now) }
-	for again := range 3 {
-		up.reset()
-		if rec := a.ask(t.Context(), a.serveCalls, listPath("calls", "demo"), callsBody(`{ }`, "")); rec.Code != 200 {
-			t.Fatal(rec.Body)
-		}
-		n := 0
-		for _, r := range up.requests() {
-			if strings.Contains(r.Form.Get("q"), "| compare(") {
-				n++
+	trace := []callStep{{place: "a", under: -1, kind: "server"}, {place: "a", under: 0, kind: "client", name: "GET", attrs: "to=bank"}}
+	named := senders("to", "bank", "post")
+	for _, c := range []struct {
+		name    string
+		n, most int // traces: there are, and asked for
+		outside string
+		now     int64
+		asked   []int // in which requests it is asked what names calls
+	}{
+		{"a time that isn't over", 360, 1000, named, listFrom + 1_800_000, []int{0}},
+		{"few traces of a time that isn't over", 60, 1000, named, listFrom + 1_800_000, []int{0, 1, 2}},
+		{"all there are", 60, 1000, named, listTo + 60_000, []int{0}},
+		{"a few of them", 360, 4, named, listTo + 60_000, []int{0, 1, 2}},
+		{"a hundred of them", 360, 100, named, listTo + 60_000, []int{0}},
+		{"none", 360, 1000, "", listTo + 60_000, []int{0, 1, 2}},
+	} {
+		src := callSource{weight: 1, traces: slices.Repeat([][]callStep{trace}, c.n), outside: c.outside}
+		up := newLogUpstream(t, src.serve)
+		a := analysisServer(up.URL, pulsusdb.Options{})
+		now := c.now
+		a.q.d.Now = func() time.Time { return time.UnixMilli(now) }
+		var asked []int
+		for again := range 3 {
+			up.reset()
+			body := strings.Replace(callsBody(`{ }`, ""), `"traces":1000`, fmt.Sprintf(`"traces":%d`, c.most), 1)
+			if rec := a.ask(t.Context(), a.serveCalls, listPath("calls", "demo"), body); rec.Code != 200 {
+				t.Fatal(rec.Body)
 			}
+			if slices.ContainsFunc(up.requests(), func(r upReq) bool { return strings.Contains(r.Form.Get("q"), "| compare(") }) {
+				asked = append(asked, again)
+			}
+			now += 1000
 		}
-		if (n == 1) != (again == 0) {
-			t.Errorf("request %d: asked %d times what names calls", again+1, n)
+		if !slices.Equal(asked, c.asked) {
+			t.Errorf("%s: asked by the requests %v, want %v", c.name, asked, c.asked)
 		}
-		now += 1000
+	}
+}
+
+// A map of one trace leaves nothing behind that makes the next one, of all, worse.
+func TestTraceCallsAfterASmallOne(t *testing.T) {
+	step := func(to string, fail bool) []callStep {
+		return []callStep{{place: "a", under: -1, kind: "server"}, {place: "a", under: 0, kind: "client", name: "POST", attrs: "to=" + to, fail: fail}}
+	}
+	traces := slices.Concat(slices.Repeat([][]callStep{append(step("b.local", false), callStep{place: "b", under: 1, kind: "server"})}, 30), slices.Repeat([][]callStep{step("bank", false), step("bank", true)}, 10))
+	src := callSource{weight: 1, traces: traces, outside: senders("to", "b.local", "bank")}
+	h, _ := queryGateway(t, newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if q := r.Form.Get("q"); strings.Contains(q, "| compare(") && !strings.Contains(q, "|0") { // of a single trace
+			writeJSONBody(w, `{"series":[]}`)
+			return
+		}
+		src.serve(w, r)
+	}).URL, pulsusdb.Options{})
+	ofList[api.TraceCallsResponse](t, h, "calls", strings.Replace(callsBody(`{ }`, ""), `"traces":1000`, `"traces":1`, 1))
+	if got, want := mapText(t, ofList[api.TraceCallsResponse](t, h, "calls", callsBody(`{ }`, ""))), "a 0, b 1, to=bank 1, a>b 0/30 0.00833, a>to=bank 10/20 0.00556"; got != want {
+		t.Errorf("%s, want %s", got, want)
 	}
 }

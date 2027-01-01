@@ -54,6 +54,20 @@ describe('unit:traceql-chips: words', () => {
     expect(words(`{ ${inside} }`)).toEqual([said]);
   });
 
+  it.each([
+    ['resource.region = "eu"', 'region is ', 'eu'],
+    ['(.a = 1 || .a = nil)', 'a is ', '1 or nothing'],
+    ['.a > 1 && .a <= 5', 'a over , up to ', '1 5'],
+    ['.a != nil', '', 'has a'],
+    ['status = error', '', 'failed'],
+    ['nestedSetParent < 0', '', 'first step of a request'],
+  ])('%s has what it asks for apart', (inside, plain, strong) => {
+    const [c] = chipsOf(readQuery(`{ ${inside} }`)).steps[0] ?? [];
+    const of = (is: boolean) => c?.pieces.filter((x) => x.strong === is).map((x) => x.text);
+    expect([of(false)?.join(''), of(true)?.join(' ')]).toEqual([plain, strong]);
+    expect(c?.pieces.map((x) => x.text).join('')).toBe(c?.words);
+  });
+
   it('one key in two places says which, and each chip has its field as written', () => {
     const q = readQuery('{ span.a = 1 && resource.b = 2 } && { resource.a = 1 }');
     expect(
@@ -93,6 +107,7 @@ describe('unit:traceql-chips: words', () => {
       hand: {
         at: null,
         words: 'Written by hand',
+        pieces: [],
         field: null,
         condition: null,
         can: [],

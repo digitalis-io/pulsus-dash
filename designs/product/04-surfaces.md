@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2027-01-01 |
+| **Version** | 1.34-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -872,6 +872,15 @@ Boards MUST have panels for one trace or the slowest at the moment, for the slow
 
 *Acceptance:* Given the find page with a query, when "Add to board" is chosen, then the panel shows the same, follows the board's variables, and pressing a trace opens it.
 
+#### SRF-091 — Lists of any size
+**MUST** · M-UI1 · Engineer, SRE, Platform
+
+The lists of metrics, labels and values MUST be alike on all query pages and hold at any size of the source: the first hundred at once, more while scrolling, and a search of everything by typing. A list that isn't whole
+MUST say so in words, and MUST still offer a way on: examples, what shared boards use, a filter first, or the typed text as it stands.
+
+*Acceptance:* Given a source with a million metrics and a label of ten million values, when the metrics page is opened, then a label with three values shows them, a value of a label of a million is found by typing it, and for the largest
+label the page says that it can't be searched and the typed text can still be used.
+
 ### 4.7 Profiles workbench
 
 #### SRF-046 — Flame graph, diff and top table
@@ -1282,6 +1291,7 @@ release and in the team channel.
 | SRF-086 | A large trace is honest | MUST | M-UI2 |
 | SRF-087 | A map of calls | MUST | M-UI2 |
 | SRF-088 | Traces on boards | MUST | M-UI2 |
+| SRF-091 | Lists of any size | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1386,3 +1396,4 @@ release and in the team channel.
 | 1.30-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
 | 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
 | 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
+| 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |

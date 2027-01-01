@@ -53,8 +53,8 @@ describe('what the header has for time', () => {
     await screen.findByRole('heading', { level: 1, name: 'Trace' });
     expect(screen.queryByRole('group', { name: 'Refresh' })).toBeNull();
     expect(screen.queryByRole('button', { name: /range/i })).toBeNull();
-    // Nothing to go back to yet.
-    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    const way = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(way.getByRole('link', { name: 'Traces' })).toBeInTheDocument();
   });
 });
 
