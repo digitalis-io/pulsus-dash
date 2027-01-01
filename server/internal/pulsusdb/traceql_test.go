@@ -62,7 +62,8 @@ func traceCalls() []traceCall {
 			return err
 		}, `end=1767272400000000000 q={ .a = "b" } | count_over_time() start=1767268800000000000`},
 		{"steps", "/api/traces/v1/search", func(ctx context.Context, c *Client, rc *core.RequestCtx) error {
-			return c.TraceSteps(ctx, rc, TraceStepsQuery{Query: someTraces, Traces: 2, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+			_, err := c.TraceSteps(ctx, rc, TraceStepsQuery{Query: someTraces, Traces: 2, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+			return err
 		}, `end=0000000000000000002 limit=2 q={ .a = "b" } spss=100 start=0000000000000000001`},
 	}
 }

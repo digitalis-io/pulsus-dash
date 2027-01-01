@@ -3,6 +3,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"errors"
 	"hash/maphash"
 	"maps"
 	"math"
@@ -65,7 +66,8 @@ func (a *analysisRoutes) serveSplits(w http.ResponseWriter, r *http.Request) {
 	answerJSON(w, out)
 }
 
-// splitsOf looks at the most recent traces of q. all: nothing failed on the way, so the answer may be kept.
+// splitsOf looks at the most recent traces of q. all: there were traces, and nothing that may be otherwise
+// when it is asked again was missing, so the answer may be kept.
 func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) (out api.TraceSplitsResponse, all bool, err error) {
 	out.Items = []api.TraceSplit{}
 	var found *pulsusdb.TraceSearchResult
@@ -76,9 +78,10 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		return out, false, err
 	}
 	s := newLeftOut()
+	s.merge(found.Completeness)
 	if len(found.Traces) == 0 {
 		out.Completeness = toAPI(s.c)
-		return out, true, nil
+		return out, false, nil
 	}
 	rounds, unread, err := a.splitCandidates(ctx, t, q, found.Traces)
 	if err != nil {
@@ -96,6 +99,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		names  *tracefacts.Splits
 		traces int
 		parts  int // of which not all steps were answered
+		bad    int // steps that can't be used
 	}
 	each := make([]*round, len(rounds))
 	type read struct {
@@ -110,17 +114,18 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 		}
 	}
 	seed := maphash.MakeSeed()
-	failed, err := a.some(ctx, t, len(reads), func(ctx context.Context, i int) error {
+	comps := make([]pulsusdb.Completeness, len(reads))
+	failed, err := a.some(ctx, t, len(reads), func(ctx context.Context, i int) (err error) {
 		r := reads[i].of
-		return a.stepsOf(ctx, q.rc, q.listWindow, reads[i].ids, r.as, func(x *pulsusdb.StepsOf) {
-			if len(x.Steps) == 0 {
+		comps[i], err = a.stepsOf(ctx, q.rc, q.listWindow, reads[i].ids, r.as, func(x *pulsusdb.StepsOf) {
+			r.Lock()
+			defer r.Unlock()
+			if r.bad += x.Unusable; len(x.Steps) == 0 {
 				return
 			}
 			tree := tracefacts.NewTree(len(x.Steps), func(i int) *tracefacts.Step { return &x.Steps[i].Step })
-			r.Lock()
-			defer r.Unlock()
 			r.traces++
-			if x.Matched > len(x.Steps) {
+			if x.Matched > len(x.Steps)+x.Unusable {
 				r.parts++
 			}
 			r.counts.Add(tree, func(k int, i int32) (string, bool) {
@@ -132,6 +137,7 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 				return strconv.FormatUint(maphash.String(seed, x.Steps[tree.Order[i]].Name), 36), true
 			})
 		})
+		return err
 	})
 	if err != nil {
 		return out, false, err
@@ -164,7 +170,8 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 	for _, x := range best {
 		out.Items = append(out.Items, api.TraceSplit{Attribute: toAPIAttribute(x.at), Values: x.Values, Coverage: float32(x.Coverage), Score: float32(x.Score)})
 	}
-	all = unread.all()
+	s.merge(comps...)
+	all = unread.all() && !s.c.Stopped
 	if missed > 0 {
 		all = false
 		s.missing(counted(missed, "read of the steps failed or took too long, so fewer traces were looked at", "reads of the steps failed or took too long, so fewer traces were looked at"))
@@ -172,15 +179,22 @@ func (a *analysisRoutes) splitsOf(ctx context.Context, t *turns, q tracesAsked) 
 	if first.parts > 0 {
 		s.info(counted(first.parts, "trace has over 100 steps, of which 100 were looked at", "traces have over 100 steps each, of which 100 were looked at"))
 	}
+	s.unusable(first.bad)
 	unread.say(s)
 	out.Completeness = toAPI(s.c)
 	return out, all, nil
 }
 
 // unreadSplits is what of the attributes wasn't looked at.
-type unreadSplits struct{ traces, wholes, attributes int }
+type unreadSplits struct {
+	traces, wholes int // that were to be read whole; those of them that weren't
+	large          int // of those, the ones that are too large, which they will be the next time as well
+	attributes     int // for which there was no room
+	reserved       int // that no query may name
+}
 
-func (u unreadSplits) all() bool { return u.wholes == 0 }
+// all: the same traces would tell no more another time.
+func (u unreadSplits) all() bool { return u.wholes == u.large && u.wholes < u.traces }
 
 func (u unreadSplits) say(s *leftOut) {
 	switch {
@@ -189,6 +203,7 @@ func (u unreadSplits) say(s *leftOut) {
 	case u.wholes > 0:
 		s.info("which attributes there are was learnt from " + counted(u.traces-u.wholes, "trace", "traces") + "; " + strconv.Itoa(u.wholes) + " more couldn't be read whole in time, or are too large")
 	}
+	s.reserved(u.reserved)
 	if u.attributes > 0 {
 		s.missing(counted(u.attributes, "attribute wasn't looked at: there are too many", "attributes weren't looked at: there are too many"))
 	}
@@ -201,7 +216,11 @@ func (a *analysisRoutes) splitCandidates(ctx context.Context, t *turns, q traces
 	unread.traces = min(len(found), wholeTraces)
 	var mu sync.Mutex
 	seen := attributeCount{of: map[traceplan.Attribute]*attributeSeen{}}
-	wctx, cancel := context.WithTimeout(ctx, 3*a.wholeIn) // for all of them, so that enough is left for the rest
+	within := 3 * a.wholeIn // for all of them, and never over half of what is left, so that there is enough for the rest
+	if end, ok := ctx.Deadline(); ok {
+		within = min(within, time.Until(end)/2)
+	}
+	wctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	failed, err := a.some(wctx, t, unread.traces, func(ctx context.Context, i int) error {
 		x := found[i*len(found)/unread.traces]
@@ -219,8 +238,17 @@ func (a *analysisRoutes) splitCandidates(ctx context.Context, t *turns, q traces
 		return nil, unread, err
 	}
 	unread.wholes, _ = counting(failed)
+	for _, err := range failed {
+		if errors.Is(err, errLargeTrace) {
+			unread.large++
+		}
+	}
 	rounds = [][]traceplan.Attribute{nil}
 	for _, at := range seen.worth() {
+		if !askable(at) {
+			unread.reserved++
+			continue
+		}
 		placed := false
 		for i := 0; i < splitRounds && !placed; i++ {
 			if i == len(rounds) {

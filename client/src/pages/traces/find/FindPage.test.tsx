@@ -293,6 +293,23 @@ describe('unit:traces-find-page', () => {
     expect(await list().findByText('4 need a look')).toBeInTheDocument();
   });
 
+  it('a day before that was not counted whole compares nothing, and a list cut short says so', async () => {
+    await open(
+      '',
+      apiWith((own) => ({
+        groups: async (tenant, req, signal) => ({
+          ...(await own.groups(tenant, req, signal)),
+          completeness: { truncated: true, warnings: ['the source stopped early'], infos: [] },
+        }),
+      })),
+    );
+    expect(await list().findByText(/^The day before couldn’t be read/)).toBeInTheDocument();
+    expect(list().queryByText(/usual$/i)).toBeNull();
+    expect(
+      list().getByText('Not all could be counted. the source stopped early'),
+    ).toBeInTheDocument();
+  });
+
   it('without a day before nothing is called usual', async () => {
     await open(
       '',

@@ -61,7 +61,7 @@ const stepsID = "a2cff4fd902ec807db3dc1d308a50487"
 func stepsOf(t *testing.T, body string, as ...func(string) bool) (out []StepsOf, err error) {
 	t.Helper()
 	u := newUpstream(t, answer(200, body))
-	err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
+	_, err = New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, Attributes: as, StartNs: 1, EndNs: 2}, func(x *StepsOf) {
 		c := *x
 		c.Steps = nil
 		for _, s := range x.Steps { // what each gets is written over
@@ -119,13 +119,56 @@ func TestTraceSteps(t *testing.T) {
 	for name, body := range map[string]string{
 		"an attribute that wasn't asked for": aTrace(1, aStep("01", none, "server", `,{"key":"b","value":{"stringValue":"x"}}`)),
 		"no kind":                            aTrace(1, `{"attributes":[{"key":"span:parentID","value":{"stringValue":"01"}}],"spanID":"02","startTimeUnixNano":"5"}`),
-		"no id":                              aTrace(1, aStep("", none, "server", "")),
+		"an id that is none":                 aTrace(1, aStep("xyz", none, "server", "")),
 		"a wrong parent":                     aTrace(1, aStep("01", "xyz", "server", "")),
 		"more steps than asked for":          aTrace(101, many...),
 		"no trace id":                        `{"spanSets":[]}`,
 	} {
 		if _, err := stepsOf(t, `{"traces":[`+body+`]}`, as[0]); kindOf(err) != KindProtocol {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A step without an id, without a beginning, or whose end is beyond all time is left out and counted; those beside it are as they were.
+func TestTraceStepsUnusable(t *testing.T) {
+	const none, began = "0000000000000000", `"startTimeUnixNano":"1798754980406000000"`
+	value := func(v string) string { return `,{"key":"a","value":{"stringValue":"` + v + `"}}` }
+	start := func(with string) string {
+		return strings.Replace(aStep("05", none, "server", value("x")), began, with, 1)
+	}
+	got, err := stepsOf(t, `{"traces":[`+aTrace(7, aStep("01", none, "server", value("one")), aStep(none, "01", "server", value("x")), aStep("", "01", "server", value("x")), start(`"startTimeUnixNano":"0"`),
+		start(`"kept":1`), start(`"startTimeUnixNano":"9223372036854775807"`), aStep("02", "01", "client", ""))+`,`+aTrace(1, aStep(none, none, "server", ""))+`,`+aTrace(1, aStep("03", none, "server", ""))+`]}`, named("a"))
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%d traces, %v", len(got), err)
+	}
+	x := got[0]
+	if x.Unusable != 5 || len(x.Steps) != 2 || x.Steps[0].ID != 1 || x.Steps[0].Values[0].Value != "one" || x.Steps[1].ID != 2 || x.Steps[1].Values[0] != (TraceValue{}) {
+		t.Errorf("%+v", x)
+	}
+	if got[1].Unusable != 1 || len(got[1].Steps) != 0 || got[2].Unusable != 0 || len(got[2].Steps) != 1 {
+		t.Errorf("the next ones: %+v", got[1:])
+	}
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = aStep(none, none, "server", "")
+	}
+	if _, err := stepsOf(t, `{"traces":[`+aTrace(101, many...)+`]}`, named("a")); kindOf(err) != KindProtocol {
+		t.Errorf("more than were asked for: %v", err)
+	}
+}
+
+// A search by ids that stopped early says so, wherever in the answer that stands.
+func TestTraceStepsStopped(t *testing.T) {
+	for _, c := range []struct {
+		body    string
+		stopped bool
+	}{{`{"traces":[],"metrics":{"completedJobs":1,"totalJobs":3}}`, true}, {`{"metrics":{"completedJobs":1,"totalJobs":3},"traces":[]}`, true},
+		{`{"traces":[],"metrics":{"completedJobs":3,"totalJobs":3}}`, false}, {`{"traces":[]}`, false}} {
+		u := newUpstream(t, answer(200, c.body))
+		comp, err := New(Options{}).TraceSteps(ctxWithin(t, 10*time.Second), rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {})
+		if err != nil || comp.Stopped != c.stopped || comp.Truncated != c.stopped || (len(comp.Warnings) == 1) != c.stopped {
+			t.Errorf("%s: %+v %v", c.body, comp, err)
 		}
 	}
 }
@@ -144,7 +187,7 @@ func TestTraceListsCancel(t *testing.T) {
 	for range 2 {
 		ctx, cancel := context.WithCancel(ctxWithin(t, 10*time.Second))
 		go func() { <-began; cancel() }()
-		if err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
+		if _, err := c.TraceSteps(ctx, rcFor(testBinding(u.URL)), TraceStepsQuery{Query: "{ }", Traces: 1, StartNs: 1, EndNs: 2}, func(*StepsOf) {}); kindOf(err) == KindBusy || err == nil {
 			t.Errorf("%v", err)
 		}
 		cancel()

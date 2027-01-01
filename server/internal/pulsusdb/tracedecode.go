@@ -112,7 +112,7 @@ func (j *jobCount) read(d *upstreamDecoder) error {
 // mark records a stopped search in b: truncated, with the warning.
 func (j *jobCount) mark(b *compBuilder) {
 	if j.total > j.completed {
-		b.c.Truncated = true
+		b.c.Truncated, b.c.Stopped = true, true
 		b.c.Warnings = append(b.c.Warnings, jobsCut)
 	}
 }

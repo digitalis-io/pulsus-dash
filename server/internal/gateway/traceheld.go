@@ -48,6 +48,7 @@ type heldTrace struct {
 	strip      []json.RawMessage
 	most       *api.TraceHeldMost
 	unnamed    bool // a value on the path is one that no query can name
+	unusable   int  // steps that were left out; one makes the trace "about"
 }
 
 // valueAndName is by what who held longest is found: the same as in the sentence of the trace's page.
@@ -59,7 +60,7 @@ type valueAndName struct {
 // heldOf works out who held a trace, by the path that its page draws.
 func heldOf(s heldSteps) heldTrace {
 	t := tracefacts.NewTree(s.n, s.step)
-	out := heldTrace{durationNs: t.Length}
+	out := heldTrace{durationNs: t.Length, strip: []json.RawMessage{}} // no stretch, when the first step has no length
 	for i := range s.n {
 		if s.step(i).Status == pulsusdb.StatusFailed {
 			out.errors++
@@ -169,7 +170,7 @@ func intrinsicOf(key, name string, kind, status uint8) pulsusdb.TraceValue {
 }
 
 // partOf reports whether a search answered a part of a trace only: it has more steps than are answered, or reaches beyond the time
-// that was looked in. open: a step has no length, and a search doesn't say whether such a one still runs.
+// that was looked in, or has steps that can't be used. open: a step has no length, and a search doesn't say whether such a one still runs.
 func partOf(t *pulsusdb.StepsOf) (part, open bool) {
 	first, last := t.Steps[0].Start, t.Steps[0].End
 	for i := range t.Steps {
@@ -178,7 +179,7 @@ func partOf(t *pulsusdb.StepsOf) (part, open bool) {
 		first, last = min(first, s.Start), max(last, s.End)
 	}
 	const ms = int64(time.Millisecond)
-	return t.Matched > len(t.Steps) || first >= t.StartNs+ms || last-first <= (t.DurationMs-1)*ms, open
+	return t.Matched > len(t.Steps) || t.Unusable > 0 || first >= t.StartNs+ms || last-first <= (t.DurationMs-1)*ms, open
 }
 
 // wholeHeld answers the steps of a trace that was read whole.
@@ -298,29 +299,41 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	}
 	found := map[string]heldTrace{}
 	type part struct {
-		id      string
-		startNs int64
-		about   bool
+		id                  string
+		startNs, durationNs int64
+		matched             int
+		about               bool // what the search says of this trace; not that it stopped early
 	}
 	var parts []part
-	err := t.read(ctx, func() error {
-		return a.stepsOf(ctx, rc, win, ids, as, func(x *pulsusdb.StepsOf) {
+	var comp pulsusdb.Completeness
+	empty, unusable := 0, 0 // traces of which no step can be used; steps
+	err := t.read(ctx, func() (err error) {
+		comp, err = a.stepsOf(ctx, rc, win, ids, as, func(x *pulsusdb.StepsOf) {
 			if len(x.Steps) == 0 {
+				if unusable += x.Unusable; x.Unusable > 0 {
+					empty++
+				}
 				return
 			}
 			h := heldOf(heldIn(x, split))
-			if h.about, h.open = partOf(x); h.about {
-				h.durationNs = max(h.durationNs, x.DurationMs*int64(time.Millisecond))
-			}
-			if (h.about || h.open) && x.Matched <= wholeSteps {
-				parts = append(parts, part{x.ID, x.StartNs, h.about})
-			}
+			h.unusable = x.Unusable
+			h.about, h.open = partOf(x)
+			parts = append(parts, part{x.ID, x.StartNs, x.DurationMs * int64(time.Millisecond), x.Matched, h.about})
 			found[x.ID] = h
 		})
+		return err
 	})
 	if err != nil {
 		return api.TraceHeldResponse{}, err
 	}
+	parts = slices.DeleteFunc(parts, func(x part) bool {
+		h := found[x.id]
+		if h.about = h.about || comp.Stopped; h.about { // nobody knows which traces a search that stopped early didn't read to their ends
+			h.durationNs = max(h.durationNs, x.durationNs)
+			found[x.id] = h
+		}
+		return !h.about && !h.open || x.matched > wholeSteps
+	})
 	slices.SortFunc(parts, func(x, y part) int {
 		if x.about != y.about {
 			return map[bool]int{true: -1, false: 1}[x.about]
@@ -333,6 +346,7 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		tr, err := a.whole(ctx, rc, parts[i].id, parts[i].startNs)
 		if err == nil {
 			h := heldOf(wholeHeld(tr, split))
+			h.unusable, h.about = tr.Unusable, tr.Unusable > 0
 			wholes[i] = &h
 		}
 		return err
@@ -346,11 +360,13 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 	}
 	out := api.TraceHeldResponse{Traces: make([]api.TraceHeld, 0, len(ids))}
 	s, about, unnamed, open := newLeftOut(), 0, 0, 0
+	s.merge(comp)
 	for _, id := range ids {
 		h, ok := found[id]
 		if !ok {
 			continue
 		}
+		unusable += h.unusable
 		if h.about {
 			about++
 		}
@@ -362,12 +378,18 @@ func (a *analysisRoutes) held(ctx context.Context, t *turns, rc *core.RequestCtx
 		}
 		out.Traces = append(out.Traces, api.TraceHeld{TraceId: id, DurationNs: h.durationNs, Errors: h.errors, About: h.about, Strip: h.strip, Most: h.most})
 	}
-	if n := len(ids) - len(out.Traces); n > 0 {
+	if empty > 0 {
+		s.info(counted(empty, "trace has no step that can be used", "traces have no step that can be used"))
+	}
+	if n := len(ids) - len(out.Traces) - empty; n > 0 && comp.Stopped {
+		s.info(counted(n, "trace wasn't found before the search stopped", "traces weren't found before the search stopped"))
+	} else if n > 0 {
 		s.info(counted(n, "trace wasn't found in this time, or is no longer kept", "traces weren't found in this time, or are no longer kept"))
 	}
 	if about > 0 {
 		s.info(counted(about, "trace was worked out from a part of its steps", "traces were worked out from a part of their steps"))
 	}
+	s.unusable(unusable)
 	if open > 0 {
 		s.info(counted(open, "trace has a step without a length, which may still run", "traces have steps without a length, which may still run"))
 	}
