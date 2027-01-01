@@ -25,6 +25,13 @@
   margin: 0;
 }
 
+/* On a phone the three buttons of the row on top fit beside each other without their signs. */
+@media (width < 480px) {
+  button > .sign {
+    display: none;
+  }
+}
+
 /* What a check says; a hash is one long word. */
 .check {
   display: grid;
@@ -56,7 +63,7 @@
   display: grid;
   gap: var(--space-2);
   justify-items: start;
-  max-width: 40rem;
+  max-width: calc(var(--space-16) * 10);
 }
 
 .compare > :first-child {

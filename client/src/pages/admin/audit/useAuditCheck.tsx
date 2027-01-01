@@ -196,7 +196,7 @@ export function useAuditCheck(
           void run(null);
         }}
       >
-        <Icon name="check" />
+        <Icon name="check" className={cx(styles['sign'])} />
         {tau('check')}
       </Button>
     ),
@@ -286,7 +286,6 @@ export function useAuditCheck(
               !isRunning && (
                 <div>
                   <Button
-                    variant="ghost"
                     onPress={() => {
                       setComparing(true);
                     }}

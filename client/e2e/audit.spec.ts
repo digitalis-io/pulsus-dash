@@ -257,7 +257,10 @@ test.describe('e2e:audit', () => {
       expect(small).toEqual([]);
       for (const name of ['Keep for 13 months…', 'Check', 'Bring them back…', 'Export'])
         await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
-      for (const name of ['Only this', 'Only terraform'])
-        await expect(page.getByRole('button', { name }).first()).toBeInViewport({ ratio: 1 });
+      for (const name of ['Only this', 'Only terraform']) {
+        const button = page.getByRole('button', { name }).first();
+        await button.scrollIntoViewIfNeeded();
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
     });
 });

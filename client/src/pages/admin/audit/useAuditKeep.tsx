@@ -111,7 +111,7 @@ export function useAuditKeep(timeZone: string): {
     button: (
       <>
         <Button ref={button} variant="ghost" onPress={open}>
-          <Icon name="history" />
+          <Icon name="history" className={cx(styles['sign'])} />
           {data === undefined ? tau('keep.open') : tau('keep.for', { n: data.class })}
         </Button>
         {isOpen && (
