@@ -42,7 +42,8 @@
  * `private: true` answers as once people sign in, #879); `pulsus-dash.stub.failTree`, a count, fails `getBoardTree`.
  * `pulsus-dash.stub.rules`, a JSON array of alert rule specs, creates those rules when the rule
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
- * anything but an array adds none. `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
+ * anything but an array adds none. `pulsus-dash.stub.ruleStates`, an array beside it, says what each was found in
+ * (`StubRuleState`) and what manages it (`managedBy`). `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
  * HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
@@ -224,6 +225,7 @@ export const STUB_BOARDS_KEY = 'pulsus-dash.stub.boards';
 export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
 export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
+export const STUB_RULE_STATES_KEY = 'pulsus-dash.stub.ruleStates';
 export const STUB_SILENCES_KEY = 'pulsus-dash.stub.silences';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
@@ -1355,7 +1357,10 @@ export class StubApi implements Api {
       // The rules hook (#529), compiled out of HTTP builds like the boards hook.
       if (import.meta.env.VITE_API_MODE !== 'http') {
         const raw = parseJson(read(STUB_RULES_KEY));
-        if (Array.isArray(raw)) r.seed(raw as unknown[]);
+        const states = parseJson(read(STUB_RULE_STATES_KEY));
+        if (Array.isArray(raw)) {
+          r.seed(raw as unknown[], Array.isArray(states) ? (states as unknown[]) : []);
+        }
       }
       return r;
     });

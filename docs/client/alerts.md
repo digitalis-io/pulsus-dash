@@ -710,14 +710,20 @@ first (#579): **≠ Drifted** (`drifted`) when `links.drifted` > 0, else **Unlin
 and `facets.drifted` (blank from a previous release).
 
 A column is there only as long as it has room (`ROOM` in `RulesPage.tsx`, by the width of the page): with less of it first **Kind** and
-**Version** go, then **Updated**, **Last evaluated**, **Links**, **Owner team** and, on a phone, **Silence**. The rule's page has all of it.
+**Version** go, then **Updated**, **Last evaluated**, **Links**, **Owner team** and, on a phone, **Silence**. The rule's page has all of it:
+its head says when the rule was changed and last evaluated (`data-rule-times`). **Last evaluated**, **Owner team**, **Links** and **Updated**
+grow with the page, and a text that is cut all the same is whole in its tooltip. Where a rule has the badge of its source, the columns go
+earlier (`BADGE`), and the badge stands under the title when it has no room beside it. The page keeps the set of columns and not its width
+(`useWidth` with `atLimit`), so a resize renders the list only when a limit is crossed. The dialog of **Silence** belongs to the page
+(`SilenceDialog`), not to the row: it stays with what is typed when the column or the row goes.
 
 **The stub** (`src/api/stub/rules.ts`) filters as the server does (every stub rule is in the root
 folder; a board filter needs a live board of the stub), evaluates each link against its board's head
 on every answer ([below](#drift-compare-and-re-sync-674)) and answers `options(field, q, cursor, limit)`
 in keyset pages by label then value. `localStorage['pulsus-dash.stub.rules']`, a JSON array of rule
 specs, creates those rules when the stub's rule store first loads (the INP scenario below); a spec
-a save would refuse is skipped, and HTTP builds compile the hook out.
+a save would refuse is skipped, and HTTP builds compile the hook out. `pulsus-dash.stub.ruleStates`, an array beside it, says what
+each was found in (`StubRuleState`) and what manages it (`managedBy`).
 
 **INP.** `bench:inp-rooms` (`e2e/perf-inp-rooms.spec.ts`, Chromium, report-only, T05 §7.1) has a
 sixth document, the Rules room over 85 stub rules: search and Escape, Linked and All, each of

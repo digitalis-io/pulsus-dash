@@ -1,6 +1,6 @@
 /** `unit:silence-list` and `unit:silence-form` (ALR-077, ALR-078): the list, and the page that makes and changes one. */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StubSilenceSeed } from '../../../api/stub/silences';
 import { ApiError } from '../../../api/types';
 import { say } from '../../../alerts/silences/said';
@@ -208,6 +208,33 @@ describe('the list', () => {
         { timeout: 4_000 },
       ),
     ).toBeInTheDocument();
+  });
+
+  it('says that the ended ones can’t be read, also when there were none before and nothing else', async () => {
+    const { stub, user, queryClient } = await openSilences('silences');
+    await screen.findByText('Nothing is muted. Every alert reaches its people.');
+    const list = stub.list.bind(stub);
+    const failing = vi
+      .spyOn(stub, 'list')
+      .mockImplementation((req) =>
+        req.state?.includes('ended') === true
+          ? Promise.reject(new ApiError('unavailable', 'x'))
+          : list(req),
+      );
+    void queryClient.invalidateQueries({ queryKey: ['silences', 'ended'] });
+    const again = await screen.findByRole('button', { name: 'Try again' }, { timeout: 8_000 });
+    expect(card('Ended').getByRole('alert')).toContainElement(again);
+    failing.mockRestore();
+    await user.click(again);
+    await waitFor(() => {
+      expect(document.querySelector('[data-silence-card]')).toBeNull();
+    });
+  }, 15_000);
+
+  it('what is over has no colour of its own: amber is for what ends soon', async () => {
+    await open();
+    await screen.findByRole('region', { name: 'Ended' });
+    expect(screen.getByRole('region', { name: 'Ended' })).toHaveAttribute('data-hue', 'none');
   });
 });
 

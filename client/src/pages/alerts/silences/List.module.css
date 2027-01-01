@@ -464,6 +464,7 @@
   }
 
   .actions > button,
+  .rowActions > a,
   .iconLink {
     min-height: calc(var(--space-8) + var(--space-0-5));
   }

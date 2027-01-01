@@ -137,6 +137,7 @@ function Editor(p: {
         </Tray>
         <Tray
           isFilled
+          isWrapped
           hue={HUES.time}
           title={ts('form.when')}
           name="when"
