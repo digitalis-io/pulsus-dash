@@ -1,7 +1,7 @@
 # Traces in the client
 
 How the pages of traces work inside ([T09 §4.11](../../designs/technical/T09-query-editors.md#411-trace-queries-by-controls-the-text-is-the-truth)). The pages
-are built one after the other: so far there is [the page of one trace](#the-page-of-one-trace), and what the find page is made from.
+are built one after the other: so far there are [the page of one trace](#the-page-of-one-trace), [the map of calls](#the-map-of-calls), and what the find page is made from.
 
 ## A query and its conditions
 
@@ -109,7 +109,7 @@ that could be taken for a number, a list, "nothing" or "empty" is in quotes.
 ## Addresses
 
 `client/src/state/tracesParams.ts` reads and writes the keys of each page
-([T09-023](../../designs/technical/T09-query-editors.md#t09-023--the-addresses-of-traces)): `readFind` and `writeFind`, `readOne`, `readTwo`, `readMap` and their pairs. It works on the pairs that the
+([T09-023](../../designs/technical/T09-query-editors.md#t09-023--the-addresses-of-traces)): `readFind` and `writeFind`, `readOne`, `readTwo`, `readMap` and their pairs; `useTraceParams.ts` has them as React state. It works on the pairs that the
 shared reader leaves over, keeps every key that isn't its own (`saved` too), and leaves out what is as usual. Attributes and the `focus` of the map are written as TraceQL writes them, so a box for the text `"1"`
 isn't the one for the number 1. What can't be read says nothing.
 
@@ -202,6 +202,27 @@ hide them: while the run is folded those below its steps, too. The number beside
 
 100,000 steps: `bench:trace-worker-1e5` holds reading to 1.5 s in four shapes (batches, all below one step, doubtful steps and steps of unknown callers between calls), `bench:trace-lanes-1e5` the script of a frame to 8 ms, as lanes and as rows.
 
+## The map of calls
+
+`pages/traces/map/`, at `query/traceql/map` ([SRF-087](../../designs/product/04-surfaces.md#srf-087--a-map-of-calls), [T23-047](../../designs/technical/T23-graph-trace-profile-and-hierarchy-panels.md#t23-047--the-map-of-calls)). For users: [the service map](../user/service-map.md).
+
+| Module | What it does |
+|---|---|
+| `useMap.ts` | the reads: `calls`; with over 60 boxes also `splits` and `groups` by both attributes. A refresh waits until the answer before it is there, since a map may take longer than the interval. A failed one leaves the last map |
+| `boxes.ts` | `mapOf(answer)`: boxes and lines, each with a key that is the same in every answer; what needs a look (`look`), what fails often in few calls (`few`), what only its callers see fail (`seen`); what is `around` a box |
+| `fold.ts` | at most 60 boxes. Single, in this order: what is chosen with those beside it, what needs a look or fails, what was single before. 16 places are left for joined ones |
+| `tiers.ts` | the server's `tracefacts.Tiers` for joined boxes, over the same cases, `wire/fixtures/trace-tiers` |
+| `layout.ts` | `columnsOf`: six columns and one for what nobody is known to call; the order by who calls them, without regard to the order of the answer. With the `places` of the map before, what was there keeps its column and order. `placed`: px, for a room; a map that needs more scrolls |
+| `curves.ts`, `paintLines.ts` | the lines as cubics, which is nearest to the pointer, and their picture on a Canvas 2D |
+| `said.ts`, `words.ts` | the sentence as kinds and boxes, and all words of it |
+| `asks.ts` | the queries that a box or line leads to, as edits of the page's own query |
+| `Map.tsx`, `Stage.tsx`, `Side.tsx`, `MapTable.tsx`, `Head.tsx` | the page: the boxes are buttons over the canvas of lines, with one Tab stop |
+
+- **What is chosen** is in the address by its value. Two boxes may have the same value (one that records and one that doesn't), and a joined box has none: which one was pressed is kept in the page.
+- **Names** stand in the boxes without what three of four of them begin with (`sharedStart`); the key below the map says what was left out, and all else has the whole name.
+- **The canvas is drawn again only when something changes.** The dashes run only for what is looked at, and not under reduced motion.
+- The stub's map is in `api/stub/traces/estate.ts`: the eight places of its requests and 20 more; by `k8s.pod.name` it has 264 boxes.
+
 ## Tests
 
 | Gate | What it covers |
@@ -216,6 +237,9 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `unit:trace-rows` | the order of the rows, runs, colours: `traces/read/calls.test.ts`; what is under the pointer and what is drawn: `traces/draw/rows.test.ts` |
 | `unit:trace-lanes`, `unit:trace-took` | where things stand, what is drawn and asked for, where the keys lead: `traces/draw/draw.test.ts`, `pages/traces/one/lanesView.test.ts` |
 | `unit:trace-page` | the page in words: `pages/traces/one/OnePage.test.tsx` |
+| `unit:map-layout`, `unit:sentences` | what needs a look, joining, columns, places, lines and the sentence of the map: `pages/traces/map/map.test.ts` |
+| `unit:map-page` | the map in words, by pointer and keys: `pages/traces/map/MapPage.test.tsx` |
+| `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` | the same in a browser, and through the server: `e2e/service-map.spec.ts`, `service-map-http.spec.ts`, `golden-service-map.spec.ts` |
 | `e2e:trace-page-http` | the same through the server: `e2e/trace-page-http.spec.ts` |
 | `e2e:trace-page`, `golden:trace-lanes`, `bench:trace-lanes-1e5` | the same in a browser: `e2e/trace-page.spec.ts`, `golden-trace-lanes.spec.ts`, `perf-trace-lanes.spec.ts` |
 
