@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.55-rc · 2027-01-01 |
+| **Version** | 1.56-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (gateway, planner host, PulsusDB client, L1 cache, self-telemetry) → M-UI3 (split roles, Redis L2, workers, leases) → M-UI4 (evaluator, notifier, ai roles, HA) → M-UI6 (OIDC auth, multi-tenant quotas UI, audit export) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (supersedes ADR-0001 for the server), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T06-bff-architecture.md (not tracked) |
@@ -928,7 +928,7 @@ token's data scope applies.
 | `POST /api/dash/v1/query/logql/{fields,field-values,compare}` (`?tenant=`) | JSON request → JSON | The fields of log lines with their top values, more values of one field, and what differs between two stretches of time ([T07](T07-scene-query-planner.md) §4.16, T07-033) | `api/openapi.yaml` |
 | `POST /api/dash/v1/query/logql/places` (`?tenant=`) | JSON request → JSON | The lines and errors of each value of a label, or that it is too big or not counted (T07-035) | `api/openapi.yaml` |
 | `GET /api/dash/v1/prom/cardinality`, `…/cardinality/{metric}` (`?tenant=`) | JSON | The number of series per metric, and of values per label of a metric (T07-034) | `api/openapi.yaml` |
-| `POST /api/dash/v1/lists/{names,values}` (`?tenant=`) | JSON request → JSON | Lists of any size for the query pages, page by page, with a search on the server (T07-041). **There:** the metrics of `names`; the rest is refused with `lists.not_yet` | `api/openapi.yaml` |
+| `POST /api/dash/v1/lists/{names,values}` (`?tenant=`) | JSON request → JSON | Lists of any size for the query pages, page by page, with a search on the server (T07-041). **There:** metrics, labels and values of PromQL; logs and traces are refused with `lists.not_yet` | `api/openapi.yaml` |
 | `GET /api/dash/v1/prom/start`, `POST /api/dash/v1/prom/{lists,label-heads,values}` (`?tenant=`) | JSON | The lists of the PromQL page: metrics and labels by use, under matchers, the first values of labels, and values by a part of them (T07-036) | `api/openapi.yaml` |
 | `POST /api/dash/v1/prom/{facets,joins,previews}` (`?tenant=`) | JSON request → JSON | The labels and values of a metric with their numbers of series, which labels pair two metrics (T07-037), and small charts of up to 12 metrics (T07-038) | `api/openapi.yaml` |
 | `POST /api/dash/v1/query/traceql/range`, `GET /api/dash/v1/traces/{trace/{id},tags,tag/{tag}/values}`, `POST /api/dash/v1/traces/{splits,groups,compare,held,held/range,calls}` (`?tenant=`) | JSON; one trace JSON lines | T06-031. **There:** `range`, `tags`, `values`, `trace/{id}`, `splits`, `groups`, `compare`, `held`, `held/range` and `calls`: traces of a query or numbers over time; one trace; attributes and their values; what splits, groups and tells requests apart; who held them; who calls whom | `api/openapi.yaml` (schemas) |
@@ -1164,3 +1164,4 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.51-rc | 2026-12-31 | T06-031: the reads for the lists of traces; who waits for its own large place keeps nobody else from the server's; §5.1 `splits`, `groups`, `compare` and `held` are there |
 | 1.54-rc | 2027-01-01 | §5.1 rows: the lists of any size (T07-041) |
 | 1.55-rc | 2027-01-01 | T06-031: how many reads the map and a panel of slices take; §5.1 `held/range` and `calls` are there |
+| 1.56-rc | 2027-01-01 | §5.1: labels and values in the lists of any size (T07-041) |

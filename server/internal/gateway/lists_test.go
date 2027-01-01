@@ -40,6 +40,11 @@ type listVisit struct {
 	token   uuid.UUID
 }
 
+// listWho is the key of who asks, in a context; without it, the one principal that there is while sign-in is off.
+type listWho struct{}
+
+var listToken = uuid.MustParse("018f0000-0000-7000-8000-000000000999")
+
 var listNoon = time.Date(2026, 1, 1, 14, 2, 0, 0, time.UTC)
 
 const underA = `,"matchers":[{"label":"env","op":"=","value":"a"}]`
@@ -56,7 +61,7 @@ func visitListsWith(t *testing.T, w *listgen.World, o listgen.Options, c pulsusd
 	v.source(w, o)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { v.src.Load().ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
-	c.Transport, c.Timeouts.Metadata = &v.calls, 10*time.Second/faster
+	c.Transport, c.Timeouts.Metadata = &v.calls, cmp.Or(c.Timeouts.Metadata, 10*time.Second/faster)
 	v.a = analysisServer(srv.URL, c)
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: srv.URL, Kind: "pulsusdb"}
 	v.a.q.d.Now = func() time.Time { return time.UnixMilli(v.clock.Load()) }
@@ -67,6 +72,7 @@ func visitListsWith(t *testing.T, w *listgen.World, o listgen.Options, c pulsusd
 	v.a.within, v.a.wait = analysisDeadline/faster, analysisWait/faster
 	l := &v.a.prom.lists
 	l.slow, l.longest, l.dear = listSlow/faster, listLongest/faster, listDear/faster
+	l.quick, l.brisk, l.find, l.wait = listQuick/faster, listBrisk/faster, listFind/faster, listWait/faster
 	return v
 }
 
@@ -83,7 +89,8 @@ func (v *listVisit) idle() {
 }
 
 func (v *listVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
-	rc := &core.RequestCtx{Principal: core.Principal{ID: "local", Role: "viewer"}, Scope: v.scope}
+	who, _ := ctx.Value(listWho{}).(string)
+	rc := &core.RequestCtx{Principal: core.Principal{ID: cmp.Or(who, "local"), Role: "viewer"}, Scope: v.scope}
 	rc.Actor.Token = v.token
 	r := httptest.NewRequest("POST", path, strings.NewReader(body)).WithContext(context.WithValue(ctx, requestCtxKey{}, rc))
 	w := httptest.NewRecorder()
@@ -316,8 +323,7 @@ func TestListsOfALargeSource(t *testing.T) {
 func TestListsOfASourceThatIsTooSlow(t *testing.T) {
 	v := visitLists(t, listgen.Large(), listgen.Options{Slower: 4})
 	v.metrics("")
-	lane := v.a.prom.lists.lane(demoBindingID)
-	eventually(t, "the long read is given up", func() bool { return len(lane) == 0 && v.a.flights.waitingFor() == 0 && v.calls.now.Load() == 0 })
+	eventually(t, "the long read is given up", func() bool { return v.a.flights.waitingFor() == 0 && v.calls.now.Load() == 0 })
 	l := v.metrics("")
 	if state(l)[:9] != "some slow" || *l.RetryAt != v.clock.Load()+time.Minute.Milliseconds() || len(l.Items) != 100 {
 		t.Errorf("%s %v", state(l), l.RetryAt)
@@ -397,17 +403,18 @@ func TestListsAreKeptByTheirCost(t *testing.T) {
 		cost.Store(int64(c.cost))
 		v.metrics("")
 		v.src.Load().Reset()
-		v.later(c.kept - time.Second)
+		v.later(c.kept - 2*time.Minute)
 		v.metrics("")
+		v.idle() // the numbers may have been renewed by then, and that is done once in a minute
 		v.wantReads(name, "names", 0)
-		v.later(time.Second)
+		v.later(2 * time.Minute)
 		if l := v.metrics(""); l.Listed != "all" || l.AsOf != v.clock.Load()-c.kept.Milliseconds() {
 			t.Errorf("%s: %s, as of %d", name, state(l), l.AsOf)
 		}
 		for range 5 {
 			v.metrics("")
 		}
-		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf >= v.clock.Load()-1000 }) // its numbers may be of a second ago
+		eventually(t, "it is read anew", func() bool { return v.metrics("").AsOf >= v.clock.Load()-120_000 }) // its numbers may be of two minutes ago
 		v.wantReads(name+" renewed", "names", 1)
 	}
 }
@@ -470,7 +477,7 @@ func TestListsBackOff(t *testing.T) {
 		v := visit()
 		q := v.a.prom.listAsking(&core.RequestCtx{Tenant: core.TenantCtx{Binding: v.binding}}, nil, stretch{0, 1})
 		for i, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
-			_ = q.learn(t.Context(), "k", pulsusdb.NewError(pulsusdb.KindTimeout))
+			_ = q.learn(t.Context(), "k", false, pulsusdb.NewError(pulsusdb.KindTimeout))
 			v.later(want*time.Minute - time.Second)
 			if q.pause("k") == nil {
 				t.Errorf("pause %d is too short", i)
@@ -480,8 +487,8 @@ func TestListsBackOff(t *testing.T) {
 				t.Errorf("pause %d is too long", i)
 			}
 		}
-		_ = q.learn(t.Context(), "k", nil) // a good one ends it
-		_ = q.learn(t.Context(), "k", pulsusdb.NewError(pulsusdb.KindTooBroad))
+		_ = q.learn(t.Context(), "k", false, nil) // a good one ends it
+		_ = q.learn(t.Context(), "k", false, pulsusdb.NewError(pulsusdb.KindTooBroad))
 		if v.later(time.Minute); q.pause("k") != nil {
 			t.Error("a good read doesn't count")
 		}
@@ -679,7 +686,7 @@ func TestListsChecks(t *testing.T) {
 	for body, want := range map[string]string{
 		`{"what":"metrics","from":1,"to":2}`:                                   "/lang field.required",
 		`{"lang":"sql","what":"metrics","from":1,"to":2}`:                      "/lang field.range",
-		`{"lang":"logql","what":"labels","from":1,"to":2}`:                     "/what lists.not_yet",
+		`{"lang":"logql","what":"labels","from":1,"to":2}`:                     "/lang lists.not_yet",
 		`{"lang":"logql","what":"metrics","from":1,"to":2}`:                    "/lang lists.not_yet",
 		`{"lang":"promql","from":1,"to":2}`:                                    "/what field.required",
 		`{"lang":"promql","what":"all","from":1,"to":2}`:                       "/what field.range",
@@ -709,15 +716,6 @@ func TestListsChecks(t *testing.T) {
 			code = "virtual_unsupported"
 		}
 		wantError(t, body[:min(len(body), 120)], v.ask(t.Context(), listNamesPath, body), 400, code, at, key)
-	}
-	for body, want := range map[string]string{
-		`{"lang":"promql","from":1,"to":2,"of":{"name":"x"}}`: " lists.not_yet",
-		`{"lang":"promql","from":1,"to":2,"find":"abc"}`:      " lists.not_yet",
-		`{"lang":"promql","from":1,"to":2,"of":{}}`:           "/of/name field.required",
-		`{"lang":"promql","from":3,"to":2,"of":{"name":"x"}}`: "/to field.range",
-	} {
-		at, key, _ := strings.Cut(want, " ")
-		wantError(t, body, v.ask(t.Context(), listValuesPath, body), 400, "invalid", at, key)
 	}
 	v.wantReads("nothing", "", 0)
 	// The metric alone is its own list.

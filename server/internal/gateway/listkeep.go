@@ -1,12 +1,11 @@
 package gateway
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"sync"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
@@ -22,22 +21,32 @@ const (
 	listDearAge = 30 * time.Minute // is kept for so long
 	pauseFirst  = time.Minute      // after a late or refused read; then twice as long each time
 	pauseLast   = time.Hour
-	pausesKept  = 4096 // of a tenant
+	pausesKept  = 4096 // of a tenant; as many labels are known to have very many values
+	manyAge     = 6 * time.Hour
 	goesOnLater = 5 * time.Second
+	listFind    = 20 * time.Second // of a search among the values of a label
+	listWait    = 20 * time.Second // for its turn
+	listQuick   = 2 * time.Second  // of a read that only adds a number, or looks into one of many labels
+	listBrisk   = time.Second      // one that took longer is the last for a while
 )
 
-// listRules are the times above, which tests make shorter, and what is remembered of late reads.
+// listRules are the times above, which tests make shorter, and what is remembered of late reads, of labels with very many values
+// (listlabels.go), and of long reads (listlong.go).
 type listRules struct {
-	slow, longest, dear time.Duration
-	pauses              keptReads
-	built               keptReads // the newest lists, for who goes through their pages; what they are made from is kept with the other reads
-	long                sync.Map  // binding ID → chan struct{}, for the one read that goes on by itself
+	slow, longest, dear, find, wait, quick, brisk time.Duration
+	pauses, many                                  keptReads
+	built                                         keptReads // the newest lists, for who goes through their pages; what they are made from is kept with the other reads
+	long                                          sync.Map  // binding ID → *longPlaces
+	pages                                         pageTurns
 }
 
 func newListRules(now func() time.Time) listRules {
-	return listRules{slow: listSlow, longest: listLongest, dear: listDear,
-		pauses: keptReads{now: now, one: keptOfTenant, all: keptOfAll, most: pausesKept, oldest: 3 * pauseLast},
-		built:  keptReads{now: now, one: keptOfTenant, all: 2 * keptOfTenant, most: keptMost}}
+	memory := func(oldest time.Duration) keptReads {
+		return keptReads{now: now, one: keptOfTenant, all: keptOfAll, most: pausesKept, oldest: oldest}
+	}
+	return listRules{slow: listSlow, longest: listLongest, dear: listDear, find: listFind, wait: listWait, quick: listQuick, brisk: listBrisk,
+		pauses: memory(3 * pauseLast), many: memory(manyAge),
+		built: keptReads{now: now, one: keptOfTenant, all: 2 * keptOfTenant, most: keptMost}}
 }
 
 // hours is a time range as the lists read it: the source knows of a metric the hours in which it had samples, and nothing finer. So
@@ -56,7 +65,8 @@ type paused struct {
 	until time.Time
 	times int
 	tried time.Time
-	err   error // of the source
+	err   error  // of the source
+	text  string // of a label whose searches are counted: the one that was late first
 }
 
 func (p *paused) Error() string { return "the source was " + string(p.why) }
@@ -67,9 +77,6 @@ func (p *paused) Unwrap() error { return p.err }
 // errNotRead: it would take a read, and the one who asks doesn't wait for one.
 var errNotRead = errors.New("not read yet")
 
-// errNoLongPlace: a read took long, and another one is going on by itself already.
-var errNoLongPlace = errors.New("no place for another long read")
-
 // pause is the pause that holds for key now; nil: none. A person may end it, once in a minute for everybody.
 func (q *promAsk) pause(key string) error {
 	r := &q.p.lists
@@ -77,11 +84,15 @@ func (q *promAsk) pause(key string) error {
 	if !ok {
 		return nil
 	}
-	p, now := v.(*paused), r.pauses.now()
-	if !now.Before(p.until) || q.retry && now.Sub(p.tried) >= pauseFirst {
-		return nil
+	if p := v.(*paused); q.holds(p) {
+		return p
 	}
-	return p
+	return nil
+}
+
+func (q *promAsk) holds(p *paused) bool {
+	now := q.p.lists.pauses.now()
+	return now.Before(p.until) && (!q.retry || now.Sub(p.tried) < pauseFirst)
 }
 
 // begins is pause for a read that is about to be sent. One that a person tries during a pause counts from now, whether they wait for it or not.
@@ -102,7 +113,8 @@ func (q *promAsk) begins(key string) error {
 
 // learn remembers how a read ended, and gives the pause that it makes in place of its error. Only what the source itself was too
 // slow for, or called too broad, makes one: never a lost connection, a source that is busy, or a read that nobody waited for.
-func (q *promAsk) learn(ctx context.Context, key string, err error) error {
+// What a list can do without (spare) rests for a moment after any other failure, too, and everybody does without it.
+func (q *promAsk) learn(ctx context.Context, key string, spare bool, err error) error {
 	var before *paused
 	if errors.As(err, &before) { // it wasn't sent
 		return err
@@ -127,6 +139,8 @@ func (q *promAsk) learn(ctx context.Context, key string, err error) error {
 		p.why = api.ListReasonSlow
 	case kindOf(err) == pulsusdb.KindTooBroad:
 		p.why = api.ListReasonRefused
+	case spare:
+		p.why, p.times, p.until = api.ListReasonReading, p.times-1, now.Add(promPartialAge)
 	default:
 		return err
 	}
@@ -137,9 +151,21 @@ func (q *promAsk) learn(ctx context.Context, key string, err error) error {
 	return &p
 }
 
-// listRead is onceIn for the lists. long: the read may go on by itself.
-func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age time.Duration, inPlace, long bool, f func(context.Context) (found, error)) (any, time.Time, error) {
-	if v, at, ok := k.get(key, age); ok {
+// listWay is how a read of the lists goes.
+type listWay struct {
+	outside bool   // it isn't the database's work, and needs no place
+	spare   bool   // a list can do without it
+	long    bool   // it may go on by itself
+	names   bool   // of those that may: it goes before others
+	label   string // it is a search among the values of a label, and this is the key of the label's pauses
+	text    string // that it looks for
+	keptAs  string // the key of what it finds, where that isn't the key of the read and its pauses
+}
+
+// listRead is onceIn for the lists.
+func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age time.Duration, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
+	as := cmp.Or(way.keptAs, key)
+	if v, at, ok := k.get(as, age); ok {
 		return v, at, nil
 	}
 	if err := q.pause(key); err != nil {
@@ -147,11 +173,14 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 	}
 	a, rules := q.p.a, &q.p.lists
 	within := a.within
-	if long {
+	switch {
+	case way.long:
 		within = a.wait + rules.longest + time.Second
+	case way.label != "":
+		within = rules.wait + a.wait + rules.find + time.Second
 	}
 	r, err := a.runWithin(ctx, within, key, func(ctx context.Context) (any, error) {
-		if v, at, ok := k.get(key, age); ok { // by a run that ended just now
+		if v, at, ok := k.get(as, age); ok { // by a run that ended just now
 			return timed{v, at}, nil
 		}
 		var out timed
@@ -170,23 +199,25 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 		}
 		var err error
 		switch {
-		case !inPlace:
+		case way.outside:
 			err = read(ctx)
-		case long:
-			err = q.t.read(ctx, func() error { return q.goingOn(ctx, key, read) })
+		case way.long:
+			err = q.t.read(ctx, func() error { return q.goingOn(ctx, key, way.names, read) })
+		case way.label != "":
+			err = q.searching(ctx, key, way, read)
 		default:
 			err = q.t.read(ctx, func() error { return read(ctx) })
 		}
-		if err = q.learn(ctx, key, err); err != nil {
+		if err = q.learn(ctx, key, way.spare, err); err != nil {
 			return nil, err
 		}
 		if x.brief { // the last good one stays
-			if v, at, ok := k.get(key, promStartOldest); ok && !k.isBrief(key) {
+			if v, at, ok := k.get(as, promStartOldest); ok && !k.isBrief(as) {
 				return timed{v, at}, nil
 			}
 		}
 		out.v = x.v
-		k.putAt(q.rc.Tenant.Binding.ID, key, x, out.at, lasts)
+		k.putAt(q.rc.Tenant.Binding.ID, as, x, out.at, lasts)
 		return out, nil
 	})
 	if err != nil {
@@ -195,41 +226,18 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 	return r.(timed).v, r.(timed).at, nil
 }
 
-// goingOn runs a read in the place that it has. When it isn't done after listSlow, those who wait are told, and it goes on by itself for
-// up to a minute in all, if no other one of the tenant does.
-func (q *promAsk) goingOn(ctx context.Context, key string, read func(context.Context) error) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- q.p.a.caught(ctx, func() error { return read(ctx) }) }()
-	slow := time.NewTimer(q.p.lists.slow)
-	defer slow.Stop()
-	select {
-	case err := <-done:
-		return err
-	case <-slow.C:
-	}
-	lane := q.p.lists.lane(q.rc.Tenant.Binding.ID)
-	select {
-	case lane <- struct{}{}:
-		defer func() { <-lane }()
-	default:
-		cancel()
-		if err := <-done; err == nil { // it was done just then
-			return nil
+// current is listRead for a list that is shown as it was, for up to an hour, while it is read anew.
+func (q *listAsk) current(ctx context.Context, k *keptReads, key string, way listWay, f func(context.Context) (found, error)) (any, time.Time, error) {
+	if v, at, ok := k.get(key, promStartOldest); ok {
+		if q.wait && !k.has(key, promListAge) && q.p.mayRenew(key, k.now()) {
+			go func() { _, _, _ = q.listRead(context.WithoutCancel(ctx), k, key, promListAge, way, f) }()
 		}
-		return errNoLongPlace
+		return v, at, nil
 	}
-	q.p.a.flights.goOn(key)
-	return <-done
-}
-
-func (r *listRules) lane(binding uuid.UUID) chan struct{} {
-	v, ok := r.long.Load(binding)
-	if !ok {
-		v, _ = r.long.LoadOrStore(binding, make(chan struct{}, 1))
+	if !q.wait {
+		return nil, time.Time{}, cmp.Or(q.pause(key), errNotRead)
 	}
-	return v.(chan struct{})
+	return q.listRead(ctx, k, key, promListAge, way, f)
 }
 
 // whyNot tells a list that isn't there, or is a part, from a failure: the source was late or refused, and when it may be asked again.
