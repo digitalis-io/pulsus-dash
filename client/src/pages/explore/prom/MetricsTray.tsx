@@ -56,6 +56,7 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
   });
   const every = useAnyMetric(scope, words, enabled && narrows && under.base.isAnswered);
   const isLost = narrows && under.base.rows.length === 0 && LOST.has(under.base.state);
+  const isUntyped = under.rows.length === 0 && under.missing.includes('types');
   const shown = isLost ? every : under;
 
   // While others are looked up the ones before stay.
@@ -108,7 +109,7 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
     isWaiting: isWaiting && !isKept,
     isKept,
     /** Nothing fits that could be told, as the types are missing. */
-    isUntyped: under.base.rows.length === 0 && under.base.missing.includes('types'),
+    isUntyped,
     need,
     narrowed: (narrows && !isLost) || isSearch,
     /** How many fit, how many don't, and how many there are; null: nobody knows. */
@@ -119,7 +120,10 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
     isKnown: !isLost && !isKept && isSure(counted),
     /** Which filters nobody can look up. */
     refused: !isLost ? null : under.base.state === 'refused' ? 'broad' : 'failed',
-    retry: isLost ? under.base.retry : shown.retry,
+    retry: () => {
+      if (isLost) under.base.retry();
+      if (!isLost || isSearch) under.retry();
+    },
   } as const;
 }
 export type MetricsShown = ReturnType<typeof useMetricsList>;
@@ -332,7 +336,8 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
 
   // As they stand: those that nobody has looked up are below the others.
   const first = items.find((x) => x.what === 'metric');
-  const best = first?.what === 'metric' ? first.m : undefined;
+  // With nothing else there, one that doesn't fit is the one that is meant.
+  const best = first?.what === 'metric' ? first.m : list.rest[0];
   const onEnter = useEnter(words, view.isAnswered, () => {
     if (best !== undefined) choose(best);
   });

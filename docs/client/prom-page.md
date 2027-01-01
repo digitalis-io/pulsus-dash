@@ -18,7 +18,7 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 - **`useLooked`** adds the search. At each key the rows in hand are narrowed; the source is asked after 300 ms of rest, and not at all when the list is whole here or the text is too short (`minFind`). Further pages only add rows at the end. *Enter* waits for the answer (`useEnter`).
 - **`useNumbers`** has the numbers of the rows in sight. One that the source is too slow for stays away.
 - `pages/explore/browse/listWords.ts` has the words for each state. Rows with `checked: false` stand under *Not looked up in this time range*.
-- **`useEnter`:** an *Enter* that waits for the answer is dropped by any press, or a key elsewhere. **`useFilled`** reads on for a picker without a scroll of its own, until enough rows have the words.
+- **`useEnter`:** an *Enter* that waits for the answer is dropped by any press, or a key elsewhere. **`useSteps`** goes on with a search through all labels: until 20 hits, five steps or 10 s, and as far again on *Look further*. **`useFilled`** reads on for a picker without a scroll of its own, until enough rows have the words.
 - **Metrics:** the source looks for the longest word, and for other words with the same meaning, 200 rows each, where its list is whole. That all words are there is seen to in the browser. Those that don't fit a filter are all metrics without those that do; where these are more than 1,000 the page asks for each that it shows (`only`).
 - **An edit** that meets a metric that no list has shown asks for it by name first (`FactNeed` `metric`).
 

@@ -55,7 +55,15 @@ export function LentLabels(p: {
     words,
     isOne && metric === null && wordsOf(words).length > 0,
   );
-  useFilled(listed, METRICS);
+  // A histogram has no series by its bare name.
+  const usable = useMemo(
+    () =>
+      listed.rows.filter(
+        (m) => m.name !== first?.metric && m.parts.length === 0 && m.type !== 'histogram',
+      ),
+    [listed.rows, first?.metric],
+  );
+  useFilled({ ...listed, rows: usable }, METRICS);
   if (!isOne) return <p className={cx(styles['note'])}>{whyNot('oneSide')}</p>;
   if (metric !== null)
     return (
@@ -76,13 +84,7 @@ export function LentLabels(p: {
     offers.map((l) => ({ name: l.label, about: l.from.metric.replaceAll('_', ' '), l })),
     words,
   );
-  const metrics =
-    wordsOf(words).length === 0
-      ? []
-      : listed.rows
-          // A histogram has no series by its bare name.
-          .filter((m) => m.name !== first.metric && m.parts.length === 0 && m.type !== 'histogram')
-          .slice(0, METRICS);
+  const metrics = wordsOf(words).length === 0 ? [] : usable.slice(0, METRICS);
   const isEmpty = found.length + metrics.length === 0;
   return (
     <Finder label={ts('lent.find')} words={words} onWords={setWords}>

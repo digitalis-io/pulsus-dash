@@ -10,6 +10,7 @@ import type { Matcher } from '../../../editor/lang/promql/read';
 import { useRested } from '../../../explore/lists/rest';
 import { useList } from '../../../explore/lists/useList';
 import { useLooked } from '../../../explore/lists/useLooked';
+import { useSteps } from '../../../explore/lists/useSteps';
 import { useNumbers } from '../../../explore/lists/useNumbers';
 import { filtersOf, matchersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
@@ -91,6 +92,8 @@ export interface ValuesTrayProps {
 
 /** So many of a metric's values are listed; any other is found by typing. */
 export const MOST_VALUES = 200;
+/** Hits that fill the card: a search through all labels goes no further by itself. */
+const ENOUGH = 20;
 /** Those with the words, first those that begin with them, as the source gives them. */
 const pickValues = (rows: readonly ListedValue[], words: string): readonly ListedValue[] => {
   const low = words.toLowerCase();
@@ -141,6 +144,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   );
   const isAnywhere = words !== '' && label === null;
   const found = useList(b.scope, anywhere, { find: rested, enabled: isAnywhere && rested !== '' });
+  const { isGoing, further } = useSteps(found, JSON.stringify([anywhere, rested]), ENOUGH);
 
   // As the labels: what stood there stays while it is read anew, so that no row goes from under a press.
   const about = b.named.join(' ');
@@ -192,7 +196,8 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         // What was found stays; only the step that failed is asked for again.
         list.push(note(tq('values.failed')));
         list.push({ key: ' again', height: h, what: 'again' });
-      } else if (state === 'slow') list.push(note(tq('values.slow')));
+      } else if (isGoing) list.push({ key: ' waits', height: 2 * h, still: true, what: 'waits' });
+      else if (state === 'slow') list.push(note(tq('values.slow')));
       else if (state === 'some' || (state === 'all' && !found.isHere)) {
         list.push(note(tq('values.looked')));
         if (found.hasMore) list.push({ key: ' further', height: h, what: 'further' });
@@ -287,6 +292,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     p.failed,
     filters,
     found,
+    isGoing,
     look,
     counts,
     isAnywhere,
@@ -395,7 +401,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
                 if (x.what === 'more') p.onHand(x.label);
                 else if (x.what === 'like') likeWords();
                 else if (x.what === 'again') found.retry();
-                else found.more();
+                else further();
               }}
             >
               {x.what === 'more'
