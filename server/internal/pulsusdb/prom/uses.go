@@ -46,6 +46,35 @@ func Uses(text string) (metrics, names []string, values []LabelValue) {
 	return slices.Collect(maps.Keys(m)), slices.Collect(maps.Keys(l)), slices.Collect(maps.Keys(v))
 }
 
+// literals are the values that a pattern names one by one, as a|b or (a|b); none if there is anything else in it. What it stands for
+// beside that, as web-[0-9] does for ten values, nobody wrote.
+func literals(pattern string) (out []string) {
+	for _, open := range []string{"(?:", "("} {
+		if in, ok := strings.CutPrefix(pattern, open); ok && strings.HasSuffix(in, ")") {
+			pattern = in[:len(in)-1]
+			break
+		}
+	}
+	var b strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; {
+		case c == '|':
+			out = append(out, b.String())
+			b.Reset()
+		case c == '\\' && i+1 < len(pattern) && strings.IndexByte(signs+"-", pattern[i+1]) >= 0:
+			i++
+			b.WriteByte(pattern[i])
+		case strings.IndexByte(signs, c) >= 0:
+			return nil
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return append(out, b.String())
+}
+
+const signs = `\.+*?()|[]{}^$` // that mean something in a pattern
+
 func collect(expr parser.Expr, metrics, names map[string]bool, values map[LabelValue]bool) {
 	add := func(ls []string) {
 		for _, n := range ls {
@@ -64,7 +93,7 @@ func collect(expr parser.Expr, metrics, names map[string]bool, values map[LabelV
 				case labels.MatchEqual:
 					values[LabelValue{m.Name, m.Value}] = true
 				case labels.MatchRegexp:
-					for _, x := range m.SetMatches() {
+					for _, x := range literals(m.Value) {
 						values[LabelValue{m.Name, x}] = true
 					}
 				}
