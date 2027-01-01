@@ -99,7 +99,11 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
     setShown(about);
     setView((v) => ({ ...v, top: 0 }));
   }
+  const begun = useRef(about);
   useLayoutEffect(() => {
+    // It runs again when the cards are unfolded, too: then the list stays where it was.
+    if (begun.current === about) return;
+    begun.current = about;
     if (scroller.current !== null) scroller.current.scrollTop = 0;
   }, [about]);
 

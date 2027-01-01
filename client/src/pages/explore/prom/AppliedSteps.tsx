@@ -11,6 +11,7 @@ import { selectorsIn } from '../../../editor/lang/promql/labels';
 import { parentsOf } from '../../../editor/lang/promql/rewrite';
 import { unquote } from '../../../editor/lang/strings';
 import { isAuto } from '../../../explore/prom/asked';
+import { rowName } from '../../../explore/prom/chosenWords';
 import { takenOut, type Row } from '../../../explore/prom/view';
 import { tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
@@ -43,9 +44,6 @@ const MOST_ROWS = 40;
 /** The labels to group by were chosen, whoever put the step there. */
 const isGrouped = (s: Step): boolean =>
   s.node.kind === 'aggregate' && s.node.grouping?.names.some((l) => l !== 'le') === true;
-
-const nameOf = (row: Row): string =>
-  row.fn === 'time_since' || row.isWhole ? functionOf(row.fn ?? 'sum').name : row.step.fn;
 
 /** The same for the step and for its copies, the last first: the numbers of those before it stay. */
 const each = (row: Row, make: (step: number) => PromEdit): readonly PromEdit[] =>
@@ -165,7 +163,7 @@ function StepRow(p: {
 }): JSX.Element {
   const { b, row, rows } = p;
   const { step } = row;
-  const name = nameOf(row);
+  const name = rowName(row);
   const isHand = step.byHand || step.node.kind === 'hand';
   const move = (by: 1 | -1) => each(row, (at) => ({ do: 'move', step: at, by }));
   /** Whether it can be moved, or why not; nothing when there is nowhere to go. */

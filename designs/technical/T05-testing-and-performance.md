@@ -789,6 +789,8 @@ the merge train), nightly (release blocker).
 | `unit:splits` | T23-041, SRF-085: the choice of the split over `wire/fixtures/trace-splits`; the server's rule is held against the same files (`unit:splits-parity`) |
 | `unit:trace-rows` | T23-042, T23-043: the steps of a trace as rows: their order, callers that aren't known, runs of like steps, what the colour tells; what is under the pointer, at most 4,000 shapes and only rows in sight |
 | `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
+| `unit:query-frame` | SRF-093, T09 §4.12: the metrics page on the stub: folding by the button and by `\`, each head with what is chosen, the focus from a column to its head and back, a press on a head, typing into the search; no sign acts in a text field, AltGr; Undo and Redo while folded; a board's filters between search and columns; the tabs of a phone; the words of 13 queries |
+| `unit:query-switch` | SRF-093: the switch on the three pages and on no other, the title still the heading, the time in each link; the actions in one order, pale where there is nothing to do; *Clear* and *Undo* on the log page |
 | `unit:traces-find` | SRF-040, SRF-084, T09-025, T23-047: the picture as numbers in whole slices of time, selections that snap to cells, the slowest, also of more than a search gives; which rows of the list need a look, at both sides of each limit; what is asked for a query, two steps and by hand included, and what a press makes of it; what the box takes |
 | `unit:traces-find-page` | SRF-040, SRF-084, SRF-085, T09-023, T09-025: the page that finds traces on the stub: each control with its exact text, the list, the picture by the keys and as a table, the traces; nothing but names in the steps; a list that fails, a split that never comes, no day before, a query that is refused, nothing found, a long time; what each answer belongs to after another time or selection and during a refresh; values pressed before their numbers are there, edits that are refused; our events, with the hand, a finger and the keys |
 | `prop:traces-box` | SRF-084, T09-025: thousands of made-up queries: whatever is pressed in the box of one condition, the text before and after it stays, and its step |
@@ -1342,6 +1344,8 @@ the merge train), nightly (release blocker).
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
 | `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection in both themes, two steps of one request, a phone | PR | yes |
+| `e2e:query-frame` | SRF-093: folded, the chart has the height and each head the width of its column; a reload; by pointer and by keys, the focus kept; a phone with its tabs and a board's filters; axe in both themes | PR | yes |
+| `e2e:query-switch` | SRF-093: the switch stands still from page to page, and the time goes along; on each page the actions in one order, nothing over anything else in the header and nothing wider than the window, from 360 to 1920 px with the menu open and closed | PR | yes |
 | `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
 | `e2e:traces-find-http` | SRF-040, T09-025: the same page through the server, over the made-up source: what is counted, listed and opened agrees | PR | yes |
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
@@ -2369,3 +2373,4 @@ Meta-testing:
 | 1.260-rc | 2027-01-01 | §7.1: `unit:held-range`, `unit:calls`; `itest:traceql` asks for the calls, too |
 | 1.262-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
 | 1.261-rc | 2027-01-01 | §7.1 the tests of the lists of labels and values (T07-041) |
+| 1.262-rc | 2027-01-01 | §7.1 the gates of the query pages' frame: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch` |

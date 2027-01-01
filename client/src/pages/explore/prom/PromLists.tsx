@@ -18,6 +18,7 @@ import {
   reading as readOnce,
 } from '../../../explore/prom/asked';
 import { isAlone } from '../../../explore/prom/asks';
+import { chosenWords, rowName } from '../../../explore/prom/chosenWords';
 import { carried } from '../../../explore/prom/carry';
 import { pairingNeed } from '../../../explore/prom/facts';
 import { lentLabels, type Lent } from '../../../explore/prom/lent';
@@ -44,8 +45,7 @@ import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
-import { Trays } from '../browse/Trays';
-import type { TraysControl } from '../browse/traysContext';
+import { Columns } from '../browse/QueryFrame';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
 import { FunctionsTray } from './FunctionsTray';
@@ -54,7 +54,6 @@ import { MetricsTray, useMetricsList } from './MetricsTray';
 import { PageLines, type Beside } from './PageLines';
 import { MOST_VALUES, ValuesTray } from './ValuesTray';
 
-const SIZES_KEY = 'pulsus-dash.promLists';
 /** Groups of values of a metric's labels that are read ahead of the rows in sight. */
 const MOST_GROUPS = 8;
 /** Sides of a query whose labels are read. */
@@ -79,7 +78,6 @@ export interface PromListsProps {
   /** The same of all that stands on the axis on the left, for a line at a limit. */
   readonly highest: number | null;
   readonly onEdit: () => void;
-  readonly control: (c: TraysControl) => void;
   /** The metrics that fit, for the tiles; whenever they change. */
   readonly onFit: (f: PromFit) => void;
   /** All queries, and which one the lists are about. */
@@ -520,7 +518,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
     });
   };
 
-  const [tab, setTab] = useState('metric');
   // Said beside the metrics; trying again wouldn't help.
   const isBroad = isApiError(under.error, 'tooBroad');
   const retryFacets = () => {
@@ -534,6 +531,17 @@ export function PromLists(p: PromListsProps): JSX.Element {
     if (under.isError) void under.refetch();
     some.retry();
   };
+  const nameIn = useCallback((name: string) => metrics.listed(name)?.name ?? name, [metrics]);
+  const saidWords = useMemo(
+    () =>
+      chosenWords(reading, selectors, nameIn, [
+        ...(isServerRate ? ['rate'] : []),
+        ...rows.map(rowName),
+        ...(beside.cmp === null ? [] : ['earlier']),
+        ...(beside.line === null ? [] : ['limit']),
+      ]),
+    [reading, selectors, nameIn, isServerRate, rows, beside.cmp, beside.line],
+  );
   const hasHand =
     hand === null ||
     !isMetric ||
@@ -542,18 +550,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
     hand === 'le';
 
   return (
-    <Trays
-      storageKey={SIZES_KEY}
-      tabsLabel={tq('tabs')}
-      tab={tab}
-      onTab={setTab}
-      control={p.control}
-      heightLabel={tq('height')}
-      widthLabel={(left, right) => tq('width', { left, right })}
-      trays={[
-        {
-          id: 'metric',
+    <Columns
+      columns={{
+        what: {
           title: tq('metrics'),
+          said: saidWords.metric,
           card: (
             <MetricsTray
               b={b}
@@ -570,9 +571,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
             />
           ),
         },
-        {
-          id: 'label',
+        labels: {
           title: tq('labels'),
+          said: saidWords.label,
           card: (
             <LabelsTray
               b={b}
@@ -604,9 +605,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
             />
           ),
         },
-        {
-          id: 'value',
+        values: {
           title: tq('values'),
+          said: saidWords.value,
           card: (
             <ValuesTray
               b={b}
@@ -633,9 +634,9 @@ export function PromLists(p: PromListsProps): JSX.Element {
             />
           ),
         },
-        {
-          id: 'function',
+        functions: {
           title: tq('functions'),
+          said: saidWords.function,
           card: (
             <FunctionsTray
               b={b}
@@ -672,7 +673,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
             />
           ),
         },
-      ]}
+      }}
     />
   );
 }

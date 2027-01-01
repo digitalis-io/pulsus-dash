@@ -258,7 +258,10 @@ describe('unit:prom-several add, copy, hide', () => {
     await waitFor(() => {
       expect(p.all()).toHaveLength(5);
     });
-    expect(inHand()).toBe('E');
+    // The address is there before the page is drawn.
+    await waitFor(() => {
+      expect(inHand()).toBe('E');
+    });
     await waitFor(() => {
       expect(card('metric').querySelector('[data-tray-search]')).toHaveFocus();
     });
@@ -281,7 +284,10 @@ describe('unit:prom-several add, copy, hide', () => {
     await waitFor(() => {
       expect(p.params().get('letters')).toBe('ACD');
     });
-    expect(inHand()).toBe('D');
+    // The address is there before the page is drawn.
+    await waitFor(() => {
+      expect(inHand()).toBe('D');
+    });
   });
 });
 

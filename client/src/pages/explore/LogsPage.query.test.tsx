@@ -202,7 +202,7 @@ describe('unit:log-page chips and text', () => {
 
   it('Undo and Back step through clicks and edits alike', async () => {
     const s = await open(Q);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     type('one');
     await enter();
     setDraft('{app="a"} |= "one" |= "two"');
