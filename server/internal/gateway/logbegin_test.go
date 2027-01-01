@@ -188,8 +188,15 @@ type logsVisit struct {
 func visitLogs(t *testing.T, s *logWorld) *logsVisit {
 	t.Helper()
 	s.lines.everyMs, s.lines.line = 1000, statusLine
-	u := newLogUpstream(t, s.serve)
-	v := &logsVisit{logWorld: s, t: t, now: time.UnixMilli(toMs), scope: core.FullTenantScope(), secret: "u:a-long-password-1"}
+	v := visitLogsOf(t, s.serve)
+	v.logWorld = s
+	return v
+}
+
+func visitLogsOf(t *testing.T, serve http.HandlerFunc) *logsVisit {
+	t.Helper()
+	u := newLogUpstream(t, serve)
+	v := &logsVisit{t: t, now: time.UnixMilli(toMs), scope: core.FullTenantScope(), secret: "u:a-long-password-1"}
 	v.a = analysisServer(u.URL, pulsusdb.Options{Secrets: func(string) (string, error) { return v.secret, nil }})
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: u.URL, Kind: "pulsusdb", CredentialsRef: "env:X"}
 	v.a.q.d.Now = func() time.Time { return v.now }

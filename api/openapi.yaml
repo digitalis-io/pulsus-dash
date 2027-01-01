@@ -2321,9 +2321,9 @@ paths:
   /api/dash/v1/lists/names:
     post:
       operationId: postListNames
-      summary: 'List metrics or labels, of any number, page by page'
+      summary: 'List metrics, labels or the fields of log lines, of any number, page by page'
       tags: [query]
-      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. Served so far: `lang: promql`; the others are 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
+      description: "Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. With `lang: logql`, labels are those of the log streams, with the exact numbers of their values, and `fields` what was found in the sample of lines that `query/logql/fields` counts with `shared: true`: metadata and the fields of the text, the most useful first. Served so far: `promql` and `logql`; `traceql` is 400 `lists.not_yet`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListNamesRequest' } } } }
@@ -2335,7 +2335,7 @@ paths:
       operationId: postListValues
       summary: 'List the values of a label, or look for one in all labels'
       tags: [query]
-      description: "Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). Served so far: `lang: promql`. Hand-written handler; excluded from server generation."
+      description: "Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). With `lang: logql` the numbers are of the lines of `query` without what it asks of `of` itself, so a chosen value leaves the others theirs: exact where one count of all lines could tell, else from the sample of lines, or missing, and then `why` says why. Served so far: `promql` and `logql`. Hand-written handler; excluded from server generation."
       x-permission: query.read
       parameters: [{ $ref: '#/components/parameters/Tenant' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ListValuesRequest' } } } }
@@ -3901,13 +3901,13 @@ components:
       additionalProperties: false
       required: [lang, what, from, to]
       properties:
-        what: { type: string, enum: [metrics, labels], description: 'labels: for traceql its attributes' }
+        what: { type: string, enum: [metrics, labels, fields], description: 'metrics: promql alone. labels: for traceql its attributes. fields: logql alone, with `query`: what was found in the lines' }
         lang: { type: string, enum: [promql, logql, traceql] }
         from: { type: integer, format: int64, minimum: 0 }                     # ms since the epoch. `window` of the answer says what was read: whole hours, over 7 days whole days
         to: { type: integer, format: int64, maximum: 9223372036854 }
         metric: { type: string, minLength: 1, maxLength: 256, description: 'promql: of the series of this metric only' }
-        matchers: { $ref: '#/components/schemas/PromMatchers' }
-        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
+        matchers: { $ref: '#/components/schemas/PromMatchers', description: 'promql alone' }
+        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
@@ -3926,8 +3926,8 @@ components:
         from: { type: integer, format: int64, minimum: 0 }                     # ms since the epoch. `window` of the answer says what was read: whole hours, over 7 days whole days
         to: { type: integer, format: int64, maximum: 9223372036854 }
         metric: { type: string, minLength: 1, maxLength: 256, description: 'promql: of the series of this metric only' }
-        matchers: { $ref: '#/components/schemas/PromMatchers' }
-        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`; logql: the query, for fields of its lines' }
+        matchers: { $ref: '#/components/schemas/PromMatchers', description: 'promql alone' }
+        query: { type: string, minLength: 1, maxLength: 131072, description: 'traceql: a `{ … }`. logql: a query for lines, whose labels, fields or numbers are asked for; without it, for labels alone, all streams' }
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
@@ -3937,14 +3937,14 @@ components:
         retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
         page: { type: string, minLength: 1, maxLength: 64, description: 'A random text of the page that asks. Of searches among the values of a label, or of all labels, with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged' }
     ListValuesOf:
-      description: 'The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on.'
+      description: 'The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. With logql `source` is required, as the lists of names give it.'
       type: object
       additionalProperties: false
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 1024 }
         scope: { $ref: '#/components/schemas/TraceScope' }
-        source: { type: string, enum: [label, metadata, line] }
+        source: { $ref: '#/components/schemas/LogFieldSource', description: 'logql. line and query stand for each other: which it is follows from the stages of the query' }
     ListCount:
       description: 'A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.'
       type: object
@@ -3963,7 +3963,8 @@ components:
         looked_at: { type: integer, format: int64, description: 'How many were looked at, of a sample' }
     ListListed: { type: string, enum: [all, some], description: 'all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same' }
     ListReason: { type: string, enum: [many, reading, slow, refused], description: 'Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad' }
-    ListMissing: { type: string, enum: [types, series, uses] }
+    ListMissing: { type: string, enum: [types, series, uses, values, lines], description: 'values: how many values labels have. lines: the sample of log lines, from which examples come' }
+    ListNumbersWhy: { type: string, enum: [many_values, many_lines, many_places, not_countable, reading, slow, refused, failed], description: 'Why the lines of values are not all exact: too many values; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source' }
     ListMetricType: { type: string, enum: [counter, gauge, histogram, summary, unknown] }
     ListName:
       type: object
@@ -3980,6 +3981,7 @@ components:
         help: { type: string, description: 'At most 300 bytes; left out when not known' }
         unit: { type: string }
         series: { $ref: '#/components/schemas/ListCount', description: 'Of the whole metric, now: `matchers`, `filters` and the time range do not count' }
+        field: { $ref: '#/components/schemas/LogField', description: 'Of `what: fields`: where it is in the line, its type, and its numbers in the sample' }
         parts: { type: array, items: { type: string }, description: 'A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known' }
     ListNamesResponse:
       type: object
@@ -3987,6 +3989,8 @@ components:
       required: [items, listed, min_find, window, basis, as_of, missing, completeness]
       properties:
         items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListName' } }
+        sample: { $ref: '#/components/schemas/LogSample', description: 'Of `what: fields`: the lines that were looked at' }
+        level: { $ref: '#/components/schemas/LogLevelField', description: 'Of `what: fields`: what holds the level, which may be a label' }
         listed: { $ref: '#/components/schemas/ListListed' }
         reason: { $ref: '#/components/schemas/ListReason' }
         total: { $ref: '#/components/schemas/ListCount' }                      # of all pages
@@ -4017,6 +4021,7 @@ components:
       properties:
         items: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ListValue' } }
         counted: { type: string, enum: [series, metrics, lines] }
+        why: { $ref: '#/components/schemas/ListNumbersWhy', description: 'Left out when all numbers of lines are exact' }
         listed: { $ref: '#/components/schemas/ListListed' }
         reason: { $ref: '#/components/schemas/ListReason' }
         total: { $ref: '#/components/schemas/ListCount' }                      # of all pages

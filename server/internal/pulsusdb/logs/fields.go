@@ -55,6 +55,7 @@ type FieldRef struct {
 	Name   string
 	Parser string // "json", "logfmt" or "" for a label of the query's result
 	Path   []string
+	Like   string // a pattern that its values fit; "": all that have one
 }
 
 // CountValues is the query for the top most frequent values of a field and the lines of each; ok is
