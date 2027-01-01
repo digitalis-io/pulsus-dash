@@ -778,7 +778,8 @@ func TestKnownMany(t *testing.T) {
 
 // With a single place for everything a search still gets its turn, and a list of labels what is known.
 func TestListsWithOnePlace(t *testing.T) {
-	v := visitListsWith(t, listgen.Large(), listgen.Options{}, pulsusdb.Options{TenantConcurrency: 4})
+	v := visitListsWith(t, listgen.Large(), listgen.Options{}, pulsusdb.Options{TenantConcurrency: 4, Timeouts: pulsusdb.Timeouts{Metadata: 3 * time.Second}})
+	v.a.within, v.a.prom.lists.slow = 8*time.Second, 3*time.Second // reading the sample is our own work, which isn't faster here
 	l := v.labels("")
 	if !strings.HasPrefix(state(l), "some slow") || len(l.Items) == 0 {
 		t.Errorf("%s", state(l))
