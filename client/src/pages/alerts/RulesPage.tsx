@@ -29,7 +29,7 @@ import { outsideText, stoppedText } from '../../alerts/dataStopped';
 import { managedLabel } from '../../alerts/managed';
 import { withTimeout } from '../../data/requestTimeout';
 import { formatDate, formatRange, formatTime } from '../../i18n/format';
-import { t } from '../../i18n/t';
+import { t } from '../../i18n/start';
 import { ta } from '../../alerts/t';
 import { HUES } from '../../alerts/hues';
 import type { Target } from '../../alerts/silences/scope';

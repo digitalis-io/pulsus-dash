@@ -4,7 +4,7 @@
  */
 import { Button, MenuTrigger } from 'react-aria-components';
 import { refreshLabel } from '../i18n/format';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Icon } from '../kit/Icon';
 import { IconButton } from '../kit/IconButton';
 import { Menu, MenuItem } from '../kit/Menu';

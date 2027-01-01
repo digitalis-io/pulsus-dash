@@ -4,7 +4,7 @@
  * row, and with its word elsewhere.
  */
 import { useEffect, useRef, type JSX } from 'react';
-import { t } from '../../../i18n/t';
+import { t } from '../../../i18n/start';
 import { th } from '../../../alerts/history/t';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';

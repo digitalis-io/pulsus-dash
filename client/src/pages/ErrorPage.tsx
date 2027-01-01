@@ -6,7 +6,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRevalidator } from 'react-router';
 import { useShellFocusRequest } from '../app/providers';
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { usePageTitle } from '../shell/PageTitle';
 import styles from './pages.module.css';

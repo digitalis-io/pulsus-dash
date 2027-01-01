@@ -1,5 +1,5 @@
 /** The strings of service accounts and access tokens (#60), a catalogue of their own so that they load with their pages (`tk`). */
-import { fill } from './t';
+import { fill } from './start';
 
 export const tokensMessages = {
   'view.label': 'Show',

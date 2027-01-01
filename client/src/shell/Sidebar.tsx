@@ -11,7 +11,7 @@ import { Link, useParams } from 'react-router';
 import { preloadRoute, type RouteModuleId } from '../app/routeModules';
 import { useCan } from '../app/can';
 import { useSession } from '../app/providers';
-import { t, type MessageId } from '../i18n/t';
+import { t, type MessageId } from '../i18n/start';
 import { Button } from '../kit/Button';
 import { Icon, type IconName } from '../kit/Icon';
 import { IconButton } from '../kit/IconButton';

@@ -3,7 +3,7 @@
  * clicked. It is in the browser's top layer, above every dialog, and marked for React Aria, whose open
  * dialogs otherwise hide what comes after them and take the focus back.
  */
-import { t } from '../i18n/t';
+import { t } from '../i18n/start';
 import styles from './pageCover.module.css';
 import { cx } from '../kit/cx';
 

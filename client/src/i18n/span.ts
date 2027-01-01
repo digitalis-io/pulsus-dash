@@ -1,5 +1,5 @@
 /** The length of a time range in words: "1d 2h 5m 10s" (IA-020). */
-import { t, type MessageId } from './t';
+import { t, type MessageId } from './start';
 
 const UNITS: readonly (readonly [ms: number, id: MessageId])[] = [
   [86_400_000, 'time.span.d'],

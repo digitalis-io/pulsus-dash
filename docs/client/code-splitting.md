@@ -16,7 +16,7 @@ Markdown packages).
 
 | Layer | What | When it loads |
 |---|---|---|
-| Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, the message catalogue | the first request |
+| Initial | `index.html`'s static closure, one chunk (`INITIAL_GROUP`, #263): React, the router, the shell, the API client, [the words of the start](#the-words) | the first request |
 | Route | each page (`app/routeModules.ts`): `BoardsPage`, `BoardPage`, `PromPage`, `LogsPage`, `RulesPage`, `RuleEditorPage`, `AdminPage` | on navigation, or on hover and focus of a link to it (`preloadRoute`) |
 | Boards in the menu (#877) | `BoardTree` (`shell/tree/`) with its menus | when the browser is idle after the first load, on a board's page once a panel has sent its query (`shell/afterBoard.ts`: at most 2 s after the board, 10 s in all), or as the pointer or the focus reaches Boards; in the collapsed menu only then |
 | The Boards page (#877) | `BoardsBrowser` (`pages/boards/`), which shares the tree's model, menus and dialogs | with the route, which is in the initial load |
@@ -127,6 +127,25 @@ To add an on-demand dialog, give it a module of its own that the route imports o
 `LazyDialog`; add its source path to `ON_DEMAND_MODULES` in
 `client/scripts/lib/bundleModules.ts` and, when it is a dynamic entry, to `required.lazyModules` in
 `client/bundle-budgets.json`.
+
+## The words
+
+Each page waits for the initial JS, so that has only the words the start itself shows:
+
+| Catalogue | Its `t` | What is in it | When it loads |
+|---|---|---|---|
+| `i18n/messages.start.ts` | `i18n/start.ts` | the shell, the Boards page with its tree, the time range, the kit's parts they show, and the few strings of the lists of alerts, contact points, silences and users that have no catalogue of their own | in the initial JS |
+| `i18n/messages.en-GB.ts` (it holds the start's too) | `i18n/t.ts` | boards, panels, charts, the Inspector, the query pages | with the chunk of each page or dialog that imports it: one file, asked for together with that chunk |
+| `i18n/messages.<page>.ts` | the page's own (`tp`, `ta`, …) | one page or dialog | with that page or dialog |
+
+**Where a new string goes:** into the catalogue of its page, else into `messages.en-GB.ts`. Only a module that is in the
+initial JS takes `t` from `i18n/start`, and `tsc` says so if it asks for a string of the pages: "not in messages.start.ts:
+move it there, or take t from i18n/t outside the initial JS". Move the string then, don't copy it. A catalogue of its own takes `fill`
+from `./start`, so that it doesn't bring all the words with it.
+
+`on-demand-in-route` fails a build whose initial JS has `i18n/t.ts` or `messages.en-GB.ts`. The chunk that imported it is named;
+give that module `t` from `i18n/start`. Nothing waits longer for its words: a page's import asks for all the files it
+needs at once, and the page is drawn when they are in, as before.
 
 ## Failed stylesheets (#769)
 
