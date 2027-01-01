@@ -44,12 +44,19 @@ type analysisRoutes struct {
 	slices  *keptSlices   // of who held requests
 	quickIn time.Duration // a round of reads for them, for more at once
 	wholeIn time.Duration // for a trace that is read whole for a list
+	counted keptReads     // of log lines: fields and kinds (logcounted.go)
+
+	begun              keptReads     // queries of everything (logbegin.go)
+	beginIn, beginRead time.Duration // for one, and for one read of it
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
 	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now, age: cardinalityAge, most: cardinalityKept}, known: placesMemory{now: q.now},
 		splits: recent{now: q.now, age: splitsAge, most: splitsKept}, wholeIn: wholeWait,
 		callers: recent{now: q.now, age: splitsAge, most: splitsKept}, slices: newKeptSlices(q.now), quickIn: quickRound}
+	a.counted = keptReads{now: q.now, one: countedOfTenant, all: countedOfAll, most: keptMost, oldest: countedAgeLong}
+	a.begun = keptReads{now: q.now, one: begunOfTenant, all: begunOfAll, most: keptMost, oldest: beginAge}
+	a.beginIn, a.beginRead = beginWithin, beginReadWithin
 	a.prom = newPromReads(a)
 	return a
 }
@@ -58,7 +65,9 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/fields", a.serveFields)
 	r.Post("/api/dash/v1/query/logql/field-values", a.serveFieldValues)
 	r.Post("/api/dash/v1/query/logql/compare", a.serveCompare)
+	r.Post("/api/dash/v1/query/logql/patterns", a.servePatterns)
 	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
+	r.Post("/api/dash/v1/query/logql/begin", a.serveBegin)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
 	r.Post("/api/dash/v1/lists/names", a.prom.serveNames)

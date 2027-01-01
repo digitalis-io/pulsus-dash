@@ -57,6 +57,9 @@ func TestSharedPromQueries(t *testing.T) {
 			}
 			check(e.org, "[{in_section 3} {in_ref 2} {label_values(y) 1} {once 1}]")
 			check(e.newOrg(t, "org-b"), "[]")
+			if qs, err := e.svc.SharedLogQueries(ctx, e.org); err != nil || fmt.Sprint(qs) != `[{{a="logs"} 1}]` {
+				t.Errorf("LogQL: %v %v", err, qs)
+			}
 			if err := e.svc.MoveBoard(ctx, me, mine.UID, core.BoardMove{Folder: core.RootFolder, Confirm: true}); err != nil {
 				t.Fatal(err)
 			}

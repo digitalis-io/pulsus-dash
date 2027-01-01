@@ -2406,6 +2406,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/query/logql/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A query for the lines of everything, and what it leaves out
+         * @description A query of LogQL needs a label with a value. This finds the label whose streams have the most log data, from the sizes that PulsusDB knows, without reading a line, and leaves out the values whose streams PulsusDB refuses to read together with the others (T07-042). It answers as soon as there is a query, within 10 seconds; while `pending` is true, ask again after 2 seconds for the rest. The filters narrow all of it and are not in `text`. It is kept for up to 6 hours for everybody who asks for the same time; what was found for one time says nothing of another. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postLogqlBegin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/prom/cardinality": {
         parameters: {
             query?: never;
@@ -3507,6 +3527,7 @@ export interface components {
             to: number;
             /** @default 5 */
             values: number;
+            shared?: boolean;
         };
         LogqlFieldValuesRequest: {
             query: string;
@@ -3585,6 +3606,12 @@ export interface components {
             level?: components["schemas"]["LogLevelField"];
             fields: components["schemas"]["LogField"][];
             more_fields: boolean;
+            /** Format: int64 */
+            from?: number;
+            /** Format: int64 */
+            to?: number;
+            /** Format: int64 */
+            as_of?: number;
             completeness: components["schemas"]["Completeness"];
         };
         LogqlFieldValuesResponse: {
@@ -3632,6 +3659,38 @@ export interface components {
             differences: components["schemas"]["LogDifference"][];
             more_fields: boolean;
             completeness: components["schemas"]["Completeness"];
+        };
+        LogqlBeginRequest: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            filters?: components["schemas"]["LabelFilters"];
+            timeout_ms?: number;
+            retry?: boolean;
+        };
+        LogLeftOut: {
+            value: string;
+            /** Format: double */
+            share?: number;
+        };
+        LogqlBeginResponse: {
+            text: string | null;
+            label: string | null;
+            without: components["schemas"]["LogLeftOut"][];
+            /** @enum {string} */
+            covers: "some" | "unknown";
+            measured: {
+                /** Format: int64 */
+                from: number;
+                /** Format: int64 */
+                to: number;
+            };
+            pending: boolean;
+            /** @enum {string} */
+            reason?: "refused" | "slow" | "no_labels";
+            /** Format: int64 */
+            as_of: number;
         };
         LogqlPlacesRequest: {
             label: string;
@@ -4714,7 +4773,8 @@ export interface components {
             from: number;
             /** Format: int64 */
             to: number;
-            baseline: components["schemas"]["LogqlPatternBaseline"];
+            baseline?: components["schemas"]["LogqlPatternBaseline"];
+            shared?: boolean;
             templates?: string[];
             /** @default 30000 */
             timeout_ms: number;
@@ -4725,7 +4785,8 @@ export interface components {
             /** Format: int64 */
             total: number;
             bins: number[];
-            status: components["schemas"]["LogqlPatternStatus"];
+            level: string;
+            status?: components["schemas"]["LogqlPatternStatus"];
         };
         LogqlPatternsList: {
             /**
@@ -4736,8 +4797,14 @@ export interface components {
             planned: components["schemas"]["LogqlPlannedQuery"];
             /** Format: int64 */
             step_ms: number;
-            baseline_empty: boolean;
+            baseline_empty?: boolean;
             truncated: boolean;
+            /** Format: int64 */
+            from?: number;
+            /** Format: int64 */
+            to?: number;
+            /** Format: int64 */
+            as_of?: number;
             patterns: components["schemas"]["LogqlPattern"][];
             completeness: components["schemas"]["Completeness"];
         };
@@ -17899,6 +17966,41 @@ export interface operations {
                 };
             };
             /** @description Error (400, 404, 413, 422, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postLogqlBegin: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogqlBeginRequest"];
+            };
+        };
+        responses: {
+            /** @description The query, or why there is none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogqlBeginResponse"];
+                };
+            };
+            /** @description Error (400, 404, 413, 429, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

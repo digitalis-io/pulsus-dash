@@ -3,6 +3,8 @@ package pulsusdb
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"math"
 	"slices"
 	"strconv"
@@ -95,6 +97,16 @@ func (c *Client) LogSample(ctx context.Context, rc *core.RequestCtx, q SampleQue
 		out.Lines = append(out.Lines, lines.read(lr.streams[e.stream].labels, e))
 	}
 	return out, nil
+}
+
+// RedactionKey changes when what the redactor takes out of this tenant's answers does: what was made from redacted lines is kept under it.
+func (c *Client) RedactionKey(ctx context.Context, rc *core.RequestCtx) (string, error) {
+	cred, err := c.credential(ctx, rc)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256([]byte(strings.Join(newRedactor(rc.Tenant.Binding, cred).needles, "\x00")))
+	return hex.EncodeToString(h[:]), nil
 }
 
 // sampleStep is the step of a sample's read. Lines have no use for one, but the route wants it, and refuses a grid of

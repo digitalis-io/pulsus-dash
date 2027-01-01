@@ -2323,6 +2323,18 @@ paths:
       responses:
         '200': { description: 'The values by name', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlPlacesResponse' } } } }
         default: { description: 'Error (400, 404, 413, 422, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/query/logql/begin:
+    post:
+      operationId: postLogqlBegin
+      summary: 'A query for the lines of everything, and what it leaves out'
+      tags: [query]
+      description: "A query of LogQL needs a label with a value. This finds the label whose streams have the most log data, from the sizes that PulsusDB knows, without reading a line, and leaves out the values whose streams PulsusDB refuses to read together with the others (T07-042). It answers as soon as there is a query, within 10 seconds; while `pending` is true, ask again after 2 seconds for the rest. The filters narrow all of it and are not in `text`. It is kept for up to 6 hours for everybody who asks for the same time; what was found for one time says nothing of another. Hand-written handler; excluded from server generation."
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LogqlBeginRequest' } } } }
+      responses:
+        '200': { description: 'The query, or why there is none', content: { application/json: { schema: { $ref: '#/components/schemas/LogqlBeginResponse' } } } }
+        default: { description: 'Error (400, 404, 413, 429, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/prom/cardinality:
     get:
       operationId: getPromCardinality
@@ -3214,6 +3226,7 @@ components:
         from: { type: integer, format: int64, minimum: 0 }
         to: { type: integer, format: int64, maximum: 9223372036854 }          # at most 31 days after from
         values: { type: integer, minimum: 1, maximum: 10, default: 5 }   # values of each field
+        shared: { type: boolean }   # times on a grid of 1 minute, or 5 when they are over 6 hours apart, counted once for all who ask in that time
     LogqlFieldValuesRequest:
       type: object
       additionalProperties: false
@@ -3299,6 +3312,9 @@ components:
         level: { $ref: '#/components/schemas/LogLevelField' }
         fields: { type: array, items: { $ref: '#/components/schemas/LogField' } }   # at most 200
         more_fields: { type: boolean }
+        from: { type: integer, format: int64 }    # with shared: the time that was counted
+        to: { type: integer, format: int64 }
+        as_of: { type: integer, format: int64 }   # with shared: when
         completeness: { $ref: '#/components/schemas/Completeness' }
     LogqlFieldValuesResponse:
       type: object
@@ -3357,6 +3373,45 @@ components:
         differences: { type: array, items: { $ref: '#/components/schemas/LogDifference' } }   # at most 20: hints from two samples, not proof; none doesn't mean that nothing changed
         more_fields: { type: boolean }                   # a side has more fields than are counted; those it lacks are not compared
         completeness: { $ref: '#/components/schemas/Completeness' }
+    LogqlBeginRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: { type: integer, format: int64, minimum: 0 }
+        to: { type: integer, format: int64, maximum: 9223372036854 }
+        filters: { $ref: '#/components/schemas/LabelFilters' }
+        timeout_ms: { type: integer, minimum: 200, maximum: 120000 }   # of waiting: 10 s without it, and never over that
+        retry: { type: boolean }   # a person asks for a new look, at most once a minute for everybody
+    LogLeftOut:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value: { type: string }
+        share: { type: number, format: double, minimum: 0, maximum: 1 }   # of the bytes of all lines with the label, in the time that was measured; missing: not known
+    LogqlBeginResponse:
+      type: object
+      additionalProperties: false
+      required: [text, label, without, covers, measured, pending, as_of]
+      properties:
+        text: { type: [string, 'null'] }    # the query of everything; null: there is none, or with pending none yet
+        label: { type: [string, 'null'] }   # its streams have this label
+        without:   # the values of the label that the text leaves out; at most 5
+          type: array
+          items: { $ref: '#/components/schemas/LogLeftOut' }
+        covers: { type: string, enum: [some, unknown], x-enum-varnames: [CoversSome, CoversUnknown] }   # some: there are lines without the label. unknown: none were found, but others may exist
+        measured:   # the time that covers and share are about
+          type: object
+          additionalProperties: false
+          required: [from, to]
+          properties: { from: { type: integer, format: int64 }, to: { type: integer, format: int64 } }
+        pending: { type: boolean }                # more follows: ask again after 2 s
+        reason:   # of text null
+          type: string
+          enum: [refused, slow, no_labels]
+          x-enum-varnames: [BeginRefused, BeginSlow, BeginNoLabels]
+        as_of: { type: integer, format: int64 }
     LogqlPlacesRequest:
       type: object
       additionalProperties: false
@@ -4349,35 +4404,40 @@ components:
     LogqlPatternsRequest:
       type: object
       additionalProperties: false
-      required: [query, from, to, baseline]
+      required: [query, from, to]
       properties:
         query: { type: string, minLength: 1, maxLength: 131072 }   # raw text; the server checks UTF-8 bytes and plans it (ADR-0021)
         vars: { $ref: '#/components/schemas/QueryVars' }
         from: { type: integer, format: int64, minimum: 0 }
         to: { type: integer, format: int64, maximum: 9223372036854 }
-        baseline: { $ref: '#/components/schemas/LogqlPatternBaseline' }
+        baseline: { $ref: '#/components/schemas/LogqlPatternBaseline' }   # without it no row has a status, and only the time asked for is read
+        shared: { type: boolean }   # as for the fields; not with templates
         templates: { type: array, minItems: 1, maxItems: 200, items: { type: string, maxLength: 512 } }   # at most 512 UTF-8 bytes each, server-checked
         timeout_ms: { type: integer, minimum: 200, maximum: 120000, default: 30000 }
         filters: { $ref: '#/components/schemas/LabelFilters' }   # the board's f= (#193): equality matchers on every selector
     LogqlPattern:
       type: object
       additionalProperties: false
-      required: [template, total, bins, status]
+      required: [template, total, bins, level]
       properties:
         template: { type: string }
         total: { type: integer, format: int64, minimum: 0 }
         bins: { type: array, minItems: 60, maxItems: 60, items: { type: integer, format: int64, minimum: 0 } }
-        status: { $ref: '#/components/schemas/LogqlPatternStatus' }
+        level: { type: string }   # critical, error, warn, info, debug, trace or unknown: the one that most of its lines have
+        status: { $ref: '#/components/schemas/LogqlPatternStatus' }   # only with a baseline
     LogqlPatternsList:
       type: object
       additionalProperties: false
-      required: [kind, planned, step_ms, baseline_empty, truncated, patterns, completeness]
+      required: [kind, planned, step_ms, truncated, patterns, completeness]
       properties:
         kind: { type: string, enum: [patterns] }
         planned: { $ref: '#/components/schemas/LogqlPlannedQuery' }
         step_ms: { type: integer, format: int64 }
-        baseline_empty: { type: boolean }
+        baseline_empty: { type: boolean }   # only with a baseline
         truncated: { type: boolean }
+        from: { type: integer, format: int64 }    # with shared: the time that was counted
+        to: { type: integer, format: int64 }
+        as_of: { type: integer, format: int64 }   # with shared: when
         patterns: { type: array, items: { $ref: '#/components/schemas/LogqlPattern' } }
         completeness: { $ref: '#/components/schemas/Completeness' }
     LogqlPatternStatuses:

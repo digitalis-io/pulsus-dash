@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.45-rc · 2027-01-01 |
+| **Version** | 1.46-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -147,7 +147,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-041](../product/04-surfaces.md#srf-041--selection-vs-baseline-compare) | §4.12 (R6), §4.16, T07-039 | `unit:compare-requests`: a value that one inner step carries counts for its request<br>`itest:compare-native-and-r6` |
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
-| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035, T07-042 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end<br>`itest:log-begin`: a query of everything runs, and says what it leaves out |
 | [SRF-091](../product/04-surfaces.md#srf-091--lists-of-any-size) | §4.16, T07-041 (the server part) | `itest:lists-metrics`: of a million metrics the largest stand there at once, and a whole name is found though the source refuses to search<br>`e2e:lists-large` (owed) |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) (type, series, labels and values) | §4.16, T07-036 to T07-038 (the server part) | `itest:prom-start`: the metrics that shared boards use most come first, each with its type and number of series<br>`itest:prom-facets`: the values of a label come with their numbers of series under the other labels' matchers |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.16, T07-034 (the server part) | `unit:cardinality`: a metric's labels come with their number of values and of series, the largest first |
@@ -1215,14 +1215,17 @@ sample by one metric query of at most 6 s, and MUST NOT be tried for a field mos
 when over 500,000 lines had to be parsed. A difference MUST NOT be reported with fewer than 30 lines
 on a side, 10 lines with the value, 5 points of share or 4 standard errors, nor for a field that one side left uncounted; shares of fields in the text
 are of the lines read completely, and the answer MUST say when these are too few to compare such fields. Only a query for lines is taken.
+People who open the log page MUST be able to share one count of the fields, and one of the kinds of line (T26-042): the times go out to a grid of 1 minute, or 5 when they are over 6 hours apart, and the answer says its window.
+What was counted MAY then be kept as long as a step of that grid: names, types, numbers, the values that are shown and the texts of the kinds, after redaction, in memory, by tenant binding, data scope, kind of access, planned text, window
+and what the redactor takes out. A line, or the sample, MUST NOT be kept. So is a count that was too slow or refused, so that it isn't tried again at once. The kinds that are new since a baseline MUST NOT be looked up before somebody asks. Panels on boards don't share.
 
-Tests: `unit:log-fields`, `unit:log-compare`.
+Tests: `unit:log-fields`, `unit:log-compare`, `itest:logs-opened`.
 
 #### T07-034 — The number of series is read from the index and kept for a minute
 **MUST** — The number of series in total and per metric MUST come from the database's index, or for a
 selector from one instant query; the values of a metric's labels from at most 50,000 series and 32 MiB,
 counted as they arrive, and an answer that was cut MUST say so. These answers are of now and MUST carry
-their time. They MAY be kept for a minute per tenant binding and data scope; nothing of a log line may be kept.
+their time. They MAY be kept for a minute per tenant binding and data scope. Of log lines only what T07-033 names may be kept.
 
 Test: `unit:cardinality`.
 
@@ -1284,6 +1287,20 @@ One `page` of a person or token has one such search at a time, or one step of a 
 A label is read for up to 1,000 values. One that has more MUST be said to have too many, and isn't read again for 6 hours for the same filters, but in a time range that may differ it is. Where a list isn't whole, examples come from a sample of series that fit the filters, and MUST be told from values of boards. A number that nobody asked for isn't read: numbers come one after the other, and stop when one took over a second; a slow label rests by itself, and all only after a second one. `as_of` MUST be that of the oldest part, and what is older than five minutes is read anew when it is asked for. All of it goes the way of T07-036.
 
 Tests: `itest:lists-metrics`, `itest:lists-time`, `itest:lists-back-off`, `itest:lists-pages`, `itest:lists-scope`, `itest:lists-press`, `itest:lists-find`, `itest:lists-labels`, `itest:lists-numbers`, `itest:lists-boards-unchecked`, `itest:lists-names-first`, `itest:lists-typing`, `itest:lists-late-label`, `itest:lists-fifty`, `itest:lists-honest`, `itest:lists-filters`, `itest:lists-numbers-slow`, `itest:lists-as-of`, `itest:lists-only`, `itest:lists-crowd`, over the made-up sources of `unit:listgen`.
+
+#### T07-042 — A query of everything says what it leaves out
+**MUST** — LogQL needs a label with a value, and PulsusDB may refuse a query of too many streams, whatever its time. The server MUST offer a query for the lines of everything, without reading a line: `{L=~".+"}` for the label L whose
+streams have the most bytes by the source's own sizes, over the last day of the time range. At most 5 labels of at most 1,000 values are measured: first one that shared boards ask for, or with the fewest values, then in turn the one that has least
+of the data seen so far and the one that has most of it. Where the source refuses so many streams, the values to blame MUST be found by halving (T07-035), or, if there are only too many together, be those with the most data; the query is
+`{L=~".+", L!~"…"}`. It leaves out at most 5 values and half of them all; otherwise there is none, and the answer says why.
+
+What is left out MUST be said: each value, with its share of the bytes where that can be read, and whether there are lines without L. That all lines have L MUST NOT be said, since none of the source's answers can prove it. The query MUST NOT wait for this: it follows, and `pending` says so.
+What was found for one time, a query or that there is none, MUST NOT decide for people who ask about another. Ranges of about one length that end now are one time, for a day (UTC); of ranges that ended before only the same are.
+
+One look takes at most 25 reads, one after the other, and 10 s, and then gives the best that was found. A source that is late twice, or once after something was measured, MUST NOT be asked further in that look; what was late or refused rests as in T07-041.
+The choice is kept for 6 hours (10 minutes when the look couldn't see all), by tenant binding, data scope, kind of access, filters, time and what the redactor takes out; after an hour it is given while it is looked at again. A look that finds no query, or couldn't see all, MUST leave a kept one in place, unless the source refuses that by now. All who ask at once share one look, which goes on to its end when one doesn't wait. The queries of boards only order the labels, and nothing of them is in the answer.
+
+Tests: `itest:log-begin`, `itest:logs-opened`.
 
 #### T07-039 — What is worked out from a sample of traces says so
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
@@ -1605,5 +1622,6 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.40-rc | 2026-12-31 | T07-039: the four lists of the find page, from what and by which rule; the text `nil` for a missing attribute |
 | 1.43-rc | 2027-01-01 | New T07-041: lists of any size ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)); Satisfies SRF-091 |
 | 1.44-rc | 2027-01-01 | T07-039: who held requests over time and who calls whom: slices that are kept, how long their reads may take, what a call is, who was called when nobody recorded it, what names those that record nothing, when the numbers are the source's |
+| 1.46-rc | 2027-01-01 | New T07-042: a query of everything; T07-033, T07-034: what was counted of log lines may be kept for minutes, lines never; Satisfies row SRF-081 |
 | 1.45-rc | 2027-01-01 | T07-041: labels and values, long searches by page and label ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)) |
 | 1.46-rc | 2027-01-01 | T07-039: a first choice of what splits from fewer traces |
