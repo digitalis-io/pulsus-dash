@@ -48,6 +48,8 @@ function sectionsOf<K extends string>(options: readonly SelectOption<K>[]): Sect
 
 export interface SelectProps<K extends string> {
   label: string;
+  /** For a place where what it is about can be seen: only a screen reader has the label. */
+  hideLabel?: boolean;
   /** The selected option; null selects none and shows `placeholder` (#411's Scale). */
   value: K | null;
   /** Shown while `value` is null. */
@@ -61,6 +63,7 @@ export interface SelectProps<K extends string> {
 
 export function Select<K extends string>({
   label,
+  hideLabel = false,
   value,
   options,
   onChange,
@@ -89,7 +92,7 @@ export function Select<K extends string>({
       validationBehavior="aria"
       className={cx(styles['field'])}
     >
-      <Label className={cx(styles['label'])}>{label}</Label>
+      <Label className={cx(styles[hideLabel ? 'srOnly' : 'label'])}>{label}</Label>
       <AriaButton className={cx(styles['trigger'])}>
         <SelectValue className={cx(styles['value'])} />
         <Icon name="chevron-down" />

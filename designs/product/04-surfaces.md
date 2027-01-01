@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.35-rc · 2027-01-01 |
+| **Version** | 1.36-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -720,6 +720,8 @@ The search box of the logs workbench MUST take words, `"a text in quotes"`, `fie
 beside the LogQL text, and clicks, chips and text MUST be one query: a click changes the text, an edit of the text changes
 the chips, and what the page can't read stays as written and shows as "written by hand".
 
+- Texts, patterns and addresses in the line MUST each be a row that can be added, changed, turned into its opposite and taken away without the language: contains, matches the pattern, has an IP address.
+
 - **In doubt it searches for the text.** An address, a time, or a word with a colon that names no field is searched for as it stands, and the
   page says so.
 - A name that is no field but like one MUST get the nearest names and no filter: "There is no field statuscode. Did you mean status?"
@@ -731,7 +733,7 @@ the chips, and what the page can't read stays as written and shows as "written b
   too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
 *Acceptance:* Given lines in JSON with the field `status`, when the user enters `timeout status:500` over `{app="shop"}`, then the
-query is `{app="shop"} |= "timeout" | json | status="500"` with a chip for each part; when they turn the chip of `status` into its
+query is `{app="shop"} |= "timeout" | json | status="500"` with a row for the text and a chip for each other part; when they turn the chip of `status` into its
 opposite, then only `=` becomes `!=`; and `http://example.test` is searched for as text.
 
 #### SRF-036 — Log stream
@@ -1414,3 +1416,4 @@ release and in the team channel.
 | 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
 | 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |
 | 1.35-rc | 2027-01-01 | New SRF-093: the query pages work alike ([ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)) |
+| 1.36-rc | 2027-01-01 | SRF-081: a row for each text in the lines |
