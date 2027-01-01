@@ -21,3 +21,19 @@ export const TraysContext = createContext<TraysControl>({
 
 /** What is chosen in each card, by its id. */
 export const SaidContext = createContext<ReadonlyMap<string, string | undefined>>(new Map());
+
+/** What was pressed goes: once it has, and has left the focus to nobody, `go` takes it on. */
+export function afterGone(go: () => void): void {
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (at === null || at === document.body) go();
+  });
+}
+
+/** To the search of a list: into its field, which the button in the head opens. */
+export function toSearch(root: HTMLElement | null, id: string): void {
+  const head = root?.querySelector(`[data-tray="${id}"]`);
+  const field = head?.querySelector<HTMLElement>('[data-tree-filter] input');
+  if (field != null) field.focus();
+  else head?.querySelector<HTMLElement>('[data-head-search]:not(:disabled)')?.click();
+}

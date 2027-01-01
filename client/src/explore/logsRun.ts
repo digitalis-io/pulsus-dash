@@ -174,7 +174,6 @@ export function logsStatusView(i: {
   readonly runReady: boolean;
   readonly editorLoaded: boolean;
   readonly state: LogPagerState | null;
-  readonly dir: 'backward' | 'forward';
   readonly diagnostics: readonly Diagnostic[];
 }): StatusView {
   if (i.runRefusal !== null) return { kind: 'refused', text: refusalText(i.runRefusal) };
@@ -184,16 +183,10 @@ export function logsStatusView(i: {
   const e = errorView(firstPageError(i.state), i.diagnostics);
   if (e !== null) return { kind: 'error', text: e.text, narrow: e.narrow };
   const s = i.state;
-  const order = t(
-    i.dir === 'forward' ? 'explore.logs.order.forward' : 'explore.logs.order.backward',
-  );
   if (s?.phase === 'streams') {
     return s.atEnd && s.total !== null
-      ? { kind: 'ok', text: t('explore.logs.status.all', { count: COUNT.format(s.total), order }) }
-      : {
-          kind: 'ok',
-          text: t('explore.logs.status.streams', { count: COUNT.format(s.endOrd), order }),
-        };
+      ? { kind: 'ok', text: t('explore.logs.status.all', { count: COUNT.format(s.total) }) }
+      : { kind: 'ok', text: t('explore.logs.status.streams', { count: COUNT.format(s.endOrd) }) };
   }
   if (s?.phase === 'series' && s.series !== null) {
     const step = formatValue(s.series.stepMs, { kind: 'time', base: 'ms' });

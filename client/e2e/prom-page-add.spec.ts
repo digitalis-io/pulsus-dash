@@ -27,8 +27,7 @@ const panel = (page: Page, title: string) =>
   page.locator('[data-panel-id]').filter({ has: page.getByRole('heading', { name: title }) });
 
 async function openDialog(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Add to a board' }).click();
+  await page.getByRole('button', { name: 'Add to a board' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add to a board' });
   await expect(dialog.getByRole('searchbox', { name: 'Find a board' })).toBeFocused();
   return dialog;
@@ -47,12 +46,7 @@ test.describe('e2e:prom-page-add', () => {
     const before = await numbers(result(page));
     expect(before.length).toBeGreaterThan(0);
 
-    await page.getByRole('button', { name: 'Save', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('menu')).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Add to a board' })).toBeFocused();
+    await page.getByRole('button', { name: 'Add to a board' }).focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Add to a board' });
     await expect(dialog.getByRole('searchbox', { name: 'Find a board' })).toBeFocused();
@@ -78,13 +72,13 @@ test.describe('e2e:prom-page-add', () => {
     expect(await numbers(added.getByRole('table'))).toEqual(before);
   });
 
-  test('Escape leaves everything as it was, with the focus on Save', async ({ page }) => {
+  test('Escape leaves everything as it was, with the focus on its button', async ({ page }) => {
     await open(page, '/t/demo/query/promql?from=now-1h&to=now&refresh=off&q=up');
     await expect(drawn(page)).toBeVisible();
     await openDialog(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Add to a board' })).toBeFocused();
   });
 });
 

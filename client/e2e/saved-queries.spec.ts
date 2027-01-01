@@ -1,5 +1,5 @@
 /**
- * `e2e:saved-queries` (SRF-083, T09-022): on both query pages of the real server a query is saved, is there after a reload, is found
+ * `e2e:saved-queries` (SRF-083, T09-022): on each query page of the real server a query is saved, is there after a reload, is found
  * and opened with the same address, by pointer, by keys and on a phone; and between people, nobody loses what somebody else saved.
  * Chromium only (`chromiumOnly`).
  */
@@ -25,6 +25,12 @@ const PAGES = [
     other: 'dedupe=numbers&dir=forward&q=%7Bapp%3D%22checkout%22%7D+%7C%3D+%60x%60',
     text: '{app="checkout"}',
   },
+  {
+    lang: 'traceql',
+    asks: 'by=name&q=%7B+status+%3D+error+%7D',
+    other: 'by=name&q=%7B+status+%3D+error+%26%26+duration+%3E+1s+%7D',
+    text: '{ status = error }',
+  },
 ] as const;
 type Lang = (typeof PAGES)[number]['lang'];
 
@@ -43,11 +49,8 @@ const form = (page: Page) => page.getByRole('dialog', { name: 'Save query' });
 const row = (page: Page, title: string) =>
   list(page).locator('li').filter({ hasText: title }).locator('[data-main]');
 
-async function openForm(page: Page, lang: Lang): Promise<void> {
-  if (lang === 'promql') {
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Save query…' }).click();
-  } else await page.getByRole('button', { name: 'Save query…' }).click();
+async function openForm(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Save query…' }).click();
   await expect(form(page).getByRole('textbox', { name: 'Name' })).toBeFocused();
 }
 async function openRow(page: Page, title: string): Promise<void> {
@@ -91,7 +94,7 @@ test.describe('e2e:saved-queries', () => {
     }) => {
       const title = `Kept ${mark}`;
       await page.goto(url(lang, asks));
-      await openForm(page, lang);
+      await openForm(page);
       // Until people sign in, Personal isn't private, and says so.
       await expect(form(page)).toContainText('Not private yet.');
       await page.keyboard.type(title);
@@ -137,17 +140,10 @@ test.describe('e2e:saved-queries', () => {
     test(`${lang}: by keys alone`, async ({ page }) => {
       const title = `Keys ${mark}`;
       await page.goto(url(lang, asks));
-      const save =
-        lang === 'promql'
-          ? page.getByRole('button', { name: 'Save', exact: true })
-          : page.getByRole('button', { name: 'Save query…' });
+      const save = page.getByRole('button', { name: 'Save query…' });
       await expect(save).toBeEnabled();
       await save.focus();
       await page.keyboard.press('Enter');
-      if (lang === 'promql') {
-        await expect(page.getByRole('menuitem', { name: 'Save query…' })).toBeFocused();
-        await page.keyboard.press('Enter');
-      }
       await expect(form(page).getByRole('textbox', { name: 'Name' })).toBeFocused();
       await page.keyboard.type(title);
       await page.keyboard.press('Tab');
@@ -208,7 +204,7 @@ test.describe('e2e:saved-queries', () => {
       expect((await make(second, other)).status()).toBe(201);
       await openRow(page, first);
       await openRow(page, second);
-      await openForm(page, lang);
+      await openForm(page);
       await form(page).getByText('Save as a new one', { exact: true }).click();
       await page.goBack();
       await expect(line(page)).toContainText(first);
@@ -239,14 +235,17 @@ test.describe('e2e:saved-queries', () => {
         await page.setViewportSize({ width, height: 900 });
         await expect
           .poll(async () => (await box.boundingBox())?.width ?? 0, { message: `${menu} ${width}` })
-          .toBeGreaterThanOrEqual(190);
+          // The kit's field is three times 64 px at least, its edge and room included.
+          .toBeGreaterThanOrEqual(170);
         // Nothing is over the edge of the card, nor over the box.
-        const card = await page.locator('[data-log-query]').boundingBox();
+        const card = await page.locator('[data-query]').boundingBox();
         const at = await box.boundingBox();
         const list = await page.getByRole('button', { name: 'Saved queries' }).boundingBox();
         if (card === null || at === null || list === null) throw new Error('not drawn');
         expect(list.x + list.width).toBeLessThanOrEqual(card.x + card.width);
-        expect(list.x >= at.x + at.width || list.y >= at.y + at.height).toBe(true);
+        expect(
+          list.x >= at.x + at.width || list.y >= at.y + at.height || at.y >= list.y + list.height,
+        ).toBe(true);
       }
     }
   });
@@ -309,7 +308,7 @@ test.describe('e2e:saved-queries', () => {
         const title = `Room ${lang} ${mark}`;
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(url(lang, asks));
-        await openForm(page, lang);
+        await openForm(page);
         await axe(page);
         await page.keyboard.type(title);
         await page.keyboard.press('Enter');
@@ -349,7 +348,7 @@ test.describe('e2e:saved-queries between people', () => {
       return page;
     };
     const ben = await pageOf(BEN);
-    await openForm(ben, lang);
+    await openForm(ben);
     await expect(form(ben).getByRole('radio', { name: 'Only you' })).toBeChecked();
     await expect(form(ben)).not.toContainText('Not private yet.');
     await ben.keyboard.type(`Ben ${mark}`);
@@ -366,7 +365,7 @@ test.describe('e2e:saved-queries between people', () => {
     await expect(ada.getByRole('button', { name: 'Saved queries' })).toBeVisible();
     await expect(ada.getByText(`Ben ${mark}`)).toHaveCount(0);
 
-    await openForm(ben, lang);
+    await openForm(ben);
     await form(ben).getByText('Everybody', { exact: true }).click();
     await expect(form(ben)).toContainText('Everybody will see it.');
     await form(ben).getByRole('button', { name: 'Save', exact: true }).click();

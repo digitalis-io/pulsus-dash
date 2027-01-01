@@ -467,6 +467,7 @@ Back undoes the last change.
 - **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
   **State** keeps the rules in one state ([states](#states)).
 - **Clear filters** removes the board, team, folder, kind and severity filters at once.
+- In a narrow window the list leaves out what matters least, such as the kind and the version. The rule's own page has it, and says behind its version and state when the rule was changed and last evaluated.
 
 The **Links** column reads **≠ Drifted** when one of the rule's links drifted, else
 **Unlinked · ‹reason›** when one is unlinked (the first by board and chart), else **Standalone**,
@@ -475,7 +476,7 @@ The **Links** column reads **≠ Drifted** when one of the rule's links drifted,
 with at least one link in that state, with their counts. A filter that matches nothing, or names a
 board, team or folder you cannot see, shows **No rule matches**.
 
-**Export**, beside the link facets, downloads every rule the search, facets and filters keep as
+**Export**, at the right over the list, downloads every rule the search, facets and filters keep as
 one file, `alert-rules.yaml` ([rules as code](#rules-as-code)). It takes up to 500 rules and
 16 MiB; past either it says so ("812 rules match; export takes up to 500. Narrow the filters.") and
 nothing is downloaded. **Import**, after it, reads such a file back ([importing rules](#importing-rules)).

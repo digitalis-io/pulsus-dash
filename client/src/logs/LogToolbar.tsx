@@ -5,6 +5,7 @@
  * with Baseline and Sort (T26-048, T26-051).
  */
 import type { JSX } from 'react';
+import { createPortal } from 'react-dom';
 import type { PatternBaseline } from '../api/types';
 import { t, type MessageId } from '../i18n/t';
 import { Checkbox } from '../kit/Checkbox';
@@ -78,7 +79,15 @@ function InlineSelect<T extends string>({ c }: { readonly c: Choice<T> }): JSX.E
   );
 }
 
-export function LogToolbar(p: LogToolbarProps): JSX.Element {
+export function LogToolbar({
+  place,
+  ...p
+}: LogToolbarProps & { readonly place?: HTMLElement | null }): JSX.Element {
+  const tools = <Tools {...p} isInHead={place != null} />;
+  return place == null ? tools : createPortal(tools, place);
+}
+
+function Tools(p: LogToolbarProps & { readonly isInHead: boolean }): JSX.Element {
   const pt = p.patterns;
   if (pt?.mode === 'patterns') {
     const baseline: Choice<PatternBaseline> = {
@@ -95,14 +104,18 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
     };
     if (p.compact === true) {
       return (
-        <div className={cx(styles['toolbar'])} data-compact="one">
+        <div className={cx(styles['toolbar'])} data-log-tools="" data-compact="one">
           <ShowControl p={pt} />
           <PatternDisplayMenu baseline={baseline} sort={sort} />
         </div>
       );
     }
     return (
-      <div className={cx(styles['toolbar'])}>
+      <div
+        className={cx(styles['toolbar'])}
+        data-log-tools=""
+        data-in-head={p.isInHead ? '' : undefined}
+      >
         <ShowControl p={pt} />
         <InlineSelect c={baseline} />
         <InlineSelect c={sort} />
@@ -120,7 +133,7 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
   if (p.compact === true) {
     const { direction, onDirectionChange, wrap, onWrapChange } = p;
     return (
-      <div className={cx(styles['toolbar'])} data-compact="">
+      <div className={cx(styles['toolbar'])} data-log-tools="" data-compact="">
         {pt !== undefined && <ShowControl p={pt} />}
         <LogDisplayMenu
           {...p.display}
@@ -131,7 +144,11 @@ export function LogToolbar(p: LogToolbarProps): JSX.Element {
     );
   }
   return (
-    <div className={cx(styles['toolbar'])}>
+    <div
+      className={cx(styles['toolbar'])}
+      data-log-tools=""
+      data-in-head={p.isInHead ? '' : undefined}
+    >
       {pt !== undefined && <ShowControl p={pt} />}
       {find}
       <SegmentedControl

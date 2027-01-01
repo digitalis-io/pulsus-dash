@@ -1,0 +1,32 @@
+/* A list of things in a table: muted heads, rows as high as those of the boards, a hairline between them. */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-align: start;
+}
+
+.table td {
+  height: var(--size-list-row);
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.table tbody tr + tr td {
+  border-top: var(--border-hairline) solid var(--hairline);
+}
+
+.table tbody tr:hover td {
+  background: var(--row-hover);
+}

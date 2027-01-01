@@ -258,7 +258,7 @@ test.describe('e2e:logs (fake)', () => {
     const B = A + HOUR;
     const C = B + HOUR;
     await open(page, logsUrl('{app="slow"}', A, A + HOUR));
-    await expect(page.getByText(/^0 log lines · newest first$/)).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(/^0 log lines$/)).toBeVisible({ timeout: 5_000 });
     await page.getByRole('banner').getByText('Query', { exact: true }).click();
     const t0 = Date.now();
     await page.keyboard.press(']');
@@ -332,7 +332,9 @@ test.describe('e2e:logs (fake)', () => {
   test('e2e:logs-error-on-run', async ({ page }) => {
     await open(page, logsUrl('{app="x"'));
     await expect(page.locator('.cm-lintRange-error')).not.toHaveCount(0);
-    await expect(card(page, 'Query').getByRole('alert')).toContainText("expected '}'");
+    await expect(page.getByRole('region', { name: 'Query' }).getByRole('alert')).toContainText(
+      "expected '}'",
+    );
   });
 });
 

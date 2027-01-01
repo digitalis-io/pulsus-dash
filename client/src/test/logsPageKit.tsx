@@ -161,7 +161,7 @@ export type Engine = ReturnType<typeof openLogs>['engine'];
 
 /** The page's results column (its width is the run's `widthPx`). */
 export function resultsColumn(): HTMLElement {
-  const el = document.querySelector<HTMLElement>('[data-logs-results]');
+  const el = document.querySelector<HTMLElement>('[data-explorer-results]');
   if (el === null) throw new Error('no results column');
   return el;
 }
@@ -175,10 +175,9 @@ export function resizeColumn(width = COLUMN_PX): void {
 
 /** Waits for the page, then gives the results column its width. */
 export async function sized(width = COLUMN_PX): Promise<void> {
-  // The sidebar has a heading of the same name.
-  await within(await screen.findByRole('main')).findByRole('heading', { level: 2, name: 'Query' });
+  await within(await screen.findByRole('main')).findByRole('region', { name: 'Query' });
   await waitFor(() => {
-    expect(document.querySelector('[data-logs-results]')).not.toBeNull();
+    expect(document.querySelector('[data-explorer-results]')).not.toBeNull();
   });
   resizeColumn(width);
 }
@@ -187,14 +186,12 @@ export function runButton(): HTMLElement {
   return screen.getByRole('button', { name: 'Run' });
 }
 
-/** `sized()`, then waits for Run to be enabled. */
+/** `sized()`, then waits for the field and the language. Run is pale: the query that is written is the one that shows. */
 export async function ready(width = COLUMN_PX): Promise<HTMLElement> {
   await sized(width);
-  const run = await screen.findByRole('button', { name: 'Run' });
-  await waitFor(() => {
-    expect(run).toBeEnabled();
-  });
-  return run;
+  await screen.findByRole('textbox', { name: 'LogQL query' });
+  await flush();
+  return runButton();
 }
 
 export function textbox(): HTMLTextAreaElement {

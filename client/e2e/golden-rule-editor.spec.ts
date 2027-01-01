@@ -137,8 +137,9 @@ test.describe('golden:rule-editor (fake)', () => {
           });
         });
         await expect(page).toHaveScreenshot(`rule-editor-${String(width)}-${t}.png`, {
-          // The Rule as YAML card (#672) shows the rule's uid, new on every run.
-          mask: [page.locator('[data-relative-time]'), page.locator('[data-rule-yaml]')],
+          // The Rule as YAML card (#672) shows the rule's uid, new on every run. Whether the rule was evaluated by now is chance:
+          // it is said behind all else, so nothing moves.
+          mask: [page.locator('[data-rule-times]'), page.locator('[data-rule-yaml]')],
         });
         await page.setViewportSize({ width, height: 1000 });
         if (width === 1440) {

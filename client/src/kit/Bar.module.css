@@ -1,0 +1,81 @@
+/* The row over a page: what is chosen at the left, what can be done at the right. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Over a list or a chart: the actions stay where they are, however much is chosen beside them. */
+.still {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.chosen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.still > .toolbar {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: var(--space-0-5);
+}
+
+.still > .toolbar > :last-child {
+  margin-inline-start: var(--space-1);
+}
+
+/* Nothing to choose: no line of its own over or under the actions. */
+.chosen:empty {
+  display: none;
+}
+
+/* What is suggested in a field hangs under the whole line. */
+.chips {
+  position: relative;
+}
+
+/* No room beside each other: the actions over what is chosen. */
+@media (width < 1200px) {
+  .still {
+    flex-wrap: wrap;
+  }
+
+  .still > .toolbar {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    order: -1;
+  }
+
+  .chosen {
+    flex-basis: 100%;
+  }
+
+  .still > .toolbar {
+    flex-wrap: wrap;
+  }
+}

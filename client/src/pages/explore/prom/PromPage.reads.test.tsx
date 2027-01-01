@@ -18,6 +18,7 @@ import {
 import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
 import {
   card,
+  field,
   later,
   listApi,
   openProm,
@@ -362,7 +363,7 @@ describe('unit:prom-states', () => {
     await later(REST_MS + 100);
     expect(rows('metric')).not.toContain('far_away_total, counter');
     expect(card('metric')).not.toHaveTextContent('No metric has');
-    fireEvent.keyDown(card('metric').querySelector('[data-tray-search]') as Element, {
+    fireEvent.keyDown(field('metric'), {
       key: 'Enter',
     });
     await later(30);
@@ -488,9 +489,8 @@ describe('unit:prom-page-keys', () => {
 
   it('into a list a second time, at the row it was left at', async () => {
     await openProm();
-    const find = screen.getByRole('textbox', { name: 'Find a metric' });
     for (let i = 0; i < 2; i++) {
-      find.focus();
+      field('metric').focus();
       key('ArrowDown');
       expect(at()).toBe('http_requests_total');
     }

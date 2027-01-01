@@ -5,12 +5,11 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { open, searchOf } from './helpers.ts';
+import { addFunction, card, field } from './promLists.ts';
 
 const PAGE = (tenant: string, q = '') =>
   `/t/${tenant}/query/promql?from=now-1h&to=now&refresh=off${q === '' ? '' : `&q=${encodeURIComponent(q)}`}`;
 
-const card = (page: Page, kind: 'metric' | 'label' | 'value' | 'function') =>
-  page.locator(`[data-tray="${kind}"]`);
 const query = (page: Page) => expect.poll(() => searchOf(page)['q'] ?? '');
 const ready = (page: Page) => page.locator('[data-chart-frame][data-frame-ready="true"]');
 
@@ -53,10 +52,7 @@ test.describe('e2e:prom-page', () => {
             await row.hover();
             await row.getByRole('button', { name: `Group by ${s.by}` }).click();
           },
-          f: () =>
-            card(page, 'function')
-              .getByRole('button', { name: /^max, / })
-              .click(),
+          f: () => addFunction(page, /^max, /),
         };
         let before = '';
         for (const [i, step] of Array.from(order).entries()) {
@@ -99,7 +95,7 @@ test.describe('e2e:prom-page', () => {
     ]);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await card(page, 'metric').locator('[data-tray-search]').focus();
+    await (await field(page, 'metric')).focus();
     await ready(page).hover();
     await expect(page.locator('[data-copy-hint]')).toHaveText('Ctrl+C to copy values');
     await page.keyboard.press('Control+c');
@@ -142,22 +138,22 @@ test.describe('e2e:prom-page', () => {
     await expect(page.getByRole('tooltip')).toContainText('Histogram', { timeout: 100 });
   });
 
-  test('sizes stay, and a double click gives the usual ones', async ({ page }) => {
-    await open(page, PAGE('demo'));
-    const width = async () => (await card(page, 'metric').boundingBox())?.width ?? 0;
-    const usual = await width();
-    const edge = page.getByRole('separator', { name: 'Width of Metrics, beside Labels' });
-    const b = await edge.boundingBox();
-    if (b === null) throw new Error('no edge');
-    await page.mouse.move(b.x + 3, b.y + 100);
-    await page.mouse.down();
-    await page.mouse.move(b.x - 57, b.y + 100, { steps: 4 });
-    await page.mouse.up();
-    expect(Math.abs(usual - 60 - (await width()))).toBeLessThan(3);
-    await page.reload();
-    await expect.poll(async () => Math.abs(usual - 60 - (await width()))).toBeLessThan(3);
-    await edge.dblclick();
-    await expect.poll(async () => Math.abs(usual - (await width()))).toBeLessThan(3);
+  test('the label in hand stands whole beside Values where it has room, else with a sign for what is left out', async ({
+    page,
+  }) => {
+    await open(page, PAGE('demo', 'http_requests_in_flight{service="checkout"}'));
+    const of = card(page, 'value').locator('h3 + span > span');
+    await expect(of).toHaveText('of service');
+    for (const width of [1000, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const cut = (text: string) =>
+        of.evaluate((e, t) => {
+          e.textContent = t;
+          return [e.scrollWidth - e.clientWidth, getComputedStyle(e).textOverflow] as const;
+        }, text);
+      expect(await cut('of cluster_name')).toEqual([0, 'ellipsis']);
+      expect((await cut('of a_label_of_sixteen'))[0]).toBeGreaterThan(0);
+    }
   });
 
   test('the page fills the window and doesn’t scroll', async ({ page }) => {
@@ -207,24 +203,45 @@ test('e2e:prom-page-keyboard: the first task by keys alone', async ({ page }) =>
   await query(page).toBe('avg by (service) (http_requests_in_flight)');
 });
 
-test('e2e:prom-page-phone: one list at a time, and nothing scrolls sideways', async ({ page }) => {
+test('e2e:prom-page-phone: the lists are a sheet, and nothing scrolls sideways', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, PAGE('demo'));
-  await expect(page.locator('[data-tray]')).toHaveCount(1);
+  await expect(page.locator('[data-tray]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Lists' }).click();
   await card(page, 'metric')
     .getByRole('button', { name: /^http_requests_in_flight, / })
     .click();
   await query(page).toBe('http_requests_in_flight');
-  await page.getByRole('radio', { name: 'Functions' }).click();
-  await card(page, 'function')
-    .getByRole('button', { name: /^max, / })
-    .click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-tray]')).toHaveCount(0);
+  await addFunction(page, /^max, /);
   await query(page).toBe('max(http_requests_in_flight)');
-  // The tab stays.
-  await expect(card(page, 'function')).toBeVisible();
   await expect(ready(page)).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+});
+
+test('e2e:prom-page-start: as high as small panels, as many as fit, the others by scrolling', async ({
+  page,
+}) => {
+  await open(page, PAGE('demo'));
+  const tiles = page.locator('main ul > li:has([data-type])');
+  await expect(tiles).toHaveCount(24);
+  const heights = await tiles.evaluateAll((all) =>
+    all.map((x) => x.getBoundingClientRect().height),
+  );
+  expect(new Set(heights.map(Math.round))).toEqual(new Set([160]));
+  const line = (i: number) => tiles.nth(i).locator('[data-mini-line]');
+  await expect(line(0)).toBeVisible();
+  // Nothing is read for those that nobody sees.
+  expect(await line(23).count()).toBe(0);
+  await tiles.nth(23).scrollIntoViewIfNeeded();
+  await expect(line(23)).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
   ).toBeLessThanOrEqual(0);
 });
 
@@ -247,7 +264,6 @@ test('e2e:prom-page-charts: each chart ends where the others do, and rows keep t
     );
   const before = await places();
   await expect(rows.first().locator('[data-mini-line]')).toBeVisible();
-  await expect(page.locator('main ul [data-mini-line]')).toHaveCount(8);
   const after = await places();
   expect(after).toEqual(before);
   expect(new Set(after.map(([, h, right, w]) => `${h} ${right} ${w}`)).size).toBe(1);

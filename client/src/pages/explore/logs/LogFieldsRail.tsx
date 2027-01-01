@@ -62,6 +62,8 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { AnchoredTooltip } from '../../../kit/Tooltip';
 import { motion } from '../../../styles/tokens';
+import browse from '../browse/browse.module.css';
+import { Tick } from '../browse/TrayRow';
 import styles from './LogFields.module.css';
 
 export interface LogFieldsRailProps {
@@ -69,6 +71,8 @@ export interface LogFieldsRailProps {
   readonly ask: LogFieldsAsk;
   /** Nothing is read: the lines couldn't be, or were stopped. */
   readonly idle: boolean;
+  /** Only fields and values with these words. */
+  readonly find: string;
   /** Its conditions are marked. */
   readonly draft: Draft;
   readonly onEdit: (e: Edit) => void;
@@ -78,14 +82,12 @@ export interface LogFieldsRailProps {
 
 export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps): JSX.Element {
   const { answer, old, loading, failed } = p.fields;
-  const [find, setFind] = useState('');
   /** Fields that somebody opened or closed. */
   const [turned, setTurned] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [shown, setShown] = useState<{ readonly of: LogFieldsResult; readonly as: Shown } | null>(
     null,
   );
   const grid = useRef<HTMLDivElement>(null);
-  const findId = useId();
 
   const text = useDraftText(p.draft);
   const chips = useMemo(() => chipsOf(text), [text]);
@@ -99,7 +101,7 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
     () => (all === null || as === null ? null : inOrder(all, as.order)),
     [all, as],
   );
-  const q = find.trim();
+  const q = p.find.trim();
   const found = useMemo(() => (rail === null || q === '' ? null : findFields(rail, q)), [rail, q]);
 
   const block = (f: RailField): JSX.Element => {
@@ -161,21 +163,6 @@ export const LogFieldsRail = memo(function LogFieldsRail(p: LogFieldsRailProps):
       data-old={old ? '' : undefined}
       aria-busy={loading}
     >
-      <label className={cx(styles['find'])} htmlFor={findId}>
-        <Icon name="filter" />
-        <span className={cx(styles['srOnly'])}>{tl('fields.find')}</span>
-        <input
-          id={findId}
-          type="search"
-          value={find}
-          placeholder={tl('fields.find')}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => {
-            setFind(e.target.value);
-          }}
-        />
-      </label>
       {found?.length === 0 ? (
         <p className={cx(styles['note'])}>{tl('fields.none', { q })}</p>
       ) : (
@@ -360,11 +347,13 @@ function Field(p: FieldProps): JSX.Element {
             onClick={p.onToggle}
           >
             <Icon name="chevron-right" />
-            <span className={cx(styles['name'])}>{name}</span>
+            <span className={cx(browse['headingName'])}>{name}</span>
             {number !== '' && (
               <>
                 <span className={cx(styles['srOnly'])}>{`, ${tl('field.values')} `}</span>
-                <span className={cx(styles['number'])}>{number}</span>
+                <span className={cx(browse['number'])} data-number="">
+                  {number}
+                </span>
               </>
             )}
           </button>
@@ -416,7 +405,7 @@ function TypeIt({
   readonly onType: (field: string) => void;
 }): JSX.Element {
   return (
-    <div role="row" className={cx(styles['value'])} data-rail-row="">
+    <div role="row" className={cx(browse['row'], styles['value'])} data-rail-row="">
       <div role="gridcell" className={cx(styles['valueCell'])}>
         <button
           type="button"
@@ -575,8 +564,10 @@ function Value({
   return (
     <div
       role="row"
-      className={cx(styles['value'])}
-      ref={cssVar('--share', String(Math.min(1, share)))}
+      className={cx(browse['row'], styles['value'])}
+      data-state={v.asked === null ? undefined : v.asked === 'only' ? 'on' : 'not'}
+      data-bar=""
+      ref={cssVar('--bar', String(Math.min(1, share)))}
       data-rail-row=""
       data-asked={v.asked ?? undefined}
       data-out={isOut ? '' : undefined}
@@ -612,7 +603,7 @@ function Value({
             onPick(v, 'tick');
           }}
         >
-          <span>{v.asked !== null && <Icon name={v.asked === 'only' ? 'check' : 'x'} />}</span>
+          <Tick state={v.asked === null ? undefined : v.asked === 'only' ? 'on' : 'not'} />
         </button>
       </div>
       <div role="gridcell" className={cx(styles['valueCell'])}>
@@ -654,7 +645,7 @@ function Value({
               {count.kind === 'about' ? tl('field.about') : ', '}
             </span>
           )}
-          <span className={cx(styles['number'])}>
+          <span className={cx(browse['number'])} data-number="">
             {about && <span aria-hidden="true">~</span>}
             {count?.text}
           </span>
