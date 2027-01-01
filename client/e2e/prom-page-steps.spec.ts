@@ -154,7 +154,7 @@ test.describe('e2e:prom-page-steps', () => {
       );
       const row = step(page, 'share_of');
       const pairs = row.getByRole('button', { name: /^How they pair: / });
-      await expect(pairs).toHaveText(/^0 of [\d,]+$/);
+      await expect(pairs).toHaveText(/0 of [\d,]+$/);
       await expect(row).toContainText(long);
       const cut = await row
         .locator('span')

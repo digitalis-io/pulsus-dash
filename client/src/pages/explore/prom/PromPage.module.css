@@ -534,11 +534,15 @@
 /* A narrower window, then a phone: the page scrolls. */
 @media (width < 1000px) {
   .result > :first-of-type {
+    flex: none;
     height: calc(var(--size-chart) + var(--space-16));
   }
 
   .result > :nth-of-type(2) {
-    height: calc(var(--space-16) * 5);
+    height: min(
+      calc(var(--space-16) * 5),
+      calc(var(--size-board-panel-header) + var(--space-6) + var(--space-8) * (var(--rows, 1) + 1))
+    );
   }
 
   .tableCard > * {
@@ -547,6 +551,15 @@
 }
 
 @media (width < 700px) {
+  /* Its sign alone: the head has no room for its words. */
+  .toBoard > span:last-child {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
   /* What is wrong goes under its text. */
   .other {
     flex-wrap: wrap;

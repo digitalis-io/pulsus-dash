@@ -200,12 +200,13 @@ export function useSave(p: SaveInput): Save {
     <Button
       ref={boardRef}
       variant="ghost"
+      className={cx(styles['toBoard'])}
       // One that says why it can't can still be pointed at and reached by the keys.
       {...(noBoard !== null ? { 'aria-disabled': true } : { isDisabled: !runs })}
       onPress={onBoard}
     >
       <Icon name="layout-dashboard" />
-      {tb('title')}
+      <span>{tb('title')}</span>
     </Button>
   );
 

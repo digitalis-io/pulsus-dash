@@ -13,7 +13,16 @@ async function shown(page: Page, theme: 'dark' | 'light', q: string, more = ''):
     page,
     `/t/demo/query/promql?${WIN}${q === '' ? '' : `&q=${encodeURIComponent(q)}`}${more}`,
   );
-  await expect(page.locator('[data-waiting]')).toHaveCount(0);
+  // What is below the end of a list is read when somebody gets there.
+  const waits = () =>
+    page.locator('[data-waiting]').evaluateAll(
+      (all) =>
+        all.filter((x) => {
+          const end = x.closest('[data-scroll-fade]')?.getBoundingClientRect().bottom ?? Infinity;
+          return x.getBoundingClientRect().top < end;
+        }).length,
+    );
+  await expect.poll(waits).toBe(0);
   await expect(page.locator('[data-editor-host]')).toBeVisible();
   // The small charts come a moment after the rows, those in sight together.
   if (q === '') await expect(page.locator('main ul [data-mini-line]').nth(3)).toBeAttached();
