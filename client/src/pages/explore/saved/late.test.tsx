@@ -89,7 +89,7 @@ function toBoards(p: Page): { readonly come: () => Promise<void> } {
     return real();
   });
   act(() => {
-    void p.router.navigate('/t/demo/boards');
+    void p.router.navigate(boardsOf(p));
   });
   expect(p.router.state.navigation.location?.pathname).toBe('/t/demo/boards');
   return {
@@ -101,6 +101,13 @@ function toBoards(p: Page): { readonly come: () => Promise<void> } {
     },
   };
 }
+/** Another page, by a link of the app: with the time, so that it is a step of its own in the browser's history. */
+const boardsOf = (p: Page): string => {
+  const out = new URLSearchParams(
+    ['from', 'to', 'refresh'].map((k) => [k, p.params().get(k) ?? '']),
+  );
+  return `/t/demo/boards?${out.toString()}`;
+};
 const elsewhere = (p: Page, tenant: string): string => {
   const { pathname, search } = p.router.state.location;
   return pathname.replace('/t/demo/', `/t/${tenant}/`) + search;
@@ -324,7 +331,7 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
       const { s, p } = await onto(lang);
       const answer = hold(s, 'update');
       await p.user.click(await inLine('Save changes'));
-      await go(p, '/t/demo/boards');
+      await go(p, boardsOf(p));
       if (when === 'after') await answer.go();
       await go(p, -1);
       await ready(lang);
@@ -345,7 +352,7 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
     lose(s, 'update');
     await p.user.click(await inLine('Save changes'));
     await screen.findByText(/^No answer came/);
-    await go(p, '/t/demo/boards');
+    await go(p, boardsOf(p));
     await go(p, -1);
     await ready(lang);
     await edit(lang, p, b);
@@ -358,7 +365,7 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
     const { s, p } = await onto(lang);
     const answer = hold(s, 'update');
     await p.user.click(await inLine('Save changes'));
-    await go(p, '/t/demo/boards');
+    await go(p, boardsOf(p));
     await answer.go();
     // From another tab, say.
     const etag = await etagOf(s, 'a');
