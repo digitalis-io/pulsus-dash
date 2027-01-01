@@ -464,7 +464,10 @@ describe('unit:prom-several what was typed goes with the tenant', () => {
     await waitFor(() => {
       expect(p.all()).toEqual([A]);
     });
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    // The address is there before the page is drawn.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    });
   });
 });
 

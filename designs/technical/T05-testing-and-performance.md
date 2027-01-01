@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.263-rc · 2027-01-01 |
+| **Version** | 1.265-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -791,10 +791,15 @@ the merge train), nightly (release blocker).
 | `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
 | `unit:query-frame` | SRF-093, T09 §4.12: the metrics page on the stub: folding by the button and by `\`, each head with what is chosen, the focus from a column to its head and back, a press on a head, typing into the search; no sign acts in a text field, AltGr; Undo and Redo while folded; a board's filters between search and columns; the tabs of a phone; the words of 13 queries |
 | `unit:query-switch` | SRF-093: the switch on the three pages and on no other, the title still the heading, the time in each link; the actions in one order, pale where there is nothing to do; *Clear* and *Undo* on the log page |
-| `unit:traces-find` | SRF-040, SRF-084, T09-025, T23-047: the picture as numbers in whole slices of time, selections that snap to cells, the slowest, also of more than a search gives; which rows of the list need a look, at both sides of each limit; what is asked for a query, two steps and by hand included, and what a press makes of it; what the box takes |
+| `unit:traces-find` | SRF-040, SRF-084, T09-025, T23-047: the picture as numbers in whole slices of time, selections that snap to cells, the slowest, also of more than a search gives; which rows of the list need a look, by the rule of the map, at both sides of each limit; what is asked for a query, two steps and by hand included, and what a press makes of it; what the box takes |
 | `unit:traces-find-page` | SRF-040, SRF-084, SRF-085, T09-023, T09-025: the page that finds traces on the stub: each control with its exact text, the list, the picture by the keys and as a table, the traces; nothing but names in the steps; a list that fails, a split that never comes, no day before, a query that is refused, nothing found, a long time; what each answer belongs to after another time or selection and during a refresh; values pressed before their numbers are there, edits that are refused; our events, with the hand, a finger and the keys |
 | `prop:traces-box` | SRF-084, T09-025: thousands of made-up queries: whatever is pressed in the box of one condition, the text before and after it stays, and its step |
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
+| `unit:map-layout`, `unit:sentences` | T23-047: the map of calls: both sides of each limit of what needs a look, at most 60 boxes and none lost, columns by the cases that the server has, the same data the same map, a refresh moves nothing; who is named and who waits |
+| `prop:map-truth` | T23-047, SRF-087: thousands of made-up small answers with what is down, slow, called seldom, failing for its callers only, or maybe called: the sentence, the boxes, the list, the table, joined boxes, what joins them after reads that failed, and the columns after some refreshes, against one plain account of what is true |
+| `unit:map-ways` | SRF-087: the queries that a box or a line leads to, from any query: just those of its requests that go through it, judged by what each finds |
+| `unit:map-page` | SRF-085, SRF-087: the page of the map in words: a box, a line, where they lead, keys, another attribute, the table, what is missing, late or failed |
+| `unit:map-scene` | ADR-0100, T23-047: the map standing: lying it is the 2D picture to the px, a floor for each column, no two boxes in one place, where calls leave and come in |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
@@ -1351,6 +1356,10 @@ the merge train), nightly (release blocker).
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
 | `e2e:trace-page` | SRF-042, SRF-086, T23-042 to T23-044, T09-023: on the stub, lanes and rows: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
 | `e2e:trace-page-http` | SRF-042, SRF-086, T04-020: the page of one trace through the server, over the made-up source: each named trace says word for word what it says on the stub, one over the limits says so, an unknown id isn't found | PR | yes |
+| `e2e:service-map` | SRF-087, T23-047: on the stub, from the menu: a box and a line by pointer, all of it by keys alone, no box moves when one is chosen, 264 boxes joined, what runs and when it doesn't, axe in both themes, a phone | PR | yes |
+| `e2e:service-map-http` | SRF-085, SRF-087, T07-039: the map through the server over the made-up source: counted, as a sample, and with another attribute for what records nothing | PR | yes |
+| `golden:service-map` | T23-047: the map whole and with a box chosen in both themes, with joined boxes, and on a phone | PR | yes |
+| `e2e:landscape` | ADR-0100, T23-047: the map of calls standing, on the engine: it stands up, is pressed and turned, lies down with what was chosen, and stands at once the next time | PR (engine suite) | yes |
 | `itest:board-tags-validate` | I4: schema 4 with every row ≤ 16 tags; the I4 migration sets `pg_constraint.convalidated`, and an UPDATE to 17 tags fails (T11-013; #181) | PR | yes |
 | `itest:annotations-entity` | Fixture C in org A, org B with a checkout@e1 change: checkout@e1 → c1, `orgWideHidden` 3; checkout@e2 → c3; + payments@e1 → c6, c2, c1; checkout@e1 + `orgWide` → c7, c4, c1, c9; deploy + config → c6, c2, c1, c5, c9; `pr:4411` → c2; payments + `flag` → `[]`; org B sees none of org A; bad parameters → the T24 §5.9 400s (T24-030, T24-031; [T24](T24-geo-schematic-and-widget-panels.md) §10.2, #181) | PR | yes |
 | `itest:annotations-scope` | C + c10 + c11: full → 10 rows; P_eu in pages of 3 → `[c11, c6, c2]`, `[c1, c5]`; P_shop → c11, c6, c2 with c11's text and tag unchanged and its entity `service shop / payments`; P_shop with checkout@e1 → `[]`, `"orgWideHidden": null`; c10 and checkout@e2 in no structured field, page, cursor, count, CSV entity cell or Inspector fact; unset → 403; P_shop creates checkout@e1 → 403 `annotations.entity.scope`, no entity → 403 `annotations.scope`, payments@e1 → 201 (T12-018; #181) | PR | yes |
@@ -2373,4 +2382,6 @@ Meta-testing:
 | 1.260-rc | 2027-01-01 | §7.1: `unit:held-range`, `unit:calls`; `itest:traceql` asks for the calls, too |
 | 1.261-rc | 2027-01-01 | §7.1 the tests of the lists of labels and values (T07-041) |
 | 1.262-rc | 2027-01-01 | §7.1 the gates of the query pages' frame: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch` |
-| 1.263-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |
+| 1.263-rc | 2027-01-01 | §7.1 the gates of the map of calls: `unit:map-layout`, `unit:sentences`, `prop:map-truth`, `unit:map-ways`, `unit:map-page`, `e2e:service-map`, `e2e:service-map-http`, `golden:service-map` |
+| 1.264-rc | 2027-01-01 | §7.1 `unit:map-scene`, `e2e:landscape` |
+| 1.265-rc | 2027-01-01 | §7.1 `itest:log-begin`, `itest:logs-opened` |

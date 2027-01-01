@@ -19,7 +19,7 @@ import { took } from '../../../traces/draw/took';
 import { MiniLine } from '../../explore/browse/MiniLine';
 import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
-import { listOf, SLOWER, type ListRow } from './needsLook';
+import { listOf, type ListRow } from './needsLook';
 import { Failed, Slow } from './Reading';
 import { nameOf, notesWords, percent, rate } from './said';
 import { notesOf, type Found } from './useFind';
@@ -308,13 +308,12 @@ function Row(p: {
   const often = rate(r.count, p.seconds);
   const failed = r.failed > 0 ? tf('row.failed', { n: percent(r.failed) }) : '';
   const long = r.p95 === null ? '' : tf('row.p95', { ns: took(r.p95) });
-  const isSlow = r.times !== null && r.times > SLOWER;
   const times =
     r.times === null
       ? ''
-      : isSlow
-        ? tf('row.times', { n: r.times >= 10 ? count(Math.round(r.times)) : r.times.toFixed(1) })
-        : tf('row.usual');
+      : r.isUsual
+        ? tf('row.usual')
+        : tf('row.times', { n: r.times >= 10 ? count(Math.round(r.times)) : r.times.toFixed(1) });
   return (
     <button
       type="button"
@@ -330,7 +329,7 @@ function Row(p: {
       <span
         className={cx(
           styles['spark'],
-          isSlow && cx(styles['slow'], StateEncoding.degraded.className),
+          r.isSlow && cx(styles['slow'], StateEncoding.degraded.className),
         )}
         aria-hidden="true"
       >
@@ -356,7 +355,10 @@ function Row(p: {
         )}
       </small>
       <small
-        className={cx(styles['num'], isSlow && cx(styles['bad'], StateEncoding.degraded.className))}
+        className={cx(
+          styles['num'],
+          r.isSlow && cx(styles['bad'], StateEncoding.degraded.className),
+        )}
       >
         {times}
       </small>
