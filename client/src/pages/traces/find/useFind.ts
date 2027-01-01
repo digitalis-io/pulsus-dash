@@ -8,19 +8,16 @@
  */
 import { keepPreviousData, queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import type { Api } from '../../../api/Api';
 import type { Annotation } from '../../../api/types';
 import {
   attributeText,
   type Groups,
   type TraceAttribute,
-  type TracesApi,
   type TraceSummary,
 } from '../../../api/traces';
-import { whenFree } from '../../../data/whenFree';
-import type { ReadGate } from '../../../explore/query/readGate';
 import type { TraceSelected } from '../../../state/tracesParams';
 import { readQuery, type Reading } from '../../../traces/query/read';
+import { ask, KEPT, splitsQuery, type ReadScope } from '../reads';
 import { answersText, listText, pictureText, searchText, uncounted } from './asks';
 import {
   countOf,
@@ -42,20 +39,11 @@ const MORE = 10;
 const MOST = 1000;
 /** So many surely fit into one. */
 export const MOST_LISTED = MOST - MORE;
-/** Attributes and values change seldom. */
-const KEEP_MS = 5 * 60_000;
 /** Values that are offered. */
 const VALUES = 1000;
 
-export interface FindScope {
-  readonly api: Api;
-  readonly gate: ReadGate;
+export interface FindScope extends ReadScope {
   readonly queryClient: QueryClient;
-  readonly tenant: string;
-  /** The range as written. */
-  readonly range: string;
-  readonly from: number;
-  readonly to: number;
   /** Another one asks for everything anew. */
   readonly epoch: string;
 }
@@ -98,57 +86,15 @@ function useLast<T>(
   return now;
 }
 
-/** What is asked for first starts first. */
-const RANK = {
-  picture: 0,
-  traces: 0,
-  tags: 1,
-  splits: 1,
-  groups: 2,
-  values: 0,
-  counts: 1,
-  before: 4,
-};
-
-function ask<T>(
-  s: FindScope,
-  rank: keyof typeof RANK,
-  signal: AbortSignal,
-  send: (t: TracesApi) => Promise<T>,
-): Promise<T> {
-  return s.gate.run(RANK[rank], signal, async () => {
-    const t = await s.api.traces();
-    return whenFree(
-      signal,
-      () => !signal.aborted,
-      () => send(t),
-    );
-  });
-}
-
-const KEPT = { staleTime: KEEP_MS, gcTime: KEEP_MS, retry: false } as const;
 /** Asked anew by its key alone. */
 const FRESH = { staleTime: Infinity, gcTime: 60_000, retry: false } as const;
 
-export const useTags = (s: FindScope) =>
-  useQuery({
-    ...KEPT,
-    queryKey: ['traceTags', s.tenant],
-    queryFn: ({ signal }) => ask(s, 'tags', signal, (t) => t.tags(s.tenant, undefined, signal)),
-  });
-
-/** What tells the steps of these traces apart. */
+/** What the list is by stays until another time says otherwise. */
 export const useSplits = (s: FindScope, query: string, isWanted: boolean) =>
   useQuery({
-    ...KEPT,
-    queryKey: ['traceSplits', s.tenant, s.range, query],
+    ...splitsQuery(s, query),
     enabled: isWanted,
-    // What the list is by stays until another time says otherwise.
     placeholderData: keepPreviousData,
-    queryFn: ({ signal }) =>
-      ask(s, 'splits', signal, (t) =>
-        t.splits(s.tenant, { query, from: s.from, to: s.to }, signal),
-      ),
   });
 
 export const valuesQuery = (s: FindScope, of: TraceAttribute | null) =>
