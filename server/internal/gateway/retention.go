@@ -100,8 +100,8 @@ func (a *retentionRoutes) fail(ctx context.Context, w http.ResponseWriter, op st
 	var ask *core.RetentionConfirmError
 	switch {
 	case errors.As(err, &ask):
-		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: `entries of the audit log would go: send "confirm": true to do it`,
-			Hint: hint("reason", "retention.audit.confirm", "floor", ask.Floor.UTC(), "entries", ask.Entries, "more", ask.More, "back_days", int(core.AuditRetentionBack/(24*time.Hour)))})
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: `entries of the audit log would go: send hint.confirm as "confirm" to do it`,
+			Hint: hint("reason", "retention.audit.confirm", "confirm", ask.Confirm, "floor", ask.Floor.UTC(), "entries", ask.Entries, "more", ask.More, "back_days", int(core.AuditRetentionBack/(24*time.Hour)))})
 	case errors.Is(err, core.ErrRetentionDomain):
 		WriteErrorBody(w, http.StatusNotFound, api.ErrorBody{Code: api.NotFound, Message: msgRetentionNone,
 			Fields: &[]api.FieldError{{Pointer: "", MessageKey: "retention.domain.unknown"}}})

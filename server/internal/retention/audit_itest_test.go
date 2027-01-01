@@ -379,11 +379,11 @@ func TestAuditRetentionBackModel(t *testing.T) {
 					did = append(did, fmt.Sprintf("+%dd %d", days, next))
 					for _, p := range promises {
 						// Seen again with as long a class, but for what would be too old for it by now; and on the disk with any.
-						var bad bool
-						is := storetest.QueryString(t, h.db.SuperURL, `SELECT (($2 < $3 OR floor_min IS NULL OR floor_min <= $1 + interval '1 minute')
-							AND least(pulsus_retention_floor('audit', rclass, floor_min), CASE WHEN back_until > now() THEN back_floor END)
-								<= greatest($1, pulsus_retention_floor('audit', $3, NULL)) + interval '1 minute')::text FROM retention_policies WHERE domain = 'audit'`, p.floor, class, p.class)
-						if bad = is != "true"; bad {
+						is := storetest.QueryString(t, h.db.SuperURL, `SELECT (($2::bigint < $3::bigint OR floor_min IS NULL OR floor_min <= x.seen)
+							AND least(pulsus_retention_floor('audit', rclass, floor_min), CASE WHEN back_until > now() THEN back_floor END) <= x.seen)::text
+							FROM retention_policies, (SELECT greatest($1::timestamptz, pulsus_retention_floor('audit', $3::bigint, NULL)) + interval '1 minute' AS seen) x
+							WHERE domain = 'audit'`, p.floor, class, p.class)
+						if is != "true" {
 							t.Fatalf("seed %d, %v: what was seen from %v on with %d months is lost, %d days before the end", seed, did, p.floor, p.class, p.days)
 						}
 					}

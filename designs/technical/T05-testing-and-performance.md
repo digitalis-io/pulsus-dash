@@ -1391,7 +1391,8 @@ the merge train), nightly (release blocker).
 | `itest:audit-refusals-stop` | #992: A server that stops writes what it counted, without an address while `server.trusted_proxies` isn't set | PR | yes |
 | `itest:audit-retention` | #992: The audit log's class longer and shorter over 40 months and two organisations: what the 409 says, hidden at once, taken back whole and in steps, too late; a month goes only when nobody keeps it; the cut continues the chain; `itest:audit-administrators`: no token changes it | PR | yes |
 | `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
-| `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning, and none else; it waits for a writer and holds others up for a moment | PR | yes |
+| `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day | PR | yes |
+| `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning or all of it, and none else; it waits for a writer and holds others up for a moment | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
@@ -2484,4 +2485,4 @@ Meta-testing:
 | 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
 | 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
 | 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
-| 1.299-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-cuts-migration` |
+| 1.299-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-cuts-migration` |

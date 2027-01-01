@@ -743,6 +743,55 @@ END $_$;
 
 
 --
+-- Name: pulsus_audit_back(bigint, timestamp with time zone, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_audit_back(rclass bigint, floor_min timestamp with time zone, back_until timestamp with time zone, back_floor timestamp with time zone) RETURNS timestamp with time zone
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+  SELECT CASE WHEN back_until > pg_catalog.now() AND public.pulsus_retention_floor('audit', rclass, floor_min) > back_floor
+    AND ((back_until - interval '168 hours') AT TIME ZONE 'UTC' - pg_catalog.make_interval(months => rclass::int)) AT TIME ZONE 'UTC' > back_floor THEN back_until END $$;
+
+
+--
+-- Name: pulsus_audit_class(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pulsus_audit_class() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  was bigint := public.pulsus_retention_default('audit');           -- an organisation without a row
+  seen timestamptz;
+BEGIN
+  IF TG_OP = 'UPDATE' AND (OLD.org_id, OLD.domain) IS DISTINCT FROM (NEW.org_id, NEW.domain) THEN
+    RAISE EXCEPTION 'a retention policy stays that of its organisation and domain' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.domain <> 'audit' THEN
+    RETURN NEW;
+  END IF;
+  NEW.floor_min := NULL; NEW.back_until := NULL; NEW.back_floor := NULL;
+  IF TG_OP = 'UPDATE' THEN
+    was := OLD.rclass;
+    NEW.floor_min := OLD.floor_min;
+    IF OLD.back_until > pg_catalog.clock_timestamp() THEN
+      NEW.back_until := OLD.back_until; NEW.back_floor := OLD.back_floor;
+    END IF;
+  END IF;
+  seen := public.pulsus_retention_floor('audit', was, NEW.floor_min);
+  IF NEW.rclass < was THEN
+    NEW.back_floor := least(seen, NEW.back_floor);
+    NEW.back_until := pg_catalog.now() + interval '168 hours';
+  ELSIF NEW.rclass > was THEN
+    NEW.floor_min := coalesce(NEW.back_floor, seen);
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: pulsus_audit_leaf_state(date); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -802,6 +851,7 @@ CREATE FUNCTION public.pulsus_audit_partitions_maintain(months_ahead integer, OU
 DECLARE
   first date := pg_catalog.date_trunc('month', pg_catalog.now() AT TIME ZONE 'UTC')::date;
   m date; leaf text; st text; r record; lo timestamptz; hi timestamptz;
+  steady boolean; held int := 0;
   kept timestamptz := public.pulsus_retention_floor('audit', public.pulsus_retention_default('audit'), NULL);
 BEGIN
   created := 0; dropped := 0;
@@ -837,6 +887,11 @@ BEGIN
   SELECT least(kept, pg_catalog.min(public.pulsus_retention_floor('audit', p.rclass, p.floor_min)),
                pg_catalog.min(p.back_floor) FILTER (WHERE p.back_until > pg_catalog.now()))
     INTO kept FROM public.retention_policies p WHERE p.domain = 'audit';
+  UPDATE public.install_state i SET audit_run_at = pg_catalog.now(), audit_run_since = CASE
+      WHEN i.audit_run_at IS NULL THEN pg_catalog.now() - interval '24 hours'                       -- the first run of all
+      WHEN i.audit_run_at BETWEEN pg_catalog.now() - interval '48 hours' AND pg_catalog.now() + interval '48 hours' THEN i.audit_run_since
+      ELSE pg_catalog.now() END
+    RETURNING i.audit_run_since <= pg_catalog.now() - interval '24 hours' INTO steady;
   FOR r IN SELECT c.relname FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
            WHERE i.inhparent = 'public.audit_events_r13'::pg_catalog.regclass
              AND c.relname ~ '^audit_events_r13_[0-9]{4}_[0-9]{2}$' ORDER BY c.relname LOOP          -- drop expired (T11-008)
@@ -844,6 +899,10 @@ BEGIN
     lo := m::timestamp AT TIME ZONE 'UTC';
     hi := (m + interval '1 month')::timestamp AT TIME ZONE 'UTC';
     EXIT WHEN hi > kept;
+    IF NOT steady THEN                                              -- null, so dropped, before the installation is seeded: no entries
+      held := held + 1;
+      CONTINUE;
+    END IF;
     IF public.pulsus_audit_leaf_state(m) <> 'ok' THEN
       RAISE EXCEPTION 'audit_partition_collision: public.% exists but is not the expected partition', r.relname
         USING ERRCODE = 'PD001';
@@ -862,6 +921,7 @@ BEGIN
     EXECUTE pg_catalog.format('DROP TABLE public.%I', r.relname);
     dropped := dropped + 1;
   END LOOP;
+  UPDATE public.install_state i SET audit_held = held;
   PERFORM pg_catalog.set_config('pulsus.audit_maintain', '', true);
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
   horizon := public.pulsus_audit_partition_horizon();
@@ -3314,6 +3374,9 @@ CREATE TABLE public.install_state (
     bootstrap_org_id uuid NOT NULL,
     seeded_at timestamp with time zone DEFAULT now() NOT NULL,
     sign_in_since timestamp with time zone,
+    audit_run_at timestamp with time zone,
+    audit_run_since timestamp with time zone,
+    audit_held bigint,
     CONSTRAINT install_state_singleton_check CHECK (singleton)
 );
 
@@ -6642,6 +6705,13 @@ CREATE TRIGGER notify_groups_dispatch_guard BEFORE INSERT OR DELETE OR UPDATE ON
 
 
 --
+-- Name: retention_policies retention_policies_audit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER retention_policies_audit BEFORE INSERT OR UPDATE ON public.retention_policies FOR EACH ROW EXECUTE FUNCTION public.pulsus_audit_class();
+
+
+--
 -- Name: rule_pause_spans rule_pause_spans_dispatch_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -8680,6 +8750,9 @@ REVOKE ALL ON FUNCTION public.pulsus_alerting_leaf_state(parent text, leaf text,
 GRANT ALL ON FUNCTION public.pulsus_alerting_leaf_state(parent text, leaf text, lo timestamp with time zone, hi timestamp with time zone) TO pulsus_app;
 REVOKE ALL ON FUNCTION public.pulsus_alerting_partitions_maintain(OUT created integer, OUT dropped integer, OUT held integer, OUT busy integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.pulsus_alerting_partitions_maintain(OUT created integer, OUT dropped integer, OUT held integer, OUT busy integer) TO pulsus_app;
+REVOKE ALL ON FUNCTION public.pulsus_audit_back(rclass bigint, floor_min timestamp with time zone, back_until timestamp with time zone, back_floor timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.pulsus_audit_back(rclass bigint, floor_min timestamp with time zone, back_until timestamp with time zone, back_floor timestamp with time zone) TO pulsus_app;
+REVOKE ALL ON FUNCTION public.pulsus_audit_class() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.pulsus_audit_leaf_state(m date) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.pulsus_audit_leaf_state(m date) TO pulsus_app;
 REVOKE ALL ON FUNCTION public.pulsus_audit_partition_horizon() FROM PUBLIC;

@@ -89,7 +89,8 @@ type RetentionPolicy struct {
 	BackUntil *time.Time
 }
 
-// AuditRetentionBack is how long a shorter class of the audit log can be taken back: until then nothing that it hides is dropped.
+// AuditRetentionBack is how long a shorter class of the audit log can be taken back: until then nothing that it hides is dropped. The trigger
+// pulsus_audit_class has the same (TestAuditRetention).
 const AuditRetentionBack = 7 * 24 * time.Hour
 
 // RetentionConfirmError asks before a shorter class of the audit log hides entries: those older than Floor, Entries of them, or More than that. Confirm is what

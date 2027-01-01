@@ -37,6 +37,11 @@ func (f *fakeMaintainer) MaintainAlertingPartitions(context.Context) (store.Part
 	return store.PartitionReport{}, f.alertErr
 }
 
+type fakeHeld struct{ audit int }
+
+func (f *fakeHeld) RecordHeld(context.Context, int, int)          {}
+func (f *fakeHeld) RecordAuditHeld(_ context.Context, months int) { f.audit = months }
+
 // logRecords returns "LEVEL msg" for every JSON record in out, and clears it.
 func logRecords(t *testing.T, out *lockedBuffer) []string {
 	t.Helper()
@@ -74,6 +79,12 @@ func TestMaintainOnce(t *testing.T) {
 	if recs := logRecords(t, out); strings.Join(recs, ";") != "INFO audit partitions;INFO alerting partitions" {
 		t.Errorf("after ok: records %v, want Info audit partitions and alerting partitions", recs)
 	}
+
+	held := &fakeHeld{}
+	if err := maintainOnce(ctx, &fakeMaintainer{rep: store.PartitionReport{Held: 5, Horizon: 3}}, logger, state, held); err != nil || held.audit != 5 {
+		t.Errorf("5 months wait: %v, %d told", err, held.audit)
+	}
+	logRecords(t, out)
 
 	failing := &fakeMaintainer{err: collision, horizon: 3}
 	if err := maintainOnce(ctx, failing, logger, state, nil); err == nil {

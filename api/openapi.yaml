@@ -1375,10 +1375,10 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionPut' } } } }
       responses:
         '200': { description: 'Changed, or unchanged', content: { application/json: { schema: { $ref: '#/components/schemas/RetentionSaveResult' } } } }
-        '400': { description: 'Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no boolean (/confirm retention.confirm.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no text (/confirm retention.confirm.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '403': { description: 'An access token can''t change how long the audit log is kept (hint.reason token.not_allowed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown domain (retention.domain.unknown), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '409': { description: 'A shorter class of the audit log without confirm (hint.reason retention.audit.confirm): hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the partitions could not be locked within 5 s', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
@@ -6767,7 +6767,7 @@ components:
         converging: { type: boolean, description: Rows of an earlier class are still being moved or purged }
         backUntil: { type: string, format: date-time, description: 'Of the audit log after a shorter class: until then nothing that it hides is deleted, and a longer class brings it back' }
     RetentionPolicyList: { type: object, additionalProperties: false, required: [domains], properties: { domains: { type: array, items: { $ref: '#/components/schemas/RetentionPolicy' } } } }
-    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 }, confirm: { type: boolean, description: 'Asked for a shorter class of the audit log' } } }
+    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 }, confirm: { type: string, description: 'For a shorter class of the audit log: hint.confirm of the 409 that says what would go' } } }
     RetentionSaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RetentionPolicy' }, changed: { type: boolean } } }
     RedactionPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/RedactionPolicy' } } }
     PolicyMatcher:

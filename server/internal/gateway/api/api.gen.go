@@ -12805,8 +12805,8 @@ type RetentionPolicyList struct {
 type RetentionPut struct {
 	Class int64 `json:"class"`
 
-	// Confirm Asked for a shorter class of the audit log
-	Confirm *bool `json:"confirm,omitempty"`
+	// Confirm For a shorter class of the audit log: hint.confirm of the 409 that says what would go
+	Confirm *string `json:"confirm,omitempty"`
 }
 
 // RetentionSaveResult defines model for RetentionSaveResult.

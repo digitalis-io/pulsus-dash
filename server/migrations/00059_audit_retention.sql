@@ -1,10 +1,12 @@
 -- +goose Up
 -- How long an organisation keeps its audit log: 13 (the default), 25, 37, 61 or 84 months (ENT-017, T11-008 to T11-010, T11-017, #992). Expand only (T11-012): a domain
--- more in retention_policies, two columns that may be null, a new table, and the same functions with the same parameters. A schema-58 binary beside it binds and drops by these
+-- more in retention_policies, columns that may be null, a new table, a trigger for the audit log's policy only, and the same functions with the same parameters. A schema-58 binary beside it binds and drops by these
 -- functions, so it goes by the policies too; it can't change that of the audit log, as it doesn't know it. There is no Down section (T11-012).
 --   Every entry stays in rclass 13, which is a name here and not a time. The floor hides what is older than the organisation's class, and a month is dropped once no organisation
 --   keeps it: so that of one which keeps less stays on the disk, hidden, for as long as another keeps its own.
 --   retention_policies.back_until, back_floor: until when a shorter class can be taken back, and the floor from before it. Until then nothing above that floor is dropped.
+--     The trigger works both out, and floor_min, whoever changes the class and how.
+--   install_state.audit_run_at, audit_run_since, audit_held: when months were last dropped or looked at, since when that has gone on steadily, and how many wait for it.
 --   audit_chain_cuts: of each log whose first months are gone the last entry that went, which the oldest one left follows on from.
 SET LOCAL lock_timeout = '1200ms';
 SET LOCAL statement_timeout = '1min';
@@ -16,7 +18,7 @@ DO $$
 BEGIN
   FOR i IN 1..35 LOOP
     BEGIN
-      LOCK TABLE ONLY public.audit_events, public.retention_policies IN ACCESS EXCLUSIVE MODE;
+      LOCK TABLE ONLY public.audit_events, public.retention_policies, public.install_state IN ACCESS EXCLUSIVE MODE;
       RETURN;
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
       IF i = 35 THEN
@@ -29,6 +31,7 @@ END $$;
 -- +goose StatementEnd
 
 ALTER TABLE retention_policies ADD COLUMN back_until timestamptz, ADD COLUMN back_floor timestamptz;
+ALTER TABLE install_state ADD COLUMN audit_run_at timestamptz, ADD COLUMN audit_run_since timestamptz, ADD COLUMN audit_held bigint;
 -- Both are replaced in the same transaction by one that allows more.
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE retention_policies DROP CONSTRAINT retention_policies_domain_check, DROP CONSTRAINT retention_policies_check;
@@ -52,6 +55,50 @@ CREATE OR REPLACE FUNCTION public.pulsus_retention_default(domain text) RETURNS 
   LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp
   AS $$ SELECT CASE domain WHEN 'alert_history' THEN 13 WHEN 'eval_health' THEN 30 WHEN 'audit' THEN 13 END::bigint $$;
 -- +goose StatementEnd
+-- +goose StatementBegin
+-- A class of the audit log: a shorter one hides at once what is older, and what was seen stays on the disk for 7 days. Until they are over every longer class shows it again,
+-- whatever was chosen in between; after that a longer class holds from then on only. What the statement itself has for the three columns doesn't count.
+CREATE FUNCTION public.pulsus_audit_class() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  was bigint := public.pulsus_retention_default('audit');           -- an organisation without a row
+  seen timestamptz;
+BEGIN
+  IF TG_OP = 'UPDATE' AND (OLD.org_id, OLD.domain) IS DISTINCT FROM (NEW.org_id, NEW.domain) THEN
+    RAISE EXCEPTION 'a retention policy stays that of its organisation and domain' USING ERRCODE = '22023';
+  END IF;
+  IF NEW.domain <> 'audit' THEN
+    RETURN NEW;
+  END IF;
+  NEW.floor_min := NULL; NEW.back_until := NULL; NEW.back_floor := NULL;
+  IF TG_OP = 'UPDATE' THEN
+    was := OLD.rclass;
+    NEW.floor_min := OLD.floor_min;
+    IF OLD.back_until > pg_catalog.clock_timestamp() THEN
+      NEW.back_until := OLD.back_until; NEW.back_floor := OLD.back_floor;
+    END IF;
+  END IF;
+  seen := public.pulsus_retention_floor('audit', was, NEW.floor_min);
+  IF NEW.rclass < was THEN
+    NEW.back_floor := least(seen, NEW.back_floor);
+    NEW.back_until := pg_catalog.now() + interval '168 hours';
+  ELSIF NEW.rclass > was THEN
+    NEW.floor_min := coalesce(NEW.back_floor, seen);
+  END IF;
+  RETURN NEW;
+END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION public.pulsus_audit_class() FROM PUBLIC;
+CREATE TRIGGER retention_policies_audit BEFORE INSERT OR UPDATE ON retention_policies FOR EACH ROW EXECUTE FUNCTION public.pulsus_audit_class();
+-- +goose StatementBegin
+-- Until when a longer class would show entries again that a shorter one hid, null if none would: the class isn't as long as that which showed them at the time.
+CREATE FUNCTION public.pulsus_audit_back(rclass bigint, floor_min timestamptz, back_until timestamptz, back_floor timestamptz) RETURNS timestamptz
+  LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN back_until > pg_catalog.now() AND public.pulsus_retention_floor('audit', rclass, floor_min) > back_floor
+    AND ((back_until - interval '168 hours') AT TIME ZONE 'UTC' - pg_catalog.make_interval(months => rclass::int)) AT TIME ZONE 'UTC' > back_floor THEN back_until END $$;
+-- +goose StatementEnd
+REVOKE ALL ON FUNCTION public.pulsus_audit_back(bigint, timestamptz, timestamptz, timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.pulsus_audit_back(bigint, timestamptz, timestamptz, timestamptz) TO pulsus_app;
 -- +goose StatementBegin
 -- As before, but the floor of the audit log is that of the organisation's policy, or of the default class. audit_floor isn't used any more: a binary of a release before works it
 -- out for 13 months, and at the end of a month by another calendar than the one that drops.
@@ -80,12 +127,15 @@ END $$;
 -- +goose StatementBegin
 -- Migration 2's, with another rule for what is dropped: a month that is over for every organisation, by its class and by what it can still take back. Before it goes, the last
 -- entry of each log in it becomes the cut. Changes of a class hold the same advisory lock, so none happens meanwhile.
+-- What is over goes by the clock, so none goes while the clock may have jumped: if the last run was more than 2 days ago, or is as far ahead, months wait (audit_held) until the
+-- runs have been going on steadily for a day. That is so too when no server ran for days, and harms nothing.
 CREATE OR REPLACE FUNCTION public.pulsus_audit_partitions_maintain(months_ahead int,
     OUT created int, OUT dropped int, OUT horizon int)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '5s' SET "TimeZone" = 'UTC' AS $$
 DECLARE
   first date := pg_catalog.date_trunc('month', pg_catalog.now() AT TIME ZONE 'UTC')::date;
   m date; leaf text; st text; r record; lo timestamptz; hi timestamptz;
+  steady boolean; held int := 0;
   kept timestamptz := public.pulsus_retention_floor('audit', public.pulsus_retention_default('audit'), NULL);
 BEGIN
   created := 0; dropped := 0;
@@ -121,6 +171,11 @@ BEGIN
   SELECT least(kept, pg_catalog.min(public.pulsus_retention_floor('audit', p.rclass, p.floor_min)),
                pg_catalog.min(p.back_floor) FILTER (WHERE p.back_until > pg_catalog.now()))
     INTO kept FROM public.retention_policies p WHERE p.domain = 'audit';
+  UPDATE public.install_state i SET audit_run_at = pg_catalog.now(), audit_run_since = CASE
+      WHEN i.audit_run_at IS NULL THEN pg_catalog.now() - interval '24 hours'                       -- the first run of all
+      WHEN i.audit_run_at BETWEEN pg_catalog.now() - interval '48 hours' AND pg_catalog.now() + interval '48 hours' THEN i.audit_run_since
+      ELSE pg_catalog.now() END
+    RETURNING i.audit_run_since <= pg_catalog.now() - interval '24 hours' INTO steady;
   FOR r IN SELECT c.relname FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class c ON c.oid = i.inhrelid
            WHERE i.inhparent = 'public.audit_events_r13'::pg_catalog.regclass
              AND c.relname ~ '^audit_events_r13_[0-9]{4}_[0-9]{2}$' ORDER BY c.relname LOOP          -- drop expired (T11-008)
@@ -128,6 +183,10 @@ BEGIN
     lo := m::timestamp AT TIME ZONE 'UTC';
     hi := (m + interval '1 month')::timestamp AT TIME ZONE 'UTC';
     EXIT WHEN hi > kept;
+    IF NOT steady THEN                                              -- null, so dropped, before the installation is seeded: no entries
+      held := held + 1;
+      CONTINUE;
+    END IF;
     IF public.pulsus_audit_leaf_state(m) <> 'ok' THEN
       RAISE EXCEPTION 'audit_partition_collision: public.% exists but is not the expected partition', r.relname
         USING ERRCODE = 'PD001';
@@ -146,6 +205,7 @@ BEGIN
     EXECUTE pg_catalog.format('DROP TABLE public.%I', r.relname);
     dropped := dropped + 1;
   END LOOP;
+  UPDATE public.install_state i SET audit_held = held;
   PERFORM pg_catalog.set_config('pulsus.audit_maintain', '', true);
   PERFORM pg_catalog.set_config('pulsus.rules_for_eval', '', true);
   horizon := public.pulsus_audit_partition_horizon();
@@ -158,4 +218,18 @@ INSERT INTO audit_chain_cuts (org_id, at, hash)
 SELECT o.id, e.at - interval '1 microsecond', e.prev_hash FROM orgs o
   CROSS JOIN LATERAL (SELECT a.at, a.prev_hash FROM audit_events a WHERE a.org_id = o.id AND a.rclass = 13 ORDER BY a.at LIMIT 1) e
  WHERE e.prev_hash IS NOT NULL;
+-- +goose StatementBegin
+-- Of a log of which every month is gone the head has the last entry. Its table is read one organisation at a time, as row security has it.
+DO $$
+DECLARE o uuid;
+BEGIN
+  FOR o IN SELECT id FROM public.orgs LOOP
+    PERFORM pg_catalog.set_config('pulsus.org_id', o::text, true);
+    INSERT INTO public.audit_chain_cuts (org_id, at, hash)
+    SELECT h.org_id, h.last_at, h.last_hash FROM public.audit_chain_heads h
+     WHERE h.org_id = o AND NOT EXISTS (SELECT 1 FROM public.audit_events a WHERE a.org_id = o AND a.rclass = 13);
+  END LOOP;
+  PERFORM pg_catalog.set_config('pulsus.org_id', '', true);
+END $$;
+-- +goose StatementEnd
 SELECT pg_catalog.set_config('pulsus.audit_maintain', '', true), pg_catalog.set_config('pulsus.rules_for_eval', '', true);

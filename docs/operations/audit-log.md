@@ -67,6 +67,9 @@ An organisation keeps its log for 13 months, or for 25, 37, 61 or 84 if an admin
 
 **The time is counted by the database alone**, in UTC and by its own clock, and not by the servers: so all servers, those of the release before too, show and delete the same, and a server whose clock is wrong changes nothing. Keep the clock of the database right.
 
+`audit_drop_waits` in the log, and `dash_retention_audit_held_months` above 0: months are due, but nothing ran for 2 days by the database's clock, or that clock has jumped. They are deleted once the runs have gone on for a day. If no server ran for days, there is nothing to do. Else put
+the clock right within that day: afterwards all that is too old by the wrong clock is gone.
+
 Backups have what the database had when they were made.
 
 `audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months

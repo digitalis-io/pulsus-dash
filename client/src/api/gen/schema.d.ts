@@ -7557,8 +7557,8 @@ export interface components {
         RetentionPut: {
             /** Format: int64 */
             class: number;
-            /** @description Asked for a shorter class of the audit log */
-            confirm?: boolean;
+            /** @description For a shorter class of the audit log: hint.confirm of the 409 that says what would go */
+            confirm?: string;
         };
         RetentionSaveResult: {
             policy: components["schemas"]["RetentionPolicy"];
@@ -14817,7 +14817,7 @@ export interface operations {
                     "application/json": components["schemas"]["RetentionSaveResult"];
                 };
             };
-            /** @description Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no boolean (/confirm retention.confirm.invalid) */
+            /** @description Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no text (/confirm retention.confirm.invalid) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14844,7 +14844,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description A shorter class of the audit log without confirm (hint.reason retention.audit.confirm): hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written */
+            /** @description A shorter class of the audit log without confirm, or with one of another class than it has now or of more than a day ago (hint.reason retention.audit.confirm): hint.confirm is what to send as confirm, hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -149,8 +149,8 @@ api "$PULSUSIX/api/dash/v1/retention" | jq '.domains[] | select(.domain == "audi
 `PUT /api/dash/v1/retention/audit` with `{"class": 37}` changes it. **No access token may do that**, whatever its role: only a person who is signed in.
 
 - **Longer** holds from now on. What had gone doesn't come back.
-- **Shorter** is first refused with a 409, `retention.audit.confirm`. `hint` says what would go: all older than `floor`, which are so many `entries` (`more`: that many and more). Nothing has changed yet. Send `"confirm": true` beside the class to do it.
-- **For 7 days a shorter time can be taken back.** The entries are hidden at once, but not deleted until `backUntil` in the answer. Choose the longer time again before then, and they are all there.
+- **Shorter** is first refused with a 409, `retention.audit.confirm`. `hint` says what would go: all older than `floor`, which are so many `entries` (`more`: that many and more). Nothing has changed yet. To do it, send the text in `hint.confirm` as `"confirm"` beside the class. It holds for a day and for what you were told: if somebody has changed the class since, you are asked again.
+- **For 7 days a shorter time can be taken back.** The entries are hidden at once, but not deleted until `backUntil` in the answer. Choose the longer time again before then, and they are all there, whatever was chosen in between.
 - The change is an entry too, `retention_policy.update`, with the months from and to.
 
 ## Refusals
@@ -160,6 +160,6 @@ api "$PULSUSIX/api/dash/v1/retention" | jq '.domains[] | select(.domain == "audi
 | 400 | `audit.<parameter>.invalid` | That parameter is wrong |
 | 403 | `audit.read` | Only an administrator may read the log |
 | 403 | `token.not_allowed` | An access token can't change how long the log is kept |
-| 409 | `retention.audit.confirm` | A shorter time needs `confirm` |
+| 409 | `retention.audit.confirm` | A shorter time needs the `confirm` of this answer's `hint` |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

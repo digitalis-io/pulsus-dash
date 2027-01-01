@@ -114,7 +114,7 @@ schema-qualified, manage the leaves:
 
 | Function | What it does |
 |---|---|
-| `pulsus_audit_partitions_maintain(months_ahead)` | `SECURITY DEFINER`, owned by `pulsus_owner` (creating and detaching a partition needs the parent's owner). Takes an advisory lock, so concurrent callers serialise. Creates the leaves of the current UTC month and the next `months_ahead` months (1–12, else SQLSTATE `22023`), each with RLS enabled, forced and the `org_isolation` policy, and no privilege for `PUBLIC` or `pulsus_app`. Then detaches and drops every leaf that is older than every organisation keeps or can take back ([retention](retention.md#the-audit-log)), and notes the last entry of each log in it in `audit_chain_cuts`. Returns `created`, `dropped` and `horizon`. Lock timeout 5 s |
+| `pulsus_audit_partitions_maintain(months_ahead)` | `SECURITY DEFINER`, owned by `pulsus_owner` (creating and detaching a partition needs the parent's owner). Takes an advisory lock, so concurrent callers serialise. Creates the leaves of the current UTC month and the next `months_ahead` months (1–12, else SQLSTATE `22023`), each with RLS enabled, forced and the `org_isolation` policy, and no privilege for `PUBLIC` or `pulsus_app`. Then detaches and drops every leaf that is older than every organisation keeps or can take back ([retention](retention.md#the-audit-log)), and notes the last entry of each log in it in `audit_chain_cuts`. After a gap or a jump of more than 2 days it drops nothing until it has run steadily for a day. Returns `created`, `dropped` and `horizon`. Lock timeout 5 s |
 | `pulsus_audit_partition_horizon()` | The number of consecutive valid leaves after the current month (0–12), or −1 when the current month has no valid leaf |
 | `pulsus_audit_leaf_state(month)` | `ok`, `absent` or `collision` for one month's leaf name |
 
@@ -1620,12 +1620,14 @@ How long an organisation keeps its [audit log](retention.md#the-audit-log) (ENT-
 
 | Object | What it is |
 |---|---|
-| `retention_policies` | The domain `audit` with 13, 25, 37, 61 and 84 months; `back_until` and `back_floor` |
-| `audit_chain_cuts` | One row for each log whose first months are gone: `at` and `hash` of the last entry that went. The migration writes the first from the `prev_hash` of each log's oldest entry. `pulsus_app` may only read it |
+| `retention_policies` | The domain `audit` with 13, 25, 37, 61 and 84 months; `back_until` and `back_floor`. The trigger `retention_policies_audit` sets them and `floor_min` for that domain, and refuses to move a row to another domain or organisation |
+| `install_state` | `audit_run_at`, `audit_run_since` and `audit_held`, of the daily drop |
+| `pulsus_audit_back` | Until when a longer class would show entries again |
+| `audit_chain_cuts` | One row for each log whose first months are gone: `at` and `hash` of the last entry that went. The migration writes the first from the `prev_hash` of each log's oldest entry, or from `audit_chain_heads` if no entry is left. If the release before drops a month at the very moment of the migration, its cut is missing until the next month goes. `pulsus_app` may only read it |
 | `audit_maintain` | Policies by which `pulsus_audit_partitions_maintain` reads the log and writes the cuts |
 | `pulsus_bind_settings`, `pulsus_retention_default`, `pulsus_audit_partitions_maintain` | Replaced, with the same parameters: the floor and the drop go by the policies, in UTC |
 
-It takes a lock on `audit_events` and `retention_policies` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
+It takes a lock on `audit_events`, `retention_policies` and `install_state` together, which every transaction reads. It tries for 1.2 s at a time and lets the others pass in between, for about 50 s; if it gets none, `migrate` fails and has changed nothing.
 
 ## Row-level security
 
