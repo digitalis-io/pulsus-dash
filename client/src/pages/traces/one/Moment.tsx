@@ -1,14 +1,12 @@
-/** At a moment: who waited for whom down to the one that held the request, what else was at work, and the ways on. */
-import { useMemo, useState, type JSX } from 'react';
-import { Fragment } from 'react';
+/** One line on a moment: who held the request, what else was at work, the last that step said, and the ways on. */
+import { useMemo, type JSX } from 'react';
 import { count, to } from '../../../i18n/messages.tracesOne';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
 import { StateEncoding } from '../../../theme/stateEncoding';
-import { chainOf, holderAt, stretchAt, waitsOf } from '../../../traces/draw/find';
+import { holderAt } from '../../../traces/draw/find';
 import type { Scene } from '../../../traces/draw/scene';
-import { moment, took } from '../../../traces/draw/took';
+import { moment } from '../../../traces/draw/took';
 import type { SpanDetail } from '../../../traces/read/protocol';
 import type { TraceRead } from '../../../traces/read/store';
 import { hue } from './hue';
@@ -17,11 +15,6 @@ import type { Logs } from './useLogs';
 import { laneOfStep, stepName, workWords, type WorkWords } from './words';
 import styles from './OnePage.module.css';
 
-/** Of a long chain its beginning and its end stand there. */
-const FIRST = 2;
-const LAST = 6;
-/** And so many when it is opened. */
-const MOST = 200;
 /** Lanes that are named of those at work. */
 const NAMED = 5;
 
@@ -32,7 +25,6 @@ interface MomentProps {
   readonly selected: number;
   readonly details: TraceRead['details'];
   readonly logs: Logs;
-  readonly onSelect: (i: number) => void;
   readonly onOpen: () => void;
 }
 
@@ -45,82 +37,28 @@ function eventAt(d: SpanDetail, ns: number): string {
 
 export function Moment(p: MomentProps): JSX.Element {
   const { scene, ns, selected, details } = p;
-  const { facts, cols } = scene;
-  const k = ns === null ? -1 : stretchAt(facts, ns);
+  const { cols } = scene;
   const held = ns === null ? -1 : holderAt(scene, ns);
   const last = held >= 0 ? held : selected;
-  const chain = useMemo(() => (last < 0 ? [] : chainOf(scene, last)), [scene, last]);
   const work = useMemo(() => (ns === null ? null : workWords(scene, ns, held)), [scene, ns, held]);
-  const waits = useMemo(() => {
-    const of = ns === null || held < 0 ? [] : waitsOf(scene, chain, ns);
-    return new Map(chain.map((i, j) => [i, of[j] ?? 0]));
-  }, [scene, chain, ns, held]);
-  const stretch = k < 0 ? 0 : (facts.path?.to[k] ?? 0) - (facts.path?.from[k] ?? 0);
   const known = details.get(last);
   const detail = typeof known === 'object' ? known : null;
   const said = detail === null || ns === null ? '' : eventAt(detail, ns);
-  const [opened, setOpened] = useState<number | null>(null);
-
-  const between = chain.length - FIRST - LAST;
-  const open = opened === last || between <= 0;
-  const head = open ? chain.slice(0, Math.max(0, MOST - LAST)) : chain.slice(0, FIRST);
-  const tail = open ? chain.slice(Math.max(head.length, chain.length - LAST)) : chain.slice(-LAST);
-  const left = chain.length - head.length - tail.length;
-
-  const button = (i: number): JSX.Element => {
-    const holds = i === held;
-    const words = holds
-      ? to('moment.held', { ns: took(stretch) })
-      : held >= 0
-        ? to('moment.waited', { ns: took(waits.get(i) ?? 0) })
-        : to('moment.took', { ns: took((cols.end[i] ?? 0) - (cols.start[i] ?? 0)) });
-    return (
-      <button
-        type="button"
-        className={cx(styles['link'], hue(facts.laneOf[i] ?? 0))}
-        data-holds={holds ? '' : undefined}
-        aria-pressed={i === selected}
-        onClick={() => {
-          p.onSelect(i);
-        }}
-      >
-        <b>{laneOfStep(scene, i)}</b>
-        <span>{stepName(scene, i)}</span>
-        <em>{words}</em>
-      </button>
-    );
-  };
-  const arrow = <Icon name="chevron-right" className={cx(styles['arrow'])} />;
-  const links = [...head.map(button), ...(left > 0 ? [null] : []), ...tail.map(button)];
-
   return (
     <section className={cx(styles['moment'])} aria-label={to('moment.label')}>
-      {chain.length > 0 && (
-        <div className={cx(styles['chain'])}>
-          {links.map((link, j) => (
-            <Fragment key={j}>
-              {j > 0 && arrow}
-              {link ?? (
-                <button
-                  type="button"
-                  className={cx(styles['between'])}
-                  disabled={open}
-                  aria-label={to(open ? 'moment.rest' : 'moment.more.label', { n: count(left) })}
-                  onClick={() => {
-                    setOpened(last);
-                  }}
-                >
-                  {to('moment.more', { n: count(left) })}
-                </button>
-              )}
-            </Fragment>
-          ))}
-        </div>
-      )}
       <div className={cx(styles['foot'])}>
         {ns !== null && (
           <span>
             <AtWords ns={ns} step={cols.length / 500} />
+          </span>
+        )}
+        {held >= 0 && (
+          <span className={cx(styles['holds'])}>
+            <i
+              className={cx(styles['swatch'], hue(scene.facts.laneOf[held] ?? 0))}
+              aria-hidden="true"
+            />
+            <b>{laneOfStep(scene, held)}</b> {stepName(scene, held)}
           </span>
         )}
         {work !== null && <Work work={work} />}

@@ -55,6 +55,7 @@ function lanes(r: ReadTrace, w: number, usual: LanesTold['usual'] = () => null) 
     onView: vi.fn(),
     onCounts: vi.fn(),
     onCloser: vi.fn<LanesTold['onCloser']>(),
+    opened: false,
     onPress: vi.fn(),
     onHover: vi.fn(),
     onStep: vi.fn<LanesTold['onStep']>(),

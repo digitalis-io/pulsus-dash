@@ -18,6 +18,10 @@ const RIGHT = 14;
 const LONG = 2_840_000;
 
 const lanes = (page: Page) => page.getByRole('application');
+/** The details of a step. */
+const details = (page: Page) => page.locator('[data-trace-step]');
+/** The lanes have moved aside for them. */
+const aside = (page: Page) => page.locator('[data-room] [data-trace-step]');
 const moment = (page: Page) => page.getByRole('region', { name: 'At this moment' });
 const sentence = (page: Page) => page.locator('main').getByRole('heading', { level: 2 }).first();
 
@@ -94,13 +98,14 @@ test.describe('e2e:trace-page', () => {
     const fraud = b.y + b.height * 0.72;
     await page.mouse.click(b.at(1.4 / 2.84), fraud);
     await expect(moment(page)).toContainText('At 1.4');
-    await expect(moment(page).getByRole('button', { name: /wait for connection/ })).toBeVisible();
+    await expect(moment(page)).toContainText('wait for connection');
     await page.mouse.dblclick(b.at(1.4 / 2.84), fraud);
     await expect.poll(() => view(page)[0]).toBeGreaterThan(1_040_000);
     const [from, to] = view(page);
     expect(from).toBeCloseTo(1_139_000 - 0.15 * 589_000, -4);
     expect(to).toBeCloseTo(1_728_000 + 0.15 * 589_000, -4);
 
+    await expect(aside(page)).toBeVisible();
     await page.getByRole('button', { name: 'Zoom out' }).click();
     await expect.poll(() => view(page)[1] - view(page)[0]).toBeCloseTo(2 * (to - from), -4);
     const bar = page.locator('[title="Drag to move through the trace"]');
@@ -111,6 +116,71 @@ test.describe('e2e:trace-page', () => {
     await page.getByRole('button', { name: 'Show all' }).click();
     await expect.poll(() => searchOf(page)['view']).toBeUndefined();
     await expect(page.getByRole('button', { name: 'Show all' })).toBeDisabled();
+  });
+
+  test('a press on a step opens its details beside the lanes, the arrows go on from there', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    const fraud = b.y + b.height * 0.72;
+    await page.mouse.click(b.at(2.2 / 2.84), fraud);
+    const sheet = details(page);
+    await expect(sheet.getByRole('heading', { name: 'wait for connection' })).toBeVisible();
+    // The lanes make room once no second click can come: nothing of them is under the details.
+    const right = async (): Promise<number> => {
+      const l = await lanes(page).boundingBox();
+      return (l?.x ?? 0) + (l?.width ?? 0);
+    };
+    await expect
+      .poll(async () => ((await sheet.boundingBox())?.x ?? 0) - (await right()))
+      .toBeGreaterThan(0);
+    const first = searchOf(page)['step'];
+    // The focus stayed in the lanes, and the details follow.
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => searchOf(page)['step']).not.toBe(first);
+    await expect(sheet).toBeVisible();
+    // Beside a step it closes; one Back brings the last one, one more leaves none.
+    await page.mouse.click((await right()) - 3, b.y + b.height - 3);
+    await expect(sheet).toHaveCount(0);
+    expect(searchOf(page)['step']).toBeUndefined();
+    await page.goBack();
+    await expect(sheet).toBeVisible();
+    await page.goBack();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(async () => (await right()) > b.x + b.width - 3).toBe(true);
+  });
+
+  test('a double-click on a step fits it, also where its details open', async ({ page }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    await page.mouse.dblclick(b.at(2.2 / 2.84), b.y + b.height * 0.72);
+    await expect.poll(() => view(page)[0]).toBeGreaterThan(1_700_000);
+    await expect(aside(page)).toBeVisible();
+    // Esc closes them first, then shows all.
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+    expect(view(page)[0]).toBeGreaterThan(1_700_000);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => searchOf(page)['view']).toBeUndefined();
+  });
+
+  test('from a caller and a finding the details go on, and the keys still work after them', async ({
+    page,
+  }) => {
+    await shown(page, 1);
+    const b = await box(page);
+    await page.mouse.click(b.at(2.2 / 2.84), b.y + b.height * 0.72);
+    await expect(aside(page)).toBeVisible();
+    await details(page)
+      .getByRole('button', { name: /^made-up-fraud load features/ })
+      .press('Enter');
+    await expect(details(page).getByRole('heading', { name: 'load features' })).toBeFocused();
+    await page.getByRole('button', { name: /^18 in a row/ }).click();
+    await expect(details(page).getByRole('heading', { name: 'SELECT stock' })).toBeVisible();
+    await details(page).getByRole('button', { name: 'Close' }).click();
+    await expect(details(page)).toHaveCount(0);
+    await expect(lanes(page)).toBeFocused();
   });
 
   test('under reduced motion every move is a cut', async ({ page }) => {

@@ -68,19 +68,32 @@ describe('unit:trace-page', () => {
     expect(await screen.findByText('818 ms')).toBeInTheDocument();
   });
 
-  it('shows the chain at the moment, with what the step said', async () => {
-    renderApp(page(1));
+  it('says who held it at the moment and what the step said; who called it stands in its details', async () => {
+    const { user } = renderApp(page(1));
     await sentence();
     const moment = within(screen.getByRole('region', { name: 'At this moment' }));
     expect(moment.getByText('750 ms')).toBeInTheDocument();
     expect(moment.getByText('Nothing else was at work')).toBeInTheDocument();
-    const chain = moment.getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed'));
-    expect(chain).toHaveLength(8);
-    // 750 ms less what it held itself.
-    expect(chain[0]).toHaveTextContent('has waited 741 ms');
-    expect(chain[7]).toHaveTextContent('held it for 589 ms');
+    expect(moment.getByText('made-up-fraud').parentElement).toHaveTextContent(
+      'wait for connection',
+    );
     expect(await moment.findByText('connection pool exhausted, 40 of 40 in use')).toBeVisible();
     expect(moment.getByText(/pool is full\s+waiting 212/)).toBeInTheDocument();
+
+    await user.click(moment.getByRole('button', { name: 'Open step' }));
+    const sheet = await screen.findByRole('complementary', { name: 'wait for connection' });
+    const callers = within(sheet).getAllByRole('listitem').slice(0, 7);
+    expect(callers.map((c) => c.textContent)).toEqual([
+      expect.stringMatching(/^made-up-edge POST \/checkout/),
+      expect.stringMatching(/^made-up-checkout/),
+      expect.stringMatching(/^made-up-payments/),
+      expect.stringMatching(/^made-up-payments/),
+      expect.stringMatching(/^made-up-payments/),
+      expect.stringMatching(/^made-up-fraud/),
+      expect.stringMatching(/^made-up-fraud load features/),
+    ]);
+    await user.click(within(sheet).getByRole('button', { name: /^made-up-fraud load features/ }));
+    expect(await screen.findByRole('complementary', { name: 'load features' })).toBeVisible();
   });
 
   it('goes along the path with the arrows and speaks each step', async () => {
@@ -217,7 +230,10 @@ describe('unit:trace-page', () => {
   it('a long chain shows its ends, and the rest when it is asked', async () => {
     const { user } = renderApp(page(3));
     await sentence();
-    await user.click(screen.getByRole('button', { name: /^Show the [\d,]+ steps between$/ }));
+    await user.click(screen.getByRole('button', { name: 'Open step' }));
+    await user.click(
+      await screen.findByRole('button', { name: /^Show the [\d,]+ steps between$/ }),
+    );
     expect(
       await screen.findByRole('button', { name: /more steps between aren’t listed/ }),
     ).toBeDisabled();
@@ -239,7 +255,7 @@ async function openFromTable(user: ReturnType<typeof renderApp>['user'], name: s
 describe('says nothing that the trace doesn’t', () => {
   const moment = () => screen.getByRole('region', { name: 'At this moment' });
 
-  it('after the answer nobody holds: what is at work, and a chosen step’s own chain', async () => {
+  it('after the answer nobody holds: what is at work, and nobody is named', async () => {
     const { user } = renderApp(page(4), { api: made(broken()) });
     expect(await sentence()).toHaveTextContent(/^made-up-cart held this request for/);
     const sheet = await openFromTable(user, 'warm cache', 9);
@@ -248,8 +264,15 @@ describe('says nothing that the trace doesn’t', () => {
     await waitFor(() => {
       expect(moment()).toHaveTextContent(/After the answer\. 2 steps at work:/);
     });
-    expect(moment()).not.toHaveTextContent(/held it for|has waited|Nothing else/);
-    expect(within(moment()).getAllByText(/^took /)).toHaveLength(3);
+    expect(moment()).not.toHaveTextContent(/warm cache|Nothing else/);
+  });
+
+  it('names no caller of a step whose caller wasn’t received', async () => {
+    const { user } = renderApp(page(4));
+    await sentence();
+    const sheet = await openFromTable(user, 'POST /quote', 10);
+    expect(within(sheet).getByText('The step that called it wasn’t received.')).toBeVisible();
+    expect(within(sheet).queryByText('Called by')).toBeNull();
   });
 
   it('the logs in a step’s sheet are of that step, not of who held then', async () => {

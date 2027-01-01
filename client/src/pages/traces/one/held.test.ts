@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeStep, MadeTrace } from '../../../api/stub/traces/build';
 import { readSteps, step, type ReadTrace } from '../../../test/traceKit';
-import { chainOf, holderAt, stretchAt, waitsOf } from '../../../traces/draw/find';
+import { callersOf, stretchAt } from '../../../traces/draw/find';
 import { sceneOf } from '../../../traces/draw/scene';
 import { waitedFor } from '../../../traces/read/path';
 import { oddities } from './StepTip';
@@ -267,24 +267,38 @@ describe('what is said of one step', () => {
   });
 });
 
-describe('at a moment', () => {
-  const chainAt = (name: string, ms: number) => {
-    const c = cases.find(([id]) => id === name)?.[1];
-    if (c === undefined) throw new Error(name);
-    const { r } = read(c);
-    const scene = sceneOf(r.cols, r.facts, 'dark');
-    const chain = chainOf(scene, holderAt(scene, ns(ms)));
-    return waitsOf(scene, chain, ns(ms))
-      .slice(0, -1)
-      .map((x) => x / 1e6);
+describe('who called a step', () => {
+  const callers = (steps: readonly MadeStep[], name: string) => {
+    const { cols, facts } = readSteps(steps);
+    const named = (i: number): string => cols.names[cols.name[i] ?? 0] ?? '';
+    const i = Array.from({ length: cols.n }, (_, k) => k).find((k) => named(k) === name) ?? -1;
+    const c = callersOf(sceneOf(cols, facts, 'dark'), i);
+    return { callers: c.callers.map(named), known: c.known };
   };
+  const top = step(null, 'top', 0, 500, { kind: 2 });
+  const lost = step(null, 'lost', 100, 400, { kind: 2, parent: 'f'.repeat(16) });
 
-  it.each([
-    ['attempts', 500, [480]],
-    ['clock-ahead', 100, [90, 55, 50]],
-    ['clock-behind', 60, [40, 40]],
-  ])('%s, %i ms: each has waited since it began, less what it held itself', (name, ms, waits) => {
-    expect(chainAt(name, ms)).toEqual(waits);
+  it('from the first step down', () => {
+    const in1 = step(top, 'in', 10, 400);
+    expect(callers([top, in1, step(in1, 'x', 20, 300)], 'x')).toEqual({
+      callers: ['top', 'in'],
+      known: true,
+    });
+    expect(callers([top], 'top')).toEqual({ callers: [], known: true });
+  });
+
+  it('nobody where the caller wasn’t received, and below it only down from there', () => {
+    const steps = [top, lost, step(lost, 'below', 150, 300)];
+    expect(callers(steps, 'lost')).toEqual({ callers: [], known: false });
+    expect(callers(steps, 'below')).toEqual({ callers: ['lost'], known: false });
+  });
+
+  it('a ring has no first caller', () => {
+    const a = step(null, 'a', 100, 400);
+    const b = step(a, 'b', 120, 300);
+    const got = callers([top, { ...a, parent: b.id }, b], 'b');
+    expect(got.known).toBe(false);
+    expect(got.callers).not.toContain('top');
   });
 });
 

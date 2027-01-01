@@ -496,7 +496,10 @@ export function SilencesPage(): JSX.Element {
       )}
       <Tray icon="bell-off" title={ts('list.now')} name="now" right={create}>
         {active.length === 0 ? (
-          <None>{ts('list.now.none')}</None>
+          <p className={cx(styles['fine'], StateEncoding.ok.className)}>
+            <Pic name="check" />
+            {ts('list.now.none')}
+          </p>
         ) : (
           <ul className={cx(styles['cards'])}>
             {active.map((s) => (

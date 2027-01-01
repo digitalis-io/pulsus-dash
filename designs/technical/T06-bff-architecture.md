@@ -660,6 +660,7 @@ self tenant, and (b) the audit export when an operator configures PulsusDB as it
 history, alert state, baselines, anomaly scores, change events and fallback pyramids MUST NOT be
 written to PulsusDB (ADR-0012). No feature other than self-telemetry MAY depend on PulsusDB ingest
 being enabled; alerting in particular MUST work when ingest rejects Dash's writes (ALR-087).
+The server's own profiles are self-telemetry ([T19](T19-deployment.md) T19-020).
 
 #### T06-018 — Self-telemetry never loops
 **MUST** — Self-export MUST bypass `pulsusdb-client`'s budgets, planner and concurrency limiter, MUST
@@ -1158,4 +1159,5 @@ Feature flags in runtime settings: `redis_l2`, `explain_sampling`, `h2c`, `r1_ar
 | 1.47-rc | 2026-12-31 | T06-031 the bounds of the search over traces; §5.1 its routes are there |
 | 1.48-rc | 2026-12-31 | T06-031: one trace is there; what is kept is counted first, tokens have half of a tenant's places, a large trace is cut, not refused; §5.1 |
 | 1.49-rc | 2026-12-31 | T06-031: a tenant's share of large places and of the seats, keys and escapes counted, room to work, values and ends that can't be read |
-| 1.50-rc | 2026-12-31 | T06-031: the reads for the lists of traces; who waits for its own large place keeps nobody else from the server's; §5.1 `splits`, `groups`, `compare` and `held` are there |
+| 1.50-rc | 2026-12-31 | T06-017 the server's own profiles are self-telemetry |
+| 1.51-rc | 2026-12-31 | T06-031: the reads for the lists of traces; who waits for its own large place keeps nobody else from the server's; §5.1 `splits`, `groups`, `compare` and `held` are there |
