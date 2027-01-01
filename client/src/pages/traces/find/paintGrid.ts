@@ -1,10 +1,11 @@
 /** The picture of durations on a 2D canvas (SRF-040): a cell for each count, darker or brighter the more there are. */
 import type { Size } from '../../../charts/useBoxCanvas';
 import type { ThemeName } from '../../../engine/api';
+import { BAR_FONT } from '../../../engine/canvas2d/layout';
 import { timeTicks } from '../../../engine/canvas2d/timeTicks';
 import { count } from '../../../i18n/messages.tracesFind';
 import type { TraceSelected } from '../../../state/tracesParams';
-import { colour, font, sequentialRamp } from '../../../styles/tokens';
+import { colour, sequentialRamp } from '../../../styles/tokens';
 import { hexOfOklab, oklabOf } from '../../../vis/colourBy';
 import {
   countAt,
@@ -18,8 +19,6 @@ import {
 export const PLOT = { left: 62, right: 18, bottom: 28 } as const;
 /** Above the cells: room for the words of events, where there are any. */
 const TOP = { events: 32, none: 10 } as const;
-const fontOf = (px: number): string =>
-  `${String(font.weight.medium)} ${String(px)}px ${font.family.ui}`;
 /** Between two cells. */
 const GAP = 1;
 /** How much of its colour a cell keeps beside a selection. */
@@ -146,7 +145,7 @@ export function paintGrid(
   const c = colour[theme];
   const bottom = at.top + at.h;
   const right = PLOT.left + at.w;
-  g.font = fontOf(font.size.sm);
+  g.font = BAR_FONT;
   g.textBaseline = 'middle';
 
   g.globalAlpha = GROUND_ALPHA;

@@ -9,14 +9,6 @@ import {
   useNavigate,
 } from 'react-router';
 import { contextSearchString, readContextSearch, type SearchParamPair } from './contextSearch';
-import {
-  readFind,
-  readOne,
-  writeFind,
-  writeOne,
-  type FindAsks,
-  type OneAsks,
-} from './tracesParams';
 import { useTimeContext } from './useTimeContext';
 
 type Pairs = readonly SearchParamPair[];

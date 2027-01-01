@@ -58,10 +58,8 @@ export function GroupList(p: GroupListProps): JSX.Element {
   // The day before comes later and orders the rows anew: not under somebody's pointer.
   const [isOver, setOver] = useState(false);
   const [compared, setCompared] = useState({ before: found.before, is: found.beforeIs, groups });
-  if (
-    (compared.before !== found.before || compared.is !== found.beforeIs) &&
-    !(isOver && found.beforeIs === 'there' && compared.groups === groups)
-  )
+  const isNew = compared.before !== found.before || compared.is !== found.beforeIs;
+  if (compared.groups !== groups || (isNew && !(isOver && found.beforeIs === 'there')))
     setCompared({ before: found.before, is: found.beforeIs, groups });
   const { before, is: beforeIs } = compared;
   const { look, rest } = useMemo(
