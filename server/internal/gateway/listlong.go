@@ -24,6 +24,7 @@ type longPlaces struct {
 	mu      sync.Mutex
 	free    int
 	waiting []chan struct{} // searches, the first one first; closed: it has the place
+	only    bool            // there is one, which is for people
 	alone   bool            // one goes on by itself
 	names   int             // reads of all metrics under way, which may come to need one
 }
@@ -33,7 +34,7 @@ func (q *promAsk) longPlaces() *longPlaces { return q.p.a.longPlaces(q.rc.Tenant
 func (a *analysisRoutes) longPlaces(binding uuid.UUID) *longPlaces {
 	v, ok := a.prom.lists.long.Load(binding)
 	if !ok {
-		v, _ = a.prom.lists.long.LoadOrStore(binding, &longPlaces{free: max(1, a.budget()/2)})
+		v, _ = a.prom.lists.long.LoadOrStore(binding, &longPlaces{free: max(1, a.budget()/2), only: a.budget() < 4})
 	}
 	return v.(*longPlaces)
 }
@@ -86,7 +87,7 @@ func (l *longPlaces) give() {
 func (l *longPlaces) goOn(names bool) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.free == 0 || len(l.waiting) > 0 || l.alone || !names && l.names > 0 {
+	if l.only || l.free == 0 || len(l.waiting) > 0 || l.alone || !names && l.names > 0 {
 		return false
 	}
 	l.free--
@@ -250,7 +251,9 @@ type pageTurn struct {
 
 type nextTurn struct {
 	text string
-	told chan error // nil: it is its turn
+	n    int           // requests that wait for it
+	over chan struct{} // closed: it is its turn, or there is a newer one
+	late bool          // the latter
 }
 
 func superseded() error {
@@ -275,32 +278,40 @@ func (p *pageTurns) take(ctx context.Context, page, text string, wait time.Durat
 		p.mu.Unlock()
 		return give, nil
 	}
-	if t.next != nil {
-		t.next.told <- superseded()
+	mine := t.next
+	if mine == nil || mine.text != text {
+		if mine != nil {
+			mine.late = true
+			close(mine.over)
+		}
+		mine = &nextTurn{text: text, over: make(chan struct{})}
+		t.next = mine
 	}
-	mine := &nextTurn{text, make(chan error, 1)}
-	t.next = mine
+	mine.n++
 	p.mu.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
-	case err := <-mine.told:
-		return give, err
+	case <-mine.over:
+		if mine.late {
+			return nil, superseded()
+		}
+		return give, nil
 	case <-timer.C:
 		err = pulsusdb.NewError(pulsusdb.KindBusy)
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
 	p.mu.Lock()
-	waits := t.next == mine
-	if waits {
+	came := t.next != mine && !mine.late // just then
+	if mine.n--; mine.n == 0 && t.next == mine {
 		t.next = nil
 	}
 	p.mu.Unlock()
-	if !waits && <-mine.told == nil { // it came just then
-		p.give(page)
+	if came {
+		give()
 	}
-	return give, err
+	return nil, err
 }
 
 func (p *pageTurns) give(page string) {
@@ -314,7 +325,31 @@ func (p *pageTurns) give(page string) {
 		delete(p.m, page)
 		return
 	}
-	t.text, t.n = t.next.text, 1
-	t.next.told <- nil
+	t.text, t.n = t.next.text, t.next.n
+	close(t.next.over)
 	t.next = nil
+}
+
+// turn waits until the page of q, if it has one, may run the search under key. What it gives ends the turn, or has the run
+// end it, which may outlast the request.
+func (q *listAsk) turn(ctx context.Context, run string) (end func(), err error) {
+	if q.page == "" {
+		return func() {}, nil
+	}
+	who := key(q.rc, "page", q.rc.Principal.ID, q.rc.Actor.ID.String(), q.rc.Actor.Token.String(), q.page)
+	give, err := q.p.lists.pages.take(ctx, who, run, q.p.lists.wait)
+	if err != nil {
+		return nil, err
+	}
+	return func() {
+		over := q.p.a.flights.over(run)
+		if over == nil {
+			give()
+			return
+		}
+		go func() {
+			<-over
+			give()
+		}()
+	}, nil
 }

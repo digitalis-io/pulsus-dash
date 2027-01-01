@@ -127,12 +127,33 @@ func (q *listAsk) labels(ctx context.Context) (*rowList, error) {
 	case q.only != nil:
 		l, err = q.numbers(ctx)
 	default:
-		l, err = q.allLabels(ctx)
+		if l, err = q.allLabels(ctx); err == nil && !l.whole && q.find != "" && q.wait {
+			q.wholeName(ctx, l)
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	return q.ordered(l), nil
+}
+
+// wholeName looks up the label that has just the name that is looked for, and puts it into l, which isn't whole, as is done for metrics.
+func (q *listAsk) wholeName(ctx context.Context, l *rowList) {
+	i := slices.IndexFunc(l.rows, func(x listRow) bool { return x.name == q.find })
+	if i >= 0 && l.rows[i].checked {
+		return
+	}
+	one := *q
+	one.only = []string{q.find}
+	x, err := one.numbers(ctx)
+	if err != nil || i < 0 && len(x.rows) == 0 || i >= 0 && !x.whole {
+		return
+	}
+	if i >= 0 {
+		l.rows = slices.Delete(l.rows, i, i+1)
+	}
+	l.rows = append(l.rows, x.rows...)
+	l.at.add(x.at.at)
 }
 
 // allLabels is the list, as far as it is known, with the text that is looked for.
@@ -142,7 +163,7 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 	var at time.Time
 	var late error
 	var sample *listSample
-	var uses *boardUses
+	uses := &boardUses{}
 	key := q.key("labels", q.m.Key())
 	within := time.Duration(0)
 	if !q.narrow {
@@ -180,11 +201,7 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 			return
 		}
 		seen[name] = true
-		x := listRow{name: name, n: int64(having[name]), checked: checked}
-		if uses != nil {
-			x.uses = uses.labels[name]
-		}
-		l.rows = append(l.rows, x)
+		l.rows = append(l.rows, listRow{name: name, n: int64(having[name]), checked: checked, uses: uses.labels[name]})
 	}
 	if names != nil {
 		l.add(names.apart())
@@ -202,11 +219,9 @@ func (q *listAsk) allLabels(ctx context.Context) (*rowList, error) {
 		for n := range having {
 			add(n, true)
 		}
-		if uses != nil {
-			for n := range uses.labels {
-				if pulsusdb.CheckReserved("", n) == nil && !q.gone(n) {
-					add(n, false)
-				}
+		for n := range uses.labels {
+			if pulsusdb.CheckReserved("", n) == nil && !q.gone(n) {
+				add(n, false)
 			}
 		}
 	}
@@ -223,12 +238,20 @@ func (q *listAsk) instead(l *rowList, late error) error {
 	return nil
 }
 
-// boardUses is what shared boards use, for who may see that; else nil.
+// boardUses is what shared boards use, for who may see that and as far as it can be read; else there is nothing in it.
 func (q *listAsk) boardUses(ctx context.Context) (*boardUses, error) {
 	if !q.uses {
-		return nil, nil
+		return &boardUses{}, nil
 	}
-	return q.promAsk.uses(ctx)
+	u, err := q.promAsk.uses(ctx)
+	if err != nil {
+		u = &boardUses{}
+	}
+	return u, err
+}
+
+func (u *boardUses) of(label, value string) int64 {
+	return u.values[promplan.LabelValue{Label: label, Value: value}]
 }
 
 // listSample is the series of some metrics, from which examples are taken where a list isn't whole (T07-037).
@@ -472,7 +495,7 @@ func (q *listAsk) known(label string, age time.Duration) (count *api.ListCount, 
 	if v, at, ok := q.p.kept.get(q.valuesKey(q.m.Without(label), label, ""), age); ok {
 		switch l := v.(*textList); {
 		case l.tooMany():
-			return countOf(beyondHead, api.ListCountIsAtLeast), true, at
+			return countOf(beyondHead, api.ListCountIsAtLeast), true, time.Time{} // that stays so
 		case l.cut:
 			return countOf(int64(l.distinct), api.ListCountIsAtLeast), false, at
 		default:
@@ -575,7 +598,7 @@ func (q *listAsk) oneByOne(ctx context.Context, rest string, keyOf func(name str
 				return nil, err
 			}
 			x = known(n)
-		} else if x.row != nil && !x.at.IsZero() && !q.p.kept.has(keyOf(n), promListAge) {
+		} else if x.sure && x.row != nil && !x.at.IsZero() && !q.p.kept.has(keyOf(n), promListAge) {
 			old = append(old, n)
 		}
 		l.whole = l.whole && x.sure

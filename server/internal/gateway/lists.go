@@ -269,7 +269,7 @@ func (p *promReads) serveValuesOf(w http.ResponseWriter, r *http.Request) {
 	}
 	q.label = label
 	within := p.a.within
-	if q.find != "" && label != "" {
+	if q.find != "" {
 		within = p.lists.wait + p.a.wait + p.lists.find + time.Second
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), within)

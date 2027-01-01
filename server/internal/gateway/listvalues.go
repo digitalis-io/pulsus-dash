@@ -49,25 +49,23 @@ func (q *listAsk) values(ctx context.Context) (*rowList, *reqError, error) {
 
 func (q *listAsk) valuesOf(ctx context.Context) (*rowList, *reqError, error) {
 	l := &rowList{window: q.window, minFind: 1}
-	list, at, late := q.pressed(ctx, q.find != "")
-	if base := late == nil && list.whole(); q.find != "" && !base {
-		if utf8.RuneCountInString(q.find) < findFewest {
-			if q.wait {
-				return nil, tooShort(), nil
-			}
-		} else {
-			list, at, late = q.searchValues(ctx)
-		}
+	short := utf8.RuneCountInString(q.find) < findFewest // or none
+	list, at, late := q.pressed(ctx, !short)
+	if !short && (late != nil || !list.whole()) {
+		list, at, late = q.searchValues(ctx)
 		l.minFind = findFewest
 	}
 	if late == nil && list.tooMany() || errors.Is(late, errMany) {
+		if short && q.find != "" && q.wait {
+			return nil, fieldError("/find", "lists.find_short", "there are too many values to look for fewer than 3 letters"), nil
+		}
 		l.why = api.ListReasonMany
 	} else if late != nil {
 		if err := q.instead(l, late); err != nil {
 			return nil, nil, err
 		}
 		old := q.before()
-		if v, of, ok := q.p.kept.get(old.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest); ok && q.find == "" && !v.(*textList).tooMany() {
+		if v, of, ok := q.p.kept.get(old.valuesKey(q.m.Without(q.label), q.label, ""), promStartOldest); ok && short && !v.(*textList).tooMany() {
 			list, at, l.window = v.(*textList), of, old.window // the hour before stands in
 		}
 	}
@@ -83,10 +81,6 @@ func (q *listAsk) valuesOf(ctx context.Context) (*rowList, *reqError, error) {
 	return l, nil, nil
 }
 
-func tooShort() *reqError {
-	return fieldError("/find", "lists.find_short", "there are too many values to look for fewer than 3 letters")
-}
-
 // fill puts the values of list into l, and into one that isn't whole examples and what boards ask for.
 func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 	uses, err := q.boardUses(ctx)
@@ -97,11 +91,7 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 			return
 		}
 		seen[value] = true
-		x := listRow{name: value, n: -1, checked: checked}
-		if uses != nil {
-			x.uses = uses.values[promplan.LabelValue{Label: q.label, Value: value}]
-		}
-		l.rows = append(l.rows, x)
+		l.rows = append(l.rows, listRow{name: value, n: -1, checked: checked, uses: uses.of(q.label, value)})
 	}
 	// The first thousand by name of a label that has more are no better than any others.
 	if list != nil && (q.find != "" || !list.tooMany()) {
@@ -131,16 +121,14 @@ func (q *listAsk) fill(ctx context.Context, l *rowList, list *textList) {
 				return cmp.Or(cmp.Compare(examples[b], examples[a]), cmp.Compare(a, b))
 			})
 			for _, v := range some {
-				if before := len(l.rows); before < listedExamples || uses != nil && uses.values[promplan.LabelValue{Label: q.label, Value: v}] > 0 {
+				if len(l.rows) < listedExamples || uses.of(q.label, v) > 0 {
 					add(v, true)
 				}
 			}
 		}
-		if uses != nil {
-			for x := range uses.values {
-				if x.Label == q.label && !q.p.kept.has(q.absentValue(q.label, x.Value), promListAge) {
-					add(x.Value, false)
-				}
+		for x := range uses.values {
+			if x.Label == q.label && !q.p.kept.has(q.absentValue(q.label, x.Value), promListAge) {
+				add(x.Value, false)
 			}
 		}
 	}
@@ -153,24 +141,34 @@ func (l *rowList) missed(what api.ListMissing, err error) {
 	}
 }
 
-// pressed is the list of all values: one read of 1,001, and none for a label that is known to have more. hand: only if it is there.
+// pressed is the list of all values: one read of 1,001, and none for a label that is known to have more, but when a person asks for that again,
+// once in a minute for everybody. hand: only if it is there.
 func (q *listAsk) pressed(ctx context.Context, hand bool) (*textList, time.Time, error) {
 	m := q.m.Without(q.label)
 	k := q.valuesKey(m, q.label, "")
 	v, _, ok := q.p.kept.get(k, promStartOldest)
-	if many, _ := q.knownMany(q.label); many && (!ok || !v.(*textList).whole()) {
+	many, _ := q.knownMany(q.label)
+	again := many && (!ok || !v.(*textList).whole())
+	if again && (hand || !q.retry || !q.wait || !q.p.mayRenew(q.manyKey(q.label), q.p.kept.now())) {
 		return nil, time.Time{}, errMany
 	}
-	if hand && !ok && utf8.RuneCountInString(q.find) >= findFewest {
+	if hand && !ok {
 		return nil, time.Time{}, errNotRead
 	}
-	v, at, err := q.current(ctx, &q.p.kept, k, listWay{}, func(ctx context.Context) (found, error) {
+	read := func(ctx context.Context) (found, error) {
 		x, err := q.readValues(ctx, m, q.label, "", 0)
 		if err == nil {
 			q.learnMany(q.label, x.v.(*textList))
 		}
 		return x, err
-	})
+	}
+	var at time.Time
+	var err error
+	if again {
+		v, at, err = q.listRead(ctx, &q.p.kept, k, promListAge, listWay{}, read)
+	} else {
+		v, at, err = q.current(ctx, &q.p.kept, k, listWay{}, read)
+	}
 	if err != nil {
 		return nil, at, err
 	}
@@ -205,32 +203,25 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 	if !q.wait {
 		return nil, time.Time{}, errNotRead
 	}
-	if q.page != "" {
-		who := key(q.rc, "page", q.rc.Principal.ID, q.rc.Actor.ID.String(), q.rc.Actor.Token.String(), q.page)
-		give, err := rules.pages.take(ctx, who, k, rules.wait)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		defer func() { // the turn is over when the read is, and that may outlast this request
-			over := q.p.a.flights.over(k)
-			if over == nil {
-				give()
-				return
-			}
-			go func() {
-				<-over
-				give()
-			}()
-		}()
-		if l, at, ok := q.foundAlready(); ok {
-			return l, at, nil
-		}
+	give, err := q.turn(ctx, k)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer give()
+	if l, at, ok := q.foundAlready(); ok {
+		return l, at, nil
 	}
 	v, at, err := q.listRead(ctx, &q.p.kept, k, promListAge, way, func(ctx context.Context) (found, error) {
 		began := time.Now()
 		x, err := q.readValues(ctx, m, q.label, promplan.ContainsPattern(q.find), rules.find)
-		if err != nil || !x.v.(*textList).tooMany() {
+		if err != nil {
 			return x, err
+		}
+		if l := x.v.(*textList); !l.tooMany() {
+			if l.whole() && !slices.Contains(l.texts, q.find) { // a board may ask for it
+				q.p.kept.put(q.rc.Tenant.Binding.ID, q.absentValue(q.label, q.find), found{})
+			}
+			return x, nil
 		}
 		q.learnMany(q.label, x.v.(*textList))
 		// Those that begin with the text may not be among the first thousand. Both reads have the time of one.
@@ -271,10 +262,7 @@ func (q *listAsk) counts(ctx context.Context) (*rowList, error) {
 	}
 	countKey := func(v string) string { return q.key("count", q.label, v, m.Key()) }
 	l, failed := q.oneByOne(ctx, rest, countKey, func(v string) oneNumber {
-		x := listRow{name: v, n: -1, checked: slices.Contains(all.texts, v)}
-		if uses != nil {
-			x.uses = uses.values[promplan.LabelValue{Label: q.label, Value: v}]
-		}
+		x := listRow{name: v, n: -1, checked: slices.Contains(all.texts, v), uses: uses.of(q.label, v)}
 		n, at, ok := q.p.kept.get(countKey(v), promStartOldest)
 		c, _ := n.(metricCount)
 		switch {
@@ -370,18 +358,19 @@ func (q *listAsk) ofMetric(ctx context.Context) (*rowList, error) {
 	}
 	fits := q.fits()
 	add := func(x listRow) {
-		if len(x.name) <= promplan.MaxLabelBytes && fits(x.name) {
-			l.rows = append(l.rows, x)
+		if !fits(x.name) {
+			return
 		}
+		if len(x.name) > promplan.MaxLabelBytes { // it isn't listed
+			l.whole = false
+			return
+		}
+		l.rows = append(l.rows, x)
 	}
 	if q.label == "" {
 		for i, label := range t.Labels {
 			if n := int64(distinctOf(c.of[i])); n > 0 {
-				x := listRow{name: label.Name, n: n, checked: true, count: countOf(n, is), many: n >= beyondHead}
-				if uses != nil {
-					x.uses = uses.labels[x.name]
-				}
-				add(x)
+				add(listRow{name: label.Name, n: n, checked: true, count: countOf(n, is), many: n >= beyondHead, uses: uses.labels[label.Name]})
 			}
 		}
 		return l, nil
@@ -389,11 +378,8 @@ func (q *listAsk) ofMetric(ctx context.Context) (*rowList, error) {
 	if i := t.Find(q.label); i >= 0 {
 		for v, n := range c.of[i] {
 			if n > 0 {
-				x := listRow{name: t.Labels[i].Values[v], n: int64(n), checked: true, count: countOf(int64(n), is)}
-				if uses != nil {
-					x.uses = uses.values[promplan.LabelValue{Label: q.label, Value: x.name}]
-				}
-				add(x)
+				value := t.Labels[i].Values[v]
+				add(listRow{name: value, n: int64(n), checked: true, count: countOf(int64(n), is), uses: uses.of(q.label, value)})
 			}
 		}
 	}
@@ -405,6 +391,7 @@ type looked struct {
 	list    *textList // nil: it was passed over
 	matches bool      // of list are all what is looked for
 	at      time.Time
+	known   bool // without a read
 	done    bool
 	err     error
 }
@@ -416,9 +403,6 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	all, err := base.allLabels(ctx)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !all.whole && utf8.RuneCountInString(q.find) < findFewest {
-		return nil, tooShort(), nil
 	}
 	var names []string
 	for _, x := range all.rows {
@@ -437,6 +421,13 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 	}
 	uses, usesErr := q.boardUses(ctx)
 	k := q.key("everywhere", q.find, strings.Join(names[:min(1, len(names))], ""), strconv.Itoa(q.limit), strconv.FormatBool(left), strconv.FormatBool(q.uses), strconv.FormatBool(q.wait), q.m.Key())
+	if q.wait {
+		give, err := q.turn(ctx, k)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer give()
+	}
 	v, err := q.p.a.run(ctx, k, func(ctx context.Context) (any, error) {
 		return q.lookStep(ctx, names[:min(len(names), stepLabels)], len(names) > stepLabels, left, uses)
 	})
@@ -444,10 +435,7 @@ func (q *listAsk) everywhere(ctx context.Context) (*rowList, *reqError, error) {
 		return nil, nil, tooLateOr(ctx, err)
 	}
 	l := *v.(*rowList)
-	l.window, l.minFind = all.window, all.minFind
-	if !all.whole {
-		l.minFind = findFewest
-	}
+	l.window, l.minFind = all.window, 1
 	if l.why == "" && l.next == nil && !l.whole {
 		l.why, l.again = all.why, all.again
 	}
@@ -460,7 +448,9 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 	var reads atomic.Int32
 	may := func() bool { return q.wait && reads.Add(1) <= stepReads }
 	q.each(ctx, len(labels), func(ctx context.Context, i int) (stop bool) {
-		seen[i] = q.lookInto(ctx, labels[i], may)
+		if seen[i] = q.lookInto(ctx, labels[i], may); seen[i].known && q.after == nil {
+			reads.Add(1) // the first step is short, so that each text that somebody types doesn't read twelve further labels
+		}
 		return !seen[i].done
 	})
 	if len(seen) > 0 && !seen[0].done && seen[0].err != nil {
@@ -494,11 +484,7 @@ func (q *listAsk) lookStep(ctx context.Context, labels []string, more, left bool
 				n = room
 			}
 			for _, v := range texts[:n] {
-				r := listRow{name: v, label: labels[done], n: -1, checked: true}
-				if uses != nil {
-					r.uses = uses.values[promplan.LabelValue{Label: r.label, Value: v}]
-				}
-				l.rows = append(l.rows, r)
+				l.rows = append(l.rows, listRow{name: v, label: labels[done], n: -1, checked: true, uses: uses.of(labels[done], v)})
 			}
 			at.add(x.at)
 			left = left || n < len(texts) || !x.list.whole()
@@ -534,10 +520,10 @@ func (q *listAsk) lookInto(ctx context.Context, label string, may func() bool) l
 	base, part := q.valuesKey(m, label, ""), q.valuesKey(m, label, q.find)
 	v, at, ok := q.p.kept.get(base, promStartOldest)
 	if ok && !v.(*textList).tooMany() {
-		return looked{list: v.(*textList), at: at, done: true}
+		return looked{list: v.(*textList), at: at, known: true, done: true}
 	}
 	if l, at, ok := one.foundAlready(); ok {
-		return looked{list: l, at: at, done: true}
+		return looked{list: l, at: at, known: true, done: true}
 	}
 	many, _ := q.knownMany(label)
 	if !ok && !many {
