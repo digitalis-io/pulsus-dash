@@ -190,8 +190,11 @@ export function PromLists(p: PromListsProps): JSX.Element {
     leftAt !== null && (all.trim() !== '' || !folds.folded.includes(kind));
   const [isBrowsing, setBrowsing] = useState(false);
   const [isFnOpen, setFnOpen] = useState(false);
+  /** Opened again while it still goes away it begins anew, with the focus in its search. */
+  const [nOpened, setOpened] = useState(0);
   const openFunctions = (isOpen: boolean) => {
     setFnOpen(isOpen);
+    if (isOpen) setOpened((n) => n + 1);
     // The next time another one is looked for.
     if (!isOpen) setOwn((o) => ({ ...o, function: '' }));
   };
@@ -807,7 +810,13 @@ export function PromLists(p: PromListsProps): JSX.Element {
         </In>
       )}
       {topAt !== null && (
-        <Above at={topAt} isOpen={isFnOpen} onOpenChange={openFunctions} list={functions}>
+        <Above
+          at={topAt}
+          isOpen={isFnOpen}
+          nOpened={nOpened}
+          onOpenChange={openFunctions}
+          list={functions}
+        >
           <AppliedSteps
             b={b}
             rows={rows}
@@ -868,6 +877,8 @@ function OneList({ children }: { readonly children: ReactNode }): JSX.Element {
 function Above(p: {
   readonly at: HTMLElement;
   readonly isOpen: boolean;
+  /** How often it was opened. */
+  readonly nOpened: number;
   readonly onOpenChange: (isOpen: boolean) => void;
   readonly list: ReactNode;
   readonly children: ReactNode;
@@ -883,7 +894,7 @@ function Above(p: {
         </Button>
         <Popover placement="bottom start">
           <Dialog aria-label={tq('functions')} className={cx(styles['functionsBox'])}>
-            <OneList>{p.list}</OneList>
+            <OneList key={p.nOpened}>{p.list}</OneList>
           </Dialog>
         </Popover>
       </DialogTrigger>

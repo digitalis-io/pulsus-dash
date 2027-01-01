@@ -81,7 +81,7 @@ for (const theme of ['dark', 'light'] as const)
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Functions' })).toHaveCount(0);
     await page.mouse.move(2, 2);
-    await expect(page.locator('[data-functions]')).toHaveScreenshot(`steps-${theme}.png`);
+    await expect(page.locator('section[data-query]')).toHaveScreenshot(`steps-${theme}.png`);
   });
 
 test('phone', async ({ page }) => {
