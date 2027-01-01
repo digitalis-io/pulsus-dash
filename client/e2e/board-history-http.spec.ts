@@ -2,6 +2,7 @@
  * `e2e:board-history-http` (SRF-023): the history of a board through the BFF and PostgreSQL: what the server says of each save, a move
  * and a note, in the page's words; and older versions, a page at a time.
  */
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { HTTP_BFF, NEEDS_BFF, PREVIEW } from './bff.ts';
 import { BOARDS_API, createBoard, deleteBoard, panelSpec } from './boardApi.ts';
@@ -73,6 +74,57 @@ test.describe('e2e:board-history-http', () => {
     await expect(list(page).locator('[data-event]')).toContainText(
       `Moved from Shared to Ops ${id}`,
     );
+  });
+
+  test('several saves, with an id that is used again, and a list that can’t be read again', async ({
+    page,
+    request,
+  }) => {
+    const title = 'Used again';
+    uid = await createBoard(request, title, []);
+    const other = { ...cpu, title: 'Queue', query: { lang: 'promql', text: 'sum(up)' } };
+    await save(request, uid, 1, { title, panels: [cpu] });
+    await save(request, uid, 2, { title, panels: [] }, 'start');
+    await save(request, uid, 3, { title, panels: [cpu] }, 'here');
+    await save(request, uid, 4, { title, panels: [] });
+    await save(request, uid, 5, { title, panels: [other] });
+    await save(request, uid, 6, { title, panels: [other], tags: ['x'] }, 'end');
+    await page.goto(`/t/demo/board/${uid}/history`);
+    const run = list(page).locator('[data-saves="2"]');
+    await expect(run).toContainText('Removed CPU usage');
+    await expect(run).toContainText('and 1 more, in 2 saves');
+
+    const versions = `**/api/dash/v1/boards/${uid}/versions*`;
+    await page.route(versions, (r) => r.fulfill({ status: 503, json: {} }));
+    await page
+      .getByRole('button', { name: /^Refresh/ })
+      .first()
+      .click();
+    const old = page.getByRole('alert').filter({ hasText: 'What you see may be old' });
+    await expect(old).toBeVisible();
+    await expect(row(page, 7)).toBeVisible();
+    const r = await new AxeBuilder({ page }).include('main').analyze();
+    expect(r.violations.map((v) => v.id)).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath('old.png') });
+    await page.unroute(versions);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(old).toHaveCount(0);
+    await expect(list(page)).toBeFocused();
+
+    await deleteBoard(request, uid);
+    await page.route(versions, (r404) =>
+      r404.fulfill({
+        status: 404,
+        json: { error: { code: 'not_found', message: 'board not found' } },
+      }),
+    );
+    await page
+      .getByRole('button', { name: /^Refresh/ })
+      .first()
+      .click();
+    await expect(page.getByText('This board isn’t there, or you can’t see it.')).toBeVisible();
+    await expect(list(page)).toHaveCount(0);
+    uid = null;
   });
 
   test('older versions come a page at a time', async ({ page, request }) => {
