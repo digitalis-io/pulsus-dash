@@ -31,7 +31,7 @@ import { usePoliteAnnouncer } from '../../kit/announce';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
-import { Icon } from '../../kit/Icon';
+import { FieldChip } from '../../kit/FieldChip';
 import { ListBox, ListBoxItem } from '../../kit/ListBox';
 import { Popover } from '../../kit/Popover';
 import { ALL_TOKEN, encodeValue, MAX_PARAM_VALUE, type ParamError } from '../../state/boardParams';
@@ -343,30 +343,25 @@ export function VariablePicker(p: VariablePickerProps) {
   const glyph = p.state.kind === 'failed' || p.state.kind === 'tooMany';
   return (
     <DialogTrigger>
-      <Button
+      <FieldChip
         aria-label={t('variables.chip', { label, display: value })}
         aria-haspopup="dialog"
         {...(p.state.kind === 'loading' ? { 'aria-busy': true } : {})}
-        className={cx(styles['chip'], p.state.kind === 'loading' ? styles['loading'] : undefined)}
+        isLoading={p.state.kind === 'loading'}
         data-variable={p.def.name}
         data-variable-state={p.state.kind}
-      >
-        <span className={cx(styles['chipLabel'])}>{label}</span>
-        {glyph && (
-          <span className={cx(StateEncoding.degraded.className)} aria-hidden="true">
-            {StateEncoding.degraded.glyph}
-          </span>
-        )}
-        <span
-          className={cx(
-            styles['chipValue'],
-            p.state.kind === 'ready' ? undefined : styles['chipMuted'],
-          )}
-        >
-          {value}
-        </span>
-        <Icon name="chevron-down" />
-      </Button>
+        name={label}
+        sign={
+          glyph && (
+            <span className={cx(StateEncoding.degraded.className)} aria-hidden="true">
+              {StateEncoding.degraded.glyph}
+            </span>
+          )
+        }
+        value={value}
+        isMuted={p.state.kind !== 'ready'}
+        opens
+      />
       <Popover placement="bottom start">
         <Dialog aria-label={t('variables.dialog', { label })}>
           {({ close }) =>

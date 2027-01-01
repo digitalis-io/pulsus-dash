@@ -14,11 +14,11 @@ import { Checkbox } from '../../kit/Checkbox';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
 import { Tooltip } from '../../kit/Tooltip';
+import { ShareView } from '../../shell/ShareView';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import type { WidgetDef } from '../../widgets/registry';
 import { AddWidgetMenu } from './AddWidgetMenu';
 import styles from './Board.module.css';
-import { BoardShare } from './BoardShare';
 import { BoardTagsButton } from './BoardTagsButton';
 import { BoardVariablesButton, type BoardVariablesButtonProps } from './BoardVariablesButton';
 
@@ -110,7 +110,7 @@ export function BoardToolbar(props: BoardToolbarProps) {
             <span className={cx(styles['historyName'])}>{t('board.history')}</span>
           </Button>
         </Tooltip>
-        <BoardShare />
+        <ShareView />
         {props.onEdit !== null && (
           <Button variant="primary" onPress={props.onEdit}>
             {t('board.edit')}
