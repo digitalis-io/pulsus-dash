@@ -246,7 +246,7 @@ function checkRule(v: unknown): void {
 function initialOf(v: unknown): InstanceState {
   if (v === null) return newInstance();
   const o = object(v, '/initial');
-  const more = ['unseen', 'openSince', 'held', 'notifiedUnseen'];
+  const more = ['unseen', 'openSince', 'held', 'toldOpen', 'notifiedUnseen'];
   keysWithin(o, [...INSTANCE_KEYS, ...more], INSTANCE_KEYS, '/initial');
   const flaps = array(o['flaps'], '/initial/flaps');
   if (flaps.length > 16) fail('/initial/flaps', 'more than 16 flaps');
@@ -276,6 +276,7 @@ function initialOf(v: unknown): InstanceState {
     unseen: oneOf<Unseen | ''>(o['unseen'] ?? '', ['', ...UNSEEN], '/initial/unseen'),
     openSince: ms(o['openSince'] ?? 0, '/initial/openSince'),
     held: oneOf<Held>(o['held'] ?? '', ['', ...UNSEEN, 'error'], '/initial/held'),
+    toldOpen: oneOf<State | ''>(o['toldOpen'] ?? '', ['', ...STATES], '/initial/toldOpen'),
     notifiedUnseen: oneOf<Unseen | ''>(
       o['notifiedUnseen'] ?? '',
       ['', ...UNSEEN],

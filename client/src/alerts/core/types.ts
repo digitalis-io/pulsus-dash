@@ -98,6 +98,8 @@ export interface InstanceState {
   readonly openSince: number;
   /** The state that a pause holds. */
   readonly held: Held;
+  /** The state that was told before the pause that was told last, until something else is. */
+  readonly toldOpen: State | '';
   readonly flags: Flags;
   readonly data: DataStatus;
   /** The newest ≤ 16 counted state-change times, ascending. */

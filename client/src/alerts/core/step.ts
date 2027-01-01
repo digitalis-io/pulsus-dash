@@ -63,6 +63,7 @@ export function newInstance(): InstanceState {
     unseen: '',
     openSince: 0,
     held: '',
+    toldOpen: '',
     notifiedUnseen: '',
   };
 }
@@ -145,6 +146,8 @@ export function step(
     recs.push(unseen === '' ? rec : { ...rec, unseen });
   };
   const tell = (): void => {
+    if (to !== 'paused') s.toldOpen = '';
+    else if (s.notified !== 'paused') s.toldOpen = s.notified;
     s.notified = to;
     s.notifiedFlags = flags;
     s.notifiedData = data;
@@ -162,14 +165,12 @@ export function step(
       tell();
     }
   }
-  // Until then it says what was told before the pause.
-  if (to !== 'paused' && s.notified !== 'paused') s.held = '';
   return [s, recs];
 }
 
 /** The state told last, and before a pause that was told. */
-function toldOpen(s: Pick<InstanceState, 'notified' | 'held'>): State | '' {
-  return s.notified === 'paused' ? s.held : s.notified;
+function toldOpen(s: Pick<InstanceState, 'notified' | 'toldOpen'>): State | '' {
+  return s.notified === 'paused' ? s.toldOpen : s.notified;
 }
 
 /**
@@ -193,6 +194,7 @@ export function toldUnseen(s: Pick<InstanceState, 'state' | 'unseen'>): Unseen |
  * fine, or a failed query of one that is open under the error policy OK.
  */
 function seen(from: State, to: State, out: Outcome, kind: ResultKind, s: Mut): void {
+  if (to !== 'paused') s.held = '';
   switch (to) {
     case 'firing':
       s.unseen = 'firing';

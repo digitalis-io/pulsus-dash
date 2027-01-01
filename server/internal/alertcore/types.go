@@ -181,8 +181,10 @@ type InstanceState struct {
 	Unseen State `json:"unseen"`
 	// OpenSince is ActiveAt of the alert that fired and then went into Error, NoData or a pause; 0: none did. Held is the state,
 	// Firing, NoData or Error, that a pause holds.
-	OpenSince      int64      `json:"openSince"`
-	Held           State      `json:"held"`
+	OpenSince int64 `json:"openSince"`
+	Held      State `json:"held"`
+	// ToldOpen is the state that was told before the pause that was told last, until something else is.
+	ToldOpen       State      `json:"toldOpen"`
 	Flags          Flags      `json:"flags"`
 	Data           DataStatus `json:"data"`           // "" reads as ok
 	Flaps          []int64    `json:"flaps"`          // newest ≤ 16 counted state-change times, ascending

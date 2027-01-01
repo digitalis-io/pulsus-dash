@@ -236,9 +236,6 @@ func TestUnseenRandom(t *testing.T) {
 			r := map[byte]Result{'b': {Kind: ResultValue, Value: 1}, 'f': {Kind: ResultValue}, 'q': {Kind: ResultValue, Value: math.NaN()},
 				'n': {Kind: ResultNoSeries}, 'e': {Kind: ResultError}, 'p': {Kind: ResultPaused}}[what]
 			run = append(run, what)
-			if what == 'f' && !absence {
-				fired = false
-			}
 			fine := what == 'f' || absence && (what == 'b' || what == 'q') || what == 'e' && rule.Error == PolicyOK
 			if fine || open == NoData && (what == 'b' || what == 'q' && s.Unseen != Firing) {
 				open = ""
@@ -246,6 +243,9 @@ func TestUnseenRandom(t *testing.T) {
 			was := s.State
 			var recs []Transition
 			defer func() {
+				if what == 'f' && s.State != Firing { // else it is kept firing
+					fired = false
+				}
 				if !fired && s.State == Firing && what != 'b' && !absence {
 					t.Fatalf("seed %d, %s: firing, though it was seen fine and not bad since", seed, run)
 				}

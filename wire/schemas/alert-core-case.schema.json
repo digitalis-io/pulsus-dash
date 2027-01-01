@@ -108,6 +108,7 @@
         "unseen": { "enum": ["", "firing", "nodata"] },
         "openSince": { "$ref": "#/$defs/ms" },
         "held": { "enum": ["", "firing", "nodata", "error"] },
+        "toldOpen": { "enum": ["", "normal", "pending", "firing", "resolved", "nodata", "error"] },
         "notifiedUnseen": { "enum": ["", "firing", "nodata"] }
       }
     },

@@ -109,7 +109,15 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 	damp := held || rule.Damping && flags&FlagFlapping != 0
 	agree := out != outSkip && !stateChanged
 	rec := Transition{T: in.T, From: from, To: to, Flags: flags, Data: data, Unseen: unseen}
-	tell := func() { s.Notified, s.NotifiedFlags, s.NotifiedData, s.NotifiedUnseen = to, flags, data, unseen }
+	tell := func() {
+		switch {
+		case to != Paused:
+			s.ToldOpen = ""
+		case s.Notified != Paused:
+			s.ToldOpen = s.Notified
+		}
+		s.Notified, s.NotifiedFlags, s.NotifiedData, s.NotifiedUnseen = to, flags, data, unseen
+	}
 	var recs []Transition
 	switch {
 	case !damp:
@@ -127,9 +135,6 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 			recs = append(recs, rec)
 			tell()
 		}
-	}
-	if to != Paused && s.Notified != Paused {
-		s.Held = "" // until then it says what was told before the pause
 	}
 	return s, recs
 }
@@ -168,7 +173,7 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 // toldOpen is the state told last, and before a pause that was told.
 func toldOpen(s *InstanceState) State {
 	if s.Notified == Paused {
-		return s.Held
+		return s.ToldOpen
 	}
 	return s.Notified
 }
@@ -205,6 +210,9 @@ func (s InstanceState) ToldUnseen() State {
 // seen updates Unseen after a tick that led from from to to. Only a value tells that an alert is fine, or a failed query of one that is
 // open under the error policy OK.
 func seen(from, to State, out outcome, kind ResultKind, s *InstanceState) {
+	if to != Paused {
+		s.Held = ""
+	}
 	switch to {
 	case Firing:
 		s.Unseen, s.OpenSince = Firing, 0
