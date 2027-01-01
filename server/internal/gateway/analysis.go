@@ -40,12 +40,16 @@ type analysisRoutes struct {
 	known   placesMemory
 	prom    *promReads
 	splits  recent        // of the traces of a query
+	callers recent        // how the calls of a query are counted
+	slices  *keptSlices   // of who held requests
+	quickIn time.Duration // a round of reads for them, for more at once
 	wholeIn time.Duration // for a trace that is read whole for a list
 }
 
 func newAnalysisRoutes(q *dataRoutes) *analysisRoutes {
 	a := &analysisRoutes{q: q, wait: analysisWait, within: analysisDeadline, recent: recent{now: q.now, age: cardinalityAge, most: cardinalityKept}, known: placesMemory{now: q.now},
-		splits: recent{now: q.now, age: splitsAge, most: splitsKept}, wholeIn: wholeWait}
+		splits: recent{now: q.now, age: splitsAge, most: splitsKept}, wholeIn: wholeWait,
+		callers: recent{now: q.now, age: splitsAge, most: splitsKept}, slices: newKeptSlices(q.now), quickIn: quickRound}
 	a.prom = newPromReads(a)
 	return a
 }
@@ -68,6 +72,8 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/traces/groups", a.serveGroups)
 	r.Post("/api/dash/v1/traces/compare", a.serveTraceCompare)
 	r.Post("/api/dash/v1/traces/held", a.serveHeld)
+	r.Post("/api/dash/v1/traces/held/range", a.serveHeldRange)
+	r.Post("/api/dash/v1/traces/calls", a.serveCalls)
 }
 
 // budget is how many reads of these routes a tenant may have at once, whoever asks: a quarter of its calls.

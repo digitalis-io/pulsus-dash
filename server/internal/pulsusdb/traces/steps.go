@@ -192,6 +192,15 @@ func (s Steps) AllSteps() (Steps, bool) {
 	return s, true
 }
 
+// TookCall is the condition for steps that took a call from elsewhere or began a request, as far as a step says so itself: what
+// tracefacts.Tree.Took tells of a step that was read.
+const TookCall = "(kind = server || kind = consumer || nestedSetParent < 0)"
+
+// Any reports whether the steps, of one `{ … }`, are all there are.
+func (s Steps) Any() bool {
+	return false // not yet
+}
+
 // conjuncts are the conditions of a `{ … }` that must all hold; a part with `||` is one of them, in its brackets.
 func conjuncts(text string) []string {
 	text = strings.TrimSpace(text)
@@ -287,6 +296,9 @@ func OfIDs(ids []string, as []Attribute) string {
 	}
 	return `{ trace:id =~ "` + strings.Join(ids, "|") + `" } | select(` + stage + ")"
 }
+
+// SendersOf asks what steps that send have, and what the others of the traces ids: for each attribute the most frequent values of both.
+func SendersOf([]string, int) string { return "" }
 
 // IDsPerRead is how many ids, at most most, fit in a query of OfIDs with the attributes as; 0 when not one does.
 func IDsPerRead(as []Attribute, most int) int {

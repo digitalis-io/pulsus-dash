@@ -199,3 +199,21 @@ func TestIDsPerRead(t *testing.T) {
 		t.Error("fifty ids don't fit")
 	}
 }
+
+// Which queries are about all steps there are, once the condition for the first of each request is out.
+func TestStepsAny(t *testing.T) {
+	for query, want := range map[string]bool{"{ }": true, "{}": true, "{ true }": true, "{ nestedSetParent < 0 }": true, "{ nestedSetParent<0 && true } | rate()": true,
+		"{ (nestedSetParent < 0) }": true, "{ nestedSetParent < 0 && kind = server }": false, "{ nestedSetParent < 0 || true }": false, "{ .a = 1 }": false, "{ } && { }": false} {
+		s, pe := StepsOf(planOf(t, query))
+		if pe != nil {
+			t.Fatalf("%s: %v", query, pe)
+		}
+		every, _ := s.AllSteps()
+		if every.Any() != want {
+			t.Errorf("%s: %t", query, every.Any())
+		}
+	}
+	if got := SendersOf([]string{"ab", "cd"}, 10); got != `{ trace:id =~ "ab|cd" } | compare({ kind = client || kind = producer }, 10)` {
+		t.Error(got)
+	}
+}

@@ -66,6 +66,8 @@ viewer
 	POST /api/dash/v1/traces/groups
 	POST /api/dash/v1/traces/compare
 	POST /api/dash/v1/traces/held
+	POST /api/dash/v1/traces/held/range
+	POST /api/dash/v1/traces/calls
 	POST /api/dash/v1/query/logql/fields
 	POST /api/dash/v1/query/logql/field-values
 	POST /api/dash/v1/query/logql/compare
