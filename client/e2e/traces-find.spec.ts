@@ -347,6 +347,40 @@ test.describe('e2e:traces-find', () => {
       expect(await found()).toEqual([]);
     });
 
+  for (const width of [390, 500, 640, 700, 768, 1024])
+    test(`with a selection nothing is wider than ${String(width)} px, and its buttons are in sight`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const at = (h: number, m: number) => Date.UTC(2026, 10, 18, h, m);
+      await shown(page, `&sel=${[at(14, 20), at(14, 35), 2 ** 31, 2 ** 33].join(',')}`);
+      const card = page.locator('[data-picture]');
+      await expect(card.getByRole('button', { name: 'Zoom to this time' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      const room = await card.evaluate((el) => {
+        const edge = el.getBoundingClientRect();
+        const all = [...el.querySelectorAll('h2, button')].map((b) => b.getBoundingClientRect());
+        return {
+          isIn: all.every((b) => b.left >= edge.left && b.right <= edge.right),
+          hits: all.some((a, i) =>
+            all
+              .slice(i + 1)
+              .some(
+                (b) =>
+                  a.left < b.right - 1 &&
+                  b.left < a.right - 1 &&
+                  a.top < b.bottom - 1 &&
+                  b.top < a.bottom - 1,
+              ),
+          ),
+        };
+      });
+      expect(room).toEqual({ isIn: true, hits: false });
+    });
+
   test('on a phone all is under each other, and nothing is wider than the window', async ({
     page,
   }) => {

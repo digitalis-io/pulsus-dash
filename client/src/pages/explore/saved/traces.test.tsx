@@ -2,12 +2,13 @@
  * unit:saved-traces (SRF-083, T09-022): what saved queries have of their own on the page that finds traces: what its rows are by, a
  * selection that isn't saved, and a text that means all requests. The rest is as on every page (`dialogs`, `SavedLine`, `late`).
  */
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
   all,
   etagOf,
+  inLine,
   nameIn,
   noDialog,
   openOne,
@@ -15,6 +16,7 @@ import {
   openSave,
   save,
   savedApi,
+  shows,
   says,
   specOf,
   textOf,
@@ -31,7 +33,8 @@ beforeEach(() => {
 });
 
 const FAILED = '{ resource.service.name = "cart" && status = error }';
-const SEL = '&sel=1795012200000,1795012800000,1000000000,2000000000';
+const at = (h: number, m: number) => Date.UTC(2026, 10, 18, h, m);
+const SEL = `&sel=${[at(14, 0), at(14, 10), 1e9, 2e9].join(',')}`;
 const NOT_SAVED = 'The selected time and durations aren’t saved.';
 const HINT = ' To keep the durations, press “Add duration to the query” first.';
 
@@ -53,11 +56,16 @@ describe('unit:saved-traces', () => {
   });
 
   it.each([
-    ['', FAILED, NOT_SAVED + HINT],
-    [' of two steps, which has no such button', '{ name = "a" } && { name = "b" }', NOT_SAVED],
-  ])('says before it saves that a selection isn’t%s', async (_, text, words) => {
+    ['', FAILED, SEL, NOT_SAVED + HINT],
+    [' of two steps', '{ name = "a" } && { name = "b" }', SEL, NOT_SAVED],
+    [' out of the time range', FAILED, '&sel=1,2,3,4', NOT_SAVED],
+  ])('says before it saves that a selection isn’t%s', async (_, text, sel, words) => {
     const s = await savedApi();
-    const p = await openPage('traceql', s, text, SEL);
+    const p = await openPage('traceql', s, text, sel);
+    // The hint names a button only where there is one.
+    await screen.findByRole('button', { name: 'Drop the selection' });
+    const button = screen.queryByRole('button', { name: 'Add duration to the query' });
+    expect(button !== null).toBe(words.endsWith(HINT));
     const d = await openSave(p.user);
     expect(within(d).getByText(words)).toBeInTheDocument();
     await save(p.user, d);
@@ -113,6 +121,78 @@ describe('unit:saved-traces', () => {
     for (const x of (await s.store.list('traceql')).items)
       expect(textOf(await s.store.get(x.uid))).toBe(START);
     expect(await all(s, 'traceql')).toHaveLength(2);
+  });
+
+  it.each(['Save changes', 'Save query…', 'another from the list', 'Clear'])(
+    'a field that was emptied, then %s: Undo leads back to the query before',
+    async (way) => {
+      const s = await savedApi({
+        seeds: [
+          { uid: 'a', title: 'Alpha', spec: specOf('traceql', FAILED) },
+          { uid: 'b', title: 'Beta', spec: specOf('traceql', '{ name = "b" }') },
+        ],
+      });
+      const p = await openPage('traceql', s, FAILED, `&saved=a.${await etagOf(s, 'a')}`);
+      await says('Alpha · Personal');
+      typeIn('traceql', '');
+      if (way === 'Save changes') {
+        await p.user.click(await inLine(way));
+        await says('Alpha · Personal');
+        expect(textOf(await s.store.get('a'))).toBe(START);
+      } else if (way === 'Clear') {
+        await p.user.click(screen.getByRole('button', { name: way }));
+        await says(null);
+      } else if (way === 'Save query…') {
+        await save(p.user, await openSave(p.user));
+        await noDialog();
+      } else {
+        await openOne(p.user, 'Beta');
+        await says('Beta · Personal');
+      }
+      const back = [p.text()];
+      // The query of all requests is a step between them where something else came after it.
+      for (let i = 0; i < 2 && p.text() !== FAILED; i++) {
+        undo();
+        await new Promise((r) => setTimeout(r, 30));
+        back.push(p.text());
+      }
+      expect(back.at(-1), JSON.stringify(back)).toBe(FAILED);
+      await shows(p, FAILED);
+    },
+  );
+
+  it('Clear drops the name of all requests too', async () => {
+    const s = await savedApi({
+      seeds: [{ uid: 'a', title: 'Alpha', spec: specOf('traceql', START) }],
+    });
+    const p = await openPage('traceql', s, undefined, `&saved=a.${await etagOf(s, 'a')}`);
+    await says('Alpha · Personal');
+    await p.user.click(screen.getByRole('button', { name: 'Clear' }));
+    await says(null);
+    expect(p.saved()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled();
+    undo();
+    await says('Alpha · Personal');
+  });
+
+  it('a text that is too long isn’t read, however it came into the address, and that is said', async () => {
+    const s = await savedApi();
+    const traces = await s.api.traces();
+    const [range, groups, splits] = [
+      vi.spyOn(traces, 'range'),
+      vi.spyOn(traces, 'groups'),
+      vi.spyOn(traces, 'splits'),
+    ];
+    s.api.traces = () => Promise.resolve(traces);
+    const p = await openPage('traceql', s, `{ name = "${'x'.repeat(140_000)}" }`);
+    expect(await screen.findByText(/^This query is over/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect([range, groups, splits].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+    await p.user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => {
+      expect(range).toHaveBeenCalled();
+    });
+    expect(screen.queryByText(/^This query is over/)).toBeNull();
   });
 
   it('a wrong press says so no longer once another one is open', async () => {
