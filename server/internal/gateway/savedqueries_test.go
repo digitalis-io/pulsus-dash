@@ -111,7 +111,8 @@ func TestSavedQueryRoutes(t *testing.T) {
 	}{
 		{"list", "GET", savedPath, "", "", nil, 200, `{"items":[],"private":false}`, []string{"list "}},
 		{"list of a language", "GET", savedPath + "?lang=logql", "", "", nil, 200, `{"items":[],"private":false}`, []string{"list logql"}},
-		{"list of another language", "GET", savedPath + "?lang=traceql", "", "", nil, 400, savedFields("/lang", invalid), nil},
+		{"list of TraceQL", "GET", savedPath + "?lang=traceql", "", "", nil, 200, `{"items":[],"private":false}`, []string{"list traceql"}},
+		{"list of another language", "GET", savedPath + "?lang=sql", "", "", nil, 400, savedFields("/lang", invalid), nil},
 		{"list of no language", "GET", savedPath + "?lang=", "", "", nil, 400, savedFields("/lang", invalid), nil},
 		{"list, down", "GET", savedPath, "", "", errors.New("down"), 503, down, []string{"list "}},
 

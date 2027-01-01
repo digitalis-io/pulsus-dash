@@ -97,6 +97,10 @@ func logql(text string) []byte {
 	return fmt.Appendf(nil, `{"lang":"logql","queries":[{"ref":"A","text":%q}]}`, text)
 }
 
+func traceql(text, by string) []byte {
+	return fmt.Appendf(nil, `{"lang":"traceql","queries":[{"ref":"A","text":%q}],"traces":{"by":%q}}`, text, by)
+}
+
 func (e *env) make(c caller, uid string, area core.SavedQueryArea) (core.SavedQuery, error) {
 	return e.svc.Create(c.ctx, c.rc, core.SavedQueryNew{UID: uid, Title: "Query " + uid, Area: area, Spec: promql(uid)})
 }
@@ -479,6 +483,57 @@ func TestSavedQueriesEtag(t *testing.T) {
 			if _, err := e.make(ada, uid, core.SavedQueryShared); said(err) != "/uid savedQueries.schema.invalid" {
 				t.Errorf("uid %q: %v", uid, err)
 			}
+		}
+	})
+}
+
+// itest:saved-queries-traces: a query for traces is kept, listed, changed and deleted as one of metrics or logs, with what its rows are by, and
+// the audit log has the same of it.
+func TestSavedQueriesTraces(t *testing.T) {
+	each(t, func(t *testing.T, e *env) {
+		ada := e.user(t, "Ada", core.RoleEditor)
+		e.mustMake(t, ada, "metrics", core.SavedQueryShared)
+		was, is := traceql("{ status = error }", "resource.service.name"), traceql("{ status = error }", "name")
+		q, err := e.svc.Create(ada.ctx, ada.rc, core.SavedQueryNew{UID: "failed", Title: "Failed", Area: core.SavedQueryShared, Spec: was})
+		if err != nil || string(q.Spec) != string(was) {
+			t.Fatalf("made: %+v, %v", q, err)
+		}
+		if got, all := e.list(t, ada, "traceql"), e.list(t, ada, ""); !slices.Equal(got, []string{"failed"}) || !slices.Equal(all, []string{"failed", "metrics"}) {
+			t.Errorf("TraceQL: %v, all: %v", got, all)
+		}
+		if _, err := e.change(ada, q, core.SavedQueryChange{Spec: logql("{}")}); said(err) != "/spec/lang savedQueries.lang.fixed" {
+			t.Errorf("another language: %v", err)
+		}
+		if _, err := e.change(ada, q, core.SavedQueryChange{Spec: traceql("{ }", "duration")}); said(err) != "/spec/traces/by savedQueries.schema.invalid" {
+			t.Errorf("by what nothing is told apart by: %v", err)
+		}
+		if q, err = e.change(ada, q, titled("Renamed")); err != nil || string(q.Spec) != string(was) {
+			t.Errorf("a new name: %s, %v", q.Spec, err)
+		}
+		if q, err = e.change(ada, q, core.SavedQueryChange{Spec: is}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.svc.Get(ada.ctx, ada.rc, "failed"); err != nil || string(got.Spec) != string(is) {
+			t.Errorf("read: %s, %v", got.Spec, err)
+		}
+		if err := e.svc.Delete(ada.ctx, ada.rc, "failed", q.ETag); err != nil {
+			t.Fatal(err)
+		}
+		doc := func(title string, spec []byte) string {
+			return `{"area":"shared","spec":` + string(spec) + `,"title":"` + title + `"}`
+		}
+		want := []string{
+			`[{"op":"add","path":"","value":` + doc("Failed", was) + `}]`,
+			`[{"op":"replace","path":"/title","value":"Renamed"}]`,
+			`[{"op":"replace","path":"/spec/traces/by","value":"name"}]`,
+			`[{"op":"test","path":"","value":` + doc("Renamed", is) + `},{"op":"remove","path":""}]`,
+		}
+		var got []string
+		for _, r := range storetest.QueryRows(t, e.tdb.SuperURL, "SELECT diff::text FROM audit_events WHERE resource_id = 'failed' ORDER BY at") {
+			got = append(got, canonical(t, r[0]))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("audited:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}
 	})
 }
