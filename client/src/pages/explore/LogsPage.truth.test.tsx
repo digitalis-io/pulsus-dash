@@ -228,7 +228,7 @@ describe('unit:log-page truth: Undo has its own steps', () => {
     expect(queryOf(s)).toBe(Q);
     await undoKey();
     expect(queryOf(s)).toBe(Q);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
   });
 
   it('leaves Wrap and the order as they are', async () => {
@@ -641,7 +641,7 @@ describe('unit:log-page truth: the text and the query are one', () => {
     await flush();
     expect(textbox()).toHaveValue('{app="o"}');
     expect(chips()).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     await undoKey();
     expect(queryOf(s)).toBe('{app="o"}');
     // A step here is one again.

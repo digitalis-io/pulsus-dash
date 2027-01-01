@@ -115,11 +115,15 @@ describe('unit:prom-reads', () => {
     act(() => {
       resizeAll(1000, 240);
     });
-    await later(300);
+    const counts = () => Object.values(lists).map((f) => f.mock.calls.length);
+    // The small charts come last, later on a busy machine.
+    let before: number[];
+    do {
+      before = counts();
+      await later(400);
+    } while (before.join() !== counts().join());
     expect(most).toBeLessThanOrEqual(4);
     expect(most).toBeGreaterThan(1);
-    const counts = () => Object.values(lists).map((f) => f.mock.calls.length);
-    const before = counts();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
     await later(150);
     expect(calls).toHaveLength(2);

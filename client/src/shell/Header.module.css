@@ -125,6 +125,30 @@
   text-overflow: ellipsis;
 }
 
+/* What a page puts in place of its title (`InTitle`): that stays the heading, out of sight. */
+.place {
+  display: contents;
+}
+
+.title:has(+ .place:not(:empty)) {
+  flex: none;
+  width: var(--border-hairline);
+  height: var(--border-hairline);
+  /* It takes no room, nor a gap. */
+  margin-right: calc(-1 * var(--space-2) - var(--border-hairline));
+  clip-path: inset(50%);
+}
+
+.left:has(> .place:not(:empty)) .separator {
+  display: none;
+}
+
+@container (width < 380px) {
+  .breadcrumb:has(~ .place:not(:empty)) {
+    display: none;
+  }
+}
+
 .star {
   display: inline-flex;
   flex: none;

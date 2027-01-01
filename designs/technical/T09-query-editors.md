@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2027-01-01 |
+| **Version** | 1.44-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -85,6 +85,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
+| [SRF-093](../product/04-surfaces.md#srf-093--the-query-pages-work-alike) | §4.12 | `unit:query-frame`, `e2e:query-frame`: folding, the strip, keys, tabs, a board's filters; `unit:query-switch`, `e2e:query-switch`: the switch and the order of the actions on each page, at every width; the tasks on logs and traces are owed |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -752,6 +753,24 @@ Tests: `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`.
 
 Tests: `unit:traces-find`, `unit:traces-find-page`, `prop:traces-box`, `e2e:traces-find`, `golden:traces-find`.
 
+### 4.12 The frame of the query pages
+
+Metrics, logs and traces share one frame (SRF-093, [ADR-0105](../adr/0105-one-frame-for-the-query-pages.md)). It knows no language: a page gives it the search, the board's filters, the actions, the columns, the text and the result.
+What can't be done is given as null, and its button is pale.
+
+**The columns** are four, each with a title, what is chosen in it in a few words, and its card. The words are a reading of the text like everything else: "by route", "service is checkout", "rate, sum". They stand on the strip, on the tabs of a
+phone, and are the description of the column for a screen reader. Whoever knows what is in the columns draws them, wherever in the page that is; they find the frame by a context.
+
+**Folded** the cards are hidden and not taken down: they come back at the place where they were, and read nothing for rows that nobody sees. Each head stands where its column did. The focus goes from a column to its head and back; where a
+column has no rows yet, to its search.
+
+**Keys** are the frame's. A sign that needs AltGr counts as the sign. With Ctrl, Alt or ⌘ it is the browser's.
+
+**The switch** stands in the header in an element that a page may fill in place of its title. The title stays the heading, out of sight, and the menu's entry stays the one that is the current page. By the room that it has, it leaves out the
+names of the languages, then the words. In a window just wider than a phone's, with the menu open, it gives way: the menu has the same three. Who follows it by the keys finds the focus on the switch of the next page.
+
+Tests: `unit:query-frame`, `unit:query-switch`, `e2e:query-frame`, `e2e:query-switch`, `golden:prom-page`.
+
 ## 5. Interfaces
 
 ### 5.1 Defined here
@@ -1009,4 +1028,5 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.40-rc | 2027-01-01 | T09-022: one's own changes are known after the page is left; when a page counts as left |
 | 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
 | 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
-| 1.43-rc | 2027-01-01 | T09-023: `into`, `near` and `outside` of the map |
+| 1.43-rc | 2027-01-01 | New §4.12: the frame of the query pages; Satisfies SRF-093 |
+| 1.44-rc | 2027-01-01 | T09-023: `into`, `near` and `outside` of the map |

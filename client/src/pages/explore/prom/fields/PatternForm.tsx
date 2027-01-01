@@ -35,8 +35,11 @@ export function PatternForm({ b, label, old, words, onDone }: PatternFormProps):
   const [not, setNot] = useState(old?.op.startsWith('!') ?? false);
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
+  const isBegun = useRef(false);
   useEffect(() => {
-    field.current?.focus();
+    // Once: not again when the cards are unfolded.
+    if (!isBegun.current) field.current?.focus();
+    isBegun.current = true;
   }, []);
 
   const value = text === '' ? '' : patternOf({ how, text });

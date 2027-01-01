@@ -36,6 +36,16 @@ for (const theme of ['dark', 'light'] as const) {
   });
 }
 
+for (const theme of ['dark', 'light'] as const)
+  test(`folded ${theme}`, async ({ page }) => {
+    await shown(page, theme, QUERY);
+    await page.keyboard.press('\\');
+    await expect(page.locator('[data-strip]')).toBeVisible();
+    await expect(page.locator('main')).toHaveScreenshot(`folded-${theme}.png`, {
+      mask: [page.getByRole('status').filter({ hasText: /series · step/ })],
+    });
+  });
+
 const SEVERAL =
   '&q=max(http_requests_in_flight)&q=min(payments_pool_waiting)&q=up&hide=D&cmp=1d&line=40';
 for (const theme of ['dark', 'light'] as const)
