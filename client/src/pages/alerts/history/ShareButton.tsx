@@ -24,6 +24,8 @@ export function ShareButton(p: {
   readonly label: string;
   /** Its word; none in a row, which the arrows go through. */
   readonly text?: string;
+  /** It stands alone, without a word: Tab stops at it. */
+  readonly isStop?: boolean;
   /** The link, made when it is asked for. */
   readonly url: () => string;
 }): JSX.Element {
@@ -46,7 +48,7 @@ export function ShareButton(p: {
         ref={button}
         variant={inRow ? 'ghost' : 'secondary'}
         aria-label={p.label}
-        excludeFromTabOrder={inRow}
+        excludeFromTabOrder={inRow && p.isStop !== true}
         className={cx(styles['button'], inRow && styles['inRow'])}
         data-share=""
         {...(copied ? { 'data-copied': '' } : {})}

@@ -269,6 +269,30 @@ describe('unit:traces-find-page', () => {
     expect(await list().findByRole('button', { name: /^made-up-fraud/ })).toBeInTheDocument();
   });
 
+  it('the day before orders the list anew only when the pointer is elsewhere', async () => {
+    let come: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => (come = resolve));
+    const { user } = await open(
+      '',
+      apiWith((own) => ({
+        groups: async (tenant, req, signal) => {
+          if (req.to < Date.UTC(2026, 10, 18, 13)) await late;
+          return own.groups(tenant, req, signal);
+        },
+      })),
+    );
+    expect(await list().findByText('Comparing with the day before…')).toBeInTheDocument();
+    await user.hover(list().getByRole('button', { name: /^made-up-cart/ }));
+    await act(async () => {
+      come();
+      await late;
+    });
+    await screen.findByText('900 requests');
+    expect(list().queryByText('4 need a look')).toBeNull();
+    await user.hover(picture().getByRole('application'));
+    expect(await list().findByText('4 need a look')).toBeInTheDocument();
+  });
+
   it('without a day before nothing is called usual', async () => {
     await open(
       '',

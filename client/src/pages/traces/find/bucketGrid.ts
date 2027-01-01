@@ -1,37 +1,160 @@
-/** The picture of the find page as numbers. Not built yet. */
+/**
+ * The picture of the find page as numbers (SRF-040): how many steps began in each stretch of time and took so long. The
+ * source counts durations in doublings, so a row is one doubling; from a list of traces the same rows are made here.
+ */
 import type { TracesAnswer, TraceSummary } from '../../../api/traces';
+import { LOG_LADDER_MS, logGrid } from '../../../data/step';
 import type { TraceSelected } from '../../../state/tracesParams';
 
 export interface DurationGrid {
+  /** Column `c` is the time from `from + c * step` on, in ms. */
+  readonly from: number;
+  readonly step: number;
   readonly columns: number;
+  /** Row `r` has what took more than 2^(low + r - 1) ns, up to 2^(low + r) ns; the lowest one also all below. */
+  readonly low: number;
   readonly rows: number;
+  /** Row by row. */
+  readonly counts: Float64Array;
   readonly most: number;
   readonly total: number;
 }
-interface Cell {
+
+export interface Cell {
   readonly c: number;
   readonly r: number;
 }
-interface GridTime {
-  readonly from: number;
-  readonly to: number;
-  readonly step: number;
-}
-const NONE: DurationGrid = { columns: 0, rows: 0, most: 0, total: 0 };
 
-export const timeOf = (from: number, to: number, _widthPx: number): GridTime => ({ from, to, step: 0 });
-export const gridOfSeries = (_a: TracesAnswer, _t: GridTime): DurationGrid => NONE;
-export const gridOfTraces = (_a: readonly TraceSummary[], _t: GridTime): DurationGrid => NONE;
-export const countAt = (_g: DurationGrid, _c: Cell): number => 0;
-export const countIn = (_g: DurationGrid, _s: TraceSelected): number => 0;
-export const rowBounds = (_g: DurationGrid, _r: number): readonly [number, number] => [0, 0];
-export const decadesOf = (_g: DurationGrid): readonly [number, number] => [0, 0];
-export const isInside = (_g: DurationGrid, _s: TraceSelected, _c: Cell): boolean => false;
-export const selectionOf = (_g: DurationGrid, _a: Cell, _b: Cell): TraceSelected => ({
-  from: 0,
-  to: 0,
-  min: 0,
-  max: 0,
-});
-export const slowest = (g: DurationGrid, _n: number): TraceSelected =>
-  selectionOf(g, { c: 0, r: 0 }, { c: 0, r: 0 });
+/** 1 µs: whatever is shorter stands with it. */
+const LEAST = 10;
+/** A cell's least width, px. */
+const CELL = 10;
+
+const rowOfNs = (ns: number): number =>
+  Math.max(LEAST, Math.ceil(Math.log2(Math.max(1, ns)) - 1e-9));
+
+/** Columns that are wide enough to be pressed, and the time that whole ones cover. */
+export function timeOf(from: number, to: number, widthPx: number) {
+  const columns = Math.max(4, Math.floor(widthPx / CELL));
+  const g = logGrid(from, to, columns);
+  const step = g?.stepMs ?? LOG_LADDER_MS.at(-1) ?? to - from;
+  const start = Math.floor(from / step) * step;
+  return { from: start, to: Math.max(start + step, Math.ceil(to / step) * step), step };
+}
+export type GridTime = ReturnType<typeof timeOf>;
+
+function gridOf(t: GridTime, each: (put: (c: number, k: number, n: number) => void) => void) {
+  const columns = Math.round((t.to - t.from) / t.step);
+  const cells: [c: number, k: number, n: number][] = [];
+  each((c, k, n) => {
+    if (c >= 0 && c < columns && n > 0) cells.push([c, k, n]);
+  });
+  const ks = cells.map(([, k]) => k);
+  const low = ks.reduce((a, b) => Math.min(a, b), Infinity);
+  const rows = cells.length === 0 ? 0 : ks.reduce((a, b) => Math.max(a, b), low) - low + 1;
+  const counts = new Float64Array(columns * rows);
+  let [most, total] = [0, 0];
+  for (const [c, k, n] of cells) {
+    const at = (k - low) * columns + c;
+    const now = (counts[at] ?? 0) + n;
+    counts[at] = now;
+    most = Math.max(most, now);
+    total += n;
+  }
+  const grid: DurationGrid = {
+    from: t.from,
+    step: t.step,
+    columns,
+    low: cells.length === 0 ? LEAST : low,
+    rows,
+    counts,
+    most,
+    total,
+  };
+  return grid;
+}
+
+type Series = Extract<TracesAnswer, { kind: 'series' }>;
+
+/** Of the numbers of `histogram_over_time`. The one at `t` is about the step before it. */
+export function gridOfSeries(a: Series, asked: GridTime): DurationGrid {
+  const t = { ...asked, step: a.step };
+  return gridOf(t, (put) => {
+    for (const f of a.frames) {
+      const seconds = Number(f.labels['__bucket']);
+      if (!(seconds >= 0)) continue;
+      const k = rowOfNs(seconds * 1e9);
+      f.timestamps.forEach((at, i) => {
+        put(Math.round((at - t.from) / t.step) - 1, k, Number(f.values[i] ?? 0));
+      });
+    }
+  });
+}
+
+/** Of the traces of a search, by the durations of whole requests. */
+export const gridOfTraces = (traces: readonly TraceSummary[], t: GridTime): DurationGrid =>
+  gridOf(t, (put) => {
+    for (const x of traces)
+      put(Math.floor((startOf(x) - t.from) / t.step), rowOfNs(x.duration_ns), 1);
+  });
+
+/** When a trace began, ms. */
+export const startOf = (t: TraceSummary): number => Number(t.start_ns.slice(0, -6) || '0');
+
+export const countAt = (g: DurationGrid, { c, r }: Cell): number =>
+  g.counts[r * g.columns + c] ?? 0;
+
+/** The least and the greatest duration of a row, ns; its least isn't in it. */
+export function rowBounds(g: DurationGrid, r: number): readonly [min: number, max: number] {
+  const k = g.low + r;
+  return [k <= LEAST ? 0 : 2 ** (k - 1), 2 ** k];
+}
+
+/** The scale of the picture: whole powers of ten around all rows, ns; three of them at least. */
+export function decadesOf(g: DurationGrid): readonly [low: number, high: number] {
+  if (g.rows === 0) return [6, 10];
+  const low = Math.floor(Math.log10(2 ** (g.low - 1)));
+  const high = Math.ceil(Math.log10(2 ** (g.low + g.rows - 1)));
+  return [Math.max(0, Math.min(low, high - 3)), high];
+}
+
+/** Between two cells, whichever comes first. */
+export function selectionOf(g: DurationGrid, a: Cell, b: Cell): TraceSelected {
+  const [left, right] = a.c < b.c ? [a.c, b.c] : [b.c, a.c];
+  const [under, over] = a.r < b.r ? [a.r, b.r] : [b.r, a.r];
+  return {
+    from: g.from + left * g.step,
+    to: g.from + (right + 1) * g.step,
+    min: rowBounds(g, under)[0],
+    max: rowBounds(g, over)[1],
+  };
+}
+
+/** Whether the middle of a cell is selected: an address may have been written for other cells. */
+export function isInside(g: DurationGrid, s: TraceSelected, { c, r }: Cell): boolean {
+  const at = g.from + (c + 0.5) * g.step;
+  const ns = 2 ** (g.low + r - 0.5);
+  return at >= s.from && at < s.to && ns > s.min && ns <= s.max;
+}
+
+export function countIn(g: DurationGrid, s: TraceSelected): number {
+  let n = 0;
+  for (let r = 0; r < g.rows; r++)
+    for (let c = 0; c < g.columns; c++) if (isInside(g, s, { c, r })) n += countAt(g, { c, r });
+  return n;
+}
+
+/** The slowest `n` or a few more, over the whole time; null when there is nothing. */
+export function slowest(g: DurationGrid, n: number): TraceSelected | null {
+  let found = 0;
+  for (let r = g.rows - 1; r >= 0; r--) {
+    for (let c = 0; c < g.columns; c++) found += countAt(g, { c, r });
+    if (found >= n || (r === 0 && found > 0))
+      return selectionOf(g, { c: 0, r }, { c: g.columns - 1, r: g.rows - 1 });
+  }
+  return null;
+}
+
+/** A selection is of this window: any of its time is. */
+export const isInTime = (g: DurationGrid, s: TraceSelected): boolean =>
+  s.to > g.from && s.from < g.from + g.columns * g.step;

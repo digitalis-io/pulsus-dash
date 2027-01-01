@@ -1,7 +1,7 @@
 /**
  * The stub's traces (`made.ts`). All is made up from the time that is asked about, so the same time has the same
- * requests, and what is listed, counted and opened agrees. The stub doesn't read the query's conditions; it only tells a
- * search from numbers over time.
+ * requests, and what is listed, counted and opened agrees. A search, a count, the durations and the groups are of the steps
+ * that the query finds (`found.ts`); the other lists are of all requests.
  */
 import type {
   Calls,
@@ -20,12 +20,15 @@ import type {
   TraceValue,
 } from '../../traces';
 import { ApiError } from '../../types';
-import { requestId, requestOf, stepsOf, traceLines } from './lines';
+import { logGrid } from '../../../data/step';
+import { finder, valuesBy, valuesOf } from './found';
+import { requestId, requestOf, stepsIn, stepsOf, traceLines } from './lines';
 import {
   ATTEMPT,
   callsOf,
   heldBy,
   isSame,
+  msOf,
   PLACE,
   placeValue,
   PLACES,
@@ -59,6 +62,8 @@ function numbers(of: readonly Call[]) {
   };
 }
 
+const LINE = '0000000000000001';
+
 function range(req: TracesRequest): TracesAnswer {
   const planned = {
     query: req.query,
@@ -66,45 +71,94 @@ function range(req: TracesRequest): TracesAnswer {
     bytes: req.query.length,
     step_ms: 60_000,
   };
-  const { of: found, truncated } = requests(req.from, req.to);
-  if (!/\|\s*\w+(_over_time)?\s*\(/.test(req.query) || /\|\s*select\s*\(/.test(req.query)) {
-    const traces = found.slice(0, req.limit ?? 50).map((r) => ({
-      trace_id: requestId(r.sec),
-      name: 'POST /checkout',
-      start_ns: `${String(r.sec)}000000000`,
-      duration_ns: r.ns,
-      matched: 1,
-      failed: r.failed,
-    }));
+  const find = finder(req.query);
+  if (!/\|\s*\w+_over_time\s*\(|\|\s*rate\s*\(/.test(req.query)) {
+    const { of } = requests(req.from, req.to);
+    const most = req.limit ?? 50;
+    const traces = [];
+    for (const r of of) {
+      const steps = find(r);
+      if (steps.length === 0) continue;
+      traces.push({
+        trace_id: requestId(r.sec),
+        name: 'POST /checkout',
+        start_ns: `${String(msOf(r.sec))}000000`,
+        duration_ns: r.ns,
+        matched: steps.length,
+        failed: steps.some((s) => s.failed),
+      });
+      if (traces.length > most) break;
+    }
     return {
       kind: 'traces',
       planned,
       start: req.from,
       end: req.to,
-      traces,
-      completeness: WHOLE,
+      traces: traces.slice(0, most),
+      completeness: said(traces.length > most),
     };
   }
-  const step = Math.max(60_000, Math.ceil((req.to - req.from) / 60 / 60_000) * 60_000);
-  const start = Math.floor(req.from / step) * step;
-  // The number at t is about (t - step, t], and the last one holds the end.
+  const grid = logGrid(req.from, req.to, req.width_px, Math.max(5_000, req.min_step_ms ?? 0));
+  const {
+    startMs: start,
+    endMs,
+    stepMs: step,
+  } = grid ?? {
+    startMs: req.from,
+    endMs: req.to,
+    stepMs: 86_400_000,
+  };
+  // The number at t is about (t - step, t].
   const timestamps: number[] = [];
-  for (let t = start; t < req.to + step; t += step) timestamps.push(t);
-  const counts = timestamps.map(() => 0);
+  for (let t = start; t <= endMs; t += step) timestamps.push(t);
+  const inRows = req.query.includes('histogram_over_time');
+  const lines = new Map<number, number[]>();
+  const { of: found, truncated } = requests(start - step + 1, endMs);
   for (const r of found) {
-    const i = Math.ceil((r.sec * 1000 - start) / step);
-    counts[i] = (counts[i] ?? 0) + 1;
+    const at = Math.ceil((msOf(r.sec) - start) / step);
+    for (const s of find(r)) {
+      const row = inRows ? Math.ceil(Math.log2(Math.max(1, s.ns))) : 0;
+      let line = lines.get(row);
+      if (line === undefined) lines.set(row, (line = timestamps.map(() => 0)));
+      line[at] = (line[at] ?? 0) + 1;
+    }
   }
-  const frame = { key: '0000000000000001', labels: {}, timestamps, values: counts };
+  if (lines.size === 0 && !inRows)
+    lines.set(
+      0,
+      timestamps.map(() => 0),
+    );
   return {
     kind: 'series',
     planned: { ...planned, step_ms: step },
     start,
     end: timestamps.at(-1) ?? start,
     step,
-    frames: [frame],
+    frames: [...lines].map(([row, values]) => ({
+      key: inRows ? row.toString(16).padStart(16, '0') : LINE,
+      labels: inRows ? { __bucket: String(2 ** row / 1e9) } : {},
+      ...(inRows ? { types: { __bucket: 'float' as const } } : {}),
+      timestamps,
+      values,
+    })),
     completeness: said(truncated),
   };
+}
+
+/** The steps that a query finds, by the values of `by`. */
+function groupsOf(of: readonly Made[], req: GroupsRequest) {
+  const find = finder(req.query);
+  const valuesOfStep = valuesBy(req.by);
+  const rows = new Map<string, { values: (TraceValue | null)[]; calls: Call[]; at: number[] }>();
+  for (const r of of)
+    for (const s of find(r)) {
+      const { key, values } = valuesOfStep(s, r);
+      let row = rows.get(key);
+      if (row === undefined) rows.set(key, (row = { values, calls: [], at: [] }));
+      row.calls.push({ value: null, ns: s.ns, failed: s.failed });
+      row.at.push(msOf(r.sec));
+    }
+  return rows;
 }
 
 /** The steps of requests by the values of `by`: the first attribute but the region tells steps apart. */
@@ -120,11 +174,13 @@ function grouped(of: readonly Made[], by: readonly TraceAttribute[]) {
       let row = rows.get(key);
       if (row === undefined) rows.set(key, (row = { values, calls: [], at: [] }));
       row.calls.push(call);
-      row.at.push(r.sec * 1000);
+      row.at.push(msOf(r.sec));
     }
   }
   return rows;
 }
+
+const isName = (a: TraceAttribute): boolean => 'intrinsic' in a && a.intrinsic === 'name';
 
 /** The steps by their names, and by one more attribute: all of a day are as those of `quick`. */
 function byName(req: GroupsRequest, n: number, truncated: boolean): Groups {
@@ -138,14 +194,15 @@ function byName(req: GroupsRequest, n: number, truncated: boolean): Groups {
 
 function groups(req: GroupsRequest): Groups {
   const now = requests(req.from, req.to);
-  if (req.by.some((a) => 'intrinsic' in a && a.intrinsic === 'name'))
+  // What is usual for the steps of one trace.
+  if (req.query === '{ }' && (req.points ?? 0) === 0 && req.by.some(isName))
     return byName(req, now.of.length, now.truncated);
   const usual = req.usual === true;
   const before = usual
-    ? grouped(requests(req.from - DAY, req.to - DAY).of, req.by)
+    ? groupsOf(requests(req.from - DAY, req.to - DAY).of, req)
     : new Map<string, never>();
   const points = req.points ?? 0;
-  const rows = [...grouped(now.of, req.by)].map(([key, { values, calls, at }]) => {
+  const rows = [...groupsOf(now.of, req)].map(([key, { values, calls, at }]) => {
     const line = Array.from({ length: points }, () => 0);
     for (const t of at) {
       const i = Math.min(points - 1, Math.floor(((t - req.from) / (req.to - req.from)) * points));
@@ -176,7 +233,7 @@ function bits(of: readonly boolean[]): string {
 function compare(req: CompareRequest): Compared {
   const { from, to, min_ns, max_ns } = req.selection;
   const inside = (r: Made) =>
-    r.sec * 1000 >= from && r.sec * 1000 < to && r.ns > min_ns && r.ns <= max_ns;
+    msOf(r.sec) >= from && msOf(r.sec) < to && r.ns > min_ns && r.ns <= max_ns;
   const { of: all, truncated } = requests(req.from, req.to);
   const [selected, others] = [all.filter(inside), all.filter((r) => !inside(r))];
   const [a, b] = [selected.slice(0, 200), others.slice(0, 200)];
@@ -202,7 +259,7 @@ function compare(req: CompareRequest): Compared {
     sample: {
       selected: a.length,
       others: b.length,
-      at_ms: [...a, ...b].map((r) => r.sec * 1000),
+      at_ms: [...a, ...b].map((r) => msOf(r.sec)),
       duration_ns: [...a, ...b].map((r) => r.ns),
     },
     rows: listed.map((r, i) => ({
@@ -302,14 +359,11 @@ function calls(from: number, to: number, traces: number): Calls {
 }
 
 const TAGS: TraceTags['tags'] = [
-  PLACE,
-  REGION,
-  { scope: 'resource', key: 'k8s.pod.name' },
-  ATTEMPT,
-  { scope: 'span', key: 'db.system' },
-  { scope: 'span', key: 'payment.method' },
-  { scope: 'span', key: 'pool' },
-  { scope: 'event', key: 'exception.type' },
+  ...new Map(
+    [...stepsIn(true), ...stepsIn(false)]
+      .flatMap((x) => x.attrs)
+      .map(({ scope, key }) => [`${scope}.${key}`, { scope, key }] as const),
+  ).values(),
 ];
 
 /** Answers in a task of its own, as the server would; an abort is one. */
@@ -341,13 +395,7 @@ export const stubTraces: TracesApi = {
     })),
   values: (_tenant, of, _ask, signal) =>
     soon(signal, () => ({
-      values: isSame(of, REGION)
-        ? REGIONS.map(text)
-        : isSame(of, PLACE)
-          ? PLACES.map(([name]) => placeValue(name))
-          : isSame(of, ATTEMPT)
-            ? [1, 2, 3].map(whole)
-            : [],
+      values: [...(isSame(of, REGION) ? REGIONS.map(text) : valuesOf(of))],
       completeness: WHOLE,
     })),
   splits: (_tenant, req, signal) =>
