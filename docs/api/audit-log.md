@@ -130,7 +130,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 |---|---|
 | `create`, `change`, `delete`, `restore` | Boards, folders, saved queries, alert rules, contact points, templates, the notification policy, annotations, users, service accounts, tokens, secrets and settings |
 | `alert` | Silences, acknowledgements, incidents, test messages |
-| `access` | Signing in and out, turning sign-in on and off, [refused attempts](#refused-attempts), exports of this log |
+| `access` | Signing in and out, turning sign-in on and off, exports of this log, [refused attempts](#refused-attempts) |
 | `system` | What the server does by itself with its keys and with old data |
 
 `kind` is one of `board`, `folder`, `saved_query`, `alert_rule`, `alert_instance`, `silence`, `incident`, `contact_point`, `notification_template`, `notification_policy`, `annotation`, `user`,

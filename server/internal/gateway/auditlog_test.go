@@ -229,6 +229,16 @@ func TestAuditExportRefused(t *testing.T) {
 	}
 }
 
+// freePlace asks again until the export before has given its place back, which may be a moment after its caller saw the end.
+func freePlace(ask func() bool) {
+	for range 200 {
+		if ask() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // unit:audit-export-broken: an export that can't go on is cut off, so that nobody takes it for a whole one, and the next one has its place: the database goes, the time is over, whoever asked
 // reads no more or goes away. While one runs, a second one is told to wait.
 func TestAuditExportBrokenOff(t *testing.T) {
@@ -256,12 +266,25 @@ func TestAuditExportBrokenOff(t *testing.T) {
 			})
 			for _, q := range []string{"format=jsonl", "format=csv"} {
 				for _, coding := range []string{"gzip", "identity"} {
-					if res, body, err := getExport(t, srv, q, "Accept-Encoding", coding); res.StatusCode != 200 || err == nil || body == "" || strings.Contains(body, `"end"`) || strings.Contains(body, "\nend,") {
+					var res *http.Response
+					var body string
+					var err error
+					freePlace(func() bool {
+						res, body, err = getExport(t, srv, q, "Accept-Encoding", coding)
+						return res.StatusCode != 429
+					})
+					if res.StatusCode != 200 || err == nil || body == "" || strings.Contains(body, `"end"`) || strings.Contains(body, "\nend,") {
 						t.Errorf("%s, %s: %d, %d bytes, %v; want it cut off", q, coding, res.StatusCode, len(body), err)
 					}
 				}
 				// To HTTP/1.0 the end of the connection is the end of the file.
-				if head, _, err := exportHTTP10(t, srv, q); !strings.HasPrefix(head, "HTTP/1.0 200") || !errors.Is(err, syscall.ECONNRESET) {
+				var head string
+				var err error
+				freePlace(func() bool {
+					head, _, err = exportHTTP10(t, srv, q)
+					return !strings.HasPrefix(head, "HTTP/1.0 429")
+				})
+				if !strings.HasPrefix(head, "HTTP/1.0 200") || !errors.Is(err, syscall.ECONNRESET) {
 					t.Errorf("%s over HTTP/1.0: %q, %v; want the connection reset", q, head, err)
 				}
 			}
@@ -353,7 +376,10 @@ func exportHTTP10(t *testing.T, srv *httptest.Server, query string) (head, body 
 func TestAuditExportHTTP10(t *testing.T) {
 	srv := auditServer(t, auditTimes{}, func(core.AuditFilter, string) core.AuditPages {
 		n := 0
-		return func(context.Context) ([]core.AuditView, bool, error) { n++; return []core.AuditView{auditView(n)}, n < 3, nil }
+		return func(context.Context) ([]core.AuditView, bool, error) {
+			n++
+			return []core.AuditView{auditView(n)}, n < 3, nil
+		}
 	})
 	if head, body, err := exportHTTP10(t, srv, "format=csv"); err != nil || !strings.HasPrefix(head, "HTTP/1.0 200") || !strings.HasSuffix(body, "\nend,3,,,,,,,,,,,,,,,\n") {
 		t.Errorf("%q, %v\n%s", head, err, body)
