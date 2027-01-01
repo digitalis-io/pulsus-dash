@@ -35,7 +35,7 @@ func TestAuditHashToken(t *testing.T) {
 			for i := range 3 {
 				ev := core.AuditEvent{ID: uuid.New(), At: at.Add(time.Duration(i) * time.Second), Actor: core.Actor{Kind: core.ActorUser, ID: uuid.New()}, Action: "board.update", ResourceKind: "board", ResourceID: "b",
 					RequestID: "r", Diff: json.RawMessage(`[{"op":"add"}]`)}
-				h, err := AuditHash(prev, org, ev)
+				h, err := auditSum(prev, org, ev)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -45,7 +45,7 @@ func TestAuditHashToken(t *testing.T) {
 				storetest.Exec(t, db.SuperURL, `INSERT INTO audit_chain_heads (org_id, last_at, last_id, last_hash) VALUES ($1, $2, $3, $4)
 					ON CONFLICT (org_id) DO UPDATE SET last_at = excluded.last_at, last_id = excluded.last_id, last_hash = excluded.last_hash`, uuid.UUID(org), ev.At, ev.ID, prev)
 			}
-			migrateTo(t, db, 57)
+			migrateTo(t, db, 59)
 			d := openApp(t, db)
 			token := uuid.New()
 			for _, k := range []uuid.UUID{uuid.Nil, token, uuid.Nil} {
