@@ -13,6 +13,7 @@ export const contactsMessages = {
   'contacts.list.usedBy': 'Used by',
   'contacts.list.health': 'Health',
   'contacts.list.updated': 'Updated',
+  'contacts.editor.updated': 'Updated {time}',
   'contacts.list.failed': 'The contact points could not be loaded.',
   'contacts.list.retry': 'Retry',
   'contacts.list.actions': 'Actions for contact points',

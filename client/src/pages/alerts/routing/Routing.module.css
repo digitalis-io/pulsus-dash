@@ -42,6 +42,17 @@
   flex-basis: 100%;
 }
 
+.open > code {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Beside its picture, on as many lines as it needs. */
+.target > strong {
+  max-width: calc(100% - var(--space-16));
+}
+
 .nobody {
   display: inline-flex;
   gap: var(--space-1);

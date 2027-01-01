@@ -139,9 +139,11 @@ export function EventRow(p: EventRowProps): JSX.Element {
   const text = (n: string): string => `${n}=${e.labels[n] ?? ''}`;
   const running = e.end === undefined;
   const [all, setAll] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const rest = names.length - LABELS;
   return (
     <div
+      ref={row}
       role="row"
       className={cx(
         styles['row'],
@@ -251,6 +253,7 @@ export function EventRow(p: EventRowProps): JSX.Element {
       <div role="gridcell" className={cx(styles['silence'])}>
         <SilenceButton
           as="row"
+          returnTo={() => row.current}
           isOver={!running || gone || e.rule.deleted}
           target={{ rule: e.rule, instance: e.instance, labels: e.labels }}
         />

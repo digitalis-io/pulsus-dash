@@ -40,6 +40,10 @@
   font-weight: var(--font-weight-medium);
 }
 
+.room {
+  container-type: inline-size;
+}
+
 /* Names and kinds may need more than one line. */
 .table tbody td {
   padding-block: var(--space-1);
@@ -63,6 +67,7 @@
 }
 
 .nameCell > a {
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 
@@ -760,7 +765,7 @@
 }
 
 /* With little room: the name, where it sends to and its health; the rest is on its own page. */
-@media (width < 960px) {
+@container (width < 680px) {
   .table :is(thead th, tbody td) {
     padding-inline: var(--space-2);
   }

@@ -197,7 +197,11 @@ export function ContactPointsPage(): JSX.Element {
           </span>
         </td>
         <td className={cx(styles['meta'])}>
-          {p.routeCount === undefined ? <span>—</span> : routesText(p.routeCount)}
+          {p.routeCount === undefined ? (
+            <span>—</span>
+          ) : (
+            <span title={routesText(p.routeCount)}>{routesText(p.routeCount)}</span>
+          )}
         </td>
         <td>
           <HealthTag
@@ -265,22 +269,24 @@ export function ContactPointsPage(): JSX.Element {
           </span>
         }
       >
-        <table className={cx(listTable, styles['table'])} aria-label={tc('contacts.title')}>
-          <thead>
-            <tr>
-              <th scope="col" className={cx(styles['colName'])}>
-                {tc('contacts.list.name')}
-              </th>
-              <th scope="col" className={cx(styles['colKinds'])}>
-                {tc('contacts.list.sendsTo')}
-              </th>
-              <th scope="col">{tc('contacts.list.usedBy')}</th>
-              <th scope="col">{tc('contacts.list.health')}</th>
-              <th scope="col">{tc('contacts.list.updated')}</th>
-            </tr>
-          </thead>
-          <tbody>{found.slice(0, shown).map(row)}</tbody>
-        </table>
+        <div className={cx(styles['room'])}>
+          <table className={cx(listTable, styles['table'])} aria-label={tc('contacts.title')}>
+            <thead>
+              <tr>
+                <th scope="col" className={cx(styles['colName'])}>
+                  {tc('contacts.list.name')}
+                </th>
+                <th scope="col" className={cx(styles['colKinds'])}>
+                  {tc('contacts.list.sendsTo')}
+                </th>
+                <th scope="col">{tc('contacts.list.usedBy')}</th>
+                <th scope="col">{tc('contacts.list.health')}</th>
+                <th scope="col">{tc('contacts.list.updated')}</th>
+              </tr>
+            </thead>
+            <tbody>{found.slice(0, shown).map(row)}</tbody>
+          </table>
+        </div>
         {left > 0 && (
           <div className={cx(styles['showMore'])}>
             <Button

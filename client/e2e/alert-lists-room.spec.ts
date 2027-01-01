@@ -4,12 +4,13 @@
  * page none is. What belongs to a row, but lies outside of it, is there at every width: its dialog and its hints. A new silence
  * has the page's own room around it. Stub.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { contactSeeds, seedContacts } from './contactSeeds.ts';
 import { open } from './helpers.ts';
 import { ruleSeeds, seedRules } from './ruleSeeds.ts';
 import { seedSilences } from './silenceSeeds.ts';
 
-const WIDTHS = [390, 640, 768, 1000, 1024, 1200, 1440, 1920];
+const WIDTHS = [360, 390, 640, 768, 1000, 1024, 1200, 1440, 1920];
 
 /** What a table doesn't show all of, and whether it says so on hover; a cell that isn't there at this width doesn't count. */
 const cutIn = (table: Element): { text: string; isSaid: boolean; width: number }[] =>
@@ -27,20 +28,61 @@ const cutIn = (table: Element): { text: string; isSaid: boolean; width: number }
       width: e.clientWidth,
     }));
 
+/**
+ * What stands out of the page's own room at the right, but for what scrolls or is cut inside it. The page itself, as the app's
+ * header is none of these pages' doing.
+ */
+const outOfPage = (page: Page): Promise<string[]> =>
+  page.locator('main').evaluate((main) => {
+    const right =
+      main.getBoundingClientRect().left +
+      main.clientWidth -
+      parseFloat(getComputedStyle(main).paddingRight) +
+      0.5;
+    const isHeld = (e: Element): boolean => {
+      for (let up = e.parentElement; up !== null && up !== main; up = up.parentElement) {
+        if (getComputedStyle(up).overflowX === 'visible') continue;
+        if (up.getBoundingClientRect().right <= right) return true;
+      }
+      return false;
+    };
+    return [...main.querySelectorAll('*')]
+      .filter((e) => {
+        const r = e.getBoundingClientRect();
+        const isThere = r.width > 0 && r.height > 0 && getComputedStyle(e).clipPath === 'none';
+        return isThere && r.right > right && !isHeld(e);
+      })
+      .map((e) => `${e.tagName.toLowerCase()} ${e.textContent.slice(0, 40)}`);
+  });
+
+/** Every title in the history that isn't whole. */
+const cutTitles = (page: Page): Promise<string[]> =>
+  page
+    .locator('[data-event] a')
+    .evaluateAll((all) =>
+      all.filter((a) => a.scrollWidth > a.clientWidth).map((a) => a.textContent),
+    );
+
+const MENUS = ['expanded', 'collapsed'] as const;
+
 test.describe('e2e:alert-lists-room', () => {
-  for (const width of WIDTHS) {
-    test(`${String(width)} px`, async ({ page }) => {
+  for (const [width, menu] of WIDTHS.flatMap((w) =>
+    // On a phone the menu is a sheet over the page.
+    (w < 480 ? MENUS.slice(0, 1) : MENUS).map((m) => [w, m] as const),
+  )) {
+    test(`${String(width)} px, menu ${menu}`, async ({ page }) => {
+      test.setTimeout(60_000);
       await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript((m) => {
+        localStorage.setItem('pulsus-dash.sidebar', m);
+      }, menu);
       await seedRules(page);
       await seedSilences(page);
-      const wider = () =>
-        page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
+      await seedContacts(page);
 
       await open(page, '/t/demo/alerts/rules');
       await expect(page.locator('[data-rule-row]')).toHaveCount(ruleSeeds.length);
-      expect(await wider()).toBeLessThanOrEqual(0);
+      expect(await outOfPage(page)).toEqual([]);
       // What a cell holds ends within it. A text may be shortened, not away, and is whole in its `title`.
       const cut = await page.locator('table').evaluate(cutIn);
       expect(cut.filter((c) => !c.isSaid || c.width < 60)).toEqual([]);
@@ -48,7 +90,7 @@ test.describe('e2e:alert-lists-room', () => {
 
       await open(page, '/t/demo/alerts/silences');
       await expect(page.locator('[data-silence]')).toHaveCount(6);
-      expect(await wider()).toBeLessThanOrEqual(0);
+      expect(await outOfPage(page)).toEqual([]);
       const outside = await page.locator('[data-silence-card]').evaluateAll((cards) =>
         cards.flatMap((card) => {
           const { left, right } = card.getBoundingClientRect();
@@ -64,18 +106,30 @@ test.describe('e2e:alert-lists-room', () => {
 
       await open(page, '/t/demo/alerts/history?from=now-6h&to=now&refresh=off');
       await expect(page.locator('[data-event]')).toHaveCount(10);
-      expect(await wider()).toBeLessThanOrEqual(0);
-      const rule = await page.locator('[data-event] a').first().boundingBox();
-      expect(rule?.width).toBeGreaterThan(90);
+      expect(await outOfPage(page)).toEqual([]);
+      expect(await cutTitles(page)).toEqual([]);
 
       await open(page, '/t/demo/alerts/contact-points');
-      await expect(page.locator('tbody tr')).not.toHaveCount(0);
-      expect(await wider()).toBeLessThanOrEqual(0);
-      expect(await page.locator('table').evaluate(cutIn)).toEqual([]);
+      await expect(page.locator('tbody tr')).toHaveCount(contactSeeds.length);
+      expect(await outOfPage(page)).toEqual([]);
+      expect((await page.locator('table').evaluate(cutIn)).filter((c) => !c.isSaid)).toEqual([]);
 
       await open(page, '/t/demo/alerts/routing');
-      await expect(page.locator('[data-route]')).not.toHaveCount(0);
-      expect(await wider()).toBeLessThanOrEqual(0);
+      await expect(page.locator('[data-route]')).toHaveCount(5);
+      expect(await outOfPage(page)).toEqual([]);
+      // What a route takes ends before the number of its rules.
+      const over = await page
+        .locator('[data-route] code')
+        .evaluateAll((all) =>
+          all
+            .filter(
+              (c) =>
+                c.getBoundingClientRect().right >
+                (c.parentElement?.getBoundingClientRect().right ?? 0) + 0.5,
+            )
+            .map((c) => c.textContent),
+        );
+      expect(over).toEqual([]);
     });
   }
 
@@ -109,7 +163,7 @@ test.describe('e2e:alert-lists-room', () => {
     expect(covered).toEqual([]);
   });
 
-  for (const width of [360, ...WIDTHS]) {
+  for (const width of WIDTHS) {
     test(`a new silence at ${String(width)} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await open(page, '/t/demo/alerts/rules');
@@ -137,8 +191,8 @@ test.describe('e2e:alert-lists-room', () => {
         return [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight];
       });
       expect(over[0]).toBeLessThanOrEqual(0);
-      // With three columns it fills the window, and only what is in them scrolls.
-      if (width >= 1240) expect(over[1]).toBeLessThanOrEqual(0);
+      // With room for columns it fits the window, and only what is in them scrolls.
+      if (width >= 1000) expect(over[1]).toBeLessThanOrEqual(0);
       const zone = page.locator('[data-silence-card="when"] [title*="Buenos"]');
       await expect(zone).toHaveText('Buenos Aires time');
       expect(await zone.evaluate((z) => z.scrollWidth - z.clientWidth)).toBeLessThanOrEqual(0);

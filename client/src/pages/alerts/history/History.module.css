@@ -1,5 +1,5 @@
 /* Alerts › History (#792 §4.1; VL-003, VL-004, VL-007): 44 px rows in a section. What runs is lit in
-   its health; what is over is quiet, and only a recovery is green. State colour
+   its health, strongest at SEV1; what is over is quiet, and only a recovery is green. State colour
    comes only from StateEncoding. Tokens only. */
 
 .page {
@@ -101,6 +101,11 @@
   opacity: var(--opacity-updating);
 }
 
+/* Whether its rows have columns is for its own width to say: the menu beside the page is open or folded. */
+.list {
+  container-type: inline-size;
+}
+
 .head,
 .row {
   display: grid;
@@ -155,6 +160,16 @@
 
 .row[data-running]::before {
   display: none;
+}
+
+/* The light of its state is by its severity. */
+.row[data-running][data-severity='SEV1']::after {
+  opacity: var(--opacity-area);
+}
+
+.row[data-running][data-severity='SEV4']::after,
+.row[data-running]:not([data-severity])::after {
+  opacity: var(--opacity-section-tint);
 }
 
 .row[data-gone] {
@@ -447,7 +462,7 @@
 }
 
 /* The same rows where the columns leave no room for the rule. */
-@media (width < 1200px) {
+@container (width < 1000px) {
   .head {
     display: none;
   }
@@ -496,6 +511,17 @@
   }
 
   .silence:empty {
+    display: none;
+  }
+
+  /* The bell alone, over Share. */
+  .silence > button {
+    justify-content: center;
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  .silence > button > span:last-child {
     display: none;
   }
 

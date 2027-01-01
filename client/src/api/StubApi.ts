@@ -44,6 +44,8 @@
  * store first loads (#529: `bench:inp-rooms`'s Rules room); a spec a save refuses is skipped, and
  * anything but an array adds none. `pulsus-dash.stub.ruleStates`, an array beside it, says what each was found in
  * (`StubRuleState`) and what manages it (`managedBy`). `pulsus-dash.stub.silences`, a JSON array of `StubSilenceSeed`, puts those silences there.
+ * `pulsus-dash.stub.contactPoints`, `{ points, used }` as `StubContacts.reset` takes them, and `pulsus-dash.stub.policy`, a
+ * `PolicyTree`, take the place of the one contact point and of the routes.
  * HTTP builds compile these hooks out.
  */
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
@@ -226,6 +228,8 @@ export const STUB_FOLDERS_KEY = 'pulsus-dash.stub.folders';
 export const STUB_FAIL_TREE_KEY = 'pulsus-dash.stub.failTree';
 export const STUB_RULES_KEY = 'pulsus-dash.stub.rules';
 export const STUB_RULE_STATES_KEY = 'pulsus-dash.stub.ruleStates';
+export const STUB_CONTACT_POINTS_KEY = 'pulsus-dash.stub.contactPoints';
+export const STUB_POLICY_KEY = 'pulsus-dash.stub.policy';
 export const STUB_SILENCES_KEY = 'pulsus-dash.stub.silences';
 export const STUB_VALUE_SCALE_KEY = 'pulsus-dash.stub.valueScale';
 
@@ -1591,14 +1595,31 @@ export class StubApi implements Api {
 
   /** The stub's contact points; tests replace them (`reset`). */
   contacts(): Promise<StubContacts> {
-    this.contactsStore ??= import('./stub/contacts').then((m) => new m.StubContacts(this.now));
+    this.contactsStore ??= import('./stub/contacts').then((m) => {
+      const c = new m.StubContacts(this.now);
+      if (import.meta.env.VITE_API_MODE !== 'http') {
+        const raw = parseJson(read(STUB_CONTACT_POINTS_KEY)) as {
+          points: readonly ContactPoint[];
+          used?: Readonly<Record<string, Partial<ContactPointUsedBy>>>;
+        } | null;
+        if (Array.isArray(raw?.points)) c.reset(raw.points, raw.used);
+      }
+      return c;
+    });
     return this.contactsStore;
   }
 
   /** The stub's notification policy; tests replace it (`reset`) and what it answers. */
   routing(): Promise<StubRouting> {
     this.routingStore ??= Promise.all([import('./stub/routing'), this.contacts()]).then(
-      ([m, contacts]) => new m.StubRouting(this.now, () => contacts.list().items),
+      ([m, contacts]) => {
+        const r = new m.StubRouting(this.now, () => contacts.list().items);
+        if (import.meta.env.VITE_API_MODE !== 'http') {
+          const raw = parseJson(read(STUB_POLICY_KEY));
+          if (raw !== null && typeof raw === 'object') r.reset(raw);
+        }
+        return r;
+      },
     );
     return this.routingStore;
   }
