@@ -407,6 +407,26 @@ func TestLogBeginAtASlowSource(t *testing.T) {
 }
 
 // Another day is measured for itself, and a value that is too large only there is found.
+// A query that turns out to be refused by now, as streams came, isn't given any longer.
+func TestLogBeginRefusedByNow(t *testing.T) {
+	// The shares aren't read at first, so that they are looked for again later.
+	v := visitLogs(t, &logWorld{streams: shops(9, "edge"), limit: 500, silent: regexp.MustCompile(`^sizes .*zone="`)})
+	v.a.beginRead, v.a.beginIn = time.Second, 20*time.Second
+	if got := saidOf(v.once(time.Hour, "")); got != `{service=~".+", service!="edge"} without edge unknown` {
+		t.Fatal(got)
+	}
+	v.begin("")
+	v.hush(nil)
+	v.mu.Lock()
+	v.streams = shops(9, "edge", "core")
+	v.mu.Unlock()
+	v.now = v.now.Add(beginAgain + time.Minute)
+	v.once(time.Hour, "") // that one is still given, and looked at
+	if got := saidOf(v.begin("")); !strings.HasPrefix(got, `{service=~".+", service!~"core|edge"} without `) {
+		t.Errorf("%s\n%s", got, strings.Join(v.began(), "\n"))
+	}
+}
+
 func TestLogBeginOnAnotherDay(t *testing.T) {
 	s := shops(20)
 	yesterday := time.UnixMilli(toMs).UTC().AddDate(0, 0, -1).Day()

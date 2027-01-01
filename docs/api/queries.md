@@ -209,11 +209,11 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{from: $from, to: $to}' |
 ```json
 {
   "text": "{service=~\".+\", service!=\"edge\"}", "label": "service",
-  "without": [{"value": "edge", "share": 0.4}], "covers": "unknown", "pending": false
+  "without": [{"value": "edge"}], "covers": "unknown", "pending": true
 }
 ```
 
-- **`without` is what the query leaves out**, because it has too many log streams to be read with the others: here the service `edge`, with about 40 % of the log data of all services. Without a `share` nobody knows how much it is.
+- **`without` is what the query leaves out**, because it has too many log streams to be read with the others: here the service `edge`. Asked again, it has a `share` as well: `0.4` is about 40 % of the log data of all services. If there is still none once `pending` is `false`, nobody knows how much it is.
 - **`covers`** is `some` when there are also lines without the label. `unknown` means that none were found, but others may exist: the source of data can't say.
 - **With `pending` `true` ask again after 2 seconds:** `covers` and the shares are still being read. The query can be used at once. Use the one of the last answer, which can be another.
 - Without a query `text` is `null`, and `reason` says why: `refused` (too many streams, whatever is left out), `slow`, or `no_labels` (there are no logs in the time). With `pending` the search goes on when you ask again.

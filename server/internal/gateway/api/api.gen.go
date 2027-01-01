@@ -1298,6 +1298,174 @@ func (e AxisScaleKind) Valid() bool {
 	}
 }
 
+// Defines values for BoardChangeDid.
+const (
+	Added   BoardChangeDid = "added"
+	Changed BoardChangeDid = "changed"
+	Removed BoardChangeDid = "removed"
+)
+
+// Valid indicates whether the value is a known member of the BoardChangeDid enum.
+func (e BoardChangeDid) Valid() bool {
+	switch e {
+	case Added:
+		return true
+	case Changed:
+		return true
+	case Removed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardChangeParts.
+const (
+	BoardChangePartsDescription BoardChangeParts = "description"
+	BoardChangePartsFields      BoardChangeParts = "fields"
+	BoardChangePartsKind        BoardChangeParts = "kind"
+	BoardChangePartsLook        BoardChangeParts = "look"
+	BoardChangePartsOpen        BoardChangeParts = "open"
+	BoardChangePartsOptions     BoardChangeParts = "options"
+	BoardChangePartsOrder       BoardChangeParts = "order"
+	BoardChangePartsQuery       BoardChangeParts = "query"
+	BoardChangePartsSection     BoardChangeParts = "section"
+	BoardChangePartsStep        BoardChangeParts = "step"
+	BoardChangePartsThresholds  BoardChangeParts = "thresholds"
+	BoardChangePartsTitle       BoardChangeParts = "title"
+)
+
+// Valid indicates whether the value is a known member of the BoardChangeParts enum.
+func (e BoardChangeParts) Valid() bool {
+	switch e {
+	case BoardChangePartsDescription:
+		return true
+	case BoardChangePartsFields:
+		return true
+	case BoardChangePartsKind:
+		return true
+	case BoardChangePartsLook:
+		return true
+	case BoardChangePartsOpen:
+		return true
+	case BoardChangePartsOptions:
+		return true
+	case BoardChangePartsOrder:
+		return true
+	case BoardChangePartsQuery:
+		return true
+	case BoardChangePartsSection:
+		return true
+	case BoardChangePartsStep:
+		return true
+	case BoardChangePartsThresholds:
+		return true
+	case BoardChangePartsTitle:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardChangeWhat.
+const (
+	ChangeLayout   BoardChangeWhat = "layout"
+	ChangeOther    BoardChangeWhat = "other"
+	ChangePanel    BoardChangeWhat = "panel"
+	ChangeRefresh  BoardChangeWhat = "refresh"
+	ChangeSection  BoardChangeWhat = "section"
+	ChangeTags     BoardChangeWhat = "tags"
+	ChangeTime     BoardChangeWhat = "time"
+	ChangeTitle    BoardChangeWhat = "title"
+	ChangeVariable BoardChangeWhat = "variable"
+	ChangeZone     BoardChangeWhat = "zone"
+)
+
+// Valid indicates whether the value is a known member of the BoardChangeWhat enum.
+func (e BoardChangeWhat) Valid() bool {
+	switch e {
+	case ChangeLayout:
+		return true
+	case ChangeOther:
+		return true
+	case ChangePanel:
+		return true
+	case ChangeRefresh:
+		return true
+	case ChangeSection:
+		return true
+	case ChangeTags:
+		return true
+	case ChangeTime:
+		return true
+	case ChangeTitle:
+		return true
+	case ChangeVariable:
+		return true
+	case ChangeZone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardHistoryEventFromArea.
+const (
+	FromPersonal BoardHistoryEventFromArea = "personal"
+	FromShared   BoardHistoryEventFromArea = "shared"
+)
+
+// Valid indicates whether the value is a known member of the BoardHistoryEventFromArea enum.
+func (e BoardHistoryEventFromArea) Valid() bool {
+	switch e {
+	case FromPersonal:
+		return true
+	case FromShared:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardHistoryEventKind.
+const (
+	Delete   BoardHistoryEventKind = "delete"
+	Move     BoardHistoryEventKind = "move"
+	Undelete BoardHistoryEventKind = "undelete"
+)
+
+// Valid indicates whether the value is a known member of the BoardHistoryEventKind enum.
+func (e BoardHistoryEventKind) Valid() bool {
+	switch e {
+	case Delete:
+		return true
+	case Move:
+		return true
+	case Undelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardHistoryEventToArea.
+const (
+	ToPersonal BoardHistoryEventToArea = "personal"
+	ToShared   BoardHistoryEventToArea = "shared"
+)
+
+// Valid indicates whether the value is a known member of the BoardHistoryEventToArea enum.
+func (e BoardHistoryEventToArea) Valid() bool {
+	switch e {
+	case ToPersonal:
+		return true
+	case ToShared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BoardSpecRefresh.
 const (
 	BoardSpecRefreshN10s BoardSpecRefresh = "10s"
@@ -1406,6 +1574,99 @@ func (e BoardVariableSort) Valid() bool {
 	case BoardVariableSortNumAsc:
 		return true
 	case BoardVariableSortNumDesc:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardVersionSource.
+const (
+	BoardVersionSourceAi           BoardVersionSource = "ai"
+	BoardVersionSourceApi          BoardVersionSource = "api"
+	BoardVersionSourceGit          BoardVersionSource = "git"
+	BoardVersionSourceImport       BoardVersionSource = "import"
+	BoardVersionSourceProvisioning BoardVersionSource = "provisioning"
+	BoardVersionSourceRestore      BoardVersionSource = "restore"
+	BoardVersionSourceTerraform    BoardVersionSource = "terraform"
+	BoardVersionSourceUi           BoardVersionSource = "ui"
+)
+
+// Valid indicates whether the value is a known member of the BoardVersionSource enum.
+func (e BoardVersionSource) Valid() bool {
+	switch e {
+	case BoardVersionSourceAi:
+		return true
+	case BoardVersionSourceApi:
+		return true
+	case BoardVersionSourceGit:
+		return true
+	case BoardVersionSourceImport:
+		return true
+	case BoardVersionSourceProvisioning:
+		return true
+	case BoardVersionSourceRestore:
+		return true
+	case BoardVersionSourceTerraform:
+		return true
+	case BoardVersionSourceUi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardVersionUnreadable.
+const (
+	UnreadableGone    BoardVersionUnreadable = "gone"
+	UnreadableInvalid BoardVersionUnreadable = "invalid"
+	UnreadableNewer   BoardVersionUnreadable = "newer"
+)
+
+// Valid indicates whether the value is a known member of the BoardVersionUnreadable enum.
+func (e BoardVersionUnreadable) Valid() bool {
+	switch e {
+	case UnreadableGone:
+		return true
+	case UnreadableInvalid:
+		return true
+	case UnreadableNewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardVersionInfoSource.
+const (
+	BoardVersionInfoSourceAi           BoardVersionInfoSource = "ai"
+	BoardVersionInfoSourceApi          BoardVersionInfoSource = "api"
+	BoardVersionInfoSourceGit          BoardVersionInfoSource = "git"
+	BoardVersionInfoSourceImport       BoardVersionInfoSource = "import"
+	BoardVersionInfoSourceProvisioning BoardVersionInfoSource = "provisioning"
+	BoardVersionInfoSourceRestore      BoardVersionInfoSource = "restore"
+	BoardVersionInfoSourceTerraform    BoardVersionInfoSource = "terraform"
+	BoardVersionInfoSourceUi           BoardVersionInfoSource = "ui"
+)
+
+// Valid indicates whether the value is a known member of the BoardVersionInfoSource enum.
+func (e BoardVersionInfoSource) Valid() bool {
+	switch e {
+	case BoardVersionInfoSourceAi:
+		return true
+	case BoardVersionInfoSourceApi:
+		return true
+	case BoardVersionInfoSourceGit:
+		return true
+	case BoardVersionInfoSourceImport:
+		return true
+	case BoardVersionInfoSourceProvisioning:
+		return true
+	case BoardVersionInfoSourceRestore:
+		return true
+	case BoardVersionInfoSourceTerraform:
+		return true
+	case BoardVersionInfoSourceUi:
 		return true
 	default:
 		return false
@@ -8266,6 +8527,52 @@ type BoardAlertOverlays struct {
 	To EpochMs `json:"to"`
 }
 
+// BoardChange One fact about what changed. Panels are paired by id over the whole board, then by title and kind. Texts have at most 80 characters
+type BoardChange struct {
+	Did BoardChangeDid `json:"did"`
+
+	// From The title, kind, refresh or zone before; of the time its two ends with a space between
+	From *string `json:"from,omitempty"`
+
+	// Id Of a panel or section: in the newer board, in the older one when it was removed
+	Id *string `json:"id,omitempty"`
+
+	// N layout: the panels that were moved or resized; tags: those put on and taken off
+	N *int32 `json:"n,omitempty"`
+
+	// Name The title of a panel or section; the label of a variable, else its name
+	Name *string `json:"name,omitempty"`
+
+	// Parts What of a panel changed; of a section title or open; order for all sections or variables
+	Parts *[]BoardChangeParts `json:"parts,omitempty"`
+
+	// To The same afterwards
+	To *string `json:"to,omitempty"`
+
+	// Was Its id in the older board, if that was another
+	Was *string `json:"was,omitempty"`
+
+	// What other: something changed that none of these says; with the name unreadable, the version before can't be read
+	What BoardChangeWhat `json:"what"`
+}
+
+// BoardChangeDid defines model for BoardChange.Did.
+type BoardChangeDid string
+
+// BoardChangeParts defines model for BoardChange.Parts.
+type BoardChangeParts string
+
+// BoardChangeWhat other: something changed that none of these says; with the name unreadable, the version before can't be read
+type BoardChangeWhat string
+
+// BoardChanges What changed, the most telling first
+type BoardChanges struct {
+	Items []BoardChange `json:"items"`
+
+	// More How many facts were left out
+	More int32 `json:"more"`
+}
+
 // BoardConflict defines model for BoardConflict.
 type BoardConflict struct {
 	Current   Board            `json:"current"`
@@ -8285,6 +8592,35 @@ type BoardCreate struct {
 	// Uid The uid of the board to make; absent, the server chooses one. The uid of a deleted board is free: the new board has nothing of that one, but its etag goes on from there
 	Uid *string `json:"uid,omitempty"`
 }
+
+// BoardHistoryEvent defines model for BoardHistoryEvent.
+type BoardHistoryEvent struct {
+	At time.Time `json:"at"`
+
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	Author Author `json:"author"`
+
+	// From The titles on the way to the folder it left, from the top; empty for the top of Shared, absent for Personal
+	From     *[]string                  `json:"from,omitempty"`
+	FromArea *BoardHistoryEventFromArea `json:"fromArea,omitempty"`
+	Kind     BoardHistoryEventKind      `json:"kind"`
+
+	// To The same of the folder it came to
+	To     *[]string                `json:"to,omitempty"`
+	ToArea *BoardHistoryEventToArea `json:"toArea,omitempty"`
+
+	// Version The version of the board at that moment: it happened after that one and before the next
+	Version int64 `json:"version"`
+}
+
+// BoardHistoryEventFromArea defines model for BoardHistoryEvent.FromArea.
+type BoardHistoryEventFromArea string
+
+// BoardHistoryEventKind defines model for BoardHistoryEvent.Kind.
+type BoardHistoryEventKind string
+
+// BoardHistoryEventToArea defines model for BoardHistoryEvent.ToArea.
+type BoardHistoryEventToArea string
 
 // BoardImport Where an imported board came from
 type BoardImport struct {
@@ -8459,6 +8795,92 @@ type BoardVariableRefresh string
 
 // BoardVariableSort defines model for BoardVariable.Sort.
 type BoardVariableSort string
+
+// BoardVersion A BoardVersionInfo with either spec or unreadable
+type BoardVersion struct {
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	Author       Author           `json:"author"`
+	Changes      *json.RawMessage `json:"changes,omitempty"`
+	CreatedAt    time.Time        `json:"createdAt"`
+	ImportName   *string          `json:"importName,omitempty"`
+	Message      *string          `json:"message,omitempty"`
+	Private      bool             `json:"private"`
+	RestoredFrom *int64           `json:"restoredFrom,omitempty"`
+
+	// SchemaVersion The schema it was written in; spec is in the newest
+	SchemaVersion int64               `json:"schemaVersion"`
+	Source        *BoardVersionSource `json:"source,omitempty"`
+	Spec          *json.RawMessage    `json:"spec,omitempty"`
+
+	// Unreadable A newer release wrote it, today's rules refuse it, or its source no longer has it
+	Unreadable *BoardVersionUnreadable `json:"unreadable,omitempty"`
+	Version    int64                   `json:"version"`
+}
+
+// BoardVersionSource defines model for BoardVersion.Source.
+type BoardVersionSource string
+
+// BoardVersionUnreadable A newer release wrote it, today's rules refuse it, or its source no longer has it
+type BoardVersionUnreadable string
+
+// BoardVersionDiff defines model for BoardVersionDiff.
+type BoardVersionDiff struct {
+	// Changes Every fact: more is 0
+	Changes json.RawMessage `json:"changes"`
+	From    int64           `json:"from"`
+	Patch   json.RawMessage `json:"patch"`
+	To      int64           `json:"to"`
+}
+
+// BoardVersionInfo defines model for BoardVersionInfo.
+type BoardVersionInfo struct {
+	// Author The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system
+	Author Author `json:"author"`
+
+	// Changes What changed since the version before. Absent for the first version, and when it isn't known
+	Changes   *json.RawMessage `json:"changes,omitempty"`
+	CreatedAt time.Time        `json:"createdAt"`
+
+	// ImportName The name of the file it was imported from, if it had one
+	ImportName *string `json:"importName,omitempty"`
+
+	// Message The note of whoever saved it
+	Message *string `json:"message,omitempty"`
+
+	// Private Written in a Personal area. To others than its author such a version is there only if it was live when the board came to Shared
+	Private bool `json:"private"`
+
+	// RestoredFrom The version that was restored
+	RestoredFrom *int64 `json:"restoredFrom,omitempty"`
+
+	// SchemaVersion The schema it was written in
+	SchemaVersion int64 `json:"schemaVersion"`
+
+	// Source Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
+	Source  *BoardVersionInfoSource `json:"source,omitempty"`
+	Version int64                   `json:"version"`
+}
+
+// BoardVersionInfoSource Absent for a version that the caller sees only because it was live when the board came to Shared, as message, importName, restoredFrom and changes are
+type BoardVersionInfoSource string
+
+// BoardVersionList defines model for BoardVersionList.
+type BoardVersionList struct {
+	Board struct {
+		Deleted bool   `json:"deleted"`
+		Etag    string `json:"etag"`
+		Title   string `json:"title"`
+		Uid     string `json:"uid"`
+		Version int64  `json:"version"`
+	} `json:"board"`
+
+	// Events What happened from the oldest of these versions on and before before, newest first; on the last page what is older, too. Past 200 the oldest are left out
+	Events []BoardHistoryEvent `json:"events"`
+	Items  []BoardVersionInfo  `json:"items"`
+
+	// More There are older versions that the caller may see
+	More bool `json:"more"`
+}
 
 // Bootstrap defines model for Bootstrap.
 type Bootstrap struct {
@@ -14462,6 +14884,13 @@ type UpdateBoardParams struct {
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
+// ListBoardVersionsParams defines parameters for ListBoardVersions.
+type ListBoardVersionsParams struct {
+	// Before Versions older than this one
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetDatasourceCheckParams defines parameters for GetDatasourceCheck.
 type GetDatasourceCheckParams struct {
 	Tenant Tenant `form:"tenant" json:"tenant"`
@@ -17328,6 +17757,15 @@ type ServerInterface interface {
 	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(w http.ResponseWriter, r *http.Request, uid string)
+	// ListBoardVersions List the versions of a board, with what each changed
+	// (GET /api/dash/v1/boards/{uid}/versions)
+	ListBoardVersions(w http.ResponseWriter, r *http.Request, uid string, params ListBoardVersionsParams)
+	// GetBoardVersion Read one version of a board
+	// (GET /api/dash/v1/boards/{uid}/versions/{n})
+	GetBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64)
+	// DiffBoardVersions Compare two versions of a board
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
+	DiffBoardVersions(w http.ResponseWriter, r *http.Request, uid string, n int64, other int64)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(w http.ResponseWriter, r *http.Request)
@@ -17472,6 +17910,24 @@ func (_ Unimplemented) MoveBoard(w http.ResponseWriter, r *http.Request, uid str
 // GetBoardImport Read the report of a board's last import
 // (GET /api/dash/v1/boards/{uid}/import)
 func (_ Unimplemented) GetBoardImport(w http.ResponseWriter, r *http.Request, uid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListBoardVersions List the versions of a board, with what each changed
+// (GET /api/dash/v1/boards/{uid}/versions)
+func (_ Unimplemented) ListBoardVersions(w http.ResponseWriter, r *http.Request, uid string, params ListBoardVersionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetBoardVersion Read one version of a board
+// (GET /api/dash/v1/boards/{uid}/versions/{n})
+func (_ Unimplemented) GetBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DiffBoardVersions Compare two versions of a board
+// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
+func (_ Unimplemented) DiffBoardVersions(w http.ResponseWriter, r *http.Request, uid string, n int64, other int64) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17915,6 +18371,140 @@ func (siw *ServerInterfaceWrapper) GetBoardImport(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoardImport(w, r, uid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListBoardVersions operation middleware
+func (siw *ServerInterfaceWrapper) ListBoardVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListBoardVersionsParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListBoardVersions(w, r, uid, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBoardVersion operation middleware
+func (siw *ServerInterfaceWrapper) GetBoardVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoardVersion(w, r, uid, n)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiffBoardVersions operation middleware
+func (siw *ServerInterfaceWrapper) DiffBoardVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "uid" -------------
+	var uid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "uid", chi.URLParam(r, "uid"), &uid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "uid", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "n" -------------
+	var n int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "n", chi.URLParam(r, "n"), &n, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "n", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "other" -------------
+	var other int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "other", chi.URLParam(r, "other"), &other, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "other", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiffBoardVersions(w, r, uid, n, other)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19371,6 +19961,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/import", wrapper.GetBoardImport)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions", wrapper.ListBoardVersions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}", wrapper.GetBoardVersion)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/dash/v1/boards/{uid}/versions/{n}/diff/{other}", wrapper.DiffBoardVersions)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/dash/v1/board-imports/lookup", wrapper.LookupBoardImports)
 	})
 	r.Group(func(r chi.Router) {
@@ -20093,6 +20692,188 @@ func (response GetBoardImport404JSONResponse) VisitGetBoardImportResponse(w http
 type GetBoardImport503JSONResponse ErrorEnvelope
 
 func (response GetBoardImport503JSONResponse) VisitGetBoardImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBoardVersionsRequestObject struct {
+	Uid    string `json:"uid"`
+	Params ListBoardVersionsParams
+}
+
+type ListBoardVersionsResponseObject interface {
+	VisitListBoardVersionsResponse(w http.ResponseWriter) error
+}
+
+type ListBoardVersions200JSONResponse BoardVersionList
+
+func (response ListBoardVersions200JSONResponse) VisitListBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBoardVersions400JSONResponse ErrorEnvelope
+
+func (response ListBoardVersions400JSONResponse) VisitListBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBoardVersions404JSONResponse ErrorEnvelope
+
+func (response ListBoardVersions404JSONResponse) VisitListBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListBoardVersions503JSONResponse ErrorEnvelope
+
+func (response ListBoardVersions503JSONResponse) VisitListBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardVersionRequestObject struct {
+	Uid string `json:"uid"`
+	N   int64  `json:"n"`
+}
+
+type GetBoardVersionResponseObject interface {
+	VisitGetBoardVersionResponse(w http.ResponseWriter) error
+}
+
+type GetBoardVersion200JSONResponse BoardVersion
+
+func (response GetBoardVersion200JSONResponse) VisitGetBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardVersion404JSONResponse ErrorEnvelope
+
+func (response GetBoardVersion404JSONResponse) VisitGetBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardVersion503JSONResponse ErrorEnvelope
+
+func (response GetBoardVersion503JSONResponse) VisitGetBoardVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffBoardVersionsRequestObject struct {
+	Uid   string `json:"uid"`
+	N     int64  `json:"n"`
+	Other int64  `json:"other"`
+}
+
+type DiffBoardVersionsResponseObject interface {
+	VisitDiffBoardVersionsResponse(w http.ResponseWriter) error
+}
+
+type DiffBoardVersions200JSONResponse BoardVersionDiff
+
+func (response DiffBoardVersions200JSONResponse) VisitDiffBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffBoardVersions404JSONResponse ErrorEnvelope
+
+func (response DiffBoardVersions404JSONResponse) VisitDiffBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffBoardVersions409JSONResponse ErrorEnvelope
+
+func (response DiffBoardVersions409JSONResponse) VisitDiffBoardVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffBoardVersions503JSONResponse ErrorEnvelope
+
+func (response DiffBoardVersions503JSONResponse) VisitDiffBoardVersionsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -21856,6 +22637,15 @@ type StrictServerInterface interface {
 	// GetBoardImport Read the report of a board's last import
 	// (GET /api/dash/v1/boards/{uid}/import)
 	GetBoardImport(ctx context.Context, request GetBoardImportRequestObject) (GetBoardImportResponseObject, error)
+	// ListBoardVersions List the versions of a board, with what each changed
+	// (GET /api/dash/v1/boards/{uid}/versions)
+	ListBoardVersions(ctx context.Context, request ListBoardVersionsRequestObject) (ListBoardVersionsResponseObject, error)
+	// GetBoardVersion Read one version of a board
+	// (GET /api/dash/v1/boards/{uid}/versions/{n})
+	GetBoardVersion(ctx context.Context, request GetBoardVersionRequestObject) (GetBoardVersionResponseObject, error)
+	// DiffBoardVersions Compare two versions of a board
+	// (GET /api/dash/v1/boards/{uid}/versions/{n}/diff/{other})
+	DiffBoardVersions(ctx context.Context, request DiffBoardVersionsRequestObject) (DiffBoardVersionsResponseObject, error)
 	// GetBootstrap Who you are and what you may do; the organisation and its tenants
 	// (GET /api/dash/v1/bootstrap)
 	GetBootstrap(ctx context.Context, request GetBootstrapRequestObject) (GetBootstrapResponseObject, error)
@@ -22235,6 +23025,88 @@ func (sh *strictHandler) GetBoardImport(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardImportResponseObject); ok {
 		if err := validResponse.VisitGetBoardImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListBoardVersions operation middleware
+func (sh *strictHandler) ListBoardVersions(w http.ResponseWriter, r *http.Request, uid string, params ListBoardVersionsParams) {
+	var request ListBoardVersionsRequestObject
+
+	request.Uid = uid
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListBoardVersions(ctx, request.(ListBoardVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListBoardVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListBoardVersionsResponseObject); ok {
+		if err := validResponse.VisitListBoardVersionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBoardVersion operation middleware
+func (sh *strictHandler) GetBoardVersion(w http.ResponseWriter, r *http.Request, uid string, n int64) {
+	var request GetBoardVersionRequestObject
+
+	request.Uid = uid
+	request.N = n
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBoardVersion(ctx, request.(GetBoardVersionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoardVersion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardVersionResponseObject); ok {
+		if err := validResponse.VisitGetBoardVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiffBoardVersions operation middleware
+func (sh *strictHandler) DiffBoardVersions(w http.ResponseWriter, r *http.Request, uid string, n int64, other int64) {
+	var request DiffBoardVersionsRequestObject
+
+	request.Uid = uid
+	request.N = n
+	request.Other = other
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiffBoardVersions(ctx, request.(DiffBoardVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiffBoardVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiffBoardVersionsResponseObject); ok {
+		if err := validResponse.VisitDiffBoardVersionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

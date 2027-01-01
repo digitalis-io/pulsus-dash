@@ -59,7 +59,7 @@ func (q *Queries) BoardLinkRows(ctx context.Context, arg BoardLinkRowsParams) ([
 }
 
 const goneLinks = `-- name: GoneLinks :many
-SELECT board_uid, panel_id, source_board_version, source_query_hash FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2 AND board_gone
+SELECT board_uid, panel_id, source_board_version, source_query_hash, board_gone_id FROM alert_rule_links WHERE org_id = $1 AND rule_id = $2 AND board_gone
 `
 
 type GoneLinksParams struct {
@@ -72,9 +72,10 @@ type GoneLinksRow struct {
 	PanelID            string
 	SourceBoardVersion int64
 	SourceQueryHash    []byte
+	BoardGoneID        pgtype.UUID
 }
 
-// The links of a rule that are marked, with the source each was made with.
+// The links of a rule that are marked, with the source each was made with, and the board it was made for, null when nobody knows.
 func (q *Queries) GoneLinks(ctx context.Context, arg GoneLinksParams) ([]GoneLinksRow, error) {
 	rows, err := q.db.Query(ctx, goneLinks, arg.OrgID, arg.RuleID)
 	if err != nil {
@@ -89,6 +90,7 @@ func (q *Queries) GoneLinks(ctx context.Context, arg GoneLinksParams) ([]GoneLin
 			&i.PanelID,
 			&i.SourceBoardVersion,
 			&i.SourceQueryHash,
+			&i.BoardGoneID,
 		); err != nil {
 			return nil, err
 		}
@@ -172,18 +174,19 @@ func (q *Queries) LockLinkBoard(ctx context.Context, arg LockLinkBoardParams) er
 }
 
 const markGoneLinks = `-- name: MarkGoneLinks :exec
-UPDATE alert_rule_links SET board_gone = true WHERE org_id = $1 AND board_uid = $2::text AND NOT board_gone
+UPDATE alert_rule_links SET board_gone = true, board_gone_id = $1::uuid WHERE org_id = $2 AND board_uid = $3::text AND NOT board_gone
 `
 
 type MarkGoneLinksParams struct {
+	Board pgtype.UUID
 	OrgID pgtype.UUID
 	Uid   string
 }
 
-// The board of the uid is deleted: the links there are were made for it. The caller holds the uid's link lock, so a link that is
-// made afterwards sees the deletion, and is meant for a board to come.
+// The board of the uid is deleted: the links there are were made for it, which is board unless nobody knows. The caller holds the uid's link
+// lock, so a link that is made afterwards sees the deletion, and is meant for a board to come.
 func (q *Queries) MarkGoneLinks(ctx context.Context, arg MarkGoneLinksParams) error {
-	_, err := q.db.Exec(ctx, markGoneLinks, arg.OrgID, arg.Uid)
+	_, err := q.db.Exec(ctx, markGoneLinks, arg.Board, arg.OrgID, arg.Uid)
 	return err
 }
 

@@ -282,7 +282,8 @@ func (q *listAsk) logLabels(ctx context.Context) (*rowList, error) {
 // sampled is what was counted of a sample of the lines of a query: the one that the log page shows (T07-033), if it is there.
 func (q *listAsk) sampled(ctx context.Context, text string) (*fieldsCounted, time.Time, error) {
 	a, s, rest := q.p.a, q.logs.lines, q.restKey(q.exact, "log "+"sample", text)
-	v, at, ok := a.counted.get(key(q.rc, "fields", q.logs.rules, s.key(), text), s.counting())
+	k := key(q.rc, "fields", q.logs.rules, s.key(), text)
+	v, at, ok := a.counted.get(k, s.counting())
 	if failed, is := v.(uncounted); ok && is {
 		return nil, at, stopped(failed.err, at.Add(s.counting()))
 	}
@@ -290,23 +291,39 @@ func (q *listAsk) sampled(ctx context.Context, text string) (*fieldsCounted, tim
 		if err := q.pause(rest); err != nil || !q.wait {
 			return nil, at, cmp.Or(err, errNotRead)
 		}
-		var err error
-		v, at, err = a.countedOnce(ctx, q.rc, s, "fields", []string{text}, func(ctx context.Context) (any, int, error) {
-			if q.begins(rest) != nil { // somebody else has just learned that; it isn't for the page, which would keep it
-				return nil, 0, pulsusdb.NewError(pulsusdb.KindBusy)
+		count := func(ctx context.Context) (any, int, error) {
+			_ = q.begins(rest) // a pause that came just now doesn't count for the page, which may wait for this run
+			x, err := a.sampleOf(ctx, q.t, logplan.Planned{Query: text, Class: logplan.Classify(text)}, s)
+			lctx := ctx
+			if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) { // all its reads together, one after the other: that says little of the source
+				lctx, err = context.WithoutCancel(ctx), errNoLongPlace
 			}
-			sctx, cancel := context.WithTimeout(ctx, a.within*3/4) // who asks gets an answer before their own time is over
-			defer cancel()
-			x, err := a.sampleOf(sctx, q.t, logplan.Planned{Query: text, Class: logplan.Classify(text)}, s)
-			if err != nil && sctx.Err() != nil && ctx.Err() == nil { // all its reads together, one after the other: that says little of the source
-				err = errNoLongPlace
-			}
-			if err = q.learn(ctx, rest, false, tooLateOr(ctx, err)); err != nil {
+			if err = q.learn(lctx, rest, false, tooLateOr(ctx, err)); err != nil {
 				return nil, 0, err
 			}
 			c := countFields(x)
 			return c, c.size(), nil
-		})
+		}
+		// The run has the time that the page's own would have, as the page may get what it finds. Only the list stops waiting, before its own time is over.
+		done := make(chan error, 1)
+		var got any
+		var since time.Time
+		go func() {
+			done <- a.caught(ctx, func() (err error) {
+				got, since, err = a.countedOnce(ctx, q.rc, s, "fields", []string{text}, count)
+				return err
+			})
+		}()
+		late := time.NewTimer(a.sampleIn)
+		defer late.Stop()
+		var err error
+		select {
+		case err = <-done:
+			v, at = got, since
+		case <-late.C:
+			a.flights.stay(k)
+			return nil, at, errGoesOn
+		}
 		if err != nil {
 			return nil, at, stopped(err, a.q.now().Add(s.counting()))
 		}
@@ -443,7 +460,7 @@ func (q *listAsk) ofLines(ctx context.Context, k, what string, parts []string, p
 
 // readCounts reads the lines of each value; of all together, under "", where by is none.
 func (q *listAsk) readCounts(ctx context.Context, text, by string) (found, error) {
-	ctx, cancel := context.WithTimeout(ctx, valuesTimeout)
+	ctx, cancel := context.WithTimeout(ctx, q.p.a.lines.values)
 	defer cancel()
 	rs, err := q.p.a.q.d.PulsusDB.LogQuery(ctx, q.rc, pulsusdb.LogInstantQuery{Query: text, At: time.UnixMilli(q.logs.lines.to)})
 	if kindOf(err) == pulsusdb.KindQueryInvalid { // such as more values than it gives: it would be so each time

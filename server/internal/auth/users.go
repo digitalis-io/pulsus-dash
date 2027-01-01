@@ -588,7 +588,7 @@ func (s *Service) replacePassword(ctx context.Context, by core.Actor, p *proof, 
 
 // Leavers is what becomes of the Personal boards of a disabled user, in the transaction of the change (boards.Service).
 type Leavers interface {
-	ShareLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (core.AreaShared, error)
+	ShareLeaver(ctx context.Context, tx *store.OrgTx, by core.Actor, u core.User) (core.AreaShared, error)
 	DeleteLeaver(ctx context.Context, tx *store.OrgTx, u core.User) (int64, error)
 }
 
@@ -598,7 +598,7 @@ func (s *Service) ShareBoards(ctx context.Context, by core.Actor, l Leavers, id 
 	var a core.AreaShared
 	v, err := s.leaver(ctx, by, id, etag, func(ctx context.Context, tx *store.OrgTx, u core.User) error {
 		var err error
-		if a, err = l.ShareLeaver(ctx, tx, u); err != nil {
+		if a, err = l.ShareLeaver(ctx, tx, by, u); err != nil {
 			return err
 		}
 		return audit(ctx, tx, by, "user.boards_share", u.ID, requestID, map[string]any{"folder": a.Folder, "boards": a.Boards})

@@ -16,8 +16,13 @@ INSERT INTO boards (org_id, id, uid, folder_id, title, head_version, etag, tags,
 VALUES ($1, $2, $3, $4, $5, 1, sqlc.arg(etag)::bigint, sqlc.arg(tags)::text[], 1) ON CONFLICT (org_id, uid) DO NOTHING RETURNING id;
 
 -- name: InsertBoardVersion :exec
-INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source)
-VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), sqlc.narg(message), $8);
+-- audience: system
+-- private: written in the Personal area of a person, not in the local principal's, which is everybody's (T11-031). The database says it, so that no
+-- writer can forget. The caller holds the board's row, or has just made it in a folder it holds.
+INSERT INTO board_versions (org_id, board_id, version, spec, schema_version, content_hash, author_kind, author_id, message, source, changes, restored_from, private)
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.narg(author_id), sqlc.narg(message), $8, sqlc.narg(changes), sqlc.narg(restored_from),
+  (SELECT f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001' FROM boards b JOIN folders f ON f.org_id = b.org_id AND f.id = b.folder_id
+   WHERE b.org_id = $1 AND b.id = $2));
 
 -- name: BoardOfUID :one
 -- audience: viewer
@@ -54,8 +59,8 @@ WHERE org_id = $1 AND id = $2;
 
 -- name: SoftDeleteBoard :exec
 -- audience: system
--- The caller marks the links to the board (MarkGoneLinks).
-UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true WHERE org_id = $1 AND id = $2;
+-- The caller marks the links to the board (MarkGoneLinks) and writes the event (InsertBoardEvents).
+UPDATE boards SET deleted_at = now(), etag = etag + 1, links_gone = true, delete_event = sqlc.arg(event)::uuid WHERE org_id = $1 AND id = $2;
 
 -- name: RepairBoardTags :execrows
 -- audience: system

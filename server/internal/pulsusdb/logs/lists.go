@@ -128,4 +128,4 @@ func CountParsed(selector, stages string, rangeMs int64) (query string, ok bool)
 	return "", false
 }
 
-var aParser = regexp.MustCompile(`^\|\s*(?:json|logfmt|regexp|pattern|unpack)\b`)
+var aParser = regexp.MustCompile(`(?i)^\|\s*(?:json|logfmt|regexp|pattern|unpack)\b`)
