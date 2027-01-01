@@ -9,8 +9,12 @@ import type {
   BoardHistoryEvent,
   BoardRestore,
   BoardRestorePreview,
+  BoardReturn,
+  BoardReturned,
   BoardVersionInfo,
   BoardVersionList,
+  DeletedBoard,
+  DeletedBoardList,
 } from '../boardHistory';
 import { ApiError, type BoardSpec, type PanelSpec, type SaveResult } from '../types';
 
@@ -36,7 +40,8 @@ export type StubEntry =
       readonly restoredFrom?: number;
     })
   | (Happened & { readonly kind: 'move'; readonly from: StubPlace; readonly to: StubPlace })
-  | (Happened & { readonly kind: 'delete'; readonly from: StubPlace });
+  | (Happened & { readonly kind: 'delete'; readonly from: StubPlace })
+  | (Happened & { readonly kind: 'undelete'; readonly to: StubPlace });
 
 /** What the history reads of the stub's boards. */
 export interface StubBoards {
@@ -56,6 +61,9 @@ export interface StubBoards {
   isPrivate(uid: string): boolean;
   /** The file that a version was imported from. */
   importName(uid: string, version: number): Promise<string | undefined>;
+  /** The last deleted first. */
+  deleted(): readonly DeletedBoard[];
+  bringBack(uid: string, how: BoardReturn): Promise<BoardReturned>;
   /** Saves it as a restore of version `from`. */
   restore(
     uid: string,
@@ -390,6 +398,17 @@ export class StubBoardHistory implements BoardHistoryApi {
     return this.boards.restore(uid, etag, then.spec, n, how.message);
   }
 
+  deleted(q: string, _cursor?: string, signal?: AbortSignal): Promise<DeletedBoardList> {
+    signal?.throwIfAborted();
+    const all = this.boards.deleted();
+    const items = all.filter((b) => b.title.toLowerCase().includes(q.toLowerCase()));
+    return Promise.resolve(structuredClone({ items }));
+  }
+
+  bringBack(uid: string, how: BoardReturn): Promise<BoardReturned> {
+    return this.boards.bringBack(uid, how);
+  }
+
   /** It was live when the board came to Shared. */
   private async seen(uid: string, n: number): Promise<boolean> {
     const { events } = await this.past(uid);
@@ -440,8 +459,8 @@ export class StubBoardHistory implements BoardHistoryApi {
           version: e.version,
           at: e.at,
           author,
-          ...place('from', e.from),
-          ...(e.kind === 'move' ? place('to', e.to) : {}),
+          ...('from' in e ? place('from', e.from) : {}),
+          ...('to' in e ? place('to', e.to) : {}),
         });
         continue;
       }

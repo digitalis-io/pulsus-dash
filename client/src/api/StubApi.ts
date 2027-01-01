@@ -51,6 +51,7 @@ import type { StubContacts } from './stub/contacts';
 import type { StubTokens } from './stub/tokens';
 import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
+import type { BoardReturn, BoardReturned, DeletedBoard } from './boardHistory';
 import type { StubBoardHistory, StubEntry, StubPlace } from './stub/boardHistory';
 import type { StubSavedQueries } from './stub/savedQueries';
 import type { StubEvents } from './stub/events';
@@ -551,6 +552,8 @@ export class StubApi implements Api {
   private readonly journal: StubEntry[] = [];
   /** Deleted boards: a link to one is unlinked `boardDeleted` (#674). */
   private readonly deletedBoards = new Map<string, Board>();
+  /** Where each was, and when it went. `way`: the titles then. */
+  private readonly graves = new Map<string, { folder: string; way: string[]; at: string }>();
 
   constructor(seed: StubSeed = defaultSeed, now: () => number = Date.now) {
     void loadPlanners();
@@ -726,7 +729,9 @@ export class StubApi implements Api {
   deleteFolder(tenant: string, uid: string): Promise<FolderDeleted> {
     return settle(() => {
       this.checkTenant(tenant);
-      return this.noteMoves(() => this.folders.remove(uid));
+      const gone = this.noteMoves(() => this.folders.remove(uid));
+      for (const g of this.graves.values()) if (g.folder === uid) g.folder = gone.parent;
+      return gone;
     });
   }
 
@@ -779,8 +784,66 @@ export class StubApi implements Api {
       this.boards.splice(this.boards.indexOf(b), 1);
       const from = this.folders.placeOf(uid);
       this.journal.push({ ...this.noted(b), kind: 'delete', from });
+      const folder = this.folders.folderOf(uid);
+      const way = this.folders.wayTo(folder)?.titles ?? [];
+      this.graves.set(uid, { folder, way, at: this.stamp() });
       this.folders.place(uid, ROOT_FOLDER);
       this.deletedBoards.set(uid, b);
+    });
+  }
+
+  /** As the server's; no board here is private by itself, and no uid is given away. */
+  private deletedRows(): DeletedBoard[] {
+    const { id, name } = this.seed.session.user;
+    return [...this.graves]
+      .map(([uid, { folder, way, at }]): DeletedBoard => {
+        const { area, titles } = this.folders.wayTo(folder) ?? { area: 'shared', titles: [] };
+        return {
+          uid,
+          title: this.deletedBoards.get(uid)?.title ?? '',
+          folder,
+          place: titles,
+          area,
+          private: false,
+          ...(way.length > titles.length ? { folderGone: way } : {}),
+          linkTaken: false,
+          deletedAt: at,
+          deletedBy: { kind: 'user', id, name },
+        };
+      })
+      .reverse();
+  }
+
+  private bringBack(uid: string, how: BoardReturn): Promise<BoardReturned> {
+    return settle(() => {
+      const b = this.deletedBoards.get(uid);
+      const row = this.deletedRows().find((r) => r.uid === uid);
+      if (b === undefined || row === undefined)
+        throw new ApiError('notFound', 'stub: no such board');
+      const folder = how.folder ?? row.folder;
+      this.folders.checkBoardFolder(folder);
+      const to = this.folders.wayTo(folder);
+      if (to?.area !== row.area)
+        throw new ApiError('invalid', 'stub: a folder of the other area', {
+          fields: [{ pointer: '/folder', messageKey: 'boards.folder.area' }],
+        });
+      this.graves.delete(uid);
+      this.deletedBoards.delete(uid);
+      b.etag = String(Number(b.etag) + 1);
+      this.boards.push(b);
+      this.folders.place(uid, folder);
+      this.journal.push({ ...this.noted(b), kind: 'undelete', to: this.folders.placeOf(uid) });
+      const { title, version, etag } = b;
+      return {
+        uid,
+        title,
+        version,
+        etag,
+        folder,
+        place: to.titles,
+        changed: true,
+        linkTaken: false,
+      };
     });
   }
 
@@ -1566,6 +1629,8 @@ export class StubApi implements Api {
         },
         isPrivate: (uid) => this.folders.private && this.folders.isPersonal(uid),
         importName: async (uid, version) => (await this.imports)?.nameOf(uid, version),
+        deleted: () => this.deletedRows(),
+        bringBack: (uid, how) => this.bringBack(uid, how),
         restore: (uid, etag, spec, from, message) =>
           this.saveBoard(this.seed.session.tenants[0]?.slug ?? '', uid, etag, spec, message, from),
       });

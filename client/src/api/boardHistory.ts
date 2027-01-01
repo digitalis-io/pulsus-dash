@@ -20,6 +20,11 @@ export type BoardRestorePreview = Readonly<S['BoardRestorePreview']>;
 /** An alert rule that would lose its panel, or differ from it. */
 export type RestoredRule = Readonly<S['RestoredRule']>;
 export type BoardRestore = Readonly<S['BoardRestore']>;
+/** A row of the deleted boards: `uid` is the one it has now, `folder` where it would come back to. */
+export type DeletedBoard = Readonly<S['DeletedBoard']>;
+export type DeletedBoardList = Readonly<S['DeletedBoardList']>;
+export type BoardReturn = Readonly<S['BoardReturn']>;
+export type BoardReturned = Readonly<S['BoardReturned']>;
 
 /** No answer came, or none that says anything: what was asked for may be done. Every other error is a refusal. */
 export const isUnanswered = (e: unknown): boolean =>
@@ -36,4 +41,8 @@ export interface BoardHistoryApi {
    * since, `conflict` with a hint (`private`, `version_unreadable`), `invalid`, `notFound`.
    */
   restore(uid: string, version: number, etag: string, how: BoardRestore): Promise<SaveResult>;
+  /** The boards that the reader may bring back, the last deleted first, 50 at a time. `q`: a part of the title, '' for all. */
+  deleted(q: string, cursor?: string, signal?: AbortSignal): Promise<DeletedBoardList>;
+  /** Errors: `invalid` with `/folder`, `notFound`, `conflict` with the hint `not_deleted` or `private`. */
+  bringBack(uid: string, how: BoardReturn): Promise<BoardReturned>;
 }

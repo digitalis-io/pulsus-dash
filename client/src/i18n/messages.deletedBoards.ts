@@ -1,0 +1,49 @@
+/** The strings of the deleted boards (SRF-092), loaded with their page. {title} is a board's name, {to} the way to a folder. */
+export const deletedBoardsMessages = {
+  list: 'Deleted boards, the last deleted first',
+  search: 'Search deleted boards',
+  hint: 'Type to find a deleted board',
+  loading: 'Loading the deleted boards…',
+  failed: 'The deleted boards can’t be read now.',
+  none: 'No deleted boards',
+  'none.hint': 'A board that somebody deletes is listed here, and can be brought back from here.',
+  nothing: 'No deleted board is called “{q}”',
+  older: 'Show older',
+  'older.failed': 'Older ones can’t be read now.',
+  'older.changed': 'The list has changed meanwhile. Read it again from the start.',
+  again: 'Try again',
+  'col.place': 'Was in',
+  'col.at': 'Deleted',
+  'col.by': 'Deleted by',
+
+  // A row.
+  'place.gone': 'Folder is gone',
+  'place.back': 'Back in',
+  'link.taken': 'Link is taken',
+  'link.taken.why': 'Its old link opens another board now. This one gets a new link.',
+  'link.taken.opens': 'Its old link opens “{title}” now. This one gets a new link.',
+  'link.new': 'New link',
+  private: 'Only you see it',
+  open: 'Open',
+  back: 'Bring back',
+  'back.ask': 'Bring back…',
+
+  // What was done, and what went wrong.
+  done: '“{title}” is back in {to}',
+  'not.deleted': '“{title}” isn’t deleted any more',
+  gone: '“{title}” isn’t there any more',
+  forbidden: 'You may not edit boards any more, so “{title}” did not come back',
+  refused: '“{title}” did not come back: the server refused it',
+  unsure: 'No answer came: “{title}” may be back or not. You can press again.',
+  'not.back': '“{title}” did not come back. Try again.',
+
+  // The dialog.
+  title: 'Bring back “{title}”',
+  'folder.gone': 'Its folder “{folder}” was deleted. Where should the board go?',
+  'folder.around': 'Its folder “{folder}” was deleted. It comes back into {to}.',
+  to: 'Bring back to',
+  make: 'Make the folder “{folder}” again in {to}',
+  show: 'Bring back and show it',
+  'private.ask':
+    'It was deleted in Personal, and only you see it. Everyone in the organisation will see it.',
+} as const;

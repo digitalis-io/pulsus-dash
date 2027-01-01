@@ -230,6 +230,22 @@ export class StubFolders {
     return at === PERSONAL_FOLDER ? { area: 'personal' } : { area: 'shared', titles };
   }
 
+  /** The titles on the way to a folder; null: it isn't there. */
+  wayTo(folder: string): { readonly area: StubPlace['area']; readonly titles: string[] } | null {
+    if (!this.exists(folder)) return null;
+    const titles: string[] = [];
+    let at = folder;
+    for (let f = this.byUid.get(at); f !== undefined; f = this.byUid.get(at)) {
+      titles.unshift(f.title);
+      at = f.parent;
+    }
+    return { area: at === PERSONAL_FOLDER ? 'personal' : 'shared', titles };
+  }
+
+  folderOf(board: string): string {
+    return this.boards.get(board) ?? ROOT_FOLDER;
+  }
+
   /** The title of the folder `board` is in. */
   titleOf(board: string): string {
     return this.byUid.get(this.boards.get(board) ?? ROOT_FOLDER)?.title ?? 'Root';

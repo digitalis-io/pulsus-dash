@@ -70,4 +70,19 @@ describe('the history of a board over HTTP', () => {
     expect(e).not.toBeInstanceOf(BoardConflictError);
     expect(e).toMatchObject({ kind: 'conflict', detail: { hint } });
   });
+
+  it('lists the deleted boards by a part of the title, and brings one back with a body', async () => {
+    const { api, asked, sent } = answering(200, { items: [] });
+    await api.deleted('');
+    await api.deleted('a b', 'c1');
+    await api.bringBack('b 1', {});
+    await api.bringBack('b', { folder: 'f', showPrivate: true });
+    expect(asked).toEqual([
+      '/api/dash/v1/deleted-boards',
+      '/api/dash/v1/deleted-boards?q=a%20b&cursor=c1',
+      '/api/dash/v1/deleted-boards/b%201/restore',
+      '/api/dash/v1/deleted-boards/b/restore',
+    ]);
+    expect(sent.map((x) => x.body)).toEqual([{}, { folder: 'f', showPrivate: true }]);
+  });
 });

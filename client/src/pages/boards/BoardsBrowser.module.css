@@ -192,6 +192,36 @@
   width: 26%;
 }
 
+/* Deleted boards: the button at the end has words. */
+.table[data-deleted] .name {
+  width: 32%;
+}
+
+.table[data-deleted] .actions {
+  width: calc(var(--space-16) * 2);
+}
+
+/* Without the glyph's own gap to its words. */
+.was {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.was > .way {
+  display: flex;
+  min-width: 0;
+}
+
+.way > .last {
+  min-width: 0;
+}
+
+.way > :first-child {
+  margin-right: var(--space-2);
+}
+
 .cell {
   display: flex;
   align-items: center;
@@ -331,6 +361,7 @@
   }
 
   .adders {
+    flex-wrap: wrap;
     width: 100%;
   }
 
@@ -347,13 +378,18 @@
   }
 
   .by,
-  .table[data-found] .date {
+  .table[data-found] .date,
+  .table[data-deleted] :is(.place, .date) {
     display: none;
   }
 
   .name,
   .table[data-found] .name {
     width: 50%;
+  }
+
+  .table[data-deleted] .name {
+    width: auto;
   }
 
   .place {
