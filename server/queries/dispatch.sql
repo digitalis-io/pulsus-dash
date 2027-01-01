@@ -35,7 +35,7 @@ INSERT INTO dispatch_state (org_id, enabled_at) VALUES ($1, $2);
 
 -- name: EpisodesByKeys :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
-  coalesce(a.muted_by, '')::text AS muted_by
+  coalesce(a.muted_by, '')::text AS muted_by, coalesce(a.unseen, '')::text AS unseen
 FROM notify_alerts a
 JOIN ROWS FROM (unnest(sqlc.arg(group_hashes)::bytea[]), unnest(sqlc.arg(alert_keys)::bytea[])) AS u(g, k)
   ON a.group_hash = u.g AND a.alert_key = u.k
@@ -45,7 +45,7 @@ ORDER BY a.alert_key, a.starts_at FOR UPDATE OF a;
 -- name: GroupEpisodes :many
 SELECT group_hash, alert_key, starts_at, state, rule_id, labels::text AS labels, ends_at, event_id, origin,
   coalesce(array_to_string(route_ids, ','), '')::text AS route_ids, coalesce(inhibited_by, '')::text AS inhibited_by,
-  coalesce(muted_by, '')::text AS muted_by, unmuted_at
+  coalesce(muted_by, '')::text AS muted_by, unmuted_at, coalesce(unseen, '')::text AS unseen
 FROM notify_alerts WHERE org_id = $1 AND group_hash = $2
 ORDER BY alert_key, starts_at FOR UPDATE;
 
@@ -54,8 +54,8 @@ ORDER BY alert_key, starts_at FOR UPDATE;
 -- route_ids are the copy's routes joined by "," ("" for a legacy copy, NULL). muted_bys is the mark that a new copy
 -- takes over from the alert's copies in other groups (ADR-0098); an existing one keeps its own.
 -- name: UpsertEpisodes :exec
-INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids, muted_by)
-SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ','), nullif(u.mb, '')
+INSERT INTO notify_alerts (org_id, group_hash, alert_key, starts_at, state, rule_id, labels, ends_at, event_id, origin, route_ids, muted_by, unseen)
+SELECT sqlc.arg(org_id)::uuid, u.g, u.k, u.s, u.st, u.r, u.l::jsonb, u.e, u.ev, u.o, string_to_array(nullif(u.ri, ''), ','), nullif(u.mb, ''), nullif(u.un, '')
 FROM ROWS FROM (
     unnest(sqlc.arg(group_hashes)::bytea[]),
     unnest(sqlc.arg(alert_keys)::bytea[]),
@@ -67,9 +67,11 @@ FROM ROWS FROM (
     unnest(sqlc.arg(event_ids)::bigint[]),
     unnest(sqlc.arg(origins)::timestamptz[]),
     unnest(sqlc.arg(route_ids)::text[]),
-    unnest(sqlc.arg(muted_bys)::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri, mb)
+    unnest(sqlc.arg(muted_bys)::text[]),
+    unnest(sqlc.arg(unseens)::text[])) AS u(g, k, s, st, r, l, e, ev, o, ri, mb, un)
 ON CONFLICT (org_id, group_hash, alert_key, starts_at) DO UPDATE SET state = EXCLUDED.state, labels = EXCLUDED.labels,
-  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids;
+  ends_at = EXCLUDED.ends_at, event_id = EXCLUDED.event_id, route_ids = EXCLUDED.route_ids,
+  unseen = EXCLUDED.unseen;
 
 -- name: DeleteEpisodes :exec
 DELETE FROM notify_alerts a
@@ -303,7 +305,7 @@ SELECT EXISTS (SELECT 1 FROM notify_groups WHERE org_id = sqlc.arg(org_id) AND n
 -- name: EpisodesByAlertKeys :many
 SELECT a.group_hash, a.alert_key, a.starts_at, a.state, a.rule_id, a.labels::text AS labels, a.ends_at, a.event_id, a.origin,
   coalesce(array_to_string(a.route_ids, ','), '')::text AS route_ids, coalesce(g.receiver_ref, '@default')::text AS ref,
-  coalesce(a.muted_by, '')::text AS muted_by
+  coalesce(a.muted_by, '')::text AS muted_by, coalesce(a.unseen, '')::text AS unseen
 FROM notify_alerts a JOIN notify_groups g ON g.org_id = a.org_id AND g.group_hash = a.group_hash
 WHERE a.org_id = sqlc.arg(org_id) AND a.alert_key = ANY(sqlc.arg(alert_keys)::bytea[])
 ORDER BY a.alert_key, a.starts_at, a.group_hash FOR UPDATE OF a;
@@ -444,3 +446,7 @@ WHERE e.org_id = sqlc.arg(org_id) AND e.kind = 'transition' AND e.rule_id IS NOT
   AND EXISTS (SELECT 1 FROM notify_alerts a WHERE a.org_id = sqlc.arg(org_id) AND a.ends_at IS NULL
     AND a.alert_key = uuid_send(e.rule_id) || e.labels_hash)
 ORDER BY e.id LIMIT 1;
+
+-- GroupKeyOf is the key of a group (no row: there is no such group).
+-- name: GroupKeyOf :many
+SELECT group_key FROM notify_groups WHERE org_id = sqlc.arg(org_id) AND group_hash = sqlc.arg(group_hash);

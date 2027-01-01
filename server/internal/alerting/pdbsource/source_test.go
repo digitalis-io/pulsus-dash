@@ -201,6 +201,40 @@ func TestChangePast(t *testing.T) {
 	}
 }
 
+// TestCountsLines (T16-003, T27-002): the answer says whether its query counts log lines, so that a series without a sample is 0; and for a change it
+// has the series that had lines then and have none now. A PromQL rate is no such query, though it reads like one, nor is what only may be one.
+func TestCountsLines(t *testing.T) {
+	now := strconv.FormatInt(tick.UnixNano(), 10)
+	u := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		if at := r.Form.Get("time"); at == now || at == strconv.FormatInt(tick.Unix(), 10) {
+			reply(w, 200, emptyVector)
+			return
+		}
+		reply(w, 200, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"job":"a"},"value":[1767225600,"5"]}]}}`)
+	})
+	src, _ := source(promplan.StaticTypes{})
+	for _, c := range []struct {
+		lang, text string
+		want       bool
+	}{
+		{"logql", `sum by (job) (count_over_time({app="x"} |= "error" [5m]))`, true},
+		{"logql", `topk(5, sum by (job) (rate({app="x"}[5m])))`, false},
+		{"logql", `avg_over_time({app="x"} | unwrap ms [5m])`, false},
+		{"logql", `100 - count_over_time({app="x"}[5m])`, false},
+		{"promql", `rate(errors_total[5m])`, false},
+	} {
+		s := changeSpec(c.text)
+		s.Queries[0].Lang = c.lang
+		a, err := src.Eval(ctxWithin(t, 5*time.Second), ruleOf(t, s, u.URL), tick)
+		if err != nil || a.Counts != c.want || len(a.Series) != 0 {
+			t.Errorf("%s: %+v, %v; want counts %v and no series", c.text, a, err, c.want)
+		}
+		if len(a.PastOnly) != 1 || a.PastOnly[0].Labels[0].Value != "a" || a.PastOnly[0].Past == nil || *a.PastOnly[0].Past != 5 {
+			t.Errorf("%s: the series of then: %+v, want a with 5", c.text, a.PastOnly)
+		}
+	}
+}
+
 // logSink collects JSON log records.
 type logSink struct {
 	mu  sync.Mutex

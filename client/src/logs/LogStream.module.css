@@ -20,6 +20,24 @@
   padding-bottom: var(--space-2);
 }
 
+/* In the head of a page's box: one line, whose filter gives way. */
+.toolbar[data-in-head] {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-bottom: 0;
+  white-space: nowrap;
+}
+
+.toolbar[data-in-head] > * {
+  flex-shrink: 0;
+}
+
+.toolbar[data-in-head] > [data-log-filter] {
+  flex: 0 1 calc(var(--space-16) * 2.5);
+  min-width: var(--space-16);
+}
+
 /* On a phone: Show and Display, and for lines the filter below them. */
 .toolbar[data-compact] {
   justify-content: space-between;
@@ -764,11 +782,11 @@
 }
 
 /* There each row has its level's colour at its edge, and what went wrong its light over the row, as rules and events have. */
-.root[data-parts] .gutter {
+.gutter {
   padding-left: var(--space-1);
 }
 
-.root[data-parts] .gutter::before {
+.gutter::before {
   position: absolute;
   top: var(--log-gap, 0);
   bottom: 0;
@@ -778,12 +796,11 @@
   content: '';
 }
 
-.root[data-parts] .row[data-selected] .gutter::before {
+.row[data-selected] .gutter::before {
   background: var(--focus);
 }
 
-.root[data-parts]
-  .row:is([data-level='critical'], [data-level='error'], [data-level='warn']):not(
+.row:is([data-level='critical'], [data-level='error'], [data-level='warn']):not(
     [data-log-hit]
   )::after {
   position: absolute;
@@ -795,17 +812,16 @@
   pointer-events: none;
 }
 
-.root[data-parts] .row[data-level='warn']:not([data-log-hit])::after {
+.row[data-level='warn']:not([data-log-hit])::after {
   opacity: var(--opacity-tint-card);
 }
 
-.root[data-parts] .row[data-selected]:not([data-log-hit])::after {
+.row[data-selected]:not([data-log-hit])::after {
   display: none;
 }
 
 /* On light the tints are fainter and words of an error keep the text's colour, so that all of it can be read (4.5:1). */
 :global(:root[data-theme='light'])
-  .root[data-parts]
   .row:is([data-level='critical'], [data-level='error']):not([data-log-hit])::after {
   opacity: var(--opacity-tint-header);
 }

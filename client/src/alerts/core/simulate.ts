@@ -24,6 +24,8 @@ import {
   flapCount,
   newInstance,
   step,
+  toldData,
+  toldUnseen,
 } from './step';
 import type { ShardRange } from '../sim/types';
 import type { CoreRule, InstanceState, Result, Transition } from './types';
@@ -45,6 +47,8 @@ export interface BacktestData {
   readonly truncated: boolean;
   /** Ticks before the window, read only by burn windows (#684 §3.2); absent is 0. */
   readonly lead?: number;
+  /** The query counts log lines: without a sample a series is certainly 0 (`CoreRule.counts`). */
+  readonly counts?: true;
 }
 
 /** One instance's records: `series` is the series index, −1 the placeholder. */
@@ -74,7 +78,7 @@ const BLOCK = 64;
 interface ChangeArrays {
   /** Go's `holds` arithmetic: d, or d / |past| × 100 in percent mode. */
   readonly q: Float64Array;
-  /** 0 where the condition is false whatever `by`: no point, no past, or past 0 in percent mode. */
+  /** 1: `q` decides. Else the condition is false for a new alert; 0: one that fired may be held or go on (`unknown`, `fromNothing`). */
   readonly ok: Uint8Array;
   readonly qmin: Float64Array;
   readonly qmax: Float64Array;
@@ -102,6 +106,9 @@ export interface Prepared {
   /** The change arrays by op and mode, built on first use. */
   readonly change: Map<string, readonly ChangeArrays[]>;
 }
+
+/** `ok` of a tick whose change has no size and isn't met, for any alert. */
+const KNOWN_FALSE = 2;
 
 /** A series outside a shard has no blocks. */
 const NO_FULL = new Uint8Array(0);
@@ -200,6 +207,8 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
         const d = op === 'decrease' ? past - v : v - past;
         if (!percent) x = d;
         else if (past !== 0) x = (d / Math.abs(past)) * 100;
+        // Inf since Inf, and up from 0 or ±Inf, are decided by whether the alert fired (ok 0).
+        if (Number.isNaN(x) && d <= 0) ok[i] = KNOWN_FALSE;
       }
       if (Number.isNaN(x)) {
         allOk[b] = 0;
@@ -344,6 +353,11 @@ function condAt(tr: Track, i: number): boolean {
   return v !== null && holdsValue(tr, v[i] ?? NaN);
 }
 
+/** Whether a present tick i is another for an alert that fired than for the others (`unknown`, `fromNothing`). */
+function muteAt(tr: Track, i: number): boolean {
+  return tr.change !== null && tr.change.ok[i] === 0;
+}
+
 /**
  * The condition on every tick of block b when all are present and it is the same; else null. A
  * range with low > high has no value inside.
@@ -377,12 +391,16 @@ function uniformAt(tr: Track, b: number): boolean | null {
 const NO_SERIES: Result = { kind: 'noSeries', value: 0 };
 const PLACEHOLDER_VALUE: Result = { kind: 'value', value: NaN };
 
-/** Series k's input at tick i (it exists): its value and past, or noSeries. */
+/** The rule as the data's query makes it (`BacktestData.counts`). */
+const ruleFor = (d: BacktestData, rule: CoreRule): CoreRule =>
+  d.counts === true ? { ...rule, counts: true } : rule;
+
+/** Series k's input at tick i (it exists): its value, or noSeries, and its past. */
 function seriesInput(d: BacktestData, k: number, i: number): Result {
   const s = d.series[k];
   const v = s?.values[i] ?? NaN;
-  if (Number.isNaN(v)) return NO_SERIES;
   const past = s?.past?.[i] ?? NaN;
+  if (Number.isNaN(v)) return Number.isNaN(past) ? NO_SERIES : { ...NO_SERIES, past };
   return Number.isNaN(past) ? { kind: 'value', value: v } : { kind: 'value', value: v, past };
 }
 
@@ -393,7 +411,7 @@ function tickAtOrAfter(d: BacktestData, at: number, i: number): number {
 
 /** The next tick after i where the instance's data can change its step (§4.3 data events). */
 function nextData(tr: Track, i: number, n: number): number {
-  if (!presentAt(tr, i)) return i + 1;
+  if (!presentAt(tr, i) || muteAt(tr, i)) return i + 1;
   const c = condAt(tr, i);
   const v = tr.values;
   let j = i + 1;
@@ -457,7 +475,7 @@ function nextData(tr: Track, i: number, n: number): number {
         continue;
       }
     }
-    if (!presentAt(tr, j) || condAt(tr, j) !== c) return j;
+    if (!presentAt(tr, j) || muteAt(tr, j) || condAt(tr, j) !== c) return j;
     j++;
   }
   return n;
@@ -481,7 +499,12 @@ function nextEvent(
   i: number,
   rule: CoreRule,
 ): number {
-  if (st.notified !== st.state || st.notifiedFlags !== st.flags || st.notifiedData !== st.data) {
+  if (
+    st.notified !== st.state ||
+    st.notifiedFlags !== st.flags ||
+    st.notifiedData !== toldData(st) ||
+    st.notifiedUnseen !== toldUnseen(st)
+  ) {
     return i + 1;
   }
   let j = data;
@@ -555,7 +578,7 @@ export function simulateSeries(p: Prepared, rule: CoreRule, k: number): Transiti
   if (start < 0) return null;
   const d = p.data;
   const input = (i: number): Result => seriesInput(d, k, i);
-  return runEvents(d, seriesTrack(p, rule, k), start, input, rule);
+  return runEvents(d, seriesTrack(p, rule, k), start, input, ruleFor(d, rule));
 }
 
 /** The event-driven simulation of `rule` over prepared data (§4.3). */
@@ -608,7 +631,7 @@ export function simulateNaive(d: BacktestData, rule: CoreRule): Simulation {
     const [st, recs] = step(
       r.st,
       { t: x.t, result: x.result, silenced: false, maintenance: false },
-      rule,
+      ruleFor(d, rule),
     );
     r.st = st;
     r.records.push(...recs);

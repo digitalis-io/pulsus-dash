@@ -84,6 +84,42 @@ export function isLogCountQuery(text: string): boolean {
   return counted;
 }
 
+/** Vector functions whose series can go though their lines go on: one may just have left the first few. */
+const RANKING = new Set(['topk', 'bottomk']);
+
+/**
+ * Whether a series of the count `text` that has no sample is certainly 0 (T16-003): what an alert
+ * that fired is judged by, where a wrong 0 would close its incident. Stricter than
+ * `isLogCountQuery`, which only picks how a chart draws: no `topk` or `bottomk`, no arithmetic but
+ * `* number`, `number *` and `/ number` (without lines `100 - count` is 100), and nothing that the
+ * scanner can't read. The server's twin is `ZeroWithoutLines`; both read `wire/fixtures/logql/line-counts.json`.
+ */
+export function zeroWithoutLines(text: string): boolean {
+  if (!isLogCountQuery(text)) return false;
+  const toks = lexLogQL(text).filter(significant);
+  let depth = 0;
+  let bodyAt = -1;
+  for (let i = 0; i < toks.length; i++) {
+    const tok = toks[i] as Token;
+    if (tok.kind === 'error' || !tok.closed) return false;
+    if (tok.kind === 'lparen') depth += 1;
+    if (tok.kind === 'rparen') {
+      depth -= 1;
+      if (depth === bodyAt) bodyAt = -1;
+    }
+    if (bodyAt >= 0) continue;
+    const s = text.slice(tok.from, tok.to);
+    if (tok.kind === 'ident' && toks[i + 1]?.kind === 'lparen') {
+      if (RANKING.has(s)) return false;
+      if (COUNT_RANGE.has(s)) bodyAt = depth;
+    }
+    if (tok.kind !== 'arith') continue;
+    const by = toks[i + 1]?.kind === 'number';
+    if (!(s === '*' ? by || toks[i - 1]?.kind === 'number' : s === '/' && by)) return false;
+  }
+  return depth === 0;
+}
+
 /**
  * Each series on the grid `startMs + k·stepMs ≤ endMs`: its own samples where it has them, NaN at
  * every other grid point (a sample off the grid is kept in time order). A series already holding

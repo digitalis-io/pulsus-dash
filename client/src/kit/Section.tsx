@@ -31,6 +31,10 @@ export interface SectionProps extends Omit<
   readonly isToggleDisabled?: boolean;
   /** Its content fills its height and scrolls by itself. */
   readonly isFilled?: boolean;
+  /** … with room around it, as a chart has. */
+  readonly isPadded?: boolean;
+  /** A field over the title and the actions. */
+  readonly over?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -44,6 +48,8 @@ export function Section({
   onToggle,
   isToggleDisabled = false,
   isFilled = false,
+  isPadded = false,
+  over,
   children,
   ...rest
 }: SectionProps): JSX.Element {
@@ -55,6 +61,7 @@ export function Section({
       {...rest}
       data-collapsed={isFolded ? '' : undefined}
       data-filled={isFilled ? '' : undefined}
+      data-padded={isPadded ? '' : undefined}
       data-hue={hue}
       className={cx(styles['section'])}
     >
@@ -88,6 +95,9 @@ export function Section({
           )}
           {actions != null && actions !== false && (
             <div className={cx(styles['sectionActions'])}>{actions}</div>
+          )}
+          {over != null && over !== false && (
+            <div className={cx(styles['sectionOver'])}>{over}</div>
           )}
         </div>
       </div>

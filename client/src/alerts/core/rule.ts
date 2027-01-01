@@ -1,8 +1,8 @@
 /**
  * The core rule of a spec (#578 §3.1, T16-001): the TS twin of `rule.go`'s FromSpec. Links,
  * queries, labels, annotations, notify, vars, filters and fanOut are not read (ADR-0069 §6,
- * T16-030). An absent noData or error policy is alert, an absent keepFiringFor 0 and an absent
- * damping false. A kind or condition the core does not evaluate is `unsupported`; any other
+ * T16-030). An absent noData is ignore, an absent error policy alert, an absent keepFiringFor 0
+ * and an absent damping false. A kind or condition the core does not evaluate is `unsupported`; any other
  * unusable rule `invalid`.
  */
 import type { AlertRuleSpec, RuleCondition } from '../spec';
@@ -77,8 +77,8 @@ export function fromSpec(r: CoreRuleSpec): CoreRule {
     forMs,
     keepFiringMs,
     severity: severity satisfies Severity,
-    noData: policy('noData', r.noData),
-    error: policy('error', r.error),
+    noDataAlert: noDataAlert(r.noData),
+    error: policy(r.error),
     damping: r.damping === true,
   };
 }
@@ -214,10 +214,17 @@ function durationMs(field: string, d: string | undefined): number {
   return durationSeconds(d) * 1_000;
 }
 
-/** An optional NoData or Error policy; absent is alert. */
-function policy(field: string, p: string | undefined): Policy {
+/** Whether missing data is an alert: `alert`; absent is ignore. */
+function noDataAlert(v: string | undefined): boolean {
+  if (v === undefined || v === 'ignore') return false;
+  if (v !== 'alert') throw invalid(`noData ${JSON.stringify(v)}`);
+  return true;
+}
+
+/** An optional Error policy; absent is alert. */
+function policy(p: string | undefined): Policy {
   if (p === undefined) return 'alert';
   const v = POLICIES.find((x) => x === p);
-  if (v === undefined) throw invalid(`${field} policy ${JSON.stringify(p)}`);
+  if (v === undefined) throw invalid(`error policy ${JSON.stringify(p)}`);
   return v;
 }

@@ -23,7 +23,13 @@ type QuerySource interface {
 }
 
 // Answer is one tick's result of a rule's queries: one value per series.
-type Answer struct{ Series []Series }
+type Answer struct {
+	Series []Series
+	// Counts: the query counts log lines, and a series without a sample is certainly 0 (alertcore.CoreRule).
+	Counts bool
+	// PastOnly are, for a change condition, the series that had a value at t − over and have none now, with Past alone.
+	PastOnly []Series
+}
 
 // Series is one series of an answer: its labels, its value and, for a change condition, its value
 // at t − over (nil when unknown).

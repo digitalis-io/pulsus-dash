@@ -28,6 +28,8 @@ const (
 	checkpointEvery = 5 * time.Minute
 	// idleHold: an absent, fully idle instance is deleted after this long (alertcore.ResolvedHoldMs).
 	idleHold = alertcore.ResolvedHoldMs * time.Millisecond
+	// unseenHold: one whose alert ended unseen stays so much longer, to tell that it is fine when its data is back.
+	unseenHold = alertcore.UnseenHoldMs * time.Millisecond
 )
 
 // The mark statuses.
@@ -35,6 +37,8 @@ const (
 	statusOK     = "ok"
 	statusError  = "error"
 	statusNoData = "noData"
+	// statusNoLines: a count of log lines found none, which is 0, and the rule doesn't tell of missing data.
+	statusNoLines = "noLines"
 )
 
 // instKey identifies an instance in memory: the placeholder flag and the labels_hash. No series is
@@ -88,7 +92,7 @@ func settles(insts map[instKey]*instance) bool {
 	for _, in := range insts {
 		st := in.st
 		if stateOf(st.State) == alertcore.Paused || stateOf(st.Notified) != stateOf(st.State) || st.NotifiedFlags != st.Flags ||
-			dataOf(st.NotifiedData) != dataOf(st.Data) {
+			dataOf(st.NotifiedData) != st.ToldData() || st.NotifiedUnseen != st.ToldUnseen() {
 			return false
 		}
 	}
@@ -261,6 +265,12 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	status := statusOK
 	var inputs []input
 	known := len(insts) > 0
+	rule := r.Core
+	rule.Counts = ans.Counts
+	past := make(map[instKey]*float64, len(ans.PastOnly)) // the older values of the series that have none now
+	for _, s := range ans.PastOnly {
+		past[instKey{hash: hash8(keyhash.Labels(s.Labels))}] = s.Past
+	}
 	switch {
 	case paused:
 		for k, in := range insts {
@@ -271,9 +281,11 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 		status = statusNoData
 		if qerr != nil {
 			kind, status = alertcore.ResultError, statusError
+		} else if ans.Counts && !r.Core.NoDataAlert {
+			status = statusNoLines
 		}
 		for k, in := range insts {
-			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind}})
+			inputs = append(inputs, input{k: k, in: in, res: alertcore.Result{Kind: kind, Past: past[k]}})
 		}
 		if !known {
 			in, err := newInstance(r, nil, tick)
@@ -303,7 +315,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 			if seen[k] {
 				continue
 			}
-			res := alertcore.Result{Kind: alertcore.ResultNoSeries}
+			res := alertcore.Result{Kind: alertcore.ResultNoSeries, Past: past[k]}
 			if k.placeholder {
 				res = alertcore.Result{Kind: alertcore.ResultValue, Value: math.NaN()}
 			}
@@ -313,7 +325,7 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	out.next = make(map[instKey]*instance, len(inputs))
 	tms := tick.UnixMilli()
 	for _, x := range inputs {
-		if err := e.stepInstance(out, x, tms); err != nil {
+		if err := e.stepInstance(out, rule, x, tms); err != nil {
 			return nil, err
 		}
 	}
@@ -324,12 +336,12 @@ func (e *Evaluator) evalTick(j *job, ans Answer, qerr error, paused bool, starte
 	return out, nil
 }
 
-// stepInstance steps one instance and adds its rows to out (steps 3–6).
-func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
+// stepInstance steps one instance by rule, the rule's core with what the answer says of it, and adds its rows to out (steps 3–6).
+func (e *Evaluator) stepInstance(out *result, rule alertcore.CoreRule, x input, tms int64) error {
 	r, j := out.j.rule, out.j
 	tick := j.tick
 	prev := x.in.st
-	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, r.Core)
+	st, recs := alertcore.Step(prev, alertcore.TickInput{T: tms, Result: x.res}, rule)
 	ni := *x.in
 	ni.st, ni.force = st, false
 	relabelled := false
@@ -340,18 +352,20 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		relabelled = !bytes.Equal(ni.labelsJSON, x.in.labelsJSON)
 	}
 	var value *float64
-	if x.res.Kind == alertcore.ResultValue {
-		v := x.res.Value
+	if res := prev.Read(x.res, rule); res.Kind == alertcore.ResultValue {
+		v := res.Value
 		value = finite(&v)
 	}
 	first := len(out.b.Transitions)
 	if err := out.record(x.k, &ni, prev.Flags, st.ActiveAt, recs, tick, value); err != nil {
 		return err
 	}
-	// Retention (step 6): absent and fully idle for 15 min is deleted; any other outcome clears
+	// Retention (step 6): absent and fully idle for 15 min, or 7 days after an end that nobody saw, is deleted; any other outcome clears
 	// idle_since.
 	idle := x.absent && st.State == alertcore.Normal && st.Flags == 0 && st.Data != alertcore.DataError && st.AbsentSince == 0 &&
-		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.Data
+		st.Errors == 0 && st.Notified == st.State && st.NotifiedFlags == st.Flags && st.NotifiedData == st.ToldData() &&
+		st.NotifiedUnseen == st.ToldUnseen() &&
+		(!r.Core.NoDataAlert || st.Missed == 0) // else it is on its way to NoData
 	ni.idleSince = time.Time{}
 	if idle {
 		ni.idleSince = x.in.idleSince
@@ -360,7 +374,11 @@ func (e *Evaluator) stepInstance(out *result, x input, tms int64) error {
 		}
 	}
 	out.next[x.k] = &ni
-	if idle && len(recs) == 0 && !x.isNew && tick.Sub(ni.idleSince) >= idleHold {
+	hold := idleHold
+	if st.Unseen == alertcore.Firing {
+		hold = unseenHold
+	}
+	if idle && len(recs) == 0 && !x.isNew && tick.Sub(ni.idleSince) >= hold {
 		if out.deletes == nil {
 			out.deletes = map[[8]byte]instKey{}
 		}

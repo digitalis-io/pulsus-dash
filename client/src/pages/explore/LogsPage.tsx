@@ -5,8 +5,8 @@
  * Another query, range, order or tenant is a new key, so the reads before it are cancelled and can't answer any more.
  */
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useId, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useNavigate } from 'react-router';
 import { useSessionTenant } from '../../alerts/boardAlerts';
 import { useExploreAlerts } from '../../alerts/exploreAlerts';
 import { useCan } from '../../app/can';
@@ -61,7 +61,6 @@ import { t } from '../../i18n/t';
 import { InspectorHost } from '../../inspector/host';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { Icon } from '../../kit/Icon';
 import { inTextField } from '../../kit/inTextField';
 import { LinePartsContext, litOf } from '../../logs/lineParts';
 import { LineActionsContext, type LineActions } from '../../logs/lineActions';
@@ -69,27 +68,24 @@ import { leafAt, refOf } from '../../logs/lineField';
 import { nothingIn, useKeptEmpty } from '../../logs/useKeptEmpty';
 import { useKeptPager } from '../../logs/useKeptPager';
 import { useLogPager, useLogPagerState } from '../../logs/useLogPager';
-import { ContextSummary } from '../../shell/ContextSummary';
-import { CopyResult } from '../../shell/CopyResult';
 import { usePageTitle } from '../../shell/PageTitle';
-import { useCopyLink } from '../../shell/useCopyLink';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
 import { writeLogsParams, type LogsParams } from '../../state/logsParams';
 import { useExploreFilters } from '../../state/useExploreFilters';
 import { useLogsParams } from '../../state/useLogsParams';
 import { useTimeContext } from '../../state/useTimeContext';
-import { buildShareUrl, parseViewUrl } from '../../state/viewUrl';
 import { useFlat } from './ExploreAlerts';
-import browse from './browse/browse.module.css';
-import { PageSwitch } from './browse/PageSwitch';
+import { ExplorerLayout } from './browse/ExplorerLayout';
+import frame from './browse/frame.module.css';
+import { HUES } from './browse/hues';
+import { ListSection } from './browse/ListSection';
+import { focusRun } from './browse/QueryActions';
 import { ExploreFilters } from './ExploreFilters';
 import { FieldActions } from './logs/FieldActions';
-import { FieldsSheet } from './logs/FieldsSheet';
 import { LogFieldsRail } from './logs/LogFieldsRail';
 import { LogLinesCard } from './logs/LogLinesCard';
-import { LogQueryBar } from './logs/LogQueryBar';
-import styles from './logs/LogResults.module.css';
+import { LogAsked, LogText } from './logs/LogQueryBar';
 import type { LogSearchBoxHandle } from './logs/LogSearchBox';
 import { Message, NoLines, Places, SlowRead, Stopped, type Longer } from './logs/LogStates';
 import { LogVolumeCard } from './logs/LogVolumeCard';
@@ -136,12 +132,13 @@ function LogsView(): JSX.Element {
   const time = useTimeContext();
   const { window: win, dispatch, refreshEpoch, manualEpoch, search, timeZone } = time;
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const { params, saved, set } = useLogsParams();
   // The board's label filters, which the server applies to every selector (#193, T25-010).
   const exploreFilters = useExploreFilters();
   const { q, dir } = params;
   const narrow = useNarrow();
+  const statusId = useId();
+  const [findField, setFindField] = useState('');
 
   const editorRef = useRef<QueryEditorHandle>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
@@ -530,7 +527,7 @@ function LogsView(): JSX.Element {
   };
 
   const onEscape = useCallback(() => {
-    runButtonRef.current?.focus();
+    focusRun(runButtonRef);
   }, []);
   // The Inspector closes when Explore runs another query (T25-012); ✎ focuses the editor (T25-015).
   const originKey = useCallback(() => q, [q]);
@@ -612,19 +609,6 @@ function LogsView(): JSX.Element {
   const isTyped = useDraft(draft, (d) => d.trim() !== '');
   const isBoxed = useDraft(box, (d) => d !== '');
 
-  const link = useCopyLink();
-  const onCopyLink = () => {
-    const at = parseViewUrl(pathname, time.anchorMs, timeZone);
-    if (at === null) return;
-    link.copy(
-      buildShareUrl(
-        globalThis.location.origin,
-        { route: at.route, context: search },
-        { keepRelative: false, anchorMs: time.anchorMs, timeZone, rest: time.rest },
-      ),
-    );
-  };
-
   const mayAlert = useCan('alert.rule.write');
   const isLooking = everything === null && lookedAt === visit();
   const saidNow =
@@ -705,11 +689,10 @@ function LogsView(): JSX.Element {
   const unread =
     isApiError(runError, 'queryInvalid') &&
     (layout === 'series' ? cur?.series == null : shown.pager === pager);
-  // The column of the fields is there before the first answer, so its width is the run's from the start.
-  const side = !narrow && !counts && layout === 'streams' && !isStuck;
   const rail = (
     <LogFieldsRail
       key={tenant}
+      find={findField}
       fields={fields}
       ask={ask}
       draft={draft}
@@ -762,73 +745,38 @@ function LogsView(): JSX.Element {
         onEditQuery={onEditQuery}
         {...(mayAlert ? { onCreateAlert } : {})}
       >
-        <div
-          className={cx(styles['page'])}
-          data-tall={layout === 'streams' && !isStuck ? '' : undefined}
-        >
-          <PageSwitch page="logs" />
-          {/* The header says it too. */}
-          <div className={cx(styles['srOnly'])}>
-            <ContextSummary />
-          </div>
-          <ExploreFilters state={exploreFilters} />
-          <LogQueryBar
-            box={{ typed: box, onText: onBox, onSubmit: submit, known, answer: fields.answer, ask }}
-            boxRef={boxRef}
-            draft={draft}
-            onEdit={edit}
-            notices={
-              waits?.for === 'fields' &&
-              waits.visit === visit() &&
-              known === null &&
-              notices.length === 0
-                ? said(tl('box.waiting'))
-                : saidNow
-            }
-            onNear={onNear}
-            narrow={narrow}
-            over={savedQueries.line}
-            fields={
-              narrow &&
-              layout === 'streams' &&
-              !places && (
-                <Button
-                  data-fields-button=""
-                  onPress={() => {
-                    setSheet(true);
-                  }}
-                >
-                  <Icon name="sliders-horizontal" />
-                  {tl('fields')}
-                </Button>
-              )
-            }
-            saved={
-              <SavedButton
-                buttonRef={savedQueries.listRef}
-                onPress={savedQueries.onList}
-                onNear={nearList}
-              />
-            }
-            save={
-              savedQueries.onSave !== null && (
-                <SaveQueryButton
-                  buttonRef={savedQueries.saveRef}
-                  onPress={savedQueries.onSave}
-                  onNear={nearSave}
-                  isDisabled={!isTyped}
-                />
-              )
-            }
-            onUndo={
+        <ExplorerLayout
+          page="logs"
+          of={tenant}
+          given={<ExploreFilters state={exploreFilters} />}
+          title={t('explore.query.title')}
+          asked={
+            <LogAsked
+              box={{
+                typed: box,
+                onText: onBox,
+                onSubmit: submit,
+                known,
+                answer: fields.answer,
+                ask,
+              }}
+              boxRef={boxRef}
+              draft={draft}
+              onEdit={edit}
+              diagnostics={diagnostics}
+              place={`${everything ?? ''} ${String(lacksPlace(read))}`}
+              visit={visit}
+            />
+          }
+          actions={{
+            onUndo:
               query.canUndo || dirty
                 ? () => {
                     undo();
                     setNotices(NO_NOTICES);
                   }
-                : null
-            }
-            onClear={
+                : null,
+            onClear:
               isBoxed || dirty || (!empty && !isJustEverything)
                 ? () => {
                     setNotices(NO_NOTICES);
@@ -837,183 +785,218 @@ function LogsView(): JSX.Element {
                     box.set('');
                     if (!isFilled || dirty) query.clear('');
                   }
-                : null
-            }
-            onCreateAlert={
-              mayAlert
-                ? () => {
-                    onCreateAlert();
-                  }
-                : null
-            }
-            onCopyLink={onCopyLink}
-            copied={link.status === 'idle' ? null : <CopyResult {...link} />}
-            modules={modules}
-            q={q}
-            value={query.value}
-            place={`${everything ?? ''} ${String(lacksPlace(read))}`}
-            visit={visit}
-            source={source}
-            diagnostics={diagnostics}
-            onDraft={onDraft}
-            onRun={onRun}
-            onEscape={onEscape}
-            runReady={runReady}
-            status={
-              view.kind === 'ok' || (refused !== null && !byText) ? null : (
-                <>
-                  <QueryStatus
-                    // A shorter time doesn't help against too many streams.
-                    view={byText && view.kind === 'error' ? { ...view, narrow: false } : view}
-                    onNarrow={onNarrow}
-                  />
-                  {fix !== null && (
-                    <Button
-                      onPress={() => {
-                        runText(fix);
+                : null,
+            saved: (
+              <SavedButton
+                buttonRef={savedQueries.listRef}
+                onPress={savedQueries.onList}
+                onNear={nearList}
+              />
+            ),
+            save: savedQueries.onSave !== null && (
+              <SaveQueryButton
+                buttonRef={savedQueries.saveRef}
+                onPress={savedQueries.onSave}
+                onNear={nearSave}
+                isDisabled={!isTyped}
+              />
+            ),
+            alert: mayAlert
+              ? {
+                  on:
+                    q.trim() === ''
+                      ? null
+                      : () => {
+                          onCreateAlert();
+                        },
+                }
+              : undefined,
+            run: {
+              on: onRun,
+              isReady: runReady && dirty,
+              describedBy: statusId,
+              ref: runButtonRef,
+            },
+          }}
+          query={
+            <>
+              {savedQueries.line}
+              <LogText
+                id={statusId}
+                notices={
+                  waits?.for === 'fields' &&
+                  waits.visit === visit() &&
+                  known === null &&
+                  notices.length === 0
+                    ? said(tl('box.waiting'))
+                    : saidNow
+                }
+                onNear={onNear}
+                narrow={narrow}
+                modules={modules}
+                value={query.value}
+                source={source}
+                diagnostics={diagnostics}
+                onDraft={onDraft}
+                onRun={onRun}
+                onEscape={onEscape}
+                status={
+                  view.kind === 'ok' || (refused !== null && !byText) ? null : (
+                    <>
+                      <QueryStatus
+                        // A shorter time doesn't help against too many streams.
+                        view={byText && view.kind === 'error' ? { ...view, narrow: false } : view}
+                        onNarrow={onNarrow}
+                      />
+                      {fix !== null && (
+                        <Button
+                          onPress={() => {
+                            runText(fix);
+                          }}
+                        >
+                          {tl(bracket === null ? 'every.fix' : 'text.close')}
+                        </Button>
+                      )}
+                    </>
+                  )
+                }
+                editorRef={editorRef}
+              />
+            </>
+          }
+          pick={
+            counts || layout !== 'streams' || places
+              ? null
+              : {
+                  label: tl('fields'),
+                  isOpen: sheet,
+                  onOpenChange: setSheet,
+                  lists: (
+                    <ListSection
+                      hue={HUES.label}
+                      title={tl('fields')}
+                      search={{
+                        value: findField,
+                        onChange: setFindField,
+                        label: tl('fields.find'),
+                        hint: tl('fields.find'),
+                        onDown: () => {
+                          document
+                            .querySelector<HTMLElement>('[data-log-fields] [data-rail-row] button')
+                            ?.focus();
+                        },
                       }}
                     >
-                      {tl(bracket === null ? 'every.fix' : 'text.close')}
-                    </Button>
-                  )}
-                </>
-              )
-            }
-            editorRef={editorRef}
-            runButtonRef={runButtonRef}
-          />
-          {/* Keyed by tenant (T25 §8): a tenant change on this route gets new charts, canvases,
-              engine frames and log list, so nothing of the last tenant is ever drawn in this one. */}
-          <div
-            key={tenant}
-            className={cx(styles['cols'])}
-            data-narrow={narrow ? '' : undefined}
-            data-single={counts || layout === 'series' ? '' : undefined}
-          >
-            {places && (
-              <div className={cx(styles['whole'])}>
-                <Places
-                  ask={ask}
-                  labels={labels}
-                  q={q.trim()}
-                  begin={begin}
-                  leaveOut={leaveOut}
-                  onChoose={choosePlace}
-                  longer={longer}
-                />
-              </div>
-            )}
-            {!narrow && !counts && layout === 'streams' && (
-              <aside
-                className={cx(browse['tray'], styles['side'])}
-                aria-label={tl('fields')}
-                data-kind="label"
+                      <div className={cx(frame['listBody'])} data-scroll-fade="">
+                        {refused !== null || unread ? null : rail}
+                      </div>
+                    </ListSection>
+                  ),
+                }
+          }
+          rightRef={resultsRef}
+          // Each of them in place of the chart and the lines.
+          whole={
+            places ? (
+              <Places
+                ask={ask}
+                labels={labels}
+                q={q.trim()}
+                begin={begin}
+                leaveOut={leaveOut}
+                onChoose={choosePlace}
+                longer={longer}
+              />
+            ) : byText ? (
+              <Message
+                alert
+                title={tl('place.refused')}
+                detail={tl('place.refused.text', { example: `${place ?? 'app'}="shop"` })}
               >
-                <header className={cx(browse['head'])}>
-                  <h2 className={cx(browse['title'])}>{tl('fields')}</h2>
-                </header>
-                <div className={cx(styles['sideBody'])} data-scroll-fade="">
-                  {side && !places && refused === null && !unread && rail}
-                </div>
-              </aside>
-            )}
-            <div ref={resultsRef} className={cx(styles['results'])} data-logs-results="">
-              {places ? null : byText ? (
-                <Message
-                  alert
-                  title={tl('place.refused')}
-                  detail={tl('place.refused.text', { example: `${place ?? 'app'}="shop"` })}
-                >
-                  <Button onPress={onEditQuery}>{tl('place.refused.edit')}</Button>
-                </Message>
-              ) : refused === 'size' ? (
-                <Message
-                  alert
-                  title={tl('size.title')}
-                  detail={tl('size.detail', { message: view.kind === 'error' ? view.text : '' })}
-                >
-                  {win.toMs - win.fromMs > QUARTER_HOUR && (
-                    <Button variant="primary" onPress={onShorter}>
-                      {tl('time.last15')}
-                    </Button>
-                  )}
-                  <Button onPress={onNarrow}>{t('explore.narrow')}</Button>
-                  {onLevel !== null && (
-                    <Button
-                      onPress={() => {
-                        onLevel('error');
-                      }}
-                    >
-                      {tl('size.error')}
-                    </Button>
-                  )}
-                  <Button onPress={onRerun}>{t('logs.rerun')}</Button>
-                </Message>
-              ) : unread ? (
-                <Message title={tl('unread.title')} detail={tl('unread.detail')}>
+                <Button onPress={onEditQuery}>{tl('place.refused.edit')}</Button>
+              </Message>
+            ) : refused === 'size' ? (
+              <Message
+                alert
+                title={tl('size.title')}
+                detail={tl('size.detail', { message: view.kind === 'error' ? view.text : '' })}
+              >
+                {win.toMs - win.fromMs > QUARTER_HOUR && (
+                  <Button variant="primary" onPress={onShorter}>
+                    {tl('time.last15')}
+                  </Button>
+                )}
+                <Button onPress={onNarrow}>{t('explore.narrow')}</Button>
+                {onLevel !== null && (
                   <Button
                     onPress={() => {
-                      setNotices(NO_NOTICES);
-                      query.clear('');
+                      onLevel('error');
                     }}
                   >
-                    {tl('unread.again')}
+                    {tl('size.error')}
                   </Button>
-                </Message>
-              ) : layout === 'series' ? (
-                <LogsMetricCard
-                  q={q}
-                  series={cur?.series ?? null}
-                  alerts={alerts}
-                  onView3d={onView3d}
-                  fetching={state === null || state.phase === 'pending'}
-                  settled={keptEmpty.state?.phase === 'series'}
-                  status={view.kind === 'ok' ? view.text : null}
-                  onNarrow={onNarrow}
-                />
-              ) : (
-                <>
-                  {narrow && (
-                    <FieldsSheet isOpen={sheet} onOpenChange={setSheet}>
-                      {rail}
-                    </FieldsSheet>
-                  )}
-                  <LogVolumeCard
-                    q={q}
-                    volume={volume}
-                    showError={state?.phase === 'streams'}
-                    onNarrow={onNarrow}
-                    onLevel={onLevel}
-                  />
-                  <LinePartsContext.Provider value={parts}>
-                    <LogLinesCard
-                      q={q}
-                      everything={note}
-                      pager={shown.pager}
-                      state={shown.state}
-                      old={shown.old}
-                      busy={shown.kept && !idle}
-                      idle={idle}
-                      params={params}
-                      onParams={onParams}
-                      patternsApi={api}
-                      onRerun={onRerun}
-                      onNarrow={onNarrow}
-                      status={view.kind === 'ok' ? view.text : null}
-                      empty={
-                        nothingIn(shown.state) && shown.pager?.input.query === q ? (
-                          <NoLines ask={ask} onChange={runText} longer={longer} />
-                        ) : undefined
-                      }
-                      over={over}
-                    />
-                  </LinePartsContext.Provider>
-                </>
-              )}
-            </div>
-          </div>
-          {savedQueries.dialog}
-        </div>
+                )}
+                <Button onPress={onRerun}>{t('logs.rerun')}</Button>
+              </Message>
+            ) : unread ? (
+              <Message title={tl('unread.title')} detail={tl('unread.detail')}>
+                <Button
+                  onPress={() => {
+                    setNotices(NO_NOTICES);
+                    query.clear('');
+                  }}
+                >
+                  {tl('unread.again')}
+                </Button>
+              </Message>
+            ) : layout === 'series' ? (
+              <LogsMetricCard
+                q={q}
+                series={cur?.series ?? null}
+                alerts={alerts}
+                onView3d={onView3d}
+                fetching={state === null || state.phase === 'pending'}
+                settled={keptEmpty.state?.phase === 'series'}
+                status={view.kind === 'ok' ? view.text : null}
+                onNarrow={onNarrow}
+              />
+            ) : null
+          }
+          chart={
+            <LogVolumeCard
+              q={q}
+              volume={volume}
+              showError={state?.phase === 'streams'}
+              onNarrow={onNarrow}
+              onLevel={onLevel}
+            />
+          }
+          beside={savedQueries.dialog}
+        >
+          <LinePartsContext.Provider value={parts}>
+            <LogLinesCard
+              q={q}
+              everything={note}
+              pager={shown.pager}
+              state={shown.state}
+              old={shown.old}
+              busy={shown.kept && !idle}
+              idle={idle}
+              params={params}
+              onParams={onParams}
+              patternsApi={api}
+              onRerun={onRerun}
+              onNarrow={onNarrow}
+              status={view.kind === 'ok' ? view.text : null}
+              empty={
+                nothingIn(shown.state) && shown.pager?.input.query === q ? (
+                  <NoLines ask={ask} onChange={runText} longer={longer} />
+                ) : undefined
+              }
+              over={over}
+            />
+          </LinePartsContext.Provider>
+        </ExplorerLayout>
       </InspectorHost>
     </LineActionsContext.Provider>
   );

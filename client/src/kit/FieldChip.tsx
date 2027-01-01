@@ -5,6 +5,9 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './FieldChip.module.css';
 
+/** The chip's edge and ground, around fields of its own. */
+export const chipOf = cx(styles['chip'], styles['set']);
+
 interface Words {
   readonly name?: ReactNode;
   readonly value: ReactNode;

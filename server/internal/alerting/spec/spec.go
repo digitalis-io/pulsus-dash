@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	boardspec "github.com/digitalis-io/pulsus-dash/server/internal/spec"
 )
@@ -49,7 +50,8 @@ func Parse(raw []byte) (Rule, error) {
 }
 
 // Decode reads a stored spec (canonical JSON written by Canonical) at schemaVersion: a version
-// newer than SchemaVersion is ErrSchemaTooNew.
+// newer than SchemaVersion is ErrSchemaTooNew. The policies keepLast and ok that noData once had
+// read as absent.
 func Decode(raw []byte, schemaVersion int64) (Rule, error) {
 	if schemaVersion > SchemaVersion {
 		return Rule{}, fmt.Errorf("%w: %d > %d", ErrSchemaTooNew, schemaVersion, SchemaVersion)
@@ -57,6 +59,9 @@ func Decode(raw []byte, schemaVersion int64) (Rule, error) {
 	var r Rule
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return Rule{}, fmt.Errorf("rulespec: decode stored spec: %w", err)
+	}
+	if r.NoData != nil && slices.Contains([]string{"keepLast", "ok"}, *r.NoData) {
+		r.NoData = nil
 	}
 	return r, nil
 }

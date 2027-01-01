@@ -183,12 +183,12 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 	for _, ev := range evs {
 		before := eps[ev.Key]
 		after := Fold(before, ev)
-		if len(after) > len(before) {
+		if opened(before, after) {
 			rule := rules[ev.Key]
 			if _, seen := first[rule]; !seen {
 				first[rule] = maxTime(ev.Visible.Add(d.o.Timing.GroupWait), enabled)
 			}
-			if n := len(before); n > 0 && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
+			if n := len(before); n > 0 && len(after) > n && before[n-1].MutedBy != "" && after[n-1].End.Equal(after[n].Start) {
 				after[n].MutedBy = before[n-1].MutedBy // stored with it, as heldCopies does
 				looks = append(looks, groupHash(rule))
 			}
@@ -207,6 +207,9 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 			out = append(out, r)
 		}
 	}
+	if err := tx.DeleteCopies(ctx, takenOut(rows, func(k [24]byte) []Episode { return eps[k] })); err != nil {
+		return err
+	}
 	if err := tx.UpsertEpisodes(ctx, out); err != nil {
 		return err
 	}
@@ -218,6 +221,24 @@ func (d *Dispatcher) fold(ctx context.Context, tx *store.OrgTx, evs []Event, rul
 		}
 	}
 	return tx.LookSoon(ctx, looks, d.testNow())
+}
+
+// opened reports whether a fold that made after of before opened an episode.
+func opened(before, after []Episode) bool {
+	n, m := len(before), len(after)
+	return m > 0 && (n == 0 || !after[m-1].Start.Equal(before[n-1].Start)) && after[m-1].End == nil
+}
+
+// takenOut are the stored copies whose episode a fold took out, since its alert ended without a message (Fold). eps are the
+// alert's episodes now.
+func takenOut(rows []store.EpisodeRow, eps func([24]byte) []Episode) []store.EpisodeRow {
+	var out []store.EpisodeRow
+	for _, r := range rows {
+		if !slices.ContainsFunc(eps(r.Key), func(e Episode) bool { return e.Start.Equal(r.Start) }) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // foldRouted folds the events into the fingerprints' placed episodes (§4.2): every copy of an
@@ -283,8 +304,18 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 		rule := ruleOf(ev.Key)
 		info := infoOf(rule, heads[rule])
 		before := placed[ev.Key]
+		// An alert that ended unseen and is back goes on in the groups where it was told, as one that runs does when the policy changes (Place).
+		left := leftCopies(before)
+		pl.left = left
 		placed[ev.Key] = FoldPlaced(before, ev, func(e Episode) []Copy {
 			cs, gp := placeCopies(comp, info, e, pl.keyer(rule, info.UID))
+			if len(left) > 0 {
+				keep, add, _ := Place(left, cs)
+				cs = slices.Concat(keep, add)
+				maps.DeleteFunc(gp, func(h [32]byte, _ groupPlacement) bool {
+					return !slices.ContainsFunc(cs, func(c Copy) bool { return c.Group == h })
+				})
+			}
 			for _, c := range cs {
 				for _, id := range c.RouteIDs {
 					placedAt = append(placedAt, store.RuleRoute{Rule: rule, Route: id})
@@ -327,6 +358,9 @@ func (d *Dispatcher) foldRouted(ctx context.Context, tx *store.OrgTx, org core.O
 				out = append(out, r)
 			}
 		}
+	}
+	if err := tx.DeleteCopies(ctx, takenOut(rows, func(k [24]byte) []Episode { return plainOf(placed[k]) })); err != nil {
+		return err
 	}
 	if err := tx.UpsertEpisodes(ctx, out); err != nil {
 		return err
@@ -378,7 +412,7 @@ func heldCopies(list []Placed, marks map[store.CopyRef]string) map[store.CopyRef
 
 func episodeFromRow(r store.EpisodeRow) (Episode, error) {
 	e := Episode{Member: Member{Key: r.Key, State: r.State, Start: r.Start.UTC()}, End: r.End, EventID: r.EventID, Origin: r.Origin,
-		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt}
+		MutedBy: r.MutedBy, UnmutedAt: r.UnmutedAt, Unseen: r.Unseen}
 	if e.End != nil {
 		end := e.End.UTC()
 		e.End = &end
@@ -399,7 +433,7 @@ func episodeRow(gh [32]byte, rule uuid.UUID, e Episode) (store.EpisodeRow, error
 		return store.EpisodeRow{}, fmt.Errorf("dispatch: episode labels: %w", err)
 	}
 	return store.EpisodeRow{GroupHash: gh, Key: e.Key, Start: e.Start, State: e.State, Rule: rule, Labels: b, End: e.End, EventID: e.EventID,
-		Origin: e.Origin}, nil
+		Origin: e.Origin, Unseen: e.Unseen}, nil
 }
 
 // plainOf is the placed episodes without their copies.

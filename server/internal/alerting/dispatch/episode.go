@@ -34,7 +34,19 @@ type Episode struct {
 	MutedBy string
 	// UnmutedAt is when a message told the alert after a mute (nil: none did).
 	UnmutedAt *time.Time
+	// Unseen, of an ended one: nobody saw the alert fine then (unseenOpen, unseenBack, unseenFine); "": somebody did, or it runs.
+	Unseen string
 }
+
+// What becomes of an alert that ended unseen (T16-003): its data stopped, and it is over here. Where it was told it stays told, and an incident or
+// a ticket stays open, until somebody sees it fine.
+const (
+	unseenOpen = "open" // nothing was seen of it since
+	unseenBack = "back" // it fires again, in an episode of its own
+	unseenFine = "fine" // it was seen fine since, or its rule was deleted: it is over, though nobody knows since when
+	// unseenHold is how long that lasts when nothing else is in the group. Then it is forgotten here, and a person closes what is open.
+	unseenHold = alertcore.UnseenHoldMs * time.Millisecond
+)
 
 // Event is an outbox event of a fingerprint: State is the state it is active in ("" when
 // inactive), At the transition time (the tick), Visible its visibility stamp.
@@ -46,6 +58,10 @@ type Event struct {
 	Labels  map[string]string
 	Visible time.Time
 	Hold    bool // a move to paused (#616): the episodes are held, neither ended nor opened
+	// Unseen, when State is "": nobody saw the alert fine, which was open in this state (T16-003).
+	Unseen string
+	// Pending: the condition holds, but not for long enough. It opens nothing, and says of no alert that it is fine.
+	Pending bool
 }
 
 // eventBody is the evaluator's outbox body v1, the fields the dispatcher reads. Actor is set only
@@ -55,6 +71,7 @@ type eventBody struct {
 	To     string            `json:"to"`
 	T      string            `json:"t"`
 	Actor  json.RawMessage   `json:"actor"`
+	Unseen string            `json:"unseen"`
 }
 
 // parseEvent reads a transition or flag event of a fingerprint; ok is false for the others
@@ -77,7 +94,7 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 	if err != nil {
 		return Event{}, false, fmt.Errorf("dispatch: event %d time: %w", e.ID, err)
 	}
-	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible}
+	ev := Event{ID: e.ID, At: at.UTC(), Labels: b.Labels, Visible: e.Visible, Unseen: b.Unseen}
 	copy(ev.Key[:16], e.Rule[:])
 	copy(ev.Key[16:], e.LabelsHash[:])
 	if ev.Labels == nil {
@@ -88,6 +105,8 @@ func parseEvent(e store.DispatchEvent) (Event, bool, error) {
 		ev.Hold = true
 	case stateFiring, stateNoData, stateError:
 		ev.State = b.To
+	case string(alertcore.Pending):
+		ev.Pending = true
 	}
 	return ev, true, nil
 }
@@ -110,7 +129,11 @@ func clone(eps []Episode) []Episode {
 // replay). With an open latest episode: active in its state updates the labels; active in
 // another state ends it at the event's time and opens the new state's; inactive ends it. With
 // none, or an ended one: active opens an episode (older ones are untouched); inactive changes
-// nothing. A hold (a move to paused) changes nothing but the open episode's event id.
+// nothing. A hold (a move to paused) changes nothing but the open episode's event id. An inactive event
+// of an alert that nobody saw fine (Event.Unseen) says so: one that fired ends, and all of its episodes keep the mark unseenOpen until an
+// event tells that it is fine (unseenFine), or that it fires again (unseenBack). One that only told of missing data is taken out, with
+// the episodes that it followed without a gap: the rule no longer tells of that, so its group has nothing to say of it, and one that is left
+// empty closes its lineage (cleanup).
 func Fold(eps []Episode, ev Event) []Episode {
 	if n := len(eps); n > 0 && ev.ID <= eps[n-1].EventID {
 		return eps
@@ -126,6 +149,17 @@ func Fold(eps []Episode, ev Event) []Episode {
 		out[n-1].EventID = ev.ID
 		return out
 	}
+	if ev.State == "" && ev.Unseen == stateFiring {
+		return leave(eps, ev)
+	}
+	if n := len(eps); n > 0 && eps[n-1].End == nil && ev.State == "" && ev.Unseen != "" {
+		start := eps[n-1].Start
+		for eps = eps[:n-1]; len(eps) > 0 && eps[len(eps)-1].End != nil && eps[len(eps)-1].End.Equal(start); eps = eps[:len(eps)-1] {
+			start = eps[len(eps)-1].Start
+		}
+		return eps
+	}
+	eps = seenAgain(eps, ev)
 	out := clone(eps)
 	n := len(out)
 	var last *Episode
@@ -161,6 +195,41 @@ func Fold(eps []Episode, ev Event) []Episode {
 	}
 	return append(out, Episode{Member: Member{Key: ev.Key, State: ev.State, Start: at}, Labels: maps.Clone(ev.Labels), EventID: ev.ID,
 		Origin: ev.Visible})
+}
+
+// leave ends the open episode, if there is one, as an end that nobody saw.
+func leave(eps []Episode, ev Event) []Episode {
+	n := len(eps)
+	if n == 0 || eps[n-1].End != nil {
+		return eps
+	}
+	out := clone(eps)
+	end := maxTime(ev.At, out[n-1].Start)
+	out[n-1].End, out[n-1].EventID = &end, ev.ID
+	for i := range out {
+		out[i].Unseen = unseenOpen
+	}
+	return out
+}
+
+// seenAgain takes what ev says of an alert that ended unseen into its episodes: it is fine, or it fires again. An Error or NoData says
+// neither.
+func seenAgain(eps []Episode, ev Event) []Episode {
+	if !slices.ContainsFunc(eps, func(e Episode) bool { return e.Unseen != "" }) || (ev.State == "" && ev.Pending) ||
+		ev.State == stateNoData || ev.State == stateError {
+		return eps
+	}
+	out := clone(eps)
+	for i := range out {
+		switch {
+		case out[i].Unseen == "":
+		case ev.State == "":
+			out[i].Unseen = unseenFine
+		case out[i].Unseen == unseenOpen:
+			out[i].Unseen = unseenBack
+		}
+	}
+	return out
 }
 
 func maxTime(a, b time.Time) time.Time {
@@ -217,6 +286,8 @@ type RoutedWindow struct {
 	// Carried are the latest row's members whose alert still runs, muted by a silence or an inhibition rule: kept as sent (#635
 	// §4.2, ADR-0098).
 	Carried []Episode
+	// Left are those of Carried that ended unseen (T16-003).
+	Left []Episode
 	// Unmuted are the Active ones that the latest row told and that a silence muted since: they are told again.
 	Unmuted []Episode
 	Fresh   bool
@@ -242,7 +313,8 @@ func ruleOf(k [24]byte) uuid.UUID {
 // held, still-notifying rules whose copy is still in the group, not suppressed, and whose n is the
 // rule's revision. Resolved is the eligible, non-fresh latest members that ended, each with
 // the end of its alert's last episode in the group. A latest member whose copy left the group (withdrawn)
-// is Carried or in none of them. Unmuted is the Active latest members that are still marked as muted.
+// is Carried or in none of them. One whose alert ended unseen is Carried, too, and Left, until the alert was seen fine; when the alert goes on in another
+// episode here, that one tells it, and it is in none. Unmuted is the Active latest members that are still marked as muted.
 func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]RuleState, legacyRev int64, suppressed func(Episode) bool,
 	running func([24]byte) (Episode, bool)) RoutedWindow {
 	state := func(k [24]byte) RuleState {
@@ -266,12 +338,15 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 	var win RoutedWindow
 	byID := make(map[[33]byte]*Episode, len(eps))
 	runs := map[[24]byte]*Episode{}    // by alert, its episode running at w
+	later := map[[24]byte]bool{}       // by alert, whether one begins after w
 	ended := map[[24]byte]*time.Time{} // by alert, the end of its last episode that ended by w
 	for i := range eps {
 		e := &eps[i]
 		byID[e.Bytes()] = e
 		if e.activeAt(w) {
 			runs[e.Key] = e
+		} else if e.Start.After(w) {
+			later[e.Key] = true
 		} else if end := ended[e.Key]; e.End != nil && !e.End.After(w) && (end == nil || e.End.After(*end)) {
 			ended[e.Key] = e.End
 		}
@@ -308,12 +383,18 @@ func WindowRouted(eps []Episode, last Last, w time.Time, rules map[uuid.UUID]Rul
 			}
 			win.Carried = append(win.Carried, *e)
 		case !present: // withdrawn
+		case !e.activeAt(w) && (e.Unseen == unseenOpen || e.Unseen == unseenBack) && runs[m.Key] != nil: // it goes on here
+		case !e.activeAt(w) && (e.Unseen == unseenOpen || e.Unseen == unseenBack && later[m.Key]):
+			win.Carried, win.Left = append(win.Carried, *e), append(win.Left, *e)
 		case rs.Held:
 			win.Held = append(win.Held, *e)
 		case !e.activeAt(w):
 			over := *e
 			if run == nil {
 				over.End = ended[m.Key]
+			}
+			if e.Unseen == unseenFine {
+				over.End = &w // by now it is over
 			}
 			win.Resolved = append(win.Resolved, over)
 		}

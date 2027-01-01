@@ -54,9 +54,16 @@
   position: relative;
 }
 
-@media (width < 1000px) {
+/* No room beside each other: the actions over what is chosen. */
+@media (width < 1200px) {
   .still {
     flex-wrap: wrap;
+  }
+
+  .still > .toolbar {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    order: -1;
   }
 
   .chosen {

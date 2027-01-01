@@ -51,7 +51,7 @@ func TestFlappingDampingProperty(t *testing.T) {
 // checkDamping runs one series with and without damping and reports whether it flapped.
 func checkDamping(cond, silenced []bool, start, step int64) (bool, error) {
 	base := CoreRule{Kind: KindThreshold, Cond: Condition{Type: CondThreshold, Op: OpAbove, Value: 0.5},
-		IntervalMs: step, Severity: SEV1, NoData: PolicyAlert, Error: PolicyAlert}
+		IntervalMs: step, Severity: SEV1, Error: PolicyAlert}
 	damped := base
 	damped.Damping = true
 	plain, damp := NewInstance(), NewInstance()

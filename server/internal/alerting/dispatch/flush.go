@@ -346,9 +346,9 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 				if err := f.lookNext(eps, win, states, false); err != nil {
 					return err
 				}
-				return f.cleanup(eps, &old, latestMembers(prior), true, enabled)
+				return f.cleanup(eps, &old, latestMembers(prior), win, enabled)
 			default:
-				if err := f.reset(old, *g.Receiver, resetRetired); err != nil {
+				if err := f.reset(old, *g.Receiver, retiredAs(win, same)); err != nil {
 					return err
 				}
 				if same {
@@ -426,14 +426,13 @@ func (d *Dispatcher) flushTx(ctx context.Context, tx *store.OrgTx, org core.OrgI
 	if err := f.lookNext(eps, win, states, sent); err != nil {
 		return err
 	}
-	return f.cleanup(eps, open, latest, len(win.Carried) > 0, enabled)
+	return f.cleanup(eps, open, latest, win, enabled)
 }
 
 // interimWindow is the window of the interim route's group at w: WindowRouted with the group's one rule, whose revision its rows name
-// apart (rev). A told episode that is gone (it never is while its identity is retained) ends at w. Unless its alert was
-// muted, an ended one keeps its own end, whatever the alert did after it.
+// apart (rev). A told episode that is gone ended without a message (Fold): it is kept while its identity is retained otherwise.
+// Unless its alert was muted, an ended one keeps its own end, whatever the alert did after it.
 func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev int64, q *quietness) RoutedWindow {
-	all := slices.Clone(eps)
 	copies := make(map[[33]byte]*Episode, len(eps))
 	for i := range eps {
 		copies[eps[i].Bytes()] = &eps[i]
@@ -444,14 +443,10 @@ func interimWindow(eps []Episode, last Last, w time.Time, rule RuleState, rev in
 	}
 	for _, m := range latestMembers(last) {
 		rules[ruleOf(m.Key)] = rule
-		if copies[m.Bytes()] == nil {
-			end := w
-			all = append(all, Episode{Member: m, Labels: map[string]string{}, End: &end})
-		}
 	}
-	win := WindowRouted(all, last, w, rules, rev, q.suppressed, q.runs)
+	win := WindowRouted(eps, last, w, rules, rev, q.suppressed, q.runs)
 	for i := range win.Resolved {
-		if e := copies[win.Resolved[i].Bytes()]; e != nil && e.MutedBy == "" {
+		if e := copies[win.Resolved[i].Bytes()]; e != nil && e.MutedBy == "" && e.Unseen != unseenFine {
 			win.Resolved[i].End = e.End
 		}
 	}
@@ -468,7 +463,7 @@ func carriedRefs(carried []Episode) []notify.AlertRef {
 	return out
 }
 
-// closeDeleted ends the open episodes of a deleted rule at max(start, deleted_at).
+// closeDeleted ends the open episodes of a deleted rule at max(start, deleted_at), and those that ended unseen (endDeleted).
 func (d *Dispatcher) closeDeleted(ctx context.Context, tx *store.OrgTx, gh [32]byte, ruleID uuid.UUID, rule store.GroupRule, wd time.Time,
 	eps []Episode) error {
 	if rule.Found && rule.DeletedAt == nil {
@@ -480,11 +475,9 @@ func (d *Dispatcher) closeDeleted(ctx context.Context, tx *store.OrgTx, gh [32]b
 	}
 	var changed []store.EpisodeRow
 	for i := range eps {
-		if eps[i].End != nil {
+		if !endDeleted(&eps[i], at) {
 			continue
 		}
-		end := maxTime(at, eps[i].Start)
-		eps[i].End = &end
 		r, err := episodeRow(gh, ruleID, eps[i])
 		if err != nil {
 			return err
@@ -492,6 +485,21 @@ func (d *Dispatcher) closeDeleted(ctx context.Context, tx *store.OrgTx, gh [32]b
 		changed = append(changed, r)
 	}
 	return tx.UpsertEpisodes(ctx, changed)
+}
+
+// endDeleted ends the episode, of a rule that was deleted at at, and reports whether it did: an open one, and one that ended unseen. Who deletes a
+// rule closes what it has open outside.
+func endDeleted(e *Episode, at time.Time) bool {
+	switch {
+	case e.End == nil:
+		end := maxTime(at, e.Start)
+		e.End = &end
+	case e.Unseen == unseenOpen, e.Unseen == unseenBack:
+		e.Unseen = unseenFine
+	default:
+		return false
+	}
+	return true
 }
 
 // flusher writes one deadline's rows.
@@ -587,7 +595,18 @@ func (f *flusher) ctx() context.Context { return f.c }
 const (
 	resetRetired = "retired"
 	resetEmptied = "emptied"
+	// resetLeft is no such resolve: an alert of the lineage ended unseen, so its incident stays open for a person (T16-003).
+	resetLeft = "left"
 )
+
+// retiredAs is why a lineage whose window is win is retired. At another contact point nobody takes over an alert that ended unseen: what is
+// open for it where it was told stays so.
+func retiredAs(win RoutedWindow, same bool) string {
+	if len(win.Left) > 0 && !same {
+		return resetLeft
+	}
+	return resetRetired
+}
 
 // reset writes a reset row on l and closes it at W. When the lineage's last row still had firing
 // or carried members, each enabled ordered integration (notify.Ordered: pagerduty, incidentio, jira) of the
@@ -596,9 +615,13 @@ const (
 // lane. The reset row counts those jobs; every other kind gets nothing, as before.
 func (f *flusher) reset(l store.Lineage, receiver uuid.UUID, why string) error {
 	f.retired = true
-	rt, owed, err := f.owedResolves(l, receiver)
-	if err != nil {
-		return err
+	var rt route
+	var owed []int
+	if why != resetLeft {
+		var err error
+		if rt, owed, err = f.owedResolves(l, receiver); err != nil {
+			return err
+		}
 	}
 	_, key, err := f.row(&l, receiver, "reset", nil, nil, nil, len(owed))
 	if err != nil {
@@ -807,11 +830,11 @@ func (f *flusher) runCopies(eps []Episode) map[[33]byte]bool {
 }
 
 // cleanup deletes the episodes that ended by W, except the identities the open lineage's latest
-// row still holds as firing and the runCopies. A group with nothing active at W, nothing retained and no carried member (carried:
-// its alert may run in another group) closes its open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
+// row still holds as firing and the runCopies. A group with nothing active at W, nothing retained and no carried member (win:
+// its alert may run in another group, or have ended unseen) closes its open lineage (a reset row, closed at W) and is deleted; when episodes starting after W remain,
 // a new group is created for them, its first deadline from their earliest origin. Otherwise the
 // next deadline is W + GroupInterval, never clamped to now, or the regular one that a look left behind.
-func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, carried bool, enabled time.Time) error {
+func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, win RoutedWindow, enabled time.Time) error {
 	retained := map[[33]byte]bool{}
 	if open != nil {
 		for _, m := range latest {
@@ -820,7 +843,11 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 	}
 	var drop []store.EpisodeRow
 	var future []Episode
-	active, kept := false, carried
+	active, kept := false, len(win.Carried) > len(win.Left) ||
+		slices.ContainsFunc(win.Left, func(e Episode) bool { return e.End.Add(unseenHold).After(f.w) })
+	// Only alerts that ended unseen long ago are left: they are forgotten here, and nothing is closed outside.
+	forget := len(win.Left) > 0 && !kept
+	var ended []store.EpisodeRow
 	runs := f.runCopies(eps)
 	for _, e := range eps {
 		switch {
@@ -831,8 +858,9 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 			future = append(future, e)
 		case e.activeAt(f.w):
 			active = true
-		default:
-			kept = true // an ended identity the latest row still holds
+		default: // an ended identity the latest row still holds
+			kept = kept || !forget
+			ended = append(ended, store.EpisodeRow{Key: e.Key, Start: e.Start})
 		}
 	}
 	if err := f.tx.DeleteEpisodes(f.ctx(), f.g.Hash, drop); err != nil {
@@ -844,9 +872,16 @@ func (f *flusher) cleanup(eps []Episode, open *store.Lineage, latest []Member, c
 		return f.tx.UpdateNotifyGroup(f.ctx(), *f.g)
 	}
 	if open != nil {
-		if err := f.reset(*open, *f.g.Receiver, resetEmptied); err != nil {
+		why := resetEmptied
+		if forget {
+			why = resetLeft
+		}
+		if err := f.reset(*open, *f.g.Receiver, why); err != nil {
 			return err
 		}
+	}
+	if err := f.tx.DeleteEpisodes(f.ctx(), f.g.Hash, ended); err != nil {
+		return err
 	}
 	if err := f.tx.DeleteNotifyGroup(f.ctx(), f.g.Hash); err != nil {
 		return err

@@ -70,9 +70,11 @@ import {
 /** A stub rule's evaluated state (#576 §4.6): what the evaluator would have left. */
 export interface StubRuleState {
   readonly state: RuleState;
-  readonly counts?: Partial<Record<Exclude<RuleState, 'normal'>, number>>;
+  readonly counts?: Partial<Record<Exclude<RuleState, 'normal' | 'nolines'>, number>>;
   readonly lastEvalAt?: number;
-  readonly lastEvalStatus?: 'ok' | 'error' | 'noData';
+  readonly lastEvalStatus?: 'ok' | 'error' | 'noData' | 'noLines';
+  readonly dataStopped?: NonNullable<AlertRuleListItem['dataStopped']>;
+  readonly openOutside?: NonNullable<AlertRuleListItem['openOutside']>;
 }
 
 const NO_COUNTS = { pending: 0, firing: 0, resolved: 0, nodata: 0, error: 0, paused: 0 };
@@ -153,12 +155,24 @@ function stubPreview(
   const n = (endMs - startMs) / stepMs + 1;
   const timestamps = Float64Array.from({ length: n }, (_, k) => startMs + k * stepMs);
   const bytes = new TextEncoder().encode(text).length;
+  // How often data arrives (`alerts/shortWindows.ts`): here every 15 s, and every 30 s for the metrics of processes.
+  const counted = /^quantile\(0\.5, count_over_time\((.*)\[10m\]\) and \(.*\)\)$/.exec(text)?.[1];
   const common = { query: text, expanded: text, stepMs, bytes };
   return {
     startMs,
     endMs,
     stepMs,
-    series: seriesOf(timestamps, text),
+    series:
+      counted === undefined
+        ? seriesOf(timestamps, text)
+        : [
+            {
+              key: '0000000000000000',
+              labels: {},
+              timestamps,
+              values: timestamps.map(() => (counted.startsWith('process_') ? 20 : 40)),
+            },
+          ],
     completeness: complete,
     window: { from, to },
     planned:
@@ -349,6 +363,8 @@ export class StubRules {
       counts: { ...NO_COUNTS, ...st?.counts },
       ...(st?.lastEvalAt === undefined ? {} : { lastEvalAt: st.lastEvalAt }),
       ...(st?.lastEvalStatus === undefined ? {} : { lastEvalStatus: st.lastEvalStatus }),
+      ...(st?.dataStopped === undefined ? {} : { dataStopped: st.dataStopped }),
+      ...(st?.openOutside === undefined ? {} : { openOutside: st.openOutside }),
     };
   }
 

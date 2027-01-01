@@ -234,14 +234,33 @@
 
 .section[data-filled] .sectionTitle {
   flex: none;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.section[data-filled] .sectionCount {
-  flex: 1 1 0;
-  min-width: 0;
+.section[data-filled] .sectionName > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Whole or not at all: what doesn't fit beside the title goes on in a line that nobody sees. */
+.section[data-filled] .sectionCount {
+  display: flex;
+  flex: 0 1000 auto;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  height: var(--space-4);
+  min-width: 0;
+  overflow: hidden;
+  line-height: var(--space-4);
+  white-space: nowrap;
+}
+
+.section[data-filled] .sectionCount::before {
+  height: var(--space-4);
+  margin-inline-end: calc(-1 * var(--space-3));
+  content: '';
 }
 
 .section[data-filled] .sectionActions {
@@ -259,4 +278,30 @@
   padding: var(--space-1) 0 0;
   overflow: hidden;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* What a page draws itself: the whole body, up to the ring, has the ground that charts and tables paint, so none of them
+   stands in it as a card of its own. */
+.section[data-padded] .sectionBody {
+  margin: 0 var(--border-hairline) var(--border-hairline);
+  background: var(--surface-1);
+  padding: var(--space-2) var(--size-board-gap) var(--space-2);
+}
+
+.section[data-padded] .sectionBody > * {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Where a field lies over the title: behind the swatch, so nothing moves. */
+.sectionBar > .sectionOver {
+  position: absolute;
+  inset: var(--space-1) var(--space-1) var(--space-1) 0;
+  z-index: 1;
+  border-radius: 0;
+}
+
+.sectionBar:has(> .sectionOver) > :is(.sectionCount, .sectionActions),
+.sectionBar:has(> .sectionOver) .sectionName {
+  visibility: hidden;
 }

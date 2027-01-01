@@ -4,6 +4,7 @@ import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
+import { panelCard } from '../../../kit/panelCard';
 import { MiniLine } from '../browse/MiniLine';
 import { Tip, useTip } from '../browse/Tip';
 import styles from './PromPage.module.css';
@@ -70,7 +71,7 @@ function Tile({
     <>
       <button
         type="button"
-        className={cx(styles['tile'])}
+        className={cx(panelCard, styles['tile'])}
         data-type={m.type}
         aria-label={tq('metrics.row', { name: m.name, type: type.name.toLowerCase() })}
         aria-describedby={id}

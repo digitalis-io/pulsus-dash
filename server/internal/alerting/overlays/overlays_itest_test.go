@@ -489,7 +489,7 @@ func (e *oenv) transition(t testing.TB, rule uuid.UUID, at time.Time, from, to s
 func (e *oenv) fired(t testing.TB, rule uuid.UUID, from, to time.Time) {
 	t.Helper()
 	e.transition(t, rule, from, "normal", "firing")
-	e.transition(t, rule, to, "firing", "normal")
+	e.transition(t, rule, to, "firing", "resolved")
 }
 
 // binding adds a tenant binding slug to the organisation.

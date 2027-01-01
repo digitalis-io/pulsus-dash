@@ -27,20 +27,6 @@
   white-space: nowrap;
 }
 
-.find {
-  position: relative;
-  display: block;
-}
-
-.find > span:first-child {
-  position: absolute;
-  top: 50%;
-  left: var(--space-2);
-  color: var(--text-muted);
-  transform: translateY(-50%);
-}
-
-.find input,
 .range input {
   width: 100%;
   height: var(--size-control);
@@ -55,7 +41,6 @@
   padding: 0 var(--space-2) 0 calc(var(--space-6) + var(--space-1));
 }
 
-.find input:focus-visible,
 .range input:focus-visible {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: 0;
@@ -83,7 +68,6 @@
 /* What is said for who can't see it scrolls along. */
 .grid {
   position: relative;
-  margin-top: var(--space-2);
 }
 
 .field {
@@ -148,16 +132,6 @@
   transform: rotate(90deg);
 }
 
-.name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--query-label);
-  font-weight: var(--font-weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The values hang from a line under the arrow. */
 .kids {
   position: relative;
@@ -196,97 +170,34 @@
   }
 }
 
-.number {
-  flex: none;
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-/* A value. How many of the lines have it is a soft fill behind it, in the colour of its level. */
+/* A value: a row as in every list (`browse.module.css`), its bar in the colour of its level. */
 .value {
-  --bar: var(--query-label);
-
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  height: calc(var(--size-target-min) + var(--space-0-5));
   padding-inline-end: var(--inset);
-  border-radius: var(--radius-xs);
 }
 
 .value[data-level='critical'],
 .value[data-level='error'] {
-  --bar: var(--level-error);
+  --bar-colour: var(--level-error);
 }
 
 .value[data-level='warn'] {
-  --bar: var(--level-warn);
+  --bar-colour: var(--level-warn);
 }
 
 .value[data-level='info'] {
-  --bar: var(--level-info);
+  --bar-colour: var(--level-info);
 }
 
 .value[data-level='debug'] {
-  --bar: var(--level-debug);
+  --bar-colour: var(--level-debug);
 }
 
 .value[data-level='trace'] {
-  --bar: var(--level-trace);
+  --bar-colour: var(--level-trace);
 }
 
 .value[data-level='unknown'] {
-  --bar: var(--level-unknown);
-}
-
-.value::before {
-  position: absolute;
-  z-index: -1;
-  inset-block: var(--border-hairline);
-  left: 0;
-  width: calc(var(--share, 0) * 100%);
-  border-radius: var(--radius-xs);
-  background: linear-gradient(180deg, var(--bar), transparent 220%);
-  content: '';
-  opacity: var(--opacity-plane);
-  pointer-events: none;
-}
-
-.value:hover {
-  background: var(--row-hover);
-}
-
-.value[data-asked] {
-  background: var(--row-hover);
-}
-
-.value[data-asked='only'] {
-  --bar: var(--query-value);
-
-  box-shadow: inset 0 0 0 var(--border-hairline) var(--query-value);
-}
-
-.value[data-asked='only'] .words {
-  color: var(--query-value);
-}
-
-:global(:root[data-theme='light']) .value[data-asked='only'] .words {
-  color: var(--text);
-}
-
-.value[data-asked='not'] {
-  background: var(--segment-track);
-}
-
-.value[data-asked='not'] .words {
-  color: var(--text-muted);
-  text-decoration: line-through;
-}
-
-.value[data-asked='only'] .words {
-  font-weight: var(--font-weight-semibold);
+  --bar-colour: var(--level-unknown);
 }
 
 /* Others are taken in, not this one. */
@@ -307,31 +218,6 @@
   height: 100%;
   padding: 0;
   border-radius: inherit;
-}
-
-.tick > span {
-  display: grid;
-  place-items: center;
-  width: calc(var(--size-icon) - var(--space-0-5));
-  height: calc(var(--size-icon) - var(--space-0-5));
-  border: var(--border-hairline) solid var(--border-field);
-  border-radius: var(--radius-tag);
-  background: var(--field);
-}
-
-.tick:hover > span {
-  border-color: var(--accent);
-}
-
-.tick > span > span {
-  width: calc(var(--size-icon) * 0.75);
-  height: calc(var(--size-icon) * 0.75);
-}
-
-.tick[aria-checked='true'] > span {
-  border-color: var(--query-value);
-  background: var(--query-value);
-  color: var(--query-on);
 }
 
 .valueCell {
@@ -405,7 +291,7 @@
   display: flex;
 }
 
-.value:is(:hover, [data-by-keys] :focus-within) .main .number {
+.value:is(:hover, [data-by-keys] :focus-within) .main [data-number] {
   display: none;
 }
 
@@ -503,106 +389,44 @@
   }
 }
 
-/* On a phone the fields are a sheet: rows of 40 px, with Only and Not always there. */
-.sheet {
-  position: fixed;
-  z-index: 10;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  max-height: 72dvh;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--surface-1);
-  box-shadow: var(--elevation-3);
-}
-
-.overlay {
-  position: fixed;
-  z-index: 10;
-  inset: 0;
-  background: var(--backdrop);
-}
-
-:global(:where(:root[data-motion='full'])) .sheet[data-entering] {
-  animation: rise var(--motion-standard) var(--motion-easing-out);
-}
-
-:global(:where(:root[data-motion='full'])) .sheet[data-exiting] {
-  animation: rise var(--motion-fast) var(--motion-easing-in) reverse;
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-.dialog {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  outline: none;
-}
-
-.sheetHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-bottom: var(--border-hairline) solid var(--hairline);
-}
-
-.sheetHead h2 {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-}
-
-.sheetBody {
-  min-height: 0;
-  padding: var(--space-3) var(--space-3) var(--space-6);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.sheet .find input,
-.sheet .range input {
+/* In a sheet (`ExplorerLayout`): rows for a finger, with Only and Not always there. */
+:global([data-sheet]) .range input {
   height: var(--space-10);
   font-size: var(--font-size-lg);
 }
 
-.sheet .open {
+:global([data-sheet]) .open {
   height: var(--space-10);
 }
 
-.sheet .value {
+:global([data-sheet]) .value {
   height: var(--space-10);
 }
 
-.sheet .values {
+:global([data-sheet]) .values {
   max-height: none;
 }
 
-.sheet .value > .acts {
+:global([data-sheet]) .value > .acts {
   display: flex;
   height: var(--space-8);
   margin-inline-start: var(--space-2);
 }
 
-.sheet .value .main .number {
+:global([data-sheet]) .value .main [data-number] {
   display: inline;
 }
 
-.sheet .tick {
+:global([data-sheet]) .tick {
   width: var(--space-8);
 }
 
-.sheet .act {
+:global([data-sheet]) .act {
   min-width: calc(var(--space-10) + var(--space-1));
   font-size: var(--font-size-sm);
 }
 
-.sheet .number {
+:global([data-sheet]) [data-number] {
   font-size: var(--font-size-sm);
 }
 
@@ -612,24 +436,7 @@
     margin-inline-start: var(--space-2);
   }
 
-  .value:is(:hover, [data-by-keys] :focus-within) .main .number {
+  .value:is(:hover, [data-by-keys] :focus-within) .main [data-number] {
     display: inline;
-  }
-}
-
-@media (forced-colors: active) {
-  .value::before {
-    forced-color-adjust: none;
-    background: Highlight;
-  }
-
-  .sheet {
-    border: var(--border-hairline) solid ButtonText;
-  }
-
-  .tick[aria-checked='true'] > span {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
   }
 }

@@ -93,8 +93,8 @@ label or annotation keeps its value, the empty string included. Each row's `fixe
 fixed row shows only its value, and every other row, a custom one named `summary` included, keeps
 its name field and Remove.
 
-A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `0`, SEV3, the
-`alert` policies, notifications on and the Summary, Description and Runbook URL rows; its `tenant`
+A new draft is query A in PromQL, above on A, every `1m` for `5m`, keep firing `0`, SEV3, missing data not told of (`noDataAlert`), the error
+policy `alert`, notifications on and the Summary, Description and Runbook URL rows; its `tenant`
 is the route's tenant only when that is not the session's default; the owner team is the last one
 saved in this browser (`localStorage` `pulsus-dash.alerts.ownerTeam`). The condition's ref is the
 draft's own: A for a new rule, the loaded one otherwise; it changes only when the author chooses a
@@ -102,6 +102,12 @@ query or the chosen query is removed (then the first query left). The kind is `a
 `sloBurn` for SLO burn, else `threshold`, and each condition type writes only its members
 (threshold `{type, ref, op, value}`, range `{…, low, high}`, change `{…, by, byMode, over}`, no
 data `{type, ref, over}`, SLO burn `{type, ref, objective, windows: [{long, short, factor}]}`).
+
+**Short windows** (`alerts/shortWindows.ts`, `ShortWindowNote`). `useShortWindows` reads the PromQL that ran with the query page's own reader (loaded only
+when a query has a window written as a time) and takes the windows of the functions that need two samples. How often each metric's data arrives is asked with one preview
+request, `quantile(0.5, count_over_time(‹selector›[10m]))` over the last minute, with the draft's tenant, variables and filters, kept for ten minutes, at most four. A window
+of fewer than four samples is said by its query, in the editor and in the window on a panel, with the next usual window (1m, 5m, 10m, 15m, 30m, 1h, …) to take. When the read
+fails or finds nothing, nothing is said.
 
 **SLO burn** (#684). The draft keeps `objective` (text, per cent) and `windows`, rows of
 `{long, short, factor}` as typed, whatever the type, so switching to another type and back keeps
@@ -720,7 +726,8 @@ Each row of the Rules room shows the rule's **State** and **Last evaluated** col
 item (`AlertRuleListItem`, [alert rules API](../server/alert-rules-api.md)): `RuleStateTag` draws
 the state's glyph and name, with the count of instances in that state when there are any (`■
 firing · 3`), in the state's colour from `theme/stateEncoding` (normal and resolved ok, pending
-watch, error degraded, firing failing, no data and paused unknown), never colour alone; the cell
+watch, error degraded, firing failing, no data and paused unknown), never colour alone, and, in a line below the rule (`dataNote`), **Data stopped since …** when that goes for alerts that fire (`alerts/dataStopped.ts`, `dataStopped` of the API; `openOutside`, what is open outside after the hour, is a line below the rule and on its page, `outsideText`; also on the rule's page, in the panel's rows and, as ⊘, on its badge), **no data now** when the last evaluation found none and the
+state isn't `nodata` itself; the cell
 carries `data-rule-state`. **Last evaluated** is the age, with the exact date and time in its
 tooltip, or **Never** (`data-last-eval`). It and **Updated** count from the moment the list was read
 (`readAt` on each page of the answer), not from the time bar's anchor, which can be of another day (#820).
@@ -1670,7 +1677,7 @@ A row whose event is no longer told as running says **Was firing**, as it isn't 
 range that ends later than now (today, picked in the calendar) is sent without its end and is live
 until then.
 
-**Unknowns.** `✓ Resolved` is only for `endedBy` `resolved` and `normal`. *No alerts* needs `unknowns()`
+**Unknowns.** `✓ Resolved` is only for `endedBy` `resolved`; a firing event with `normal` is **Data stopped** (`endText`). *No alerts* needs `unknowns()`
 to be empty; else the reasons are listed, and a range under 24 h offers **Last 24 hours**. Beside rows, overdue rules and no running rule are said above the list, and what isn't known of the time before at
 its end. A failed first read is an error with Retry; a failed refresh
 keeps the rows, says since when, and the firing count then says *when last checked*. What runs has

@@ -10,10 +10,10 @@ import type { EditorModules } from '../../../explore/useEditorModules';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { tq } from '../../../i18n/messages.promPage';
 import { t } from '../../../i18n/t';
-import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import type { Note } from '../../../explore/prom/notes';
 import { Icon } from '../../../kit/Icon';
+import { queryEditor, QueryField } from '../../../kit/QueryField';
 import type { PromQuery } from '../../../state/promParams';
 import { SmallButton } from '../browse/TrayRow';
 import { QueryFallback } from '../QueryFallback';
@@ -29,13 +29,13 @@ export interface QueryLineProps {
   readonly onDraft: (text: string) => void;
   readonly onRun: () => void;
   readonly onEscape: () => void;
-  /** Run is offered: the text differs from what ran, or it has no metric and must be asked for. */
-  readonly run: { readonly label: string; readonly note: string | null } | null;
-  readonly runReady: boolean;
+  /** Of what is said, which Run is described by. */
+  readonly statusId: string;
+  /** It can run. */
+  readonly isReady: boolean;
   /** What is said under the text; null: nothing. */
   readonly status: ReactNode;
   readonly editorRef: Ref<PromQLEditorHandle>;
-  readonly runButtonRef: Ref<HTMLButtonElement>;
   readonly lines: Lines;
   /** Over the query; null: nothing. */
   readonly over: ReactNode;
@@ -159,9 +159,8 @@ function OtherQuery({ l, at }: { readonly l: Lines; readonly at: number }): JSX.
   );
 }
 
-export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JSX.Element {
+export function QueryLine({ editorRef, ...p }: QueryLineProps): JSX.Element {
   const titleId = useId();
-  const statusId = useId();
   const phone = usePhone();
   const Editor = p.modules.editor?.PromQLEditor ?? null;
   const field = {
@@ -183,7 +182,7 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
       data-several={l.isAlone ? undefined : ''}
       aria-labelledby={titleId}
       data-prom-query=""
-      data-run-ready={p.runReady ? '' : undefined}
+      data-run-ready={p.isReady ? '' : undefined}
     >
       <h2 id={titleId} className={cx(styles['srOnly'])}>
         {t('explore.query.title')}
@@ -192,65 +191,49 @@ export function QueryLine({ editorRef, runButtonRef, ...p }: QueryLineProps): JS
       {p.over}
       {others(0, l.hand)}
       <div
-        className={cx(styles['line'])}
         key="hand"
+        className={cx(styles['hand'])}
         data-hand-query={l.isAlone ? undefined : letter}
         data-off={mine?.hidden === true ? '' : undefined}
       >
-        {!l.isAlone && (
-          <span
-            className={cx(styles['letter'])}
-            data-in-hand=""
-            data-tip={tq('query.hand', { letter })}
-          >
-            {letter}
-          </span>
-        )}
-        {Editor !== null && p.source !== null ? (
-          <Editor
-            {...field}
-            ref={editorRef}
-            className={cx(styles['editor'])}
-            onEscape={p.onEscape}
-            source={p.source}
-            diagnostics={p.diagnostics}
-            placeholder={tq(phone ? 'placeholder.short' : 'placeholder')}
-            blanks
-            enterRuns
-            wrap
-          />
-        ) : p.modules.editorFailed ? (
-          <div className={cx(styles['fallback'])}>
-            <QueryFallback {...field} ref={editorRef} />
-          </div>
-        ) : (
-          // The text itself, where the editor will have it: nothing jumps when that comes.
-          <div
-            className={cx(styles['editor'], styles['waiting'])}
-            data-empty={p.q === '' || undefined}
-          >
-            {p.q === '' ? tq(phone ? 'placeholder.short' : 'placeholder') : p.q}
-          </div>
-        )}
-        {p.run !== null && (
-          <div className={cx(styles['run'])}>
-            {p.run.note !== null && <span>{p.run.note}</span>}
-            <Button
-              variant="primary"
-              ref={runButtonRef}
-              isDisabled={!p.runReady}
-              aria-describedby={statusId}
-              onPress={p.onRun}
-            >
-              {p.run.label}
-            </Button>
-          </div>
-        )}
-        <LineTools l={l} at={l.hand} />
-      </div>
-      <div id={statusId} className={cx(styles['status'])}>
-        {p.modules.failed ? <p role="alert">{t('explore.query.loadFailed')}</p> : null}
-        {p.status}
+        <QueryField
+          id={p.statusId}
+          text={p.q}
+          hint={tq(phone ? 'placeholder.short' : 'placeholder')}
+          before={
+            !l.isAlone && (
+              <span
+                className={cx(styles['letter'])}
+                data-in-hand=""
+                data-tip={tq('query.hand', { letter })}
+              >
+                {letter}
+              </span>
+            )
+          }
+          editor={
+            Editor !== null && p.source !== null ? (
+              <Editor
+                {...field}
+                ref={editorRef}
+                className={queryEditor}
+                onEscape={p.onEscape}
+                source={p.source}
+                diagnostics={p.diagnostics}
+                placeholder={tq(phone ? 'placeholder.short' : 'placeholder')}
+                blanks
+                enterRuns
+                wrap
+              />
+            ) : p.modules.editorFailed ? (
+              <QueryFallback {...field} ref={editorRef} />
+            ) : null
+          }
+          tools={<LineTools l={l} at={l.hand} />}
+        >
+          {p.modules.failed ? <p role="alert">{t('explore.query.loadFailed')}</p> : null}
+          {p.status}
+        </QueryField>
       </div>
       {others(l.hand + 1, l.queries.length)}
       {!l.isAlone && l.onAdd !== null && <AddQuery l={l} />}

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	rulespec "github.com/digitalis-io/pulsus-dash/server/internal/alerting/spec"
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/boards"
@@ -143,7 +145,7 @@ func toRule(h store.RuleHead, links []core.RuleLinkStatus) (core.AlertRule, erro
 		RuleSummary: core.RuleSummary{UID: h.UID, Title: h.Title, Kind: h.Kind, Severity: r.Severity, Version: h.Version,
 			UpdatedAt: h.UpdatedAt, UpdatedBy: h.Author, Links: h.Links, Paused: h.Paused},
 		ID: h.ID, OwnerTeam: r.OwnerTeam, ETag: h.ETag, SchemaVersion: rulespec.SchemaVersionOf(r), Spec: canon, LinkStatus: links,
-		Folder: h.Folder, ManagedBy: h.ManagedBy,
+		Folder: h.Folder, ManagedBy: h.ManagedBy, LastEvalAt: h.LastEvalAt, LastEvalStatus: h.LastEvalStatus, Stopped: h.Stopped,
 	}, nil
 }
 
@@ -330,7 +332,16 @@ func (s *Service) ListRules(ctx context.Context, rc *core.RequestCtx, f core.Rul
 			}
 			page.After = after
 		}
+		ids := make([]uuid.UUID, len(items))
 		for i := range items {
+			ids[i] = items[i].Authz.ID
+		}
+		open, err := tx.OpenOutside(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for i := range items {
+			items[i].Outside = open[ids[i]]
 			title, err := pol.Apply("", items[i].Title)
 			if err != nil {
 				return &core.HistoryUnavailable{Reason: core.ReasonRedactionFailed, Err: redact.ErrPolicy}
@@ -383,7 +394,11 @@ func (s *Service) GetRule(ctx context.Context, rc *core.RequestCtx, uid string) 
 	var out core.AlertRule
 	err := s.db.TxWith(ctx, rc.Org, store.TxOptions{Snapshot: true}, func(ctx context.Context, tx *store.OrgTx) error {
 		var err error
-		out, err = readBack(ctx, tx, uid)
+		if out, err = readBack(ctx, tx, uid); err != nil {
+			return err
+		}
+		open, err := tx.OpenOutside(ctx, []uuid.UUID{out.ID})
+		out.Outside = open[out.ID]
 		return err
 	})
 	return out, err

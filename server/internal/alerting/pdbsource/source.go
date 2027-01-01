@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/keyhash"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	logplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/logs"
 	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 )
 
@@ -231,6 +233,7 @@ func (s *Source) eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Ans
 	case past.err != nil:
 		return eval.Answer{}, &QueryError{Ref: p.Ref, At: pastAt, Err: past.err}
 	}
+	a := eval.Answer{Counts: p.Lang == langLogQL && logplan.ZeroWithoutLines(p.Query)}
 	if len(past.series) > 0 {
 		values := make(map[uint64][]eval.Series, len(past.series))
 		for _, ps := range past.series {
@@ -238,16 +241,25 @@ func (s *Source) eval(ctx context.Context, r *eval.Rule, at time.Time) (eval.Ans
 			values[k] = append(values[k], ps)
 		}
 		for i := range main {
-			for _, ps := range values[keyhash.Labels(main[i].Labels)] {
+			k := keyhash.Labels(main[i].Labels)
+			for j, ps := range values[k] {
 				if sameLabels(ps.Labels, main[i].Labels) {
 					v := ps.Value
 					main[i].Past = &v
+					values[k] = slices.Delete(values[k], j, j+1)
 					break
 				}
 			}
 		}
+		for _, ps := range past.series {
+			if slices.ContainsFunc(values[keyhash.Labels(ps.Labels)], func(o eval.Series) bool { return sameLabels(o.Labels, ps.Labels) }) {
+				v := ps.Value
+				a.PastOnly = append(a.PastOnly, eval.Series{Labels: ps.Labels, Past: &v})
+			}
+		}
 	}
-	return eval.Answer{Series: main}, nil
+	a.Series = main
+	return a, nil
 }
 
 // query runs the plan as an instant query at `at` and maps its answer (§4.3).

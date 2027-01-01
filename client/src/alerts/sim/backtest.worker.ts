@@ -29,6 +29,8 @@ export type ToWorker =
       readonly n: number;
       /** The ticks before the window (an SLO burn rule's lead, #684 §4.4); 0 for none. */
       readonly lead: number;
+      /** The query counts log lines (`BacktestData.counts`). */
+      readonly counts: boolean;
       /** The shard's series' values, in range order: SharedArrayBuffer views, else copies. */
       readonly values: Float64Array[];
       readonly past: (Float64Array | null)[];
@@ -87,7 +89,9 @@ function shardData(m: Extract<ToWorker, { t: 'load' }>): BacktestData {
       past: j >= 0 ? (m.past[j] ?? null) : null,
     };
   });
-  return { startMs: m.startMs, stepMs: m.stepMs, n: m.n, lead: m.lead, series, truncated: false };
+  const { startMs, stepMs, n, lead } = m;
+  const d = { startMs, stepMs, n, lead, series, truncated: false };
+  return m.counts ? { ...d, counts: true } : d;
 }
 
 type Reply = { readonly reply: FromWorker; readonly transfer: Transferable[] } | null;

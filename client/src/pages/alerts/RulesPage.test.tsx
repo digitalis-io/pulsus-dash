@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routeModules } from '../../app/routeModules';
 import { StubApi } from '../../api/StubApi';
@@ -10,10 +10,12 @@ import {
   ExportTooBroadError,
   type RuleFilterOptionPage,
   type RulePage,
+  type AlertRuleListItem,
 } from '../../api/types';
 import type { AlertRuleSpec } from '../../alerts/spec';
 import { requestTimeout } from '../../data/requestTimeout';
 import { locationOf, renderApp } from '../../test/renderApp';
+import { dataNote, RuleStateTag } from './RulesPage';
 
 beforeEach(() => {
   localStorage.clear();
@@ -509,6 +511,44 @@ describe('Rules room during a rolling upgrade (#576 review r1 #3)', () => {
     const row = table.querySelector('[data-rule-row="k3v9q2x7m1p0ab"]');
     expect(row?.querySelector('[data-rule-state]')?.textContent).toBe('—');
     expect(row?.querySelector('[data-last-eval]')?.textContent).toBe('—');
+  });
+});
+
+describe('a rule without data (T16-003)', () => {
+  const NOW = Date.UTC(2027, 0, 1, 14, 30);
+  const rule = (over: Partial<AlertRuleListItem>) =>
+    ({ uid: 'r', kind: 'threshold', lastEvalStatus: 'noData', ...over }) as AlertRuleListItem;
+  const counts = { pending: 0, firing: 2, resolved: 0, nodata: 0, error: 1, paused: 0 };
+  const note = (over: Partial<AlertRuleListItem>): string | null =>
+    dataNote(rule({ counts, ...over }), NOW, 'UTC');
+  it('is no data, or says so below what its alerts were', () => {
+    const v = render(<RuleStateTag rule={rule({ state: 'nodata', counts })} />);
+    expect(v.container.textContent).toMatch(/no data$/);
+    expect(note({ state: 'nodata' })).toBeNull();
+    v.rerender(<RuleStateTag rule={rule({ state: 'nolines', counts })} />);
+    expect(v.container.textContent).toMatch(/no lines$/);
+    expect(note({ state: 'nolines', lastEvalStatus: 'noLines' })).toBeNull();
+    expect(note({ state: 'firing' })).toBe('No data now.');
+    expect(note({ state: 'firing', lastEvalStatus: 'ok' })).toBeNull();
+    expect(note({ state: 'firing', kind: 'absence' })).toBeNull();
+    expect(note({ state: 'paused' })).toBeNull();
+  });
+  it('says since when the data of alerts that fire has stopped, also of some of them', () => {
+    const since = Date.UTC(2027, 0, 1, 14, 5);
+    const stopped = (count: number, over: Partial<AlertRuleListItem> = {}): string | null =>
+      note({ state: 'firing', lastEvalStatus: 'ok', dataStopped: { count, since }, ...over });
+    expect(stopped(3)).toBe('Data stopped since 14:05.');
+    expect(stopped(1)).toBe('Data of 1 in 3 stopped since 14:05.');
+    expect(stopped(3, { lastEvalStatus: 'noData' })).toBe('Data stopped since 14:05.');
+    expect(stopped(3, { state: 'paused' })).toBeNull();
+  });
+  it('says what is open outside of alerts that are over here, also of a paused rule', () => {
+    const openOutside = { count: 1, since: Date.UTC(2027, 0, 1, 13, 20), at: ['jira' as const] };
+    const open =
+      'Data stopped at 13:20. The ticket in Jira stays open until it is fine again or somebody closes it.';
+    expect(note({ state: 'normal', lastEvalStatus: 'ok', openOutside })).toBe(open);
+    expect(note({ state: 'paused', openOutside })).toBe(open);
+    expect(note({ state: 'firing', openOutside })).toBe(`No data now. ${open}`);
   });
 });
 

@@ -726,7 +726,7 @@ func (l *eventLister) inState(r *eventRun) bool {
 	switch {
 	case r.end == nil:
 		return slices.Contains(l.q.States, core.EventFiring)
-	case r.endedBy == core.StateResolved || r.endedBy == core.StateNormal:
+	case r.endedBy == core.StateResolved: // not normal: its data was gone (T16-003)
 		return slices.Contains(l.q.States, core.EventResolved)
 	}
 	return slices.Contains(l.q.States, core.EventInterrupted)

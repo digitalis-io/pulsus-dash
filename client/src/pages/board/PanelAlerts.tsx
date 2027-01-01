@@ -24,6 +24,7 @@ import {
   isApiError,
   RuleConflictError,
   RuleManagedError,
+  type AlertRuleOverlay,
   type DetachOutcome,
 } from '../../api/types';
 import { AlertWindowPanelContext, useAlertAuthoring } from '../../alerts/authoring';
@@ -33,6 +34,7 @@ import {
   type BoardAlerts,
   type PanelRule,
 } from '../../alerts/boardAlerts';
+import { stoppedText, type DataStopped } from '../../alerts/dataStopped';
 import { exploreNote } from '../../alerts/exploreAlerts';
 import { historyOf } from '../../alerts/history/address';
 import { linkStateTexts } from '../../alerts/links/text';
@@ -44,6 +46,7 @@ import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Dialog } from '../../kit/Dialog';
 import { Popover } from '../../kit/Popover';
+import { useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding, type State } from '../../theme/stateEncoding';
 import { PanelAlertBadge } from './PanelAlertBadge';
 import styles from './PanelAlerts.module.css';
@@ -53,6 +56,21 @@ const DETACH_RETRIES = 4;
 
 /** A value without a panel format: three significant digits, no unit. */
 const plain = (v: number): string => formatValue(v, { kind: 'none' });
+
+/** What its row says of a rule whose alerts fire without data. */
+const fires = (c: AlertRuleOverlay['counts']): number =>
+  c.firing + c.silenced + c.maintenance + c.error;
+const stoppedLine = (rule: AlertRuleOverlay, s: DataStopped, tz: string): string =>
+  `⊘ ${stoppedText(s, fires(rule.counts), Date.now(), tz)}`;
+
+function StoppedLine(p: { readonly rule: AlertRuleOverlay; readonly stopped: DataStopped }) {
+  const { timeZone } = useTimeContext();
+  return (
+    <div className={cx(styles['link'], StateEncoding.unknown.className)} data-data-stopped="">
+      {stoppedLine(p.rule, p.stopped, timeZone)}
+    </div>
+  );
+}
 
 /** A row's state colour: Firing in its severity's health, Error and NoData Unknown, else none. */
 function rowHealth(state: string, severity: string): State | null {
@@ -172,6 +190,9 @@ function RuleRow({
         <span className={cx(styles['severity'])}>{rule.severity}</span>
       </div>
       <div className={cx(styles['chip'])}>{chip}</div>
+      {rule.dataStopped !== undefined && rule.state !== 'paused' && (
+        <StoppedLine rule={rule} stopped={rule.dataStopped} />
+      )}
       {ctx.explore ? (
         <div className={cx(styles['link'])}>
           {(panel.refs.length !== 1 || panel.refs[0] !== 'A') && (

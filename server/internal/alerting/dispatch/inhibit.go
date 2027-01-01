@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,6 +88,12 @@ func (m *sourceModel) open(key [24]byte, rule uuid.UUID, e Episode, from time.Ti
 
 // apply records one folded event (§4.1): before and after are the key's episodes around it.
 func (m *sourceModel) apply(ev Event, before, after []Episode) {
+	if n := len(before); n > 0 && before[n-1].End == nil &&
+		!slices.ContainsFunc(after, func(e Episode) bool { return e.Start.Equal(before[n-1].Start) }) {
+		// It ended without a message, and was taken out (Fold).
+		m.close(ev.Key, before[n-1].Start, ev.At)
+		before = before[:n-1]
+	}
 	nb, na := len(before), len(after)
 	if na == 0 {
 		return

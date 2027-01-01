@@ -29,8 +29,8 @@ import (
 // is {{ .Incident.ID }}; the policy routes everything to it, grouped by incident.
 
 // incSource answers each rule by its title: one series {entity_id: e}, above the threshold once the
-// title is set and below it while it is healthy. A title with neither has no series, so its rule
-// goes to NoData and is paged for that, outside every incident.
+// title is set and below it while it is healthy. A title with neither has no series, of which its rule
+// tells nobody.
 type incSource struct {
 	mu sync.Mutex
 	on map[string]incSeries
@@ -153,7 +153,7 @@ func TestOnePagePerIncident(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			p := newPipelineEnv(t, c, "")
 			src := newIncSource()
-			src.healthy("r4", "e2") // not NoData, which would page
+			src.healthy("r4", "e2")
 			s := p.serve(t, src.fake())
 			defer s.stop(t)
 			p.incidentRoute(t, s.addr, `{"receiver":"hook","groupBy":["@incident"],"groupWait":"40s","routes":[]}`)
@@ -218,8 +218,7 @@ func TestOnePagePerIncidentFirstStart(t *testing.T) {
 // TestOnePagePerIncidentGrouperStalled (#694 r1 #3, §4.5): the grouper is held while R1..R3 on e1
 // fire: past MaxHold each is ingested into its rule's fallback group and paged there, once (no INC-n
 // page). The grouper resumes when they are paged; their incident adopts the earliest fallback's key,
-// so a fourth alert on e1 joins that group. Until then R4 is healthy: without a series it would go
-// to NoData and be paged as well (#862).
+// so a fourth alert on e1 joins that group. Until then R4 is healthy.
 func TestOnePagePerIncidentGrouperStalled(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {
 		t.Run(c.Name, func(t *testing.T) {

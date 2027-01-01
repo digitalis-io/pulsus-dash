@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -671,10 +672,11 @@ type switchSource struct {
 	mu     sync.Mutex
 	firing map[uuid.UUID]bool
 	n      int
-	none   error // answered in place of the series: errNoSeries for no series, or the query's error
+	counts bool  // the query counts log lines
+	none   error // answered in place of the series: errNoSeries for no series, or the query's error; errNaN: each answers NaN
 }
 
-var errNoSeries = errors.New("no series")
+var errNoSeries, errNaN = errors.New("no series"), errors.New("NaN")
 
 func (s *switchSource) setNone(err error) {
 	s.mu.Lock()
@@ -690,16 +692,19 @@ func (s *switchSource) set(rule uuid.UUID, on bool) {
 
 func (s *switchSource) fn(r *eval.Rule, _ time.Time) (eval.Answer, error) {
 	s.mu.Lock()
-	on, none := s.firing[r.ID], s.none
+	on, none, counts := s.firing[r.ID], s.none, s.counts
 	s.mu.Unlock()
 	if errors.Is(none, errNoSeries) {
-		return eval.Answer{}, nil
-	} else if none != nil {
+		return eval.Answer{Counts: counts}, nil
+	} else if none != nil && !errors.Is(none, errNaN) {
 		return eval.Answer{}, none
 	}
 	v := 0.0
 	if on {
 		v = 1
+	}
+	if none != nil {
+		v = math.NaN()
 	}
 	var a eval.Answer
 	for i := 1; i <= s.n; i++ {

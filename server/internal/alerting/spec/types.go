@@ -67,6 +67,13 @@ type Rule struct {
 	Links         []Link              `json:"links,omitempty"`
 }
 
+// What a rule does when its data is missing (Rule.NoData): nothing, which is also what an absent
+// one means, or an alert of its own.
+const (
+	NoDataIgnore = "ignore"
+	NoDataAlert  = "alert"
+)
+
 // Query is RuleQuery: a ref A–D, its language (promql, logql or expression), its text and its
 // planning inputs.
 type Query struct {

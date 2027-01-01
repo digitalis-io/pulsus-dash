@@ -37,7 +37,7 @@ describe('fromSpec (T16-001)', () => {
       forMs: 300_000,
       keepFiringMs: 0,
       severity: 'SEV2',
-      noData: 'alert',
+      noDataAlert: false,
       error: 'alert',
       damping: false,
     };
@@ -47,7 +47,7 @@ describe('fromSpec (T16-001)', () => {
       fromSpec({
         ...standalone,
         keepFiringFor: '2m',
-        noData: 'keepLast',
+        noData: 'alert',
         error: 'ok',
         damping: true,
         condition: {
@@ -72,7 +72,7 @@ describe('fromSpec (T16-001)', () => {
         overMs: 3_600_000,
       },
       keepFiringMs: 120_000,
-      noData: 'keepLast',
+      noDataAlert: true,
       error: 'ok',
       damping: true,
     });

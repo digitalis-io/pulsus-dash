@@ -9,6 +9,7 @@
  */
 import { useId, type JSX } from 'react';
 import type { DraftQuery, QueryRef, RuleDraft } from '../../alerts/draft';
+import { lengthened, type ShortWindow } from '../../alerts/shortWindows';
 import type { Diagnostic } from '../../editor/lang/types';
 import { formatSpan } from '../../i18n/span';
 import { t } from '../../i18n/t';
@@ -24,6 +25,7 @@ import { TextField } from '../../kit/TextField';
 import { PanelLogqlField } from '../board/PanelLogqlField';
 import { PanelQueryField } from '../board/PanelQueryField';
 import styles from './Alerts.module.css';
+import { ShortWindowNote } from './ShortWindowNote';
 
 const REFS: readonly QueryRef[] = ['A', 'B', 'C', 'D'];
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
@@ -41,6 +43,8 @@ export interface RuleQueriesFieldProps {
   /** The tenant chosen: the default one clears the draft's `tenant`. */
   readonly onTenant: (slug: string) => void;
   readonly errorOf: (key: string) => string | null;
+  /** The windows that are too short for the data, by ref (`useShortWindows`). */
+  readonly short: ReadonlyMap<QueryRef, readonly ShortWindow[]>;
 }
 
 /** The first free ref, or null with four. */
@@ -200,6 +204,17 @@ export function RuleQueriesField(p: RuleQueriesFieldProps): JSX.Element {
             </span>
             <div className={cx(styles['refBody'])}>
               {field(q, i)}
+              {q.text === p.runTexts[q.ref] && (
+                <ShortWindowNote
+                  short={p.short.get(q.ref) ?? []}
+                  onUse={() => {
+                    const text = lengthened(q, p.short.get(q.ref) ?? []);
+                    if (text === null) return;
+                    set(at(i, { ...q, text }));
+                    p.onRun(q.ref, text);
+                  }}
+                />
+              )}
               {q.scrapeMs !== undefined && (
                 <div className={cx(styles['inline'])}>
                   <span className={cx(styles['hint'])}>

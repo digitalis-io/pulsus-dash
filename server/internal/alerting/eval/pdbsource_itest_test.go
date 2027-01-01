@@ -306,7 +306,7 @@ func TestRuleQueryLogQL(t *testing.T) {
 			s := rulespec.Rule{Title: "logs", OwnerTeam: "team", Kind: "threshold",
 				Queries:   []rulespec.Query{{Ref: "A", Lang: "logql", Text: text}},
 				Condition: rulespec.Condition{Type: "threshold", Ref: ptr("A"), Op: ptr("above"), Value: ptr(0.0)},
-				Interval:  "1m", For: "0", Severity: "SEV2", NoData: ptr("ok")}
+				Interval:  "1m", For: "0", Severity: "SEV2", NoData: ptr("ignore")}
 			id := e.createRule(t, s)
 			t0 := newest(id, queryIv, base)
 			var ts []pulsusfake.Transcript
@@ -543,8 +543,8 @@ func TestRuleLiteralAll(t *testing.T) {
 	}
 }
 
-// TestRuleQueryEmpty is itest:rule-query-exec: an empty answer marks noData; policy alert enters
-// NoData, policy ok stays Normal.
+// TestRuleQueryEmpty is itest:rule-query-exec: an empty answer marks noData; a rule that tells of it enters
+// NoData at the third, any other stays Normal.
 func TestRuleQueryEmpty(t *testing.T) {
 	const text = "sum(rate(errors[5m]))"
 	for _, c := range storetest.Clusters(t) {
@@ -554,16 +554,17 @@ func TestRuleQueryEmpty(t *testing.T) {
 				Queries:   []rulespec.Query{{Ref: "A", Lang: "promql", Text: text}},
 				Condition: rulespec.Condition{Type: "threshold", Ref: ptr("A"), Op: ptr("above"), Value: ptr(5.0)},
 				Interval:  "1m", For: "0", Severity: "SEV2"}
+			s.NoData = ptr("alert")
 			alert := e.createRule(t, s)
-			s.NoData = ptr("ok")
+			s.NoData = nil
 			ok := e.createRule(t, s)
 			var ts []pulsusfake.Transcript
 			for _, id := range []uuid.UUID{alert, ok} {
 				t0 := newest(id, queryIv, base)
-				for k := 0; k <= 2; k++ {
+				for k := 0; k <= 4; k++ {
 					at := t0.Add(time.Duration(k) * queryIv)
 					body := vector(at, sample{map[string]string{}, 1})
-					if k == 2 {
+					if k >= 2 {
 						body = vector(at)
 					}
 					ts = append(ts, transcript(false, text, at, 200, body))
@@ -572,17 +573,17 @@ func TestRuleQueryEmpty(t *testing.T) {
 			f := pulsusfake.New(ts, pulsusfake.Options{})
 			strict(t, f)
 			n, _, _ := e.startPDB(t, f)
-			e.drive(n, []uuid.UUID{alert, ok}, 0, 2)
+			e.drive(n, []uuid.UUID{alert, ok}, 0, 4)
 			for _, id := range []uuid.UUID{alert, ok} {
 				if st := e.lastStatus(id); st != "noData" {
 					t.Errorf("status %q, want noData", st)
 				}
 			}
 			if n := e.n(t, "SELECT count(*)::text FROM alert_instances WHERE rule_id = $1 AND state = 'nodata'", alert); n != 1 {
-				t.Errorf("policy alert: %d nodata instances, want 1", n)
+				t.Errorf("noData alert: %d nodata instances, want 1", n)
 			}
 			if n := e.n(t, "SELECT count(*)::text FROM alert_instances WHERE rule_id = $1 AND state <> 'normal'", ok); n != 0 {
-				t.Errorf("policy ok: %d instances not normal, want 0", n)
+				t.Errorf("without it: %d instances not normal, want 0", n)
 			}
 		})
 	}

@@ -24,6 +24,11 @@ describe('panel badge', () => {
     expect(one?.filled).toBe(false);
     expect(one?.label).toBe('Alerts: Normal, 1 rule');
     expect(panelBadge([])).toBeNull();
+
+    const since = Date.UTC(2027, 0, 1);
+    const stopped = panelBadge([panelRule({ state: 'firing', dataStopped: { count: 1, since } })]);
+    expect(stopped?.text).toBe('● Firing ⊘');
+    expect(stopped?.label).toBe('Alerts: Firing, 1 rule, data stopped');
   });
 
   it('takes the worst firing severity, unknown for error and no data, ≠ when drifted', () => {

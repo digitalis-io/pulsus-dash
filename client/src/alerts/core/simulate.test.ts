@@ -33,15 +33,37 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
     }
   });
 
-  it('skipped ticks keep lastEval', () => {
-    const r = rule({ forMs: 10 * MIN, noData: 'ignore' });
+  it('prop:backtest-sim-equivalence of counts of log lines', () => {
+    const rng = mulberry32(997);
+    let differ = 0;
+    for (let c = 0; c < 400; c++) {
+      const plain = randomData(rng);
+      const d = { ...plain, counts: true as const };
+      const r = randomRule(rng, d.stepMs);
+      const naive = simulateNaive(d, r);
+      expect(simulate(prepare(d), r), `case ${String(c)}`).toEqual(naive);
+      if (JSON.stringify(simulateNaive(plain, r)) !== JSON.stringify(naive)) differ++;
+    }
+    expect(differ).toBeGreaterThan(20);
+  });
+
+  it('a count of log lines: without lines the alert is over', () => {
+    const d = data([NaN, 9, 9, NaN, NaN, 9]);
+    const r = rule({});
+    const states = (x: typeof d): (string | undefined)[] => statesOf(simulate(prepare(x), r), 0, x);
+    expect(states(d)).toEqual(['normal', 'firing', 'firing', 'firing', 'firing', 'firing']);
+    const counted = ['normal', 'firing', 'firing', 'resolved', 'resolved', 'firing'];
+    expect(states({ ...d, counts: true })).toEqual(counted);
+  });
+
+  it('a missed tick holds nothing up', () => {
+    const r = rule({ forMs: 10 * MIN });
     const values = [9, 9, 9, 9, 9, 9, NaN, 9, 9, 9, 9, 9, 9];
     const d = data(values);
     const sim = simulate(prepare(d), r);
     expect(sim).toEqual(simulateNaive(d, r));
-    // The absent tick shifts activeAt by 1 m (from the tick before it), so for 10 m fires at 11 m.
     const firing = sim.runs[0]?.records.find((x) => x.history && x.to === 'firing');
-    expect(firing?.t).toBe(T0 + 11 * MIN);
+    expect(firing?.t).toBe(T0 + 10 * MIN);
   });
 
   it('percent past 0 / missing', () => {
@@ -63,8 +85,14 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
       expect(sim, `${op} ${String(by)}`).toEqual(simulateNaive(d, r));
       const states = statesOf(sim, 0, d);
       expect(states[0], `${op} ${String(by)} holds elsewhere`).toBe('firing');
-      for (const i of [2, 3, 5, 6])
-        expect(states[i], `${op} ${String(by)} tick ${String(i)}`).not.toBe('firing');
+      // An alert that fired is held while nobody knows: no older value, or up from nothing. Up from
+      // nothing is no decrease.
+      const fine = op === 'decrease' ? [2, 3] : [];
+      states.forEach((s, i) => {
+        const at = `${op} ${String(by)} tick ${String(i)}`;
+        if (fine.includes(i)) expect(s, at).not.toBe('firing');
+        else expect(s, at).toBe('firing');
+      });
       runs++;
     }
     expect(runs).toBe(4);

@@ -81,6 +81,8 @@ export const findTracesMessages = {
   'by.title': 'What the list is by',
   'by.cut': 'Not all traces could be looked at',
   'by.values': '{n} values',
+  'list.find': 'Find',
+  'list.notFound': 'None by that name.',
   'list.name': 'How each {by} does',
   'list.look': '{n} need a look',
   'list.look.one': '1 needs a look',

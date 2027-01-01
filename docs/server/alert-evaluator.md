@@ -282,6 +282,9 @@ No series is ever matched to it.
 | no series | — | `noSeries` | — | if known: `noSeries`; created only when the rule has no instance |
 | series | `value` | `noSeries` | created, then `value` | if known: `value` NaN (condition false); never created |
 
+`Answer.Counts` says that the query counts log lines without which a series is 0, and `Answer.PastOnly` has the series of a change condition that had a value then and have none now. Both only matter for
+an alert that fired ([alert core](alert-core.md#an-end-that-nobody-saw)).
+
 A paused rule runs no query: every known instance gets `paused`. Each instance is stepped by
 `alertcore.Step` at the tick. Silenced and maintenance inputs are not built yet.
 
@@ -312,7 +315,7 @@ One rule tick writes these rows in its chunk's fenced transaction (T16-006, T16-
 
 | Row | When |
 |---|---|
-| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`) | always; it moves forward only, and only while the rule's `eval_epoch` is the one the tick read as it started (#682: a restore moves it); the other rows are written only for the rules whose mark moved, and a rule whose mark did not move (`stale`) has its result dropped and is reloaded before it runs again ([restore](alert-rules-api.md#import-and-restore)). The chunk's rules are locked first, in byte order of their uids, as a dispatch and a folder's move lock them, so the three never deadlock (#883). A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
+| `alert_rules.last_eval_at`, `last_eval_status` (`ok`, `error`, `noData`; `noLines` for a count of log lines that found none, unless the rule tells of missing data) | always; it moves forward only, and only while the rule's `eval_epoch` is the one the tick read as it started (#682: a restore moves it); the other rows are written only for the rules whose mark moved, and a rule whose mark did not move (`stale`) has its result dropped and is reloaded before it runs again ([restore](alert-rules-api.md#import-and-restore)). The chunk's rules are locked first, in byte order of their uids, as a dispatch and a folder's move lock them, so the three never deadlock (#883). A tick that ran unpaused and left no instance Paused or awaiting damping confirmation settles the rule's resumed pause spans (`rule_pause_spans.settled_at`, #616) |
 | `alert_instances` upsert | the instance has a record or a carry, any state field other than `lastEval` changed, it is new, its `idle_since` moved, or this is its checkpoint tick; with `history_version` and `carry_since` (#666) |
 | `alert_transitions` | each record with `History`: kind `state` when from ≠ to, else `flag`; `from_since` is the instance's last transitions row time; `state_since`, `fired_at` and `resolved_at` are the instance's as the same tick upserts them (#666) |
 | `alert_transition_carries` | a carry of a live instance, after the upserts ([Carries and replay hours](#carries-and-replay-hours)) |
@@ -342,6 +345,9 @@ are the state for a flag-only record.
 - The transition `id` uses `"h1"`, cut to 16 bytes, as a UUIDv8.
 
 A re-run of the same tick therefore writes nothing new.
+
+`unseen` is in the body of an event to `normal`, `pending` or `resolved` when nobody saw the alert fine that was open (T16-003): `firing`, or `nodata` for one of missing data. When the value comes that
+says it is, an event from `normal` to `normal` without it tells the dispatcher, with no row in the history. An instance with such an alert is kept for 7 days after its data went, not for 15 minutes.
 
 **Event body v1** (the input of the [dispatcher](alert-dispatcher.md)):
 
@@ -416,7 +422,8 @@ An instance absent from a non-empty answer is **idle** when all of these hold:
 - its state is `normal` and it has no flags;
 - its data status is `ok` or `noData`, not `error`;
 - `absentSince` and the error count are 0;
-- damping holds no change.
+- damping holds no change;
+- its rule doesn't tell of missing data, or the instance isn't missing any: else it is on its way to NoData.
 
 The placeholder counts as absent from every series answer. While an instance is absent and idle,
 `idle_since` is set at its first such tick and kept. Any other outcome clears it. Both changes are
