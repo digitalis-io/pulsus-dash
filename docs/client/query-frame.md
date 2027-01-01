@@ -44,7 +44,7 @@ Folded or not is `pulsus-dash.queryFolded`, the sizes are `pulsus-dash.queryColu
 
 ## The switch
 
-The header has an empty element beside its title. `InTitle` draws into it, and CSS hides the title for the eye as long as it isn't empty; the title stays the `h1`. So the first load has no more than that element (134 bytes), and the switch comes with the
+The header has an empty element beside its title. `InTitle` draws into it, and CSS hides the title for the eye as long as it isn't empty; the title stays the `h1`. So the first load has no more than that element (about 250 bytes of script), and the switch comes with the
 page. Its entry for the page itself has `aria-current="true"`: `page` is the entry of the menu. Which words fit goes by the width of the header's left part, a container. Each page mounts a switch of its own, so a link that is followed by the keys leaves a mark,
 and the next switch takes the focus.
 

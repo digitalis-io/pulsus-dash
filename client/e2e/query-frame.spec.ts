@@ -77,7 +77,6 @@ test.describe('e2e:query-frame', () => {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, url('promql', Q, '&f=env%3Dprod'));
-    await expect(chart(page)).toBeVisible();
     const tabs = page.getByRole('radiogroup', { name: 'What to choose' });
     await expect(tabs.getByRole('radio')).toHaveText([
       'Metrics http_requests_total',

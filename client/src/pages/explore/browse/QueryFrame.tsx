@@ -192,7 +192,7 @@ export function QueryFrame({ search, actions, ref, ...p }: QueryFrameProps): JSX
             }
           />
         </div>
-        {p.filters}
+        <div className={cx(styles['filters'])}>{p.filters}</div>
         {p.columns}
         {p.query}
         {p.children}

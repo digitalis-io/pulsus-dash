@@ -40,9 +40,6 @@ export function Tray(p: TrayProps): JSX.Element {
       aria-label={p.name}
       aria-describedby={said === undefined ? undefined : saidId}
     >
-      <span id={saidId} hidden>
-        {said}
-      </span>
       <header className={cx(styles['head'])}>
         <h3 className={cx(styles['title'])}>{p.title}</h3>
         {p.count != null && <span className={cx(styles['count'])}>{p.count}</span>}
@@ -72,6 +69,9 @@ export function Tray(p: TrayProps): JSX.Element {
       </header>
       {p.above}
       {p.children}
+      <span id={saidId} hidden>
+        {said}
+      </span>
     </section>
   );
 }

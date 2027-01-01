@@ -106,6 +106,22 @@ async function savedLoop(s: Script, field: string, openForm: () => Promise<void>
   await closed();
 }
 
+/** The three links of the switch in the header, on the page `url`: each leads to its page, the time goes along. */
+async function switchLoop(s: Script, url: string): Promise<void> {
+  for (const [name, path] of [
+    ['Logs LogQL', '/t/demo/query/logql'],
+    ['Traces TraceQL', '/t/demo/query/traceql'],
+    ['Metrics PromQL', '/t/demo/query/promql'],
+  ] as const) {
+    await s.goto(url);
+    await s.on(`link "${name}"`);
+    await expect.poll(() => s.path()).toBe(path);
+    await s.ready();
+    // The focus is on the switch of the next page.
+    await expect.poll(() => s.h.focusName()).toBe(`link "${name}"`);
+  }
+}
+
 /** Each field and arrow in the rows of a query's functions, with what it opens. */
 async function stepFields(s: Script, q: string): Promise<void> {
   const { page, h } = s;
@@ -186,6 +202,20 @@ export async function promqlLoop(s: Script): Promise<void> {
     ])
       await s.on(`separator "${name}"`, 'ArrowRight');
     await s.on('separator "Height of the lists"', 'ArrowDown');
+
+    // Folded, each head opens the columns and leads into its own; then the button, both ways.
+    for (const [head, list] of [
+      ['Metrics http_requests_total', 'Metrics'],
+      ['Labels not grouped', 'Labels'],
+      ['Values any', 'Values'],
+      ['Functions rate', 'Functions'],
+    ]) {
+      await s.on('button "Fold the columns"');
+      await s.on(`button "${head ?? ''}"`);
+      await expect.poll(() => h.focusName()).toBe(`grid "${list ?? ''}"`);
+    }
+    await s.on('button "Fold the columns"');
+    await s.on('button "Open the columns"');
 
     await s.focus('textbox "PromQL query"');
     await press('End');
@@ -425,6 +455,7 @@ export async function promqlLoop(s: Script): Promise<void> {
       }
       await s.on('button "Clear"');
     }
+    await switchLoop(s, EXPLORE_RESULT);
   });
 }
 
@@ -559,6 +590,13 @@ export async function logqlLoop(s: Script): Promise<void> {
     await s.goto(LOGS_RESULT);
     await s.on('button "Create alert"');
     await expect.poll(() => s.path()).toBe('/t/demo/alerts/rules/new');
+
+    await s.goto(LOGS_RESULT);
+    await s.on('button "Clear"');
+    await expect.poll(() => s.search()['q']).toBeUndefined();
+    await s.on('button "Undo"');
+    await expect.poll(() => s.search()['q']).toBe('{service_name="stub"}');
+    await switchLoop(s, LOGS_RESULT);
 
     await s.goto('/t/demo/query/logql');
   });

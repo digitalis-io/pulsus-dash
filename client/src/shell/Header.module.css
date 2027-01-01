@@ -131,9 +131,11 @@
 }
 
 .title:has(+ .place:not(:empty)) {
-  position: absolute;
+  flex: none;
   width: var(--border-hairline);
   height: var(--border-hairline);
+  /* It takes no room, nor a gap. */
+  margin-right: calc(-1 * var(--space-2) - var(--border-hairline));
   clip-path: inset(50%);
 }
 

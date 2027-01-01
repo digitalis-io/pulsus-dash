@@ -120,6 +120,12 @@
   color: var(--accent);
 }
 
+/* As far from what is over them as from what is under them. */
+.filters:not(:empty) {
+  flex: none;
+  margin-bottom: calc(var(--space-2) - var(--border-hairline));
+}
+
 /* The heads alone: each as wide as its column, in its colour. Between two stands the room of their edge. */
 .strip {
   display: grid;
@@ -262,6 +268,10 @@
   color: var(--text);
 }
 
+.switch > a[aria-current] > small {
+  color: inherit;
+}
+
 .switch > a[aria-current] > span {
   color: var(--accent);
 }
@@ -294,7 +304,7 @@
 }
 
 /* With the menu open in a window hardly wider than a phone's, that is all there is room for. */
-@container (width < 110px) {
+@container (width < 104px) {
   .switch {
     display: none;
   }
