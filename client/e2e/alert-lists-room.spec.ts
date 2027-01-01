@@ -176,6 +176,7 @@ test.describe('e2e:alert-lists-room', () => {
     },
     'a contact point': async (page) => {
       await open(page, '/t/demo/alerts/contact-points/payments');
+      await expect(page.locator('[data-integration]')).toHaveCount(2);
       for (const more of await page.locator('[data-integration] h3 button').all()) {
         await more.click();
       }

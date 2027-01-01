@@ -729,9 +729,9 @@
 }
 
 .linkRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
   align-items: center;
   min-height: var(--size-table-row);
   padding: 0 var(--space-1) 0 var(--space-2);
@@ -740,6 +740,8 @@
 }
 
 .linkWhere {
+  flex: 1 1 calc(var(--space-16) * 1.5);
+  min-width: 0;
   overflow: hidden;
   font-size: var(--font-size-sm);
   white-space: nowrap;
@@ -760,9 +762,9 @@
    when drifted or unlinked. */
 .linkState {
   display: flex;
+  flex: 0 0 100%;
   flex-direction: column;
-  grid-row: 2;
-  grid-column: 1 / -1;
+  order: 1;
   padding-bottom: var(--space-1);
   color: var(--text-muted);
   font-size: var(--font-size-xs);
@@ -776,6 +778,7 @@
 
 .linkButtons {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
@@ -902,7 +905,9 @@
   bottom: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   margin-top: auto;
   padding: var(--space-2) var(--space-3);
@@ -928,7 +933,7 @@
 }
 
 .footerMessage {
-  flex: 1;
+  flex: 1 1 calc(var(--space-16) * 2.5);
   margin: 0;
   color: var(--text-muted);
   font-size: var(--font-size-sm);
@@ -1303,11 +1308,6 @@
 /* A phone has room for a rule's title, state and severity; the rest is on its own page. The rule
    editor's status is a line of its own, above the buttons. */
 @media (width < 480px) {
-  .footer {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-
   .footer .kbd {
     display: none;
   }
