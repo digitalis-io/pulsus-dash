@@ -370,3 +370,27 @@ func TestListsAsOf(t *testing.T) {
 		t.Errorf("%d ms younger than its numbers", l.AsOf-first)
 	}
 }
+
+// What can't be read about the entries isn't asked for at each request.
+func TestListsPartThatFailsRests(t *testing.T) {
+	var status atomic.Int64
+	status.Store(429)
+	v := visitLists(t, listgen.Small(), listgen.Options{On: func(r *listgen.Read) {
+		if s := int(status.Load()); r.Kind == "counts" && s != 0 {
+			r.Status = s
+		}
+	}})
+	for range 20 {
+		if l := v.metrics(""); len(l.Missing) != 1 || l.Missing[0] != "series" {
+			t.Fatalf("missing %v", l.Missing)
+		}
+		v.metrics(`,"find":"checkout"`)
+		v.values("instance", "") // whose examples need the numbers, too
+	}
+	v.wantReads("twenty rounds", "counts", 1)
+	status.Store(0)
+	v.later(promPartialAge)
+	if l := v.metrics(""); len(l.Missing) != 0 {
+		t.Errorf("15 seconds later %v are missing", l.Missing)
+	}
+}
