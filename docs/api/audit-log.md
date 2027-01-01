@@ -43,11 +43,11 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 | `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off), the `system`, or `nobody` for a [refused](#refused-attempts) password or token. With an access token there is a `token` too |
 | `address` | The network address it came from. Absent for commands and for what the server does by itself, in entries from before it was kept, and where the server isn't told of [its proxies](../operations/sign-in.md#servertrusted_proxies) |
 | `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
-| `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`, which isn't said of an `annotation`, `secret`, `data_key` and `alert_instance`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists |
+| `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`, which isn't said of an `annotation`, `secret`, `data_key` and `alert_instance`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists, so a rule's name can read `[redacted-…]` while its `diff` has the title in full, as the rule's own page does |
 | `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |
 | `version`, `facts` | Of a board the version that was made, and what it changed, as in [its history](boards.md). Nothing in `facts` is masked, as in the board itself: an e-mail address in a panel's title is there in full |
 | `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts, how often something was [refused](#refused-attempts) |
-| `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry has it, the list doesn't. E-mail addresses read `[redacted-email]`. The labels in the scope of a silence are masked as [the silence](silences.md#masked) shows them, and an alert that it names reads `[redacted-hash]` |
+| `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry and the export have it, the list doesn't. E-mail addresses read `[redacted-email]`. The labels in the scope of a silence are masked as [the silence](silences.md#masked) shows them, and an alert that it names reads `[redacted-hash]` |
 | `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too**. So it is with a silence while the redaction policy can't be used; save that policy again to mend it |
 
 ## Ask for less
@@ -90,6 +90,38 @@ while :; do
 done
 ```
 
+## All of it as a file
+
+```sh
+api "$PULSUSIX/api/dash/v1/audit/export?format=jsonl&from=$HOUR_AGO" -o audit-log.jsonl
+tail -n 1 audit-log.jsonl
+```
+
+```json
+{"end": true, "entries": 1234}
+```
+
+- **`format=jsonl`** has an entry on each line, as the single entry above with its `diff`, and a last line that says how many there are.
+- **`format=csv`** is a table for a spreadsheet: `id`, `time`, `actor_kind`, `actor_id`, `actor`, `token_id`, `token`, `address`, `action`, `change`, `resource_kind`, `resource_id`, `subject`, `resource` (its name),
+  `version`, `request_id`, `diff`. Its last line is `end` and the number of entries: `end,1234,,,`. A cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so that nothing that somebody typed runs as a formula.
+  So does one of the first four behind a `;`, a tab or a line break inside a cell, as many spreadsheets split there. To read exactly what was typed, take `jsonl`. Import the table with a comma as the separator.
+- All parameters of [Ask for less](#ask-for-less) hold, but not `limit`. What is withheld or masked in an entry is so in the file.
+- **The export is an entry too**, `audit.export`, with its format and filter. It isn't in its own file, nor is anything that came later.
+
+- **With `resource`** it stays with the thing that had the uid when the export began. If that leaves Shared meanwhile, its later entries are there as the list has them then: withheld.
+
+**Look whether the file is whole: its last line says so**, whatever is between you and the server. If an export can't be finished that line is missing:
+
+```sh
+tail -n 1 audit-log.jsonl | grep -q '^{"end":true,' || echo "audit-log.jsonl isn't whole"
+```
+
+Of a `csv` file it begins with `end,`. The connection is cut too, so as a rule `curl` fails and a browser says that the download failed; but a proxy may end the answer as if all were well. An export is cut after an hour, when its caller takes nothing for 30 seconds, when the server
+stops, and when the token is revoked or the role taken away while it runs: each page asks again.
+
+**To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Of a board, folder, contact point or saved query send `subject` in place of `resource`, the `resource.subject` of an entry you have: the uid may have gone to another thing meanwhile. Read the `id` from the file itself, since a spreadsheet may round a number that long.
+Each server runs one export at a time; another one gets a 429 with `Retry-After`.
+
 ## Actions
 
 An action is the kind of thing and what was done to it: `board.update`, `silence.end`. The [OpenAPI document](../../api/openapi.yaml) has all of them as `AuditAction`.
@@ -98,7 +130,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 |---|---|
 | `create`, `change`, `delete`, `restore` | Boards, folders, saved queries, alert rules, contact points, templates, the notification policy, annotations, users, service accounts, tokens, secrets and settings |
 | `alert` | Silences, acknowledgements, incidents, test messages |
-| `access` | Signing in and out, turning sign-in on and off, [refused attempts](#refused-attempts) |
+| `access` | Signing in and out, turning sign-in on and off, exports of this log, [refused attempts](#refused-attempts) |
 | `system` | What the server does by itself with its keys and with old data |
 
 `kind` is one of `board`, `folder`, `saved_query`, `alert_rule`, `alert_instance`, `silence`, `incident`, `contact_point`, `notification_template`, `notification_policy`, `annotation`, `user`,
@@ -140,5 +172,7 @@ The `values` of such an entry, here 412 attempts for one user from one address:
 |---|---|---|
 | 400 | `audit.<parameter>.invalid` | That parameter is wrong |
 | 403 | `audit.read` | Only an administrator may read the log |
+| 403 | `cross_origin` | The page of another site asked for an export |
 | 404 | | No entry has this id, or it is older than the log is kept |
+| 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

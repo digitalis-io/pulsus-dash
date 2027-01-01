@@ -1676,6 +1676,7 @@ visible event, which may be below the retention floor (T11-010).
   actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
   Shared isn't enough: a board's deletion MUST have been everybody's to see (T11-031), and a folder's has a diff. A filter by the uid of a board, folder, contact point or saved query means the thing in Shared that has it now, and is the same for every reader. Labels of alerts
   in a diff, and the names of rules and incidents, MUST be masked by the redaction policy (T18-024) as their own API masks them; if it can't be used they are withheld.
+- *Export (ENT-018).* `audit.export` MUST be committed before anything is read, and the export has what is older than it, page by page, by the same rule as any answer. Access MUST be asked for again at each page. A filter by a uid means one thing for the whole export. One that can't be finished MUST be cut, and every form of the file MUST say itself that it is whole, since not every way to the caller shows a cut. A server that stops cuts it at once.
 - Exports, gated customer lookups (ENT-008), AI tool calls, silences, acks and actions are audit
   actions; data-access audit (M-UI6) is sampled per org policy.
 - The SIEM exporter (ENT-019) reads by `(org_id, at, id)` after `audit_export_cursors` and is

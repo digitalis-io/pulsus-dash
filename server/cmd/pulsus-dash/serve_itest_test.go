@@ -267,6 +267,42 @@ func TestServeGracefulShutdown(t *testing.T) {
 	}
 }
 
+// An export of the audit log whose caller reads nothing holds no roll up (#992): it is cut at once, and serve exits 0.
+func TestServeStopsBesideExport(t *testing.T) {
+	for _, c := range storetest.Clusters(t) {
+		t.Run(c.Name, func(t *testing.T) {
+			db, cfg, env := migratedDB(t, c, "")
+			s := startServe(t, cfg, env)
+			s.waitReady(t)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO audit_events (org_id, rclass, at, id, actor_kind, action, resource_kind, resource_id, diff, hash)
+				SELECT o.id, 13, now() - g * interval '1 microsecond', gen_random_uuid(), 'system', 'alert_rule.create', 'alert_rule', 'big',
+					jsonb_build_object('text', (SELECT string_agg(md5(g || ' ' || i), '') FROM generate_series(1, 32768) i)), sha256('x') FROM orgs o, generate_series(1, 40) g`)
+			conn, err := net.Dial("tcp", s.addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if _, err := io.WriteString(conn, "GET /api/dash/v1/audit/export?format=csv HTTP/1.1\r\nHost: "+s.addr+"\r\n\r\n"); err != nil {
+				t.Fatal(err)
+			}
+			if b := make([]byte, 15); second(io.ReadFull(conn, b)) != nil || string(b) != "HTTP/1.1 200 OK" {
+				t.Fatalf("the export begins with %q", b)
+			}
+			time.Sleep(time.Second) // it fills what is between, and waits
+			start := time.Now()
+			s.stop(t)
+			if d := time.Since(start); d > 10*time.Second {
+				t.Errorf("serve took %v to stop", d)
+			}
+			if log := s.stdout.String() + s.stderr.String(); !strings.Contains(log, `"msg":"audit_export_cut","reason":"server_stopping"`) {
+				t.Errorf("not in the log: %s", log)
+			}
+		})
+	}
+}
+
+func second[A, B any](_ A, b B) B { return b }
+
 // S3
 func TestServeAPIOnlyFlag(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

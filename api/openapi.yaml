@@ -1340,6 +1340,30 @@ paths:
         '200': { description: 'Entries, newest first', content: { application/json: { schema: { $ref: '#/components/schemas/AuditList' } } } }
         '400': { description: 'An invalid parameter (/<parameter> audit.<parameter>.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/audit/export:
+    get:
+      operationId: exportAuditEntries
+      summary: 'The entries of the audit log as a file'
+      tags: [audit]
+      description: 'All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The last line of csv is end and the number of entries. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can''t be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.'
+      x-permission: audit.read
+      parameters:
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv, jsonl] } }
+        - { name: actor, in: query, required: false, description: 'This parameter and those that follow are as for GET /audit', schema: { type: string, format: uuid } }
+        - { name: token, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: change, in: query, required: false, schema: { type: array, items: { $ref: '#/components/schemas/AuditChange' } } }
+        - { name: kind, in: query, required: false, schema: { type: array, items: { $ref: '#/components/schemas/AuditKind' } } }
+        - { name: resource, in: query, required: false, schema: { type: string } }
+        - { name: subject, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: to, in: query, required: false, schema: { type: integer, format: int64, minimum: 0 } }
+        - { name: before, in: query, required: false, description: 'Older than the entry with this id: to go on after an export that was cut', schema: { type: string } }
+      responses:
+        '200': { description: 'The file', headers: { Content-Disposition: { description: 'attachment, with a file name', schema: { type: string } } }, content: { text/csv: { schema: { type: string } }, application/x-ndjson: { schema: { oneOf: [ { $ref: '#/components/schemas/AuditEntry' }, { $ref: '#/components/schemas/AuditExportEnd' } ] } } } }
+        '400': { description: 'An invalid parameter (/<parameter> audit.<parameter>.invalid); limit is one', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'The page of another site asked, by its Sec-Fetch-Site (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '429': { description: 'Another export is running on this server (hint.reason audit.export.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '503': { description: 'Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/audit/{id}:
     get:
       operationId: getAuditEntry
@@ -5357,11 +5381,12 @@ components:
         resource: { $ref: '#/components/schemas/AuditResource' }
         version: { type: integer, format: int64, description: 'The version of a board that the change made' }
         facts: { allOf: [ { $ref: '#/components/schemas/BoardChanges' } ], x-go-type: json.RawMessage, description: 'What that version changed. Absent when it isn''t known' }
-        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
+        values: { type: object, x-go-type: json.RawMessage, description: 'A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together' }
         hasDiff: { type: boolean, description: 'GET /audit/{id} has the diff' }
         withheld: { type: boolean, description: 'It is about a board, folder or saved query that isn''t in Shared now, or of which nobody can tell, or about a silence while the redaction policy can''t be used: no name, facts, values and diff' }
         requestId: { type: string }
-        diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id}' }
+        diff: { x-go-type: json.RawMessage, description: 'Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export' }
+    AuditExportEnd: { type: object, additionalProperties: false, required: [end, entries], properties: { end: { type: boolean, description: 'Always true: the export is whole' }, entries: { type: integer, format: int64, description: 'How many there are before this line' } } }
     AuditList: { type: object, additionalProperties: false, required: [items, more], properties: { items: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }, more: { type: boolean, description: 'There are older ones: ask again with before, the id of the last' } } }
     BoardVersionInfo:
       type: object

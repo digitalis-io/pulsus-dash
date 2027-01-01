@@ -148,6 +148,10 @@ type Deps struct {
 	HTTP2Limits HTTP2Limits
 	// traces are the bounds in time of one trace (T06-031); only tests set them.
 	traces traceTimes
+	// Stopping ends when the process begins to stop: an export of the audit log, which may take an hour, is cut then (#992). nil never ends.
+	Stopping context.Context //nolint:containedctx // the life of the process, not of a call
+	// audits are the bounds in time of an export of the audit log; only tests set them.
+	audits auditTimes
 }
 
 // HTTP2Limits are the client's range requests in flight over a multiplexed connection: in total,
