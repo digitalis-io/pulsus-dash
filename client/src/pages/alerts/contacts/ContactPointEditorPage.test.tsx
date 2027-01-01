@@ -728,6 +728,20 @@ describe('review r1 (#763)', () => {
     expect(said.closest('[inert]')).toBeNull();
   });
 
+  it('the region that a test is said in is there before it, folded or not (look C, finding 4)', async () => {
+    const s = await open('payments', [point()]);
+    s.test.mockImplementationOnce(() => new Promise(() => undefined));
+    const c = await card(/^Slack/);
+    const region = within(c).getByRole('status');
+    expect(region.textContent).toBe('');
+    await s.user.click(within(c).getByRole('button', { name: 'Slack' }));
+    expect(within(c).getByRole('status')).toBe(region);
+    await s.user.click(within(c).getByRole('button', { name: 'Send test' }));
+    await waitFor(() => {
+      expect(region.textContent).toBe('Sending…');
+    });
+  });
+
   it('4: a save that stays on the page puts the focus back', async () => {
     const s = await open('payments', [point()]);
     const c = await card(/^Slack/);

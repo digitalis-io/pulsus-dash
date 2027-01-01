@@ -104,7 +104,8 @@ const policy = {
   ],
 };
 
-export async function seedContacts(page: Page): Promise<void> {
+/** `more`: besides `contactSeeds`. */
+export async function seedContacts(page: Page, ...more: readonly object[]): Promise<void> {
   await page.addInitScript(
     ([points, tree]) => {
       localStorage.setItem('pulsus-dash.stub.contactPoints', points);
@@ -112,7 +113,7 @@ export async function seedContacts(page: Page): Promise<void> {
     },
     [
       JSON.stringify({
-        points: contactSeeds,
+        points: [...contactSeeds, ...more],
         used: { payments: routes(1), platform: routes(12), search: routes(1), pager: routes(1) },
       }),
       JSON.stringify(policy),

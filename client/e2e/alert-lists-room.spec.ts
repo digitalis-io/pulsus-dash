@@ -274,6 +274,71 @@ test.describe('e2e:alert-lists-room', () => {
     }
   });
 
+  test('a long address of an integration ends in the strip, and is said on pointing', async ({
+    page,
+  }) => {
+    const to = `${'on-call-of-payments-and-checkout-'.repeat(2)}@example.com`;
+    await seedContacts(page, {
+      ...contactSeeds[0],
+      uid: 'long',
+      name: 'Long',
+      integrations: [{ uid: 'email-0', kind: 'email', disabled: false, settings: { to: [to] } }],
+    });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await open(page, '/t/demo/alerts/contact-points/long');
+      await expect(page.locator('[data-integration]').getByTitle(to).first()).toBeVisible();
+      expect(await outOfPage(page), `${String(width)} px`).toEqual([]);
+    }
+  });
+
+  test('what is beside the routes stays in sight while they scroll', async ({ page }) => {
+    await seedContacts(page);
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await open(page, '/t/demo/alerts/routing');
+    await expect(page.locator('[data-route]')).toHaveCount(5);
+    const below = (name: string): Promise<number> =>
+      page
+        .getByRole('region', { name, exact: true })
+        .locator('> div')
+        .first()
+        .evaluate((h) => {
+          const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+          return Math.round(h.getBoundingClientRect().top - bar);
+        });
+    await page.evaluate(() => {
+      window.scrollTo(0, 260);
+    });
+    await page.waitForTimeout(200);
+    for (const top of [await below('Routes'), await below('Try it')]) {
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(24);
+    }
+  });
+
+  test('an import in a low window keeps its buttons in sight', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 300 });
+    await seedRules(page);
+    await open(page, '/t/demo/alerts/rules');
+    await page.getByRole('button', { name: 'Import' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import rules' });
+    const rules = Array.from({ length: 60 }, (_, i) => `  uid: "r${String(i)}"`).join('\n');
+    await dialog.locator('input[type=file]').setInputFiles({
+      name: 'rules.yaml',
+      mimeType: 'application/yaml',
+      buffer: Buffer.from(rules),
+    });
+    await expect(dialog.locator('li')).toHaveCount(60);
+    await animationsDone(page);
+    const box = await dialog.boundingBox();
+    expect(box?.y).toBeGreaterThanOrEqual(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(300);
+    const button = await dialog.getByRole('button', { name: 'Cancel' }).boundingBox();
+    expect((button?.y ?? 0) + (button?.height ?? 0)).toBeLessThanOrEqual(300 - 16);
+    await dialog.locator('li').last().scrollIntoViewIfNeeded();
+    await expect(dialog.locator('li').last()).toBeInViewport();
+  });
+
   test('the import of rules is as high as what it says', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await seedRules(page);
