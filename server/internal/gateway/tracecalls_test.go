@@ -546,3 +546,40 @@ func TestTraceCallsShared(t *testing.T) {
 		t.Errorf("%d reads", n)
 	}
 }
+
+// Conditions that not every step of the requests meets make the source's count one of some calls. What breaks them may begin late, as an incident does, or
+// be in one place alone; so its numbers are taken only where a query can't leave out a step of its requests, and all others say that they are the sample's.
+func TestTraceCallsConditions(t *testing.T) {
+	_, h := madeUp(t)
+	all := ofList[api.TraceCallsResponse](t, h, "calls", callsBody(firstSteps, ""))
+	want, _ := mapOf(t, all)
+	for _, c := range []struct {
+		query, extra string
+		exact, same  bool // the source's numbers; all requests have such a step
+	}{
+		{`{ status != error }`, "", false, false}, // three requests have nothing but a step that failed
+		{`{ duration < 2s }`, "", false, true},
+		{`{ resource.service.name = "made-up-edge" }`, "", false, true},
+		{`{ kind = server || nestedSetParent < 0 }`, "", false, true},
+		{firstSteps, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`, false, false},
+		{`{ trace:duration > 1ms }`, "", true, true},
+		{`{ nestedSetParent < 0 && (rootName =~ ".*" || traceDuration < 1h) }`, "", true, true},
+		{`{ rootName = "POST /checkout" }`, "", true, false},
+		{`{ rootName =~ ".*" && .cloud.region != "x" }`, "", false, true},
+	} {
+		x := ofList[api.TraceCallsResponse](t, h, "calls", callsBody(c.query, c.extra))
+		if x.Traces == 0 || (x.Traces == all.Traces) != c.same || mentions(x.Completeness.Infos, "from the sample") == c.exact {
+			t.Errorf("%s: %d traces of %d, %+v", c.query, x.Traces, all.Traces, x.Completeness)
+		}
+		for _, b := range x.Nodes {
+			name := boxName(t, b)
+			if b.Recorded && (b.Sampled == nil) != c.exact {
+				t.Errorf("%s: %s is the sample's: %t", c.query, name, b.Sampled != nil)
+			}
+			if w := want[name]; (c.same || name == "fraud" && strings.Contains(c.query, "status")) && b.Recorded &&
+				(b.Count != w.Count || b.Failed != w.Failed || math.Abs(float64(*b.P95Ns)/float64(*w.P95Ns)-1) > 0.05 || !about(float64(*b.Rate), float64(*w.Rate))) {
+				t.Errorf("%s: %s: %d calls, %.2f failed, p95 %d, %v a second; of all requests %d, %.2f, %d, %v", c.query, name, b.Count, b.Failed, *b.P95Ns, *b.Rate, w.Count, w.Failed, *w.P95Ns, *w.Rate)
+			}
+		}
+	}
+}
