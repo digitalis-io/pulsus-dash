@@ -4,6 +4,7 @@
  * Options with a `group` are shown in sections under that header (consecutive options of one group
  * are one section, `role="group"` named by it); the keyboard skips the headers.
  */
+import { useId } from 'react';
 import {
   Button as AriaButton,
   FieldError,
@@ -16,6 +17,7 @@ import {
   SelectValue,
   type Key,
 } from 'react-aria-components';
+import { chip, chipLabel } from './FieldChip';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 import styles from './Select.module.css';
@@ -50,6 +52,8 @@ export interface SelectProps<K extends string> {
   label: string;
   /** For a place where what it is about can be seen: only a screen reader has the label. */
   hideLabel?: boolean;
+  /** The name stands in the field before the value, as in the filter chip of a board (`FieldChip`). */
+  isChip?: boolean;
   /** The selected option; null selects none and shows `placeholder` (#411's Scale). */
   value: K | null;
   /** Shown while `value` is null. */
@@ -64,6 +68,7 @@ export interface SelectProps<K extends string> {
 export function Select<K extends string>({
   label,
   hideLabel = false,
+  isChip = false,
   value,
   options,
   onChange,
@@ -71,6 +76,7 @@ export function Select<K extends string>({
   error,
   placeholder,
 }: SelectProps<K>) {
+  const id = useId();
   const invalid = error !== null && error !== undefined;
   const item = (o: SelectOption<K>) => (
     <ListBoxItem key={o.id} id={o.id} textValue={o.label} className={cx(styles['option'])}>
@@ -92,9 +98,23 @@ export function Select<K extends string>({
       validationBehavior="aria"
       className={cx(styles['field'])}
     >
-      <Label className={cx(styles[hideLabel ? 'srOnly' : 'label'])}>{label}</Label>
-      <AriaButton className={cx(styles['trigger'])}>
-        <SelectValue className={cx(styles['value'])} />
+      <Label className={cx(styles[hideLabel || isChip ? 'srOnly' : 'label'])}>{label}</Label>
+      <AriaButton
+        className={cx(isChip ? chip : styles['trigger'], isChip && styles['chip'])}
+        // Named as it reads: the name, then the value.
+        {...(isChip ? { 'aria-labelledby': `${id}-name ${id}-value` } : {})}
+      >
+        {isChip && (
+          // The space is for who hears it, as in `FieldChip`.
+          <>
+            <span id={`${id}-name`} className={chipLabel}>
+              {label}
+            </span>{' '}
+          </>
+        )}
+        <span id={`${id}-value`} className={cx(styles['value'])}>
+          <SelectValue className={cx(styles['value'])} />
+        </span>
         <Icon name="chevron-down" />
       </AriaButton>
       <FieldError className={cx(styles['error'])}>{error}</FieldError>

@@ -1,12 +1,8 @@
 /* The states of the log page: places to look in, slow reads, nothing found. */
 .places {
-  display: flex;
-  flex-direction: column;
+  composes: panel from '../../../kit/Panel.module.css';
   gap: var(--space-3);
   padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
 }
 
 .head {
@@ -311,7 +307,6 @@
 }
 
 @media (forced-colors: active) {
-  .places,
   .bar,
   .place {
     border: var(--border-hairline) solid CanvasText;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../../test/random';
 import { logName } from './name';
 import { promName } from './promName';
+import { traceName } from './traceName';
 import { newUid } from './uid';
 
 const length = (s: string) => Array.from(s).length;
@@ -33,6 +34,25 @@ describe('the name that is offered (unit:saved-name)', () => {
     expect(logName('x'.repeat(78) + ' yy')).toBe('x'.repeat(78) + '…');
   });
 
+  it('of TraceQL: its conditions in words, else how the text begins', () => {
+    for (const [text, want] of [
+      ['{ nestedSetParent < 0 }', 'first step of a request'],
+      [
+        '{ nestedSetParent < 0 && resource.service.name = "cart" && status = error }',
+        'service.name is cart, failed',
+      ],
+      // In words it would be one step that has both.
+      ['{ name = "a" } && { duration > 1s }', '{ name = "a" } && { duration > 1s }'],
+      ['{ name = "a" || kind = server }', '{ name = "a" || kind = server }'],
+      ['{ name = "a" } | rate()', '{ name = "a" } | rate()'],
+      ['{ }', '{ }'],
+      ['{\n name = ', '{ name ='],
+      ['', 'TraceQL'],
+    ] as const)
+      expect(traceName(text), text).toBe(want);
+    expect(length(traceName(`{ name = "${'x'.repeat(200)}" }`))).toBe(80);
+  });
+
   it('is always one that can be saved', () => {
     const rnd = mulberry32(83);
     const some = (of: readonly string[]) => of[Math.floor(rnd() * of.length)] ?? '';
@@ -57,7 +77,7 @@ describe('the name that is offered (unit:saved-name)', () => {
     const text = () => Array.from({ length: Math.floor(rnd() * 8) }, () => some(parts)).join('');
     for (let i = 0; i < 1_000; i++) {
       const texts = Array.from({ length: Math.floor(rnd() * 7) }, text);
-      for (const name of [promName(texts), logName(texts[0] ?? '')]) {
+      for (const name of [promName(texts), logName(texts[0] ?? ''), traceName(texts[0] ?? '')]) {
         const said = JSON.stringify([texts, name]);
         expect(name.trim(), said).toBe(name);
         expect(length(name), said).toBeGreaterThan(0);

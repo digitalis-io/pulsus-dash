@@ -37,7 +37,15 @@
   cursor: pointer;
 }
 
-.trigger[data-focus-visible] {
+.chip {
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+}
+
+:is(.trigger, .chip)[data-focus-visible] {
   outline: var(--size-focus-ring) solid var(--focus);
   outline-offset: 0;
 }

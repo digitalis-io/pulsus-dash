@@ -516,8 +516,8 @@ test.describe('e2e:lazy-load retry', () => {
     },
     {
       what: 'the alert window',
-      abort: /\/assets\/(?:PanelAlertDialogs|SeriesMatcher|condition)-[^/]+\.(?:js|css)$/,
-      sheets: ['PanelAlertDialogs', 'SeriesMatcher', 'condition'],
+      abort: /\/assets\/(?:PanelAlertDialogs|SeriesMatcher|Alerts)-[^/]+\.(?:js|css)$/,
+      sheets: ['PanelAlertDialogs', 'SeriesMatcher', 'Alerts'],
       applied: ['PanelAlertDialogs'],
       open: /^Add alert…/,
       dialog: 'New alert · Rate',

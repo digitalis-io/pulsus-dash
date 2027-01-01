@@ -249,6 +249,20 @@ describe('unit:map-page', () => {
     expect(screen.getByRole('main').textContent).not.toMatch(/service/i);
   });
 
+  it('the attributes open ready to type in, and Enter takes the first', async () => {
+    const { user, router } = renderApp(page());
+    await map();
+    screen.getByRole('button', { name: /^Told apart by service\.name, 28/ }).focus();
+    await user.keyboard('{Enter}');
+    await settled();
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox', { name: 'Find an attribute' })).toHaveFocus();
+    });
+    await user.keyboard('region{Enter}');
+    await settled();
+    expect(paramsOf(router).get('by')).toBe('resource.cloud.region');
+  });
+
   it('what records nothing can be named by another attribute', async () => {
     const calls = vi.fn();
     const api = new StubApi();
@@ -580,7 +594,8 @@ describe('unit:map-page, what is down, late, filtered or moves', () => {
     await settled();
     const menu = within(await screen.findByRole('dialog', { name: 'Tell the steps apart by' }));
     expect(await menu.findByRole('button', { name: /^cloud\.region/ })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
+    // Out of its search, and out of it.
+    await user.keyboard('{Escape}{Escape}');
     await settled();
     isDown = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));

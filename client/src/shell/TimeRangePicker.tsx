@@ -95,7 +95,7 @@ export function TimeRangePicker() {
             {describeRange(search, anchorMs, timeZone)}
           </span>
           {quick === null && (
-            // In the range's place on a phone, by the style sheet: the range stays the name.
+            // In the range's place in a narrow header, by the style sheet: the range stays the name.
             <span
               aria-hidden="true"
               className={cx(styles['start'])}

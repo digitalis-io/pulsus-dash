@@ -10,7 +10,7 @@ import { levelWords } from '../../../explore/logs/levelWords';
 import { useDraftText, type Draft } from '../../../explore/query/draft';
 import { tl } from '../../../i18n/messages.logPage';
 import { cx } from '../../../kit/cx';
-import { Icon } from '../../../kit/Icon';
+import { SetChip } from '../../../kit/FieldChip';
 import styles from './LogBox.module.css';
 
 export interface LogChipsProps {
@@ -20,6 +20,14 @@ export interface LogChipsProps {
   readonly onEdit: (e: Edit) => void;
   /** Where the focus goes when a chip that had it is gone. */
   readonly onLeave: () => void;
+}
+
+/** Its field apart from the rest; what isn't about one field stays whole and muted. */
+function inTwo({ kind, field, words }: Chip) {
+  const isOfField = kind === 'label' || kind === 'field';
+  return isOfField && field !== null && words.startsWith(`${field} `)
+    ? { name: field, value: words.slice(field.length + 1) }
+    : { value: words, isMuted: !isOfField };
 }
 
 export const LogChips = memo(function LogChips(p: LogChipsProps): JSX.Element | null {
@@ -62,40 +70,34 @@ export const LogChips = memo(function LogChips(p: LogChipsProps): JSX.Element | 
       {chips.map((c, k) => (
         <li
           key={`${String(k)} ${c.kind}`}
-          className={cx(styles['chip'])}
           data-chip={k}
           data-kind={c.kind}
           data-not={c.not ? '' : undefined}
         >
-          {c.can.includes('negate') ? (
-            <button
-              type="button"
-              className={cx(styles['chipWords'])}
-              title={tl('chip.turn', { words: c.words })}
-              aria-label={tl('chip.turn', { words: c.words })}
-              onClick={() => {
-                p.onEdit({ do: 'negate', at: c });
-              }}
-            >
-              {c.words}
-            </button>
-          ) : (
-            <span className={cx(styles['chipWords'])} title={tl('chip.fixed', { words: c.words })}>
-              {c.words}
-            </span>
-          )}
-          {c.can.includes('remove') && (
-            <button
-              type="button"
-              className={cx(styles['chipRemove'])}
-              aria-label={tl('chip.remove', { words: c.words })}
-              onClick={(e) => {
-                remove(c, e.detail === 0);
-              }}
-            >
-              <Icon name="x" />
-            </button>
-          )}
+          <SetChip
+            {...inTwo(c)}
+            press={
+              c.can.includes('negate')
+                ? {
+                    label: tl('chip.turn', { words: c.words }),
+                    run: () => {
+                      p.onEdit({ do: 'negate', at: c });
+                    },
+                  }
+                : null
+            }
+            hint={tl(c.can.includes('negate') ? 'chip.turn' : 'chip.fixed', { words: c.words })}
+            remove={
+              c.can.includes('remove')
+                ? {
+                    label: tl('chip.remove', { words: c.words }),
+                    run: (byKey) => {
+                      remove(c, byKey);
+                    },
+                  }
+                : null
+            }
+          />
         </li>
       ))}
     </ul>

@@ -9,60 +9,49 @@
   white-space: nowrap;
 }
 
-/* The functions of the query, over the list of all. */
-/* Many of them scroll; none gives up its height. */
+/* The functions over the page: those of the query as chips, in the order they work, and the button for more. */
+.top,
+.functions,
 .steps {
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
-  gap: var(--space-1);
-  margin: 0;
-  list-style: none;
+  display: contents;
 }
 
-.step {
-  position: relative;
+.functionsBox {
   display: flex;
-  gap: var(--space-1);
-  align-items: flex-start;
-  padding: calc(var(--space-0-5) + var(--border-hairline)) var(--space-0-5)
-    calc(var(--space-0-5) + var(--border-hairline)) calc(var(--space-2) - var(--border-hairline));
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--control);
-  box-shadow: inset 0 var(--border-hairline) 0 var(--card-highlight);
+  flex-direction: column;
+  width: min(calc(var(--space-16) * 7), 100vw - var(--space-10));
+  height: min(calc(var(--space-16) * 8), 70dvh);
+  outline: none;
 }
 
-.step::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--kind);
-  opacity: var(--opacity-query-chip);
-  content: '';
+.functionsBox > * {
+  flex: 1;
+  min-height: 0;
 }
 
-.step code {
-  flex: none;
-  color: var(--kind);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
+.steps > .step {
+  max-width: 100%;
+  padding-inline-start: var(--space-2);
+  list-style: none;
 }
 
 /* Its name and fields, on a second line where one has no room for them. */
 .given {
   display: flex;
-  flex: 1;
   flex-wrap: wrap;
   gap: var(--space-0-5) calc(var(--space-1) + var(--space-0-5));
   align-items: center;
   min-width: 0;
-  min-height: calc(var(--space-6) - var(--space-0-5));
   color: var(--text-muted);
   font-size: var(--font-size-sm);
+}
+
+.given code {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
 }
 
 .given small {
@@ -90,7 +79,7 @@
 .fnName {
   flex: none;
   min-width: calc(var(--space-12) * 2 - var(--space-2));
-  color: var(--fn, var(--kind));
+  color: var(--fn, var(--section-hue, var(--accent)));
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
@@ -134,81 +123,22 @@
   --fn: var(--query-value);
 }
 
-/* The query. */
+/* The query: the field of the kit. */
 .query {
-  flex: none;
-  border-radius: var(--radius-md);
-  background: var(--code-surface);
-  box-shadow: var(--elevation-card);
-}
-
-.query:has([data-editor-host]:focus-within) {
-  outline: calc(var(--border-hairline) * 2) solid var(--focus);
-  outline-offset: 0;
-}
-
-.line {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
-  padding-right: var(--space-2);
-}
-
-.editor {
-  --query-editor-font-size: var(--font-size-lg);
-  --query-editor-max-height: calc(var(--space-10) * 3);
-  --syn-metric: var(--query-metric);
-  --syn-func: var(--query-function);
-  --syn-keyword: var(--query-function);
-  --syn-label: var(--query-label);
-  --syn-string: var(--query-value);
-  --syn-number: var(--text-muted);
-  --query-editor-bracket: transparent;
-
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-0-5) 0;
-  outline: none;
-  /* Signs as they are typed. */
-  font-variant-ligatures: none;
-}
-
-.editor:focus-within {
-  --query-editor-bracket: var(--brush);
-}
-
-.waiting {
-  padding: calc(var(--space-2) + var(--space-0-5)) var(--space-3);
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-lg);
-  line-height: var(--line-height-normal);
-  overflow-wrap: anywhere;
-}
-
-.waiting[data-empty] {
-  color: var(--text-muted);
-}
-
-.fallback {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-}
-
-.run {
   display: flex;
   flex: none;
-  gap: var(--space-2);
-  align-items: center;
-  min-height: calc(var(--space-10) + var(--space-1));
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
+  flex-direction: column;
+  min-width: 0;
 }
 
 /* Several queries: the one in hand is the field, the others stand over and under it in their order, quiet. */
-.query[data-several] {
-  padding: var(--space-1) 0;
+/* As far from the edge as those over and under it. */
+.hand {
+  min-width: 0;
+}
+
+.query[data-several] > .hand {
+  padding-block: var(--space-1);
 }
 
 .letter {
@@ -225,15 +155,10 @@
 }
 
 .letter[data-in-hand] {
-  margin: calc(var(--space-3) - var(--border-hairline)) 0 0;
+  margin: calc(var(--space-2) - var(--border-hairline)) var(--space-2) 0 0;
   background: var(--accent-fill);
   box-shadow: none;
   color: var(--text-on-accent);
-}
-
-.query[data-several] > .line {
-  gap: 0;
-  padding: 0 var(--space-2) 0 var(--space-3);
 }
 
 .lineTools {
@@ -242,12 +167,12 @@
   color: var(--text-muted);
 }
 
-.line > .lineTools {
-  margin-top: calc(var(--space-2) + var(--space-0-5));
+.hand .lineTools {
+  margin-top: var(--space-1);
 }
 
 /* One that is hidden: quiet, and its eye struck through. */
-.query [data-off] :is(code, .otherMain > span:last-child, .editor) {
+.query [data-off] :is(code, .otherMain > span:last-child, [data-editor-host]) {
   opacity: 0.55;
 }
 
@@ -304,7 +229,6 @@
   display: flex;
   gap: 0 var(--space-2);
   align-items: flex-start;
-  padding: 0 var(--space-2) 0 var(--space-3);
 }
 
 .other > .lineTools {
@@ -365,51 +289,6 @@
   color: var(--text);
 }
 
-/* The menu's own ring stays inside it. */
-.saveMenu {
-  overflow: hidden;
-}
-
-/* What Save leaves out, under its menu. */
-.saveNotes {
-  max-width: calc(var(--space-16) * 4);
-  padding: var(--space-1) var(--space-3) var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.saveNotes p {
-  margin: 0;
-}
-
-.saveNotes p + p {
-  margin-top: var(--space-1);
-}
-
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  align-items: center;
-  padding: 0 var(--space-3) var(--space-2);
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.status:empty {
-  display: none;
-}
-
-.status p {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.status [role='alert'] {
-  color: var(--text);
-}
-
 .undoWord {
   padding: 0;
   border: 0;
@@ -427,6 +306,17 @@
   text-decoration: underline;
 }
 
+/* What an alert or a panel can't have: in the hints of their buttons, and here where nothing can be pointed at, or once asked for. */
+.saveNotes:not([data-told]) {
+  display: none;
+}
+
+@media (hover: none) {
+  .saveNotes:not([data-told]) {
+    display: block;
+  }
+}
+
 /* What is said only if it takes a while. */
 .later {
   animation: appear var(--motion-quick) linear calc(var(--motion-quick) * 4) both;
@@ -440,49 +330,33 @@
 
 /* The result: the chart, and the table of its series beside it. */
 .result {
-  display: grid;
-  flex: 1;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) minmax(calc(var(--space-16) * 5 + var(--space-3)), 35%);
-  gap: var(--space-2);
-  min-height: calc(var(--space-16) * 3);
-  margin-top: var(--space-2);
-}
-
-.result[data-alone] {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.chartCard,
-.tableCard {
   display: flex;
   flex-direction: column;
+  gap: var(--size-board-gap);
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--material-card), var(--surface-1);
-  box-shadow: var(--elevation-card);
 }
 
-.chartCard {
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2) var(--space-1);
+.result > :first-of-type {
+  flex: 1 1 0;
+  min-height: calc(var(--space-16) * 3);
 }
 
-.tools {
-  display: flex;
+/* As high as its rows, and never more than a third: it scrolls in itself. */
+.result > :nth-of-type(2) {
   flex: none;
-  gap: var(--space-2);
-  align-items: center;
-  min-height: var(--size-target-min);
-  padding-left: var(--space-1);
+  height: min(
+    34%,
+    calc(var(--size-board-panel-header) + var(--space-6) + var(--space-8) * (var(--rows, 1) + 1))
+  );
 }
 
-.outcome {
-  color: var(--text-muted);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
+.filling {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 0;
 }
 
 .kind {
@@ -516,18 +390,6 @@
   min-height: 0;
 }
 
-/* On a phone they need a line of their own, so that nothing of them is cut. */
-@media (width < 700px) {
-  .tools:has([data-rank-menu], [data-rank-note]) {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-
-  .tools:has([data-rank-menu], [data-rank-note]) > [role='status'] {
-    flex: 1 0 100%;
-  }
-}
-
 /* The chart of the query before, while another one is worked out. */
 .host[data-old] > :not([data-shimmer]) {
   opacity: 0.5;
@@ -553,7 +415,6 @@
   flex: 1;
   flex-direction: column;
   min-height: calc(var(--space-16) * 3);
-  padding-top: var(--space-2);
 }
 
 .tiles > p {
@@ -570,11 +431,19 @@
 .tiles > ul {
   display: grid;
   flex: 1;
-  grid-template: 1fr 1fr / repeat(4, minmax(0, 1fr));
-  gap: calc(var(--space-2) + var(--border-hairline));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, calc(var(--space-16) * 3 + var(--space-8))), 1fr)
+  );
+  grid-auto-rows: var(--size-chart-compact);
+  align-content: start;
+  gap: var(--size-board-gap);
   min-height: 0;
   margin: 0;
-  padding: 0;
+
+  /* The edge of a panel is a shadow around it. */
+  padding: var(--border-hairline);
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -596,21 +465,9 @@
   overflow: hidden;
   isolation: isolate;
   border: 0;
-  border-radius: var(--radius-md);
-  background: linear-gradient(180deg, var(--control), var(--surface-2));
-  box-shadow: var(--elevation-card);
   color: var(--text);
   text-align: left;
   cursor: pointer;
-}
-
-.tile::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, var(--type), transparent);
-  opacity: var(--opacity-query-chip);
-  content: '';
 }
 
 .tile[data-type='counter'] {
@@ -688,17 +545,16 @@
 
 /* A narrower window, then a phone: the page scrolls. */
 @media (width < 1000px) {
-  .result {
-    grid-template-rows: none;
-    grid-template-columns: minmax(0, 1fr);
+  .result > :first-of-type {
+    flex: none;
+    height: calc(var(--size-chart) + var(--space-16));
   }
 
-  .chartCard {
-    height: calc(var(--size-chart) + var(--space-8));
-  }
-
-  .tableCard {
-    max-height: calc(var(--space-16) * 5);
+  .result > :nth-of-type(2) {
+    height: min(
+      calc(var(--space-16) * 5),
+      calc(var(--size-board-panel-header) + var(--space-6) + var(--space-8) * (var(--rows, 1) + 1))
+    );
   }
 
   .tableCard > * {
@@ -707,27 +563,13 @@
 }
 
 @media (width < 700px) {
-  .query {
-    margin-top: var(--space-2);
-  }
-
-  /* A long text has the whole width, and what can be done with it goes under it. */
-  .query:not([data-several]) > .line {
-    flex-wrap: wrap;
-    row-gap: 0;
-    align-items: center;
-    justify-content: flex-end;
-  }
-
-  .query:not([data-several]) > .line > .lineTools {
-    align-items: center;
-    min-height: var(--space-10);
-    margin: 0;
-  }
-
-  .query:not([data-several]) > .line > .editor {
-    flex: 1 1 auto;
-    max-width: 100%;
+  /* Its sign alone: the head has no room for its words. */
+  .toBoard > span:last-child {
+    position: absolute;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   /* What is wrong goes under its text. */
@@ -748,10 +590,6 @@
     flex-basis: 100%;
     max-width: none;
     padding: 0 0 var(--space-1) var(--space-8);
-  }
-
-  .tiles > ul {
-    grid-template: none / 1fr 1fr;
   }
 
   .tileHelp {

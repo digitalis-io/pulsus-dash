@@ -25,6 +25,7 @@ import {
   row,
   rows,
   said,
+  steps,
   waitText,
 } from '../../../test/promPageKit';
 
@@ -53,6 +54,8 @@ async function held(q = Q, extra = '') {
   spyRange(api, [S1]);
   const p = await openProm(q, { api, extra });
   if (q === Q) await row('value', /^service checkout, \d/);
+  // The editor comes by itself, later than the lists on a busy machine.
+  await screen.findByRole('textbox', { name: 'PromQL query' });
   return {
     ...p,
     pressSlow: async () => {
@@ -370,7 +373,9 @@ describe('unit:prom-page-press a press that waits its turn means what was presse
     return {
       ...p,
       slow: async () => {
-        // It has none of the filters, so it stands behind those that have.
+        // It has none of the filters, so it stands behind those that have, which are a press away themselves.
+        const all = card('metric').querySelector('[data-all-metrics]');
+        if (all !== null) fireEvent.click(all);
         const others = within(card('metric')).queryByRole('button', { name: /without these$/ });
         if (others !== null) fireEvent.click(others);
         await press('metric', new RegExp(`^${slow}, `));
@@ -518,12 +523,12 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
   const inHistory = () => new Promise((r) => setTimeout(r, 0));
   it('Back by one of two presses, before the page has drawn either', async () => {
     const p = await openProm('sum(http_requests_in_flight)');
+    const group = await row('label', 'Group by service');
     const max = await row('function', /^max, /);
-    const min = await row('function', /^min, /);
     await act(async () => {
       fireEvent.click(max);
       await inHistory();
-      fireEvent.click(min);
+      fireEvent.click(group);
       await inHistory();
       await p.router.navigate(-1);
     });
@@ -531,7 +536,7 @@ describe('unit:prom-page-press what was said, and what is taken back', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-step="max"]')).not.toBeNull();
     });
-    expect(document.querySelector('[data-step="min"]')).toBeNull();
+    expect(steps()).not.toHaveTextContent('service');
     // The next press edits what the address says, and Undo goes on from there.
     await press('function', /^avg, /);
     await waitText(p, 'avg(http_requests_in_flight)');
@@ -624,12 +629,12 @@ describe('unit:prom-page-press the server’s rate', () => {
         resizeAll(1000, 240);
       });
       await waitFor(() => {
-        expect(card('function')).toHaveTextContent(SERVER);
+        expect(steps()).toHaveTextContent(SERVER);
       });
       await press('function', 'Take rate out');
       await waitFor(() => {
         expect(p.router.state.location.search).toContain('rate=off');
-        expect(card('function')).not.toHaveTextContent(SERVER);
+        expect(steps()).not.toHaveTextContent(SERVER);
       });
     },
   );
@@ -644,7 +649,7 @@ describe('unit:prom-page-press the server’s rate', () => {
     await screen.findByRole('table');
     // The plan of S1 has none.
     await waitFor(() => {
-      expect(card('function')).not.toHaveTextContent(SERVER);
+      expect(steps()).not.toHaveTextContent(SERVER);
     });
     expect(rows('function').some((r) => r.startsWith('rate, ') && r.endsWith(', on'))).toBe(false);
   });

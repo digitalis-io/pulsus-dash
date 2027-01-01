@@ -1,4 +1,4 @@
-// unit:saved-dialogs (SRF-083, IA-029): saving, finding, renaming and deleting, on both pages.
+// unit:saved-dialogs (SRF-083, IA-029): saving, finding, renaming and deleting, on every query page.
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SavedQueryNew } from '../../../api/savedQueries';
@@ -39,6 +39,7 @@ import {
 
 vi.mock('../../../editor/editor', () => import('../../../test/fakeEditor'));
 vi.mock('../../../editor/logqlEditor', () => import('../../../test/fakeLogqlEditor'));
+vi.mock('../../../editor/traceqlEditor', () => import('../../../test/fakeTraceqlEditor'));
 
 let restore: () => void = () => undefined;
 beforeEach(() => {
@@ -80,7 +81,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
   it('offers a name, saves for oneself alone, and the page is of it', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     const name = nameIn(d);
     expect(name).toHaveValue(a);
     expect(name).toHaveFocus();
@@ -101,7 +102,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     typeIn(lang, other);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     const name = lang === 'promql' ? 'up' : other;
     expect(nameIn(d)).toHaveValue(name);
     await choose(p.user, d, 'Everybody');
@@ -117,26 +118,15 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
   it('saves what is only typed, on a page where nothing has run', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s);
-    const button = () =>
-      screen.getByRole('button', { name: lang === 'promql' ? 'Save' : 'Save query…' });
+    const button = () => screen.getByRole('button', { name: 'Save query…' });
     // The log page has the query of everything by now, which can be saved.
     if (lang === 'logql') await shows(p, EVERYTHING);
-    else expect(button()).toBeDisabled();
+    else if (lang === 'promql') expect(button()).toBeDisabled();
+    // Traces begin with all requests.
+    else expect(button()).toBeEnabled();
     typeIn(lang, a);
     expect(button()).toBeEnabled();
-    if (lang === 'promql') {
-      await p.user.click(button());
-      const items = await screen.findAllByRole('menuitem');
-      // The others are about a query that ran.
-      expect(items.map((x) => x.getAttribute('aria-disabled') === 'true')).toEqual([
-        false,
-        true,
-        true,
-        true,
-      ]);
-      await p.user.keyboard('{Escape}');
-    }
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await save(p.user, d);
     await shows(p, a);
     await says(`${a} · Personal`);
@@ -148,7 +138,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const p = await openPage(lang, s, b, `&saved=b.${await etagOf(s, 'b')}`);
     await says('Beta · Shared');
     await edit(lang, p, other);
-    let d = await openSave(p.user, lang);
+    let d = await openSave(p.user);
     expect(within(d).getByRole('radio', { name: 'Change “Beta”' })).toBeChecked();
     expect(nameIn(d)).toHaveValue('Beta');
     expect(within(d).getByRole('radio', { name: 'Everybody' })).toBeChecked();
@@ -156,7 +146,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     await noDialog();
     await says('Beta · Shared');
     expect(await all(s, lang)).toEqual([`Alpha (personal): ${a}`, `Beta (shared): ${other}`]);
-    d = await openSave(p.user, lang);
+    d = await openSave(p.user);
     await choose(p.user, d, 'Save as a new one');
     await p.user.clear(nameIn(d));
     await p.user.type(nameIn(d), 'Gamma');
@@ -173,13 +163,13 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const s = await savedApi({ seeds: seeds(lang) });
     const p = await openPage(lang, s, a, `&saved=a.${await etagOf(s, 'a')}`);
     await says('Alpha · Personal');
-    let d = await openSave(p.user, lang);
+    let d = await openSave(p.user);
     expect(within(d).queryByText('Everybody will see it.')).toBeNull();
     await choose(p.user, d, 'Everybody');
     expect(within(d).getByText('Everybody will see it.')).toBeInTheDocument();
     await save(p.user, d);
     await says('Alpha · Shared');
-    d = await openSave(p.user, lang);
+    d = await openSave(p.user);
     await choose(p.user, d, 'Only you');
     expect(within(d).getByText('Others lose it.')).toBeInTheDocument();
     await save(p.user, d);
@@ -193,7 +183,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     await s.as(LEE, () => s.store.update('b', was, { spec: specOf(lang, 'theirs') }));
     const p = await openPage(lang, s, b, `&saved=b.${was}`);
     await says('Beta · Shared · changed since');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await save(p.user, d);
     expect(await within(d).findByRole('alert')).toHaveTextContent('Somebody changed it.');
     expect(textOf(await s.store.get('b'))).toBe('theirs');
@@ -208,7 +198,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     loseFirst(s);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await choose(p.user, d, 'Everybody');
     await save(p.user, d);
     expect(await within(d).findByRole('alert')).toHaveTextContent('No answer came');
@@ -224,7 +214,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
     loseFirst(s);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await choose(p.user, d, 'Everybody');
     await save(p.user, d);
     await within(d).findByRole('alert');
@@ -249,7 +239,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     expect(await screen.findByText(/^No answer came/)).toBeInTheDocument();
     // The next one from the dialog, with another name, and that answer is lost too.
     lose(s, 'update');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await p.user.clear(nameIn(d));
     await p.user.type(nameIn(d), 'One');
     await save(p.user, d);
@@ -266,7 +256,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
   it('puts a refusal at its field, and keeps what was typed', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await p.user.clear(nameIn(d));
     await save(p.user, d);
     expect(await within(d).findByText('Give it a name.')).toBeInTheDocument();
@@ -287,7 +277,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
     const s = await savedApi({ seeds: seeds(lang), permissions: VIEWER });
     const p = await openPage(lang, s, b, `&saved=b.${await etagOf(s, 'b')}`);
     await says('Beta · Shared');
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     expect(within(d).queryAllByRole('radio', { name: /Everybody|Change/ })).toEqual([]);
     expect(within(d).getByText('Only you')).toBeInTheDocument();
     await save(p.user, d);
@@ -302,7 +292,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
   it('until people sign in, says that Personal isn’t private', async () => {
     const s = await savedApi({ signedIn: false });
     const p = await openPage(lang, s, a);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     const notice = 'Not private yet. Until sign-in is set up, everyone who can open this site';
     await waitFor(() => {
       expect(radios(d)).toEqual(['Personal', 'Everybody']);
@@ -320,13 +310,11 @@ describe.each(LANGS)('unit:saved-dialogs %s: saving', (lang) => {
   it('gives the focus back to the button', async () => {
     const s = await savedApi();
     const p = await openPage(lang, s, a);
-    const d = await openSave(p.user, lang);
+    const d = await openSave(p.user);
     await p.user.click(within(d).getByRole('button', { name: 'Cancel' }));
     await noDialog();
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: lang === 'promql' ? 'Save' : 'Save query…' }),
-      ).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Save query…' })).toHaveFocus();
     });
     expect(await all(s, lang)).toEqual([]);
   });
@@ -486,7 +474,7 @@ describe.each(LANGS)('unit:saved-dialogs %s: finding', (lang) => {
       await p.user.keyboard('{Escape}');
       await noDialog();
       const says2 = who === 'somebody' ? /^Somebody changed it\./ : /^The saved one is newer/;
-      const d2 = await openSave(p.user, lang);
+      const d2 = await openSave(p.user);
       await save(p.user, d2);
       expect(await within(d2).findByRole('alert')).toHaveTextContent(says2);
       await p.user.keyboard('{Escape}');
@@ -594,7 +582,7 @@ describe('unit:saved-dialogs PromQL alone', () => {
       'sum by (job) (up)',
       '&q=up&hide=B&vis=bars&cmp=1d&line=9',
     );
-    const d = await openSave(p.user, 'promql');
+    const d = await openSave(p.user);
     expect(nameIn(d)).toHaveValue('up by job');
     expect(within(d).getByText('2 queries, one of them hidden · Bars')).toBeInTheDocument();
     await save(p.user, d);
@@ -633,7 +621,7 @@ describe('unit:saved-dialogs on the log page before it has a query', () => {
         await shows(p, EVERYTHING);
       };
       if (when === 'before it') await filled();
-      const d = await openSave(p.user, 'logql');
+      const d = await openSave(p.user);
       if (when !== 'before it') await filled();
       await save(p.user, d);
       await shows(p, a);

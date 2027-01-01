@@ -67,7 +67,7 @@ test.describe('e2e:traces-find', () => {
     await shown(page);
     await drag(page, [0.75, 0.03], [0.98, 0.18]);
     await expect(page.getByRole('heading', { name: 'Traces in the selection' })).toBeVisible();
-    const said = page.locator('[data-selected]');
+    const said = page.locator('[data-picture] h2');
     const n = Number(/^\d+/.exec((await said.textContent()) ?? '')?.[0]);
     expect(n).toBeGreaterThan(20);
     await expect(page.getByText(`all ${String(n)}, the slowest first`)).toBeVisible();
@@ -164,7 +164,7 @@ test.describe('e2e:traces-find', () => {
         await act(box(page, 'Done'));
         await expect(dialog(page)).toHaveCount(0);
         // The text says the same, and each condition can be taken out again.
-        await expect(page.locator('[data-find-query] .cm-content')).toHaveText(text);
+        await expect(page.locator('[data-query] .cm-content')).toHaveText(text);
         await act(page.getByRole('button', { name: /^Take out: / }).last());
         await expect.poll(() => q(page)).toBe(START);
       });
@@ -268,15 +268,15 @@ test.describe('e2e:traces-find', () => {
 
   test('a text that is typed runs with Enter, one that is wrong is said once', async ({ page }) => {
     await shown(page);
-    await page.locator('[data-find-query] .cm-content').click();
+    await page.locator('[data-query] .cm-content').click();
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('{ status = error');
-    await expect(page.getByText('Not run yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
     await page.keyboard.type(' }');
     await page.keyboard.press('Enter');
     await expect.poll(() => q(page)).toBe('{ status = error }');
     await expect(chips(page)).toHaveText(['failed']);
-    await expect(page.getByText('Not run yet')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
   });
 
   test('a link brings back the query, what the list is by and the selection', async ({ page }) => {
@@ -290,7 +290,7 @@ test.describe('e2e:traces-find', () => {
     await shown(page, `&q=${enc(query)}&by=resource.k8s.pod.name&sel=${sel}`);
     await expect(page.getByRole('button', { name: /^List by k8s\.pod\.name/ })).toBeVisible();
     await expect(chips(page)).toHaveText(['first step of a request', 'cloud.region is eu-west']);
-    await expect(page.locator('[data-selected]')).toContainText(
+    await expect(page.locator('[data-picture]')).toContainText(
       '2.15 s to 4.29 s, 18 Nov 14:22 to 14:30',
     );
   });
@@ -308,7 +308,10 @@ test.describe('e2e:traces-find', () => {
     expect(await place()).toEqual(before);
     await groups(page).first().click();
     await expect(page.locator('[data-selected]')).toHaveCount(0);
-    expect(await place()).toEqual(before);
+    // The chips that came may take another line; what is read for them moves nothing any more.
+    const then = await place();
+    await expect(page.locator('[data-old]')).toHaveCount(0);
+    expect(await place()).toEqual(then);
   });
 
   for (const theme of ['dark', 'light'] as const)
@@ -342,6 +345,78 @@ test.describe('e2e:traces-find', () => {
       await page.keyboard.press('Shift+T');
       await expect(page.getByRole('grid')).toBeVisible();
       expect(await found()).toEqual([]);
+    });
+
+  for (const width of [390, 500, 640, 700, 768, 1024])
+    test(`with a selection nothing is wider than ${String(width)} px, and its buttons are in sight`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const at = (h: number, m: number) => Date.UTC(2026, 10, 18, h, m);
+      await shown(page, `&sel=${[at(14, 20), at(14, 35), 2 ** 31, 2 ** 33].join(',')}`);
+      const card = page.locator('[data-picture]');
+      await expect(card.getByRole('button', { name: 'Zoom to this time' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const right = await page
+        .getByRole('main')
+        .evaluate((el) =>
+          Math.max(
+            ...[...el.querySelectorAll('section')].map((e) => e.getBoundingClientRect().right),
+          ),
+        );
+      expect(right).toBeLessThanOrEqual(width);
+      // Beside the open menu the app's header has too little room between 480 and 700 px, on every page.
+      if (width < 480 || width >= 700)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+          width,
+        );
+      const room = await card.evaluate((el) => {
+        const edge = el.getBoundingClientRect();
+        const all = [...el.querySelectorAll('h2, button')].map((b) => b.getBoundingClientRect());
+        return {
+          isIn: all.every((b) => b.left >= edge.left && b.right <= edge.right),
+          hits: all.some((a, i) =>
+            all
+              .slice(i + 1)
+              .some(
+                (b) =>
+                  a.left < b.right - 1 &&
+                  b.left < a.right - 1 &&
+                  a.top < b.bottom - 1 &&
+                  b.top < a.bottom - 1,
+              ),
+          ),
+        };
+      });
+      expect(room).toEqual({ isIn: true, hits: false });
+    });
+
+  for (const width of [400, 560, 768, 1024, 1440])
+    test(`a level drag at ${String(width)} px selects one row, and the picture stays where it is`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await shown(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const before = await picture(page).boundingBox();
+      if (before === null) throw new Error('no picture');
+      const y = before.y + before.height * 0.5;
+      await page.mouse.move(before.x + before.width * 0.4, y);
+      await page.mouse.down();
+      await page.mouse.move(before.x + before.width * 0.8, y, { steps: 6 });
+      await expect(page.locator('[data-selected]')).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      // Once more, for what moved under the pointer.
+      await page.mouse.move(before.x + before.width * 0.9, y);
+      await page.mouse.up();
+      await expect.poll(() => searchOf(page)['sel']).toBeDefined();
+      const [, , min, max] = (searchOf(page)['sel'] ?? '').split(',').map(Number);
+      expect((max ?? 0) / (min ?? 1)).toBe(2);
+      await expect(page.getByRole('heading', { name: 'Traces in the selection' })).toBeVisible();
+      expect(await picture(page).boundingBox()).toEqual(before);
+      await page.getByRole('button', { name: 'Drop the selection' }).click();
+      await expect(page.locator('[data-selected]')).toHaveCount(0);
+      expect(await picture(page).boundingBox()).toEqual(before);
     });
 
   test('on a phone all is under each other, and nothing is wider than the window', async ({

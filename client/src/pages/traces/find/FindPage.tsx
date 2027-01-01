@@ -5,17 +5,24 @@
  * failed one keeps nothing else waiting.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
 import { attributeText } from '../../../api/traces';
+import type { SavedQuerySpec } from '../../../api/savedQueries';
 import { isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
-import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
+import {
+  TEXT_ALONE,
+  useTextQuery,
+  type SetQuery,
+  type Whole,
+} from '../../../explore/query/useTextQuery';
+import { traceName } from '../../../explore/saved/traceName';
 import { overQueryLimit } from '../../../explore/querySize';
 import { refusalText } from '../../../explore/statusText';
 import { useElementWidth } from '../../../explore/useElementWidth';
@@ -27,14 +34,19 @@ import { inTextField } from '../../../kit/inTextField';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
-import type { TraceSelected } from '../../../state/tracesParams';
+import { writeFind, type TraceSelected } from '../../../state/tracesParams';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { useFindParams } from '../../../state/useFindParams';
 import { whyWords } from '../../../traces/query/chips';
 import type { Edit } from '../../../traces/query/edit';
 import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
-import { PageSwitch } from '../../explore/browse/PageSwitch';
+import { ExplorerLayout } from '../../explore/browse/ExplorerLayout';
+import frame from '../../explore/browse/frame.module.css';
+import { focusRun } from '../../explore/browse/QueryActions';
+import { SavedButton, SaveQueryButton } from '../../explore/saved/SavedButton';
+import { nearList, nearSave, useSavedQueries } from '../../explore/saved/useSavedQueries';
 import { likedSplit, likeSplit } from '../one/liked';
+import { attributeWords } from '../one/words';
 import { tagsQuery } from '../reads';
 import {
   asked,
@@ -50,24 +62,26 @@ import {
   uncounted,
   type Press,
 } from './asks';
-import { countOf, timeOf } from './bucketGrid';
+import { countOf, isInTime, timeOf } from './bucketGrid';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
-import { QueryCard } from './QueryCard';
+import { TracesAsked, TracesText } from './QueryCard';
 import { errorWords, leftWords } from './said';
 import { useSlowest } from './slowest';
 import { TraceList } from './TraceList';
 import { typedAs } from './typed';
 import { MOST_LISTED, useFind, useSplits, type FindScope, type ReadState } from './useFind';
 import { useQueryModules } from './useQueryModules';
-import styles from './FindPage.module.css';
 
 const NAME: TraceAttribute = { intrinsic: 'name' };
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** What the picture has beside its cells, px. */
 const BESIDE = 80;
 
+/** A blank text is all requests before it is a step: Undo and the address have the same. */
+const ASKED: Whole = { ...TEXT_ALONE, withText: (_, text) => asked(text) };
+const nameOfSpec = (s: SavedQuerySpec): string => traceName(s.queries[0]?.text ?? '');
 const readAsked = (search: URLSearchParams): string => asked(search.get('q') ?? '');
 
 export function FindPage(): JSX.Element {
@@ -92,8 +106,16 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { window: win, search, timeZone, refreshEpoch, anchorMs, dispatch } = useTimeContext();
-  const { asks, set } = useFindParams();
+  const {
+    window: win,
+    search,
+    timeZone,
+    refreshEpoch,
+    anchorMs,
+    dispatch,
+    rest,
+  } = useTimeContext();
+  const { asks, saved, set } = useFindParams();
   const q = asked(asks.q);
   const { sel } = asks;
 
@@ -101,13 +123,16 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
 
   const editor = useRef<QueryEditorHandle>(null);
   const setQuery = useCallback<SetQuery>(
-    ({ q: text }, o) => {
-      // What was selected was a part of another picture.
-      set({ q: text === START ? '' : text, sel: null }, o);
+    ({ q: text, saved: of }, o) => {
+      // What was selected was a part of another picture; a new name alone leaves it.
+      const gone = text === q ? {} : { sel: null };
+      set({ q: text === START ? '' : text, saved: of, ...gone }, o);
     },
-    [set],
+    [set, q],
   );
-  const query = useTextQuery(q, null, setQuery, editor, tenant, undefined, readAsked);
+  const query = useTextQuery(q, saved, setQuery, editor, tenant, ASKED, readAsked);
+  // From a link, or saved over another one: nothing is read for it.
+  const isTooLong = useMemo(() => overQueryLimit(q), [q]);
   const { draft, act, run: runText, undo, redo } = query;
   const isDirty = useDraft(draft, (d) => asked(d) !== q);
   const typed = useDraft(draft, (d) => d);
@@ -184,10 +209,11 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     return own === 'rows' ? null : own;
   });
   const [isTried, setTried] = useState(false);
-  const [first] = useState(q);
+  // What the page was opened with; a text that is too long is never sent.
+  const [first] = useState(() => (isTooLong ? START : q));
   const [isMenuOpen, setMenuOpen] = useState(false);
   const own = asks.by ?? liked;
-  const splits = useSplits(scope, first, own === null || isMenuOpen);
+  const splits = useSplits(scope, first, !isTooLong && (own === null || isMenuOpen));
   const by: TraceAttribute | null =
     own ??
     splits.data?.items[0]?.attribute ??
@@ -200,6 +226,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     sel,
     by,
     isLongWanted: longWanted === range,
+    isStopped: isTooLong,
   });
   const { groups, picture } = found;
   if (!isTried && liked !== null && groups?.by === attributeText(liked)) {
@@ -218,6 +245,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const isWrong =
     isApiError(error, 'queryInvalid') &&
     !error.fields.some((f) => f.messageKey.startsWith('traces.'));
+  const isStopped = isWrong || isTooLong;
   const { lang } = modules;
   const diagnostics = useMemo(() => {
     if (!isWrong || isDirty || lang === null) return NO_DIAGNOSTICS;
@@ -242,6 +270,9 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   // --- the keys ---
 
   const box = useRef<HTMLInputElement>(null);
+  const runButton = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
+  const [isListOpen, setListOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.altKey) return;
@@ -279,6 +310,29 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   // --- the selection ---
 
   const held = picture === null || found.pictureState.isOld ? null : picture.grid;
+  const savedQueries = useSavedQueries({
+    lang: 'traceql',
+    tenant,
+    saved,
+    names: query.names,
+    settle: query.settle,
+    dirty: isDirty,
+    pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
+    nameOf: nameOfSpec,
+    // The hint is at a button, which isn't there for what can't be counted or is out of the time range.
+    leftOut:
+      sel === null
+        ? null
+        : tf(
+            why === null && held !== null && isInTime(held, sel)
+              ? 'sel.notSaved'
+              : 'sel.notSaved.only',
+          ),
+    onOpen: () => {
+      setRefused(null);
+    },
+  });
+
   const select = (s: TraceSelected | null, o: { readonly replace: boolean }): void => {
     set({ sel: s }, o);
   };
@@ -319,132 +373,162 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const { tail } = reading;
 
   return (
-    <div className={cx(styles['page'])} data-find-page="">
-      <PageSwitch page="traces" />
-      <QueryCard
-        scope={scope}
-        reading={drafted}
-        tags={tags.data ?? null}
-        tagsFailed={tags.isError}
-        onEdit={press}
-        onTyped={onTyped}
-        boxRef={box}
-        onUndo={
+    <ExplorerLayout
+      page="traces"
+      of={tenant}
+      title={tf('query.title')}
+      asked={
+        <TracesAsked
+          scope={scope}
+          reading={drafted}
+          tags={tags.data ?? null}
+          tagsFailed={tags.isError}
+          onEdit={press}
+          onTyped={onTyped}
+          boxRef={box}
+        />
+      }
+      actions={{
+        onUndo:
           query.canUndo || isDirty
             ? () => {
                 setRefused(null);
                 undo();
               }
-            : null
-        }
-        onClear={
-          q === START && !isDirty
+            : null,
+        onClear:
+          q === START && !isDirty && saved === null
             ? null
             : () => {
-                change(() => START);
-              }
-        }
-        modules={modules}
-        q={query.value}
-        isDirty={isDirty}
-        diagnostics={diagnostics}
-        onDraft={onDraft}
-        onRun={onRun}
-        editorRef={editor}
-        said={
-          <>
-            {refused !== null && (
-              <p role="alert" className={cx(styles['said'])}>
-                {refused}
-              </p>
-            )}
-            {isWrong && !isDirty && refused === null && (
-              <p role="alert" className={cx(styles['said'])}>
-                {errorWords(error)}
-              </p>
+                setRefused(null);
+                query.clear(START);
+              },
+        saved: (
+          <SavedButton
+            buttonRef={savedQueries.listRef}
+            onPress={savedQueries.onList}
+            onNear={nearList}
+          />
+        ),
+        save: savedQueries.onSave !== null && (
+          <SaveQueryButton
+            buttonRef={savedQueries.saveRef}
+            onPress={savedQueries.onSave}
+            onNear={nearSave}
+            // A blank text is all requests.
+            isDisabled={false}
+          />
+        ),
+        run: { on: onRun, isReady: isDirty, describedBy: statusId, ref: runButton },
+      }}
+      query={
+        <>
+          {savedQueries.line}
+          <TracesText
+            id={statusId}
+            modules={modules}
+            q={query.value}
+            diagnostics={diagnostics}
+            onDraft={onDraft}
+            onRun={onRun}
+            onEscape={() => {
+              focusRun(runButton);
+            }}
+            editorRef={editor}
+          >
+            {refused !== null && <p role="alert">{refused}</p>}
+            {isStopped && !isDirty && refused === null && (
+              <p role="alert">{isTooLong ? refusalText('queryTooLarge') : errorWords(error)}</p>
             )}
             {tail?.kind === 'count' && (
-              <p role="status" className={cx(styles['said'])}>
-                {tf('tail', { text: reading.text.slice(tail.from, tail.to) })}
-              </p>
+              <p role="status">{tf('tail', { text: reading.text.slice(tail.from, tail.to) })}</p>
             )}
-            {modules.Editor === 'failed' && (
-              <p role="status" className={cx(styles['said'])}>
-                {tf('query.noEditor')}
-              </p>
-            )}
-          </>
-        }
-      />
-      <div className={cx(styles['body'])}>
-        <GroupList
-          found={{ ...found, groupsState: without(found.groupsState, isWrong) }}
-          by={by}
-          splits={splits.data ?? null}
-          fields={fields}
-          chosen={by === null ? undefined : chosenOf(reading, by)}
-          leaves={by === null ? [] : leftWords(reading, leftOut(reading, by))}
-          whyOff={(value) => {
-            const done = by === null ? null : through(q, [pressEdit(reading, by, value, sel)]);
-            return done !== null && 'refused' in done ? whyWords(done.refused) : null;
-          }}
-          uncounted={why}
-          span={{ from: win.fromMs, to: win.toMs }}
-          onMenu={setMenuOpen}
-          onBy={(to) => {
-            likeSplit(to);
-            set({ by: to }, { replace: false });
-          }}
-          onPress={(value) => {
-            if (by !== null) press((r) => pressEdit(r, by, value, sel));
-          }}
-          onLong={() => {
-            setLongWanted(range);
-          }}
-        />
-        <div className={cx(styles['middle'])}>
-          <Durations
-            picture={picture}
-            state={without(found.pictureState, isWrong)}
-            ofRequests={isOfRequests(reading)}
-            uncounted={why}
-            sel={sel}
-            listed={found.listState.isOld ? null : found.listed}
-            events={found.events}
-            eventsFailed={found.eventsFailed}
-            now={anchorMs}
-            timeZone={timeZone}
-            onSelect={select}
-            onAdd={
-              why === null
-                ? (s) => {
-                    press({ do: 'add', condition: durationsOf(s) });
-                  }
-                : null
-            }
-            onZoom={(s) => {
-              dispatch({ type: 'chartWindow', fromMs: s.from, toMs: s.to });
+            {modules.Editor === 'failed' && <p role="status">{tf('query.noEditor')}</p>}
+          </TracesText>
+        </>
+      }
+      pick={{
+        label: by === null ? tf('by.title') : attributeWords(by),
+        isOpen: isListOpen,
+        onOpenChange: setListOpen,
+        lists: (
+          <GroupList
+            found={{ ...found, groupsState: without(found.groupsState, isStopped) }}
+            by={by}
+            range={range}
+            splits={splits.data ?? null}
+            fields={fields}
+            chosen={by === null ? undefined : chosenOf(reading, by)}
+            leaves={by === null ? [] : leftWords(reading, leftOut(reading, by))}
+            whyOff={(value) => {
+              const done = by === null ? null : through(q, [pressEdit(reading, by, value, sel)]);
+              return done !== null && 'refused' in done ? whyWords(done.refused) : null;
             }}
-            say={announce}
-            sizeRef={stageRef}
+            uncounted={why}
+            span={{ from: win.fromMs, to: win.toMs }}
+            onMenu={setMenuOpen}
+            onBy={(to) => {
+              likeSplit(to);
+              set({ by: to }, { replace: false });
+            }}
+            onPress={(value) => {
+              if (by !== null) press((r) => pressEdit(r, by, value, sel));
+            }}
+            onLong={() => {
+              setLongWanted(range);
+            }}
           />
-          <TraceList
-            tenant={tenant}
-            listed={found.listed}
-            // What stops the picture is said there.
-            state={
-              why === null
-                ? without(found.listState, isWrong)
-                : { ...without(found.listState, isWrong), error: null }
-            }
-            isSelected={sel !== null}
-            slowest={canSlowest ? slowest : null}
-          />
-        </div>
-      </div>
-      <p aria-live="polite" className={cx(styles['srOnly'])}>
-        {said}
-      </p>
-    </div>
+        ),
+      }}
+      isLarge
+      chart={
+        <Durations
+          picture={picture}
+          state={without(found.pictureState, isStopped)}
+          ofRequests={isOfRequests(reading)}
+          uncounted={why}
+          sel={sel}
+          listed={found.listState.isOld ? null : found.listed}
+          events={found.events}
+          eventsFailed={found.eventsFailed}
+          now={anchorMs}
+          timeZone={timeZone}
+          onSelect={select}
+          onAdd={
+            why === null
+              ? (s) => {
+                  press({ do: 'add', condition: durationsOf(s) });
+                }
+              : null
+          }
+          onZoom={(s) => {
+            dispatch({ type: 'chartWindow', fromMs: s.from, toMs: s.to });
+          }}
+          say={announce}
+          sizeRef={stageRef}
+        />
+      }
+      beside={
+        <>
+          <p aria-live="polite" className={cx(frame['srOnly'])}>
+            {said}
+          </p>
+          {savedQueries.dialog}
+        </>
+      }
+    >
+      <TraceList
+        tenant={tenant}
+        listed={found.listed}
+        // What stops the picture is said there.
+        state={
+          why === null
+            ? without(found.listState, isStopped)
+            : { ...without(found.listState, isStopped), error: null }
+        }
+        isSelected={sel !== null}
+        slowest={canSlowest ? slowest : null}
+      />
+    </ExplorerLayout>
   );
 }

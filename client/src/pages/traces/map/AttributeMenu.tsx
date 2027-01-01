@@ -11,6 +11,7 @@ import { Dialog } from '../../../kit/Dialog';
 import { Icon } from '../../../kit/Icon';
 import { Popover } from '../../../kit/Popover';
 import browse from '../../explore/browse/browse.module.css';
+import { OneList } from '../../explore/browse/OneList';
 import { Tray } from '../../explore/browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../../explore/browse/TrayList';
 import { Marked, TrayRow, Waiting } from '../../explore/browse/TrayRow';
@@ -86,12 +87,14 @@ export function AttributeMenu(p: {
       </Button>
       <Popover placement="bottom start">
         <Dialog aria-label={p.title} className={cx(styles['byBox'])}>
-          <Choices
-            {...p}
-            onDone={() => {
-              setOpen(false);
-            }}
-          />
+          <OneList>
+            <Choices
+              {...p}
+              onDone={() => {
+                setOpen(false);
+              }}
+            />
+          </OneList>
         </Dialog>
       </Popover>
     </DialogTrigger>

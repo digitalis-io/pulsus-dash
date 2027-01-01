@@ -35,7 +35,7 @@ export interface When {
   readonly timeZone: string;
 }
 
-const OF_PANEL: Readonly<Record<string, Part>> = {
+export const OF_PANEL: Readonly<Record<string, Part>> = {
   title: 'settings',
   query: 'query',
   step: 'query',
@@ -59,11 +59,11 @@ export type Folded = BoardChange & {
 
 const nameOf = (c: BoardChange): string =>
   c.name === undefined || c.name === '' ? tbh('untitled') : c.name;
-const has = (c: BoardChange, part: string): boolean =>
+export const has = (c: BoardChange, part: string): boolean =>
   (c.parts as readonly string[] | undefined)?.includes(part) === true;
 
 /** Renamed more than once, by names too long to tell whether the last is the first. */
-const isUnsure = (c: BoardChange): boolean => c.from === undefined && c.to === undefined;
+export const isUnsure = (c: BoardChange): boolean => c.from === undefined && c.to === undefined;
 
 /** All that is said of one changed panel: its name and its kind are facts of their own, when both changed. */
 function panelSentence(facts: readonly Folded[]): Sentence {
@@ -105,7 +105,7 @@ function panelSentence(facts: readonly Folded[]): Sentence {
   };
 }
 
-function range(text: string | undefined, { now, timeZone }: When): string {
+export function range(text: string | undefined, { now, timeZone }: When): string {
   const [from = '', to = ''] = (text ?? '').split(' ');
   if (to === '') return text ?? '';
   try {
@@ -114,8 +114,8 @@ function range(text: string | undefined, { now, timeZone }: When): string {
     return text ?? '';
   }
 }
-const refresh = (v = ''): string => (isRefreshInterval(v) ? refreshLabel(v) : v);
-const zone = (v = ''): string => (v === BROWSER_ZONE ? tbh('zone.browser') : v);
+export const refresh = (v = ''): string => (isRefreshInterval(v) ? refreshLabel(v) : v);
+export const zone = (v = ''): string => (v === BROWSER_ZONE ? tbh('zone.browser') : v);
 
 function sectionText(c: BoardChange, name: string, titles: Ends): string {
   if (has(c, 'order')) return tbh('section.order');

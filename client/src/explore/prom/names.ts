@@ -121,3 +121,47 @@ export function familyOf(name: string, all: readonly string[]): readonly string[
   }
   return [];
 }
+
+/** The least of a name's end that stays in sight, and of its beginning. */
+const END = 8;
+const BEGIN = 4;
+
+/**
+ * Where the second part of each long name begins, which stays in sight when the name has no room and gives way before it:
+ * at the start of a word, and early enough that no two of `names` read the same where about `room` letters show, as
+ * `…_receive_bytes_total` and `…_transmit_bytes_total` would by their last words. One that fits is in no need of it.
+ */
+export function cutsOf(names: Iterable<string>, room: number): ReadonlyMap<string, number> {
+  const out = new Map<string, number>();
+  const starts = new Map<string, readonly number[]>();
+  for (const name of new Set(names)) {
+    if (name.length <= room) continue;
+    // The last word first; what is before the second part has its letters and the sign for what is left out.
+    const from = [...name.matchAll(/(?<=[^a-z0-9])[a-z0-9]/gi)].map((m) => m.index).reverse();
+    const fit = from.filter((i) => name.length - i >= END && name.length - i < room - BEGIN);
+    const rest = from.filter((i) => i >= BEGIN && name.length - i >= room - BEGIN);
+    // One long word, or only short ones behind it.
+    starts.set(name, fit.length + rest.length === 0 ? [name.length - END] : [...fit, ...rest]);
+  }
+  const look = (name: string, step: number): string => {
+    const at = starts.get(name)?.[step] ?? 0;
+    const end = name.slice(at, at + room - BEGIN);
+    return `${name.slice(0, Math.max(BEGIN, room - 1 - end.length))}\n${end}`;
+  };
+  let open = [...starts.keys()];
+  for (let step = 0; open.length > 0; step++) {
+    const same = new Map<string, string[]>();
+    for (const name of open) {
+      const key = look(name, step);
+      same.set(key, [...(same.get(key) ?? []), name]);
+    }
+    open = [];
+    for (const all of same.values())
+      for (const name of all) {
+        const at = starts.get(name) ?? [];
+        out.set(name, at[step] ?? 0);
+        if (all.length > 1 && step + 1 < at.length) open.push(name);
+      }
+  }
+  return out;
+}

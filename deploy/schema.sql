@@ -4206,7 +4206,7 @@ CREATE TABLE public.saved_queries (
     updated_by uuid,
     CONSTRAINT saved_queries_created_by_kind_check CHECK ((created_by_kind = ANY (ARRAY['local'::text, 'user'::text, 'service_account'::text]))),
     CONSTRAINT saved_queries_etag_check CHECK ((etag >= 1)),
-    CONSTRAINT saved_queries_lang_check CHECK ((lang = ANY (ARRAY['promql'::text, 'logql'::text]))),
+    CONSTRAINT saved_queries_lang_check CHECK ((lang = ANY (ARRAY['promql'::text, 'logql'::text, 'traceql'::text]))),
     CONSTRAINT saved_queries_title_check CHECK (((char_length(title) >= 1) AND (char_length(title) <= 200))),
     CONSTRAINT saved_queries_uid_check CHECK ((uid ~ '^[a-z0-9-]{1,40}$'::text)),
     CONSTRAINT saved_queries_updated_by_kind_check CHECK ((updated_by_kind = ANY (ARRAY['local'::text, 'user'::text, 'service_account'::text])))

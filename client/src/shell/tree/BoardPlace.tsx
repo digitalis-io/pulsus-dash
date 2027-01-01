@@ -4,7 +4,7 @@
  * is (`useQuiet`); until then, and for a board the tree doesn't list, the breadcrumb is "Boards /".
  */
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState } from 'react';
 import { MenuTrigger } from 'react-aria-components';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCan } from '../../app/can';
@@ -19,6 +19,7 @@ import { Tooltip } from '../../kit/Tooltip';
 import { contextSearchString } from '../../state/contextSearch';
 import { folderSearch } from '../../state/useBoardsParams';
 import { usePhone } from '../../state/usePhone';
+import { useStep } from '../../state/useStep';
 import { useTimeContext } from '../../state/useTimeContext';
 import header from '../Header.module.css';
 import { useBoardTree } from '../SidebarBoards';
@@ -67,19 +68,7 @@ const ROOM_ONE = 300;
 /** The steps that show beside "…": 2, the first and the last; 1, the last; 0. A phone's own line has the last. */
 function useRoom(bar: HTMLElement | null): 0 | 1 | 2 {
   const phone = usePhone();
-  const follow = useCallback(
-    (changed: () => void) => {
-      if (bar === null || typeof ResizeObserver === 'undefined') return () => undefined;
-      const sizes = new ResizeObserver(changed);
-      sizes.observe(bar);
-      return () => {
-        sizes.disconnect();
-      };
-    },
-    [bar],
-  );
-  return useSyncExternalStore(follow, () => {
-    const width = bar?.clientWidth ?? 0;
+  return useStep(bar, (width) => {
     // 0: nothing is laid out.
     if (width === 0 || width >= ROOM_TWO) return 2;
     return phone || width >= ROOM_ONE ? 1 : 0;

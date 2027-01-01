@@ -3,8 +3,8 @@
  * sends once however often its button is pressed. An answer after Cancel closes nothing. The board
  * dialogs are the Boards page's.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../app/providers';
 import { isApiError, PERSONAL_FOLDER, ROOT_FOLDER, type Board, type Folder } from '../../api/types';
@@ -13,9 +13,7 @@ import {
   invalidateBoardLists,
   invalidateMoved,
 } from '../../boards/queries';
-import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
-import { ModalDialog, type ModalDialogProps } from '../../kit/Dialog';
 import { Select } from '../../kit/Select';
 import { TextField } from '../../kit/TextField';
 import { useAnyUnsaved } from '../../state/unsaved';
@@ -29,6 +27,7 @@ import { NotPrivate } from '../NotPrivate';
 import { BOARD_LINK_STATE, NEW_BOARD_STATE } from '../SidebarBoards';
 import { useShellRoute } from '../useShellRoute';
 import type { TreeAsk } from './asks';
+import { ANSWER_MS, ChangeDialog, Failure } from './ChangeDialog';
 import { FolderPicker } from './FolderPicker';
 import {
   areaOf,
@@ -74,76 +73,6 @@ export interface TreeDialogsProps {
   readonly onClose: () => void;
   /** What was done, for the status line, the folder it made, and the move that Undo takes back. */
   readonly onDone: (text: string, made?: Folder, undo?: Moved) => void;
-}
-
-/** A dialog that sends one change; `send` rejects with the server's refusal. */
-function ChangeDialog({
-  title,
-  icon,
-  primary,
-  disabled = false,
-  send,
-  onSent,
-  onClose,
-  children,
-}: {
-  title: string;
-  icon: NonNullable<ModalDialogProps['icon']>;
-  primary: string;
-  disabled?: boolean;
-  send: () => Promise<void>;
-  onSent: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const change = useMutation({ mutationFn: send });
-  /** At once: `isPending` follows a moment later. */
-  const sent = useRef(false);
-  const go = (): void => {
-    if (sent.current || disabled) return;
-    sent.current = true;
-    // These two run only while the dialog is there.
-    change.mutate(undefined, {
-      onSuccess: onSent,
-      onError: () => {
-        sent.current = false;
-      },
-    });
-  };
-  return (
-    <ModalDialog
-      title={title}
-      icon={icon}
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <form
-        className={cx(styles['form'])}
-        onSubmit={(e) => {
-          e.preventDefault();
-          go();
-        }}
-      >
-        {children}
-        <div className={cx(styles['actions'])}>
-          <Button onPress={onClose}>{tt('cancel')}</Button>
-          <Button variant="primary" onPress={go} isDisabled={change.isPending || disabled}>
-            {primary}
-          </Button>
-        </div>
-      </form>
-    </ModalDialog>
-  );
-}
-
-function Failure({ text }: { text: string }) {
-  return (
-    <p role="alert" className={cx(styles['failure'])}>
-      {text}
-    </p>
-  );
 }
 
 /** A folder or board goes to Personal, which isn't private yet. */
@@ -292,9 +221,6 @@ function DeleteFolderDialog({ node, p }: { node: FolderNode; p: TreeDialogsProps
     </ChangeDialog>
   );
 }
-
-/** The server's question can't be answered at once: the second press of a double click is not for it. */
-const ANSWER_MS = 400;
 
 /** What others lose by the move, once the server has asked. It takes the focus: a second Enter sends nothing. */
 function Question({ texts }: { texts: readonly string[] }) {

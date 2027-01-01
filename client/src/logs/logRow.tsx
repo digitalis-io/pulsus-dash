@@ -3,7 +3,7 @@
  * Inspector target (T25-005), its content (the level tag, the timestamp and the line), and the
  * tail and head sentinels.
  */
-import type { JSX, ReactNode } from 'react';
+import { memo, useContext, type JSX, type ReactNode } from 'react';
 import { LOG_LEVELS } from '../data/logFrame';
 import { formatLogTime } from '../i18n/format';
 import { t } from '../i18n/t';
@@ -12,6 +12,7 @@ import { Button } from '../kit/Button';
 import { cx } from '../kit/cx';
 import { shortLogTime } from './compactRow';
 import type { LogRow } from './logBuffer';
+import { foundBeyond, linePartsOf, LinePartsContext, LineRoomContext } from './lineParts';
 import { LEVEL_GLYPH, LEVEL_NAME } from './levels';
 import type { LogPager, LogPagerState } from './logPager';
 import { PRETTY_MAX_LINES } from './structured';
@@ -106,6 +107,52 @@ function RowLabels({
   );
 }
 
+/** The line in its parts. Put together they are the line, codes and all. */
+const LineText = memo(function LineText({
+  text,
+  isPrinted,
+}: {
+  readonly text: string;
+  readonly isPrinted: boolean;
+}): ReactNode {
+  const { lit } = useContext(LinePartsContext);
+  const isWrapped = useContext(LineRoomContext) === null;
+  return linePartsOf(text, lit, isPrinted || isWrapped).map((p, k) =>
+    p.kind === null && !p.lit && p.code === undefined && p.ink === undefined ? (
+      p.text
+    ) : (
+      <span
+        key={k}
+        data-part={p.kind ?? undefined}
+        data-lit={p.lit ? '' : undefined}
+        data-code={p.code === true ? '' : undefined}
+        data-ink={p.ink}
+      >
+        {p.text}
+      </span>
+    ),
+  );
+});
+
+/** What was found beyond the edge of the list, with its surroundings, at the end of the row. */
+const FoundBeyond = memo(function FoundBeyond({ line }: { readonly line: string }): ReactNode {
+  const lit = useContext(LinePartsContext).lit;
+  const room = useContext(LineRoomContext);
+  // Most lines are shorter than the list is wide.
+  if (lit === null || room === null || line.length <= room) return null;
+  const found = foundBeyond(linePartsOf(line, lit), room);
+  return (
+    found !== null && (
+      // It is in the line, for who can't see it.
+      <span className={cx(styles['found'])} aria-hidden="true" data-log-found="">
+        …{found.before}
+        <b>{found.lit}</b>
+        {found.after}…
+      </span>
+    )
+  );
+});
+
 const COUNT = new Intl.NumberFormat('en-GB');
 
 /**
@@ -188,8 +235,9 @@ export function LogRowContent(props: {
         data-log-line=""
         data-log-nested={props.nested === true ? '' : undefined}
       >
-        {props.text ?? row.line}
+        <LineText text={props.text ?? row.line} isPrinted={props.text !== undefined} />
       </span>
+      {props.text === undefined && <FoundBeyond line={row.line} />}
     </>
   );
 }

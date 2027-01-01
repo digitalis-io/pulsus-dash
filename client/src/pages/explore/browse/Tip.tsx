@@ -29,7 +29,9 @@ const SHOWS = '[data-tip], [data-tip-title]';
 function tipOf(el: HTMLElement): TipState | null {
   const { tip = '', tipTitle, tipCut } = el.dataset;
   if (tip === '' && tipTitle === undefined) return null;
-  if (tipCut !== undefined && el.scrollWidth <= el.clientWidth) return null;
+  // Of a name in two parts each may be cut.
+  const isCut = (x: Element) => x.scrollWidth > x.clientWidth;
+  if (tipCut !== undefined && ![el, ...el.children].some(isCut)) return null;
   return { title: tipTitle ?? null, text: tip, at: el.getBoundingClientRect() };
 }
 
