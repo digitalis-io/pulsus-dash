@@ -281,6 +281,49 @@ describe('turning', () => {
   });
 });
 
+describe('where it stands up', () => {
+  it('without motion too it is where the page has it now, not where it stood last', async () => {
+    setMotionPref('reduced');
+    const { f, engine, page } = await standing();
+    expect(lastView(f)?.pose.yaw).toBe(-0.5);
+    back(f);
+    const spec = { ...map.spec, home: { yaw: 1, pitch: 0.4 } };
+    again(page, engine, { spec });
+    await press3d();
+    act(f.draw);
+    act(f.draw);
+    expect(lastView(f)).toMatchObject({ t: 1, pose: { yaw: 1, pitch: 0.4 } });
+  });
+
+  it('turned back while the engine begins again, the next turn starts from the 2D picture', async () => {
+    const { f, engine } = await standing();
+    act(() => {
+      f.fail('restart');
+    });
+    await loaded();
+    const [, second] = engine.frames;
+    if (second === undefined) throw new Error('no second frame');
+    // Its picture isn't there yet.
+    fireEvent.keyDown(scene(), { key: 't' });
+    expect(state()).toBe('flat');
+    await press3d();
+    expect(lastView(engine.frames.at(-1) ?? second)?.t).toBe(0);
+  });
+
+  it('the switch is where the page has room for it, and not before it is there', async () => {
+    const place = document.createElement('div');
+    document.body.append(place);
+    const engine = fakeBoxEngine();
+    const page = show(engine, { switchIn: null });
+    expect(screen.queryByRole('radio', { name: '3D' })).toBeNull();
+    again(page, engine, { switchIn: place });
+    expect(place.contains(screen.getByRole('radio', { name: '3D' }))).toBe(true);
+    await press3d();
+    expect(engine.frames).toHaveLength(1);
+    place.remove();
+  });
+});
+
 describe('what the engine is told', () => {
   it('the content once, the spec when it changes', async () => {
     const engine = fakeBoxEngine();

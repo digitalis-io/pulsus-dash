@@ -8,6 +8,8 @@ import '../../../test/editorDom';
 import { StubApi } from '../../../api/StubApi';
 import type { Calls, CallsRequest, TracesApi } from '../../../api/traces';
 import { ApiError } from '../../../api/types';
+import { ChartEngineContext } from '../../../engine/index';
+import { fakeBoxEngine } from '../../../test/fakeBoxEngine';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { madeCalls } from '../../../test/madeCalls';
 import { locationOf, renderApp } from '../../../test/renderApp';
@@ -55,7 +57,7 @@ describe('unit:map-page', () => {
     expect(screen.getByText('counted from 361 requests')).toBeInTheDocument();
     expect(screen.getByText('against the same time a day before')).toBeInTheDocument();
     // One that nobody is known to call is no entry.
-    expect(screen.getByText('No caller seen')).toBeInTheDocument();
+    expect(within(await map()).getByText('No caller seen')).toBeInTheDocument();
   });
 
   it('a usual hour: nothing stands out', async () => {
@@ -373,6 +375,78 @@ describe('unit:map-page', () => {
     expect(screen.getByText('95 of 100 within')).toBeInTheDocument();
     fireEvent.pointerLeave(m);
     expect(box(/^made-up-fraud,/)).not.toHaveAttribute('data-dim');
+  });
+});
+
+describe('standing', () => {
+  const standing = (path: string, engine = fakeBoxEngine()) => ({
+    engine,
+    ...renderApp(path, {
+      wrapper: ({ children }) => (
+        <ChartEngineContext.Provider value={engine}>{children}</ChartEngineContext.Provider>
+      ),
+    }),
+  });
+  const pose = () => screen.getByRole('radio', { name: '3D' }).getAttribute('aria-checked');
+
+  it('the switch and T turn it, the address has it, and it opens so the next time', async () => {
+    const { user, router, engine, view } = standing(page());
+    await map();
+    expect(engine.asked).toBe(0);
+    await user.click(screen.getByRole('radio', { name: '3D' }));
+    await settled();
+    expect(paramsOf(router).get('view')).toBe('3d');
+    expect(engine.frames).toHaveLength(1);
+    const sent = engine.frames[0]?.sent[0];
+    expect(sent?.frame?.id).toHaveLength(28);
+    expect(sent?.spec.floors?.map((f) => f.name)).toEqual([
+      'Entry',
+      '1 call in',
+      '2 calls in',
+      '3 calls in',
+      '4 calls in',
+      'No caller seen',
+    ]);
+    view.unmount();
+    const next = standing(page());
+    await map();
+    await settled();
+    expect(pose()).toBe('true');
+    expect(paramsOf(next.router).get('view')).toBe('3d');
+    await next.user.keyboard('t');
+    await settled();
+    expect(pose()).toBe('false');
+    expect(paramsOf(next.router).has('view')).toBe(false);
+  });
+
+  it('a press on a standing box chooses it, beside them all lets go', async () => {
+    const { router, engine } = standing(page('&view=3d'));
+    await map();
+    await settled();
+    const f = engine.frames[0];
+    const i = f?.sent[0]?.spec.labels.findIndex((l) => l.text === 'fraud') ?? -1;
+    act(() => {
+      f?.tell('box', { id: i, click: true });
+    });
+    await settled();
+    expect(paramsOf(router).get('focus')).toBe('"made-up-fraud"');
+    expect(side().getByRole('heading', { name: 'made-up-fraud' })).toBeInTheDocument();
+    expect(f?.sent.at(-1)?.spec.selected).toBe(i);
+    act(() => {
+      f?.tell('box', { id: null, click: true });
+    });
+    await settled();
+    expect(paramsOf(router).has('focus')).toBe(false);
+  });
+
+  it('without the engine it lies flat, whole, and says why', async () => {
+    const { user } = standing(page(), fakeBoxEngine('no-gpu'));
+    await map();
+    await user.click(screen.getByRole('radio', { name: '3D' }));
+    await settled();
+    expect(screen.getByRole('radio', { name: '3D' })).toBeDisabled();
+    expect(screen.getByText('3D needs the GPU engine')).toBeInTheDocument();
+    expect(box(/^made-up-fraud,/)).toBeInTheDocument();
   });
 });
 
