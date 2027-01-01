@@ -16,7 +16,8 @@ import (
 
 // Small worlds of services made at random, of which it is known who called whom, what failed and what was lost on the way. The map is held against that.
 // Services may be down for a time; a call has both sides with an id each or one for both, a step between them, or no side that sends; steps are lost, come
-// twice and in any order; and who is called may stand in an address, in the name of the step, or nowhere.
+// twice and in any order; and who is called may stand in an address, its own name or another one, in the name of the step, or nowhere. Databases have
+// attributes of their own, two that are called may share a host, one may have several addresses, and some attributes say how a call went.
 
 // badWorlds are seeds of worlds that were drawn wrongly once: steps that came twice, requests whose first step was lost, and, by the judge's mistake,
 // worlds in which every call failed.
@@ -36,10 +37,9 @@ type worldStep struct {
 	place, name string
 	kind        string
 	failed      bool
-	from, took  int64 // ms
-	address     string
-	why         string
-	gone        bool // it was lost on the way
+	from, took  int64             // ms
+	attrs       map[string]string // but for the place
+	gone        bool              // it was lost on the way
 }
 
 // worldCall is a call as it was: its steps are nil where nobody made one.
@@ -58,27 +58,49 @@ type worldTrace struct {
 
 type world struct {
 	traces   []worldTrace
-	naming   string // what tells who is called: "address", "number", "name", "nothing"
+	naming   string // what tells who is called: "address", "alias", "number", "name", "nothing"
 	query    string
 	is       func(s *worldStep) bool // meets the query
 	whole    bool                    // the query leaves out no step
 	recorded map[string]bool
-	hosts    map[string]string // the address of each
+	hosts    map[string][]string // the addresses of each
 }
+
+// unrecorded are those that are called and have no steps of their own.
+var unrecorded = []string{"bank", "post", "store"}
+
+// worldKeys are the attributes of steps that send: an address, a path, what only a database has, a verb; and, last, the two that say how it went.
+var worldKeys = []string{"peer", "path", "base", "verb", "code", "why"}
 
 var worldNames = []string{"alpha", "beta", "gamma", "delta", "omega", "kappa"}
 
 func makeWorld(r *rand.Rand) *world {
-	w := &world{recorded: map[string]bool{}, hosts: map[string]string{"bank": "bank.example:443", "post": "post.example"}}
-	w.naming = []string{"address", "address", "number", "name", "nothing"}[r.IntN(5)]
+	w := &world{recorded: map[string]bool{}, hosts: map[string][]string{}}
+	w.naming = []string{"address", "address", "alias", "number", "name", "nothing"}[r.IntN(6)]
 	services := worldNames[:2+r.IntN(5)]
-	for i, s := range services {
-		if w.hosts[s] = s + ".local:80"; w.naming == "number" {
-			w.hosts[s] = fmt.Sprintf("10.0.0.%d", 7+i)
+	targets := append(slices.Clone(services), unrecorded...)
+	paths, verbs := map[string]string{}, map[string]string{}
+	somePaths, someVerbs, codes, mostLost := r.IntN(3) == 0, r.IntN(3) == 0, r.IntN(3) == 0, r.IntN(4) == 0
+	for i, s := range targets {
+		for k := range 1 + r.IntN(4)/2*r.IntN(3) {
+			host := map[string]string{"address": fmt.Sprintf("%s.local:%d", s, 80+k), "alias": fmt.Sprintf("h%d.local", 10*i+k), "number": fmt.Sprintf("10.0.%d.%d", k, 7+i)}[w.naming]
+			if s == "bank" && w.naming == "address" {
+				host = "bank.example:443"
+			}
+			if host != "" && s != "store" {
+				w.hosts[s] = append(w.hosts[s], host)
+			}
+		}
+		if somePaths && r.IntN(2) == 0 {
+			paths[s] = "/" + strconv.Itoa(i)
+		}
+		if someVerbs {
+			verbs[s] = []string{"GET", "PUT"}[r.IntN(2)]
 		}
 	}
-	if w.naming == "number" {
-		w.hosts["bank"], w.hosts["post"] = "10.9.0.1", "10.9.0.2"
+	if x := services[1+r.IntN(len(services)-1)]; len(w.hosts) > 0 && r.IntN(3) == 0 { // one host for two, which a path tells apart
+		w.hosts[x], w.hosts["bank"] = []string{"hub.example"}, []string{"hub.example"}
+		paths[x], paths["bank"] = "/x", "/bank"
 	}
 	type plan struct {
 		to, name string
@@ -88,23 +110,26 @@ func makeWorld(r *rand.Rand) *world {
 	plans := map[string][]plan{}
 	for i, s := range services {
 		form := worldForm(r.IntN(4))
-		for _, to := range append(slices.Clone(services[i+1:]), "bank", "post") {
+		for _, to := range targets[i+1:] {
 			if r.Float64() > 0.55 {
 				continue
 			}
 			p := plan{to: to, name: "POST", share: 0.2 + 0.8*r.Float64(), form: form}
 			if w.naming == "name" || w.naming != "nothing" && r.IntN(2) == 0 {
-				p.name = "ask " + strconv.Itoa(slices.Index(append(slices.Clone(worldNames), "bank", "post"), to))
+				p.name = "ask " + strconv.Itoa(slices.Index(targets, to))
 			}
 			plans[s] = append(plans[s], p)
 		}
 	}
 	n := 30 + r.IntN(90)
 	down := map[string][2]int{} // from which request to which
-	for _, s := range append(slices.Clone(services[1:]), "bank", "post") {
+	for _, s := range targets[1:] {
 		if r.IntN(3) == 0 {
 			from := r.IntN(n)
 			down[s] = [2]int{from, from + 1 + r.IntN(n)}
+			if mostLost {
+				down[s] = [2]int{1 + r.IntN(n/4), n}
+			}
 		}
 	}
 	fails, loses, twice := 0.1*r.Float64(), 0.0, 0.0
@@ -130,7 +155,7 @@ func makeWorld(r *rand.Rand) *world {
 				}
 				d, isDown := down[p.to]
 				isDown = isDown && i >= d[0] && i < d[1]
-				outside := p.to == "bank" || p.to == "post"
+				outside := slices.Contains(unrecorded, p.to)
 				if p.form == noSender && (outside || isDown) {
 					continue // nothing tells of it
 				}
@@ -139,11 +164,21 @@ func makeWorld(r *rand.Rand) *world {
 				parent, at, took := step.id, step.from+1, max(2, step.took-2)
 				if p.form != noSender {
 					c := worldStep{parent: parent, place: step.place, name: p.name, kind: "client", from: at, took: took, failed: isDown || bad && r.IntN(3) > 0}
-					if w.naming == "address" || w.naming == "number" {
-						c.address = w.hosts[p.to]
+					c.attrs = map[string]string{"path": paths[p.to], "verb": verbs[p.to]}
+					if hosts := w.hosts[p.to]; len(hosts) > 0 {
+						c.attrs["peer"] = hosts[r.IntN(len(hosts))]
+					}
+					if p.to == "store" {
+						c.attrs["base"] = "orders"
+					}
+					if codes {
+						c.attrs["code"] = "OK"
 					}
 					if c.failed {
-						c.why = []string{"timeout", "refused"}[r.IntN(2)]
+						c.attrs["why"] = []string{"timeout", "refused"}[r.IntN(2)]
+						if codes {
+							c.attrs["code"] = []string{"Bad", "Gone"}[r.IntN(2)]
+						}
 					}
 					call.client = add(c)
 					if p.form != oneID {
@@ -237,9 +272,6 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
 	ids := idsIn.FindStringSubmatch(q)
 	str := func(key, v string) string { return lbl(key, "stringValue", v) }
 	status := func(s *worldStep) string { return map[bool]string{true: "error", false: "unset"}[s.failed] }
-	attrs := func(s *worldStep) map[string]string {
-		return map[string]string{"peer": s.address, "why": s.why, "service.name": s.place}
-	}
 	var out []string
 	switch {
 	case strings.Contains(q, "| compare("):
@@ -258,9 +290,9 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
 				if s.kind == "client" {
 					side = 0
 				}
-				for _, key := range []string{"peer", "why"} {
+				for _, key := range worldKeys {
 					count(key+"=", side)
-					count(key+"="+cmp.Or(attrs(s)[key], "nil"), side)
+					count(key+"="+cmp.Or(s.attrs[key], "nil"), side)
 				}
 			}
 		}
@@ -313,8 +345,11 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
 			for k, s := range steps {
 				first, last = min(first, s.from), max(last, s.from+s.took)
 				more := []string{str("span:parentID", fmt.Sprintf("%016x", s.parent)), str("kind", s.kind), str("status", status(s))}
-				for _, key := range []string{"service.name", "peer", "why"} {
-					if v := attrs(s)[key]; v != "" && strings.Contains(q, "."+key) {
+				if s.place != "" && strings.Contains(q, ".service.name") {
+					more = append(more, str("service.name", s.place))
+				}
+				for _, key := range worldKeys {
+					if v := s.attrs[key]; v != "" && strings.Contains(q, "."+key) {
 						more = append(more, str(key, v))
 					}
 				}
@@ -343,13 +378,15 @@ func (l *luck) add(failed bool) {
 // worldTruth is what can be known of the requests of the query by the steps that came.
 type worldTruth struct {
 	requests int
-	boxes    map[string]*luck    // the steps that took a call or began a request
-	taken    map[[2]string]*luck // calls that were recorded by who took them
-	lost     map[[2]string]*luck // and those that weren't
-	sent     map[[3]string]int64 // taken ones with a step that sent them, by its name
-	unknown  map[[2]string]int64 // lost ones by the name of the step
-	answered map[string]bool     // somebody was reached by the address it has
-	fine     bool                // a step that sent a call didn't fail; else nothing tells an address from what went wrong
+	boxes    map[string]*luck            // the steps that took a call or began a request
+	taken    map[[2]string]*luck         // calls that were recorded by who took them
+	lost     map[[2]string]*luck         // and those that weren't
+	sent     map[[3]string]int64         // taken ones with a step that sent them, by its name
+	names    map[[2]string]string        // of the steps that sent, by from where to whom
+	alike    map[string]map[string]int64 // by all that a step says of whom it calls, how many calls were taken, by whom
+	unknown  map[string]map[string]int64 // and lost
+	answered map[string]bool             // the addresses at which somebody was reached
+	fine     bool                        // a step that sent a call didn't fail; else nothing tells an address from what went wrong
 }
 
 func counted2[K comparable](m map[K]*luck, k K, failed bool) {
@@ -360,7 +397,18 @@ func counted2[K comparable](m map[K]*luck, k K, failed bool) {
 }
 
 func (w *world) truth() worldTruth {
-	x := worldTruth{boxes: map[string]*luck{}, taken: map[[2]string]*luck{}, lost: map[[2]string]*luck{}, sent: map[[3]string]int64{}, unknown: map[[2]string]int64{}, answered: map[string]bool{}}
+	x := worldTruth{boxes: map[string]*luck{}, taken: map[[2]string]*luck{}, lost: map[[2]string]*luck{}, sent: map[[3]string]int64{}, names: map[[2]string]string{},
+		alike: map[string]map[string]int64{}, unknown: map[string]map[string]int64{}, answered: map[string]bool{}}
+	says := func(m map[string]map[string]int64, c worldCall) {
+		k := c.from + " " + c.client.name
+		for _, key := range worldKeys[:4] {
+			k += " " + c.client.attrs[key]
+		}
+		if m[k] == nil {
+			m[k] = map[string]int64{}
+		}
+		m[k][c.to]++
+	}
 	came := func(s *worldStep) bool { return s != nil && !s.gone }
 	for i := range w.traces {
 		tr := &w.traces[i]
@@ -390,11 +438,14 @@ func (w *world) truth() worldTruth {
 				counted2(x.taken, k, c.server.failed || came(c.client) && c.client.failed)
 				if came(c.client) {
 					x.sent[[3]string{c.from, c.client.name, c.to}]++
-					x.answered[c.to] = true
+					x.names[k] = c.client.name
+					x.answered[c.client.attrs["peer"]] = true
+					says(x.alike, c)
 				}
 			case came(c.client):
 				counted2(x.lost, k, c.client.failed)
-				x.unknown[[2]string{c.from, c.client.name}]++
+				x.names[k] = c.client.name
+				says(x.unknown, c)
 			}
 		}
 	}
@@ -410,7 +461,8 @@ func TestTraceCallsWorlds(t *testing.T) {
 	for i := range n {
 		seeds = append(seeds, uint64(i)) //nolint:gosec // few
 	}
-	var lost, told, bad int
+	var bad int
+	lost, told := map[string]int{}, map[string]int{}
 	for _, seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 47)) //nolint:gosec // the same each time
 		w := makeWorld(r)
@@ -421,16 +473,16 @@ func TestTraceCallsWorlds(t *testing.T) {
 		a := analysisServer(newWorldSource(t, w), pulsusdb.Options{})
 		x := getJSON[api.TraceCallsResponse](t, a.ask(t.Context(), a.serveCalls, listPath("calls", "demo"), strings.Replace(callsBody(w.query, ""), `"traces":1000`, `"traces":`+strconv.Itoa(most), 1)))
 		what, l, k := w.judge(t, x, most)
-		lost, told = lost+l, told+k
+		lost[w.naming], told[w.naming] = lost[w.naming]+l, told[w.naming]+k
 		if what != "" {
 			if bad++; bad <= 10 {
 				t.Errorf("world %d, %s, %q, %d traces at most: %s\n%s", seed, w.naming, w.query, most, what, mapText(t, x))
 			}
 		}
 	}
-	t.Logf("%d worlds, %d wrong; of %d calls that nobody took and that have a name, %d are drawn to who was called", len(seeds), bad, lost, told)
-	if float64(told) < 0.9*float64(lost) {
-		t.Errorf("only %d of %d calls that nobody took are drawn to who was called", told, lost)
+	t.Logf("%d worlds, %d wrong; calls that nobody took, of names that were answered: %v, of these drawn to who was called: %v", len(seeds), bad, lost, told)
+	if told["address"]*10 < lost["address"]*9 {
+		t.Errorf("only %d of %d calls that nobody took, with the name of who was called, are drawn to it", told["address"], lost["address"])
 	}
 }
 
@@ -483,12 +535,26 @@ func (w *world) judge(t *testing.T, x api.TraceCallsResponse, most int) (wrong s
 			}
 		}
 	}
-	if !all { // what is drawn to whom can't be held against all requests, but nothing may be more than there is
-		for k, c := range calls {
-			if sum := know.sum(k); w.recorded[k[1]] && w.naming != "nothing" && (c.n > sum.n || c.failed > sum.failed) {
-				say("%s>%s: %v of %v", k[0], k[1], c, sum)
+	// Nobody gets another's calls, but for those of which nothing tells them apart, and then no more than it took itself.
+	spare := map[[2]string]int64{}
+	for k, lost := range know.unknown {
+		from, _, _ := strings.Cut(k, " ")
+		for to, took := range know.alike[k] {
+			others := int64(0)
+			for x, n := range lost {
+				if x != to {
+					others += n
+				}
 			}
+			spare[[2]string{from, to}] += min(others, took)
 		}
+	}
+	for k, c := range calls {
+		if sum, more := know.sum(k), spare[k]; know.boxes[k[1]] != nil && (c.n > sum.n+more || c.failed > sum.failed+more) {
+			say("%s>%s: %v, more than the %v that there were", k[0], k[1], c, sum)
+		}
+	}
+	if !all {
 		return strings.Join(says, "; "), 0, 0
 	}
 
@@ -513,46 +579,29 @@ func (w *world) judge(t *testing.T, x api.TraceCallsResponse, most int) (wrong s
 			say("%s>%s: %v, less than the %v that were taken", k[0], k[1], is, *c)
 		}
 	}
-	for k, c := range calls {
-		if sum := know.sum(k); know.boxes[k[1]] != nil && w.naming != "nothing" && (c.n > sum.n || c.failed > sum.failed) {
-			say("%s>%s: %v, more than the %v that there were", k[0], k[1], c, sum)
-		}
-	}
 	for k, c := range know.lost {
-		host := "peer=" + w.hosts[k[1]]
-		switch w.naming {
-		case "address", "number":
-			if !know.fine {
-				continue
-			}
-			lost += int(c.n)
-			to := k[1]
-			if !know.answered[to] {
-				to = host
-			}
-			is := calls[[2]string{k[0], to}]
-			if t := know.taken[k]; t != nil && to != host {
-				is.n -= t.n
-			}
-			told += int(min(is.n, c.n))
-			if _, ok := boxes[host]; ok && know.answered[k[1]] && w.naming == "address" {
-				say("%s has a second box for its address", k[1])
-			}
-			if w.naming == "address" && is.n != c.n {
-				say("%s>%s: %d of the %d that nobody took", k[0], to, is.n, c.n)
-			}
-		case "name":
-			name := ""
-			for _, tr := range w.traces {
-				for _, c := range tr.calls {
-					if c.client != nil && c.from == k[0] && c.to == k[1] {
-						name = c.client.name
-					}
+		if know.boxes[k[1]] == nil || know.sent[[3]string{k[0], know.names[k], k[1]}] == 0 {
+			continue
+		}
+		// Calls to somebody who was reached from there by that name: they are drawn to it, or its box says that they may be its.
+		lost += int(c.n)
+		missing := c.n
+		if t := know.taken[k]; t != nil {
+			missing -= calls[k].n - t.n
+		} else {
+			missing -= calls[k].n
+		}
+		told += int(c.n - max(0, missing))
+		for _, host := range w.hosts[k[1]] {
+			if x, ok := calls[[2]string{k[0], "peer=" + host}]; ok {
+				missing -= x.n
+				if know.answered[host] {
+					say("%s has a second box for its address", k[1])
 				}
 			}
-			if n := know.sent[[3]string{k[0], name, k[1]}]; n > 0 && n >= know.unknown[[2]string{k[0], name}] && calls[k] != know.sum(k) {
-				say("%s>%s: %v, not %v", k[0], k[1], calls[k], know.sum(k))
-			}
+		}
+		if u := boxes[k[1]].Untold; missing > 0 && spare[k] == 0 && (u == nil || u.Count < missing || !mentions(x.Completeness.Infos, "it isn't known who was called")) {
+			say("%s>%s: %d of %d that nobody took are missing, and its box doesn't say so", k[0], k[1], missing, c.n)
 		}
 	}
 	slices.Sort(says)

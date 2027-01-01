@@ -12545,11 +12545,22 @@ type TraceCallNode struct {
 	// Tier The most calls on a way to it from where requests begin; a ring is broken at its rarest call. null: no request of the sample went through it, so it is not known who calls it
 	Tier *int `json:"tier"`
 
+	// Untold Calls that may have been to it, so it may look better than it is. Not there when there are none
+	Untold *TraceCallUntold `json:"untold,omitempty"`
+
 	// Usual Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two
 	Usual *TraceCallUsual `json:"usual,omitempty"`
 
 	// Value null: steps without the attribute
 	Value *TraceValueOrNone `json:"value"`
+}
+
+// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name. One call may be counted at several values (T07-039).
+type TraceCallUntold struct {
+	Count int64 `json:"count"`
+
+	// Failed Share of them that failed
+	Failed float32 `json:"failed"`
 }
 
 // TraceCallUsual The same numbers of the same length of time a day before (T23-047), counted in the same way.
