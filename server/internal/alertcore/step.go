@@ -128,6 +128,9 @@ func Step(prev InstanceState, in TickInput, rule CoreRule) (InstanceState, []Tra
 			tell()
 		}
 	}
+	if to != Paused && s.Notified != Paused {
+		s.Held = "" // until then it says what was told before the pause
+	}
 	return s, recs
 }
 
@@ -140,7 +143,7 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	from, told := stateOr(prev.State), stateOr(prev.Notified)
 	s := NewInstance()
 	s.Since, s.LastEval, s.Unseen = prev.Since, max(t, prev.LastEval), prev.Unseen
-	if open := heldAs(from, told, prev.Held); open == Error && s.Unseen == NoData {
+	if s.Unseen == NoData && (from == Paused && prev.Held == Error || from == Error && heldAs(from, &prev) == Error) {
 		s.Unseen = "" // the Error was told last, and ends like any other
 	}
 	if s.Unseen == "" && (from == Firing || from == NoData) {
@@ -162,16 +165,20 @@ func Restart(prev InstanceState, t int64) (InstanceState, []Transition) {
 	return s, nil
 }
 
-// heldAs is the state that a pause of an instance in state from holds; held is what one that is paused already does. Damping may have held
-// an Error back.
-func heldAs(from, told, held State) State {
-	switch {
-	case from == Paused:
-		return held
-	case from == Error && told == NoData:
+// toldOpen is the state told last, and before a pause that was told.
+func toldOpen(s *InstanceState) State {
+	if s.Notified == Paused {
+		return s.Held
+	}
+	return s.Notified
+}
+
+// heldAs is the state that a pause of an instance in state b holds: an Error of which nobody was told is still the NoData before it.
+func heldAs(b State, s *InstanceState) State {
+	if b == Error && s.Unseen == NoData && toldOpen(s) != Error {
 		return NoData
 	}
-	return from
+	return b
 }
 
 // ToldData is the data status as the records tell it: missing data is told of only as the state
@@ -198,9 +205,6 @@ func (s InstanceState) ToldUnseen() State {
 // seen updates Unseen after a tick that led from from to to. Only a value tells that an alert is fine, or a failed query of one that is
 // open under the error policy OK.
 func seen(from, to State, out outcome, kind ResultKind, s *InstanceState) {
-	if to != Paused {
-		s.Held = ""
-	}
 	switch to {
 	case Firing:
 		s.Unseen, s.OpenSince = Firing, 0
@@ -425,7 +429,7 @@ func base(cur State, out outcome, kind ResultKind, rule CoreRule, s *InstanceSta
 		cur = NoData
 	case cur == Error && kind == ResultNoSeries && s.OpenSince == 0 && (s.Unseen != Firing || !rule.NoDataAlert):
 		// The rule no longer tells of missing data: only the Error was open, if it was told, and the query works.
-		if cur = Normal; s.Unseen == NoData && s.Notified != NoData {
+		if cur = Normal; s.Unseen == NoData && toldOpen(s) == Error {
 			s.Unseen = ""
 		}
 	}
@@ -480,7 +484,7 @@ func apply(out outcome, b State, s *InstanceState, t int64, rule CoreRule) State
 			s.OpenSince = s.ActiveAt
 		}
 		if to == Paused && (b == Firing || b == NoData || b == Error) {
-			s.Held = heldAs(b, s.Notified, "")
+			s.Held = heldAs(b, s)
 		}
 		s.ActiveAt, s.FiredAt, s.ResolvedAt, s.KeepFiringSince = 0, 0, 0, 0
 	}

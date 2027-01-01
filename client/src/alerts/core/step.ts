@@ -162,7 +162,14 @@ export function step(
       tell();
     }
   }
+  // Until then it says what was told before the pause.
+  if (to !== 'paused' && s.notified !== 'paused') s.held = '';
   return [s, recs];
+}
+
+/** The state told last, and before a pause that was told. */
+function toldOpen(s: Pick<InstanceState, 'notified' | 'held'>): State | '' {
+  return s.notified === 'paused' ? s.held : s.notified;
 }
 
 /**
@@ -186,7 +193,6 @@ export function toldUnseen(s: Pick<InstanceState, 'state' | 'unseen'>): Unseen |
  * fine, or a failed query of one that is open under the error policy OK.
  */
 function seen(from: State, to: State, out: Outcome, kind: ResultKind, s: Mut): void {
-  if (to !== 'paused') s.held = '';
   switch (to) {
     case 'firing':
       s.unseen = 'firing';
@@ -365,7 +371,7 @@ function base(from: State, out: Outcome, kind: ResultKind, rule: CoreRule, s: Mu
       cur = 'normal';
       // The rule no longer tells of missing data: only the Error was open, if it was told, and the
       // query works.
-      if (s.unseen === 'nodata' && s.notified !== 'nodata') s.unseen = '';
+      if (s.unseen === 'nodata' && toldOpen(s) === 'error') s.unseen = '';
     }
   }
   if ((cur === from && cur !== 'error' && cur !== 'nodata') || cur === 'normal') return cur;
@@ -420,8 +426,8 @@ function apply(out: Outcome, b: State, s: Mut, t: number, rule: CoreRule): State
     case 'paused':
       if (b === 'firing') s.openSince = s.activeAt;
       if (to === 'paused' && (b === 'firing' || b === 'nodata' || b === 'error')) {
-        // Damping may have held an Error back.
-        s.held = b === 'error' && s.notified === 'nodata' ? 'nodata' : b;
+        // An Error of which nobody was told is still the NoData before it.
+        s.held = b === 'error' && s.unseen === 'nodata' && toldOpen(s) !== 'error' ? 'nodata' : b;
       }
       s.activeAt = 0;
       s.firedAt = 0;
