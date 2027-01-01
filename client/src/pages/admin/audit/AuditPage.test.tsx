@@ -375,6 +375,20 @@ describe('unit:audit-page: a row', () => {
     expect(entry).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Renamed the folder Payments', 'it is in somebody’s Personal area'],
+    [/^Made the silence/, 'it can’t be masked now'],
+  ])('says why when it is withheld only since the list was read: %s', async (text, says) => {
+    const { user, entry, store } = await open();
+    const r = row(text);
+    const is = await store.entry(r.dataset['entry'] ?? '');
+    const { diff: _, ...rest } = is;
+    entry.mockResolvedValueOnce({ ...rest, withheld: true });
+    await unfold(user, r);
+    await within(r).findByText(new RegExp(says));
+    expect(r).not.toHaveTextContent('nothing more about it');
+  });
+
   it('says of refused attempts when, why and from where, without asking', async () => {
     const { user, entry } = await open();
     const r = row('1,412 sign-ins as Ben Falk were refused');

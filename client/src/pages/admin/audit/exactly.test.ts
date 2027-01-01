@@ -1,4 +1,7 @@
 /** `unit:audit-exactly` (#992, ENT-018): the exact change says what the diff says, nothing else, and leaves nothing out without a word. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import type { AuditAction } from '../../../api/audit';
 import { exactly } from './exactly';
@@ -6,12 +9,79 @@ import { exactly } from './exactly';
 const WHEN = { now: Date.UTC(2026, 10, 19, 13, 3), timeZone: 'Europe/London' };
 const of = (action: string, id = 'x') => ({
   action: action as AuditAction,
-  resource: { kind: action.split('.')[0] ?? '', id },
+  resource: {
+    kind: action === 'audit.export' ? 'organisation' : (action.split('.')[0] ?? ''),
+    id,
+  },
 });
 const op = (op: string, path: string, value?: unknown) => ({ op, path, value });
 const MS = 2_000_000_000_000;
 
+/**
+ * Every place below a list or a map that a spec of the API can have, as a patch has it, with the numbers that a sentence has to name: the first
+ * of a list is 1, and the name 404 in a map is 404.
+ */
+function placesOf(spec: string): ReadonlyMap<string, readonly string[]> {
+  const file = join(process.cwd(), 'src/api/gen/schema.d.ts');
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
+  const member = (all: Iterable<ts.TypeElement>, name: string): ts.TypeNode => {
+    for (const m of all)
+      if (ts.isPropertySignature(m) && m.type !== undefined && m.name.getText(source) === name)
+        return m.type;
+    throw new Error(`no ${name} in the schema`);
+  };
+  const components = source.statements.find(
+    (x): x is ts.InterfaceDeclaration =>
+      ts.isInterfaceDeclaration(x) && x.name.text === 'components',
+  );
+  const schemas = member(components?.members ?? [], 'schemas');
+  if (!ts.isTypeLiteralNode(schemas)) throw new Error('no schemas');
+  const out = new Map<string, readonly string[]>();
+  const walk = (n: ts.TypeNode, at: string, says: readonly string[], within: readonly string[]) => {
+    const below = (to: ts.TypeNode, key: string, number: string): void => {
+      out.set(`${at}/${key}`, [...says, number]);
+      walk(to, `${at}/${key}`, [...says, number], within);
+    };
+    if (ts.isArrayTypeNode(n)) below(n.elementType, '0', '1');
+    else if (ts.isTupleTypeNode(n)) for (const x of n.elements) below(x, '0', '1');
+    else if (ts.isParenthesizedTypeNode(n)) walk(n.type, at, says, within);
+    else if (ts.isUnionTypeNode(n) || ts.isIntersectionTypeNode(n))
+      for (const x of n.types) walk(x, at, says, within);
+    else if (ts.isIndexedAccessTypeNode(n)) {
+      const name = n.indexType.getText(source).slice(1, -1);
+      // Routes hold routes: each once is enough.
+      if (!within.includes(name))
+        walk(member(schemas.members, name), at, says, [...within, name]);
+    } else if (ts.isTypeLiteralNode(n))
+      for (const m of n.members)
+        if (ts.isIndexSignatureDeclaration(m)) below(m.type, '404', '404');
+        else if (ts.isPropertySignature(m) && m.type !== undefined)
+          walk(m.type, `${at}/${m.name.getText(source).replace(/['"]/g, '')}`, says, within);
+  };
+  walk(member(schemas.members, spec), '', [], [spec]);
+  return out;
+}
+
 describe('unit:audit-exactly', () => {
+  it.each([
+    ['board', 'BoardSpec', '/panels/0/thresholds/steps/0'],
+    ['alert_rule', 'AlertRuleSpec', '/condition/windows/0'],
+    ['contact_point', 'ContactPointWrite', '/integrations/0/settings/headers/0'],
+    ['notification_policy', 'PolicyTree', '/routes/0/matchers/0'],
+    ['notification_template', 'NotificationTemplateWrite', null],
+    ['silence', 'SilenceInput', '/scope/rules/0'],
+    ['saved_query', 'SavedQuerySpec', '/queries/0'],
+  ])('names every place in the spec of a %s: lists from 1, names as they are', (kind, spec, one) => {
+    const places = placesOf(spec);
+    expect([...places.keys()]).toEqual(one === null ? [] : expect.arrayContaining([one]));
+    if (kind === 'alert_rule') expect(places.get('/vars/404/0')).toEqual(['404', '1']);
+    for (const [path, numbers] of places) {
+      const [says] = exactly([op('remove', path)], of(`${kind}.update`), WHEN);
+      const named = (says ?? '').replace(/ was removed$/, '').split(' › ');
+      expect([path, named.filter((x) => /^\d+$/.test(x))]).toEqual([path, numbers]);
+    }
+  });
+
   it.each<[string, string, unknown, string[]]>([
     [
       'what is now, and what was where a test has it',
@@ -86,6 +156,33 @@ describe('unit:audit-exactly', () => {
         'Integrations › 1 › settings › to › 2 is now x',
         'Labels › 404 is now x',
         'Labels › team_name was added: y',
+      ],
+    ],
+    [
+      'the second window as the second, and a variable by its own name',
+      'alert_rule.update',
+      [
+        op('remove', '/condition/windows/1'),
+        op('add', '/links/0/refs/1', 'B'),
+        op('replace', '/vars/data_center/0', 'x'),
+        op('add', '/varAll/teamName', '.*'),
+      ],
+      [
+        'Condition › windows › 2 was removed',
+        'Links › 1 › refs › 2 was added: B',
+        'Vars › data_center › 1 is now x',
+        'Var all › teamName was added: .*',
+      ],
+    ],
+    [
+      'the times of an export',
+      'audit.export',
+      { format: 'csv', filter: { from: MS, to: MS + 1000, before: `${String(MS)}000` } },
+      [
+        'Format: csv',
+        'Filter › from: 18 May 2033, 04:33:20',
+        'Filter › to: 18 May 2033, 04:33:21',
+        'Filter › before: 18 May 2033, 04:33:20',
       ],
     ],
     [
