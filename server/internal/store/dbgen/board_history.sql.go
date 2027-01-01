@@ -318,10 +318,10 @@ func (q *Queries) HistoryBoard(ctx context.Context, arg HistoryBoardParams) (His
 
 const insertBoardEvents = `-- name: InsertBoardEvents :exec
 
-INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
+INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, author_id, private, live, from_area, to_area, shared_version, from_folder, from_titles, to_titles)
 SELECT b.org_id, b.id, e.id, $1, b.head_version, b.uid, $2, $3,
   (f.owner_id IS NOT NULL AND f.owner_id <> '00000000-0000-0000-0000-000000000001'
-    AND coalesce($4::text, '') <> 'shared' AND coalesce($5::text, '') <> 'shared'),
+    AND coalesce($4::text, '') <> 'shared' AND coalesce($5::text, '') <> 'shared'), b.deleted_at IS NULL,
   $4::text, $5::text,
   CASE WHEN $4::text = 'shared' AND $5::text = 'personal' THEN b.shared_version END,
   CASE WHEN $4::text = 'shared' THEN e.from_folder END,

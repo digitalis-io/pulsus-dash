@@ -1835,7 +1835,7 @@ rule pinned to a new panel write them; the first version has none.
 | `layout` | `n`, how many panels were moved or resized within their section |
 | `other` | Nothing: something changed that none of these says |
 
-`did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by id and title, then by title where both
+`did` is `added`, `removed` or `changed`. Panels are paired by id over the whole board, then by title and kind where both boards have one such panel; `was` is then the id in the older board. Sections are paired by title and panels, by id and title, by title where both
 boards have one such section, then by id, since an import numbers them by their place. Variables are paired by name: one whose name changed is one removed and one added. Names and texts have at
 most 80 code points. `look` is the legend, the unit, the names of series, the axes and the options of drawing; `options` the other options. Facts under another `v` are worked out again by whoever reads them.
 

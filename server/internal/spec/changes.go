@@ -122,7 +122,7 @@ func DecodeChanges(raw []byte) (ChangeList, bool) {
 // AllChanges is Changes without the cut, for a comparison that shows every changed panel. It is never nil.
 //
 // Panels are paired by their id over all grids and sections, and those left over by title and kind where both boards have one such panel; variables
-// by name, so that one with another name is one removed and one added. Sections are paired by id and title, then by title, and last by id alone: an
+// by name, so that one with another name is one removed and one added. Sections are paired by title and panels, by id and title, by title, and last by id alone: an
 // import gives them their ids by place, which are others once one before them is gone. The title comes first, then what is gone, what is new, what was changed, the
 // settings, and last the places of the panels: a panel whose place alone changed counts in the one fact about those.
 func AllChanges(from, to Board) []Change {
@@ -296,7 +296,15 @@ func was(from, to string) string {
 
 func (d *differ) sections(from, to []Section) {
 	id, title := func(s Section) string { return s.ID }, func(s Section) string { return s.Title }
-	both, gone, added := pairs(from, to, func(s Section) string { return s.ID + "\x00" + s.Title }, title, id)
+	// Of several sections with one title the panels tell which is which.
+	titlePanels := func(s Section) string {
+		k := s.Title
+		for _, p := range s.Panels {
+			k += "\x00" + p.ID
+		}
+		return k
+	}
+	both, gone, added := pairs(from, to, titlePanels, func(s Section) string { return s.ID + "\x00" + s.Title }, title, id)
 	for _, i := range gone {
 		d.add(Change{What: ChangeSection, Did: DidRemove, ID: from[i].ID, Name: from[i].Title})
 	}

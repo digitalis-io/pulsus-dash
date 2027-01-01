@@ -40,8 +40,8 @@ func TestBoardRowSecurity(t *testing.T) {
 				SELECT org_id, id, 1, '{}', 1, sha256(uid::bytea), 'local', uid, 'ui' FROM boards WHERE org_id = $1`, o)
 			storetest.Exec(t, db.SuperURL, `INSERT INTO board_imports (org_id, board_id, version, source_key, source_hash, source_name, converter, report)
 				SELECT org_id, id, 1, uid, sha256(uid::bytea), uid, 1, '{}' FROM boards WHERE org_id = $1`, o)
-			storetest.Exec(t, db.SuperURL, `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private)
-				SELECT org_id, id, gen_random_uuid(), 'move', 1, uid, 'local', false FROM boards WHERE org_id = $1`, o)
+			storetest.Exec(t, db.SuperURL, `INSERT INTO board_events (org_id, board_id, id, kind, version, uid, author_kind, private, live)
+				SELECT org_id, id, gen_random_uuid(), 'move', 1, uid, 'local', false, true FROM boards WHERE org_id = $1`, o)
 			tables := map[string]string{"folders": "title", "boards": "uid", "board_versions": "message", "board_imports": "source_name", "board_events": "uid"}
 			d, err := Open(itestCtx(t), db.AppURL, 4)
 			if err != nil {
