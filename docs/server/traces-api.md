@@ -1,7 +1,7 @@
 # The routes of traces
 
 How the server finds traces, counts their steps and reads one of them ([T06-031](../../designs/technical/T06-bff-architecture.md), T07-039, T04-020). How to use the routes is in
-[the API guide](../api/queries.md#find-traces). Who held requests over time and who calls whom have no routes yet.
+[the API guide](../api/queries.md#find-traces).
 
 | Route | Answers | Deadline |
 |---|---|---|
@@ -9,7 +9,7 @@ How the server finds traces, counts their steps and reads one of them ([T06-031]
 | `GET /api/dash/v1/traces/tags?tenant=&scope=` | the attributes there are | 10 s |
 | `GET /api/dash/v1/traces/tag/{tag}/values?tenant=&from=&to=&query=&limit=` | an attribute's values with their types | 10 s |
 | `GET /api/dash/v1/traces/trace/{id}?tenant=&at=` | [one trace](#one-trace) as JSON lines | 120 s; 30 s to the source's first byte, 90 s to read |
-| `POST /api/dash/v1/traces/{splits,groups,compare,held}?tenant=` | [lists](#lists) | `timeout_ms`, 200 to 20,000 ms; 20 s without it |
+| `POST /api/dash/v1/traces/{splits,groups,compare,held,held/range,calls}?tenant=` | [lists](#lists) | `timeout_ms`, 200 to 20,000 ms; 20 s without it |
 
 All need `query.read` and take access tokens. The tenant comes from its binding, which decides the source, its headers and its credentials. A restricted data scope is refused
 before anything is asked. An answer is written after the source's body was read to its end and the tenant's place given back, so a slow browser holds none of the tenant's calls. One trace has [places of its own](#places-for-large-reads).
@@ -139,7 +139,7 @@ A tenant's traces never take more than half of its calls, so its boards go on.
 
 ## Lists
 
-`internal/gateway/tracelists.go` has what the four share, `trace{splits,groups,compare,held}.go` each one. The steps of a query are its `{ … }` as planned, with filters (`traces.StepsOf`); each read is made from that text, and a fault's place is mapped back to what was written.
+`internal/gateway/tracelists.go` has what the six share, `trace{splits,groups,compare,held,heldrange,calls}.go` each one. The steps of a query are its `{ … }` as planned, with filters (`traces.StepsOf`); each read is made from that text, and a fault's place is mapped back to what was written.
 The reads go through [the lane of the helper routes](pulsusdb.md): a quarter of the tenant's calls, 4 by default, half of that for one request; 7 s of waiting, then 429. Identical requests are one run, which ends with the last who waits. No list takes a [place for large reads](#places-for-large-reads).
 Each read tells whether the source did fewer jobs than it planned (`Completeness.Stopped`), and every list passes that on as `truncated` with a warning. A step without a usable id or beginning is left out and counted, as on the page of one trace; an answer of another form is an error.
 
@@ -149,6 +149,8 @@ Each read tells whether the source did fewer jobs than it planned (`Completeness
 | `groups` | counts by the attributes and the status; percentiles; the same a day before; the lines | 2, 4 with `usual`, and 1 for `points` |
 | `compare` | the source's comparison of all steps for the candidates, and of the query's steps for the totals; 4 searches for the selected and 4 for the others; their steps, 100 ids a read | 14 |
 | `held` | the steps of all by one search; up to 10 traces whole, 3 s each | 11 |
+| `held/range` | for each slice that isn't kept a search of 20 traces; the steps of those of 4 slices by one search | 62 for 48 slices; afterwards 2, or 4 when two slices aren't finished |
+| `calls` | 4 searches of 250 traces; the steps of all, 100 ids a read; what names those that record nothing, by the source's comparison; numbers now and a day before | 19 for 1,000 traces, or 20 when the source [can't count them](#who-calls-whom); one less within the next ten minutes |
 
 - **`splits`** counts as the page of one trace does (`tracefacts.Splits`; both against `wire/fixtures/trace-splits`), over the calls of all traces together. When there are traces, the name of the steps is always among the items. An answer is kept if it would be the same when asked again: not when there were no traces, nor when a read failed, was too slow or was stopped early by the source. That a trace is too large to be read whole doesn't keep an answer from being kept, unless all were. 64 are kept a server, by tenant, query and length of time. The whole traces take at most half of the time that is left, so a short `timeout_ms` still gets an answer.
 - **`groups`** tells labels apart by key and type. A label that nobody asked for is 502, not a wrong row. The text `nil` is taken for "none" when no label of that attribute is left out. A day before or lines that can't be read, or that the source stopped early, are left out, with a warning: a part of them would look like growth or a fall. The counts are by the values and the status at once, so the source's limit of 1,000 series is reached by 500 values with two states each, or 334 with three; then the answer is 422. Counting the failures in a read of their own would cost one or two reads more a request, and wouldn't help if the source counts both percentiles as series, which hasn't been asked.
@@ -156,8 +158,55 @@ Each read tells whether the source did fewer jobs than it planned (`Completeness
   Then a value's share is of the requests of the sample that were read. Each attribute holds at most 512 KB of values; one that comes later is never listed, and that is said. `at_ms` and `duration_ns` are of the step that the query found, so a request stands in the sample where it stands in the picture.
 - **`held`** gives the steps of a search to the same tree and path as a trace that is read whole. Read whole are, first, traces with over 100 steps or that reach beyond an hour around the time asked for, then those with a step without a length, which may still run. When the source stopped the search early, every trace of it may lack steps without a sign, so all are "about" unless they are read whole. A trace of over 5,000 steps, or one that would keep over 8 MB, isn't; it is "about".
 
-**What it holds**: each trace of a search is worked out and let go before the next one is read. Measured with made-up answers of the worst kind: `compare` 196 MB answered, 16 MB live; `splits` 160 MB, 10 MB.
+### Who held requests over time
+
+`traceheldslices.go` cuts the time and keeps slices, `traceheldrange.go` works them out.
+
+- **The slices** are whole ones of a round length (1 s to 12 h, then days) that begin at multiples of it, so a board that asks for "the last day" each minute asks for the same ones. One or two slices are the time as it was asked, for a panel with a single number.
+- **A trace** is worked out as for `held`, from what a search answers; none is read whole. One with over 100 steps counts, and `about` says how many did. One of which it is in doubt who held it (`tracefacts.InDoubt`: the cases in which its page names nobody because nobody can tell) is left out, and so is one whose first step has no length.
+  One that nobody held for a quarter of it counts: it is known who held it, just none for long.
+- **Order.** One list, the newest first. Two slices are read at once, each by a search and a read of its steps (one at a time for a tenant that may have fewer than four calls at once; then a newest slice that takes most of the time is all that a request gets). As soon as one was quick, under 1.5 s for each of both, the next are of four slices: a search for each and one read for the steps of all. Slices that can't be kept yet take turns with the others, so that each request leaves something for the next. Those that were tried in vain come after all others, the one with the fewest tries first.
+- **How long a read may take**: if others wait for it, a third of the time of the request (6.7 s of 20), and else all that is left. Others wait for a shared read, which are the slices that share it; and for one of a single slice as long as there are slices that nobody has begun, but only for one of the two reads, and never for a slice that is tried again. So a source that is only slow gets further at each request, as long as a slice can be read within the time of one; a slice that hangs takes one of the two places at most, and is tried last from then on.
+  The price: as long as a slice hangs, each request that has read all others waits for it until its time is over. Who doesn't want that asks with a shorter `timeout_ms`.
+- **Read alone** is each slice of a group whose read of steps failed or ran out of time, as the fault may be another's: at once if it failed; after all others if it ran out of time, in the same request only if there is as much time left as that read had, and no read of that request is shared any more. Whatever failed or ran out of time is noted, and the next request reads it alone and last. One that was only stopped early is read in a group again, and one that was read well is no longer noted.
+  A run ends when two reads in a row say that the source is away or busy, or when six failed and none was answered. What failed at an earlier request and wasn't tried again is still told as failed. The notes are kept among the slices and never take the place of one.
+- **Kept** is a slice from 5 minutes after its end, since steps come late; until then it is read anew. One is never kept of which the source stopped a read early or didn't find a trace again. 32 MB a server, those asked for longest ago go first, none stays longer than a day. The key is a hash of the tenant's binding, scope and its epoch, whether a program asks, the query as it is sent with its filters, and the split. So a change of rights or of the source's address finds nothing.
+  A typical slice takes about 700 bytes: 32 MB are some 900 questions of 48 slices.
+
+### Who calls whom
+
+`tracefacts.Calls` tells the calls of one trace, `tracecallcount.go` adds them up, `tracecalls.go` reads.
+
+1. **A call** is a step that is somewhere else than the one above it, or the other side of a step that sends (client or producer), which may be in the same place. So both sides are one, and a step that came twice counts once. Where a library gives both sides one id, what is below that id belongs to the side in its own place, or else to the one that took the call. Three attempts are three calls. A call failed if the step that took it did, or the one that sent it; of several that one step sent, its own failure is the last one's. The step that sent may stand above inner steps of its place.
+   Whether it was waited for is T23-040. Clocks change nothing: who called is told by ids, and each step is measured by its own clock.
+2. **Nobody took it**: a step that sends and has nothing below it that was taken or sends itself. Of a client within a client that is the inner one. Only traces that were answered whole tell this, and none of a read that the source stopped early: so the traces of a read are counted when it has ended.
+3. **Who was called** (`tracecalllost.go`). Failures of somebody else would make one that is well look ill, so there are two proofs:
+   - its own name: a text has the name of the place in it as a word (`orders.local:80`), and nearly all recorded calls with that text went there. That holds however many calls failed.
+   - what led there before: recorded calls of the same step name from the same place went there alone, either with just the same texts, or with the same text of an attribute that tells those calls apart (each of its texts stands for one of several places, among calls that didn't fail). Not if more such calls have no taker than have one, if what names calls couldn't be read, or if these calls have a text that the others lack, lack one that they have, or have another one that led nowhere else.
+   - Neither holds if one of the texts was seen on a call without a taker that didn't fail, and never led there: then it is somebody else.
+   - An attribute that no step without a failure has, and a failed step of a recorded call does, says what went wrong. It doesn't count.
+   Else an attribute names a box, in the order of `outside`, unless a place that records was reached by that text or the text may just as well say what went wrong: it must have been seen on a call that didn't fail, or its attribute must tell such calls apart and no other text of the step have led to somebody. If no call with that text was ever answered, it may be a new address of somebody who records: then those who took calls of that name from there, by other texts of that attribute than their own names, have them as `untold`, too, and `infos` says it. Else the call is drawn to the one box without a name, `infos` says how many calls and failures that are, and each place that took calls of that name from there, or to which one of the texts led, has them as `untold`.
+   With a step name that says nothing and not one text that differs, a few failures of somebody else are still taken for those of the only one who is called so.
+4. **What names them**: the source compares the steps that send with the others, for 100 traces, which gives attributes that only the former have; at most 8 are read with the steps. After these come such as most sending steps have but others too, or with many short values: they tell who was called, unless nearly each call has one of its own. Those that no query may name, and the last ones if their names are so long that fewer traces would fit a read, are left out and said. In the sample they are then put in order as what splits is (T23-041): new at the call and not within a place, fewer values, at most 24; one with a single value comes last. One is out if the calls with one of its texts go to several places that did record, for less than 9 of 10 to one: it says how, not whom.
+   No name is built in, so the rule can choose badly where there is little to go by, such as a single service that calls one other; `outside` in the request is the way out.
+5. **Numbers of the boxes.** The source counts single steps. Those that took a call, `(kind = server || kind = consumer || nestedSetParent < 0)`, are all calls if the query can't leave out a step of its requests (`traces.Steps.Whole`): it has no condition but the one for first steps, or only such as are the same for all steps of a trace (`traceDuration`, `rootName`, `trace:id`). Then the requests whose first step was lost are among them, in the sample too. No trial on some traces replaces that: an incident that begins late would break the condition unseen.
+   Otherwise, as with `name = "POST /checkout"` or the filter of a region, or when the source stopped its count early, the numbers are the sample's, and a second one of 200 traces is the day before. A value that the source doesn't know, because none of its steps says that it took a call, has the sample's in any case, without a day before, and that is said. Time after now isn't counted.
+6. **Rates.** A call's is its share of the calls that its box took in the sample, times the box's own rate. Where the box's is the sample's, one call of it stands for as many as the query finds steps in all for each step it found in the sample.
+7. **Columns** (`tracefacts.Tiers`): as long as there is a ring, its rarest call is left out; of equal ones that to where more requests begin. Then the longest way.
+
+| Limit | Number | Then |
+|---|---|---|
+| Boxes; calls | 500; 2,000, the most frequent | `truncated` |
+| Bytes of values held while counting | 1 MB; 20,000 pairs | others aren't counted, `truncated` |
+| Texts of an attribute that may name what records nothing | 200 of at most 256 bytes | others name nothing. Of the attribute that was asked for 500, also numbers; what is refused is said |
+
+What names the calls of a query is kept for ten minutes, as for `splits`, if it is from at least 100 traces, or from all there are in a time that is over. Not if nothing was found, or if that read failed or stopped early.
+
+### What they cost
+
+**What it holds**: each trace of a search is worked out and let go before the next one is read; of `calls` and `held/range` what was worked out is held until the read ends. Measured with made-up answers of the worst kind, at moments when neither side does anything: `compare` 196 MB answered, 8 MB live; `splits` 160 MB, 3 MB; `calls` 227 MB, 4 MB, and 132 MB with a name for each call, 14 MB; `held/range` 121 MB, 17 MB.
 **One view of the find page** costs 25 to 35 reads the first time (splits 15, groups with day before and lines 5, held 1 to 11, and the picture, the list, tags and values) and 10 to 20 while the split is kept; a selection 14 more. With the made-up source each list takes about 0.1 s.
+**One view of the map** is 19 reads for 1,000 traces; with a source that takes 0.2 s for each, 2.5 s. **A panel** of who held the requests in a day is 62 reads and 7 s then, and 2 reads and 0.4 s from the second time on.
 
 ## Errors
 
@@ -166,9 +215,9 @@ Those of [the other query routes](pulsusdb.md#errors-t06-52), with `planned` on 
 ## Tests
 
 `unit:traces-plan`, `unit:trace-calls`, `unit:trace-search`, `unit:trace-numbers`, `unit:trace-tags`, `unit:traceql-routes`, `prop:trace-filters` (texts with odd brackets, quotes and variables find nothing beside a filter that nothing meets), and `itest:traceql`: a few small reads of a real source, when
-`DASH_CONTRACT_PULSUSDB_URL` is set; four more for one trace, and three for the lists.
+`DASH_CONTRACT_PULSUSDB_URL` is set; four more for one trace, three for the lists, and three for the calls.
 
-Of the lists: `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`, `unit:held-parity`.
+Of the lists: `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`, `unit:held-parity`, `unit:held-range`, `unit:calls`.
 
 Of one trace: `unit:trace-decode`, `unit:trace-over`, `unit:trace-cut`, `unit:trace-lines`, `unit:held-parity`, `prop:path-covers`, `unit:big-reads`, `itest:trace-guards` (a real server, connections that stop reading, a panic, sixteen traces at once; without a database, so it runs with the unit tests)
 and `bench:trace-server-1e5` (`REFERENCE_LAB=1 make bench-bff`).

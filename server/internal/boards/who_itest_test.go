@@ -71,6 +71,7 @@ func (p *place) private() bool { a := p.area(); return a != nil && a.person() }
 
 type modelVersion struct {
 	by     *somebody
+	title  string // the board's, in its spec
 	file   string // it was imported from
 	public bool   // written where everybody could see it
 	live   bool   // it was the head when the board came to Shared
@@ -210,10 +211,10 @@ func (m *model) boardFor(p *somebody) *modelBoard {
 	return out[m.r.IntN(len(out))]
 }
 
-// raw is the n-th spec: each differs from any other in its title and its one panel.
-func (m *model) raw() []byte {
+// raw is the n-th spec, with its title: each differs from any other in that and its one panel.
+func (m *model) raw() ([]byte, string) {
 	m.n++
-	return fmt.Appendf(nil, `{"title":"T%d","panels":[{"id":"p","title":"P%d","grid":{"x":0,"y":0,"w":6,"h":4},"query":{"lang":"promql","text":"q%d"},"vis":{"kind":"line"}}],"sections":[]}`, m.n, m.n, m.n)
+	return fmt.Appendf(nil, `{"title":"T%d","panels":[{"id":"p","title":"P%d","grid":{"x":0,"y":0,"w":6,"h":4},"query":{"lang":"promql","text":"q%d"},"vis":{"kind":"line"}}],"sections":[]}`, m.n, m.n, m.n), fmt.Sprint("T", m.n)
 }
 
 func (m *model) etag(b *modelBoard) int64 {
@@ -256,7 +257,8 @@ func (m *model) id(b *modelBoard) uuid.UUID {
 
 func (m *model) make(p *somebody) {
 	at := m.placeFor(p)
-	raw, file := m.raw(), ""
+	raw, title := m.raw()
+	file := ""
 	var b core.Board
 	var err error
 	if m.r.IntN(2) == 0 {
@@ -268,7 +270,7 @@ func (m *model) make(p *somebody) {
 	}
 	m.must(err)
 	m.say("%s makes %s in %s", p.name, b.UID, m.uidOf(at))
-	m.boards = append(m.boards, &modelBoard{uid: b.UID, at: at, versions: []modelVersion{{by: p, file: file, public: !at.private()}}})
+	m.boards = append(m.boards, &modelBoard{uid: b.UID, at: at, versions: []modelVersion{{by: p, title: title, file: file, public: !at.private()}}})
 }
 
 func (m *model) save(p *somebody, older bool) {
@@ -277,9 +279,10 @@ func (m *model) save(p *somebody, older bool) {
 		return
 	}
 	m.say("%s saves %s (older server: %v)", p.name, b.uid, older)
-	_, err := m.e.svc.SaveBoard(m.ctx(p), p.rc, b.uid, m.etag(b), m.raw(), "note of "+p.name)
+	raw, title := m.raw()
+	_, err := m.e.svc.SaveBoard(m.ctx(p), p.rc, b.uid, m.etag(b), raw, "note of "+p.name)
 	m.must(err)
-	b.versions = append(b.versions, modelVersion{by: p, public: !b.at.private()})
+	b.versions = append(b.versions, modelVersion{by: p, title: title, public: !b.at.private()})
 	if older {
 		b.loose = true
 		storetest.Exec(m.t, m.e.db.SuperURL, "UPDATE board_versions SET private = NULL, changes = NULL WHERE version = $2 AND board_id = (SELECT id FROM boards WHERE uid = $1)", b.uid, len(b.versions))
@@ -588,12 +591,18 @@ func (m *model) checkBoard(p *somebody, b *modelBoard, at *place, each bool) {
 		if have == "bare" && (got.Message != "" || got.Source != "" || got.RestoredFrom != 0 || got.ImportName != "") || have == "full" && got.ImportName != v.file || have == "full" && got.Source == "" || there && got.Author.ID != v.by.rc.Actor.ID {
 			m.fatal("%s: %s version %d: %+v", p.name, b.uid, n, got)
 		}
+		if there && !b.loose && got.Private == v.public {
+			m.fatal("%s: %s version %d private: %v", p.name, b.uid, n, got.Private)
+		}
 		if !each {
 			continue
 		}
 		one, err := m.e.svc.GetBoardVersion(ctx, p.rc, b.uid, int64(n))
 		if (err == nil) != there || err != nil && !errors.Is(err, core.ErrNotFound) || err == nil && (one.Bare != got.Bare || one.Message != got.Message || one.ImportName != got.ImportName || len(one.Spec) == 0 || (one.Changes != nil) != (got.Changes != nil)) {
 			m.fatal("%s: %s version %d alone: %+v, %v; in the list %v %+v", p.name, b.uid, n, one, err, there, got)
+		}
+		if there && !strings.Contains(string(one.Spec), `"title":"`+v.title+`"`) {
+			m.fatal("%s: %s version %d is %s, want %s", p.name, b.uid, n, one.Spec, v.title)
 		}
 	}
 	if each {

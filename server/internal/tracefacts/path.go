@@ -17,16 +17,20 @@ const (
 
 // Waited says whether the step at place i was waited for (T23-040): the first rule that fits decides.
 func (t *Tree) Waited(i int32) Waited {
-	c := t.Step(i)
 	if t.Parent[i] < 0 {
 		if t.lost(i) {
 			return Unsure
 		}
 		return Yes // the first step, or a beginning of its own
 	}
-	p := t.Step(t.Parent[i])
+	return t.waitedBy(t.Parent[i], i)
+}
+
+// waitedBy says whether the step at place above, which called it, waited for the one at place i.
+func (t *Tree) waitedBy(above, i int32) Waited {
+	c, p := t.Step(i), t.Step(above)
 	from, to := t.Times(i)
-	pFrom, pTo := t.Times(t.Parent[i])
+	pFrom, pTo := t.Times(above)
 	inTime := to-pTo < grain(c.Start, p.Start)
 	switch {
 	case c.Flags&Running != 0 && p.Flags&Running == 0:
