@@ -539,7 +539,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 	refusalsWritten := make(chan struct{})
 	go func() {
 		defer close(refusalsWritten)
-		refusals.write(shutdownCtx)
+		_ = refusals.write(shutdownCtx) // what fails is kept for the last one
 	}()
 	err = srv.Shutdown(shutdownCtx)
 	<-refusalsWritten
@@ -1072,20 +1072,20 @@ func newRefusals(ctx context.Context, db *store.Db, org core.OrgID, log *slog.Lo
 	return r
 }
 
-// write writes what was refused, within ctx and 5 s. Nothing comes after the last one, so a failure is logged as a loss.
-func (r *refusals) write(ctx context.Context) {
+// write writes what was refused, within ctx and 5 s.
+func (r *refusals) write(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := r.Write(ctx); err != nil {
-		r.log.WarnContext(ctx, "audit_refusals_not_written", "error", err.Error(), "help", "the server stops: the audit log lacks what was refused since the last write")
-	}
+	return r.Write(ctx)
 }
 
-// stop ends the loop and writes what is left, once.
+// stop ends the loop and writes what is left, once. Nothing comes after it, so a failure is a loss.
 func (r *refusals) stop(ctx context.Context) {
 	r.once.Do(func() {
 		r.endLoop()
 		<-r.ended
-		r.write(ctx)
+		if err := r.write(ctx); err != nil {
+			r.log.WarnContext(ctx, "audit_refusals_not_written", "error", err.Error(), "help", "the server stops: the audit log lacks what was refused since the last write")
+		}
 	})
 }

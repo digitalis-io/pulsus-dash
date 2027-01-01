@@ -8,13 +8,13 @@ import (
 )
 
 func addr4(n int) netip.Addr {
-	return netip.AddrFrom4([4]byte{10, byte(n >> 16), byte(n >> 8), byte(n)})
+	return netip.AddrFrom4([4]byte{10, byte(n >> 16), byte(n >> 8), byte(n)}) // #nosec G115 -- of 24 bits
 }
 
 // unit:audit-heaviest (T11-017): however many addresses there are, 32 are kept; each that has more than 1/32 of the refusals is among them, and none is said to
 // have more than it has. Two counts put together keep both, as after a write that failed.
 func TestHeaviest(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 2))
+	r := rand.New(rand.NewPCG(1, 2)) // #nosec G404 -- a test that can be repeated
 	for round := range 200 {
 		real, both := map[string]int64{}, heaviest{}
 		var total int64

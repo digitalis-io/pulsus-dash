@@ -73,8 +73,8 @@ exists, doesn't, or is somebody's own:
 
 `reason` is the missing permission (`a|b` when any one would do), `role` the least role that has it. Each refusal logs
 `permission_denied` at WARN with `user_id`, `role`, `permission`, `route` (the pattern), the client's `address` and `request_id`, and counts in
-`dash_permission_denied_total{permission}`. It isn't in the audit log: that is a chain with one lock for the organisation, and
-somebody without a permission must not be able to hold it, as with failed sign-ins. An authoriser that fails is 503.
+`dash_permission_denied_total{permission}`. The audit log has one lock for the organisation, and
+somebody without a permission must not be able to hold it: so it only gets [a sum of them](audit-log.md#refused-attempts) every 5 minutes, as of failed sign-ins. An authoriser that fails is 503.
 
 **Saved queries ask twice** (T06-030). Their five routes declare `query.read`, since everybody may keep queries of their own. The service asks
 `board.write` where a shared one is written, after it has looked for the row: so a refusal can only be about one that the caller sees, and somebody's

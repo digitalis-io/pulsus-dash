@@ -87,7 +87,7 @@ func write(t *testing.T, g *Gatherer) {
 	}
 }
 
-func person(n int) uuid.UUID { return uuid.UUID{0: 1, 14: byte(n >> 8), 15: byte(n)} }
+func person(n int) uuid.UUID { return uuid.UUID{0: 1, 14: byte(n >> 8), 15: byte(n)} } // #nosec G115 -- small numbers
 
 func refused(who uuid.UUID, a netip.Addr) core.Refusal {
 	return core.Refusal{Action: "sign_in.refused", Reason: "failed", Subject: who, Address: a}

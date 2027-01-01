@@ -47,3 +47,10 @@ An entry has the address that the change was asked for from, once [`server.trust
 has the proxy's address, and a listed one that passes on what the client wrote lets each client choose its own.
 
 An address may be personal data. It can't be taken out of an entry, and goes with the entry's month.
+
+## Refused attempts
+
+Wrong passwords, bad tokens and missing roles are summed up in the log every 5 minutes, at most 33 entries for each server, however many there were ([what they say](../server/audit-log.md#refused-attempts)). Each single one is in the server's log:
+`sign_in_refused` and `permission_denied` all of them, `token_refused` once a minute for each address and reason.
+
+`audit_refusals_not_written` in the log: the database didn't take them. They are kept and written later, unless the server was stopping. A server that is killed loses those of the last 5 minutes.
