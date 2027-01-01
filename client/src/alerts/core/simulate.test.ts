@@ -37,12 +37,12 @@ describe('backtest simulation (ALR-011, #578 §4.3)', () => {
     const rng = mulberry32(997);
     let differ = 0;
     for (let c = 0; c < 400; c++) {
-      const d = { ...randomData(rng), counts: true as const };
+      const plain = randomData(rng);
+      const d = { ...plain, counts: true as const };
       const r = randomRule(rng, d.stepMs);
       const naive = simulateNaive(d, r);
       expect(simulate(prepare(d), r), `case ${String(c)}`).toEqual(naive);
-      if (JSON.stringify(simulateNaive({ ...d, counts: undefined }, r)) !== JSON.stringify(naive))
-        differ++;
+      if (JSON.stringify(simulateNaive(plain, r)) !== JSON.stringify(naive)) differ++;
     }
     expect(differ).toBeGreaterThan(20);
   });
