@@ -390,8 +390,10 @@ describe('from an alert', () => {
     const here = await open({ timeZone: browser });
     expect(here.form.queryByText(zoneText(browser))).toBeNull();
     cleanup();
-    const there = await open({ timeZone: 'Asia/Tokyo' });
-    expect(there.form.getByText('Tokyo time')).toBeInTheDocument();
+    const [other, name] =
+      browser === 'Asia/Tokyo' ? ['Europe/London', 'London time'] : ['Asia/Tokyo', 'Tokyo time'];
+    const there = await open({ timeZone: other });
+    expect(there.form.getByText(name)).toBeInTheDocument();
   });
 
   it('another time: from tomorrow, or every week', async () => {
