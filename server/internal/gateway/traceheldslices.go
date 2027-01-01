@@ -21,6 +21,7 @@ const (
 	slicesKept   = 32 << 20
 	slicesKeptIn = 24 * time.Hour
 	sliceValues  = 50
+	triedBytes   = 300 // about what it takes to know that a slice was tried in vain
 )
 
 // sliceSteps are the round lengths, in s; beyond them, days.
@@ -101,40 +102,60 @@ type sliceKey struct {
 }
 
 type keptSlice struct {
-	key  sliceKey
-	at   time.Time // when it was read
-	size int
-	s    *heldSlice
+	key   sliceKey
+	at    time.Time // when it was read
+	size  int
+	s     *heldSlice
+	tries int // without a slice that can be kept; then s is nil
 }
 
 func newKeptSlices(now func() time.Time) *keptSlices {
 	return &keptSlices{now: now, most: slicesKept, order: list.New(), m: map[sliceKey]*list.Element{}}
 }
 
-func (k *keptSlices) get(key sliceKey) *heldSlice {
+// get answers a slice, or how often it was tried in vain.
+func (k *keptSlices) get(key sliceKey) (*heldSlice, int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e := k.m[key]
 	if e == nil {
-		return nil
+		return nil, 0
 	}
 	x := e.Value.(*keptSlice)
 	if k.now().Sub(x.at) >= slicesKeptIn {
 		k.drop(e)
-		return nil
+		return nil, 0
 	}
 	k.order.MoveToFront(e)
-	return x.s
+	return x.s, x.tries
 }
 
 func (k *keptSlices) put(key sliceKey, s *heldSlice) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.set(&keptSlice{key: key, size: s.bytes(), s: s})
+}
+
+// try notes that a slice was asked for and can't be kept; inVain: it failed, hung or was stopped early, and not only isn't finished yet.
+func (k *keptSlices) try(key sliceKey, inVain bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	tries := 0
 	if e := k.m[key]; e != nil {
+		tries = e.Value.(*keptSlice).tries
 		k.drop(e)
 	}
-	x := &keptSlice{key: key, at: k.now(), size: s.bytes(), s: s}
-	k.m[key] = k.order.PushFront(x)
+	if inVain {
+		k.set(&keptSlice{key: key, size: triedBytes, tries: tries + 1})
+	}
+}
+
+func (k *keptSlices) set(x *keptSlice) {
+	if e := k.m[x.key]; e != nil {
+		k.drop(e)
+	}
+	x.at = k.now()
+	k.m[x.key] = k.order.PushFront(x)
 	k.bytes += x.size
 	for k.bytes > k.most {
 		k.drop(k.order.Back())

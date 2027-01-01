@@ -233,13 +233,13 @@ func TestKeptSlices(t *testing.T) {
 	one := func(i int64) sliceKey { return sliceKey{timeSlice: timeSlice{i, i + 1}} }
 	for i := range int64(100) {
 		k.put(one(i), &heldSlice{held: []heldShare{{pulsusdb.TraceValue{Type: "string", Value: strings.Repeat("v", 552)}, 5}}}) // 1,000 bytes
-		if k.get(one(0)) == nil {
+		if s, _ := k.get(one(0)); s == nil {
 			t.Fatalf("what is asked for each time is gone after %d", i)
 		}
 	}
 	for i := range int64(100) {
-		if there := k.get(one(i)) != nil; there != (i == 0 || i > 90) {
-			t.Errorf("slice %d is there: %t", i, there)
+		if s, _ := k.get(one(i)); (s != nil) != (i == 0 || i > 90) {
+			t.Errorf("slice %d is there: %t", i, s != nil)
 		}
 	}
 	if k.bytes != 10_000 || len(k.m) != 10 || k.order.Len() != 10 {
@@ -387,14 +387,14 @@ func TestTraceHeldRangeFails(t *testing.T) {
 	})
 	_, _, ask := clocked(t, up, listTo+3_600_000)
 	fail.Store(1)
-	if x := ask(slicedBody(firstSteps, listFrom, listTo, 12, "")); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "1 of 12 parts") {
+	if x := ask(slicedBody(firstSteps, listFrom, listTo, 12, "")); len(x.Slices) != 11 || !mentions(x.Completeness.Warnings, "failed for 1 of 12 parts") {
 		t.Errorf("%d slices, %+v", len(x.Slices), x.Completeness)
 	}
 	a, _, _ := clocked(t, up, listTo+3_600_000)
 	fail.Store(1000)
 	up.reset()
 	wantError(t, "all fail", a.ask(context.Background(), a.serveHeldRange, listPath("held/range", "demo"), slicedBody(firstSteps, listFrom, listTo, 12, "")), 502, "unavailable", "-", "")
-	if n := len(up.requests()); n != 2 {
+	if n := len(up.requests()); n != 6 { // three rounds of two
 		t.Errorf("%d reads of a source that refuses", n)
 	}
 }

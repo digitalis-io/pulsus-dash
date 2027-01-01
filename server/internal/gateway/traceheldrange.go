@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -27,6 +26,8 @@ const (
 	firstSlices, moreSlices = 2, 4
 	// quickRound is how long one round of reads may take at most for more slices at once.
 	quickRound = 1500 * time.Millisecond
+	// emptyRounds is how many rounds in a row may fail until the source is taken to refuse everything.
+	emptyRounds = 3
 	// sliceHeld is how many bytes of values are held of a slice while it is worked out.
 	sliceHeld = 512 << 10
 )
@@ -75,21 +76,98 @@ func (a *analysisRoutes) serveHeldRange(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *analysisRoutes) heldRange(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute, times []timeSlice, question [sha256.Size]byte) (api.TraceHeldRangeResponse, error) {
-	done := make([]*heldSlice, len(times))
+	done, failed := make([]*heldSlice, len(times)), make([]error, len(times))
 	now := a.q.now()
 	finished := func(i int) bool { return time.UnixMilli(times[i].to).Add(sliceDone).Compare(now) <= 0 }
-	// The newest first; but those that can't be kept yet take turns with the others, so that each run leaves something for the next one,
-	// however slow the source is.
-	var todo, anew, forGood []int
+	todo, tried := a.slicesToRead(times, done, question, now, finished)
+	// A round without a slice may be the fault of these slices alone, so others follow; but a source that refuses isn't asked on and on.
+	for quick, first, empty := false, true, 0; len(todo)+len(tried) > 0 && ctx.Err() == nil; first = false {
+		var groups [][]int
+		rounds, start := 2, time.Now()
+		some := func(n int) { groups, todo = append(groups, todo[:min(n, len(todo))]), todo[min(n, len(todo)):] }
+		switch {
+		case first && len(todo) < firstSlices && len(tried) > 0: // so that each request gets further, however slow the source is
+			groups, todo, tried = [][]int{append(todo, tried[0])}, nil, tried[1:]
+		case len(todo) == 0: // each alone, since it may be the one that fails
+			for range min(len(tried), map[bool]int{false: 1, true: 2}[quick]) {
+				groups, tried = append(groups, tried[:1]), tried[1:]
+			}
+		case quick:
+			if some(moreSlices); len(todo) > 0 {
+				some(moreSlices)
+			}
+			rounds = moreSlices + 1
+		default:
+			some(firstSlices)
+		}
+		var wg sync.WaitGroup
+		outs := make([][]sliceRead, len(groups))
+		for g, some := range groups {
+			wg.Go(func() {
+				if err := a.caught(ctx, func() (err error) {
+					outs[g], err = a.readSlices(ctx, t, q, split, times, some)
+					return err
+				}); err != nil {
+					outs[g] = slices.Repeat([]sliceRead{{err: err, shared: len(some) > 1}}, len(some))
+				}
+			})
+		}
+		wg.Wait()
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return api.TraceHeldRangeResponse{}, ctx.Err()
+		}
+		got, away := 0, false
+		for g, some := range groups {
+			for k, i := range some {
+				x, key := outs[g][k], sliceKey{question, times[i]}
+				switch {
+				case x.err == nil:
+					got++
+					done[i] = x.slice
+					if finished(i) && x.slice.whole() {
+						a.slices.put(key, x.slice)
+					} else {
+						a.slices.try(key, !x.slice.whole())
+					}
+					continue
+				case x.waited: // for another one that hung
+				case x.shared && !isAway(x.err) && ctx.Err() == nil:
+					tried = append(tried, i)
+				default:
+					a.slices.try(key, true)
+				}
+				failed[i], away = x.err, away || isAway(x.err)
+			}
+		}
+		if got > 0 {
+			empty = 0
+		} else if empty++; away || empty == emptyRounds {
+			break
+		}
+		quick = got > 0 && time.Since(start) < time.Duration(rounds)*a.quickIn
+	}
+	return heldRangeAnswer(times, done, failed)
+}
+
+// slicesToRead puts what is kept into done and answers the others in the order in which they are read: the newest first; but those that can't be
+// kept yet take turns with the others, so that each run leaves something for the next one. tried are those that failed, hung or were stopped early
+// before, those with the fewest tries first. They come last, so that they never keep the others away.
+func (a *analysisRoutes) slicesToRead(times []timeSlice, done []*heldSlice, question [sha256.Size]byte, now time.Time, finished func(i int) bool) (todo, tried []int) {
+	tries := make([]int, len(times))
+	var anew, forGood []int
 	for i := len(times) - 1; i >= 0; i-- {
 		if times[i].at >= now.UnixMilli() {
 			done[i] = &heldSlice{} // it hasn't begun
-		} else if done[i] = a.slices.get(sliceKey{question, times[i]}); done[i] == nil {
-			if finished(i) {
-				forGood = append(forGood, i)
-			} else {
-				anew = append(anew, i)
-			}
+			continue
+		}
+		switch done[i], tries[i] = a.slices.get(sliceKey{question, times[i]}); {
+		case done[i] != nil:
+		case tries[i] > 0:
+			tried = append(tried, i)
+		case finished(i):
+			forGood = append(forGood, i)
+		default:
+			anew = append(anew, i)
 		}
 	}
 	for i := range max(len(anew), len(forGood)) {
@@ -99,59 +177,43 @@ func (a *analysisRoutes) heldRange(ctx context.Context, t *turns, q tracesAsked,
 			}
 		}
 	}
-	var why error
-	for quick := false; len(todo) > 0 && ctx.Err() == nil; {
-		groups, rounds, start := [][]int{todo[:min(firstSlices, len(todo))]}, 2, time.Now()
-		if quick {
-			groups, rounds = slices.Collect(slices.Chunk(todo[:min(2*moreSlices, len(todo))], moreSlices)), moreSlices+1
-		}
-		failed := make([]error, len(groups))
-		var got atomic.Int64
-		var wg sync.WaitGroup
-		for g, some := range groups {
-			todo = todo[len(some):]
-			wg.Go(func() {
-				failed[g] = a.caught(ctx, func() error {
-					return a.readSlices(ctx, t, q, split, times, some, func(i int, s *heldSlice) {
-						done[i] = s // each has a place of its own
-						got.Add(1)
-						if finished(i) && s.whole() {
-							a.slices.put(sliceKey{question, times[i]}, s)
-						}
-					})
-				})
-			})
-		}
-		wg.Wait()
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return api.TraceHeldRangeResponse{}, ctx.Err()
-		}
-		_, err := counting(failed)
-		why = cmp.Or(why, err)
-		if got.Load() == 0 { // a source that refuses isn't asked on
-			break
-		}
-		quick = time.Since(start) < time.Duration(rounds)*a.quickIn
-	}
-	return heldRangeAnswer(times, done, why)
+	slices.SortStableFunc(tried, func(x, y int) int { return cmp.Compare(tries[x], tries[y]) })
+	return todo, tried
 }
 
-// readSlices works out the slices some of times and hands on each one that is done: a search for each, and one read for the steps of all that were
-// found.
-func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute, times []timeSlice, some []int, each func(i int, s *heldSlice)) error {
+// isAway: the reads of other slices would fail for the same reason, which is time, the source being away or busy, or the query.
+func isAway(err error) bool {
+	var pe *pulsusdb.Error
+	if errors.As(err, &pe) {
+		return pe.Kind != pulsusdb.KindProtocol && pe.Kind != pulsusdb.KindTooBroad
+	}
+	return errors.Is(err, errTooLongAsked) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+}
+
+// sliceRead is a slice that was worked out, or why not.
+type sliceRead struct {
+	slice  *heldSlice
+	err    error
+	shared bool // the read that failed was for others as well
+	waited bool // none of its own reads failed: there was no time left for them
+}
+
+// readSlices works out the slices some of times: a search for each, and one read for the steps of all that were found.
+func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked, split traceplan.Attribute, times []timeSlice, some []int) ([]sliceRead, error) {
 	found := make([]*pulsusdb.TraceSearchResult, len(some))
 	failed, err := a.some(ctx, t, len(some), func(ctx context.Context, k int) (err error) {
 		found[k], err = a.search(ctx, q, q.steps.Then(""), times[some[k]].at, times[some[k]].to, sliceTraces)
 		return err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := make([]sliceRead, len(some))
 	in := map[string][]int{} // the slices of each trace: one may have steps in several
 	var ids []string
 	win := listWindow{from: maxLogTimeMs}
 	for k, r := range found {
-		if r == nil {
+		if out[k].err = failed[k]; r == nil {
 			continue
 		}
 		win.from, win.to = min(win.from, times[some[k]].at), max(win.to, times[some[k]].to)
@@ -170,47 +232,55 @@ func (a *analysisRoutes) readSlices(ctx context.Context, t *turns, q tracesAsked
 		}
 		per := traceplan.IDsPerRead(as, len(ids))
 		if per == 0 {
-			return errTooLongAsked
+			return nil, errTooLongAsked
 		}
 		var mu sync.Mutex
-		var reads []func(context.Context) error
-		for ids := range slices.Chunk(ids, per) {
-			reads = append(reads, func(ctx context.Context) error {
-				// Only at the end is it known whether the source read all of them to their ends.
-				traces := make(map[string]heldNs, len(ids))
-				comp, err := a.stepsOf(ctx, q.rc, win, ids, as, func(x *pulsusdb.StepsOf) { traces[x.ID] = heldNsOf(x, split) })
-				if err != nil {
-					return err
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				for _, id := range ids {
-					h, ok := traces[id]
-					h.about = h.about || comp.Stopped
-					for _, k := range in[id] {
-						c := &slicesRead[k]
-						if c.stopped = c.stopped || comp.Stopped; ok {
-							c.add(h)
-						} else {
-							c.unfound++
-						}
+		chunks := slices.Collect(slices.Chunk(ids, per))
+		late := ctx.Err() != nil
+		failed, err := a.some(ctx, t, len(chunks), func(ctx context.Context, i int) error {
+			// Only at the end is it known whether the source read all of them to their ends.
+			traces := make(map[string]heldNs, len(chunks[i]))
+			comp, err := a.stepsOf(ctx, q.rc, win, chunks[i], as, func(x *pulsusdb.StepsOf) { traces[x.ID] = heldNsOf(x, split) })
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, id := range chunks[i] {
+				h, ok := traces[id]
+				h.about = h.about || comp.Stopped
+				for _, k := range in[id] {
+					c := &slicesRead[k]
+					if c.stopped = c.stopped || comp.Stopped; ok {
+						c.add(h)
+					} else {
+						c.unfound++
 					}
 				}
-				return nil
-			})
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
-		if err := a.all(ctx, t, reads...); err != nil {
-			return err
+		for i, err := range failed {
+			if err == nil {
+				continue
+			}
+			for _, id := range chunks[i] {
+				for _, k := range in[id] {
+					out[k] = sliceRead{err: err, shared: len(some) > 1, waited: late}
+				}
+			}
 		}
 	}
 	for k, r := range found {
-		if r != nil {
+		if out[k].err == nil {
 			slicesRead[k].stopped = slicesRead[k].stopped || r.Completeness.Stopped
-			each(some[k], slicesRead[k].slice())
+			out[k].slice = slicesRead[k].slice()
 		}
 	}
-	_, why := counting(failed)
-	return why
+	return out, nil
 }
 
 // heldNs is how long the steps of each value held one trace.
@@ -315,13 +385,17 @@ func medianOf(ns []int64, n int) int64 {
 	return a + (b-a)/2
 }
 
-func heldRangeAnswer(times []timeSlice, done []*heldSlice, why error) (api.TraceHeldRangeResponse, error) {
+func heldRangeAnswer(times []timeSlice, done []*heldSlice, failed []error) (api.TraceHeldRangeResponse, error) {
 	out := api.TraceHeldRangeResponse{Slices: make([]api.TraceHeldSlice, 0, len(times))}
-	s, missing, stopped := newLeftOut(), 0, 0
+	s, late, broken, stopped := newLeftOut(), 0, 0, 0
 	var all heldSlice
 	for i, x := range done {
 		if x == nil {
-			missing++
+			if failed[i] == nil || isAway(failed[i]) {
+				late++
+			} else {
+				broken++
+			}
 			continue
 		}
 		all.about, all.doubt, all.unnamed, all.more = all.about+x.about, all.doubt+x.doubt, all.unnamed+x.unnamed, all.more || x.more
@@ -338,14 +412,19 @@ func heldRangeAnswer(times []timeSlice, done []*heldSlice, why error) (api.Trace
 		}
 		out.Slices = append(out.Slices, one)
 	}
-	if missing == len(times) {
+	if late+broken == len(times) {
+		_, why := counting(failed)
 		return out, cmp.Or(why, context.DeadlineExceeded)
 	}
-	if missing > 0 {
-		s.missing(strconv.Itoa(missing) + " of " + counted(len(times), "part", "parts") + " of the time couldn't be read in time; what was read is kept, so asking again goes on from there")
+	parts := counted(len(times), "part", "parts") + " of the time"
+	if late > 0 {
+		s.missing(strconv.Itoa(late) + " of " + parts + " couldn't be read in time; what was read is kept, so asking again goes on from there")
+	}
+	if broken > 0 {
+		s.missing("the data source failed for " + strconv.Itoa(broken) + " of " + parts + "; the others don't wait for these, and the next request tries them again")
 	}
 	if stopped > 0 {
-		s.missing("the source stopped early in " + strconv.Itoa(stopped) + " of " + counted(len(times), "part", "parts") + " of the time, so these are from fewer traces or steps; they are read again the next time")
+		s.missing("the source stopped early in " + strconv.Itoa(stopped) + " of " + parts + ", so these are from fewer traces or steps; they are read again the next time")
 	}
 	if all.unfound > 0 {
 		s.info(counted(all.unfound, "trace wasn't found again", "traces weren't found again"))
