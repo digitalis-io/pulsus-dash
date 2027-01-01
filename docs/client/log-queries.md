@@ -12,6 +12,9 @@ It is plain TypeScript in `client/src/editor/lang/logql/`, without React, the ed
 | `chips.ts` | `chipsOf(text)`: the parts in words, and what a click may do to each |
 | `box.ts` | `readBox(text, fields)`: what the search box means, as edits; `boxNotice(item)`: what to say about a word |
 | `count.ts` | `countQuery(text, { range, by })`: the query that counts these lines, for a panel or an alert |
+| `counting.ts` | `readCount(text)`: a query that counts, in its parts |
+| `countEdit.ts` | `editCount(text, edits, { labels, range })`: `editQuery` for queries that count as well, with functions, groups and tops |
+| `countWords.ts` | what is said of lines that can't be read, and why a press on a count can't be done |
 
 The words are in `client/src/i18n/messages.logQuery.ts`. Import these modules only from a page that loads on demand: together they
 are about 14 kB compressed, and nothing of them belongs into the first load.
@@ -75,7 +78,7 @@ When an edit can't be made, `ok` is `false`, with a `reason`:
 |---|---|
 | `needs-label` | The database refuses a query without a label that has a value: choose a service first, or keep the last one |
 | `taken-away` | A stage takes the field away, and a condition before it would change what later stages see, or nobody can tell what it would find |
-| `metric`, `by-hand` | The query counts lines (for `countQuery` also one with `unwrap`), or doesn't begin with a selector: change its text |
+| `metric`, `by-hand` | The query counts lines (for `countQuery` also one with `unwrap`; `editCount` changes those), or doesn't begin with a selector: change its text |
 | `unfinished` | The selector isn't closed, or words that are no stage are in the way |
 | `name` | No query can name the field, or it is said to be in the line without a parser |
 | `number` | Not a number. The database takes no negative ones |
@@ -99,6 +102,60 @@ countQuery('{app="shop"} | json | status!="500"', { range: '5m' });
 ```
 
 It drops the errors at the end, after the query's own stages, so it counts all lines that the list shows. `keep` makes them one series; with `by: 'status'` there is one for each value.
+
+## Queries that count
+
+`readCount` takes any text, and `editCount` any edit of the table above and those below. For a query for lines both do what `readQuery` and `editQuery` do. No page uses them yet.
+
+```ts
+let q = editCount('{app="shop"}', { do: 'group', field: pod, many: true }, { labels, range: '$__interval' });
+q.text; // topk(10, sum by (pod) (rate({app="shop"} [$__interval])))
+q.set;  // { rate: true, top: 'pod' }: set for the person, and it goes with the group
+q = editCount(q, { do: 'ungroup', name: 'pod' }, { labels });
+q.text; // {app="shop"}
+```
+
+**What is read.** `[topk|bottomk (n,] [sum|avg|min|max|count] (function( lines [| unwrap f] [range] )) [)]`, with one `by (…)` or `without (…)`, before or after its brackets.
+
+| `kind` | The query | What can be changed |
+|---|---|---|
+| `lines`, `empty` | for lines | all |
+| `count` | has the form above | all |
+| `around` | anything else round one list of lines, such as `sum(…) * 60`, `… offset 1d`, a sum of a sum | the lines. `measure: null` takes away what is round them |
+| `several` | more lists of lines than one, such as `a / b` | nothing |
+| `hand` | brackets or quotes that don't close, a comment, no lines at all; `at` is the place | nothing |
+
+Each of `parts` has its `lines` as `readQuery` gives them, with places in the whole text, so `chipsOf(part.lines)` works. Besides: `measureOf(part, text)`, null for a function that no control sets (its name is `part.call.fn`); `groupOf(part)`; `part.across`, the
+aggregation; `top`; and `part.after`, conditions after the number, which are written by hand and can be removed by their place.
+
+| Edit | What it does |
+|---|---|
+| `measure` | Counts `lines` or their `rate`, or takes `avg`, `min`, `max`, `sum` or a `quantile` of a number. With `null` the lines again. Of a number `field` says where it is, and `as` how it is written: `number`, `duration` (then in seconds) or `bytes` |
+| `group`, `ungroup` | One curve for each value of a label or field. Of lines: of their rate. `many`: the ten highest, if there is no top yet. `ungroup` without a name takes out the whole grouping, also `without (…)` |
+| `top` | The `n` highest or lowest curves, 1 to 1,000; `null` for all. If it was set for a label with many values, that goes too |
+| `protect` | Deals with unreadable lines in a typed count that one of them is enough to refuse |
+
+**Lines that can't be read** have an error, and the database refuses a count with one of them. So an edit that brings the first stage that can fail (a parser, a comparison, a new line) also writes, and the one that takes the last of them away removes:
+
+| Counted | Written | `unreadOf(part)`, `unreadWords(part)` |
+|---|---|---|
+| lines | `\| drop __error__, __error_details__ \| keep <labels of the group>` | `counted`: "Lines that can't be read are counted too." |
+| a number | `\| drop … \| keep <labels>, f \| unwrap f \| __error__=""` | `left-out`: "Lines without a number in f are left out." |
+| typed, without these | stays as it is | `refused`: "If a single line can't be read, the source refuses this count." |
+
+`drop` before `unwrap`: else a line that the parser can't read is left out even when the number stands beside it, as metadata. `keep`: without a group the average would have a curve for each set of labels.
+
+Reasons of its own, with words from `whyNotCounted(reason)`:
+
+| `reason` | |
+|---|---|
+| `several` | There are several lists of lines |
+| `by-hand` | It would change what is written by hand |
+| `no-count` | A top of lines: choose what to count first |
+| `ungrouped` | A typed count with a curve for each set of labels, such as `rate({app="a"}[5m])`, would get one for nearly each line with a new parser. Group it first |
+| `top` | Not a whole number from 1 to 1,000 |
+
+A parser stays as long as the group or the number may read what it finds, so `remove` of it is refused with `no-part`, even if its chip offers it.
 
 ## What the box takes
 
@@ -145,7 +202,7 @@ While the fields aren't loaded (`null`), `status:500` waits and texts work.
 
 These show as one chip, "written by hand", and stay as they are:
 
-- queries that count, such as `sum(…)`; all of the text is one part
+- queries that count, such as `sum(…)`: all of the text is one part. `readCount` reads them
 - a stage that isn't finished, or that the database doesn't know, up to the next `|`, `|=` or `!=`
 - a comment, to the end of its line; the database refuses these
 - label names in quotes or with letters outside `a` to `z`
@@ -160,3 +217,6 @@ by `or`, or a value and a range, are one chip that can only be removed. Whether 
 | `unit:logql-reader` | `literals`, `read`, `edit`, `chips`, `box` and `count.test.ts` |
 | `prop:logql-reader` | `reader.property.test.ts`, over the made-up texts of `src/test/logqlTexts.ts`. `src/test/logqlMeaning.ts` runs a query over made-up lines as the database was seen to, so that an edit is judged by the lines that pass |
 | `bench:logql-reader` | `reader.perf.test.ts`: 64,000 characters in under 50 ms |
+| `unit:logql-count` | `counting`, `countEdit` and `count.fixture.test.ts`, which writes `wire/fixtures/logql/counts.json` |
+| `prop:logql-count`, `bench:logql-count` | `count.property.test.ts`, `count.perf.test.ts`. `src/test/logqlCounts.ts` has the queries of boards and what a count gives for made-up lines |
+| `itest:logql-count` | `server/internal/pulsusdb/logcount_itest_test.go`: the texts of the fixture, asked of a [real source](../development/testing-pulsusdb.md#the-logql-count-contract-test) |

@@ -117,7 +117,8 @@ export interface EditOptions {
   readonly labels?: readonly string[] | undefined;
 }
 
-class Refused extends Error {
+/** Thrown by `planEdit`. */
+export class Refused extends Error {
   readonly reason: Refusal;
   constructor(reason: Refusal) {
     super(reason);
@@ -190,6 +191,18 @@ interface Found {
   readonly home: boolean;
 }
 
+/** What a count round the query asks of it. */
+export type Inner =
+  /** The field is there at the end: its parsers are added when they are missing. */
+  | { readonly do: 'find'; readonly field: FieldRef }
+  /** The parsers that edits added go, if nothing reads their fields. */
+  | { readonly do: 'tidy' };
+
+interface PlanOptions extends EditOptions {
+  /** Something after the query reads its fields, so its parsers stay. */
+  readonly held?: boolean;
+}
+
 /** One edit of one text: collects splices of it. */
 class Plan {
   readonly splices: Splice[] = [];
@@ -197,19 +210,21 @@ class Plan {
   added: FieldParser[];
   readonly #q: LogQuery;
   readonly #labels: readonly string[] | undefined;
+  readonly #held: boolean;
   readonly #doomed = new Set<Filter | Stage>();
   /** Other texts for the operator and the values of line filters. */
   readonly #lines = new Map<LineFilter, { op: string; values: string }>();
   /** Stages to put in before that of this index, or at the end. */
   readonly #fresh = new Map<number, string[]>();
 
-  constructor(q: LogQuery, added: readonly FieldParser[], options: EditOptions) {
+  constructor(q: LogQuery, added: readonly FieldParser[], options: PlanOptions) {
     this.#q = q;
+    this.#held = options.held === true;
     this.#labels = options.labels;
     this.added = [...added];
   }
 
-  run(e: Edit): void {
+  run(e: Edit | Inner): void {
     const { kind } = this.#q;
     if (kind === 'metric') throw new Refused('metric');
     if (kind === 'hand') throw new Refused('by-hand');
@@ -228,10 +243,15 @@ class Plan {
       case 'text':
         this.#text(unique(e.values), e.not === true);
         break;
+      case 'find':
+        this.#find(e.field);
+        break;
+      case 'tidy':
+        break;
       default:
         this.#part(e);
     }
-    this.#dropIdleParsers();
+    if (e.do === 'tidy' || this.#doomed.size > 0) this.#dropIdleParsers();
     this.#moveLines();
     this.#putFresh();
     this.#remove();
@@ -384,6 +404,21 @@ class Plan {
     else {
       const at = s.items[0]?.from;
       this.#splice(at ?? s.from + 1, at ?? s.from + 1, condition + (at === undefined ? '' : ', '));
+    }
+  }
+
+  /** Makes sure that the field is there after the last stage. */
+  #find(f: FieldRef): void {
+    if (!NAME.test(f.name) || (f.source === 'line' && f.parsers.length === 0)) {
+      throw new Refused('name');
+    }
+    const { stages } = this.#q;
+    if (this.#life(f).to < stages.length) throw new Refused('taken-away');
+    const parsed = new Parsed(f);
+    for (const s of stages) parsed.pass(s);
+    for (const p of parsed.missing()) {
+      this.#put(stages.length, `| ${p}`);
+      this.added.push(p);
     }
   }
 
@@ -644,7 +679,8 @@ class Plan {
       return;
     }
     if (s?.kind === 'parser' && e.do === 'remove') {
-      if (this.#q.stages.slice(stage + 1).some(readsFields)) throw new Refused('no-part');
+      if (this.#held || this.#q.stages.slice(stage + 1).some(readsFields))
+        throw new Refused('no-part');
       this.#doomed.add(s);
       return;
     }
@@ -688,7 +724,7 @@ class Plan {
 
   /** Dooms the parsers that clicks added and nothing reads any more, once a condition has gone. */
   #dropIdleParsers(): void {
-    if (this.#doomed.size === 0 || this.#fresh.size > 0) return;
+    if (this.#held || this.#fresh.size > 0) return;
     const { stages, text } = this.#q;
     const from = stages.findLastIndex((s) => !this.#doomedStage(s) && readsFields(s)) + 1;
     const gone = stages.findLastIndex((s) => s.kind === 'filter' && this.#doomedStage(s));
@@ -788,11 +824,23 @@ function boundText(b: Bound): string {
   return text;
 }
 
-const asksMore = (e: Edit): boolean =>
+/** What one edit changes in a query, which may stand within a longer text. Throws `Refused`. */
+export function planEdit(
+  q: LogQuery,
+  added: readonly FieldParser[],
+  e: Edit | Inner,
+  options: PlanOptions,
+): { readonly splices: readonly Splice[]; readonly added: readonly FieldParser[] } {
+  const plan = new Plan(q, added, options);
+  plan.run(e);
+  return plan;
+}
+
+export const asksMore = (e: Edit): boolean =>
   e.do === 'range' ||
   ((e.do === 'only' || e.do === 'not' || e.do === 'text') && e.values.length > 0);
 /** Labels to have come first: they can begin a query. */
-const rank = (e: Edit): number =>
+export const rank = (e: Edit): number =>
   e.do === 'only' && e.field.source === 'label' ? 0 : e.do === 'text' ? 2 : 1;
 
 /**
@@ -815,8 +863,7 @@ export function editQuery(
   const selected = selects(q.selector);
   try {
     for (const e of list) {
-      const plan = new Plan(q, added, options);
-      plan.run(e);
+      const plan = planEdit(q, added, e, options);
       added = plan.added;
       changes.apply(plan.splices);
       if (plan.splices.length > 0) q = readQuery(changes.text);

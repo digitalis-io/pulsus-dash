@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.42-rc · 2027-01-01 |
+| **Version** | 1.43-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -86,7 +86,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name`; `unit:query-steps`, `unit:saved-line`, `unit:saved-late`: no query is written over another, or over a newer state; `unit:saved-once`, `unit:saved-dialogs`, `e2e:saved-queries` |
 | [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
-| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
+| [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019, T09-027 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches; `unit:logql-count`, `prop:logql-count`: counts are read and changed by the same presses |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) | §4.4 (metric browser source: names, type, cardinality, label value counts) | `itest:suggest-metric-browser`: `http_` lists matching metrics with type and series count; labels for the selection list value counts |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.4 (`kind: cardinality`) | `itest:suggest-cardinality`: a seeded metric with 3.2k series, 2.9k from `pod`, returns `pod` as the largest entry with its count |
@@ -675,7 +675,7 @@ query of its own. A reader over the scanner of §4.3 gives the parts of the text
 reading of these, and every click an edit of the text.
 
 - **A part it can't read is a part all the same**, "written by hand": kept, shown, never edited. It ends where the next
-  stage begins, so a query being typed keeps its other chips. Queries that count (`sum(…)`) are one such part at first.
+  stage begins, so a query being typed keeps its other chips. Queries that count (`sum(…)`) have a reader of their own (T09-027).
 - **Where a condition goes** follows from the field's `source` (T07-033): a label into the selector, metadata into a label
   filter, a field of the line after its parser, which is added when missing. Values are written as the server writes them.
 - **An edit gives exactly what was asked, or is refused.** A condition goes before a stage that drops, doesn't keep or renames its field; a filter for text never
@@ -715,6 +715,20 @@ wait. Each word taken otherwise than it may have been meant MUST carry the reaso
 > **Rationale:** a search for the wrong text is seen at once; a filter on the wrong field looks like an answer.
 
 Tests: `unit:logql-reader`, `unit:log-page`.
+
+#### T09-027 — A log query that counts is read and changed
+**MUST** — Controls MUST read a query that counts and change it, one stretch at a time, with the text as the only model (T09-018).
+
+1. **What is read whole:** one function over one list of lines, with one of `sum`, `avg`, `min`, `max`, `count` and a `topk` or `bottomk` round it, each of these or not, and one grouping. Every edit of the lines MUST work within it as
+   without it. In any other form round one list of lines, that form is written by hand and the lines keep their controls. With several lists of lines they are shown, and a change MUST be refused, as nobody can tell which is meant.
+2. **Lines that can't be read.** One of them is enough for the source to refuse a count. So a count made here MUST drop their errors at the end of the lines, with `keep` of just the labels it groups by, and counts them too. Of a number only the lines
+   that have one are taken: `| unwrap f | __error__=""`, the errors of the parsers dropped before, so that a number beside an unreadable line counts. Both MUST be said beside the count. They come when an edit brings the first stage that can fail, and go
+   with the last. What a person typed without them stays so, is said, and can be mended by a press.
+3. **Curves.** A count made here has one curve, or one for each value of the labels it is grouped by; never one for each set of labels. A parser MUST NOT be added to a typed count that has one for each set, since each field would part it further: refused.
+4. **Set for the person:** grouping lines counts them by rate; grouping by a label with many values shows the ten highest. What was set goes with what it was set for, and that with it. Once the person has chosen it, it is theirs.
+5. Leaving the count gives the lines as they were, without the parsers that only it needed. A condition after the number is written by hand, and MUST NOT be lost with the function: it is taken out first.
+
+Tests: `unit:logql-count`, `prop:logql-count`, `bench:logql-count`, `itest:logql-count`.
 
 ### 4.11 Trace queries by controls: the text is the truth
 
@@ -1009,3 +1023,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.40-rc | 2027-01-01 | T09-022: one's own changes are known after the page is left; when a page counts as left |
 | 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
 | 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
+| 1.43-rc | 2027-01-01 | New T09-027: a log query that counts is read and changed |

@@ -2,7 +2,8 @@
  * A reader for log queries (T09 §4.10): the selector and the stages of a LogQL text, each with its place, over the
  * tokens of `lexer.ts`. It reads a text that is being typed as well: what it can't read is a part "written by hand"
  * with a place like any other, up to where the next stage begins. It never throws, takes linear time, and says nothing
- * about whether the database takes the query (T09-002). Queries that count (`sum(…)`) are recognised, not read.
+ * about whether the database takes the query (T09-002). Queries that count (`sum(…)`) are recognised here, and read by
+ * `counting.ts`.
  */
 import { FUNCTIONS, STAGES } from './grammar';
 import { lexLogQL, type Token } from './lexer';
@@ -131,9 +132,10 @@ class Reader {
   readonly #tokens: readonly Token[];
   #i = 0;
 
-  constructor(text: string) {
+  /** `tokens` without spaces. */
+  constructor(text: string, tokens: readonly Token[]) {
     this.#text = text;
-    this.#tokens = lexLogQL(text).filter((t) => t.kind !== 'space');
+    this.#tokens = tokens;
   }
 
   read(): LogQuery {
@@ -511,7 +513,14 @@ class Reader {
   }
 }
 
-export const readQuery = (text: string): LogQuery => new Reader(text).read();
+/** The tokens of a text that say something. */
+export const tokensOf = (text: string): Token[] => lexLogQL(text).filter((t) => t.kind !== 'space');
+
+export const readQuery = (text: string): LogQuery => new Reader(text, tokensOf(text)).read();
+
+/** The query for lines that these tokens of a longer text are; its places, and its `text`, are those of the whole. */
+export const readWithin = (text: string, tokens: readonly Token[]): LogQuery =>
+  new Reader(text, tokens).read();
 
 /**
  * Whether the database takes the selector: it needs a matcher that a stream without the label doesn't pass. A selector

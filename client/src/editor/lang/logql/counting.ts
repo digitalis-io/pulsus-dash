@@ -1,5 +1,13 @@
-/** A reader for log queries that count (T09-027). Not written yet. */
-import type { LogQuery, Span, Stage } from './read';
+/**
+ * A reader for log queries that count (T09-027): one function over one list of lines, with one aggregation and a top round it.
+ * The lines in it are read by `read.ts`, with their places in the whole text, so every edit of them works there too. What
+ * stands round the lines in any other form is written by hand; the lines in it are read all the same. It never throws, and
+ * takes linear time.
+ */
+import type { Token } from './lexer';
+import { numberKind } from './literals';
+import { readWithin, readQuery, tokensOf } from './read';
+import type { Condition, Filter, LogQuery, Span, Stage } from './read';
 
 /** How the number is written in the field: plain, or as a duration or a size. */
 export type NumberAs = 'number' | 'duration' | 'bytes';
@@ -91,14 +99,421 @@ export interface CountReading {
   readonly at: Span;
 }
 
-export const readCount = (text: string): CountReading => ({
-  text,
-  kind: 'hand',
-  parts: [],
-  top: null,
-  at: { from: 0, to: text.length },
-});
-export const measureOf = (p: Part, text: string): Measure | null => (p.call && text ? null : null);
-export const groupOf = (p: Part): Grouping | null => p.call?.group ?? null;
-export const unreadOf = (p: Part): 'counted' | 'left-out' | 'refused' | null =>
-  p.call ? 'refused' : null;
+export const ERROR = '__error__';
+const ERRORS = new Set([ERROR, '__error_details__']);
+/** A name that no line has (the server's own, `logs/fields.go`), so that all lines count as one series. */
+export const NO_FIELD = 'pulsus_dash_field';
+
+/** The functions of a list of lines. */
+const OVER_TIME = new Set(
+  (
+    'count_over_time rate rate_counter bytes_over_time bytes_rate avg_over_time sum_over_time min_over_time max_over_time ' +
+    'stdvar_over_time stddev_over_time quantile_over_time first_over_time last_over_time absent_over_time'
+  ).split(' '),
+);
+const ACROSS = new Set(['sum', 'avg', 'min', 'max', 'count']);
+const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const VARIABLE = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})$/;
+
+/** What a function may look back over: a duration, or a variable for one. */
+export const isRange = (s: string): boolean => numberKind(s) === 'duration' || VARIABLE.test(s);
+
+/** A token; a variable such as `${a}` is one, from `first` to `last` of the text's own. */
+interface Word extends Span {
+  readonly kind: Token['kind'] | 'variable';
+  readonly first: number;
+  readonly last: number;
+}
+
+function wordsOf(text: string, tokens: readonly Token[]): Word[] {
+  const out: Word[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === undefined) break;
+    const [a, b, c] = [tokens[i + 1], tokens[i + 2], tokens[i + 3]];
+    let last = i;
+    if (t.kind === 'error' && text.charAt(t.from) === '$' && a?.from === t.to) {
+      if (a.kind === 'ident') last = i + 1;
+      else if (a.kind === 'lbrace' && b?.kind === 'ident' && c?.kind === 'rbrace') last = i + 3;
+    }
+    const to = tokens[last]?.to ?? t.to;
+    out.push({ kind: last > i ? 'variable' : t.kind, from: t.from, to, first: i, last });
+    i = last;
+  }
+  return out;
+}
+
+const CLOSES = { rparen: 'lparen', rbracket: 'lbracket', rbrace: 'lbrace' } as const;
+
+/** For each bracket its partner; or the place that makes the text unreadable. */
+function pairs(text: string, tokens: readonly Token[], words: readonly Word[]) {
+  const partner = new Map<number, number>();
+  const open: number[] = [];
+  for (const [k, w] of words.entries()) {
+    const closed = tokens[w.first]?.closed !== false;
+    // The language has no comments.
+    if (!closed || (w.kind === 'error' && text.charAt(w.from) === '#')) return w;
+    if (w.kind === 'lparen' || w.kind === 'lbracket' || w.kind === 'lbrace') open.push(k);
+    else if (w.kind === 'rparen' || w.kind === 'rbracket' || w.kind === 'rbrace') {
+      const o = open.pop();
+      if (o === undefined || words[o]?.kind !== CLOSES[w.kind]) return w;
+      partner.set(o, k);
+      partner.set(k, o);
+    }
+  }
+  const left = words[open.at(-1) ?? -1];
+  return left ?? partner;
+}
+
+class Counting {
+  readonly #text: string;
+  readonly #tokens: readonly Token[];
+  readonly #words: readonly Word[];
+  readonly #partner: ReadonlyMap<number, number>;
+
+  constructor(
+    text: string,
+    tokens: readonly Token[],
+    words: readonly Word[],
+    partner: ReadonlyMap<number, number>,
+  ) {
+    this.#text = text;
+    this.#tokens = tokens;
+    this.#words = words;
+    this.#partner = partner;
+  }
+
+  #is(k: number, kind: Word['kind']): boolean {
+    return this.#words[k]?.kind === kind;
+  }
+
+  #source(k: number): string {
+    const w = this.#words[k];
+    return w === undefined ? '' : this.#text.slice(w.from, w.to);
+  }
+
+  #word(k: number): string {
+    return this.#is(k, 'ident') ? this.#source(k).toLowerCase() : '';
+  }
+
+  #span(a: number, b: number): Span {
+    return { from: this.#words[a]?.from ?? 0, to: this.#words[b]?.to ?? 0 };
+  }
+
+  /** `by (a, b)` whose first word is `k`, and its last word. */
+  #grouping(k: number): { group: Grouping; last: number } | null {
+    const how = this.#word(k);
+    if ((how !== 'by' && how !== 'without') || !this.#is(k + 1, 'lparen')) return null;
+    const last = this.#partner.get(k + 1) ?? k;
+    const names: string[] = [];
+    const items: Span[] = [];
+    for (let i = k + 2; i < last; i++) {
+      const isName = (i - k) % 2 === 0;
+      if (!this.#is(i, isName ? 'ident' : 'comma')) return null;
+      if (!isName) continue;
+      names.push(this.#source(i));
+      items.push(this.#span(i, i));
+    }
+    // Not with a comma at the end.
+    if (names.length > 0 && (last - k) % 2 === 0) return null;
+    return { group: { how, names, items, ...this.#span(k, last) }, last };
+  }
+
+  /** The call whose brackets open at the word `open`: with a grouping before or after them. */
+  #call(open: number, param: number | null): { call: Call; first: number; last: number } | null {
+    const close = this.#partner.get(open);
+    if (close === undefined) return null;
+    let name = open - 1;
+    let group: Grouping | null = null;
+    let last = close;
+    if (this.#is(name, 'rparen')) {
+      const before = (this.#partner.get(name) ?? 0) - 1;
+      group = this.#grouping(before)?.group ?? null;
+      if (group === null) return null;
+      name = before - 1;
+    }
+    const after = this.#grouping(close + 1);
+    if (after !== null) {
+      if (group !== null) return null;
+      ({ group, last } = after);
+    }
+    if (!this.#is(name, 'ident')) return null;
+    const call = {
+      fn: this.#word(name),
+      nameAt: this.#span(name, name),
+      open: this.#words[open]?.from ?? 0,
+      param: param === null ? null : this.#span(param, param),
+      group,
+      ...this.#span(name, close),
+    };
+    return { call, first: name, last };
+  }
+
+  /** The list of lines that begins at the word `a`, with what is round it; and where reading goes on. */
+  #part(a: number): { part: Part; first: number; last: number; next: number } | Word {
+    const words = this.#words;
+    let end = (this.#partner.get(a) ?? a) + 1;
+    for (; end < words.length && !this.#is(end, 'lbracket') && !this.#is(end, 'rparen'); end++) {
+      if (this.#is(end, 'lparen')) end = this.#partner.get(end) ?? end;
+      // Two lists of lines with nothing between them that could part them.
+      else if (this.#is(end, 'lbrace')) return words[end] as Word;
+    }
+    const first = words[a]?.first ?? 0;
+    const all = readWithin(this.#text, this.#tokens.slice(first, (words[end - 1]?.last ?? 0) + 1));
+    const close = this.#is(end, 'lbracket') ? this.#partner.get(end) : undefined;
+    const split = splitLines(this.#text, all);
+    if (close === undefined) {
+      const part = { ...split, range: null, call: null, across: null };
+      return { part, first: a, last: end - 1, next: end };
+    }
+    const bad = words[close + 1];
+    // Stages after the range: the lines are in two pieces.
+    if (bad !== undefined && ['pipe', 'lineFilter', 'matchOp'].includes(bad.kind)) return bad;
+    const at = this.#span(end, close);
+    const text = this.#text.slice(at.from + 1, at.to - 1).trim();
+    const part = { ...split, range: { ...at, text }, call: null, across: null };
+    const alone = { part, first: a, last: close, next: close + 1 };
+    if (!isRange(text) || !this.#is(close + 1, 'rparen')) return alone;
+    let open = a - 1;
+    let param: number | null = null;
+    if (this.#is(open, 'comma') && this.#is(open - 1, 'number')) [param, open] = [a - 2, a - 3];
+    if (this.#partner.get(open) !== close + 1) return alone;
+    const call = this.#call(open, param);
+    if (
+      call === null ||
+      !OVER_TIME.has(call.call.fn) ||
+      (param !== null) !== (call.call.fn === 'quantile_over_time')
+    ) {
+      return alone;
+    }
+    const around = { ...alone, ...call, part: { ...part, call: call.call } };
+    if (this.#partner.get(call.first - 1) !== call.last + 1) return around;
+    const across = this.#call(call.first - 1, null);
+    if (across === null || !ACROSS.has(across.call.fn)) return around;
+    return { ...around, ...across, part: { ...around.part, across: across.call } };
+  }
+
+  /** `topk(5, …)` round the words from `first` to `last`. */
+  #top(first: number, last: number) {
+    const open = first - 3;
+    const n = Number(this.#source(first - 2));
+    if (!this.#is(first - 1, 'comma') || !this.#is(first - 2, 'number') || !isTop(n)) return null;
+    if (this.#partner.get(open) !== last + 1) return null;
+    const top = this.#call(open, first - 2);
+    if (top === null || top.call.group !== null) return null;
+    if (top.call.fn !== 'topk' && top.call.fn !== 'bottomk') return null;
+    const which = top.call.fn === 'topk' ? ('top' as const) : ('bottom' as const);
+    return { ...top, which, n };
+  }
+
+  read(at: Span): CountReading {
+    const text = this.#text;
+    const hand = (w: Span): CountReading => ({
+      text,
+      kind: 'hand',
+      parts: [],
+      top: null,
+      at: { from: w.from, to: w.to },
+    });
+    const parts: Part[] = [];
+    let whole = false;
+    let top: CountReading['top'] = null;
+    for (let k = 0; k < this.#words.length; k++) {
+      if (!this.#is(k, 'lbrace')) continue;
+      const p = this.#part(k);
+      if ('kind' in p) return hand(p);
+      parts.push(p.part);
+      let { first, last } = p;
+      const t = this.#top(first, last);
+      if (t !== null) ({ first, last } = t);
+      const { call, across } = p.part;
+      // Groups within groups have no place among the controls.
+      const plain = call !== null && (across === null || call.group === null);
+      if (first === 0 && last === this.#words.length - 1 && plain) {
+        whole = true;
+        top = t === null ? null : { which: t.which, n: t.n, call: t.call };
+      }
+      k = p.next - 1;
+    }
+    if (parts.length === 0) return hand(at);
+    const kind = parts.length > 1 ? 'several' : whole ? 'count' : 'around';
+    return { text, kind, parts, top, at };
+  }
+}
+
+/** How many a top may have. */
+export const isTop = (n: number): boolean => Number.isInteger(n) && n > 0 && n <= 1000;
+
+const isErrorDrop = (s: Stage | undefined): boolean =>
+  s?.kind === 'other' &&
+  s.name === 'drop' &&
+  !s.conditional &&
+  s.takes.includes(ERROR) &&
+  s.takes.every((name) => ERRORS.has(name));
+
+/** `| __error__=""`. */
+const isClean = (s: Stage | undefined): boolean =>
+  s?.kind === 'filter' &&
+  s.filter.kind === 'condition' &&
+  s.filter.name === ERROR &&
+  s.filter.op === '=' &&
+  s.filter.value.kind === 'string' &&
+  s.filter.value.text === '';
+
+const UNWRAP = /^\|\s*unwrap\s+([A-Za-z_]\w*)\s*(?:\(\s*([A-Za-z_]\w*)\s*\))?$/i;
+
+/** Takes the stages for the function off those of the lines. */
+function splitLines(
+  text: string,
+  all: LogQuery,
+): Pick<Part, 'lines' | 'guard' | 'number' | 'clean' | 'after'> {
+  const { stages } = all;
+  const u = stages.findIndex((s) => s.kind === 'other' && s.name === 'unwrap');
+  const unwrap = stages[u];
+  let number: Part['number'] = null;
+  let clean: Span | null = null;
+  let after: readonly Stage[] = [];
+  let end = stages.length;
+  if (unwrap !== undefined) {
+    const [, a = '', b] = UNWRAP.exec(text.slice(unwrap.from, unwrap.to)) ?? [];
+    const conversion = b === undefined ? 'number' : a.toLowerCase();
+    const as = conversion === 'duration_seconds' ? 'duration' : conversion;
+    number = {
+      from: unwrap.from,
+      to: unwrap.to,
+      field: b ?? a,
+      as: as === 'number' || as === 'duration' || as === 'bytes' ? as : null,
+    };
+    end = u;
+    after = stages.slice(u + 1);
+    const [next] = after;
+    if (next !== undefined && isClean(next)) {
+      clean = { from: next.from, to: next.to };
+      after = after.slice(1);
+    }
+  }
+  let k = end;
+  const last = stages[k - 1];
+  let keep: Guard['keep'] = null;
+  if (last?.kind === 'other' && last.name === 'keep' && last.keeps !== null && !last.conditional) {
+    // Any other `keep` is a person's: it says what the lines have.
+    if (isErrorDrop(stages[k - 2]) || (number !== null && last.keeps.includes(number.field))) {
+      keep = { from: last.from, to: last.to, names: last.keeps };
+      k--;
+    }
+  }
+  const before = stages[k - 1];
+  let drop: Span | null = null;
+  if (before !== undefined && isErrorDrop(before)) {
+    drop = { from: before.from, to: before.to };
+    k--;
+  }
+  const from = (drop ?? keep)?.from;
+  const to = (keep ?? drop)?.to;
+  const guard = from === undefined || to === undefined ? null : { from, to, drop, keep };
+  return { lines: { ...all, stages: stages.slice(0, k) }, guard, number, clean, after };
+}
+
+/** What a query counts, and of which lines. */
+export function readCount(text: string): CountReading {
+  const tokens = tokensOf(text);
+  const at = { from: tokens[0]?.from ?? 0, to: tokens.at(-1)?.to ?? 0 };
+  if (tokens.length === 0 || tokens[0]?.kind === 'lbrace') {
+    const lines = readQuery(text);
+    const part: Part = {
+      lines,
+      guard: null,
+      number: null,
+      clean: null,
+      after: [],
+      range: null,
+      call: null,
+      across: null,
+    };
+    return { text, kind: lines.kind === 'empty' ? 'empty' : 'lines', parts: [part], top: null, at };
+  }
+  const words = wordsOf(text, tokens);
+  const partner = pairs(text, tokens, words);
+  if (!(partner instanceof Map)) {
+    const { from, to } = partner;
+    return { text, kind: 'hand', parts: [], top: null, at: { from, to } };
+  }
+  return new Counting(text, tokens, words, partner).read(at);
+}
+
+const OF_LINES: Readonly<Record<string, 'lines' | 'rate'>> = {
+  count_over_time: 'lines',
+  rate: 'rate',
+};
+const OF_NUMBERS: Readonly<Record<string, 'avg' | 'min' | 'max' | 'sum'>> = {
+  avg_over_time: 'avg',
+  min_over_time: 'min',
+  max_over_time: 'max',
+  sum_over_time: 'sum',
+};
+
+/** What is counted; null for lines alone, and for a function that no control sets: `call.fn` has its name. */
+export function measureOf({ call, number }: Part, text: string): Measure | null {
+  if (call === null) return null;
+  if (number === null) {
+    const of = OF_LINES[call.fn];
+    return of === undefined ? null : { of };
+  }
+  const { field, as } = number;
+  if (as === null) return null;
+  const of = OF_NUMBERS[call.fn];
+  if (of !== undefined) return { of, field, as };
+  if (call.fn !== 'quantile_over_time' || call.param === null) return null;
+  const at = Number(text.slice(call.param.from, call.param.to));
+  return at >= 0 && at <= 1 ? { of: 'quantile', at, field, as } : null;
+}
+
+/** The labels that there is one curve for each of; null for no such choice. */
+export const groupOf = ({ call, across }: Part): Grouping | null =>
+  across === null ? (call?.group ?? null) : across.group;
+
+const CANT_FAIL = new Set(['drop', 'keep', 'decolorize']);
+
+/**
+ * What becomes of lines with an error after these stages: they stay with it, they are left out, they stay without it, or there
+ * are none. `unknown`: the query looks at the errors in some other way.
+ */
+export function errorsOf(
+  stages: readonly Stage[],
+): 'stay' | 'out' | 'counted' | 'none' | 'unknown' {
+  let errors: ReturnType<typeof errorsOf> = 'none';
+  const some = (f: Filter, test: (c: Condition) => boolean): boolean =>
+    f.kind === 'group' ? f.items.some((i) => some(i, test)) : test(f);
+  for (const s of stages) {
+    if (isErrorDrop(s)) errors = errors === 'none' ? 'none' : 'counted';
+    else if (isClean(s)) errors = errors === 'none' ? 'none' : 'out';
+    else if (s.kind === 'filter' && some(s.filter, (c) => ERRORS.has(c.name))) errors = 'unknown';
+    else if (
+      s.kind === 'parser' ||
+      s.kind === 'hand' ||
+      (s.kind === 'other' && !CANT_FAIL.has(s.name)) ||
+      (s.kind === 'filter' && some(s.filter, (c) => c.value.kind !== 'string'))
+    ) {
+      errors = 'stay';
+    }
+  }
+  return errors;
+}
+
+/**
+ * What the count does with lines that it can't read: it counts them too, it leaves out those without a number, or one of them
+ * is enough for the source to refuse it. Null: there can't be any, or the query deals with them in a way of its own.
+ */
+export function unreadOf(p: Part): 'counted' | 'left-out' | 'refused' | null {
+  if (p.call === null) return null;
+  if (p.number !== null) {
+    if (p.clean !== null) return 'left-out';
+    return p.after.length > 0 ? null : 'refused';
+  }
+  const errors = errorsOf(p.lines.stages);
+  if (errors === 'none' || errors === 'unknown') return null;
+  if (errors === 'stay') return p.guard?.drop ? 'counted' : 'refused';
+  return errors === 'out' ? 'left-out' : 'counted';
+}
+
+export const isName = (s: string): boolean => NAME.test(s);
