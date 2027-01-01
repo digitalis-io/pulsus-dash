@@ -55,11 +55,9 @@ export async function open(more = '', api?: StubApi, url = page(more)) {
 }
 
 export const list = () => within(screen.getByRole('region', { name: /^How each/ }));
-export const picture = () =>
-  within(screen.getByRole('region', { name: /by time and duration$/ }));
+export const picture = () => within(screen.getByRole('region', { name: /by time and duration$/ }));
 export const traces = () => within(screen.getByRole('region', { name: /^Traces/ }));
-export const chips = () =>
-  [...document.querySelectorAll('[data-chip]')].map((c) => c.textContent);
+export const chips = () => [...document.querySelectorAll('[data-chip]')].map((c) => c.textContent);
 /** Whether the three parts show something that was asked for before. */
 export const old = () =>
   ['groups', 'picture', 'traces'].filter((x) =>

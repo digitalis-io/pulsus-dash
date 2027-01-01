@@ -3,8 +3,16 @@
  * for a query and what a press makes of it, and what the box takes.
  */
 import { describe, expect, it } from 'vitest';
-import type { Groups, TraceAttribute, TraceSummary, TracesAnswer } from '../../../api/traces';
-import { readQuery } from '../../../traces/query/read';
+import type {
+  Groups,
+  TraceAttribute,
+  TraceSummary,
+  TracesAnswer,
+  TraceValue,
+} from '../../../api/traces';
+import type { TraceSelected } from '../../../state/tracesParams';
+import { apply } from '../../../traces/query/edit';
+import { readQuery, type Reading } from '../../../traces/query/read';
 import {
   answersText,
   asked,
@@ -14,7 +22,7 @@ import {
   leftOut,
   listText,
   pictureText,
-  pressed,
+  pressEdit,
   roundly,
   searchText,
   START,
@@ -90,7 +98,7 @@ describe('unit:traces-grid', () => {
     expect(slowest(gridOfTraces([], t), 5)).toBeNull();
     // Within a selection: its time, and not what is above it.
     const within = { from: FROM, to: FROM + 2 * MIN, min: 0, max: 2 * GHZ };
-    expect(slowest(g, 1, within)).toEqual({ ...within, min: GHZ / 2, max: GHZ });
+    expect(slowest(g, 1, within)).toEqual({ ...within, min: GHZ / 2 });
   });
 
   it('what a selection holds is known for whole cells of this time alone', () => {
@@ -113,15 +121,16 @@ describe('unit:traces-grid', () => {
       return { ns, n: ns === null ? null : above(ns), reads };
     };
 
+    const few = (n: number) => (x: number) => Math.round(n * (x / GHZ) ** -Math.log2(n / 20));
     it.each([
-      ['evenly spread', 1e6],
-      ['few more than fit', 991],
-      ['many', 1e9],
-    ])('%s: some that fit into one search, in few reads', async (_, all) => {
-      const own = await search((ns) => Math.round((all * (2 * GHZ - ns)) / GHZ));
+      ['fewer the longer, as it mostly is', few(1e7), 20, 2],
+      ['a few more than fit', few(991), 20, 2],
+      ['evenly spread up to an end', (x: number) => Math.round((1e5 * (2 * GHZ - x)) / GHZ), 0, 9],
+    ])('%s: some that fit into one search, in few reads', async (_, above, high, most) => {
+      const own = await search(above, high);
       expect(own.n).toBeGreaterThanOrEqual(50);
       expect(own.n).toBeLessThanOrEqual(990);
-      expect(own.reads).toBeLessThanOrEqual(8);
+      expect(own.reads).toBeLessThanOrEqual(most);
     });
 
     it('so many that took equally long that none fit: the few above them, or nobody can tell', async () => {
@@ -208,6 +217,8 @@ describe('unit:traces-needs-look', () => {
 
 describe('unit:traces-asks', () => {
   const r = (q: string) => readQuery(asked(q));
+  const pressed = (on: Reading, ...of: [TraceAttribute, TraceValue | null, TraceSelected | null]) =>
+    cleaned(apply(on, pressEdit(on, ...of)));
 
   it('begins with requests, and asks for the picture and the list of the steps', () => {
     expect(START).toBe('{ nestedSetParent < 0 }');

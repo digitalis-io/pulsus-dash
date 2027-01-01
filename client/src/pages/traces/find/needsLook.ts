@@ -38,11 +38,13 @@ export function listOf(
   const usual = new Map((before ?? []).map((g) => [keyOf(g), g]));
   const all = rows.map((g): ListRow & { readonly weight: number } => {
     const key = keyOf(g);
-    const was = usual.get(key);
+    const own = usual.get(key);
+    // Few steps say as little of the day before as of this one.
+    const was = (own?.count ?? 0) >= LEAST ? own : undefined;
     const enough = g.count >= LEAST;
     const failed = share(g);
     const p95 = g.p95_ns ?? null;
-    const wasP95 = (was?.count ?? 0) >= LEAST ? (was?.p95_ns ?? null) : null;
+    const wasP95 = was?.p95_ns ?? null;
     const times = enough && p95 !== null && wasP95 !== null && wasP95 > 0 ? p95 / wasP95 : null;
     const fails =
       enough && failed > FAILED && failed >= TWICE * (was === undefined ? 0 : share(was));

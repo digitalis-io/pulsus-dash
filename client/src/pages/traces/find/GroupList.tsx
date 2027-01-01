@@ -40,6 +40,10 @@ export interface GroupListProps {
   readonly fields: readonly FieldGroup[] | null;
   /** The value that is asked for; undefined: none, or several. */
   readonly chosen: Value | null | undefined;
+  /** The conditions of the query that aren't asked here, in words. */
+  readonly leaves: readonly string[];
+  /** Why the query can't take a value; null: it can. */
+  readonly whyOff: (value: Value | null) => string | null;
   readonly uncounted: Uncounted | null;
   readonly span: { readonly from: number; readonly to: number };
   /** Its menu of attributes is open. */
@@ -77,11 +81,15 @@ export function GroupList(p: GroupListProps): JSX.Element {
     : [look.slice(0, SHOWN), rest.slice(0, Math.max(0, SHOWN - look.length))];
   const shown = [...topRows, ...restRows];
   const stop = shown.some((r) => r.key === at) ? at : (shown[0]?.key ?? null);
-  const seconds = (p.span.to - p.span.from) / 1000;
+  // Of the time that they were counted in, which needn't be the one that is asked for by now.
+  const seconds = (state.of.to - state.of.from) / 1000;
+  const offs = new Map(shown.map((r) => [r.key, p.whyOff(r.value)]));
+  const whyOff = [...offs.values()].find((x) => x !== null);
   const row = (r: ListRow) => (
     <li key={r.key}>
       <Row
         row={r}
+        whyOff={offs.get(r.key) ?? null}
         by={words}
         seconds={seconds}
         isChosen={p.chosen !== undefined && sameValue(p.chosen, r.value)}
@@ -113,7 +121,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
       <header className={cx(styles['byHead'])}>
         <ByMenu {...p} words={words} />
         {groups !== null && uncounted === null && (
-          <Counted query={groups.query} asked={groups.asked} />
+          <Counted query={groups.query} asked={groups.asked} leaves={p.leaves} />
         )}
       </header>
       {uncounted !== null ? (
@@ -129,7 +137,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
         <>
           {state.error !== null && <Failed words={tf('list.failed')} state={state} />}
           {groups === null ? (
-            state.error === null && <Slow words={tf('list.reading')} />
+            state.isReading && <Slow words={tf('list.reading')} />
           ) : n === 0 ? (
             <p className={cx(styles['reading'])}>{tf('list.none')}</p>
           ) : (
@@ -149,6 +157,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
                 setAt(e.target.dataset['row'] ?? null);
               }}
             >
+              {whyOff !== undefined && <small>{whyOff}</small>}
               {/* One list, so that a row that moves keeps the focus. */}
               <ul>
                 {[
@@ -172,6 +181,9 @@ export function GroupList(p: GroupListProps): JSX.Element {
               {notes !== '' && <small>{notes}</small>}
               {beforeIs === 'reading' && <small>{tf('list.comparing')}</small>}
               {beforeIs === 'none' && <small>{tf('list.noBefore')}</small>}
+              {beforeIs === 'there' && before?.completeness.truncated === true && (
+                <small>{tf('list.beforeCut')}</small>
+              )}
               {beforeIs === 'failed' && <small>{tf('list.beforeFailed')}</small>}
             </div>
           )}
@@ -181,22 +193,42 @@ export function GroupList(p: GroupListProps): JSX.Element {
   );
 }
 
-/** Which steps the numbers are of, where that isn't all of them. */
+/** Which steps the numbers are of, and which conditions aren't asked of them, behind a button for the hand and the keys. */
 function Counted({
   query,
   asked,
+  leaves,
 }: {
   readonly query: string;
   readonly asked: string;
+  readonly leaves: readonly string[];
 }): JSX.Element {
   const conditions = chipsOf(readQuery(asked)).steps.flatMap((s) => s.map((c) => c.words));
   const what = tf(query === asked ? 'list.ofSteps' : 'list.ofAnswers');
   const said =
     conditions.length === 0 ? what : tf('list.with', { what, conditions: conditions.join(', ') });
   return (
-    <span className={cx(styles['about'])} title={said} role="img" aria-label={said}>
-      <Icon name="info" />
-    </span>
+    <DialogTrigger>
+      <Button
+        variant="ghost"
+        className={cx(styles['icon'])}
+        aria-label={tf('list.about')}
+        data-about=""
+      >
+        <Icon name="info" />
+      </Button>
+      <Popover placement="bottom end">
+        <Dialog aria-label={tf('list.about')} className={cx(styles['aboutBox'])}>
+          <p>{said}.</p>
+          {leaves.length > 0 && (
+            <>
+              <p>{tf('list.leaves', { conditions: leaves.join(', ') })}</p>
+              <p>{tf('list.leaves.why')}</p>
+            </>
+          )}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
   );
 }
 
@@ -266,6 +298,7 @@ function Row(p: {
   readonly row: ListRow;
   readonly by: string;
   readonly seconds: number;
+  readonly whyOff: string | null;
   readonly isChosen: boolean;
   readonly tab: 0 | -1;
   readonly onPress: () => void;
@@ -289,8 +322,9 @@ function Row(p: {
       data-row={r.key}
       tabIndex={p.tab}
       aria-pressed={p.isChosen}
-      title={`${tf(p.isChosen ? 'row.release' : 'row.press', { name })}. ${long}`}
-      onClick={p.onPress}
+      aria-disabled={p.whyOff === null ? undefined : true}
+      title={`${p.whyOff ?? tf(p.isChosen ? 'row.release' : 'row.press', { name })}. ${long}`}
+      onClick={p.whyOff === null ? p.onPress : undefined}
     >
       <b>{name}</b>
       <span

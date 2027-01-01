@@ -67,6 +67,16 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
       if (at >= 0) now[Math.min(at, now.length - 1)]?.focus();
     });
   };
+  /** The chip whose box is open. The box stands outside of it, so that it stays when its condition goes. */
+  const [openAt, setOpenAt] = useState<Place | null>(null);
+  const close = (): void => {
+    setOpenAt(null);
+    // With its chip gone the focus has nowhere to return to.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        chips.current?.querySelector<HTMLElement>('button')?.focus();
+    });
+  };
   const box = { scope: p.scope, reading, tags: p.tags, tagsFailed: p.tagsFailed, onEdit };
   const field = {
     value: p.q,
@@ -88,18 +98,20 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
               {step > 0 && <span className={cx(styles['join'])}>{tf('chips.other')}</span>}
               {own.map((c, i) => (
                 <ChipOf
-                  // The box of a chip stays open while its words change.
                   key={i}
                   chip={c}
                   text={reading.text.slice(c.from, c.to)}
-                  box={box}
+                  isOpen={openAt !== null && openAt.step === step && openAt.item === i}
+                  onOpen={() => {
+                    setOpenAt(c.at);
+                  }}
                   onRemove={() => {
                     remove(c);
                   }}
                 />
               ))}
               {reading.kind !== 'hand' && (
-                <BoxButton box={box} at={null} step={step}>
+                <BoxButton box={box} step={step}>
                   <Button
                     className={cx(styles['small'], styles['add'])}
                     aria-label={tf(step === 0 ? 'add.condition.name' : 'add.condition.other')}
@@ -115,7 +127,8 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
             <ChipOf
               chip={hand}
               text={reading.text.slice(hand.from, hand.to)}
-              box={box}
+              isOpen={false}
+              onOpen={() => undefined}
               onRemove={() => {
                 remove(hand);
               }}
@@ -132,6 +145,19 @@ export function QueryCard({ boxRef, editorRef, ...p }: QueryCardProps): JSX.Elem
             </Button>
           )}
         </div>
+        <Popover
+          triggerRef={chips}
+          isOpen={openAt !== null}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) close();
+          }}
+          placement="bottom start"
+          className={cx(styles['popover'])}
+        >
+          <Dialog aria-label={tf('cond.change')}>
+            <ConditionBox {...box} at={openAt} step={openAt?.step ?? 0} onDone={close} />
+          </Dialog>
+        </Popover>
         <WordBox boxRef={boxRef} onTyped={p.onTyped} />
         <div className={cx(styles['tools'])}>
           <Tooltip label={tf('undo')} placement="bottom end">
@@ -195,10 +221,9 @@ type BoxOf = Pick<
   'scope' | 'reading' | 'tags' | 'tagsFailed' | 'onEdit'
 >;
 
-/** A button that opens the box of a condition. */
+/** A button that opens the box for another condition. */
 function BoxButton(p: {
   readonly box: BoxOf;
-  readonly at: Place | null;
   readonly step: number;
   readonly children: JSX.Element;
 }): JSX.Element {
@@ -207,10 +232,10 @@ function BoxButton(p: {
     <DialogTrigger isOpen={isOpen} onOpenChange={setOpen}>
       {p.children}
       <Popover placement="bottom start" className={cx(styles['popover'])}>
-        <Dialog aria-label={tf(p.at === null ? 'add.condition.name' : 'cond.change')}>
+        <Dialog aria-label={tf('add.condition.name')}>
           <ConditionBox
             {...p.box}
-            at={p.at}
+            at={null}
             step={p.step}
             onDone={() => {
               setOpen(false);
@@ -225,7 +250,9 @@ function BoxButton(p: {
 function ChipOf(p: {
   readonly chip: Chip;
   readonly text: string;
-  readonly box: BoxOf;
+  /** Its box is open. */
+  readonly isOpen: boolean;
+  readonly onOpen: () => void;
   readonly onRemove: () => void;
 }): JSX.Element {
   const { chip: c } = p;
@@ -242,15 +269,16 @@ function ChipOf(p: {
   return (
     <span className={cx(styles['chip'])} data-chip="" data-hand={isHand ? '' : undefined}>
       {canChange && c.at !== null ? (
-        <BoxButton box={p.box} at={c.at} step={c.at.step}>
-          <Button
-            variant="ghost"
-            className={cx(styles['chipWords'])}
-            aria-label={tf('chip.change', { words })}
-          >
-            <span>{inner}</span>
-          </Button>
-        </BoxButton>
+        <Button
+          variant="ghost"
+          className={cx(styles['chipWords'])}
+          aria-label={tf('chip.change', { words })}
+          aria-haspopup="dialog"
+          aria-expanded={p.isOpen}
+          onPress={p.onOpen}
+        >
+          <span>{inner}</span>
+        </Button>
       ) : (
         <span className={cx(styles['chipWords'])} title={words}>
           <span>{inner}</span>

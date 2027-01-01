@@ -4,7 +4,7 @@
  * control is a reading of it and each press an edit of it (T09-024). Each part reads by itself (`useFind.ts`), so a slow or
  * failed one keeps nothing else waiting.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useNavigate } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
@@ -30,8 +30,9 @@ import { contextSearchString } from '../../../state/contextSearch';
 import type { TraceSelected } from '../../../state/tracesParams';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { useFindParams } from '../../../state/useFindParams';
-import { apply, type Edit } from '../../../traces/query/edit';
-import { readQuery, type Reading } from '../../../traces/query/read';
+import { whyWords } from '../../../traces/query/chips';
+import type { Edit } from '../../../traces/query/edit';
+import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
 import { likedSplit, likeSplit } from '../one/liked';
 import {
   asked,
@@ -40,20 +41,30 @@ import {
   durationsOf,
   hasFirst,
   isOfRequests,
-  pressed,
+  leftOut,
+  pressEdit,
   START,
+  through,
   uncounted,
 } from './asks';
-import { countIn, slowest, timeOf } from './bucketGrid';
+import { countOf, timeOf } from './bucketGrid';
 import type { OnEdit } from './ConditionBox';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
 import { QueryCard } from './QueryCard';
-import { errorWords } from './said';
+import { errorWords, leftWords } from './said';
+import { useSlowest } from './slowest';
 import { TraceList } from './TraceList';
 import { typedAs } from './typed';
-import { useFind, useSplits, useTags, type FindScope, type ReadState } from './useFind';
+import {
+  MOST_LISTED,
+  useFind,
+  useSplits,
+  useTags,
+  type FindScope,
+  type ReadState,
+} from './useFind';
 import { useQueryModules } from './useQueryModules';
 import styles from './FindPage.module.css';
 
@@ -61,8 +72,6 @@ const NAME: TraceAttribute = { intrinsic: 'name' };
 const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** What the picture has beside its cells, px. */
 const BESIDE = 80;
-/** So many the list shows: "the slowest" are at least these. */
-const SLOWEST = 50;
 
 const readAsked = (search: URLSearchParams): string => asked(search.get('q') ?? '');
 
@@ -72,15 +81,16 @@ export function FindPage(): JSX.Element {
 }
 
 /** One more condition, asked of a step inside the request where the first one can't have it. */
-function withCondition(text: string, e: Extract<Edit, { do: 'add' }>): string {
-  const r = readQuery(text);
-  const { condition: c } = e;
-  const isInside = c.kind === 'is' && !c.not && 'key' in c.field && hasFirst(r, 0);
-  return apply(r, isInside ? { do: 'only', condition: c } : e);
-}
+const withCondition =
+  (c: Condition) =>
+  (r: Reading): Edit => {
+    const isInside = c.kind === 'is' && !c.not && 'key' in c.field && hasFirst(r, 0);
+    return { do: isInside ? 'only' : 'add', condition: c };
+  };
 
-/** What stops the query itself is said once, under its text, and not by each part. */
-const without = (s: ReadState, isSaid: boolean): ReadState => (isSaid ? { ...s, error: null } : s);
+/** What stops the query itself is said once, under its text, and not by each part: nothing is read for it any more. */
+const without = (s: ReadState, isSaid: boolean): ReadState =>
+  isSaid ? { ...s, error: null, isReading: false } : s;
 
 function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   usePageTitle(tr('title.find'));
@@ -134,16 +144,20 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [act],
   );
-  const onEdit = useCallback<OnEdit>(
-    (e) => {
-      change((text) => {
-        const r = readQuery(text);
-        const edit = typeof e === 'function' ? e(r) : e;
-        return edit === null ? text : apply(r, edit);
-      });
+  /** All of the edits of the text as it is by now, or none of them and why; false: none. */
+  const press = useCallback(
+    (...edits: readonly Parameters<OnEdit>[0][]): boolean => {
+      const done = through(asked(draft.get()), edits);
+      if ('refused' in done) {
+        setRefused(whyWords(done.refused));
+        return false;
+      }
+      change(() => done.text);
+      return true;
     },
-    [change],
+    [change, draft],
   );
+  const onEdit = useCallback<OnEdit>((e) => void press(e), [press]);
 
   // --- the reads ---
 
@@ -195,13 +209,6 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     const values = groups.rows.filter((g) => g.values[0] != null).length;
     if (asks.by === null && values < 2 && q === first) setLiked(null);
   }
-  const events = useQuery({
-    queryKey: ['traceEvents', tenant, win.fromMs, win.toMs],
-    staleTime: Infinity,
-    retry: false,
-    queryFn: ({ signal }) =>
-      api.listAnnotations(tenant, { fromMs: win.fromMs, toMs: win.toMs }, signal),
-  });
 
   // --- what is said ---
 
@@ -267,28 +274,35 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         return false;
       }
       runText(t.text);
-    } else
-      change((now) =>
-        t.conditions.reduce((all, condition) => withCondition(all, { do: 'add', condition }), now),
-      );
+    } else return press(...t.conditions.map(withCondition));
     return true;
   };
 
   // --- the selection ---
 
-  const isOwn = picture !== null && !found.pictureState.isOld;
-  const top = isOwn ? slowest(picture.grid, SLOWEST) : null;
-  const canSlowest =
-    top !== null &&
-    sel === null &&
-    found.listed?.isCut === true &&
-    why === null &&
-    // Selecting all of it would change nothing.
-    isOwn &&
-    countIn(picture.grid, top) < picture.grid.total;
+  const held = picture === null || found.pictureState.isOld ? null : picture.grid;
   const select = (s: TraceSelected | null, o: { readonly replace: boolean }): void => {
     set({ sel: s }, o);
   };
+  const slowest = useSlowest({
+    scope,
+    reading,
+    grid: held,
+    sel,
+    of: JSON.stringify([q, range, sel]),
+    onFound: (s) => {
+      select(s, { replace: false });
+    },
+  });
+  const selected = held === null || sel === null ? null : countOf(held, sel);
+  const canSlowest =
+    why === null &&
+    held !== null &&
+    held.total > 0 &&
+    !found.listState.isOld &&
+    found.listed?.isCut === true &&
+    // What is selected and fits is there already; what the picture can't count it can't divide either.
+    (sel === null || (selected ?? 0) > MOST_LISTED);
   const fields = useMemo(
     () =>
       tags.data === undefined && !tags.isError
@@ -316,7 +330,14 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         onEdit={onEdit}
         onTyped={onTyped}
         boxRef={box}
-        onUndo={query.canUndo || isDirty ? () => void undo() : null}
+        onUndo={
+          query.canUndo || isDirty
+            ? () => {
+                setRefused(null);
+                undo();
+              }
+            : null
+        }
         onClear={
           q === START && !isDirty
             ? null
@@ -363,6 +384,11 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
           splits={splits.data ?? null}
           fields={fields}
           chosen={by === null ? undefined : chosenOf(reading, by)}
+          leaves={by === null ? [] : leftWords(reading, leftOut(reading, by))}
+          whyOff={(value) => {
+            const done = by === null ? null : through(q, [pressEdit(reading, by, value, sel)]);
+            return done !== null && 'refused' in done ? whyWords(done.refused) : null;
+          }}
           uncounted={why}
           span={{ from: win.fromMs, to: win.toMs }}
           onMenu={setMenuOpen}
@@ -371,7 +397,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
             set({ by: to }, { replace: false });
           }}
           onPress={(value) => {
-            if (by !== null) change((text) => pressed(readQuery(text), by, value, sel));
+            if (by !== null) press((r) => pressEdit(r, by, value, sel));
           }}
           onLong={() => {
             setLongWanted(range);
@@ -384,7 +410,9 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
             ofRequests={isOfRequests(reading)}
             uncounted={why}
             sel={sel}
-            events={events.data?.items ?? []}
+            listed={found.listState.isOld ? null : found.listed}
+            events={found.events}
+            eventsFailed={found.eventsFailed}
             now={anchorMs}
             timeZone={timeZone}
             onSelect={select}
@@ -404,16 +432,14 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
           <TraceList
             tenant={tenant}
             listed={found.listed}
-            state={without(found.listState, isWrong || why !== null)}
-            isSelected={sel !== null}
-            isSampled={why !== null}
-            onSlowest={
-              canSlowest
-                ? () => {
-                    select(top, { replace: false });
-                  }
-                : null
+            // What stops the picture is said there.
+            state={
+              why === null
+                ? without(found.listState, isWrong)
+                : { ...without(found.listState, isWrong), error: null }
             }
+            isSelected={sel !== null}
+            slowest={canSlowest ? slowest : null}
           />
         </div>
       </div>

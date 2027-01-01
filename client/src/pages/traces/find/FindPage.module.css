@@ -423,18 +423,17 @@
   height: var(--space-3);
 }
 
-.about {
+.aboutBox {
   display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--size-target-min);
-  height: var(--size-target-min);
-  color: var(--text-muted);
+  gap: var(--space-2);
+  max-width: min(calc(var(--space-16) * 5), 100vw - var(--space-10));
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
-.about > span {
-  width: calc(var(--space-3) + var(--space-0-5));
-  height: calc(var(--space-3) + var(--space-0-5));
+.aboutBox p {
+  margin: 0;
 }
 
 .byBox {
@@ -491,6 +490,10 @@
 
 .group:hover {
   background: var(--row-hover);
+}
+
+.group[aria-disabled] {
+  cursor: default;
 }
 
 .group[aria-pressed='true'] {

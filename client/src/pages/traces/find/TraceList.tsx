@@ -15,7 +15,8 @@ import { cssVar } from '../../../explore/query/cssVar';
 import { startOf } from './bucketGrid';
 import { Failed, Slow } from './Reading';
 import { notesWords } from './said';
-import { MOST, type Listed, type ReadState } from './useFind';
+import type { Slowest } from './slowest';
+import type { Listed, ReadState } from './useFind';
 import { goRows } from './useRow';
 import styles from './FindPage.module.css';
 
@@ -24,26 +25,24 @@ export interface TraceListProps {
   readonly listed: Listed | null;
   readonly state: ReadState;
   readonly isSelected: boolean;
-  /** They are of the most recent ones that a search gave, not of all. */
-  readonly isSampled: boolean;
-  /** Selects the slowest; null: they are here already. */
-  readonly onSlowest: (() => void) | null;
+  /** Finds the slowest and selects them; null: they are here already, or nobody can tell. */
+  readonly slowest: Slowest | null;
 }
 
-function headWords(p: TraceListProps, n: number): string {
-  if (p.isSampled && p.listed?.isCut === true)
-    return tf('traces.sampled', { n: count(n), all: count(MOST) });
-  if (p.listed?.isCut === true) return tf('traces.recent', { n: count(n) });
+function headWords({ isCut, among }: Listed, n: number): string {
+  if (isCut && among !== null) return tf('traces.sampled', { n: count(n), all: count(among) });
+  if (isCut) return tf('traces.recent', { n: count(n) });
   return n === 1 ? tf('traces.all.one') : tf('traces.all', { n: count(n) });
 }
 
 export function TraceList(p: TraceListProps): JSX.Element {
-  const { listed, state } = p;
+  const { listed, state, slowest } = p;
+  const sought = slowest?.is ?? 'idle';
   const rows = useMemo(
     () => [...(listed?.traces ?? [])].sort((a, b) => b.duration_ns - a.duration_ns),
     [listed],
   );
-  const slowest = rows[0]?.duration_ns ?? 0;
+  const longest = rows[0]?.duration_ns ?? 0;
   const [at, setAt] = useState<string | null>(null);
   const stop = rows.some((r) => r.trace_id === at) ? at : (rows[0]?.trace_id ?? null);
   return (
@@ -55,14 +54,29 @@ export function TraceList(p: TraceListProps): JSX.Element {
     >
       <header className={cx(styles['listHead'])}>
         <h2>{tf(p.isSelected ? 'traces.title.sel' : 'traces.title')}</h2>
-        {listed !== null && rows.length > 0 && <span>{headWords(p, rows.length)}</span>}
-        {p.onSlowest !== null && (
-          <Button className={cx(styles['small'])} onPress={p.onSlowest}>
-            {tf('traces.slowest')}
+        {listed !== null && rows.length > 0 && <span>{headWords(listed, rows.length)}</span>}
+        {slowest !== null && (
+          <Button
+            className={cx(styles['small'])}
+            isDisabled={sought === 'reading'}
+            onPress={slowest.find}
+          >
+            {tf(sought === 'reading' ? 'traces.slowest.reading' : 'traces.slowest')}
           </Button>
         )}
       </header>
-      {listed !== null && listed.notes.length > 0 && !p.isSampled && (
+      {sought === 'equal' && (
+        <p role="alert" className={cx(styles['reading'])}>
+          {tf('traces.slowest.equal')}
+        </p>
+      )}
+      {typeof sought === 'object' && slowest !== null && (
+        <Failed
+          words={tf('traces.slowest.failed')}
+          state={{ error: sought.error, retry: slowest.find }}
+        />
+      )}
+      {listed !== null && listed.notes.length > 0 && listed.among === null && (
         <p className={cx(styles['reading'])}>{notesWords('', false, listed.notes)}</p>
       )}
       {state.error !== null && <Failed words={tf('traces.failed')} state={state} />}
@@ -88,7 +102,7 @@ export function TraceList(p: TraceListProps): JSX.Element {
               <Row
                 tenant={p.tenant}
                 trace={t}
-                share={slowest === 0 ? 0 : t.duration_ns / slowest}
+                share={longest === 0 ? 0 : t.duration_ns / longest}
                 tab={t.trace_id === stop ? 0 : -1}
               />
             </li>

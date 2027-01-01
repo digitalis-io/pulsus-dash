@@ -4,7 +4,7 @@
  */
 import type { TraceAttribute } from '../../../api/traces';
 import type { TraceSelected } from '../../../state/tracesParams';
-import { apply, conditionText, type Edit } from '../../../traces/query/edit';
+import { apply, conditionText, whyNot, type Edit, type Refusal } from '../../../traces/query/edit';
 import { sameField, type Field } from '../../../traces/query/field';
 import {
   FIRST,
@@ -45,9 +45,8 @@ export function stepsText(r: Reading): string {
   return uncounted(r) !== null || step === undefined ? r.text : r.text.slice(step.from, step.to);
 }
 
-/** What the steps that are found are: each the first one of a request, or any. */
-export const isOfRequests = (r: Reading): boolean =>
-  r.steps.length > 1 || r.kind === 'hand' || hasFirst(r, 0);
+/** What is counted: requests, by their first steps or because whole ones are measured, or steps. */
+export const isOfRequests = (r: Reading): boolean => uncounted(r) !== null || hasFirst(r, 0);
 
 export const pictureText = (r: Reading): string =>
   `${stepsText(r)} | histogram_over_time(duration)`;
@@ -97,12 +96,25 @@ export const searchText = (r: Reading, sel: TraceSelected | null): string => {
 const isAbout = (f: Field, by: Field): boolean =>
   sameField(f, by) || ('key' in f && 'key' in by && f.scope === 'any' && f.key === by.key);
 
-/** Whether a condition on the first step holds for all steps of its request. */
+/** Whether a condition on the first step is one on its whole request, so that it holds for all its steps. */
 const isOfAll = (c: Condition): boolean =>
   c.kind !== 'first' &&
-  ('intrinsic' in c.field
-    ? ['trace:duration', 'trace:id', 'rootName'].includes(c.field.intrinsic)
-    : c.field.scope === 'resource');
+  'intrinsic' in c.field &&
+  ['trace:duration', 'trace:id', 'rootName'].includes(c.field.intrinsic);
+
+/** What the list by an attribute asks for each condition of the query; null: it is left out. */
+const listed = (r: Reading, by: TraceAttribute): readonly (string | null)[] => {
+  const ofFirst = isOfRequests(r);
+  return (r.steps[0]?.items ?? []).map((i) => {
+    const own = r.text.slice(i.from, i.to);
+    if (i.kind === 'hand') return ofFirst ? null : own;
+    const { condition: c } = i;
+    if (c.kind === 'first' || isAbout(c.field, by) || sameField(c.field, STATUS)) return null;
+    if (ofFirst && c.kind === 'range' && sameField(c.field, DURATION))
+      return conditionText({ ...c, field: WHOLE });
+    return ofFirst && !isOfAll(c) ? null : own;
+  });
+};
 
 /**
  * What the list by an attribute counts: the steps that the query's other conditions leave, so that it always shows what else
@@ -110,18 +122,16 @@ const isOfAll = (c: Condition): boolean =>
  * nothing about the others, but for the duration, which is that of the request.
  */
 export function listText(r: Reading, by: TraceAttribute): string {
-  const items = r.steps[0]?.items ?? [];
-  const ofFirst = isOfRequests(r);
-  const kept = items.flatMap((i) => {
-    if (i.kind === 'hand') return ofFirst ? [] : [r.text.slice(i.from, i.to)];
-    const { condition: c } = i;
-    if (c.kind === 'first' || isAbout(c.field, by) || sameField(c.field, STATUS)) return [];
-    if (ofFirst && c.kind === 'range' && sameField(c.field, DURATION))
-      return [conditionText({ ...c, field: WHOLE }) ?? []].flat();
-    return ofFirst && !isOfAll(c) ? [] : [r.text.slice(i.from, i.to)];
-  });
+  const kept = listed(r, by).filter((x) => x !== null);
   return kept.length === 0 ? '{ }' : `{ ${kept.join(' && ')} }`;
 }
+
+/** Which conditions of the query the list leaves out, by their places: to be said, as they stand on the screen. */
+export const leftOut = (r: Reading, by: TraceAttribute): readonly number[] =>
+  listed(r, by).flatMap((x, at) => {
+    const i = r.steps[0]?.items[at];
+    return x === null && !(i?.kind === 'condition' && i.condition.kind === 'first') ? [at] : [];
+  });
 
 const KIND: Field = { intrinsic: 'kind' };
 const ANSWERS: Condition = {
@@ -171,14 +181,14 @@ export function chosenOf(r: Reading, by: TraceAttribute): Value | null | undefin
 
 /**
  * A press on a value of the list: only the steps with it, in place of another one; or, when it is chosen already, without
- * it. When nothing is left then, the page is where it began.
+ * it.
  */
-export function pressed(
+export function pressEdit(
   r: Reading,
   by: TraceAttribute,
   value: Value | null,
   sel: TraceSelected | null,
-): string {
+): Edit {
   const condition: Condition = { kind: 'is', field: by, not: false, values: [value] };
   for (const [step, { items }] of r.steps.entries())
     for (const [item, i] of items.entries()) {
@@ -186,15 +196,30 @@ export function pressed(
       if (!isAbout(i.condition.field, by)) continue;
       const at = { step, item };
       const [now, ...more] = i.condition.values;
-      if (more.length > 0 || now === undefined || !sameValue(now, value))
-        return apply(r, { do: 'replace', at, condition });
-      return cleaned(apply(r, { do: 'remove', at }));
+      return more.length > 0 || now === undefined || !sameValue(now, value)
+        ? { do: 'replace', at, condition }
+        : { do: 'remove', at };
     }
-  const edit: Edit =
-    sel === null
-      ? { do: 'only', condition }
-      : { do: 'only', condition, within: ends(roundly(sel)) };
-  return apply(r, edit);
+  return sel === null
+    ? { do: 'only', condition }
+    : { do: 'only', condition, within: ends(roundly(sel)) };
+}
+
+/** Edits one after the other; or why one of them can't be made, and then none is. Null changes nothing. */
+export function through(
+  text: string,
+  edits: readonly (Edit | ((r: Reading) => Edit | null))[],
+): { readonly text: string } | { readonly refused: Refusal } {
+  let now = text;
+  for (const e of edits) {
+    const r = readQuery(now);
+    const edit = typeof e === 'function' ? e(r) : e;
+    if (edit === null) continue;
+    const why = whyNot(r, edit);
+    if (why !== null) return { refused: why };
+    now = apply(r, edit);
+  }
+  return { text: now };
 }
 
 /** Without a condition nobody looks for anything: the page begins again. */

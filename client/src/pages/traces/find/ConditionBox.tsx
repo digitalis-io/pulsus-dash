@@ -4,7 +4,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type JSX } from 'react';
-import type { TraceAttribute, TraceTags } from '../../../api/traces';
+import type { Groups, TraceAttribute, TraceTags } from '../../../api/traces';
 import { count, tf } from '../../../i18n/messages.tracesFind';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
@@ -75,6 +75,8 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
   const { reading, scope, tags } = p;
   const [isOther, setOther] = useState(false);
   const [field, setField] = useState<Field | null>(() => fieldOf(conditionAt(reading, p.at)));
+  // The one it was opened for; once that is taken out, whatever stands in its place is another one.
+  const [at, setAt] = useState(p.at);
   const [tab, setTab] = useState(field === null ? 'label' : 'value');
   const groups = useMemo<readonly FieldGroup[]>(
     () => [
@@ -147,16 +149,16 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
                   reading={reading}
                   field={field}
                   at={
-                    p.at !== null &&
-                    sameField(
-                      fieldOf(conditionAt(reading, p.at)) ?? { intrinsic: 'span:id' },
-                      field,
-                    )
-                      ? p.at
+                    at !== null &&
+                    sameField(fieldOf(conditionAt(reading, at)) ?? { intrinsic: 'span:id' }, field)
+                      ? at
                       : null
                   }
                   step={step}
                   onEdit={p.onEdit}
+                  onGone={() => {
+                    setAt(null);
+                  }}
                   onBeside={() => {
                     setOther(true);
                   }}
@@ -206,6 +208,8 @@ function Values(p: {
   readonly at: Place | null;
   readonly step: number;
   readonly onEdit: OnEdit;
+  /** The condition was taken out. */
+  readonly onGone: () => void;
   /** The condition went into a step of its own. */
   readonly onBeside: () => void;
 }): JSX.Element {
@@ -235,7 +239,11 @@ function Values(p: {
     p.onEdit((r) => {
       const place = placeOf(r, step, field, p.at);
       const condition = make(conditionAt(r, place));
-      if (condition === null) return place === null ? null : { do: 'remove', at: place };
+      if (condition === null) {
+        if (place === null) return null;
+        p.onGone();
+        return { do: 'remove', at: place };
+      }
       if (place !== null) return { do: 'replace', at: place, condition };
       if (r.steps[step] === undefined && r.kind !== 'empty')
         return { do: 'addStep', conditions: [condition] };
@@ -263,19 +271,22 @@ function Values(p: {
       not,
       values: all,
     });
+    // What there is stays until a value is chosen, a text or a size: nothing else could take its place yet.
     put((was) => {
       if (next === 'has' || next === 'hasNot') return is(next === 'has', [null]);
       const values = ownOf(was);
-      // The values stay as they were ticked; "is there" goes when something else is asked.
-      if (next === 'is' || next === 'isNot')
-        return values.length > 0 ? is(next === 'isNot', values) : null;
-      return was?.kind === 'is' && values.length === 0 ? null : was;
+      return values.length > 0 && (next === 'is' || next === 'isNot')
+        ? is(next === 'isNot', values)
+        : was;
     });
   };
+  /** Whether it is known that no first step has it, and that other steps do. */
   const isInside = (v: Value): boolean => {
     if (!ofFirst || op !== 'is' || !('key' in field)) return false;
-    const own = counts.data?.rows.find((r) => sameValue(r.values[0] ?? null, v));
-    return own === undefined || own.count === 0;
+    const has = (g: Groups | undefined): boolean =>
+      g?.rows.some((r) => r.count > 0 && sameValue(r.values[0] ?? null, v)) === true;
+    const isWhole = counts.data?.completeness.truncated === false;
+    return isWhole && !has(counts.data) && has(inside.data);
   };
   const toggle = (v: Value): void => {
     if (own.length === 0 && isInside(v)) {

@@ -314,7 +314,11 @@ describe('unit:traces-find-page', () => {
       apiWith((own) => ({
         groups: async (tenant, req, signal) =>
           req.to < Date.UTC(2026, 10, 18, 13)
-            ? { rows: [], stopped: false, completeness: { truncated: false, warnings: [], infos: [] } }
+            ? {
+                rows: [],
+                stopped: false,
+                completeness: { truncated: false, warnings: [], infos: [] },
+              }
             : own.groups(tenant, req, signal),
       })),
     );

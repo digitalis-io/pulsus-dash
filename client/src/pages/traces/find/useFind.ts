@@ -1,11 +1,15 @@
 /**
  * The reads of the find page (T07-039), at most four at once behind its gate: the picture and the traces first, then what the
- * list by an attribute needs, last the day before. None waits for one that it doesn't need, and each fails by itself. What was
- * there stays until the next answer is, and `isOld` says that it is of another query.
+ * list by an attribute needs, last the day before. None waits for one that it doesn't need, and each fails by itself.
+ *
+ * Each answer is kept with what it was asked for (`Asked`), and stays until the next one is there, so a refresh shows nothing
+ * of its own. `isOld` says that it is of another query, time or selection; it has its own range (`of`), and whatever is worked
+ * out from it uses that one. Another tenant has a page of its own.
  */
 import { keepPreviousData, queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Api } from '../../../api/Api';
+import type { Annotation } from '../../../api/types';
 import {
   attributeText,
   type Groups,
@@ -16,10 +20,10 @@ import {
 import { whenFree } from '../../../data/whenFree';
 import type { ReadGate } from '../../../explore/query/readGate';
 import type { TraceSelected } from '../../../state/tracesParams';
-import type { Reading } from '../../../traces/query/read';
+import { readQuery, type Reading } from '../../../traces/query/read';
 import { answersText, listText, pictureText, searchText, uncounted } from './asks';
 import {
-  countIn,
+  countOf,
   gridOfSeries,
   gridOfTraces,
   startOf,
@@ -35,7 +39,9 @@ const LISTED = 50;
 const ALL = 200;
 const MORE = 10;
 /** The most that a search gives. */
-export const MOST = 1000;
+const MOST = 1000;
+/** So many surely fit into one. */
+export const MOST_LISTED = MOST - MORE;
 /** Attributes and values change seldom. */
 const KEEP_MS = 5 * 60_000;
 /** Values that are offered. */
@@ -52,6 +58,44 @@ export interface FindScope {
   readonly to: number;
   /** Another one asks for everything anew. */
   readonly epoch: string;
+}
+
+/** What an answer is of. */
+export interface Asked {
+  /** The query, the time as it is written, and what else was asked for: the same after a refresh. */
+  readonly id: string;
+  readonly from: number;
+  readonly to: number;
+}
+const idOf = (...of: readonly unknown[]): string => JSON.stringify(of);
+
+/** What a read last came to: an answer, or why there is none. */
+interface Last<T> {
+  readonly of: Asked;
+  readonly data: T | undefined;
+  readonly error: unknown;
+}
+
+/** The last answer or failure of a read, until the next one is there. `of`: what `read` asks for now. */
+function useLast<T>(
+  read: { readonly data: T | undefined; readonly error: unknown },
+  of: Asked,
+): Last<T> | null {
+  const [last, setLast] = useState<Last<T> | null>(null);
+  const { data, error } = read;
+  if (data === undefined && error === null) return last;
+  if (
+    last !== null &&
+    last.data === data &&
+    last.error === error &&
+    last.of.id === of.id &&
+    last.of.from === of.from &&
+    last.of.to === of.to
+  )
+    return last;
+  const now = { of, data, error };
+  setLast(now);
+  return now;
 }
 
 /** What is asked for first starts first. */
@@ -99,6 +143,8 @@ export const useSplits = (s: FindScope, query: string, isWanted: boolean) =>
     ...KEPT,
     queryKey: ['traceSplits', s.tenant, s.range, query],
     enabled: isWanted,
+    // What the list is by stays until another time says otherwise.
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       ask(s, 'splits', signal, (t) =>
         t.splits(s.tenant, { query, from: s.from, to: s.to }, signal),
@@ -144,8 +190,6 @@ export const useCounts = (s: FindScope, of: TraceAttribute | null, query: string
 
 export interface Picture {
   readonly grid: DurationGrid;
-  /** Of which text. */
-  readonly query: string;
   /** The traces it was made from, where the source can't count; null: all were counted. */
   readonly traces: readonly TraceSummary[] | null;
   /** There were more. */
@@ -162,55 +206,80 @@ export const notesOf = (c: Groups['completeness']): readonly string[] => [
   ...c.infos,
 ];
 
+async function readPicture(
+  s: FindScope,
+  query: string,
+  t: GridTime,
+  isCounted: boolean,
+  signal: AbortSignal,
+): Promise<Picture> {
+  const a = await ask(s, 'picture', signal, (api) =>
+    api.range(
+      s.tenant,
+      {
+        query,
+        from: t.from,
+        to: t.to,
+        width_px: Math.ceil((t.to - t.from) / t.step),
+        ...(isCounted ? { min_step_ms: t.step } : { limit: MOST }),
+      },
+      signal,
+    ),
+  );
+  // That a search has more is said by its number.
+  const notes = a.kind === 'series' ? notesOf(a.completeness) : a.completeness.warnings;
+  const isCut = a.completeness.truncated;
+  if (a.kind === 'series') {
+    if (!isCounted) throw new NumbersOnly();
+    return { grid: gridOfSeries(a, t), traces: null, isCut, notes };
+  }
+  return { grid: gridOfTraces(a.traces, t), traces: a.traces, isCut, notes };
+}
+
+/** How many of a selection there are, by the source: also of durations between two rows of the picture. */
+export async function countAbove(
+  s: FindScope,
+  r: Reading,
+  sel: TraceSelected,
+  step: number,
+  signal: AbortSignal,
+): Promise<number> {
+  const query = pictureText(readQuery(searchText(r, sel)));
+  const { grid } = await readPicture(s, query, { from: sel.from, to: sel.to, step }, true, signal);
+  return grid.total;
+}
+
 function usePicture(s: FindScope, r: Reading, t: GridTime | null) {
-  const own = uncounted(r) === null;
-  const query = own ? pictureText(r) : r.text;
-  return useQuery({
+  const isCounted = uncounted(r) === null;
+  const query = isCounted ? pictureText(r) : r.text;
+  const read = useQuery({
     ...FRESH,
     queryKey: ['tracePicture', s.tenant, query, t?.step ?? 0, s.from, s.to, s.epoch],
     enabled: t !== null,
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }): Promise<Picture> => {
+    queryFn: ({ signal }) => {
       if (t === null) throw new Error('no width');
-      const a = await ask(s, 'picture', signal, (api) =>
-        api.range(
-          s.tenant,
-          {
-            query,
-            from: t.from,
-            to: t.to,
-            width_px: Math.ceil((t.to - t.from) / t.step),
-            ...(own ? { min_step_ms: t.step } : { limit: MOST }),
-          },
-          signal,
-        ),
-      );
-      // That a search has more is said by its number.
-      const notes = a.kind === 'series' ? notesOf(a.completeness) : a.completeness.warnings;
-      const isCut = a.completeness.truncated;
-      if (a.kind === 'series') {
-        if (!own) throw new NumbersOnly();
-        return { grid: gridOfSeries(a, t), query, traces: null, isCut, notes };
-      }
-      return { grid: gridOfTraces(a.traces, t), query, traces: a.traces, isCut, notes };
+      return readPicture(s, query, t, isCounted, signal);
     },
   });
+  const of = { id: idOf(s.range, query), from: s.from, to: s.to };
+  return { read, of, last: useLast(read, of) };
 }
 
 export interface Listed {
   readonly traces: readonly TraceSummary[];
   readonly isCut: boolean;
-  readonly query: string;
+  /** How many traces the search gave that they are chosen from; null: they are all that it gave. */
+  readonly among: number | null;
   /** What is missing. */
   readonly notes: readonly string[];
 }
 
-/** How many to ask for: all of them, when it is known that they are few. */
+/** How many to ask for: all of them, when it is known that they are few, or not known how many are selected. */
 function limitOf(p: Picture | undefined, sel: TraceSelected | null): number {
-  if (p === undefined) return LISTED;
-  const n = sel === null ? p.grid.total : countIn(p.grid, sel);
+  const n = p === undefined ? null : sel === null ? p.grid.total : countOf(p.grid, sel);
+  if (n === null) return sel === null ? LISTED : MOST;
   // A few more: some may have come since they were counted.
-  return n > LISTED && n <= (sel === null ? ALL : MOST - MORE) ? n + MORE : LISTED;
+  return n > LISTED && n <= (sel === null ? ALL : MOST_LISTED) ? n + MORE : LISTED;
 }
 
 function useListed(
@@ -220,25 +289,25 @@ function useListed(
   sel: TraceSelected | null,
   p: Picture | undefined,
 ) {
-  const own = uncounted(r) === null;
   const query = searchText(r, sel);
   const limit = limitOf(p, sel);
   // The time that was asked for, or that of the cells: the picture may begin and end a little beyond the former.
   const { from, to } = sel ?? s;
-  return useQuery({
+  const read = useQuery({
     ...FRESH,
     queryKey: ['traceList', s.tenant, query, from, to, limit, s.from, s.to, s.epoch],
-    enabled: own && t !== null,
-    placeholderData: keepPreviousData,
+    enabled: uncounted(r) === null && t !== null,
     queryFn: async ({ signal }): Promise<Listed> => {
       const a = await ask(s, 'traces', signal, (api) =>
         api.range(s.tenant, { query, from, to, width_px: 1, limit }, signal),
       );
       if (a.kind === 'series') throw new NumbersOnly();
       const { truncated: isCut, warnings: notes } = a.completeness;
-      return { traces: a.traces, isCut, query, notes };
+      return { traces: a.traces, isCut, among: null, notes };
     },
   });
+  const of = { id: idOf(sel === null ? s.range : [from, to], query), from, to };
+  return { read, of, last: useLast(read, of) };
 }
 
 interface Grouped extends Groups {
@@ -253,11 +322,10 @@ function useGroups(s: FindScope, r: Reading, by: TraceAttribute | null, isWanted
   const query = by === null ? '' : listText(r, by);
   const name = by === null ? '' : attributeText(by);
   const key = [s.tenant, query, name, s.from, s.to, s.epoch];
-  const groups = useQuery({
+  const read = useQuery({
     ...FRESH,
     queryKey: ['traceGroups', ...key],
     enabled: can,
-    placeholderData: keepPreviousData,
     queryFn: async ({ signal }): Promise<Grouped> => {
       const send = (text: string) =>
         ask(s, 'groups', signal, (t) =>
@@ -275,8 +343,11 @@ function useGroups(s: FindScope, r: Reading, by: TraceAttribute | null, isWanted
       return { ...(await send(query)), asked: query, query, by: name };
     },
   });
-  const now = groups.isPlaceholderData ? undefined : groups.data;
-  const before = useQuery({
+  const of = { id: idOf(s.range, query, name), from: s.from, to: s.to };
+  const last = useLast(read, of);
+
+  const now = read.data;
+  const readBefore = useQuery({
     ...FRESH,
     queryKey: ['traceGroups', 'before', now?.query, ...key],
     enabled: can && now !== undefined && now.rows.length > 0,
@@ -294,7 +365,10 @@ function useGroups(s: FindScope, r: Reading, by: TraceAttribute | null, isWanted
         ),
       ),
   });
-  return { groups, before, name };
+  const before = useLast(readBefore, { ...of, id: idOf(of.id, now?.query) });
+  // Only what belongs to the rows that show is compared with them, be they old themselves.
+  const isTheirs = last !== null && before?.of.id === idOf(last.of.id, last.data?.query);
+  return { read, of, last, before: isTheirs ? before : null, name };
 }
 
 /** How a read stands, for its own part of the page. */
@@ -303,9 +377,48 @@ export interface ReadState {
   readonly isReading: boolean;
   readonly error: unknown;
   readonly retry: () => void;
-  /** What shows is of another query. */
+  /** What shows is of another query, time or selection. */
   readonly isOld: boolean;
+  /** What it is of. */
+  readonly of: Asked;
 }
+
+function stateOf<T>(a: {
+  readonly read: {
+    readonly isPending: boolean;
+    readonly errorUpdateCount: number;
+    readonly refetch: () => unknown;
+  };
+  readonly of: Asked;
+  readonly last: Last<T> | null;
+}): ReadState {
+  const { read, last } = a;
+  const isOther = last !== null && last.of.id !== a.of.id;
+  // Somebody asked once more: a refresh is another read, which has no failure of its own yet.
+  const isAgain = read.isPending && read.errorUpdateCount > 0;
+  const hasFailed = last !== null && last.data === undefined;
+  return {
+    isReading: last === null || (hasFailed && (isOther || isAgain)),
+    error: hasFailed && !isOther && !isAgain ? last.error : null,
+    retry: () => void read.refetch(),
+    isOld: isOther && !hasFailed,
+    of: last?.of ?? a.of,
+  };
+}
+
+/** What we noted ourselves in the time of the page. Each has a time of its own, so none is ever at the wrong place. */
+function useEvents(s: FindScope) {
+  const read = useQuery({
+    queryKey: ['traceEvents', s.tenant, s.from, s.to, s.epoch],
+    staleTime: Infinity,
+    gcTime: 60_000,
+    retry: false,
+    queryFn: ({ signal }) =>
+      s.api.listAnnotations(s.tenant, { fromMs: s.from, toMs: s.to }, signal),
+  });
+  return useLast(read, { id: s.range, from: s.from, to: s.to });
+}
+const NO_EVENTS: readonly Annotation[] = Object.freeze([]);
 
 export function useFind(a: {
   readonly scope: FindScope;
@@ -319,15 +432,18 @@ export function useFind(a: {
   const { scope: s, reading: r, time, sel, by } = a;
   const isLong = s.to - s.from > LONG && !a.isLongWanted;
   const picture = usePicture(s, r, time);
-  const p = picture.data;
-  const isOwn = p !== undefined && p.query === (uncounted(r) === null ? pictureText(r) : r.text);
-  const list = useListed(s, r, time, sel, isOwn ? p : undefined);
-  const { groups, before, name } = useGroups(s, r, by, !isLong);
+  const pictureState = stateOf(picture);
+  const p = picture.last?.data;
+  const list = useListed(s, r, time, sel, pictureState.isOld ? undefined : p);
+  const groups = useGroups(s, r, by, !isLong);
+  const { before } = groups;
+  const events = useEvents(s);
 
-  const sampled = p?.traces ?? null;
-  const own = uncounted(r) === null;
+  const isCounted = uncounted(r) === null;
+  const own = list.last?.data;
   const listed = useMemo<Listed | null>(() => {
-    if (own) return list.data ?? null;
+    if (isCounted) return own ?? null;
+    const sampled = p?.traces ?? null;
     if (sampled === null || p === undefined) return null;
     const some = sampled.filter(
       (t) =>
@@ -337,39 +453,35 @@ export function useFind(a: {
           t.duration_ns > sel.min &&
           t.duration_ns <= sel.max),
     );
-    return { traces: some, isCut: p.isCut, query: p.query, notes: p.notes };
-  }, [own, list.data, sampled, p, sel]);
+    return { traces: some, isCut: p.isCut, among: sampled.length, notes: p.notes };
+  }, [isCounted, own, p, sel]);
 
-  const state = (
-    q: { isPending: boolean; error: unknown; refetch: () => unknown },
-    isOld: boolean,
-  ): ReadState => ({
-    isReading: q.isPending && q.error === null,
-    error: q.error,
-    retry: () => void q.refetch(),
-    isOld,
-  });
-  const g = groups.data?.by === name ? groups.data : undefined;
+  const g = groups.last?.data;
+  const groupsState = stateOf(groups);
+  // Rows by another attribute would stand under the name of this one.
+  const isShown = g?.by === groups.name;
   return {
     picture: p ?? null,
-    pictureState: state(picture, p !== undefined && !isOwn),
+    pictureState,
     listed,
-    listState: own
-      ? state(list, list.data !== undefined && list.data.query !== searchText(r, sel))
-      : state(picture, p !== undefined && !isOwn),
-    groups: g ?? null,
-    groupsState: state(groups, by !== null && g !== undefined && g.asked !== listText(r, by)),
-    before: before.data ?? null,
-    // A part of that day would look like growth.
+    listState: isCounted ? stateOf(list) : pictureState,
+    groups: isShown ? g : null,
+    groupsState: isShown
+      ? groupsState
+      : { ...groupsState, isReading: groupsState.error === null, isOld: false },
+    before: before?.data ?? null,
+    // A part of that day would look like growth; values that were left out don't make the others wrong.
     beforeIs:
-      before.isError || before.data?.completeness.truncated === true
-        ? ('failed' as const)
-        : before.data === undefined
-          ? ('reading' as const)
+      before === null
+        ? ('reading' as const)
+        : before.data === undefined || before.data.stopped
+          ? ('failed' as const)
           : before.data.rows.length === 0
             ? ('none' as const)
             : ('there' as const),
     isLong,
+    events: events?.data?.items ?? NO_EVENTS,
+    eventsFailed: events !== null && events.data === undefined,
   };
 }
 export type Found = ReturnType<typeof useFind>;

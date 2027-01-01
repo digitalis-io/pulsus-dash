@@ -14,6 +14,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 export function GridTable(p: {
   readonly grid: DurationGrid;
+  readonly ofRequests: boolean;
   readonly now: number;
   readonly timeZone: string;
   readonly onClose: () => void;
@@ -52,7 +53,7 @@ export function GridTable(p: {
     <div className={cx(styles['table'])} data-find-table="">
       <PanelTable
         rows={rows}
-        title={tf('table.title')}
+        title={tf(p.ofRequests ? 'pic.name' : 'pic.name.steps')}
         closeLabel={tf('table.close')}
         selected={NONE}
         onClose={p.onClose}

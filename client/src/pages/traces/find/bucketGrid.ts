@@ -134,13 +134,20 @@ export function selectionOf(g: DurationGrid, a: Cell, b: Cell): TraceSelected {
   };
 }
 
-/** Whether the middle of a cell is selected: an address may have been written for other cells. */
-export function isInside(g: DurationGrid, s: TraceSelected, { c, r }: Cell): boolean {
-  const at = g.from + (c + 0.5) * g.step;
-  const ns = 2 ** (g.low + r - 0.5);
-  return at >= s.from && at < s.to && ns > s.min && ns <= s.max;
+/** How a cell lies to a selection: an address may have been written for other cells, or have durations between two rows. */
+function lies(g: DurationGrid, s: TraceSelected, { c, r }: Cell): 'in' | 'partly' | 'out' {
+  const from = g.from + c * g.step;
+  const to = from + g.step;
+  const [min, max] = rowBounds(g, r);
+  if (to <= s.from || from >= s.to || max <= s.min || min >= s.max) return 'out';
+  return from >= s.from && to <= s.to && min >= s.min && max <= s.max ? 'in' : 'partly';
 }
 
+/** Whether some of a cell is selected. */
+export const isInside = (g: DurationGrid, s: TraceSelected, cell: Cell): boolean =>
+  lies(g, s, cell) !== 'out';
+
+/** How many the selected cells have, those that it cuts as a whole. */
 export function countIn(g: DurationGrid, s: TraceSelected): number {
   let n = 0;
   for (let r = 0; r < g.rows; r++)
@@ -148,15 +155,45 @@ export function countIn(g: DurationGrid, s: TraceSelected): number {
   return n;
 }
 
-/** The slowest `n` or a few more, over the whole time; null when there is nothing. */
-export function slowest(g: DurationGrid, n: number): TraceSelected | null {
-  let found = 0;
-  for (let r = g.rows - 1; r >= 0; r--) {
-    for (let c = 0; c < g.columns; c++) found += countAt(g, { c, r });
-    if (found >= n || (r === 0 && found > 0))
-      return selectionOf(g, { c: 0, r }, { c: g.columns - 1, r: g.rows - 1 });
+/** How many are selected; null where the picture doesn't know: the selection cuts a cell, or has time that isn't in it. */
+export function countOf(g: DurationGrid, s: TraceSelected): number | null {
+  if (s.from < g.from || s.to > g.from + g.columns * g.step) return null;
+  for (let r = 0; r < g.rows; r++)
+    for (let c = 0; c < g.columns; c++)
+      if (countAt(g, { c, r }) > 0 && lies(g, s, { c, r }) === 'partly') return null;
+  return countIn(g, s);
+}
+
+/** The slowest `n` or a few more, over the whole time or within a selection of whole cells; null when there is nothing. */
+export function slowest(
+  g: DurationGrid,
+  n: number,
+  within: TraceSelected | null = null,
+): TraceSelected | null {
+  if (g.rows === 0) return null;
+  const all = within ?? selectionOf(g, { c: 0, r: 0 }, { c: g.columns - 1, r: g.rows - 1 });
+  const rows = Array.from({ length: g.rows }, (_, r) => rowBounds(g, r)).filter(
+    ([min, max]) => min >= all.min && max <= all.max,
+  );
+  const max = rows.at(-1)?.[1] ?? all.max;
+  let some: TraceSelected | null = null;
+  for (const [min] of rows.reverse()) {
+    const top = { ...all, min, max };
+    const found = countIn(g, top);
+    if (found > 0) some = top;
+    if (found >= n) break;
   }
-  return null;
+  return some;
+}
+
+/** The cell of another picture that stands where `cell` stood, the nearest one where there is none. */
+export function sameCell(was: DurationGrid, g: DurationGrid, { c, r }: Cell): Cell {
+  const at = was.from + (c + 0.5) * was.step;
+  const clip = (x: number, n: number): number => Math.max(0, Math.min(n - 1, x));
+  return {
+    c: clip(Math.floor((at - g.from) / g.step), g.columns),
+    r: clip(r + was.low - g.low, g.rows),
+  };
 }
 
 /** A selection is of this window: any of its time is. */

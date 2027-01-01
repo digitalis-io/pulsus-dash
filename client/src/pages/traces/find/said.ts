@@ -4,7 +4,8 @@ import { isApiError } from '../../../api/types';
 import { errorView } from '../../../explore/statusText';
 import { formatDate, formatHourMinute, formatMoment } from '../../../i18n/format';
 import { count, tf, type FindTracesMessageId } from '../../../i18n/messages.tracesFind';
-import { valueWords } from '../../../traces/query/chips';
+import { chipsOf, valueWords } from '../../../traces/query/chips';
+import type { Reading } from '../../../traces/query/read';
 import { took } from '../../../traces/draw/took';
 import { NumbersOnly } from './useFind';
 
@@ -79,4 +80,14 @@ export function notesWords(cut: string, isCut: boolean, notes: readonly string[]
   const all = notes.join('; ');
   if (!isCut) return all === '' ? '' : `${all.charAt(0).toUpperCase()}${all.slice(1)}.`;
   return all === '' ? `${cut}.` : `${cut}: ${all}.`;
+}
+
+/** Conditions of the first `{ … }` in words, by their places. */
+export function leftWords(r: Reading, places: readonly number[]): readonly string[] {
+  const chips = chipsOf(r).steps[0] ?? [];
+  return places.flatMap((at) => {
+    const c = chips[at];
+    if (c === undefined) return [];
+    return c.condition === null ? tf('chip.hand', { text: r.text.slice(c.from, c.to) }) : c.words;
+  });
 }

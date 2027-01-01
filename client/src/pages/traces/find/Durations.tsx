@@ -4,6 +4,7 @@
  */
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type JSX,
@@ -27,23 +28,29 @@ import type { Uncounted } from './asks';
 import {
   countAt,
   countIn,
+  countOf,
   isInTime,
   rowBounds,
+  sameCell,
   selectionOf,
   type Cell,
   type DurationGrid,
 } from './bucketGrid';
 import { GridTable } from './GridTable';
-import { paintGrid, Place, PLOT } from './paintGrid';
+import { layWords, paintGrid, Place, PLOT } from './paintGrid';
 import { Failed, Slow } from './Reading';
 import { amount, between, notesWords, timeBetween } from './said';
-import { MOST, type Picture, type ReadState } from './useFind';
+import type { Listed, Picture, ReadState } from './useFind';
 import styles from './FindPage.module.css';
 
 /** A press that moves less than this is no drag, px. */
 const STILL = 4;
-/** Lines of events whose words are written; the rest say them on pointing. */
+/** Events whose words are written, the newest; the lines of all say them on pointing and to the keys. */
 const MOST_EVENTS = 40;
+/** As near is pointing at a line, px. */
+const NEAR = 5;
+/** Of many at one place, the newest. */
+const MOST_SAID = 5;
 
 export interface DurationsProps {
   readonly picture: Picture | null;
@@ -51,7 +58,10 @@ export interface DurationsProps {
   readonly ofRequests: boolean;
   readonly uncounted: Uncounted | null;
   readonly sel: TraceSelected | null;
+  /** The traces that are listed; null: not those of this query and selection. */
+  readonly listed: Listed | null;
   readonly events: readonly Annotation[];
+  readonly eventsFailed: boolean;
   readonly now: number;
   readonly timeZone: string;
   readonly onSelect: (sel: TraceSelected | null, o: { readonly replace: boolean }) => void;
@@ -63,6 +73,8 @@ export interface DurationsProps {
 }
 
 interface Drag {
+  /** Of the picture that it began in. */
+  readonly grid: DurationGrid;
   readonly from: Cell;
   readonly x: number;
   readonly y: number;
@@ -83,6 +95,8 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
       if (e.defaultPrevented || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key.toLowerCase() !== 't' || inTextField(e.composedPath()[0] ?? e.target)) return;
       e.preventDefault();
+      // A selection that was begun has nowhere to go on there.
+      setDraft(null);
       setTable((on) => !on);
     };
     window.addEventListener('keydown', onKey);
@@ -100,7 +114,16 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
     >
       <header className={cx(styles['picHead'])}>
         {grid !== null && shown !== null && !state.isOld ? (
-          <Selected {...p} grid={grid} sel={shown} />
+          <Selected
+            {...p}
+            grid={grid}
+            sel={shown}
+            isDraft={draft !== null}
+            onDrop={() => {
+              setDraft(null);
+              if (p.sel !== null) p.onSelect(null, { replace: false });
+            }}
+          />
         ) : (
           <>
             <PictureWords {...p} />
@@ -115,6 +138,7 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
               className={cx(styles['icon'])}
               aria-label={tf('pic.table')}
               onPress={() => {
+                setDraft(null);
                 setTable(true);
               }}
             >
@@ -135,6 +159,7 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
         ) : table ? (
           <GridTable
             grid={grid}
+            ofRequests={p.ofRequests}
             now={p.now}
             timeZone={p.timeZone}
             onClose={() => {
@@ -152,27 +177,57 @@ export function Durations({ sizeRef, ...p }: DurationsProps): JSX.Element {
 /** How many there are, and whether all of them were counted. */
 function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
   const { picture, uncounted } = p;
-  if (picture === null || p.state.isOld) return p.state.isOld ? <span>{tf('pic.old')}</span> : null;
+  const missing = p.eventsFailed && <span>{tf('pic.noEvents')}</span>;
+  if (p.state.isOld) {
+    const { from, to } = p.state.of;
+    return <span>{tf('pic.old', { time: timeBetween(from, to, p.now, p.timeZone) })}</span>;
+  }
+  if (picture === null || picture.grid.rows === 0) return missing || null;
   const { grid, traces, isCut, notes } = picture;
-  if (grid.rows === 0) return null;
   const said = notesWords(tf('pic.cut'), traces === null && isCut, notes);
   const how =
     traces === null
       ? tf('pic.byTime')
       : uncounted !== null && isCut
-        ? tf(`pic.sample.${uncounted}`, { n: count(MOST) })
+        ? tf(`pic.sample.${uncounted}`, { n: count(traces.length) })
         : tf('pic.allFound');
   return (
-    <p className={cx(styles['amount'])}>
-      <b>{amount(grid.total, p.ofRequests)}</b> {how}
-      {said !== '' && `. ${said}`}
-    </p>
+    <>
+      <p className={cx(styles['amount'])}>
+        <b>{amount(grid.total, p.ofRequests)}</b> {how}
+        {said !== '' && `. ${said}`}
+      </p>
+      {missing}
+    </>
+  );
+}
+
+/**
+ * How many are selected: as the picture counts them; where it can't, as the list has them, if it has all. Blank: nobody
+ * knows.
+ */
+function amountOf(p: Parameters<typeof Selected>[0]): string {
+  const { grid, sel, listed, ofRequests } = p;
+  const n = countOf(grid, sel);
+  if (n !== null) return tf('pic.selected', { n: count(n), all: amount(grid.total, ofRequests) });
+  if (p.isDraft || listed === null || listed.isCut) return '';
+  return amount(
+    listed.among === null
+      ? listed.traces.reduce((sum, t) => sum + t.matched, 0)
+      : listed.traces.length,
+    ofRequests,
   );
 }
 
 /** What is selected, and what can be done with it. */
 function Selected(
-  p: Omit<DurationsProps, 'sizeRef'> & { readonly grid: DurationGrid; readonly sel: TraceSelected },
+  p: Omit<DurationsProps, 'sizeRef'> & {
+    readonly grid: DurationGrid;
+    readonly sel: TraceSelected;
+    /** It isn't ended yet, so nothing is listed for it. */
+    readonly isDraft: boolean;
+    readonly onDrop: () => void;
+  },
 ) {
   const { grid, sel, now, timeZone } = p;
   const isHere = isInTime(grid, sel);
@@ -181,13 +236,8 @@ function Selected(
       <span>
         {isHere ? (
           <>
-            <b>
-              {tf('pic.selected', {
-                n: count(countIn(grid, sel)),
-                all: amount(grid.total, p.ofRequests),
-              })}
-            </b>{' '}
-            {between(sel.min, sel.max)}, {timeBetween(sel.from, sel.to, now, timeZone)}
+            <b>{amountOf(p)}</b> {between(sel.min, sel.max)},{' '}
+            {timeBetween(sel.from, sel.to, now, timeZone)}
           </>
         ) : (
           tf('pic.sel.out')
@@ -215,15 +265,21 @@ function Selected(
           variant="ghost"
           className={cx(styles['icon'])}
           aria-label={tf('pic.sel.drop')}
-          onPress={() => {
-            p.onSelect(null, { replace: false });
-          }}
+          onPress={p.onDrop}
         >
           <Icon name="x" />
         </Button>
       </Tooltip>
     </div>
   );
+}
+
+/** What is said where somebody points. */
+interface Tip {
+  readonly cell: Cell | null;
+  readonly events: readonly Annotation[];
+  readonly x: number;
+  readonly y: number;
 }
 
 function Cells(
@@ -238,36 +294,70 @@ function Cells(
   const [cursor, setCursor] = useState<Cell | null>(null);
   /** Where a selection by the keys began. */
   const [anchor, setAnchor] = useState<Cell | null>(null);
-  const [tip, setTip] = useState<{ cell: Cell; x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
   const [focused, setFocused] = useState(false);
+  // A refresh moves the time on: what was pointed at stays at its time and duration, not at its place.
+  const [of, setOf] = useState(grid);
+  if (of !== grid) {
+    setOf(grid);
+    setTip(null);
+    if (cursor !== null) setCursor(sameCell(of, grid, cursor));
+    if (anchor !== null) setAnchor(sameCell(of, grid, anchor));
+  }
   const drag = useRef<Drag | null>(null);
   const place = useRef<Place | null>(null);
   const marks = useRef<HTMLDivElement>(null);
-  const events = p.events.slice(0, MOST_EVENTS);
-  const times = events.map((e) => e.at);
+  /** From left to right, however they come. */
+  const events = useMemo(() => [...p.events].sort((a, b) => a.at - b.at), [p.events]);
+  const written = useMemo(() => events.slice(-MOST_EVENTS), [events]);
+  /** Where the words of each stand, px. */
+  const words = useRef<ReturnType<typeof layWords>>([]);
   const { ref, ask } = useBoxCanvas((g, size) => {
-    place.current = new Place(grid, size, times.length > 0);
+    const own = new Place(grid, size, events.length > 0);
+    place.current = own;
     paintGrid(g, size, grid, theme, {
       sel: shown,
       cursor: focused ? cursor : null,
-      events: times,
+      events: events.map((e) => e.at),
       timeZone,
     });
-    layEvents(marks.current, place.current, times);
+    words.current = putWords(
+      marks.current,
+      own,
+      written.map((e) => e.at),
+    );
   });
   useEffect(ask, [ask, tip]);
 
+  const eventWords = (e: Annotation): string => `${e.text}, ${formatMoment(e.at, now, timeZone)}`;
+  /** The events whose lines or words are at a place. */
+  const eventsAt = (x: number, y: number): readonly Annotation[] => {
+    const own = place.current;
+    if (own === null || x < PLOT.left || x > PLOT.left + own.w || y > own.top + own.h) return [];
+    const under =
+      y < own.top ? words.current.findIndex((w) => w !== null && x >= w.from && x <= w.to) : -1;
+    const named = written[under];
+    return named === undefined
+      ? events.filter((e) => Math.abs(own.x(e.at) - x) <= NEAR).slice(-MOST_SAID)
+      : [named];
+  };
   const cellTime = ({ c }: Cell): string => {
     const from = grid.from + c * grid.step;
     return timeBetween(from, from + grid.step, now, timeZone);
   };
   const cellTook = ({ r }: Cell): string => between(...rowBounds(grid, r));
-  const cellWords = (c: Cell): string =>
-    tf('say.cell', {
+  const cellWords = (c: Cell): string => {
+    const cell = tf('say.cell', {
       n: amount(countAt(grid, c), p.ofRequests),
       took: cellTook(c),
       time: cellTime(c),
     });
+    const from = grid.from + c.c * grid.step;
+    const own = events.filter((e) => e.at >= from && e.at < from + grid.step).slice(-MOST_SAID);
+    return own.length === 0
+      ? cell
+      : tf('say.events', { cell, events: own.map(eventWords).join('; ') });
+  };
   const selWords = (s: TraceSelected): string =>
     tf('say.sel', {
       n: count(countIn(grid, s)),
@@ -279,12 +369,26 @@ function Cells(
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  /** What there is to say of a place: its cell, and our events at it. */
+  const tipAt = (e: PointerEvent<HTMLCanvasElement>): Tip | null => {
+    const { x, y } = at(e);
+    const isIn = place.current?.isIn(x, y) === true;
+    const cell = isIn ? (place.current?.cellAt(x, y) ?? null) : null;
+    const own = {
+      cell: cell !== null && countAt(grid, cell) > 0 ? cell : null,
+      events: eventsAt(x, y),
+    };
+    return own.cell === null && own.events.length === 0
+      ? null
+      : { ...own, x: e.clientX, y: e.clientY };
+  };
   const onDown = (e: PointerEvent<HTMLCanvasElement>): void => {
     const { x, y } = at(e);
     const cell =
       e.button === 0 && place.current?.isIn(x, y) === true ? place.current.cellAt(x, y) : null;
     if (cell === null) return;
-    drag.current = { from: cell, x, y, to: null };
+    drag.current = { grid, from: cell, x, y, to: null };
+    setTip(null);
     setAnchor(null);
     setCursor(cell);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -296,24 +400,24 @@ function Cells(
     if (d !== null && cell !== null) {
       if (d.to === null && Math.hypot(x - d.x, y - d.y) < STILL) return;
       drag.current = { ...d, to: cell };
-      setDraft(selectionOf(grid, d.from, cell));
+      setDraft(selectionOf(grid, sameCell(d.grid, grid, d.from), cell));
       setTip(null);
       return;
     }
-    const isOn = cell !== null && place.current?.isIn(x, y) === true && countAt(grid, cell) > 0;
-    setTip(isOn && e.pointerType !== 'touch' ? { cell, x: e.clientX, y: e.clientY } : null);
+    if (e.pointerType !== 'touch') setTip(tipAt(e));
   };
   const onUp = (e: PointerEvent<HTMLCanvasElement>): void => {
     const d = drag.current;
     drag.current = null;
     if (d === null) return;
+    const from = sameCell(d.grid, grid, d.from);
     if (d.to === null) {
       // A press says what the cell has, also to a finger, which can't point.
-      if (countAt(grid, d.from) > 0) setTip({ cell: d.from, x: e.clientX, y: e.clientY });
-      say(cellWords(d.from));
+      setTip(tipAt(e));
+      say(cellWords(from));
       return;
     }
-    const sel = selectionOf(grid, d.from, d.to);
+    const sel = selectionOf(grid, from, place.current?.cellAt(at(e).x, at(e).y) ?? from);
     setDraft(null);
     p.onSelect(sel, { replace: false });
     say(selWords(sel));
@@ -378,32 +482,42 @@ function Cells(
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
-        onPointerCancel={drop}
-        onPointerLeave={() => {
+        onPointerCancel={() => {
           setTip(null);
+          drop();
+        }}
+        onPointerLeave={(e) => {
+          // A finger that is lifted leaves, too: what its press said stays until the next one.
+          if (e.pointerType !== 'touch') setTip(null);
         }}
         onFocus={(e) => {
           setFocused(e.currentTarget.matches(':focus-visible'));
         }}
         onBlur={() => {
           setFocused(false);
+          setTip(null);
           drop();
         }}
         onKeyDown={onKeyDown}
       />
       <div ref={marks} className={cx(styles['events'])}>
-        {events.map((e) => (
-          <span key={e.id} title={`${e.text}, ${formatMoment(e.at, now, timeZone)}`}>
-            {e.text}
-          </span>
+        {written.map((e) => (
+          <span key={e.id}>{e.text}</span>
         ))}
       </div>
       {tip !== null && (
         <CellTip x={tip.x} y={tip.y}>
-          <b>{amount(countAt(grid, tip.cell), p.ofRequests)}</b>
-          <span>
-            {cellTook(tip.cell)}, {cellTime(tip.cell)}
-          </span>
+          {tip.events.map((e) => (
+            <b key={e.id}>{eventWords(e)}</b>
+          ))}
+          {tip.cell !== null && (
+            <>
+              <b>{amount(countAt(grid, tip.cell), p.ofRequests)}</b>
+              <span>
+                {cellTook(tip.cell)}, {cellTime(tip.cell)}
+              </span>
+            </>
+          )}
         </CellTip>
       )}
     </>
@@ -419,21 +533,24 @@ function busiest(g: DurationGrid): Cell {
   return { c: at % g.columns, r: Math.floor(at / g.columns) };
 }
 
-/** Puts the words of the events at their lines, those that would cover the one before out of sight. */
-function layEvents(el: HTMLElement | null, place: Place, times: readonly number[]): void {
-  let end = -Infinity;
-  const { left } = PLOT;
-  [...(el?.children ?? [])].forEach((child, i) => {
-    if (!(child instanceof HTMLElement)) return;
-    const x = place.x(times[i] ?? 0);
-    const w = child.offsetWidth;
-    // At the left of the line, as long as there is room.
-    const from = x - w < left ? x : x - w;
-    const isIn = x >= left && x <= left + place.w && from > end;
-    child.style.setProperty('--x', String(Math.round(from)));
-    child.toggleAttribute('data-out', !isIn);
-    if (isIn) end = from + w + 4;
+/** Puts the words of events at their lines, and those without room out of sight. */
+function putWords(
+  el: HTMLElement | null,
+  place: Place,
+  times: readonly number[],
+): ReturnType<typeof layWords> {
+  const all = [...(el?.children ?? [])].filter((x) => x instanceof HTMLElement);
+  const laid = layWords(
+    times.map((t) => place.x(t)),
+    all.map((x) => x.offsetWidth),
+    place,
+  );
+  all.forEach((x, i) => {
+    const own = laid[i] ?? null;
+    if (own !== null) x.style.setProperty('--x', String(Math.round(own.from)));
+    x.toggleAttribute('data-out', own === null);
   });
+  return laid;
 }
 
 function CellTip(p: { readonly x: number; readonly y: number; readonly children: ReactNode }) {

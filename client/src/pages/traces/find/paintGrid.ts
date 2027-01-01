@@ -92,6 +92,25 @@ export class Place {
   }
 }
 
+/**
+ * Where the words of events stand, whose lines are at `xs` from left to right: at the left of the line, as long as there is
+ * room. Null: they would cover those before, or the line is outside.
+ */
+export function layWords(
+  xs: readonly number[],
+  widths: readonly number[],
+  { w }: Pick<Place, 'w'>,
+): readonly ({ readonly from: number; readonly to: number } | null)[] {
+  let end = -Infinity;
+  return xs.map((x, i) => {
+    const own = widths[i] ?? 0;
+    const from = x - own < PLOT.left ? x : x - own;
+    if (x < PLOT.left || x > PLOT.left + w || from <= end) return null;
+    end = from + own + 4;
+    return { from, to: from + own };
+  });
+}
+
 const SHADES = 65;
 type Shades = readonly string[];
 const made = new Map<string, Shades>();

@@ -38,11 +38,16 @@ const numberOf = ({ n, isInside }: Item): string =>
   tf(isInside ? 'values.inside' : 'row.steps', { n: count(n ?? 0) });
 const keyOf = (v: TraceValue): string => `${v.type} ${v.value}`;
 
-/** What a typed text may mean. */
-const typedValue = (field: Field, text: string): Value | null =>
-  (['string', 'int'] as const)
+/** What a typed text may mean: a value of a type that the known ones have; where none fits, of any. */
+function typedValues(field: Field, text: string, types: ReadonlySet<string>): readonly Value[] {
+  const all = (['string', 'int', 'float', 'bool'] as const)
     .map((t) => valueOf(t, text))
-    .find((v): v is Value => v !== null && takes(field, v)) ?? null;
+    .filter((v): v is Value => v !== null && takes(field, v))
+    .filter((v, _, some) => v.type !== 'float' || !some.some((o) => o.type === 'int'));
+  // A whole number may be one among others.
+  const fits = (v: Value) => types.has(v.type) || (v.type === 'int' && types.has('float'));
+  return all.some(fits) ? all.filter(fits) : all;
+}
 
 const known = (field: Field): readonly Value[] | null =>
   'intrinsic' in field && field.intrinsic !== 'name'
@@ -73,19 +78,21 @@ export function ValueTray(p: {
           return v === null ? [] : [[keyOf(v), { v, n: r.count }] as const];
         }),
       );
+    const isWhole = counts?.completeness.truncated === false;
     const [numbers, within] = [numbersOf(counts), numbersOf(inside)];
     const all = new Map((own ?? values.data?.values ?? []).map((v) => [keyOf(v), v]));
     for (const [key, { v }] of [...numbers, ...within]) if (!all.has(key)) all.set(key, v);
     const item = (value: Value, isTyped = false): Item => {
       const key = keyOf(value);
-      const n = numbers.get(key)?.n ?? 0;
-      const other = n === 0 ? (within.get(key)?.n ?? 0) : 0;
+      // Where some were left out, one that isn't there has an unknown number.
+      const own = numbers.get(key)?.n ?? (isWhole ? 0 : null);
+      const other = own === 0 ? (within.get(key)?.n ?? 0) : 0;
       return {
         key: `${isTyped ? 'typed ' : ''}${key}`,
         height: h,
         value,
         name: valueWords(value),
-        n: counts === null ? null : n + other,
+        n: own === null ? null : own + other,
         isInside: other > 0,
         isTyped,
       };
@@ -98,8 +105,10 @@ export function ValueTray(p: {
       rest.sort((a, b) => Number(a.isInside) - Number(b.isInside) || (b.n ?? 0) - (a.n ?? 0));
     const found = [...findNames(rest, words)];
     const text = words.trim();
-    const typed = own !== null || text === '' ? null : typedValue(field, text);
-    if (typed !== null && !all.has(keyOf(typed)) && !isChosen(typed)) found.push(item(typed, true));
+    const types = new Set([...all.values()].map((v) => v.type));
+    for (const typed of own !== null || text === '' ? [] : typedValues(field, text, types))
+      if (!all.has(keyOf(typed)) && !isChosen(typed) && (!isNot || areAlike([...chosen, typed])))
+        found.push(item(typed, true));
     return {
       pinned: chosen.map((v) => item(v)),
       items: found,
