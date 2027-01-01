@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.52-rc · 2027-01-01 |
+| **Version** | 1.53-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -752,7 +752,7 @@ each that runs is one step of Undo.
 
 5. **An empty row is always open**, on top of the page, where a query can take one. Empty it asks for nothing, is no fault and changes nothing; once it runs, another follows. More than three rows scroll in themselves, with the empty one in sight, so that the
    lines keep their room: at least 20 at 1440 × 900.
-6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings.
+6. **What is looked for is lit** in the lines, for every text and pattern of a row that isn't a *not*. Where the first lies beyond what is in sight, the end of the row shows it with its surroundings. A pattern of a person MUST run in the browser only if its shape bounds the work; one that doesn't is lit nowhere, and finds the same lines at the source.
 
 Tests: `unit:line-texts`, `prop:line-texts`, `unit:line-faults`, `unit:log-line-texts`, `unit:line-parts`, `e2e:log-line-texts`.
 
@@ -1092,3 +1092,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
 | 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
 | 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
+| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |

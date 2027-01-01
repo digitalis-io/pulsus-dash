@@ -12,14 +12,21 @@
  * Exit: 0 no findings, 1 findings, 2 a file does not parse.
  */
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
-import postcss, { type Root } from 'postcss';
+import postcss, { type Declaration, type Root } from 'postcss';
 import valueParser from 'postcss-value-parser';
 import tseslint from 'typescript-eslint';
 import tokens, { TOKEN_RULE_IDS } from '../eslint/tokens-plugin.ts';
-import { BOX, DRAW_THEIR_OWN, HEAD, type KitSurfaceLists } from './lib/kitSurfaces.ts';
+import {
+  BOX,
+  DRAW_THEIR_OWN,
+  GROUND,
+  HEAD,
+  RAISED,
+  type KitSurfaceLists,
+} from './lib/kitSurfaces.ts';
 import { InputError, runCli, type Finding } from './lib/report.ts';
 import {
   breaksShadowToken,
@@ -79,6 +86,26 @@ function read(value: string): string[] {
   return names;
 }
 
+/** The sheet that `composes` takes a class from, as the lists write it; null: none. */
+function composedFrom(file: string, d: Declaration): string | null {
+  if (d.prop !== 'composes') return null;
+  const last = valueParser(d.value).nodes.findLast((n) => n.type === 'string');
+  return last === undefined ? null : posix.join(posix.dirname(file), last.value);
+}
+
+/** An elevation in a rule that has the ground of a card as well: said once, of the elevation. */
+function isRaisedCard(d: Declaration, names: readonly string[]): boolean {
+  if (d.prop !== 'box-shadow' || !names.some((n) => RAISED.test(n))) return false;
+  return (
+    d.parent?.nodes?.some(
+      (x) =>
+        x.type === 'decl' &&
+        (x.prop === 'background' || x.prop === 'background-color') &&
+        read(x.value).some((n) => GROUND.test(n)),
+    ) === true
+  );
+}
+
 /** Boxes and heads that a page draws by itself, and files that are listed for it and don't (`kit-surface`). */
 export function lintSurfaces(
   sheets: readonly { readonly file: string; readonly text: string }[],
@@ -94,8 +121,13 @@ export function lintSurfaces(
     if (file.startsWith('src/kit/')) continue;
     parse(file, text).walkDecls((d) => {
       const names = read(d.value);
+      const from = composedFrom(file, d);
       kinds.forEach(([what, listed, message], k) => {
-        if (!names.some((n) => what.test(n))) return;
+        const isDrawn =
+          names.some((n) => what.test(n)) ||
+          (from !== null && listed.includes(from)) ||
+          (what === BOX && isRaisedCard(d, names));
+        if (!isDrawn) return;
         needed[k]?.add(file);
         if (listed.includes(file)) return;
         const line = d.source?.start?.line;

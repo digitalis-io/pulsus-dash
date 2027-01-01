@@ -15,7 +15,7 @@ Boards are the standard. The query pages are built of the same parts of the kit,
 | `SearchField` | The search of a variable's values | The box for words |
 | `row.module.css` | | A row lit by its state (`StateEncoding`): failed, slow |
 
-- **A page draws no box and no head.** `--material-card`, `--elevation-card` and the numbered `--section-hue-1` to `-6` belong to the kit. `ci:token-lint` (`kit-surface`) reports them in any other style sheet. Those that drew their own before are listed in
+- **A page draws no box and no head.** `--material-card`, `--elevation-card` and the numbered `--section-hue-1` to `-6` belong to the kit. `ci:token-lint` (`kit-surface`) reports them in any other style sheet, as it does a rule with `--surface-1` and `--elevation-1`, and a class that `composes` takes from a listed sheet. It doesn't see a box put together in another way. Those that drew their own before are listed in
   `scripts/lib/kitSurfaces.ts`. One that takes the part of the kit has to leave the list: the check fails until it does. None is added.
 - **What is in a section** takes its colour from `--section-hue`, which the section sets.
 - **Something is missing in a part:** give the part an option, and use it on a board too. Don't style it from outside.

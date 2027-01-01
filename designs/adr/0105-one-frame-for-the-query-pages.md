@@ -25,6 +25,7 @@ writing their language. People liked the page of metrics best: four lists beside
 - Each page is a chunk of its own; what they share is loaded once.
 - A change of a part of the kit changes boards and query pages together, and runs the goldens of both.
 - Lists at the left leave the chart its height. They have less width than columns had, so long names give way in their middle.
+- Lists at the left had been refused once: a tree hides that a label comes before its value, and functions had no room there. Neither counts any more: metrics have labels and values as lists of their own, with the functions a press away, and on logs the fields are such a tree on purpose.
 
 ## Alternatives considered
 

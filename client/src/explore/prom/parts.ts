@@ -1,5 +1,6 @@
 /** Parts of a label's value that a new label can be made of, in words, and what is written for each (T09 §4.9). */
 import type { PromStepMessage } from '../../i18n/messages.promSteps';
+import { canTry } from '../../security/patternCost';
 
 export type PartId = Extract<PromStepMessage, `part.${string}`>;
 
@@ -49,7 +50,9 @@ export function relabelled(
   write: string,
 ): string | null | undefined {
   const here = patternHere(pattern);
-  if (here === null) return undefined;
+  // Nor one that the browser could take for ever over.
+  if (here === null || !canTry(pattern.replace(FLAGS, '').replaceAll('(?P<', '(?<'), value))
+    return undefined;
   const m = here.exec(value);
   if (m === null) return null;
   // A name goes on as far as it can: `$1x` is the group "1x", which there is none of.
