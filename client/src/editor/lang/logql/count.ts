@@ -34,6 +34,7 @@ export function countQuery(text: string, { range, by }: CountOptions): CountResu
     case 'several':
     case 'no-count':
     case 'ungrouped':
+    case 'own-number':
     case 'top':
       return refused('by-hand');
     default:

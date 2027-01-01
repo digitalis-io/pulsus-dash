@@ -263,7 +263,12 @@ describe('prop:logql-count', () => {
       const { text, n: top } = typedCount(r);
       const lines = linesOf(r);
       if (top !== null || counted(text, lines) === 'refused') continue;
-      const e = { do: 'not', field: pick(r, FIELDS), values: [pick(r, ['1', '2', 'x'])] } as const;
+      const field = pick(r, FIELDS);
+      const e = pick<Edit>(r, [
+        { do: 'not', field, values: [pick(r, ['1', '2', 'x'])] },
+        { do: 'range', field, bounds: [{ op: '>=', value: 2 }] },
+        { do: 'text', values: ['x'], not: r() < 0.5 },
+      ]);
       const filtered = editCount(text, e, options);
       if (filtered.ok) {
         seen.filter++;

@@ -97,7 +97,15 @@ export function errorQuery(r: Random): string {
     ' | __error__="JSONParserErr"',
     ' | __error__!="JSONParserErr"',
   ]);
-  return `${smallQuery(r)}${more}${pick(r, ['', '', ' | status>2', ' | keep level', ' | json'])}`;
+  const line = pick(r, [
+    '',
+    '',
+    '|~ `x|5`',
+    '|= "x" or "5"',
+    '|= ip("10.0.0.1")',
+    '|= word("5", "x")',
+  ]);
+  return `${smallQuery(r)} ${line}${more}${pick(r, ['', '', ' | status>2', ' | keep level', ' | json'])}`;
 }
 
 /** A query of smallQuery's lines with something round it, spaced as people do. Each says what it is made of. */

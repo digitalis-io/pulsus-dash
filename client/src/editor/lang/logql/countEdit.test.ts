@@ -6,7 +6,8 @@ import { editCount, type CountEdit, type CountEditOptions, type CountWritten } f
 import type { Measure } from './counting';
 import { readCount } from './counting';
 import { unreadWords, whyNotCounted } from './countWords';
-import type { FieldRef } from './edit';
+import { lineRows, type LineAsk } from './lineTexts';
+import { editQuery, type FieldRef } from './edit';
 
 const app: FieldRef = { name: 'app', source: 'label', parsers: [] };
 const pod: FieldRef = { name: 'pod', source: 'label', parsers: [] };
@@ -238,7 +239,60 @@ describe('unit:logql-count keeps what a person typed', () => {
   });
 });
 
+describe('unit:logql-count text in the lines', () => {
+  const filters = [
+    '|= "a" or `b"c`',
+    '!~ "(?i)x\\\\.y"',
+    '|~ `took (\\d+)ms`',
+    '|= ip("10.0.0.0/8")',
+    '!= ip("10.0.0.1-10.0.0.9") or "x"',
+    '|> "<_> x"',
+    '|= word("a", "b")',
+    '|= "$who"',
+  ];
+  const lines = `${LINES} ${filters.join('\n  ')}\n  | json`;
+  const sources = (text: string) =>
+    readCount(text).parts.flatMap((p) => lineRows(p.lines).map((l) => l.source));
+
+  it('every row stays as it is written, through each press', () => {
+    for (const text of press(lines, count, by(pod, true), number('avg'), by(status), p95, back)) {
+      expect(sources(text)).toEqual(filters);
+    }
+  });
+
+  it('a row is changed in a count as in the lines', () => {
+    const ask: LineAsk = { kind: 'pattern', not: true, anyCase: true, texts: [{ text: 'p`q' }] };
+    const counts = last(lines, count) ?? '';
+    for (const [k] of [...filters, 'a new one'].entries()) {
+      const at = (text: string) => {
+        const row = readCount(text).parts.flatMap((p) => lineRows(p.lines))[k];
+        return { do: 'line', at: row ? { from: row.from, to: row.to } : null, ask } as const;
+      };
+      const alone = editQuery(lines, at(lines));
+      if (!alone.ok) throw new Error(alone.reason);
+      expect(last(counts, at(counts))).toBe(counts.replace(lines, () => alone.text));
+    }
+  });
+});
+
 describe('unit:logql-count what is round the function', () => {
+  it('lines that a typed count left out stay out', () => {
+    const typed = `max_over_time(${LINES} | json | status>=500 | unwrap took | __error__="" [5m]) by (pod)`;
+    const filter: CountEdit = { do: 'range', field: took, bounds: [{ op: '>=', value: 1 }] };
+    expect(last(typed, filter)).toBe(typed.replace('>=500', '>=500 | took>=1'));
+    expect(last(typed, number('sum'))).toBe(
+      `sum by (pod) (sum_over_time(${LINES} | json | status>=500 | keep pod, took | unwrap took | __error__="" [5m]))`,
+    );
+  });
+
+  it('a sum isn’t grouped by its own number, which the source forgets', () => {
+    const own = { name: 'took', source: 'line', parsers: ['json'] } as const;
+    const reason = 'own-number';
+    expect(press(LINES, number('sum'), by(own)).at(-1)).toBe(reason);
+    expect(press(LINES, by(own), number('sum')).at(-1)).toBe(reason);
+    expect(last(LINES, by(own), number('avg'))).toContain('by (took)');
+  });
+
   it('another function is written anew where the sum round it is wrong for it', () => {
     const text = `sum(rate(${LINES} | json | unwrap took [5m]))`;
     const avg = `avg_over_time(${LINES} | json ${DROP} | keep took | unwrap took | __error__="" [5m])`;
@@ -317,6 +371,11 @@ describe('unit:logql-count refuses', () => {
       { do: 'ungroup', name: 'pod' },
       'by-hand',
     ],
+    [
+      `avg_over_time(${LINES} | json ${DROP} | keep took, pod | unwrap took | pod="5" [5m]) by (pod)`,
+      { do: 'ungroup', name: 'pod' },
+      'by-hand',
+    ],
     [`rate(${LINES}[5m] offset 1h)`, { do: 'only', field: status, values: ['1'] }, 'by-hand'],
     [`avg_over_time(${LINES} | unwrap took | took > 5 [5m])`, back, 'by-hand'],
     [
@@ -338,7 +397,14 @@ describe('unit:logql-count refuses', () => {
   });
 
   it('with words for each reason of its own', () => {
-    for (const why of ['several', 'by-hand', 'no-count', 'ungrouped', 'top'] as const) {
+    for (const why of [
+      'several',
+      'by-hand',
+      'no-count',
+      'ungrouped',
+      'own-number',
+      'top',
+    ] as const) {
       expect(whyNotCounted(why)).toMatch(/^[A-Z].*\.$/);
     }
     expect(whyNotCounted('taken-away')).toBeNull();

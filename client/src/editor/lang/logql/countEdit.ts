@@ -57,6 +57,8 @@ export type CountRefusal =
   | 'no-count'
   /** Every line would be a curve of its own: choose a label to group by first. */
   | 'ungrouped'
+  /** The source forgets the label that it took the number of, so a sum has nothing to group by. */
+  | 'own-number'
   /** Not a whole number from 1 to 1000. */
   | 'top';
 
