@@ -145,3 +145,18 @@ func TestCountedFieldsHoldNoLine(t *testing.T) {
 	k := countKinds(&pulsusdb.PatternsResult{Patterns: []pulsusdb.Pattern{{Template: line[:30]}}}, 0, 60)
 	check("kind", k.rows[0].template)
 }
+
+func TestLogBeginWithoutNames(t *testing.T) {
+	var s []streams
+	for i := range 5 {
+		n := 2
+		if i%4 == 0 {
+			n = 20
+		}
+		s = append(s, streams{labels: fmt.Sprintf("service=%s%d zone=z%d", strings.Repeat("x", 300), i, i%4), n: n, bytes: 10})
+	}
+	v := visitLogs(t, &logWorld{streams: s, limit: 10})
+	if got := saidOf(v.begin("")); got != `{zone=~".+", zone!="z0"} without z0 unknown` {
+		t.Error(got)
+	}
+}
