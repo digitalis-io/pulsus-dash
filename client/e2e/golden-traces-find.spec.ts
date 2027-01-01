@@ -42,6 +42,20 @@ test('two steps', async ({ page }) => {
   await expect(page.locator('main')).toHaveScreenshot('two-steps-dark.png');
 });
 
+test('the box for a condition', async ({ page }) => {
+  await shown(page, 'dark');
+  await page.getByRole('button', { name: 'Add a condition' }).click();
+  const box = page.getByRole('dialog', { name: 'Add a condition' });
+  await box.getByRole('button', { name: 'cloud.region', exact: true }).click();
+  await expect(box.getByRole('button', { name: /^eu-west, / })).toBeVisible();
+  await ready(page);
+  await expect(box).toHaveScreenshot('condition-values-dark.png');
+  await box.getByRole('button', { name: 'duration', exact: true }).click();
+  await expect(box.getByRole('button', { name: 'Apply' })).toBeVisible();
+  await ready(page);
+  await expect(box).toHaveScreenshot('condition-duration-dark.png');
+});
+
 test('a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await shown(page, 'light');

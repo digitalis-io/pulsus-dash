@@ -257,3 +257,10 @@
   color: var(--text-muted);
   font-size: var(--font-size-xs);
 }
+
+/* Whether a ranked query shows the highest or the lowest. */
+.outcome {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
