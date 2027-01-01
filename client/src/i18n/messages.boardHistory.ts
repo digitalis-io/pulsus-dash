@@ -7,6 +7,7 @@ export const boardHistoryMessages = {
   list: 'Versions of the board, newest first',
   loading: 'Loading the history…',
   failed: 'The history can’t be read now.',
+  old: 'The history can’t be read again now. What you see may be old.',
   missing: 'This board isn’t there, or you can’t see it.',
   allBoards: 'All boards',
   older: 'Show older',

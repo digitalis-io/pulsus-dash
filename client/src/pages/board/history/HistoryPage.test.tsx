@@ -233,6 +233,8 @@ describe('unit:board-history-page: reading', () => {
       expect(row(2)).toHaveTextContent('Live');
     });
     expect(screen.queryByText(/What you see may be old/)).toBeNull();
+    // The button went with the notice: the focus isn't lost.
+    expect(await list()).toHaveFocus();
   });
 
   it('shows nothing of a board that went, or that one may no longer see', async () => {

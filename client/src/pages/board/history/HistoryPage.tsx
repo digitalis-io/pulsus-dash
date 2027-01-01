@@ -101,6 +101,7 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   usePageTitle(tbh('title'));
   const q = useHistory(tenant, uid);
   const { refetch } = q;
+  const isOld: boolean = q.isRefetchError;
   const { search, timeZone, manualEpoch, anchorMs } = useTimeContext();
   const clock = useClock();
   const navigate = useNavigate();
@@ -119,6 +120,15 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     void refetch();
   }, [manualEpoch, refetch]);
 
+  const notice = useRef<HTMLDivElement>(null);
+  const card = useRef<HTMLElement>(null);
+  /** Try again goes once it has worked: the list takes the focus from it. */
+  const readAgain = async (): Promise<void> => {
+    const { isError } = await refetch();
+    if (!isError && notice.current?.contains(document.activeElement) === true)
+      card.current?.focus();
+  };
+
   const read = q.data?.pages;
   const now = Math.max(clock.now(), anchorMs);
   const shown = useMemo(() => {
@@ -135,17 +145,21 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     };
   }, [read, timeZone]);
 
-  if (shown === null) {
+  // Also of a list that is there: what is gone, or may no longer be seen, isn't shown from memory.
+  const isGone = isApiError(q.error, 'notFound');
+  if (shown === null || isGone) {
     if (!q.isError)
       return (
         <p className={cx(pages['muted'])} aria-busy="true">
           {tbh('loading')}
         </p>
       );
-    if (isApiError(q.error, 'notFound'))
+    if (isGone)
       return (
         <div className={cx(pages['page'])}>
-          <p className={cx(pages['muted'])}>{tbh('missing')}</p>
+          <p className={cx(pages['muted'])} role="alert">
+            {tbh('missing')}
+          </p>
           <p className={cx(pages['muted'])}>
             <Link
               to={{ pathname: `/t/${tenant}/boards`, search: contextSearchString(search) }}
@@ -214,7 +228,19 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
           </Button>
         )}
       </div>
-      <section className={cx(styles['card'])} aria-label={tbh('list')}>
+      {isOld && (
+        <div ref={notice} className={cx(styles['old'])}>
+          {q.isFetching ? <p role="status">{tbh('loading')}</p> : <p role="alert">{tbh('old')}</p>}
+          <Button
+            onPress={() => {
+              if (!q.isFetching) void readAgain();
+            }}
+          >
+            {tbh('again')}
+          </Button>
+        </div>
+      )}
+      <section ref={card} tabIndex={-1} className={cx(styles['card'])} aria-label={tbh('list')}>
         {days.map((d, i) => (
           <div key={d.day} role="group" aria-labelledby={`${heading}${String(i)}`}>
             <h2 id={`${heading}${String(i)}`} className={cx(styles['day'])}>
@@ -233,7 +259,8 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
             </ol>
           </div>
         ))}
-        {q.hasNextPage && (
+        {/* Older ones would only seem to mend a list that is old. */}
+        {q.hasNextPage && !isOld && (
           <div className={cx(styles['older'])}>
             <Button
               isPending={q.isFetchingNextPage}
