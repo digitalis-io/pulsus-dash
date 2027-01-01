@@ -1,2 +1,55 @@
-/** Stub. */
-export const saidOf = (_: unknown) => ({ t: '' });
+/** What the map says in one sentence (plan §B, T23-047): who stands out, and who waits for it. Kinds and boxes; `words.ts` has the words. */
+import { failures, type MapBox, type MapData, type MapLine } from './boxes';
+
+export type Said =
+  | {
+      readonly t: 'look';
+      readonly box: MapBox;
+      /** Those in need of a look that wait for it, each for the one before. */
+      readonly waits: readonly MapBox[];
+      /** Others that wait for nobody who stands out. */
+      readonly more: number;
+    }
+  | {
+      readonly t: 'nothing';
+      /** There is a day before to compare with. */
+      readonly compared: boolean;
+      /** Boxes that fail much of few calls. */
+      readonly few: number;
+    };
+
+const WAITS = 3;
+
+export function saidOf({ boxes, lines }: MapData): Said {
+  const look = new Map(boxes.filter((b) => b.look !== null).map((b) => [b.key, b]));
+  if (look.size === 0)
+    return {
+      t: 'nothing',
+      compared: boxes.some((b) => b.usual !== null),
+      few: boxes.filter((b) => b.few).length,
+    };
+  const between = lines.filter((l) => l.from !== l.to && look.has(l.from) && look.has(l.to));
+  const calls = new Set(between.map((l) => l.from));
+  const ends = [...look.values()].filter((b) => !calls.has(b.key));
+  // All of them in a ring: each calls another that stands out.
+  const first = ends.length > 0 ? ends : [...look.values()];
+  const [box] = first.sort(
+    (a, b) =>
+      failures(b) - failures(a) || (b.rate ?? 0) - (a.rate ?? 0) || (a.key < b.key ? -1 : 1),
+  );
+  if (box === undefined) throw new Error('no box');
+  const waits: MapBox[] = [];
+  let at: MapBox | undefined = box;
+  while (at !== undefined && waits.length < WAITS) {
+    const { key }: MapBox = at;
+    const [by]: MapLine[] = between
+      .filter((l) => l.to === key && (l.waited ?? 0) > 0)
+      .filter((l) => l.from !== box.key && !waits.some((w) => w.key === l.from))
+      .sort((a, b) => b.count - a.count || (a.from < b.from ? -1 : 1));
+    const next: MapBox | undefined = by === undefined ? undefined : look.get(by.from);
+    if (next !== undefined) waits.push(next);
+    at = next;
+  }
+  const told = new Set([box, ...waits]);
+  return { t: 'look', box, waits, more: first.filter((b) => !told.has(b)).length };
+}

@@ -4,7 +4,6 @@
  * search from numbers over time.
  */
 import type {
-  Calls,
   Compared,
   CompareRequest,
   Groups,
@@ -20,6 +19,7 @@ import type {
   TraceValue,
 } from '../../traces';
 import { ApiError } from '../../types';
+import { calls, POD, podGroups } from './estate';
 import { requestId, requestOf, stepsOf, traceLines } from './lines';
 import {
   ATTEMPT,
@@ -259,52 +259,10 @@ function heldRange(from: number, to: number, slices: number): HeldRange {
   };
 }
 
-function calls(from: number, to: number, traces: number): Calls {
-  const now = requests(from, to);
-  const [here, before] = [now.of, requests(from - DAY, to - DAY).of].map((of) =>
-    grouped(of, [PLACE]),
-  );
-  const seconds = Math.max(1, (to - from) / 1000);
-  const nodes = PLACES.map(([name, tier], id) => {
-    const value = placeValue(name);
-    const key = JSON.stringify([value]);
-    const of = (rows: typeof here) => {
-      const calls = rows?.get(key)?.calls ?? [];
-      const { count, p95_ns } = numbers(calls);
-      return { count, failed: share(calls, (c) => c.failed), p95_ns };
-    };
-    const n = of(here);
-    return {
-      id,
-      value,
-      tier,
-      ...n,
-      rate: n.count / seconds,
-      usual: of(before),
-      recorded: true,
-    };
-  });
-  const id = (name: string) => PLACES.findIndex(([n]) => n === name);
-  const call = (a: string, b: string) => {
-    const n = nodes[id(b)];
-    return { from: id(a), to: id(b), rate: n?.rate ?? 0, failed: n?.failed ?? 0 };
-  };
-  return {
-    nodes,
-    calls: [
-      call('edge', 'checkout'),
-      ...['cart', 'pricing', 'inventory', 'payments', 'orders'].map((n) => call('checkout', n)),
-      call('payments', 'fraud'),
-    ],
-    traces: Math.min(now.of.length, traces),
-    completeness: said(now.truncated),
-  };
-}
-
 const TAGS: TraceTags['tags'] = [
   PLACE,
   REGION,
-  { scope: 'resource', key: 'k8s.pod.name' },
+  POD,
   ATTEMPT,
   { scope: 'span', key: 'db.system' },
   { scope: 'span', key: 'payment.method' },
@@ -354,14 +312,15 @@ export const stubTraces: TracesApi = {
     soon(signal, () => ({
       items: [
         { attribute: PLACE, values: 8, coverage: 1, score: 0.89 },
+        { attribute: POD, values: 240, coverage: 1, score: 0.61 },
         { attribute: { intrinsic: 'name' as const }, values: 29, coverage: 1, score: 0 },
       ],
       traces: requests(req.from, req.to, 200).of.length,
       completeness: WHOLE,
     })),
-  groups: (_tenant, req, signal) => soon(signal, () => groups(req)),
+  groups: (_tenant, req, signal) => soon(signal, () => podGroups(req) ?? groups(req)),
   compare: (_tenant, req, signal) => soon(signal, () => compare(req)),
   held: (_tenant, req, signal) => soon(signal, () => held(req.trace_ids)),
   heldRange: (_tenant, req, signal) => soon(signal, () => heldRange(req.from, req.to, req.slices)),
-  calls: (_tenant, req, signal) => soon(signal, () => calls(req.from, req.to, req.traces)),
+  calls: (_tenant, req, signal) => soon(signal, () => calls(req)),
 };

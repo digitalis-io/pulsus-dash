@@ -56,6 +56,12 @@ export interface MapAsks {
   readonly by: TraceAttribute | null;
   /** The box that is chosen, by its value; its value is null for steps without the attribute. */
   readonly focus: { readonly value: Value | null } | null;
+  /** The calls from `focus` to this one are chosen. */
+  readonly into: { readonly value: Value | null } | null;
+  /** Only what hangs together with `focus` is on the map. */
+  readonly near: boolean;
+  /** What is tried first to name what records nothing; null: the rule chooses. */
+  readonly outside: TraceAttribute | null;
   readonly stands: boolean;
 }
 
@@ -145,20 +151,32 @@ export const readTwo = (rest: Pairs): TwoAsks => ({
 export const writeTwo = (rest: Pairs, { a, b, split }: TwoAsks): SearchParamPair[] =>
   written(rest, { a, b, split: name(split) });
 
+const box = (rest: Pairs, key: string): MapAsks['focus'] => {
+  const value = readValue(first(rest, key));
+  return value === undefined ? null : { value };
+};
+
 export function readMap(rest: Pairs): MapAsks {
-  const value = readValue(first(rest, 'focus'));
+  const focus = box(rest, 'focus');
   return {
     q: first(rest, 'q'),
     by: attribute(rest, 'by'),
-    focus: value === undefined ? null : { value },
+    focus,
+    // Nothing is beside a box that isn't chosen.
+    into: focus === null ? null : box(rest, 'into'),
+    near: focus !== null && first(rest, 'near') === '1',
+    outside: attribute(rest, 'outside'),
     stands: first(rest, 'view') === '3d',
   };
 }
 
-export const writeMap = (rest: Pairs, { q, by, focus, stands }: MapAsks): SearchParamPair[] =>
+export const writeMap = (rest: Pairs, a: MapAsks): SearchParamPair[] =>
   written(rest, {
-    q: q.trim() === '' ? '' : q,
-    by: name(by),
-    focus: focus === null ? null : literalOf(focus.value),
-    view: stands ? '3d' : null,
+    q: a.q.trim() === '' ? '' : a.q,
+    by: name(a.by),
+    focus: a.focus === null ? null : literalOf(a.focus.value),
+    into: a.focus === null || a.into === null ? null : literalOf(a.into.value),
+    near: a.focus !== null && a.near ? '1' : null,
+    outside: name(a.outside),
+    view: a.stands ? '3d' : null,
   });

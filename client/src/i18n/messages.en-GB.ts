@@ -21,6 +21,7 @@ export const messages = {
   'nav.metricsNote': 'metrics',
   'nav.logs': 'LogQL',
   'nav.logsNote': 'logs',
+  'nav.map': 'Service map',
   'nav.admin': 'Admin',
   'nav.users': 'Users',
   'nav.alerts': 'Alerts',

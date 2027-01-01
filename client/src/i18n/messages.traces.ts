@@ -5,7 +5,7 @@ export const tracesMessages = {
   'title.find': 'Traces',
   'title.one': 'Trace',
   'title.two': 'Two traces',
-  'title.map': 'Map of calls',
+  'title.map': 'Service map',
   notBuilt: 'Not built yet.',
 } as const;
 
