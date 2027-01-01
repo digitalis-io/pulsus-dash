@@ -91,6 +91,15 @@ describe('unit:logs-open', () => {
     expect(lines()).toEqual(['contains timeout']);
   });
 
+  it('Undo with nothing to undo doesn’t end the waiting', async () => {
+    const s = await open(undefined);
+    await addText('timeout');
+    await undoKey();
+    await s.begins[0]?.resolve(beginAnswer());
+    await flush();
+    expect(queryOf(s)).toBe(`${ALL} |= "timeout"`);
+  });
+
   it('so do words in the box, those that may be fields a little longer', async () => {
     const s = await open(undefined);
     type('slow status:502');

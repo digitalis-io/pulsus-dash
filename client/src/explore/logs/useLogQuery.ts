@@ -89,12 +89,14 @@ export function useLogQuery(
         text.run(to);
       },
       undo: (by) => {
-        turnAway();
-        return text.undo(by);
+        const isDone = text.undo(by);
+        if (isDone) turnAway();
+        return isDone;
       },
       redo: () => {
-        turnAway();
-        return text.redo();
+        const isDone = text.redo();
+        if (isDone) turnAway();
+        return isDone;
       },
     }),
     [text, apply, fill, value, turnAway],
