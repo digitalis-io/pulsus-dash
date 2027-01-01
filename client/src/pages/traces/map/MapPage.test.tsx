@@ -124,6 +124,11 @@ describe('unit:map-page', () => {
     expect(sentence()).toHaveTextContent(
       '28 % of the calls from shop to bank fail, by what shop records.',
     );
+    // The pointer's card has its own share of none, so it says so, too.
+    fireEvent.pointerMove(box(/^bank,/), { clientX: 10, clientY: 10 });
+    expect(screen.getByText('95 of 100 within').closest('div')).toHaveTextContent(
+      '28 % fail for callers',
+    );
     await user.click(box(/^bank, 28 % fail for callers, 1\/s$/));
     await settled();
     const why = side().getByText(/^Its callers record 28 % of these calls as failed, it 0 %/);

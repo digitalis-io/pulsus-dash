@@ -6,7 +6,7 @@ import { cx } from '../../../kit/cx';
 import { space } from '../../../styles/tokens';
 import { took } from '../../../traces/draw/took';
 import type { MapBox, MapLine } from './boxes';
-import { nameOf, percent, rateWords, timesWords, waitWords } from './words';
+import { nameOf, percent, rateWords, stateParts, timesWords, waitWords } from './words';
 import styles from './MapPage.module.css';
 
 export interface TipOf {
@@ -65,6 +65,8 @@ export function Tip(p: {
       : into === box
         ? tm('line.itself', { a: name })
         : tm('line.title', { a: name, b: nameOf(into, by) });
+  // That it fails or is slow stands in its numbers.
+  const doubts = stateParts(box, ['failed', 'few', 'slow']);
   const waits = line === undefined ? '' : waitWords(line);
   return (
     <div ref={el} className={cx(styles['tip'])} aria-hidden="true">
@@ -76,7 +78,7 @@ export function Tip(p: {
         </span>
       ))}
       {waits !== '' && <small>{waits}</small>}
-      {box.gone && <small>{tm('box.gone')}</small>}
+      {line === undefined && doubts.map((x) => <small key={x}>{x}</small>)}
     </div>
   );
 }

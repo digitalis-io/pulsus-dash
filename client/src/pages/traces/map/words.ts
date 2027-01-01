@@ -80,10 +80,13 @@ function troubleWords(b: MapBox, t: Trouble): string {
 const some = (n: number, one: MapMessageId, more: MapMessageId): string[] =>
   n === 0 ? [] : [n === 1 ? tm(one) : tm(more, { n: count(n) })];
 
-/** All that is wrong with it, what weighs most first; a failure is told also when it is no reason for a look. */
-export function stateParts(b: MapBox): readonly string[] {
+/** All that is wrong with it but `known`, what weighs most first; a failure is told also when it is no reason for a look. */
+export function stateParts(b: MapBox, known: readonly Trouble[] = []): readonly string[] {
   if (b.gone) return [tm('box.gone')];
-  if (b.of.length === 0) return troublesOf(b).map((t) => troubleWords(b, t));
+  if (b.of.length === 0)
+    return troublesOf(b)
+      .filter((t) => !known.includes(t))
+      .map((t) => troubleWords(b, t));
   const worst = b.of.map(worstOf);
   const n = b.of.filter((x) => x.look !== null).length;
   const few = worst.filter((t) => t === 'few' || t === 'seen').length;

@@ -25,7 +25,6 @@ import { finder, valuesBy, valuesOf } from './found';
 import { requestId, requestOf, stepsIn, stepsOf, traceLines } from './lines';
 import {
   ATTEMPT,
-  callsOf,
   heldBy,
   isSame,
   msOf,
@@ -158,25 +157,6 @@ function groupsOf(of: readonly Made[], req: GroupsRequest) {
       row.calls.push({ value: null, ns: s.ns, failed: s.failed });
       row.at.push(msOf(r.sec));
     }
-  return rows;
-}
-
-/** The steps of requests by the values of `by`: the first attribute but the region tells steps apart. */
-function grouped(of: readonly Made[], by: readonly TraceAttribute[]) {
-  const main = by.find((a) => !isSame(a, REGION));
-  const rows = new Map<string, { values: (TraceValue | null)[]; calls: Call[]; at: number[] }>();
-  for (const r of of) {
-    for (const call of callsOf(r, main)) {
-      const values = by.map((a) =>
-        isSame(a, REGION) ? text(r.region) : a === main ? call.value : null,
-      );
-      const key = JSON.stringify(values);
-      let row = rows.get(key);
-      if (row === undefined) rows.set(key, (row = { values, calls: [], at: [] }));
-      row.calls.push(call);
-      row.at.push(msOf(r.sec));
-    }
-  }
   return rows;
 }
 
@@ -323,7 +303,6 @@ const TAGS: TraceTags['tags'] = [
       .flatMap((x) => x.attrs)
       .map(({ scope, key }) => [`${scope}.${key}`, { scope, key }] as const),
   ).values(),
-  POD,
 ];
 
 /** Answers in a task of its own, as the server would; an abort is one. */
