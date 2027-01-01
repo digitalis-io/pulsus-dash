@@ -4,7 +4,7 @@ import typical from '../../../../wire/fixtures/trace-lines/typical.ndjson?raw';
 import { broken, wide } from '../../api/stub/traces/large';
 import { recordingContext } from '../../test/recordingContext';
 import { readSteps, readText, step, type ReadTrace } from '../../test/traceKit';
-import { atWork, chainOf, eachInSight, stepAt, stretchAt } from './find';
+import { atWork, callersOf, eachInSight, stepAt, stretchAt } from './find';
 import { MOST_SHAPES, paint, type Marks } from './paint';
 import { closest, leastHeight, NAMES_W, pxOf, rowsOf, sceneOf, TOP, trackBox } from './scene';
 import { moment, ticks, took } from './took';
@@ -75,7 +75,9 @@ describe('unit:trace-lanes', () => {
     const s = sceneOf(small.cols, small.facts, 'dark');
     const { path } = small.facts;
     const holder = path?.span[stretchAt(small.facts, 750e6)] ?? -1;
-    const names = chainOf(s, holder).map((i) => small.cols.names[small.cols.name[i] ?? 0]);
+    const names = [...callersOf(s, holder).callers, holder].map(
+      (i) => small.cols.names[small.cols.name[i] ?? 0],
+    );
     expect(names).toEqual([
       'POST /checkout',
       'POST /checkout',

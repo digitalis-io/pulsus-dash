@@ -31,6 +31,7 @@ import type { FieldSource } from '../editor/lang/logql/edit';
 import { useLineActions } from '../logs/lineActions';
 import { LEVEL_GLYPH, LEVEL_NAME } from '../logs/levels';
 import { StateEncoding } from '../theme/stateEncoding';
+import { passDoubleClick } from './passDoubleClick';
 import { labelHue, labelKind, type InspectorAccent, type LabelKind } from './accent';
 import { AlertsSection } from './AlertsSection';
 import accentStyles from './accent.module.css';
@@ -52,35 +53,6 @@ import { reducedMotion } from '../theme/motion';
 const FADE_MS = 150;
 /** The close (#282): `motion.zoom-close`. */
 const CLOSE_MS = 200;
-/** The time a double-click may take (the platforms' default), and how far its clicks may lie apart. */
-const DOUBLE_CLICK_MS = 500;
-const DOUBLE_CLICK_PX = 8;
-
-/**
- * The click that opens or expands the sheet may be the first of a double-click on the chart, and the
- * sheet then lies under the pointer: until the double-click's time is over or the pointer has left
- * `press`, `el` takes no pointer (`data-opening`), so the second click reaches the chart, which
- * zooms out (INT §4.1; #847). Returns its early end.
- */
-function passDoubleClick(el: HTMLElement, press: { x: number; y: number } | null): () => void {
-  let at = press;
-  const onMove = (e: PointerEvent): void => {
-    at ??= { x: e.clientX, y: e.clientY };
-    if (Math.hypot(e.clientX - at.x, e.clientY - at.y) > DOUBLE_CLICK_PX) end();
-  };
-  const id = setTimeout(() => {
-    end();
-  }, DOUBLE_CLICK_MS);
-  const end = (): void => {
-    clearTimeout(id);
-    document.removeEventListener('pointermove', onMove, true);
-    el.removeAttribute('data-opening');
-  };
-  el.setAttribute('data-opening', '');
-  document.addEventListener('pointermove', onMove, true);
-  return end;
-}
-
 /** "Couldn't copy" shows this long (T25-015). */
 const COPY_FAILED_MS = 4_000;
 /** Why Create alert was refused shows this long (#527 §4.1). */
