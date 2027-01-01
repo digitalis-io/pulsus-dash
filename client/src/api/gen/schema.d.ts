@@ -3845,6 +3845,8 @@ export interface components {
         TraceGroupsResponse: {
             /** @description The most steps first */
             rows: components["schemas"]["TraceGroup"][];
+            /** @description The source did not count to the end, so the numbers of the rows are of a part of the steps. Where only rows were left out it is false, and `completeness` says so */
+            stopped: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         TraceSelection: {

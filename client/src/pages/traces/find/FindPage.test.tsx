@@ -7,14 +7,10 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../../test/editorDom';
 import { StubApi } from '../../../api/StubApi';
-import type { TracesApi } from '../../../api/traces';
 import { ApiError } from '../../../api/types';
-import { installResizeObserver, resizeAll } from '../../../test/fakeResizeObserver';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
+import { apiWith, chips, list, open, picture, q, traces } from '../../../test/findPageKit';
 import { locationOf, renderApp } from '../../../test/renderApp';
-
-const TIME = 'from=2026-11-18T13:35:00.000Z&to=2026-11-18T14:35:00.000Z&refresh=off';
-const page = (more = ''): string => `/t/demo/query/traceql?${TIME}${more}`;
-const q = (text: string): string => `&q=${encodeURIComponent(text)}`;
 
 beforeEach(() => {
   localStorage.clear();
@@ -23,33 +19,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-/** The stub, with some of its answers replaced. */
-function apiWith(also: (own: TracesApi) => Partial<TracesApi>): StubApi {
-  const api = new StubApi();
-  const all = api.traces.bind(api);
-  vi.spyOn(api, 'traces').mockImplementation(async () => {
-    const own = await all();
-    return { ...own, ...also(own) };
-  });
-  return api;
-}
-
-async function open(more = '', api?: StubApi) {
-  const app = renderApp(page(more), api === undefined ? {} : { api });
-  await screen.findByRole('region', { name: 'What to find' });
-  act(() => {
-    resizeAll(1000, 400);
-  });
-  const query = () =>
-    new URLSearchParams(app.router.state.location.search).get('q') ?? '{ nestedSetParent < 0 }';
-  return { ...app, query };
-}
-
-const list = () => within(screen.getByRole('region', { name: /^How each/ }));
-const picture = () => within(screen.getByRole('region', { name: /by time and duration$/ }));
-const traces = () => within(screen.getByRole('region', { name: /^Traces/ }));
-const chips = () => [...document.querySelectorAll('[data-chip]')].map((c) => c.textContent);
 
 describe('unit:traces-find-page', () => {
   it('opens on requests by duration, how each value does, and the traces, without a name of its own', async () => {
@@ -299,6 +268,7 @@ describe('unit:traces-find-page', () => {
       apiWith((own) => ({
         groups: async (tenant, req, signal) => ({
           ...(await own.groups(tenant, req, signal)),
+          stopped: true,
           completeness: {
             truncated: true,
             warnings: ['the source stopped early'],
@@ -344,7 +314,7 @@ describe('unit:traces-find-page', () => {
       apiWith((own) => ({
         groups: async (tenant, req, signal) =>
           req.to < Date.UTC(2026, 10, 18, 13)
-            ? { rows: [], completeness: { truncated: false, warnings: [], infos: [] } }
+            ? { rows: [], stopped: false, completeness: { truncated: false, warnings: [], infos: [] } }
             : own.groups(tenant, req, signal),
       })),
     );

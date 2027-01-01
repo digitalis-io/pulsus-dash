@@ -12721,6 +12721,9 @@ type TraceGroupsResponse struct {
 
 	// Rows The most steps first
 	Rows []TraceGroup `json:"rows"`
+
+	// Stopped The source did not count to the end, so the numbers of the rows are of a part of the steps. Where only rows were left out it is false, and `completeness` says so
+	Stopped bool `json:"stopped"`
 }
 
 // TraceHeadLine defines model for TraceHeadLine.

@@ -189,7 +189,7 @@ function byName(req: GroupsRequest, n: number, truncated: boolean): Groups {
     const values = req.by.map((a) => ('intrinsic' in a ? text(name) : value));
     return { values, count: n * times, failed: 0, p50_ns: ns, p95_ns: ns };
   });
-  return { rows, completeness: said(truncated) };
+  return { rows, stopped: truncated, completeness: said(truncated) };
 }
 
 function groups(req: GroupsRequest): Groups {
@@ -217,6 +217,7 @@ function groups(req: GroupsRequest): Groups {
   });
   return {
     rows: rows.sort((a, b) => b.count - a.count),
+    stopped: now.truncated,
     completeness: said(now.truncated),
   };
 }
