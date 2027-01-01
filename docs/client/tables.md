@@ -102,7 +102,7 @@ tableView(m, {sort, filters, issuesOnly, groupBy}): {order, total, shown, groups
 
 - **Filters** combine with `and`:
   - `contains` ignores case and NFC-normalises both sides.
-  - `regex` is compiled with the `u` flag and is at most 256 code points.
+  - `regex` is matched by [our own matcher](log-page.md), never by the browser's engine, and is at most 256 code points. `.` and `\s` take what they do in the browser. One that the matcher doesn't know (look ahead and behind, `\1`, `\p{…}`), or that needs more than 10,000,000 steps for the column, says so at the filter and filters nothing. `(?i)` at its start ignores case.
   - `cmp` (`>`, `>=`, `<`, `<=`, `=`, `!=`) and `between` (inclusive, either order) compare numbers.
     A string column is read as a number. An empty cell never matches, `!=` included.
   - `expr` is `<field> <cmp> <literal>` terms joined by `and`, `or`, `not` and parentheses, with

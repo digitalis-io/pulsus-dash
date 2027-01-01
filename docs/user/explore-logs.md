@@ -54,7 +54,7 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 
 ## Text in the lines
 
-On top of the page is an empty row to type in: write what to look for and press **Enter**. Each text that the lines are filtered by has such a row, and an empty one always follows. What is found is lit in the lines; where it is further right than you can see, the end of the row shows it with the words around it. What a pattern finds is lit only when the pattern is a plain list of texts, such as `timeout|refused`; the lines are the right ones either way.
+On top of the page is an empty row to type in: write what to look for and press **Enter**. Each text that the lines are filtered by has such a row, and an empty one always follows. What is found is lit in the lines; where it is further right than you can see, the end of the row shows it with the words around it. What a pattern finds is lit too, unless the pattern has something rare, such as `\p{Greek}`, or is very large; the lines are the right ones either way.
 
 | Choose | You get lines |
 |---|---|
