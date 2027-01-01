@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX } fr
 import { useNavigate } from 'react-router';
 import type { TraceAttribute } from '../../../api/traces';
 import { attributeText } from '../../../api/traces';
+import type { SavedQuerySpec } from '../../../api/savedQueries';
 import { isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
 import type { Diagnostic } from '../../../editor/lang/types';
@@ -16,6 +17,7 @@ import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
 import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
 import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
+import { traceName } from '../../../explore/saved/traceName';
 import { overQueryLimit } from '../../../explore/querySize';
 import { refusalText } from '../../../explore/statusText';
 import { useElementWidth } from '../../../explore/useElementWidth';
@@ -27,7 +29,7 @@ import { inTextField } from '../../../kit/inTextField';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
-import type { TraceSelected } from '../../../state/tracesParams';
+import { writeFind, type TraceSelected } from '../../../state/tracesParams';
 import { useTimeContext } from '../../../state/useTimeContext';
 import { useFindParams } from '../../../state/useFindParams';
 import { whyWords } from '../../../traces/query/chips';
@@ -36,6 +38,8 @@ import { readQuery, type Condition, type Reading } from '../../../traces/query/r
 import { ExplorerLayout } from '../../explore/browse/ExplorerLayout';
 import frame from '../../explore/browse/frame.module.css';
 import { focusRun } from '../../explore/browse/QueryActions';
+import { SavedButton, SaveQueryButton } from '../../explore/saved/SavedButton';
+import { nearList, nearSave, useSavedQueries } from '../../explore/saved/useSavedQueries';
 import { likedSplit, likeSplit } from '../one/liked';
 import { attributeWords } from '../one/words';
 import { tagsQuery } from '../reads';
@@ -70,6 +74,7 @@ const NO_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 /** What the picture has beside its cells, px. */
 const BESIDE = 80;
 
+const nameOfSpec = (s: SavedQuerySpec): string => traceName(s.queries[0]?.text ?? '');
 const readAsked = (search: URLSearchParams): string => asked(search.get('q') ?? '');
 
 export function FindPage(): JSX.Element {
@@ -94,8 +99,16 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { window: win, search, timeZone, refreshEpoch, anchorMs, dispatch } = useTimeContext();
-  const { asks, set } = useFindParams();
+  const {
+    window: win,
+    search,
+    timeZone,
+    refreshEpoch,
+    anchorMs,
+    dispatch,
+    rest,
+  } = useTimeContext();
+  const { asks, saved, set } = useFindParams();
   const q = asked(asks.q);
   const { sel } = asks;
 
@@ -103,13 +116,14 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
 
   const editor = useRef<QueryEditorHandle>(null);
   const setQuery = useCallback<SetQuery>(
-    ({ q: text }, o) => {
-      // What was selected was a part of another picture.
-      set({ q: text === START ? '' : text, sel: null }, o);
+    ({ q: text, saved: of }, o) => {
+      // What was selected was a part of another picture; a new name alone leaves it.
+      const gone = text === q ? {} : { sel: null };
+      set({ q: text === START ? '' : text, saved: of, ...gone }, o);
     },
-    [set],
+    [set, q],
   );
-  const query = useTextQuery(q, null, setQuery, editor, tenant, undefined, readAsked);
+  const query = useTextQuery(q, saved, setQuery, editor, tenant, undefined, readAsked);
   const { draft, act, run: runText, undo, redo } = query;
   const isDirty = useDraft(draft, (d) => asked(d) !== q);
   const typed = useDraft(draft, (d) => d);
@@ -154,6 +168,23 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [change, draft],
   );
+
+  const savedQueries = useSavedQueries({
+    lang: 'traceql',
+    tenant,
+    saved,
+    names: query.names,
+    settle: query.settle,
+    dirty: isDirty,
+    pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
+    nameOf: nameOfSpec,
+    // Where it can't be counted there is no button for the durations.
+    leftOut:
+      sel === null ? null : tf(uncounted(reading) === null ? 'sel.notSaved' : 'sel.notSaved.only'),
+    onOpen: () => {
+      setRefused(null);
+    },
+  });
 
   // --- the reads ---
 
@@ -351,30 +382,50 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
           q === START && !isDirty
             ? null
             : () => {
-                change(() => START);
+                setRefused(null);
+                query.clear(START);
               },
+        saved: (
+          <SavedButton
+            buttonRef={savedQueries.listRef}
+            onPress={savedQueries.onList}
+            onNear={nearList}
+          />
+        ),
+        save: savedQueries.onSave !== null && (
+          <SaveQueryButton
+            buttonRef={savedQueries.saveRef}
+            onPress={savedQueries.onSave}
+            onNear={nearSave}
+            // A blank text is all requests.
+            isDisabled={false}
+          />
+        ),
         run: { on: onRun, isReady: isDirty, describedBy: statusId, ref: runButton },
       }}
       query={
-        <TracesText
-          id={statusId}
-          modules={modules}
-          q={query.value}
-          diagnostics={diagnostics}
-          onDraft={onDraft}
-          onRun={onRun}
-          onEscape={() => {
-            focusRun(runButton);
-          }}
-          editorRef={editor}
-        >
-          {refused !== null && <p role="alert">{refused}</p>}
-          {isWrong && !isDirty && refused === null && <p role="alert">{errorWords(error)}</p>}
-          {tail?.kind === 'count' && (
-            <p role="status">{tf('tail', { text: reading.text.slice(tail.from, tail.to) })}</p>
-          )}
-          {modules.Editor === 'failed' && <p role="status">{tf('query.noEditor')}</p>}
-        </TracesText>
+        <>
+          {savedQueries.line}
+          <TracesText
+            id={statusId}
+            modules={modules}
+            q={query.value}
+            diagnostics={diagnostics}
+            onDraft={onDraft}
+            onRun={onRun}
+            onEscape={() => {
+              focusRun(runButton);
+            }}
+            editorRef={editor}
+          >
+            {refused !== null && <p role="alert">{refused}</p>}
+            {isWrong && !isDirty && refused === null && <p role="alert">{errorWords(error)}</p>}
+            {tail?.kind === 'count' && (
+              <p role="status">{tf('tail', { text: reading.text.slice(tail.from, tail.to) })}</p>
+            )}
+            {modules.Editor === 'failed' && <p role="status">{tf('query.noEditor')}</p>}
+          </TracesText>
+        </>
       }
       pick={{
         label: by === null ? tf('by.title') : attributeWords(by),
@@ -438,9 +489,12 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         />
       }
       beside={
-        <p aria-live="polite" className={cx(frame['srOnly'])}>
-          {said}
-        </p>
+        <>
+          <p aria-live="polite" className={cx(frame['srOnly'])}>
+            {said}
+          </p>
+          {savedQueries.dialog}
+        </>
       }
     >
       <TraceList

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.291-rc · 2027-01-01 |
+| **Version** | 1.292-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -822,13 +822,13 @@ the merge train), nightly (release blocker).
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
 | `unit:saved-name` | The name that is offered for a query: that of a panel, else how the text begins; over 1,000 made-up texts never empty, over 200 characters, of two lines or with a control character |
 | `unit:query-steps` | T09-022: whose saved query each step of Undo is, with equal texts under two names too; what the page's own changes have made of a state, and nobody else's |
-| `unit:saved-line` | T09-022, on both query pages: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of the other language has no line, and the query runs |
+| `unit:saved-line` | T09-022, on every query page: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of another language has no line, and the query runs |
 | `unit:saved-once` | A create or a change whose answer was lost is there once, as it was asked for last, and what somebody else made of it in between stays (SRF-083) |
 | `unit:saved-query-http` | What `SavedQueriesApi` asks of each route, `If-Match`, and its refusals (T06-030) |
-| `unit:saved-late` | T09-022 rule 8, on both query pages: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
+| `unit:saved-late` | T09-022 rule 8, on every query page: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
 | `unit:saved-own` | T09-022 rule 8: what one's own changes made of a saved query is known to the same person in the same tenant after the page is left, and to nobody else; what is remembered is bounded, the oldest goes first |
-| `unit:saved-traces` | SRF-083, T09-022: a trace query by the same parts: saved with what its rows are by under a name in words, a selection is no change and another attribute is, opened over the page's time range; a page that nothing was asked of saves all requests |
-| `unit:saved-dialogs` | SRF-083, IA-029, on both query pages: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
+| `unit:saved-traces` | SRF-083, T09-022, on the page that finds traces: saved with what its rows are by under a name in words; the dialog says that a selection isn't saved, which stays when a name is given and goes when another query is opened; a page that nothing was asked of, or a blank text, saves all requests |
+| `unit:saved-dialogs` | SRF-083, IA-029, on every query page: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `bench:logql-count` | Reading and each edit of a count of 64,000 characters of 13 shapes in under 50 ms (T09-027) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
@@ -1238,7 +1238,7 @@ the merge train), nightly (release blocker).
 | `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal, by a drop too, after the question and back by Undo; an alert on a personal board | PR | yes |
 | `e2e:log-line-texts` | SRF-081, T09-029: three rows by pointer without a word of LogQL, Undo; by keys alone with hints at once; every kind of row in both themes and on a phone without a serious fault; on the real server saved, opened again and taken into an alert; at least 20 lines in sight at 1440 × 900, and from the fourth row on the texts scroll; what is looked for is lit. Chromium | PR | yes |
 | `e2e:logs-open` | T09-030: lines at once, wide and on a phone, a text, a label, Clear, an alert with the sentence, no serious fault; on the server a text written before the query is there. Chromium | PR | yes |
-| `e2e:saved-queries` | On the real server: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
+| `e2e:saved-queries` | On the real server, on each query page: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
@@ -2467,3 +2467,4 @@ Meta-testing:
 | 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
 | 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
 | 1.291-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
+| 1.292-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |

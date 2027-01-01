@@ -102,6 +102,7 @@ describe('unit:saved-traces', () => {
     await noDialog();
     await says('first step of a request · Personal');
     expect(p.params().has('q')).toBe(false);
+    p.view.unmount();
     const q = await openPage('traceql', s, FAILED);
     typeIn('traceql', ' ');
     d = await openSave(q.user);
