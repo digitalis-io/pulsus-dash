@@ -56,6 +56,29 @@ there, since an entry can't be changed: whatever answers with a diff masks it ag
 
 A contact point's setting that holds an address under another name, or a hash over one, must be added to `maskAt`.
 
+## Reading it
+
+`store.OrgTx.AuditEntries(ctx, filter, limit)` gives a page, the newest entry first, and whether there are more; `AuditEntry(ctx, at)` gives one entry with its diff. A page has no
+diffs, only whether there is one (`HasDiff`). Nothing is masked or withheld here: whoever answers a person does that.
+
+- **Paging.** An entry's time is its place, since each is strictly after the one before in its organisation. `Before` is the time of the last entry of the page before.
+- **Filters** (`core.AuditFilter`) all hold together. `Changes` and `Kinds` become a set of actions; an action outside `core.AuditActions` is found only without them, or with every kind of change.
+- **`Subject`** is by the thing's own id. **`Resource`** is by kind and uid, and for boards, folders, contact points and saved queries it means the thing **in Shared** that has the uid now,
+  deleted or not: the entries with its id, and of those without an id the ones since it was made, but no `*.uid.free`, which is about the thing before. Without such a thing nothing is found.
+- **The same for everybody** who asks: a Personal area isn't looked into, not even one's own.
+- **After 5 s** a read ends; `store.IsTimeout` tells it.
+
+| Filter | Index, read from its end |
+|---|---|
+| none, or a time | the primary key |
+| change, kind | `audit_events_action`, for each action by itself: a rare one isn't looked for through all others |
+| person, token | `audit_events_actor`, `audit_events_token`; with a change or a kind `audit_events_actor_action`, `audit_events_token_action` for each action |
+| subject, resource | `audit_events_subject`, `audit_events_resource` |
+
+Other filters are checked on the rows found. So a page costs with the months that are kept and the actions asked for, not with the number of entries. Measured with 3 million entries on PostgreSQL 16,
+a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the first read of a new connection took 23 ms and 103 ms. Of 13 months a page reads at most 1,500 blocks (`TestAuditPageCost`;
+`DASH_AUDIT_ROWS` sets the number of entries).
+
 ## A new action
 
 1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
@@ -75,7 +98,7 @@ A contact point's setting that holds an address under another name, or a hash ov
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`.
 
 ## Designs
 

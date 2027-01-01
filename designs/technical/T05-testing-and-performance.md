@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.289-rc · 2027-01-01 |
+| **Version** | 1.290-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1376,6 +1376,10 @@ the merge train), nightly (release blocker).
 | `itest:audit-masks-email` | #992: Contact points with addresses in seven forms, created, changed in one address, and replaced by Jira: none in the audit log, and the chain verifies; `unit:audit-mask` has the places and the queries that stay | PR | yes |
 | `itest:audit-index-migration` | #992: Migration 57 changes no row, stops over its limit, and attaches indexes built month by month; a transaction that stays open holds it up, and others for a moment only | PR | yes |
 | `itest:audit-actions-listed` | #992: An action outside `core.AuditActions` in any test's database fails that test | PR | yes |
+| `itest:audit-filter` | #992: Of 10,000 entries of 5 people exactly what one did with silences, newest first, without the diffs | PR | yes |
+| `itest:audit-filter-model` | #992: 300 random filters and page sizes over two organisations give what the same filter gives in Go, each entry once; uids that passed on, entries without a subject, things in Personal | PR | yes |
+| `itest:audit-entry` | #992: One entry by its time with its diff; none of another organisation or below the floor; a read that waits ends after 5 s | PR | yes |
+| `itest:audit-page-cost`, `bench:pg-audit-filter` | #992: 200,000 entries: a page by each kind of filter, a rare action and far back too, takes at most 50 ms with 13 and with 84 months, and reads at most 1,500 blocks of 13 | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2463,3 +2467,4 @@ Meta-testing:
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
