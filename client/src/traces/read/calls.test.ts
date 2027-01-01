@@ -126,17 +126,16 @@ describe('runs', () => {
   it('where over 100 would be left below a step like ones are folded wherever they stand', () => {
     const r = readSteps(job());
     expect(r.cols.n).toBeGreaterThan(9_000);
-    expect(words(r)).toEqual(
-      [
-        'import orders',
-        '  read file',
-        '  420 × write order',
-        '  check sums',
-        '    840 × SELECT sum',
-        '    840 × SELECT entry',
-        '  send report',
-      ].flatMap((w) => (w === '  420 × write order' ? ['  write orders', `  ${w}`] : [w])),
-    );
+    expect(words(r)).toEqual([
+      'import orders',
+      '  read file',
+      '  write orders',
+      '    420 × write order',
+      '  check sums',
+      '    840 × SELECT sum',
+      '    840 × SELECT entry',
+      '  send report',
+    ]);
   });
 
   it('5,000 steps one inside the other, and 100,000: each has one row', () => {
@@ -145,7 +144,7 @@ describe('runs', () => {
     expect(chain.depth.at(-1)).toBe(4_999);
     const r = asRows(wide());
     const rows = rowsOf(r);
-    expect(words(r)).toEqual(['reprice catalogue', '  4,000 × reprice batch'.replace(',', '')]);
+    expect(words(r)).toEqual(['reprice catalogue', '  4000 × reprice batch']);
     const open = shownRows(rows, new Set([0]));
     expect(open.lines).toHaveLength(100_001);
     expect(open.folded).toBe(0);

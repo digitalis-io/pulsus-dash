@@ -152,4 +152,19 @@ describe('unit:trace-rows', () => {
     expect(widths.length).toBeGreaterThan(0);
     for (const w of widths) expect(w).toBeGreaterThanOrEqual(2);
   });
+
+  it('no line between two rows out of sight, and the word at the foot only where no row stands', () => {
+    const { s, shown, h } = of(large, [0]);
+    const lines = (top: number) =>
+      draw(s, shown, { at: { top, h }, answered: 'answered here' }).ops.filter(
+        (o) => o.op === 'lineTo',
+      ).length;
+    // Five orders in, of 420: only theirs, and the marks of the names.
+    expect(lines(100 * h)).toBeLessThan(80);
+    const r = of(asRows(readSteps(broken())));
+    const word = (height: number) =>
+      draw(r.s, r.shown, { at: { top: 0, h: height }, answered: 'answered here' }).texts;
+    expect(word(24)).toContain('answered here');
+    expect(word(60)).not.toContain('answered here');
+  });
 });

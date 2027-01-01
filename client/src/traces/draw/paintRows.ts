@@ -37,6 +37,8 @@ export interface RowMarks extends Pick<Marks, 'selected' | 'cursor' | 'answered'
 const INDENT = 13;
 const DEEPEST = 0.38;
 const LEFT = 12;
+/** The height of the word at the foot. */
+const FOOT = 14;
 /** A bar is at least so wide: each row has one that can be seen. */
 const LEAST_W = 2;
 
@@ -73,7 +75,8 @@ export function paintRows(
     chosen(c, s, v, m, ink);
   });
   clipped(names, 0, () => {
-    answeredWord(c, s, v, m.answered, ink);
+    // At the foot, once no row stands there.
+    if (topOf(m, m.shown.lines.length) <= h - FOOT) answeredWord(c, s, v, m.answered, ink);
     if (m.cursor !== null) cursor(c, v, m.cursor, ink);
   });
   const { rows, sentence } = s.facts;
@@ -196,16 +199,21 @@ function baton(
   let of = holds(s, v, c, 1, rowOf);
   for (let grid = 2; of.filter(seen).length * 2 > room; grid *= 2) of = holds(s, v, c, grid, rowOf);
 
-  // Hand-overs at one px are one line, from the highest row to the lowest.
+  // Hand-overs at one px are one line, from the highest row to the lowest. One between two rows out of sight isn't drawn: in a
+  // long trace they would be a grey wall.
   const lines = new Map<number, [number, number]>();
   let was = -1;
-  for (const { lane, x } of of) {
-    if (lane >= 0 && was >= 0 && lane !== was) {
+  let wasSeen = false;
+  for (const hold of of) {
+    const { lane, x } = hold;
+    const isSeen = seen(hold);
+    if (lane >= 0 && was >= 0 && lane !== was && (isSeen || wasSeen)) {
       const px = Math.round(x);
       const [a, b] = lines.get(px) ?? [Infinity, -Infinity];
       lines.set(px, [Math.min(a, lane, was), Math.max(b, lane, was)]);
     }
     was = lane;
+    wasSeen = isSeen;
   }
   const crowded = lines.size > CROWDED;
   g.beginPath();
