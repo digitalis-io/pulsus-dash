@@ -46,33 +46,68 @@ func TestSignInThrottle(t *testing.T) {
 	}
 
 	sub("account and address", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
-		for i := range 5 {
-			fail(t, []*Service{a, b}[i%2], fmt.Sprintf("free failure %d", i+1), adaMail, home, "")
+		const nobody = "nobody@example.org"
+		three := func(t *testing.T, email string, from netip.Addr) {
+			t.Helper()
+			for i := range 3 {
+				fail(t, []*Service{a, b}[i%2], fmt.Sprintf("wrong password %d", i+1), email, from, "")
+			}
 		}
-		_, err := signIn(t, b, adaMail, adaPass, home, "")
-		wantWait(t, "the right password after five failures", err, time.Second)
-		_, err = signIn(t, a, " ADA@Example.org", adaPass, home, "")
-		wantWait(t, "the e-mail in another spelling", err, time.Second)
-		for i := range 11 {
-			wait := min(time.Second<<i, 5*time.Minute)
-			clock.add(wait - time.Millisecond)
-			_, err = signIn(t, b, adaMail, adaPass, home, "")
-			wantWait(t, "1 ms early", err, time.Millisecond)
-			clock.add(time.Millisecond)
-			fail(t, a, fmt.Sprintf("after a wait of %v", wait), adaMail, home, "")
+		held := func(what string, left time.Duration) {
+			t.Helper()
+			for _, s := range []*Service{a, b, b} { // from the database, and then from memory
+				for what, x := range map[string][2]string{what: {adaMail, wrong}, what + ", the right password": {adaMail, adaPass}, what + ", another spelling": {" ADA@Example.org", adaPass}, what + ", nobody's e-mail": {nobody, wrong}} {
+					_, err := signIn(t, s, x[0], x[1], home, "")
+					wantWait(t, what, err, left)
+				}
+			}
 		}
+		three(t, adaMail, home)
+		three(t, nobody, home) // nothing tells that there is no such account
+		held("after the third", 15*time.Minute)
 		// Another address and another account go on.
 		mustSignIn(t, b, benMail, benPass)
 		if _, err := signIn(t, b, adaMail, adaPass, addr(1), ""); err != nil {
 			t.Errorf("the account from another address: %v", err)
 		}
+		// Attempts meanwhile make it no longer.
+		clock.add(5 * time.Minute)
+		held("5 minutes later", 10*time.Minute)
+		clock.add(10*time.Minute - time.Millisecond)
+		held("1 ms early", time.Millisecond)
+		clock.add(time.Millisecond)
+		// Then there are three again, and a success clears them.
+		for range 2 {
+			fail(t, a, "when it is over", adaMail, home, "")
+		}
+		mustSignIn(t, b, adaMail, adaPass)
+		three(t, adaMail, home)
+		_, err := signIn(t, a, adaMail, adaPass, home, "")
+		wantWait(t, "three after a success", err, 15*time.Minute)
+	})
+
+	sub("account and address, spread out", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		for range 2 {
+			fail(t, a, "one of two", adaMail, home, "")
+		}
+		clock.add(15 * time.Minute) // after the last one they are forgotten
+		for range 2 {
+			fail(t, b, "one of two more", adaMail, home, "")
+		}
 		clock.add(15*time.Minute - time.Second)
-		fail(t, b, "just before it is forgotten", adaMail, home, "")
-		_, err = signIn(t, a, adaMail, adaPass, home, "")
-		wantWait(t, "then", err, 5*time.Minute)
-		clock.add(15 * time.Minute)
-		for range 5 {
-			fail(t, a, "forgotten 15 min after the last failure", adaMail, home, "")
+		fail(t, a, "the third", adaMail, home, "")
+		_, err := signIn(t, b, adaMail, adaPass, home, "")
+		wantWait(t, "from the third on", err, 15*time.Minute)
+	})
+
+	sub("account and address, IPv6", func(t *testing.T, _ *storetest.TestDB, a, _ *Service, _ *setClock) {
+		for i := range 3 {
+			fail(t, a, "failure", adaMail, netip.MustParseAddr(fmt.Sprintf("2001:db8:0:1::%x", i+1)), "")
+		}
+		_, err := signIn(t, a, adaMail, adaPass, netip.MustParseAddr("2001:db8:0:1:ffff::9"), "")
+		wantWait(t, "another address of the /64", err, 15*time.Minute)
+		if _, err := signIn(t, a, adaMail, adaPass, netip.MustParseAddr("2001:db8:0:2::1"), ""); err != nil {
+			t.Errorf("from the next /64: %v", err)
 		}
 	})
 
@@ -140,8 +175,8 @@ func TestSignInThrottle(t *testing.T) {
 			wg.Wait()
 			return c.Load(), r.Load()
 		}
-		if c, r := attempts(adaMail, func(int) netip.Addr { return home }); c != 5 || r != 45 {
-			t.Errorf("50 guesses at once from one address: %d pass, %d are refused; want 5 and 45", c, r)
+		if c, r := attempts(adaMail, func(int) netip.Addr { return home }); c != 3 || r != 47 {
+			t.Errorf("50 guesses at once from one address: %d pass, %d are refused; want 3 and 47", c, r)
 		}
 		if c, _ := attempts(benMail, addr); c != 50 {
 			t.Errorf("50 guesses from 50 addresses: %d pass", c)
@@ -155,11 +190,11 @@ func TestSignInThrottle(t *testing.T) {
 		counters := func() string {
 			return storetest.QueryString(t, tdb.SuperURL, "SELECT coalesce(string_agg(failures::text, ',' ORDER BY failures), 'none') FROM sign_in_failures")
 		}
-		for range 3 {
+		for range 2 {
 			fail(t, a, "failure", adaMail, home, "")
 		}
-		if got := counters(); got != "3,3,3" {
-			t.Errorf("after three failures: %s", got)
+		if got := counters(); got != "2,2,2" {
+			t.Errorf("after two failures: %s", got)
 		}
 		// Both slots taken and the wait over: no password was looked at.
 		a.gate.wait = time.Millisecond
@@ -167,13 +202,78 @@ func TestSignInThrottle(t *testing.T) {
 		_, err := signIn(t, a, adaMail, adaPass, home, "")
 		wantErr(t, "a full gate", err, ErrBusy)
 		<-a.gate.open
-		if got := counters(); got != "3,3,3" {
-			t.Errorf("after a refusal for want of a slot: %s, want 3,3,3", got)
+		if got := counters(); got != "2,2,2" {
+			t.Errorf("after a refusal for want of a slot: %s, want 2,2,2", got)
 		}
 		// A success clears its account and address, and takes back only itself from the totals.
 		mustSignIn(t, a, adaMail, adaPass)
-		if got := counters(); got != "3,3" {
-			t.Errorf("after a success: %s, want 3,3", got)
+		if got := counters(); got != "2,2" {
+			t.Errorf("after a success: %s, want 2,2", got)
+		}
+	})
+
+	// Three at the same moment, one of which isn't decided: the two others don't hold the pair.
+	sub("the third taken back", func(t *testing.T, _ *storetest.TestDB, a, b *Service, clock *setClock) {
+		for undecided := range 3 {
+			from := addr(undecided)
+			var as []*attempt
+			for range 3 {
+				x, err := a.begin(itestCtx(t), adaMail, from, Device{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				as = append(as, x)
+			}
+			a.takeBack(itestCtx(t), as[undecided], false)
+			fail(t, b, fmt.Sprintf("one more when attempt %d was taken back", undecided+1), adaMail, from, "")
+			_, err := signIn(t, b, adaMail, adaPass, from, "")
+			wantWait(t, "then", err, 15*time.Minute)
+		}
+		// Two are forgotten 15 minutes after they came, also when the third had set its wait already.
+		var as []*attempt
+		for range 3 {
+			x, err := a.begin(itestCtx(t), benMail, home, Device{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			as = append(as, x)
+		}
+		a.takeBack(itestCtx(t), as[0], false)
+		clock.add(15 * time.Minute)
+		for range 2 {
+			fail(t, b, "15 minutes later", benMail, home, "")
+		}
+		if _, err := signIn(t, b, benMail, benPass, home, ""); err != nil {
+			t.Errorf("after two: %v", err)
+		}
+	})
+
+	sub("unlock", func(t *testing.T, tdb *storetest.TestDB, a, b *Service, clock *setClock) {
+		for _, email := range []string{adaMail, benMail} {
+			for range 3 {
+				fail(t, a, "failure", email, home, "")
+			}
+			_, err := signIn(t, a, email, wrong, home, "")
+			wantWait(t, "held", err, 15*time.Minute)
+		}
+		ada, err := b.UserByEmail(itestCtx(t), adaMail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Unlock(itestCtx(t), system, ada, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := signIn(t, b, adaMail, adaPass, home, ""); err != nil {
+			t.Errorf("unlocked: %v", err)
+		}
+		clock.add(5 * time.Second) // what the node that refused remembers
+		if _, err := signIn(t, a, adaMail, adaPass, home, ""); err != nil {
+			t.Errorf("unlocked, on the node that refused: %v", err)
+		}
+		_, err = signIn(t, b, benMail, benPass, home, "")
+		wantWait(t, "somebody else", err, 15*time.Minute-5*time.Second)
+		if got := storetest.QueryString(t, tdb.SuperURL, "SELECT string_agg(actor_kind || ' ' || resource_kind || ' ' || resource_id, ',') FROM audit_events WHERE action = 'user.unlock'"); got != "system user "+ada.ID.String() {
+			t.Errorf("audit: %s", got)
 		}
 	})
 
@@ -181,7 +281,7 @@ func TestSignInThrottle(t *testing.T) {
 		for i := range 100 {
 			fail(t, a, "failure", adaMail, addr(i), "")
 		}
-		for range 5 {
+		for range 3 {
 			fail(t, a, "failure", benMail, home, "")
 		}
 		ada, err := b.UserByEmail(itestCtx(t), adaMail)
@@ -195,7 +295,7 @@ func TestSignInThrottle(t *testing.T) {
 			t.Errorf("after set-password: %v", err)
 		}
 		_, err = signIn(t, a, benMail, benPass, home, "")
-		wantWait(t, "somebody else", err, time.Second)
+		wantWait(t, "somebody else", err, 15*time.Minute)
 		// The counters hold no e-mail and nothing that was typed.
 		if n := storetest.QueryInt(t, tdb.SuperURL, "SELECT count(*) FROM sign_in_failures WHERE octet_length(key) <> 32 OR octet_length(account) <> 32"); n != 0 {
 			t.Errorf("%d counters whose key isn't a hash", n)

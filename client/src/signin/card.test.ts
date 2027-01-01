@@ -2,7 +2,7 @@ import { userEvent } from '@testing-library/user-event';
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signInCard, type Card, type CardOptions } from './card';
-import { text } from './text';
+import { text, waitTime } from './text';
 
 /** The answer of `/auth/password`; `/auth/options` says that all is well unless a test sets it. */
 let answers: Response[] = [];
@@ -96,7 +96,7 @@ describe('unit:sign-in-card', () => {
     const { user } = show();
     await sign(user);
     expect(
-      await screen.findByText('Too many attempts. Try again in 2 s.', {
+      await screen.findByText('Too many wrong passwords. Try again in 2 seconds.', {
         selector: '[aria-hidden]',
       }),
     ).toBeInTheDocument();
@@ -124,7 +124,21 @@ describe('unit:sign-in-card', () => {
     answers = [refuse(429, 'sign_in.throttled', {}, { 'Retry-After': '840' })];
     const { user } = show();
     await sign(user);
-    expect(await screen.findAllByText('Too many attempts. Try again in 14 min.')).toHaveLength(2);
+    expect(
+      await screen.findAllByText('Too many wrong passwords. Try again in 14 minutes.'),
+    ).toHaveLength(2);
+  });
+
+  it('the time never goes up or skips a minute', () => {
+    const said = Array.from({ length: 900 }, (_, i) => waitTime(900 - i));
+    expect([...new Set(said)]).toEqual([
+      ...Array.from({ length: 14 }, (_, i) => `${String(15 - i)} minutes`),
+      '1 minute',
+      ...Array.from({ length: 58 }, (_, i) => `${String(59 - i)} seconds`),
+      '1 second',
+    ]);
+    expect(waitTime(60)).toBe('1 minute');
+    expect(waitTime(61)).toBe('2 minutes');
   });
 
   it('a temporary password: an own one in the same step', async () => {
@@ -172,7 +186,7 @@ describe('unit:sign-in-card', () => {
     [
       'a full server',
       refuse(503, 'sign_in.busy', {}, { 'Retry-After': '2' }),
-      'Many people are signing in. Try again in 2 s.',
+      'Many people are signing in. Try again in 2 seconds.',
     ],
   ])('%s', async (_, answer, said) => {
     if (answer !== undefined) answers = [answer];

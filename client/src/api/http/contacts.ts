@@ -71,7 +71,10 @@ export async function call<T>(
     throw new ApiError('network', 'the BFF could not be reached');
   }
   if (r.response.ok && (r.data !== undefined || r.response.status === 204)) return r.data as T;
-  throw contactError(r.response.status, r.error, conflict);
+  const e = contactError(r.response.status, r.error, conflict);
+  const after = r.response.status === 429 ? r.response.headers.get('Retry-After') : null;
+  if (after !== null) e.detail.hint = { ...e.detail.hint, retryAfter: after };
+  throw e;
 }
 
 const POINT = '/api/dash/v1/alerting/contact-points/{uid}';

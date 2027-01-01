@@ -107,6 +107,7 @@ var AuditActions = []AuditAction{
 	{"user.update", "user", AuditUpdate},
 	{"user.password_reset", "user", AuditUpdate},
 	{"user.password_change", "user", AuditUpdate},
+	{"user.unlock", "user", AuditUpdate},
 	{"user.boards_share", "user", AuditUpdate},
 	{"user.boards_delete", "user", AuditDelete},
 	{"service_account.create", "service_account", AuditCreate},

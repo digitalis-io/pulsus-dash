@@ -128,7 +128,8 @@ export const usersMessages = {
   'users.error.name': 'Enter a name of 1 to 100 characters.',
   'users.error.own': 'Enter your own password.',
   'users.error.ownWrong': 'That isn’t your password.',
-  'users.error.throttled':
+  'users.error.throttled': 'Not done: too many wrong passwords. Try again in {time}.',
+  'users.error.throttledLong':
     'Not done: too many wrong passwords. Wait a few minutes, then try again.',
   'users.error.exists':
     'Somebody has this e-mail already. Look for them in the list, disabled people too.',

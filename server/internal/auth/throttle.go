@@ -8,15 +8,16 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store"
 )
 
-// limit is how one counter holds back: with window 0 the wait doubles from 1 s to 5 min after free failures and
-// is forgotten 15 min after the last one; else nothing passes after free failures until the window ends.
+// limit is how one counter holds back after free failures. With a window nothing passes until the window, which the first
+// failure opens, ends. With a hold nothing passes for that long from the last of them on. Else the wait doubles from 1 s
+// to 5 min. Without a window the failures are forgotten 15 min after the last one: with the hold of 15 min, as it ends.
 type limit struct {
-	free   int64
-	window time.Duration
+	free         int64
+	window, hold time.Duration
 }
 
 var (
-	limitAccountAddress = limit{free: 5}
+	limitAccountAddress = limit{free: 3, hold: 15 * time.Minute}
 	limitDevice         = limit{free: 10}
 	limitAddress        = limit{free: 30, window: 15 * time.Minute}
 	limitAccount        = limit{free: 100, window: time.Hour}
@@ -32,6 +33,8 @@ func (l limit) after(n int64) time.Duration {
 	switch {
 	case l.window > 0 || n < l.free:
 		return 0
+	case l.hold > 0:
+		return l.hold
 	case n-l.free >= 9: // 2^9 s is past maxBackoff
 		return maxBackoff
 	}
@@ -70,13 +73,17 @@ func (l limit) count(c store.FailureCounter, now time.Time) store.FailureCounter
 	return c
 }
 
-// takeBack removes one attempt counted at at. The wait it set goes too, unless a later attempt has set its own.
+// takeBack removes one attempt counted at at. The wait it set goes too, unless a later attempt has set its own. A hold goes
+// whichever of its attempts is taken back, since too few are left for it.
 func (l limit) takeBack(c, counted store.FailureCounter, at time.Time) store.FailureCounter {
 	if c.Failures <= 0 || !c.First.Equal(counted.First) { // forgotten or cleared since
 		return c
 	}
 	c.Failures--
-	if l.window == 0 && c.Next.Equal(counted.Next) {
+	switch {
+	case l.hold > 0:
+		c.Next = c.Next.Add(l.after(c.Failures) - l.after(c.Failures+1))
+	case l.window == 0 && c.Next.Equal(counted.Next):
 		c.Next = at
 	}
 	return c

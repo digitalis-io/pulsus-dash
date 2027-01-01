@@ -41,7 +41,9 @@ For another name, a lower role or disabling anybody else you aren't asked. The f
 browser open, or has stolen your session, but doesn't know your password can't give themselves or others access. What your role allows otherwise they can do until the session ends: if that may have
 happened, change your password, which ends it everywhere, and have the audit log looked through.
 
-Wrong passwords count like failed sign-ins: after a few you have to wait.
+Wrong passwords count like failed sign-ins: after too many you have to wait, and the dialog says for how long.
+
+**Somebody has to wait after three wrong passwords?** It is over after 15 minutes. To let them in earlier give them a new temporary password, or, if they know theirs, have whoever runs the server run [`users unlock`](../operations/sign-in.md#the-commands).
 
 ## When a password was replaced
 

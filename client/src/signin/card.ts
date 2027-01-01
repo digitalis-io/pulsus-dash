@@ -7,7 +7,7 @@ import { cx } from '../kit/cx';
 import { StateEncoding } from '../theme/stateEncoding';
 import { options, signIn, type Answer } from './answers';
 import styles from './signin.module.css';
-import { say, text, weak } from './text';
+import { say, text, waitTime, weak } from './text';
 
 export interface CardOptions {
   readonly title?: string;
@@ -159,11 +159,7 @@ export function signInCard(o: CardOptions): Card {
     const end = Date.now() + seconds * 1000;
     const now = (): string => {
       const left = Math.max(1, Math.ceil((end - Date.now()) / 1000));
-      const time =
-        left > 90
-          ? say(text.minutes, { n: String(Math.ceil(left / 60)) })
-          : say(text.seconds, { n: String(left) });
-      return say(text[why], { time });
+      return say(text[why], { time: waitTime(left) });
     };
     const seen = h('span', { 'aria-hidden': 'true' }, now());
     const all = document.createDocumentFragment();

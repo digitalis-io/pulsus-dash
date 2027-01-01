@@ -4,6 +4,7 @@ import { UserChangedError } from '../../api/users';
 import { isApiError, type Role } from '../../api/types';
 import { t } from '../../i18n/t';
 import { tu, type UsersMessageId } from '../../i18n/messages.users';
+import { waitTime } from '../../signin/text';
 
 export const ROLES: readonly Role[] = ['viewer', 'responder', 'editor', 'admin'];
 export const roleName = (r: Role): string => t(`role.${r}`);
@@ -102,7 +103,12 @@ export function plainRefusal(e: unknown, password: boolean): Refusal {
   if (!isApiError(e)) return form('users.error.other');
   // Before the kind: too many wrong passwords are a 429, which has none of its own.
   if (e.detail.hint?.['reason'] === 'sign_in.busy') return form('users.error.busy');
-  if (e.detail.hint?.['reason'] === 'sign_in.throttled') return form('users.error.throttled');
+  if (e.detail.hint?.['reason'] === 'sign_in.throttled') {
+    const after = Number(e.detail.hint['retryAfter']);
+    return after > 0
+      ? { at: 'form', text: tu('users.error.throttled', { time: waitTime(after) }) }
+      : form('users.error.throttledLong');
+  }
   switch (e.kind) {
     case 'invalid': {
       const key = e.fields[0]?.messageKey;

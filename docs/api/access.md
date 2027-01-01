@@ -323,8 +323,8 @@ What to know about a session:
 | 503 | `sign_in.busy` | Too many people are signing in. Wait for `Retry-After` seconds |
 | 503 | `sign_in.trusted_proxies` | The server isn't set up for signing in: tell whoever runs it |
 
-**Don't repeat a failed sign-in in a loop.** After 5 failures for one account from one address each further try has to
-wait, longer each time, up to 5 minutes. After 30 failures in 15 minutes, for any accounts, the address is
+**Don't repeat a failed sign-in in a loop.** After 3 failures for one account from one address nothing more is
+accepted for the two for 15 minutes, not even the right password. Tries meanwhile don't make it longer. After 30 failures in 15 minutes, for any accounts, the address is
 shut out until the 15 minutes are over, and that can hit other people behind the same address.
 
 ### What ends a session early

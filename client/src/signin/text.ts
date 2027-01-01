@@ -11,10 +11,12 @@ export const text = {
   noEmail: 'Enter your e-mail.',
   noPassword: 'Enter your password.',
   wrong: 'E-mail or password is wrong.',
-  wait: 'Too many attempts. Try again in {time}.',
+  wait: 'Too many wrong passwords. Try again in {time}.',
   many: 'Many people are signing in. Try again in {time}.',
-  seconds: '{n} s',
-  minutes: '{n} min',
+  second: '1 second',
+  seconds: '{n} seconds',
+  minute: '1 minute',
+  minutes: '{n} minutes',
   away: 'The server can’t be reached. Try again in a moment.',
   proxies: 'Sign-in isn’t set up on this server yet: server.trusted_proxies is missing.',
   origin:
@@ -75,4 +77,13 @@ export const weak: Readonly<Record<string, string>> = {
 
 export function say(s: string, values: Readonly<Record<string, string>>): string {
   return s.replace(/\{(\w+)\}/g, (whole, k: string) => values[k] ?? whole);
+}
+
+/** How long to wait: whole minutes, never too few, and seconds in the last one. Counted down it only gets shorter. */
+export function waitTime(seconds: number): string {
+  const [n, one, many] =
+    seconds < 60
+      ? [Math.ceil(seconds), text.second, text.seconds]
+      : [Math.ceil(seconds / 60), text.minute, text.minutes];
+  return n === 1 ? one : say(many, { n: String(n) });
 }

@@ -32,7 +32,9 @@ whether sign-in is required, and every transaction and the alerting lease hold t
    database doesn't answer, for 60. Then nobody knows, which is 503 and never 401.
 4. **Guesses are counted before the password is checked**, in the database, for all nodes: per account and address, per
    address, and per account. A browser the user has signed in on has a counter of its own instead, so wrong
-   passwords tried elsewhere don't make it wait. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
+   passwords tried elsewhere don't make it wait. *(2027-01-01:)* After the third wrong password for an account from an address the two together are refused for 15 minutes from
+   then on. While they are, the right password MUST be refused with the same answer, an e-mail that nobody has MUST be treated alike, and attempts MUST NOT make it
+   longer, or a colleague at a shared address could be kept out without a pause. Fewer are forgotten 15 minutes after the last one. A command clears an account's counters. No node lets anyone sign in without `server.trusted_proxies`, since behind a proxy that it doesn't
    know all clients share one address, and one of them could shut out all.
 5. **Password hashes and sessions are reached only through definer functions** (T11-027). A session is opened only with
    the version of the password that was checked.
@@ -100,7 +102,7 @@ A second factor stays the provider's (ENT-011).
 - A server of the release before the roles admits administrators only while sign-in is on.
 - A permission holds for the whole organisation until there are grants (#391). Personal areas are closed to every role by a filter
   in the SQL, not by a permission.
-- A client behind an address shared by many can use up that address for 15 minutes. Browsers known there go on.
+- A client behind an address shared by many can use up that address for 15 minutes, and three wrong passwords every 15 minutes keep one account out there. Browsers known there go on.
 - **Promised:** somebody who has signed in on a browser in the last 180 days, and whose browser has a tag, gets in there with the right
   password, whoever tries that account from wherever.
 - **Not promised:** somebody on a new browser may have to wait up to an hour while their account is under attack, and some tens of
@@ -122,7 +124,7 @@ A second factor stays the provider's (ENT-011).
 |---|---|
 | OIDC only (T06-022 as it was) | No sign-in without a provider, which most first installations don't have |
 | Signed tokens instead of session rows | A sign-out or a disabling wouldn't hold until they run out |
-| Lock an account after some failures | Anyone who knows an e-mail could lock its owner out |
+| Lock an account after some failures, wherever they come from | Anyone who knows an e-mail could lock its owner out |
 | Counters in each process | They multiply with the nodes and are forgotten at a restart |
 | The switch in the configuration | Nodes would differ, and an old release would ignore it |
 | Hand the shared Personal area to the first administrator | It holds everybody's boards: some would be private to the wrong person |
