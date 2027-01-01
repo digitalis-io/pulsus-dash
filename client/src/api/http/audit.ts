@@ -1,7 +1,16 @@
 /** The routes of the audit log (#992) for `HttpApi`, loaded with its page. */
 import type { Client } from 'openapi-fetch';
-import type { AuditApi, AuditEntry, AuditFilter, AuditList, AuditWindow } from '../audit';
+import {
+  isWholeExport,
+  type AuditApi,
+  type AuditEntry,
+  type AuditFilter,
+  type AuditFormat,
+  type AuditList,
+  type AuditWindow,
+} from '../audit';
 import type { paths } from '../gen/schema';
+import { ApiError } from '../types';
 import { call, sig } from './contacts';
 
 const ROUTE = '/api/dash/v1/audit';
@@ -27,9 +36,27 @@ export class HttpAudit implements AuditApi {
     );
   }
 
-  exportHref(f: AuditFilter, w: AuditWindow, format: 'csv' | 'jsonl'): string {
-    const q = new URLSearchParams({ format });
-    for (const [k, v] of Object.entries(query(f, w))) q.append(k, String(v));
-    return `${ROUTE}/export?${q.toString()}`;
+  async export(
+    f: AuditFilter,
+    w: AuditWindow,
+    format: AuditFormat,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const cut = new ApiError('network', 'the export was broken off', {
+      detail: { hint: { reason: 'cut' } },
+    });
+    const body = await call(() =>
+      this.client.GET(`${ROUTE}/export`, {
+        params: { query: { ...query(f, w), format } },
+        parseAs: 'stream',
+        ...sig(signal),
+      }),
+    );
+    // The browser holds the file, on its disk when it is large.
+    const file = await new Response(body).blob().catch((e: unknown) => {
+      throw signal?.aborted === true ? e : cut;
+    });
+    if (!(await isWholeExport(file, format))) throw cut;
+    return file;
   }
 }

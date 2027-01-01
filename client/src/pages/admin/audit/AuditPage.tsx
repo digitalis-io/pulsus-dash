@@ -2,10 +2,9 @@
  * The audit log (ENT-018, #992), for administrators: who changed what, newest first and by day, within the time of the header.
  * The filters and the entry that is open are in the address (`useAuditParams`).
  */
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, type JSX } from 'react';
 import type { AuditEntry, AuditFilter } from '../../../api/audit';
-import { ApiError } from '../../../api/types';
 import { useApi, useSession } from '../../../app/providers';
 import { formatDate, formatMoment } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
@@ -26,12 +25,10 @@ import rows from '../../shared/history/Rows.module.css';
 import styles from './Audit.module.css';
 import { AuditFilters } from './AuditFilters';
 import { AuditRow, type AuditContext } from './AuditRows';
-import { tau, thing } from './auditText';
+import { reasonOf, tau, thing } from './auditText';
+import { useAuditExport } from './useAuditExport';
 
 const timeOf = (e: AuditEntry): number => Date.parse(e.at);
-const isSlow = (e: Error | null): boolean =>
-  e instanceof ApiError &&
-  (e.detail as { hint?: { reason?: unknown } } | undefined)?.hint?.reason === 'audit.slow';
 
 export function AuditPage(): JSX.Element {
   usePageTitle(t('nav.audit'));
@@ -45,11 +42,7 @@ export function AuditPage(): JSX.Element {
   const filter: AuditFilter = chosen;
   const heading = useId();
   const { fromMs, toMs } = w;
-  const half = useQuery({
-    queryKey: ['auditApi'],
-    queryFn: () => api.audit(),
-    staleTime: Infinity,
-  });
+  const exporting = useAuditExport();
   const q = useInfiniteQuery({
     queryKey: ['audit', filter, fromMs, toMs],
     initialPageParam: undefined as string | undefined,
@@ -80,7 +73,7 @@ export function AuditPage(): JSX.Element {
     <LoadFailed
       load={{ busy: q.isFetching, again: q.errorUpdateCount > 1, retry: () => void refetch() }}
     >
-      {tau(isSlow(q.error) ? 'slow' : read === undefined ? 'failed' : 'old')}
+      {tau(reasonOf(q.error) === 'audit.slow' ? 'slow' : read === undefined ? 'failed' : 'old')}
     </LoadFailed>
   );
   const context: AuditContext = {
@@ -110,12 +103,13 @@ export function AuditPage(): JSX.Element {
         set={context.filter}
         nameOf={nameOf}
         hasPeople={canSignOut}
-        exportHref={
-          half.data === undefined
-            ? null
-            : (format) => half.data.exportHref(filter, { fromMs, toMs }, format)
-        }
+        isExporting={exporting.isBusy}
+        onExport={(format) => void exporting.run(filter, { fromMs, toMs }, format)}
+        onStop={exporting.stop}
       />
+      <p role="status" className={cx(pages['muted'], styles['said'])}>
+        {exporting.said}
+      </p>
       {!canSignOut && <p className={cx(pages['muted'])}>{tau('signInOff')}</p>}
       {q.isError && !q.isFetchNextPageError && failed}
       {read === undefined ? (

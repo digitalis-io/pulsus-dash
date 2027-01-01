@@ -164,6 +164,14 @@ export const auditMessages = {
   export: 'Export',
   'export.csv': 'As a table (CSV)',
   'export.jsonl': 'As lines of JSON',
+  'export.stop': 'Stop exporting',
+  'export.busyHere': 'Exporting… Stay on this page until the file is saved.',
+  'export.done': 'Saved as {name}.',
+  'export.stopped': 'Stopped. No file was saved.',
+  'export.cut':
+    'The export was broken off, so no file was saved. Export again, or choose a shorter time.',
+  'export.busy': 'Somebody else is exporting now. Try again in a minute.',
+  'export.failed': 'The audit log can’t be exported now.',
 
   'empty.filtered': 'Nobody did this between {from} and {to}',
   empty: 'Nothing was changed between {from} and {to}',

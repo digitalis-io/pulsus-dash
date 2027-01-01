@@ -11,6 +11,7 @@ import { useApi, useSession } from '../../app/providers';
 import { invalidateMoved } from '../../boards/queries';
 import { formatDate, formatMoment, formatTime } from '../../i18n/format';
 import { tu } from '../../i18n/messages.users';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
@@ -19,6 +20,7 @@ import { Menu, MenuItem, MenuSection } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import { StateEncoding } from '../../theme/stateEncoding';
+import { useToAudit } from '../shared/useToAudit';
 import { relativeTime } from '../alerts/shared/relativeTime';
 import pages from '../pages.module.css';
 import { UserDialogs, type UserDialog } from './UserDialogs';
@@ -91,6 +93,7 @@ function RowMenu(p: { user: User; onOpen: (d: UserDialog) => void }): JSX.Elemen
   const { user } = p;
   const { kept } = user;
   const label = tu('users.actions', { name: user.name });
+  const audit = useToAudit();
   const open = (kind: Exclude<UserDialog['kind'], 'add'>) => (): void => {
     p.onOpen({ kind, user });
   };
@@ -108,6 +111,17 @@ function RowMenu(p: { user: User; onOpen: (d: UserDialog) => void }): JSX.Elemen
           <MenuItem id="edit" icon={<Icon name="pencil" />} onAction={open('edit')}>
             {tu('users.edit')}
           </MenuItem>
+          {audit !== null && (
+            <MenuItem
+              id="audit"
+              icon={<Icon name="scroll-text" />}
+              onAction={() => {
+                audit.go({ actor: user.id });
+              }}
+            >
+              {t('admin.audit.show')}
+            </MenuItem>
+          )}
           <MenuSection
             {...(kept === undefined
               ? { 'aria-label': label }

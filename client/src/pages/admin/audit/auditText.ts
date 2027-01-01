@@ -3,6 +3,7 @@
  * part. A diff mostly has the new values only, so a sentence says "is now", and "from … to …" only where it has both.
  */
 import type { AuditEntry } from '../../../api/audit';
+import { ApiError } from '../../../api/types';
 import { formatMoment } from '../../../i18n/format';
 import { auditActions, auditMessages, auditThings } from '../../../i18n/messages.audit';
 import { fill, t, type MessageId } from '../../../i18n/t';
@@ -11,6 +12,13 @@ import type { When } from '../../shared/history/changeText';
 export type AuditTextId = keyof typeof auditMessages;
 export const tau = (id: AuditTextId, values?: Readonly<Record<string, string | number>>): string =>
   fill(auditMessages[id], values);
+
+/** The `hint.reason` of a refusal, or ''. */
+export function reasonOf(e: unknown): string {
+  const detail = e instanceof ApiError ? e.detail : undefined;
+  const reason = (detail as { hint?: { reason?: unknown } } | undefined)?.hint?.reason;
+  return typeof reason === 'string' ? reason : '';
+}
 
 const own = <V>(of: Readonly<Record<string, V>>, key: string): V | undefined =>
   Object.hasOwn(of, key) ? of[key] : undefined;

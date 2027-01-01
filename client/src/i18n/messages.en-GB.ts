@@ -1220,6 +1220,7 @@ export const messages = {
   'admin.identity': 'Identity',
   'admin.audit': 'Who changed what, and when.',
   'admin.audit.open': 'Open the audit log',
+  'admin.audit.show': 'Show in the audit log',
   'admin.noIdentity': 'Sign-in is not configured',
 
   // A page for some roles (#60).

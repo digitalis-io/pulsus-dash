@@ -16,8 +16,11 @@ import { useCan } from '../../../app/can';
 import { preloadRoute } from '../../../app/routeModules';
 import { useApi, useSession } from '../../../app/providers';
 import { invalidateMoved } from '../../../boards/queries';
+import { usePersonal } from '../../../boards/usePersonal';
 import { formatDate } from '../../../i18n/format';
+import { t } from '../../../i18n/t';
 import { Button } from '../../../kit/Button';
+import { ButtonLink } from '../../../kit/ButtonLink';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import { LoadFailed } from '../../../kit/LoadFailed';
@@ -33,6 +36,7 @@ import pages from '../../pages.module.css';
 import { byDay, dayNames } from '../../shared/history/days';
 import { Older } from '../../shared/history/Parts';
 import rows from '../../shared/history/Rows.module.css';
+import { useToAudit } from '../../shared/useToAudit';
 import { listed, tbh } from '../../shared/history/text';
 import { rowsOf, timeOf, writtenInPersonal, type Span } from './fold';
 import styles from './History.module.css';
@@ -146,6 +150,8 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
   /** Set when it was opened from a list: then the board opens as from there, at its saved time. */
   const cameBy: unknown = here.state;
   const self = useSession().user.id;
+  const audit = useToAudit();
+  const isPersonal = usePersonal(tenant, uid);
   const heading = useId();
   /** The runs that are open, by a version that is in them: a run may grow at either end. */
   const [runs, setRuns] = useState<ReadonlySet<number>>(new Set());
@@ -265,22 +271,31 @@ export function HistoryPage({ uid, tenant }: { readonly uid: string; readonly te
     <div className={cx(pages['page'], rows['room'], styles['page'])}>
       <div className={cx(styles['bar'])}>
         <p className={cx(styles['say'])}>{tbh(head.deleted ? 'deleted' : 'about')}</p>
-        {!head.deleted && (
-          <Button
-            onHoverStart={() => {
-              preloadRoute('board');
-            }}
-            onPress={() => {
-              void navigate(
-                { pathname: `/t/${tenant}/board/${uid}`, search: address },
-                { state: cameBy },
-              );
-            }}
-          >
-            <Icon name="layout-dashboard" />
-            {tbh('open')}
-          </Button>
-        )}
+        <div className={cx(styles['ways'])}>
+          {/* Of what is in Personal the log tells nothing. */}
+          {audit !== null && isPersonal === false && (
+            <ButtonLink to={audit.to({ resource: `board:${uid}` })}>
+              <Icon name="scroll-text" />
+              {t('admin.audit.show')}
+            </ButtonLink>
+          )}
+          {!head.deleted && (
+            <Button
+              onHoverStart={() => {
+                preloadRoute('board');
+              }}
+              onPress={() => {
+                void navigate(
+                  { pathname: `/t/${tenant}/board/${uid}`, search: address },
+                  { state: cameBy },
+                );
+              }}
+            >
+              <Icon name="layout-dashboard" />
+              {tbh('open')}
+            </Button>
+          )}
+        </div>
       </div>
       {isOld && (
         <div ref={notice} className={cx(styles['old'])}>

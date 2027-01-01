@@ -5,6 +5,7 @@ import type {
   AuditChange,
   AuditEntry,
   AuditFilter,
+  AuditFormat,
   AuditList,
   AuditWindow,
 } from '../audit';
@@ -321,10 +322,13 @@ export class StubAudit implements AuditApi {
       : Promise.resolve(e);
   }
 
-  exportHref(f: AuditFilter, w: AuditWindow, format: 'csv' | 'jsonl'): string {
-    const lines = this.chosen(f, w).map((e) =>
-      format === 'csv' ? `${e.at},${e.action}` : JSON.stringify(e),
-    );
-    return `data:text/plain,${encodeURIComponent(lines.join('\n'))}`;
+  export(f: AuditFilter, w: AuditWindow, format: AuditFormat): Promise<Blob> {
+    const all = this.chosen(f, w);
+    const n = String(all.length);
+    const lines =
+      format === 'csv'
+        ? ['id,time,action', ...all.map((e) => `${e.id},${e.at},${e.action}`), `end,${n},`]
+        : [...all.map((e) => JSON.stringify(e)), `{"end":true,"entries":${n}}`];
+    return Promise.resolve(new Blob([`${lines.join('\n')}\n`], { type: 'text/plain' }));
   }
 }

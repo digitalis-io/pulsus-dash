@@ -18,6 +18,16 @@ export type AuditAction = S['AuditAction'];
 export type AuditChange = S['AuditChange'];
 export type AuditKind = S['AuditKind'];
 
+const END: Readonly<Record<AuditFormat, RegExp>> = {
+  csv: /^end,\d+,*$/,
+  jsonl: /^\{"end":true,"entries":\d+\}$/,
+};
+/** Both forms end with a line that says so. Not every way from the server shows that the connection was cut. */
+export async function isWholeExport(file: Blob, format: AuditFormat): Promise<boolean> {
+  const tail = await file.slice(-200).text();
+  return END[format].test(tail.trimEnd().split('\n').at(-1) ?? '');
+}
+
 /** What to leave; all of it holds together, and what is '' leaves everything. */
 export interface AuditFilter {
   /** The id of a user or a service account, and of an access token. */
@@ -29,6 +39,8 @@ export interface AuditFilter {
   readonly resource: string;
   readonly subject: string;
 }
+
+export type AuditFormat = 'csv' | 'jsonl';
 
 /** From `fromMs` on, before `toMs`. */
 export interface AuditWindow {
@@ -42,6 +54,9 @@ export interface AuditApi {
   list(f: AuditFilter, w: AuditWindow, before?: string, signal?: AbortSignal): Promise<AuditList>;
   /** With its `diff`. */
   entry(id: string, signal?: AbortSignal): Promise<AuditEntry>;
-  /** The address of the file with all of them. */
-  exportHref(f: AuditFilter, w: AuditWindow, format: 'csv' | 'jsonl'): string;
+  /**
+   * The file with all of them, and only a whole one. Errors besides: `network` with the hint `cut` when it was broken off, and
+   * the hint `audit.export.busy` while the server writes another.
+   */
+  export(f: AuditFilter, w: AuditWindow, format: AuditFormat, signal?: AbortSignal): Promise<Blob>;
 }

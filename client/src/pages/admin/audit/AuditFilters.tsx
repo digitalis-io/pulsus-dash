@@ -1,8 +1,8 @@
 /** The row over the audit log: who, what kind of change and of what, the one thing or token that is chosen, and the export. */
 import { useQuery } from '@tanstack/react-query';
-import type { JSX } from 'react';
+import { useRef, type JSX } from 'react';
 import { MenuTrigger } from 'react-aria-components';
-import type { AuditChange, AuditFilter, AuditKind } from '../../../api/audit';
+import type { AuditChange, AuditFilter, AuditFormat, AuditKind } from '../../../api/audit';
 import { useApi } from '../../../app/providers';
 import { auditChanges, auditKinds } from '../../../i18n/messages.audit';
 import { Bar, ChipRow } from '../../../kit/Bar';
@@ -41,15 +41,20 @@ export function AuditFilters({
   set,
   nameOf,
   hasPeople,
-  exportHref,
+  isExporting,
+  onExport,
+  onStop,
 }: {
   readonly filter: AuditFilter;
   readonly set: (p: Partial<AuditFilter>) => void;
   /** The name of somebody, a token or a thing, as the entries that are there have it. */
   readonly nameOf: (what: 'actor' | 'token' | 'thing') => string | undefined;
   readonly hasPeople: boolean;
-  readonly exportHref: ((format: 'csv' | 'jsonl') => string) | null;
+  readonly isExporting: boolean;
+  readonly onExport: (format: AuditFormat) => void;
+  readonly onStop: () => void;
 }): JSX.Element {
+  const exportButton = useRef<HTMLButtonElement>(null);
   const people = usePeople(hasPeople);
   const isListed = f.actor === '' || people.some((p) => p.id === f.actor);
   const any = { id: ALL, label: tau('all') } as const;
@@ -122,21 +127,40 @@ export function AuditFilters({
         </ChipRow>
       }
       actions={
-        <MenuTrigger>
-          <Button isDisabled={exportHref === null}>
-            {tau('export')}
-            <Icon name="chevron-down" />
-          </Button>
-          <Popover placement="bottom end">
-            <Menu aria-label={tau('export')}>
-              {(['csv', 'jsonl'] as const).map((format) => (
-                <MenuItem key={format} id={format} href={exportHref?.(format) ?? ''} download>
-                  {tau(`export.${format}`)}
-                </MenuItem>
-              ))}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+        <>
+          {isExporting && (
+            <Button
+              onPress={() => {
+                // This button goes.
+                exportButton.current?.focus();
+                onStop();
+              }}
+            >
+              {tau('export.stop')}
+            </Button>
+          )}
+          <MenuTrigger>
+            <Button ref={exportButton} isPending={isExporting}>
+              {tau('export')}
+              <Icon name="chevron-down" />
+            </Button>
+            <Popover placement="bottom end">
+              <Menu aria-label={tau('export')}>
+                {(['csv', 'jsonl'] as const).map((format) => (
+                  <MenuItem
+                    key={format}
+                    id={format}
+                    onAction={() => {
+                      onExport(format);
+                    }}
+                  >
+                    {tau(`export.${format}`)}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        </>
       }
     />
   );

@@ -6,6 +6,7 @@ import type { Role } from '../../api/types';
 import { formatDate, formatTime } from '../../i18n/format';
 import { tk } from '../../i18n/messages.tokens';
 import { tu } from '../../i18n/messages.users';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { Icon } from '../../kit/Icon';
@@ -14,6 +15,7 @@ import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { initials } from '../../shell/UserMenu';
 import { StateEncoding } from '../../theme/stateEncoding';
+import { useToAudit } from '../shared/useToAudit';
 import { isLive, recognise, statusOf, usedAt } from './tokensModel';
 import { RoleTag } from './UserParts';
 import { roleName } from './usersModel';
@@ -160,6 +162,7 @@ export function TokenCells({
   onRevoke,
 }: At & { readonly token: Token; readonly onRevoke: (t: Token) => void }): JSX.Element {
   const label = tu('users.actions', { name: token.name });
+  const audit = useToAudit();
   return (
     <>
       <td className={cx(styles['colRole'])}>
@@ -172,20 +175,33 @@ export function TokenCells({
         <LastUsed token={token} now={now} zone={zone} />
       </td>
       <td className={cx(styles['colMenu'])}>
-        {isLive(token, now) && (
+        {(isLive(token, now) || audit !== null) && (
           <MenuTrigger>
             <IconButton icon="ellipsis" aria-label={label} />
             <Popover placement="bottom end">
               <Menu aria-label={label}>
-                <MenuItem
-                  id="revoke"
-                  icon={<Icon name="x" />}
-                  onAction={() => {
-                    onRevoke(token);
-                  }}
-                >
-                  {tk('tokens.revoke')}
-                </MenuItem>
+                {audit !== null && (
+                  <MenuItem
+                    id="audit"
+                    icon={<Icon name="scroll-text" />}
+                    onAction={() => {
+                      audit.go({ token: token.id });
+                    }}
+                  >
+                    {t('admin.audit.show')}
+                  </MenuItem>
+                )}
+                {isLive(token, now) && (
+                  <MenuItem
+                    id="revoke"
+                    icon={<Icon name="x" />}
+                    onAction={() => {
+                      onRevoke(token);
+                    }}
+                  >
+                    {tk('tokens.revoke')}
+                  </MenuItem>
+                )}
               </Menu>
             </Popover>
           </MenuTrigger>

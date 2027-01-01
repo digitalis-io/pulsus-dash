@@ -13,6 +13,7 @@ import { ta } from '../../alerts/t';
 import type { AlertRule } from '../../api/types';
 import { useApi } from '../../app/providers';
 import { formatDate, formatTime } from '../../i18n/format';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { IconButton } from '../../kit/IconButton';
@@ -21,6 +22,7 @@ import { Popover } from '../../kit/Popover';
 import { useTimeContext } from '../../state/useTimeContext';
 import { isApplePlatform } from '../../theme/platform';
 import { StateEncoding } from '../../theme/stateEncoding';
+import { useToAudit } from '../shared/useToAudit';
 import styles from './Alerts.module.css';
 import { LinkChip } from './RulesPage';
 import { SilenceButton } from './silences/SilenceButton';
@@ -101,6 +103,7 @@ export function RuleEditorHead(p: {
   readonly onDelete: () => void;
 }): JSX.Element {
   const { head } = p;
+  const audit = useToAudit();
   return (
     <div className={cx(styles['editorHead'])}>
       <LinkChip count={p.linkCount} />
@@ -139,6 +142,16 @@ export function RuleEditorHead(p: {
               >
                 {ta(head.paused ? 'alerts.editor.resume' : 'alerts.editor.pause')}
               </MenuItem>
+              {audit !== null && (
+                <MenuItem
+                  id="audit"
+                  onAction={() => {
+                    audit.go({ resource: `alert_rule:${head.uid}` });
+                  }}
+                >
+                  {t('admin.audit.show')}
+                </MenuItem>
+              )}
               <MenuItem id="delete" isDisabled={p.deleteOff} onAction={p.onDelete}>
                 {ta('alerts.editor.delete')}
               </MenuItem>
