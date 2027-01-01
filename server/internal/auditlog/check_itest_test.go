@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -59,6 +60,10 @@ func (e *gatherEnv) checkAll(part int) core.AuditCheck {
 	}
 	if err != nil {
 		e.t.Fatal(err)
+	}
+	// All parts put together are the same.
+	if c, err := s.AuditCheckAll(context.Background(), rc); err != nil || c.Checked != all.Checked || c.Start != all.Start || !c.Next.IsZero() || !reflect.DeepEqual(c.Broken, all.Broken) || c.Checked > 0 && (c.Hash == nil || !c.From.Equal(all.From) || c.To.Before(c.From)) {
+		e.t.Errorf("all parts: %+v, %v, want %+v", c, err, all)
 	}
 	return all
 }
