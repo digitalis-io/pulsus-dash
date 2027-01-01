@@ -149,7 +149,12 @@ const Row = memo(function Row(p: RowProps) {
               <AreaGlyph personal={personal} />
               {/* A long one is cut in the middle: the area and the folder itself say most. */}
               {node.parent.kind === 'folder' && (
-                <span className={cx(styles['lead'])}>{`${placeText(node.parent.parent)} / `}</span>
+                <span
+                  className={cx(
+                    styles['lead'],
+                    node.parent.parent.kind === 'area' && styles['area'],
+                  )}
+                >{`${placeText(node.parent.parent)} / `}</span>
               )}
               <span className={cx(styles['last'])}>{node.parent.title}</span>
             </Link>

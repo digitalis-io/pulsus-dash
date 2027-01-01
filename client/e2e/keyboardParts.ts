@@ -9,12 +9,12 @@ export const KEYBOARD_PARTS = ['K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K7', 'K8', '
 export type KeyboardPart = (typeof KEYBOARD_PARTS)[number];
 
 /**
- * The parts in the single test's loop order (before #130 split it): L1–L22, L23 L34 L35 and L24 on
+ * The parts in the single test's loop order (before #130 split it): L1–L22, L34 L35 and L24 on
  * two b-1 panels, L24 on the other two b-1 panels, L24 b-3 b-2, L25–L26, L27, L28–L33. K7 is the
  * second half of K4 (plan §3.5's split of `kbd-c`); K6 is the second half of K3, split inside L24
  * b-1 when K3 neared its 30-minute timeout. K8 is the second half of K2: the panel editor's Style
  * section (#411), split off when its controls took K2 past its 30-minute timeout. K9 has the pages and the dialog of
- * silences, which would take K1 near its own.
+ * silences, and the other pages of alerts (L20b–L20e), which would make K1 the longest; K8 has L23 for K3's sake.
  */
 export const SINGLE_TEST_ORDER: readonly KeyboardPart[] = [
   'K1',

@@ -351,15 +351,15 @@ clipboard stub and the fixed clock), in parallel and in any CI shard:
 
 | Part | Tags | Loops |
 |---|---|---|
-| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L20b (the Rules room and the rule editor, #528), L22 (`shellLoops`, with `chrome()` for L20) |
+| K1 shell and chart frames | `@kbd @kbd-a` | L1–L19, L21, L20, L22 (`shellLoops`, with `chrome()` for L20) |
 | K2 panel editor | `@kbd @kbd-a` | L27, without the Style and Overrides sections |
-| K8 panel editor Style section | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted; then the Overrides section (#565): drained empty and with an override of every property, its card menu and matchers scripted |
-| K3 board list, log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L23, L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
+| K8 panel editor Style section, board list | `@kbd @kbd-a` | L27's Style section (#411, `e2e/keyboardStyle.ts`) on b-3's line panel Edge p99: drains of the section alone from a fresh editor and from the states that show more controls (bars, Connect below, a right axis), then each Scale and Gradient option and trigger name, then each Tooltip Mode and Sort option (#583), scripted; then the Overrides section (#565): drained empty and with an override of every property, its card menu and matchers scripted; then L23 |
+| K3 log panels, Inspector and b-1 view tools 1 | `@kbd @kbd-b` | L34 (the board log panels, #67), L35 (the Inspector on b-1, #192), L24 on b-1's Request rate and Error ratio (their tools and their full screen and menu drains) |
 | K6 b-1 view tools 2 | `@kbd @kbd-b` | L37 (#877): folders three deep, the row menus and the way back; L24 on b-1's Errors and Request latency, and the b-1 View drain; then L27's legend colours (#888): the table that a small preview's Legend table opens, and every swatch of a line chart of twelve series, in the editor and on the board |
 | K4 b-3 and b-2 view tools, PromQL | `@kbd @kbd-c` | L24 on b-3 and b-2; L32, with every field in the rows of a query's functions and what it opens (`promqlLoop`) |
 | K7 toolbar, edit layout | `@kbd @kbd-c` | L25, L26 |
 | K5 guard, sections, variables, filters, LogQL | `@kbd` | L28–L31, L33 (`logqlLoop`) |
-| K9 silences | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. K1's drain of an alert's page leaves the dialog to it. The dialog is one state wherever it was opened, and what is done to a silence is one control whatever its reason (`keyboardCoverage.ts`) |
+| K9 silences, alerts | `@kbd @kbd-a` | L36 (`e2e/keyboardSilences.ts`): an alert is silenced and the silence ended, one for every week is planned with the calendar; then every control of the list, the page and the dialog. Then L20b–L20e (`alertLoops`): the Rules room and the rule editor (#528), the contact points, the routing and the history. The dialog is one state wherever it was opened, and what is done to a silence is one control whatever its reason (`keyboardCoverage.ts`) |
 
 A part that passes writes what it collected, operated and visited to
 `test-results/keyboard-coverage/<project>-K<n>.json` (`PartCoverage` in `e2e/keyboardParts.ts`;

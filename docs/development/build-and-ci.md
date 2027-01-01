@@ -998,7 +998,7 @@ runs in `rest` until it is added.
 Two long parts in one job contend for its four vCPUs (K3 and K4 together hit the old 20-minute part
 timeout in drains), so each keyboard shard holds the two halves of one part. K4 was split from K7 at
 the L24/L25 boundary for that reason (#130 plan 6). K3 was split from K6 inside L24 b-1 when K3
-alone neared its 30-minute timeout: K3 keeps L23, L34, L35 and b-1's first two panels, and K6 takes
+alone neared its 30-minute timeout: K3 keeps L34, L35 and b-1's first two panels, and K6 takes
 the other two panels and the b-1 View drain.
 
 #### E2E timeouts

@@ -145,7 +145,8 @@ export function script(page: Page, h: KeyboardHarness, elsewhere?: string) {
     if (!inside) return false;
     for (const arrow of ['ArrowRight', 'ArrowLeft']) {
       for (let j = 0; j < 8; j++) {
-        await press(arrow);
+        // On the way only: each option is still to be chosen by a key of its own.
+        await press(arrow, { moves: true });
         if (await at()) return true;
       }
     }

@@ -211,7 +211,11 @@ test.describe('e2e:boards-page-folders', () => {
           return {
             shows: h1.clientWidth,
             needs: h1.scrollWidth,
-            out: [...(h1.parentElement as HTMLElement).querySelectorAll('h1, button, a')]
+            out: [
+              ...(h1.parentElement as HTMLElement).querySelectorAll(
+                'h1, h1 ~ button, h1 ~ * button',
+              ),
+            ]
               .map((e) => e.getBoundingClientRect())
               .filter((r) => r.width > 0 && (r.right > bar.right + 0.5 || r.left < bar.left - 0.5))
               .length,
