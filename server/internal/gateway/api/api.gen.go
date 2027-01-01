@@ -9780,7 +9780,7 @@ type ListName struct {
 	// Uses Queries on shared boards that name it; 0 without the right to read boards
 	Uses int64 `json:"uses"`
 
-	// Values A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Values Of a label, where they were counted
 	Values *ListCount `json:"values,omitempty"`
 }
 
@@ -9807,7 +9807,7 @@ type ListNamesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	// Page A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines
@@ -9876,7 +9876,7 @@ type ListReason string
 type ListValue struct {
 	Checked bool `json:"checked"`
 
-	// Count A number that is exact, about right, or a lower bound. Where nothing is known the number is left out.
+	// Count Of what `counted` says. Left out where nobody counted: ask with `only`
 	Count *ListCount `json:"count,omitempty"`
 
 	// Label In a search through all labels
@@ -9922,7 +9922,7 @@ type ListValuesRequest struct {
 	// Only These alone, whether the list is whole or not. Not with `find` or `after`
 	Only *[]string `json:"only,omitempty"`
 
-	// Page A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged
+	// Page A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged
 	Page *string `json:"page,omitempty"`
 
 	// Query traceql: a `{ … }`; logql: the query, for fields of its lines

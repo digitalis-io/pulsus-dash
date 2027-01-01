@@ -37,8 +37,8 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
-| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` and `metrics` | 20 s |
-| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | not yet: 400 `lists.not_yet` | |
+| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` | 20 s |
+| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | `ListValuesResponse`; so far `promql` | 20 s; a search in one label 48 s with its waiting |
 | `GET /api/dash/v1/prom/start` | `tenant`, `want` (`metrics` or `labels`) | `PromStartMetrics` or `PromStartLabels` ([Lists](#lists-of-the-promql-page-t07-036)) | 20 s |
 | `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
 | `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
@@ -1751,25 +1751,34 @@ Refusals, all before any read: 400 with the place in the body (`/matchers/2/valu
 
 ### Lists of any size (T07-041)
 
-`POST …/lists/names` (`internal/gateway/lists.go`, `listkeep.go`, `listmetrics.go`; why it is so: [ADR-0103](../../designs/adr/0103-lists-of-any-size-stay-on-the-server.md)). How to use it is in
-[the API guide](../api/queries.md#lists-of-any-size). So far it has the metrics; `lists/values` and the other languages follow. The reads go the way of the section above, with these rules in addition:
+`POST …/lists/{names,values}` (`internal/gateway/lists.go`, `listkeep.go`, `listlong.go`, `listmetrics.go`, `listlabels.go`, `listvalues.go`; why it is so: [ADR-0103](../../designs/adr/0103-lists-of-any-size-stay-on-the-server.md)). How to use it is in
+[the API guide](../api/queries.md#lists-of-any-size). So far they have the lists of PromQL; the other languages follow. The reads go the way of the section above, with these rules in addition:
 
 | Matter | Rule |
 |---|---|
 | Time | `from` down and `to` up to whole hours, over 7 days to whole days (UTC). PulsusDB gets the end a minute earlier, or it would take the next hour too |
 | Kept | each read 5 minutes, or 30 when it took over 2 s; then up to an hour while it is read anew, and a list is made from what is kept, in milliseconds. An answer that the source calls a part doesn't push out a whole one. `as_of` says since when. The list of the hour before stands in for a new hour, as `reading` or `slow`. |
 | Pages | `next` has the last entry's place in the order, and a name made from all entries of its list. Lists of more than a page are in a store of their own, 16 MiB a tenant binding and 32 MiB in all, where lists with the same entries share them. Where the list isn't kept, as at another server or after many others, the page goes on behind that place in the list at hand; `changed: true` says so unless it has the same entries. No affinity is needed, but with it the pages are of one list |
-| Names of all metrics | one read of 10,001. After 10 s it goes on by itself, for a minute in all, in the place that it has; one at a time for a tenant on each server. Who waits gets what is known, `reason: slow`. Without that turn it ends and is tried again a minute later |
+| Names of all metrics, or of all labels | one read, of 10,001 metrics. After 10 s it goes on by itself, for a minute in all, if it gets a long place beside its own: one at a time for a tenant on each server, metrics before labels, and not while a search waits. Who waits gets what is known, `reason: slow`. Without that turn it ends and is tried again a minute later |
 | Everything else | 10 s, and it ends with the last who waits. Types and numbers are read one after the other beside the names, in 11 s together; what isn't there then is in `missing` |
+| Values of a label | one read of 1,001, 10 s. None for a label that a read has shown to have more, for the same filters, in the 6 hours after, where the time contains the one that was read or has moved on with the clock |
+| Searches among values | one read by a pattern, of those that begin with the text a second one if over 1,000 were found; 20 s for both. Each needs one of the long places, half of the tenant's places of these lists (2 of 4), waits up to 20 s for it in turn, and then runs to its end, whoever waits. A `page` of one person or token has one at a time |
+| A label that is too slow | two different texts that ran into the 20 s make a pause as below for every text in it, for its filters and whatever the time range; then one text is tried |
+| Numbers | of values of labels, of metrics of values: up to twelve reads a request, one after the other, 2 s each. After one that took over a second none for a minute, then two, four … |
+| A text in all labels | steps of twelve reads of 2 s, two at once. A label whose reads were late is passed over, and one that is late now is the end |
 | Pause | after a read that was late (504, 503 `timeout`, or our own time) or refused (422): 1 minute, 2, 4 … 60, for the same tenant binding, scope, kind of access, hours, matchers and text. A good read ends it. `retry` passes it, once a minute for everybody, counted from when that read is sent. To other routes that share a read it is the source's own error. A lost connection, 429 and other errors make none, and are answered as errors |
 | Uses | of shared boards, for who holds `board.read`, else 0 |
-| Memory | the store of the section above; the pauses are in one of their own with 4,096 a tenant binding, for 3 hours |
+| Memory | the store of the section above; the pauses are in one of their own with 4,096 a tenant binding, for 3 hours, and so are the labels with very many values, for 6. The sample is with the tables of [facets](#facets-and-joins-t07-037) |
 
 **What is in the list.** Under 10,000 metrics all of them, with type, help and number of series by two more reads that everybody shares; a search is done here. Above that the first 10,000 by name, the 10,000 largest of now and those of shared boards, `listed: some`; a
 search asks PulsusDB by a pattern, and when that is refused, as above 200,000 metrics it always is, looks up the text as a whole name. The entries at hand that fit are given either way.
 
-**For an operator.** A tenant's reads for all these lists stay within a quarter of `pulsusdb.tenant_concurrency`, and one of them may last a minute. With three servers that is three times as much, and each server learns of a late source by itself.
-PulsusDB may work on a read after PulsusIX has given it up, until its own `PULSUS_QUERY_TIMEOUT`. The debug record is `list_names`, with numbers only.
+**Labels and values that can't be listed whole.** The sample is one read of the series of up to 150 metrics, evenly over the names, of the last day: of at most 20 series each where there are enough, else of up to 500, else of up to 50,000, and 20,000 series together, at least one metric. Labels and
+examples of values come from its series that fit the filters. A label is marked as one with very many values when a read was cut, or when the sample has 200 on at least half as many series; the latter is a guess, and such a label is read all the same. Beside these stand labels and values that queries of shared
+boards ask for (`=`, or `=~` with plain alternatives), until a read shows that they aren't there.
+
+**For an operator.** A tenant's reads for all these lists stay within a quarter of `pulsusdb.tenant_concurrency`, and half of these, at least one, may be long. With three servers that is three times as much, and each server learns of a late source by itself: six long reads at once, six late texts before a label rests, each list read three times.
+PulsusDB may work on a read after PulsusIX has given it up, until its own `PULSUS_QUERY_TIMEOUT`. The debug records are `list_names` and `list_values`, with numbers only.
 
 ### Facets and joins (T07-037)
 

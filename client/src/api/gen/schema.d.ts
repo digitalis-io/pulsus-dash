@@ -2396,8 +2396,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List metrics, of any number, page by page
-         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). Served so far: `lang: promql` with `what: metrics`; anything else is 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
+         * List metrics or labels, of any number, page by page
+         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). For labels `only` also counts their values, up to twelve labels a request, and as long as PulsusDB is quick. Served so far: `lang: promql`; the others are 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
          */
         post: operations["postListNames"];
         delete?: never;
@@ -2416,8 +2416,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * List the values of a label (being built)
-         * @description The form is settled, the answers come with the next version: until then a request that is in order is 400 `lists.not_yet`. Use prom/label-heads, prom/values, query/logql/field-values and traces/tag/{tag}/values meanwhile (T07-041). Hand-written handler; excluded from server generation.
+         * List the values of a label, or look for one in all labels
+         * @description Up to 1,000 values are a whole list. Of a label with more there are a few examples and what shared boards ask for (`reason: many`), and `find` asks PulsusDB, for up to 20 seconds. Two texts that were too slow close the label to such searches for a while. `only` says how many metrics have each of up to twelve values. Without `of`, `find` goes through all labels by name, a step at a time. With `metric` all is counted in that metric's series of the last day of the time. Of the searches of one `page` only the newest waits; the one that it replaces is 429 with the reason `superseded` (T07-041). Served so far: `lang: promql`. Hand-written handler; excluded from server generation.
          */
         post: operations["postListValues"];
         delete?: never;
@@ -4115,7 +4115,7 @@ export interface components {
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            /** @description A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
         ListValuesRequest: {
@@ -4150,7 +4150,7 @@ export interface components {
              * @default false
              */
             retry: boolean;
-            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            /** @description A random text of the page that asks. Of searches among values with the same one, by the same person or token, one runs and only the newest waits; the one that it replaces is 429 `superseded`. Without it nothing is replaced. Never logged */
             page?: string;
         };
         /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
@@ -4209,6 +4209,7 @@ export interface components {
             uses: number;
             /** @description false: known from boards, or from what there is now, and not looked up in this time range */
             checked: boolean;
+            /** @description Of a label, where they were counted */
             values?: components["schemas"]["ListCount"];
             /** @description Of a label: it has over 1,000 values, or probably so */
             many: boolean;
@@ -4260,6 +4261,7 @@ export interface components {
             /** Format: int64 */
             uses: number;
             checked: boolean;
+            /** @description Of what `counted` says. Left out where nobody counted: ask with `only` */
             count?: components["schemas"]["ListCount"];
         };
         ListValuesResponse: {

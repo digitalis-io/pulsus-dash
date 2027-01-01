@@ -14,6 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb"
+	promplan "github.com/digitalis-io/pulsus-dash/server/internal/pulsusdb/prom"
 	"github.com/digitalis-io/pulsus-dash/server/internal/pulsusfake/listgen"
 )
 
@@ -712,6 +713,66 @@ func TestListsHonest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A sample is of small metrics, evenly; where there are few, of larger ones, and never of more series than a read may have.
+func TestSampleOf(t *testing.T) {
+	counts := func(n int, series int64) map[string]int64 {
+		out := map[string]int64{"ALERTS": 1}
+		for i := range n {
+			out[fmt.Sprintf("m%05d", i)] = series
+		}
+		return out
+	}
+	with := func(m map[string]int64, name string, series int64) map[string]int64 { m[name] = series; return m }
+	for name, c := range map[string]struct {
+		names  []string
+		counts map[string]int64
+		all    bool
+		want   int
+		first  string
+	}{
+		"small ones":                     {nil, counts(1500, 20), true, 150, "m00000"},
+		"few small ones":                 {nil, counts(100, 20), true, 100, "m00000"},
+		"of up to 500, 20,000 together":  {nil, counts(1500, 500), true, 35, "m00000"},
+		"larger ones":                    {nil, counts(1500, 9000), true, 2, "m00000"},
+		"the smallest of large ones":     {nil, with(counts(5, 50_000), "small", 30_000), true, 1, "small"},
+		"none that is small enough":      {nil, counts(1500, 50_001), true, 0, ""},
+		"uncounted, as all are counted":  {[]string{"x"}, counts(1, 20), true, 1, "m00000"},
+		"uncounted, no larger than 9000": {[]string{"a", "b"}, counts(1, 9000), false, 2, "a"},
+		"nothing known":                  {[]string{"a"}, nil, false, 0, ""},
+	} {
+		got := sampleOf(c.names, c.counts, c.all)
+		if len(got) != c.want || c.want > 0 && got[0] != c.first {
+			t.Errorf("%s: %d, %v", name, len(got), got[:min(3, len(got))])
+		}
+	}
+}
+
+// For which times a label that has very many values in one is taken to have them, and for which that is sure.
+func TestKnownMany(t *testing.T) {
+	v := visitLists(t, listgen.Small(), listgen.Options{})
+	const h = 3_600_000
+	none, _ := promplan.ReadMatchers(nil, nil)
+	in := func(from, to int64) *listAsk {
+		rc := &core.RequestCtx{Tenant: core.TenantCtx{Binding: v.binding}}
+		return &listAsk{promAsk: v.a.prom.listAsking(rc, none, stretch{from * h, to * h}), window: stretch{from * h, to * h}}
+	}
+	in(100, 102).learnMany("x")
+	for _, c := range []struct {
+		from, to     int64
+		many, surely bool
+	}{{100, 102, true, true}, {90, 110, true, true}, {101, 103, true, false}, {106, 108, true, false}, {107, 109, false, false}, {100, 101, false, false}, {98, 101, false, false}, {101, 102, false, false}, {10, 12, false, false}} {
+		if many, surely := in(c.from, c.to).knownMany("x"); many != c.many || surely != c.surely {
+			t.Errorf("%d to %d: %v, %v", c.from, c.to, many, surely)
+		}
+	}
+	if many, _ := in(100, 102).knownMany("y"); many {
+		t.Error("another label")
+	}
+	if v.later(6 * time.Hour); func() bool { many, _ := in(100, 102).knownMany("x"); return many }() {
+		t.Error("after six hours")
 	}
 }
 

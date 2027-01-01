@@ -184,7 +184,7 @@ func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPla
 // onceIn is once with the answers of k.
 func (q *promAsk) onceIn(ctx context.Context, k *keptReads, key string, age time.Duration, inPlace bool, f func(context.Context) (found, error)) (any, time.Time, error) {
 	if q.paced {
-		return q.listRead(ctx, k, key, age, inPlace, false, f)
+		return q.listRead(ctx, k, key, age, listWay{outside: !inPlace}, f)
 	}
 	if v, at, ok := k.get(key, age); ok {
 		return v, at, nil

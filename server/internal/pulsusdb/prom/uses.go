@@ -22,25 +22,31 @@ const (
 
 var guesses = []string{anyName, "1m", "1"}
 
-// Uses are the metrics and the labels that the query of a board names, each once: a label in a matcher, by or on. The
-// query may be a variable's, label_values(…). Of a text that can't be read there are none.
-func Uses(text string) (metrics, names []string) {
-	m, l := map[string]bool{}, map[string]bool{}
+// LabelValue is a value of a label.
+type LabelValue struct{ Label, Value string }
+
+// Uses are the metrics, the labels and the values that the query of a board names, each once: a label in a matcher, by or on; a value
+// that a matcher asks for as it is, or as one of several (a|b). The query may be a variable's, label_values(…). Of a text that can't be read there are none.
+func Uses(text string) (metrics, names []string, values []LabelValue) {
+	m, l, v := map[string]bool{}, map[string]bool{}, map[LabelValue]bool{}
 	if q, err := varquery.Parse("promql", text); err == nil {
 		l[q.Label] = true
 		text = q.Selector
 	}
 	if expr := parseWithAny(text); expr != nil {
-		collect(expr, m, l)
+		collect(expr, m, l, v)
 	}
 	for _, x := range []map[string]bool{m, l} {
 		maps.DeleteFunc(x, func(n string, _ bool) bool { return n == "" || strings.Contains(n, anyName) })
 	}
 	delete(l, metricName)
-	return slices.Collect(maps.Keys(m)), slices.Collect(maps.Keys(l))
+	maps.DeleteFunc(v, func(x LabelValue, _ bool) bool {
+		return x.Value == "" || x.Label == metricName || strings.Contains(x.Value, anyName) || strings.Contains(x.Label, anyName)
+	})
+	return slices.Collect(maps.Keys(m)), slices.Collect(maps.Keys(l)), slices.Collect(maps.Keys(v))
 }
 
-func collect(expr parser.Expr, metrics, names map[string]bool) {
+func collect(expr parser.Expr, metrics, names map[string]bool, values map[LabelValue]bool) {
 	add := func(ls []string) {
 		for _, n := range ls {
 			names[n] = true
@@ -54,6 +60,14 @@ func collect(expr parser.Expr, metrics, names map[string]bool) {
 					metrics[m.Value] = true
 				}
 				names[m.Name] = true
+				switch m.Type {
+				case labels.MatchEqual:
+					values[LabelValue{m.Name, m.Value}] = true
+				case labels.MatchRegexp:
+					for _, x := range m.SetMatches() {
+						values[LabelValue{m.Name, x}] = true
+					}
+				}
 			}
 		case *parser.AggregateExpr:
 			if !v.Without {

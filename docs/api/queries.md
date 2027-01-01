@@ -287,7 +287,7 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 
 ## Lists of any size
 
-`lists/names` lists the metrics, however many there are, a page at a time. Those that shared boards use come first, then the largest:
+`lists/names` lists the metrics or the labels, and `lists/values` the values of a label, however many there are, a page at a time. Those that shared boards use come first, then the largest:
 
 ```sh
 jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to, limit: 1}' |
@@ -326,6 +326,7 @@ ask '{only: ["http_requests_total", "gone_total"]}' | jq -c '{listed, names: [.i
 | `some` | `slow` | PulsusDB didn't answer in time. Ask again at `retry_at` |
 | `some` | `refused` | the search was too much for PulsusDB. Filter by a label with `matchers`, or look for the whole name |
 | `some` | `reading` | only with `wait: false`: nothing was read for this answer |
+| `some` | `many` | of values: there are over 1,000, or as many were found. Look for a longer part |
 
 A program that needs a complete list must check for `all`; HTTP 200 alone doesn't say so.
 
@@ -339,7 +340,43 @@ A program that needs a complete list must check for `all`; HTTP 200 alone doesn'
 - `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
 - `matchers` and `filters` are those of the next section, and `metric` is short for a matcher of the name.
 
-Labels and values, and the same for logs and traces, come later under the same two addresses; until then they are refused with `lists.not_yet`.
+**Labels** are the same with `what: "labels"`. `many: true` marks one that has over 1,000 values, or probably so. How many values labels have is read only for those in `only`, twelve at a time:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "labels", from: $from, to: $to, only: ["job", "pod"]}' |
+  api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {name, values, many}'
+```
+
+```json
+{"name":"job","values":{"n":14,"is":"exact"},"many":false}
+{"name":"pod","values":{"n":1001,"is":"at_least"},"many":true}
+```
+
+Where PulsusDB can't list the labels in time, they are those of a sample of metrics (`basis.of: sample`, and `basis.looked_at` metrics) and those on shared boards.
+
+**Values** of a label come from `lists/values`:
+
+```sh
+VALUES="$PULSUSIX/api/dash/v1/lists/values?tenant=default"
+ask() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", from: $from, to: $to} + '"$1" |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @-; }
+ask '{of: {name: "job"}}' | jq -c '[.items[].value]'
+ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].value]}'
+```
+
+```json
+["api", "checkout"]
+{"listed": "all", "found": ["checkout-7c9f", "checkout-b21d"]}
+```
+
+- Up to 1,000 values are a whole list. With more, `reason` is `many`, and the items are examples from a sample and what shared boards ask for (`checked: false`). Look for a part of three letters or more with `find`.
+- `find` may take 20 seconds, and wait as long for its turn. What a source can't do in that time is `slow`. After two such texts the label rests, for everybody, until `retry_at`; other labels don't. A whole answer for "joh" also answers "john", without a read.
+- **While somebody types,** send the same random `page` with each text: one search runs, the newest text is next, and the ones between are refused with 429 and `hint.reason` `superseded`. A program that wants all its answers leaves `page` out.
+- `only` counts the metrics that have each value (`counted: metrics`), twelve at a time and while PulsusDB is quick; an item without `count` wasn't counted. A value that isn't in a `listed: all` answer isn't there.
+- Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. `reason: slow` ends it: look in one label then.
+- With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part.
+
+Logs and traces come later under the same two addresses; until then they are refused with `lists.not_yet`.
 
 ## Finding metrics, labels and values
 

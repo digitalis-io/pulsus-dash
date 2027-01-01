@@ -185,6 +185,7 @@ type flight struct {
 	waiting int
 	cancel  context.CancelFunc
 	alone   chan struct{} // closed: it goes on by itself, and nobody waits for it
+	stays   bool          // it goes on to its end, whoever waits
 }
 
 // errGoesOn is for who waits for a run that goes on by itself: what it finds is kept.
@@ -222,7 +223,7 @@ func (g *flights) do(ctx context.Context, key string, deadline time.Duration, wo
 	case <-ctx.Done():
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if f.waiting--; f.waiting == 0 && !closed(f.alone) {
+		if f.waiting--; f.waiting == 0 && !f.stays && !closed(f.alone) {
 			f.cancel()
 			g.forget(key, f) // who comes now starts anew
 		}
@@ -237,6 +238,25 @@ func (g *flights) goOn(key string) {
 	if f := g.m[key]; f != nil && !closed(f.alone) {
 		close(f.alone)
 	}
+}
+
+// stay lets the run under key go on to its end when nobody waits for it any more. Those who do go on waiting.
+func (g *flights) stay(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if f := g.m[key]; f != nil {
+		f.stays = true
+	}
+}
+
+// over is closed when the run under key has ended; nil: there is none.
+func (g *flights) over(key string) <-chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if f := g.m[key]; f != nil {
+		return f.done
+	}
+	return nil
 }
 
 func closed(c chan struct{}) bool {
