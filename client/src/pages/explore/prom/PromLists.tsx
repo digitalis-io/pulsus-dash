@@ -44,7 +44,7 @@ import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
-import { listNote } from '../browse/listWords';
+import { leftOf, listNote } from '../browse/listWords';
 import { Columns, useColumnTab } from '../browse/QueryFrame';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
@@ -627,6 +627,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               others={others}
               nOthers={isMetric ? without(looked.base, ownNames) : null}
               onMore={looked.more}
+              nMore={isMetric && !isSearch ? 0 : leftOf(looked)}
               note={isMetric && !isSearch ? null : isBroad ? null : listNote(looked)}
               isLooking={isSearch && !looked.isAnswered}
               lent={lent}

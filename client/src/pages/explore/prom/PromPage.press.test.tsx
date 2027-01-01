@@ -329,13 +329,19 @@ describe('unit:prom-page-press several presses', () => {
   it('a type that isn’t read yet is waited for', async () => {
     let go: () => void = () => undefined;
     const { api } = listApi({
-      startMetrics: async (t, s) => {
+      names: async (t, a, s) => {
+        if (a.what === 'labels' || a.only === undefined) return stubPromBrowse.names(t, a, s);
         await new Promise<void>((r) => {
           go = r;
         });
-        const m = await stubPromBrowse.startMetrics(t, s);
-        const one = { name: 'jobs_done', type: 'counter', help: '', unit: '', series: 2, uses: 0 };
-        return { ...m, metrics: [...m.metrics, one as (typeof m.metrics)[number]] };
+        const one = {
+          name: 'jobs_done',
+          type: 'counter',
+          uses: 0,
+          checked: true,
+          many: false,
+        } as const;
+        return { items: [one], listed: 'all', minFind: 1, missing: [] };
       },
     });
     const p = await openProm('jobs_done', { api });

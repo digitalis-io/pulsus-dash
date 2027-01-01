@@ -225,8 +225,7 @@ function values(
       .map(([value]) => ({ label, value })),
   );
   const next = from + STEP < names.length ? { next: String(from + STEP) } : {};
-  const { after: _, ...first } = a;
-  return { ...pageOf(all, first, (x) => x.value), ...next };
+  return { ...pageOf(all, { ...a, after: '0' }, (x) => x.value), ...next };
 }
 interface Counted {
   readonly uses: number;

@@ -52,6 +52,8 @@ export interface LabelsTrayProps {
   readonly nOthers: ListCount | null;
   /** Further ones: of `labels` before there is a metric, else of the others. */
   readonly onMore: () => void;
+  /** How many they are, as far as they aren't listed; null: nobody knows. */
+  readonly nMore: number | null;
   /** Labels that another metric can lend. */
   readonly lent: readonly Lent[];
   /** How many `labels` there are, and all that there are when these are fewer. */
@@ -374,6 +376,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
         about={words}
         row={row}
         empty={empty}
+        nMore={p.nMore}
         onMore={b.named.length === 0 || open || words !== '' ? p.onMore : undefined}
         onSight={(seen) => {
           onSight([...pinned, ...seen].flatMap((x) => (x.what === 'label' ? [nameOf(x.l)] : [])));

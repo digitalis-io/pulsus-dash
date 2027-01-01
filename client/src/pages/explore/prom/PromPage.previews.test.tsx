@@ -175,6 +175,7 @@ describe('unit:prom-page-previews', () => {
     await press('function', /^histogram_quantile, /);
     const open = await row('metric', / without these$/);
     await rested();
+    await rested();
     lists.previews.mockClear();
     fireEvent.click(open);
     await rested();

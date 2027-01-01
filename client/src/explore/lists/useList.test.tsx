@@ -235,7 +235,7 @@ describe('unit:use-list with words', () => {
     const gone: string[] = [];
     const { looked } = at((a, signal) => {
       if (a.find === undefined) return Promise.resolve(some(['b']));
-      signal.addEventListener('abort', () => gone.push(a.find ?? ''));
+      if (a.wait !== false) signal.addEventListener('abort', () => gone.push(a.find ?? ''));
       return new Promise((r) => setTimeout(r, a.find === 'far' ? 800 : 50, page([`${a.find}1`])));
     });
     const h = looked();
@@ -248,6 +248,21 @@ describe('unit:use-list with words', () => {
     expect(h.result.current).toMatchObject({ rows: [], state: 'reading' });
     await rest(1_000);
     expect(h.result.current.rows.map((x) => x.name)).toEqual(['zeb1']);
+  });
+
+  it('while somebody types no further page of the text before is read', async () => {
+    const { looked, asks } = at((a) => Promise.resolve(some([`${a.find ?? 'a'}${a.after ?? ''}`])));
+    const h = looked('ab');
+    await rest(REST_MS + 50);
+    expect(h.result.current.hasMore).toBe(true);
+    const n = asks().length;
+    h.rerender({ words: 'abc' });
+    expect(h.result.current.hasMore).toBe(false);
+    act(() => {
+      h.result.current.more();
+    });
+    await rest(50);
+    expect(asks()).toHaveLength(n);
   });
 
   it('too few letters for many: nothing is sent, and it says so', async () => {

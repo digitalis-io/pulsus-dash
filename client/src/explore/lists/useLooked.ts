@@ -35,6 +35,7 @@ export interface Look<T, R> {
   readonly alike?: (term: string) => readonly string[];
 }
 
+const nothing = (): void => undefined;
 /** Rows for each of the other words. */
 const MOST_ALIKE = 200;
 
@@ -68,7 +69,9 @@ export function useLooked<K extends ListAsk['kind'], R>(
       };
     },
   });
-  const more = others.length === 0 ? undefined : also.data;
+  const nOthers = others.length;
+  const { isPending } = also;
+  const more = nOthers === 0 ? undefined : also.data;
 
   // What was found of this list stays while another text is looked for: each row is tried by the words as they are now.
   const about = keyOf(s, 'list', ask).join('|');
@@ -95,12 +98,16 @@ export function useLooked<K extends ListAsk['kind'], R>(
     const view = { ...found, rows, base };
     const end: ListState = rows.length === 0 ? 'none' : 'all';
     if (base.isHere) return { ...view, state: end, isHere: true, isAnswered: true };
-    if (!isRested || !asks) return { ...view, state: 'reading', isHere: false, isAnswered: false };
+    // What there is further is of the text before.
+    if (!isRested || !asks) {
+      const still = { hasMore: false, more: nothing, isHere: false, isAnswered: false };
+      return { ...view, ...still, state: 'reading', total: null };
+    }
     if (isShort) {
       const state = base.state === 'all' ? 'some' : base.state;
       return { ...view, state, isHere: false, isAnswered: true, minFind: base.minFind };
     }
-    const isAnswered = found.isAnswered && (others.length === 0 || !also.isPending);
+    const isAnswered = found.isAnswered && (nOthers === 0 || !isPending);
     const isCut = more?.isCut === true;
     const isHere = found.isHere && !isCut;
     const state = !isAnswered
@@ -113,8 +120,5 @@ export function useLooked<K extends ListAsk['kind'], R>(
             ? 'some'
             : 'all';
     return { ...view, state, isHere, isAnswered };
-  }, [
-    ...[base, found, pool, about, more, also.isPending, others.length],
-    ...[words, rested, pick, asks, isShort],
-  ]);
+  }, [base, found, pool, about, more, nOthers, isPending, words, rested, pick, asks, isShort]);
 }

@@ -266,7 +266,10 @@ describe('unit:prom-lists', () => {
     search('metric', 'latency');
     expect(rows('metric')[0]).toBe('http_request_duration_seconds, histogram');
     search('metric', 'nothing like this');
-    expect(card('metric')).toHaveTextContent('No metric has “nothing like this” in its name.');
+    // That is only said once the source has looked.
+    await waitFor(() => {
+      expect(card('metric')).toHaveTextContent('No metric has “nothing like this” in its name.');
+    });
   });
 
   it('the chosen metric is on top with what is known of it, then its family', async () => {
@@ -335,12 +338,13 @@ describe('unit:prom-lists', () => {
     const p = await openProm(undefined, { api });
     search('value', 'node-3');
     await waitFor(() => {
-      expect(card('value')).toHaveTextContent('Looked in 6 of 14 labels.');
+      expect(card('value')).toHaveTextContent('Not all labels have been looked in.');
     });
     await press('value', 'Look further');
     await press('value', /^node node-3/);
     await waitText(p, '{node="node-3"}');
-    expect(lists.values.mock.calls.map((c) => c[1].after)).toEqual([0, 6]);
+    const steps = lists.values.mock.calls.filter((c) => c[1].find === 'node-3');
+    expect(steps.map((c) => c[1].after)).toEqual([undefined, '6']);
   });
 
   it('functions that don’t fit are dim and say why, behind those that do', async () => {

@@ -8,9 +8,7 @@ export interface ListNote {
   readonly onRetry?: () => void;
 }
 
-export function listNote(
-  v: Pick<ListView<unknown>, 'state' | 'minFind' | 'retry' | 'rows'>,
-): ListNote | null {
+export function listNote(v: Omit<ListView<unknown>, 'pages'>): ListNote | null {
   switch (v.state) {
     case 'some':
       return { text: tq(v.minFind === 3 ? 'list.some.3' : 'list.some') };
@@ -30,6 +28,10 @@ export function listNote(
       return null;
   }
 }
+
+/** How many rows a list has beside those at hand; null: nobody knows. */
+export const leftOf = (v: Omit<ListView<unknown>, 'pages'>): number | null =>
+  !v.hasMore ? 0 : v.total?.is === 'exact' ? Math.max(0, v.total.n - v.rows.length) : null;
 
 /** A number as it is: “1,000+” where it is the least. */
 export const countWords = (c: ListCount): string =>

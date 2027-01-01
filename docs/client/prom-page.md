@@ -4,6 +4,19 @@ Metrics, labels, values and functions beside each other, and the PromQL text tha
 [T09 §4.9](../../designs/technical/T09-query-editors.md#49-promql-without-its-language-the-text-is-the-only-query)). The first part of this page is about the
 page itself, the second about the reader and the edits, plain TypeScript in `client/src/editor/lang/promql/` without React, the editor or any request.
 
+## Lists of any size
+
+`explore/lists/` reads the lists of [T07-041](../../designs/technical/T07-scene-query-planner.md) for any query page (SRF-091). The server says what a list is; the page never makes one look whole that isn't.
+
+- **`useList(scope, ask, { find, enabled })`** gives the rows so far, `more()` for the next hundred, and `state`: `all`, `none`, `some`, `many` (over 1,000 values, these are examples), `reading`, `slow`, `refused`, `busy`, `failed`. At most 1,000 rows; then `some`. `isHere`: everything there is stands in `rows`. With `enabled: false`, as for a folded column or a phone's other tabs, it reads nothing.
+- Each question has a key of its own, so an old answer never shows on a new one. A further page is asked for with the times of the first.
+- A list that takes over 300 ms is asked for once more with `wait: false`: what is known shows meanwhile. One that was late is asked for again at `retry_at`, a busy one after 3 s, a search only by hand.
+- **`useLooked`** adds the search. At each key the rows in hand are narrowed; the source is asked after 300 ms of rest, and not at all when the list is whole here or the text is too short (`minFind`). Further pages only add rows at the end. *Enter* waits for the answer (`useEnter`).
+- **`useNumbers`** has the numbers of the rows in sight. One that the source is too slow for stays away.
+- `pages/explore/browse/listWords.ts` has the words for each state. Rows with `checked: false` stand under *Not looked up in this time range*.
+- **Metrics:** the source looks for the longest word, and for other words with the same meaning, 200 rows each, where its list is whole. That all words are there is seen to in the browser. Those that don't fit a filter are all metrics without those that do; where these are more than 1,000 the page asks for each that it shows (`only`).
+- **An edit** that meets a metric that no list has shown asks for it by name first (`FactNeed` `metric`).
+
 ## The page
 
 | Module | What it does |
@@ -24,11 +37,13 @@ page itself, the second about the reader and the edits, plain TypeScript in `cli
 | `pages/explore/browse/` | The cards themselves: sizes, tabs of a phone, lists that draw only what is in sight, keys, hints. **They know no language**: [the frame](query-frame.md) |
 | `explore/prom/chosenWords.ts` | Pure: what is chosen in each list in a few words, for the strip and the tabs |
 | `explore/prom/asked.ts`, `lists.ts`, `metrics.ts`, `names.ts`, `words.ts` | Pure: what a text asks for, what stands in which list and in which order, histograms as one row, finding names by words |
-| `explore/prom/reads.ts` | The reads and their keys, the gate's order, the pause while typing |
+| `explore/prom/reads.ts` | The other reads and their keys, the gate's order, metrics looked up by name (`useNamed`), those with names like one (`useFamily`) |
+| `explore/prom/metrics.ts` `MetricBook` | The metrics that the page has seen. Each answer adds its own; nobody holds all of them |
+| `explore/lists/` | Lists of any size, which know no language: `useList`, its search `useLooked`, `useNumbers`. [Below](#lists-of-any-size) |
 | `explore/prom/facts.ts`, `usePress.ts` | What has been read, for the edits; a press |
 | `explore/query/` | Shared with the log page: draft, steps of Undo, the gate of four reads, `useTextQuery` |
 | `explore/prom/usePreviews.ts`, `pages/explore/browse/MiniLine.tsx`, `miniPath.ts`, `prom/smallChart.ts` | The small charts: which are read and when, the line, its words |
-| `api/promBrowse.ts` | The client of the list routes (`docs/api/queries.md`). `api/stub/promSets.ts` has two made-up sources without a label in common: tenant `demo` a shop, any other a factory |
+| `api/promBrowse.ts`, `api/lists.ts` | The client of the routes (`docs/api/queries.md`). `api/stub/promSets.ts` has two made-up sources without a label in common: tenant `demo` a shop, any other a factory |
 
 **A press** (`usePress`) is an edit of the text as it stands, typed or run. The lists have usually read what the edit must know. What it misses, `factsFor` writes down;
 the page reads that and tries again. A metric chosen first waits for nothing, since nothing depends on its labels yet; a press that depends on a type waits for the types.
@@ -152,21 +167,20 @@ is a moment, not a length of time: it has no unit, but what lies between two mom
 | Read | When | Kept |
 |---|---|---|
 | The queries | each that is shown one read; with an earlier time one more each, after it | as on boards |
-| `prom/start`, metrics and labels, each its own | on opening | 5 min |
-| `prom/lists`, names and labels | filters without a metric; names with one too | 5 min |
-| `prom/label-heads` | before a metric, for the rows in sight that have rested 120 ms, twelve labels a read, one read after the other | for the visit |
-| `prom/values` | a search in Values: in one label, or in all in steps | 5 min |
+| `lists/names`, metrics and labels | on opening the first hundred, under filters as well; further ones as the end of the list comes near; a text once it has rested | 5 min |
+| `lists/names` with `only` | the number of values of the labels in sight that have rested 120 ms, twelve a read, one read after the other; a metric of the text that no list has shown | for the visit; 5 min |
+| `lists/values` | the label in hand before there is a metric; a search in it, or in all labels in steps. With `only` how many metrics have each value in sight. With `wait: false` three examples of a label whose number has been read | 5 min; for the visit; 5 min |
 | `prom/facets` | the metric, with the values of the label in hand; for each side of a query | 5 min |
 | `prom/joins` | how the values of two sides compare, for a query with two; the labels that could be brought over, for a query with one; how a metric that is being chosen pairs | 5 min |
 | `prom/previews` | small charts of the rows and tiles in sight that have rested 200 ms, twelve metrics a read, one read after the other | 5 min; the last 2,000 |
 
-- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then heads, then labels of other metrics, then small charts.
+- **At most four at once** for the page (`ReadGate`): the query, then facets and pairs, then lists and values, then label names, then numbers, then labels of other metrics, then small charts.
 - **A press reads at once.** Typing, in the query or a search, reads 300 ms after the last key, and only if the filters or the words are new.
 - **An auto-refresh reads the queries only**: a key has the range as written, not its times. A hidden tab reads nothing.
-- A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), `prom/start` too.
+- A read that is refused because the tenant is busy is sent again by itself, up to three times (`whenFree`), the lists too.
 - **Two sides are read by two reads, which end at different times.** The stub answers about each metric at a time of its own, so that tests see it.
 - A source with more than 10,000 metrics is asked by the longest word of a search, and the page looks for the others in the answer.
-- `422 too_broad` of `prom/lists` means filters that only leave something out and fit over 1,000 metrics. The page says so and shows all metrics; trying again wouldn't help.
+- **Filters that the source can't look up** (`refused`, late or failed, and not a row): all metrics show, and the page says so. It then claims no number of those that fit.
 
 ### Small charts
 

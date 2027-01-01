@@ -155,7 +155,9 @@ describe('unit:prom-browse-api', () => {
       kind: 'busy',
       detail: { hint: { retryAfter: '3' } },
     });
-    expect(await refused(200, { ...WHOLE, listed: 'all', missing: [], items: [1] })).toMatchObject({ kind: 'badResponse' });
+    expect(await refused(200, { ...WHOLE, listed: 'all', missing: [], items: [1] })).toMatchObject({
+      kind: 'badResponse',
+    });
   });
 
   it('the stub has two sources without a label or a metric in common', async () => {

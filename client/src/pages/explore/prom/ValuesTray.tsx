@@ -22,7 +22,7 @@ import { count, tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, listNote } from '../browse/listWords';
+import { countWords, leftOf, listNote } from '../browse/listWords';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
 import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
@@ -654,6 +654,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         about={`${label ?? ''} ${words}`}
         row={row}
         empty={empty}
+        nMore={isListed ? leftOf(look) : 0}
         onMore={isListed ? look.more : undefined}
         onSight={(seen) => {
           // Nothing is drawn then; what couldn't be read is still wanted.

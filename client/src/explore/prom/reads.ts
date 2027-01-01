@@ -236,6 +236,44 @@ export function useFamily(s: PromScope, ask: ListAsk, name: string | null): read
   });
   return data ?? NO_KIN;
 }
+/** Names of one request. */
+const MOST_ONLY = 20;
+/** Whether each of these metrics fits `ask`, which the server tells from the list that it has; null: nobody is asked. */
+export function useFits(
+  s: PromScope,
+  ask: ListAsk | null,
+  of: readonly Metric[],
+): ReadonlyMap<string, boolean> {
+  const visible = useVisible();
+  const names = ask === null ? [] : of.map((m) => m.name);
+  const parts = Array.from({ length: Math.ceil(names.length / MOST_ONLY) }, (_, i) =>
+    names.slice(i * MOST_ONLY, (i + 1) * MOST_ONLY),
+  );
+  return useQueries({
+    queries: parts.map((only) => ({
+      ...KEEP,
+      queryKey: keyOf(s, 'fits', ask, only.join('\n')),
+      enabled: visible && ask !== null,
+      queryFn: async ({ signal }: { readonly signal: AbortSignal }) => {
+        const r = await askList(
+          s,
+          { kind: 'metrics', matchers: [], filters: [], ...ask },
+          { only },
+          signal,
+        );
+        const has = new Set((r.items as readonly ListedName[]).map((x) => x.name));
+        return only.flatMap((n) =>
+          r.listed === 'all' || has.has(n) ? [[n, has.has(n)] as const] : [],
+        );
+      },
+    })),
+    combine: allFits,
+  });
+}
+const allFits = (
+  all: readonly { readonly data: readonly (readonly [string, boolean])[] | undefined }[],
+): ReadonlyMap<string, boolean> => new Map(all.flatMap((q) => q.data ?? []));
+
 const NO_KIN: readonly Metric[] = Object.freeze([]);
 
 /** The labels and values of several selectors at once; the first is the one that the lists show. */

@@ -45,6 +45,8 @@ export interface TrayListProps<T extends TrayItem> {
   readonly onSight?: (items: readonly T[]) => void;
   /** The end is near: there may be further items. */
   readonly onMore?: (() => void) | undefined;
+  /** Rows that aren't listed yet; null: nobody knows how many. */
+  readonly nMore?: number | null;
   /** What the list is about: another begins at the top. */
   readonly about: string;
   /** Instead of the items when there are none. */
@@ -236,7 +238,7 @@ export function TrayList<T extends TrayItem>(p: TrayListProps<T>): JSX.Element {
       // Without rows it is no grid: what is there instead is read as text.
       role={count === 0 ? 'group' : 'grid'}
       aria-label={p.label}
-      aria-rowcount={count === 0 ? undefined : count}
+      aria-rowcount={count === 0 ? undefined : p.nMore === null ? -1 : count + (p.nMore ?? 0)}
       tabIndex={-1}
       className={cx(styles['grid'])}
       onKeyDown={onKeyDown}

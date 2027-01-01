@@ -12,14 +12,14 @@ import { matchersOf } from '../../../explore/prom/asked';
 import { canon } from '../../../explore/prom/facts';
 import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { alikeOf, longestOf, marked } from '../../../explore/prom/names';
-import { useAnyMetric, useFamily } from '../../../explore/prom/reads';
+import { useAnyMetric, useFamily, useFits } from '../../../explore/prom/reads';
 import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { useDelayedFlag } from '../../../explore/useDelayedFlag';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, listNote } from '../browse/listWords';
+import { countWords, leftOf, listNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
 import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
@@ -77,8 +77,11 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
       ? (metrics.listed(only)?.name ?? only)
       : null,
   );
-  // Of one that isn't listed nobody can say that it doesn't fit before all that do are there.
-  const hasRest = narrows && !isLost && under.isHere && under.isAnswered;
+  const isSure = (c: ListCount | null) => c !== null && c.is !== 'at_least';
+  // Of one that isn't listed nobody can say that it doesn't fit before all that do are there, or it was asked about.
+  const isCounted = isSure(under.total) && isSure(every.base.total);
+  const mustCheck = !isSearch && !under.isHere && !under.hasMore && isCounted;
+  const hasRest = narrows && !isLost && under.isAnswered && (under.isHere || mustCheck);
   const list = useMemo(
     () => metricsList({ metrics, named, fit, kin, all: hasRest ? every.rows : [] }),
     [metrics, named, fit, kin, hasRest, every.rows],
@@ -89,7 +92,6 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
     : shown.isAnswered
       ? { n: fit.length, is: shown.isHere ? 'exact' : 'at_least' }
       : null;
-  const isSure = (c: ListCount | null) => c !== null && c.is !== 'at_least';
   const rest: ListCount | null = !hasRest
     ? null
     : !isSearch && isSure(total) && isSure(counted)
@@ -102,6 +104,8 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
     /** Further rows, also of those that don't fit. */
     onMore: isKept ? undefined : shown.more,
     onMoreRest: hasRest ? every.more : undefined,
+    /** The filters, where each of the rest has to be looked up by them first. */
+    check: mustCheck ? ask : null,
     isWaiting: isWaiting && !isKept,
     need,
     narrowed: (narrows && !isLost) || isSearch,
@@ -177,12 +181,16 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
   const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
   const hasRest = (shown.rest?.n ?? 0) > 0;
+  const fits = useFits(b.scope, open ? shown.check : null, list.rest);
+  const isChecked = shown.check === null || fits.size >= list.rest.length;
   const isReading = useDelayedFlag(view.state === 'reading' && !shown.isWaiting, STILL_READING_MS);
   const items = useMemo(() => {
-    const all = itemsOf(list, hasRest, open, h);
+    const rest =
+      shown.check === null ? list.rest : list.rest.filter((m) => fits.get(m.name) === false);
+    const all = itemsOf({ ...list, rest }, hasRest, open, h);
     const last: Item = { key: 'h waits', height: h, still: true, what: 'waits' };
     return isReading ? [...all, last] : all;
-  }, [list, hasRest, open, h, isReading]);
+  }, [list, hasRest, open, h, isReading, shown.check, fits]);
   const pinned = useMemo(
     () =>
       list.chosen.flatMap((m): Item[] => [
@@ -391,8 +399,9 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
         about={words}
         row={row}
         onSight={onSight}
-        onMore={open && hasRest ? shown.onMoreRest : shown.onMore}
+        onMore={open && hasRest ? (isChecked ? shown.onMoreRest : undefined) : shown.onMore}
         empty={empty}
+        nMore={leftOf(view)}
         onKey={(x, key) => {
           if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
             remove(x.m);
