@@ -72,6 +72,8 @@ viewer
 	POST /api/dash/v1/query/logql/places
 	GET /api/dash/v1/prom/cardinality
 	GET /api/dash/v1/prom/cardinality/{metric}
+	POST /api/dash/v1/lists/names
+	POST /api/dash/v1/lists/values
 	GET /api/dash/v1/prom/start
 	POST /api/dash/v1/prom/lists
 	POST /api/dash/v1/prom/label-heads

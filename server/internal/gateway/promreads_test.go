@@ -270,7 +270,7 @@ func (v *promVisit) later(d time.Duration) { v.clock.Add(d.Milliseconds()) }
 func (v *promVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
 	route, _, _ := strings.Cut(path, "?")
 	h := map[string]http.HandlerFunc{"start": v.a.prom.serveStart, "lists": v.a.prom.serveLists, "label-heads": v.a.prom.serveLabelHeads,
-		"values": v.a.prom.serveValues, "facets": v.a.prom.serveFacets, "joins": v.a.prom.serveJoins, "previews": v.a.prom.servePreviews}[route[strings.LastIndex(route, "/")+1:]]
+		"values": v.a.prom.serveValues, "facets": v.a.prom.serveFacets, "joins": v.a.prom.serveJoins, "previews": v.a.prom.servePreviews, "names": v.a.prom.serveNames}[route[strings.LastIndex(route, "/")+1:]]
 	w := httptest.NewRecorder()
 	h(w, v.request(path, body).WithContext(context.WithValue(ctx, requestCtxKey{}, v.caller())))
 	return w
@@ -551,8 +551,9 @@ func TestPromReadsKeepTenantsApart(t *testing.T) {
 	for name, c := range map[string][2]string{
 		"metrics": {startMetrics, ""}, "labels": {startLabels, ""},
 		"names": {listsPath, sel(`{"label":"x","op":"=","value":"1"}`, `,"want":"names"`)}, "label names": {listsPath, sel("", `,"want":"labels"`)},
-		"heads": {headsPath, sel("", `,"labels":["x","y"]`)},
-		"value": {searchPath, sel("", `,"label":"x","contains":"1"`)}, "values": {searchPath, sel("", `,"contains":"1"`)},
+		"heads":              {headsPath, sel("", `,"labels":["x","y"]`)},
+		"names of the lists": {listNamesPath, sel("", `,"lang":"promql","what":"metrics"`)},
+		"value":              {searchPath, sel("", `,"label":"x","contains":"1"`)}, "values": {searchPath, sel("", `,"contains":"1"`)},
 		"facets": {facetsPath, sel("", `,"metric":"a"`)}, "joins": {joinsPath, sel("", `,"metric":"a","with":{"metric":"b"}`)},
 		"lenders": {joinsPath, sel("", `,"metric":"a"`)}, "previews": {previewsPath, sel("", `,"names":["a","b"]`)},
 	} {
@@ -916,6 +917,9 @@ func TestPromBrowseBudget(t *testing.T) {
 	for name, c := range map[string]func(i int) (string, string){
 		"names": func(i int) (string, string) {
 			return listsPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"want":"names"`)
+		},
+		"names of the lists": func(i int) (string, string) {
+			return listNamesPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"lang":"promql","what":"metrics"`)
 		},
 		"labels": func(i int) (string, string) {
 			return listsPath, sel(fmt.Sprintf(`{"label":"x","op":"=","value":"%d"}`, i), `,"want":"labels"`)

@@ -59,6 +59,8 @@ type promReads struct {
 
 	mu      sync.Mutex
 	renewed map[string]time.Time // when a renewal was last begun
+
+	lists listRules
 }
 
 func newPromReads(a *analysisRoutes) *promReads {

@@ -57,6 +57,8 @@ func (a *analysisRoutes) mount(r chi.Router) {
 	r.Post("/api/dash/v1/query/logql/places", a.servePlaces)
 	r.Get("/api/dash/v1/prom/cardinality", a.serveCardinality)
 	r.Get("/api/dash/v1/prom/cardinality/{metric}", a.serveMetricCardinality)
+	r.Post("/api/dash/v1/lists/names", a.prom.serveNames)
+	r.Post("/api/dash/v1/lists/values", a.prom.serveValuesOf)
 	r.Get("/api/dash/v1/prom/start", a.prom.serveStart)
 	r.Post("/api/dash/v1/prom/lists", a.prom.serveLists)
 	r.Post("/api/dash/v1/prom/label-heads", a.prom.serveLabelHeads)

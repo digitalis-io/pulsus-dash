@@ -126,6 +126,8 @@ var operationAccess = map[string]access{
 	"POST /api/dash/v1/boards":                                                        {all: []core.Permission{"board.write"}, token: tokenAny},
 	"POST /api/dash/v1/csp-report":                                                    {public: true},
 	"POST /api/dash/v1/folders":                                                       {all: []core.Permission{"board.write"}, token: tokenAny},
+	"POST /api/dash/v1/lists/names":                                                   {all: []core.Permission{"query.read"}, token: tokenAny},
+	"POST /api/dash/v1/lists/values":                                                  {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/me/tokens":                                                     {session: true},
 	"POST /api/dash/v1/prom/facets":                                                   {all: []core.Permission{"query.read"}, token: tokenAny},
 	"POST /api/dash/v1/prom/joins":                                                    {all: []core.Permission{"query.read"}, token: tokenAny},
