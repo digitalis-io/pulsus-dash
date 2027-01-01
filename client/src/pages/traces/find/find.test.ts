@@ -11,6 +11,7 @@ import {
   chosenOf,
   cleaned,
   isOfRequests,
+  leftOut,
   listText,
   pictureText,
   pressed,
@@ -22,6 +23,7 @@ import {
 import {
   countAt,
   countIn,
+  countOf,
   decadesOf,
   gridOfSeries,
   gridOfTraces,
@@ -32,6 +34,7 @@ import {
   timeOf,
 } from './bucketGrid';
 import { listOf } from './needsLook';
+import { leastOf } from './slowest';
 import { typedAs } from './typed';
 
 const HALL: TraceAttribute = { scope: 'resource', key: 'hall' };
@@ -85,6 +88,46 @@ describe('unit:traces-grid', () => {
     expect(slowest(g, 6)).toMatchObject({ min: GHZ / 2 });
     expect(slowest(g, 1000)).toMatchObject({ min: GHZ / 2 });
     expect(slowest(gridOfTraces([], t), 5)).toBeNull();
+    // Within a selection: its time, and not what is above it.
+    const within = { from: FROM, to: FROM + 2 * MIN, min: 0, max: 2 * GHZ };
+    expect(slowest(g, 1, within)).toEqual({ ...within, min: GHZ / 2, max: GHZ });
+  });
+
+  it('what a selection holds is known for whole cells of this time alone', () => {
+    const sel = { from: FROM, to: FROM + 4 * MIN, min: 2 * GHZ, max: 4 * GHZ };
+    expect(countOf(g, sel)).toBe(5);
+    expect(countOf(g, { ...sel, min: 3 * GHZ })).toBeNull();
+    expect(countOf(g, { ...sel, from: FROM - MIN })).toBeNull();
+    // A cell without any may be cut.
+    expect(countOf(g, { ...sel, from: FROM + 1.5 * MIN })).toBe(5);
+  });
+
+  describe('the duration above which the slowest are', () => {
+    /** So many above each duration, as a source would count them. */
+    const search = async (above: (ns: number) => number, high = 0) => {
+      let reads = 0;
+      const ns = await leastOf({ ns: GHZ, n: above(GHZ) }, { ns: 2 * GHZ, n: high }, (x) => {
+        reads += 1;
+        return Promise.resolve(above(x));
+      });
+      return { ns, n: ns === null ? null : above(ns), reads };
+    };
+
+    it.each([
+      ['evenly spread', 1e6],
+      ['few more than fit', 991],
+      ['many', 1e9],
+    ])('%s: some that fit into one search, in few reads', async (_, all) => {
+      const own = await search((ns) => Math.round((all * (2 * GHZ - ns)) / GHZ));
+      expect(own.n).toBeGreaterThanOrEqual(50);
+      expect(own.n).toBeLessThanOrEqual(990);
+      expect(own.reads).toBeLessThanOrEqual(8);
+    });
+
+    it('so many that took equally long that none fit: the few above them, or nobody can tell', async () => {
+      expect((await search((ns) => (ns < 1.5 * GHZ ? 5000 : 7), 3)).n).toBe(7);
+      expect((await search((ns) => (ns < 2 * GHZ ? 5000 : 0))).ns).toBeNull();
+    });
   });
 
   it('traces of a search stand in the same rows, the shortest together', () => {
@@ -142,6 +185,10 @@ describe('unit:traces-needs-look', () => {
     ]);
   });
 
+  it('a day before with few steps says nothing about failures either', () => {
+    expect(names([row('a', 10_000, 6000, 100)], [row('a', 3, 2, 100)])).toEqual([['a'], []]);
+  });
+
   it('without a day before only failures count, and nothing is called usual', () => {
     const { look, rest } = listOf([row('a', 500, 200, 100), row('b', 500, 0, 9e9)], null);
     expect(look.map((r) => [r.value?.value, r.why, r.times])).toEqual([['a', 'failed', null]]);
@@ -192,11 +239,23 @@ describe('unit:traces-asks', () => {
     // Of the first step alone: nothing is known of the others, but how long the request took.
     [
       '{ nestedSetParent < 0 && name = "x" && duration > 1s && resource.region = "eu" }',
-      '{ trace:duration > 1s && resource.region = "eu" }',
+      '{ trace:duration > 1s }',
     ],
+    ['{ nestedSetParent < 0 && trace:duration > 1s }', '{ trace:duration > 1s }'],
     ['{ (name = "a" || kind = server) && status = error }', '{ (name = "a" || kind = server) }'],
   ])('the list of %s counts %s', (q, own) => {
     expect(listText(r(q), HALL)).toBe(own);
+  });
+
+  it('names the conditions that the list leaves out', () => {
+    const q = '{ nestedSetParent < 0 && name = "x" && status = error && duration > 1s }';
+    expect(leftOut(r(q), HALL)).toEqual([1, 2]);
+    expect(leftOut(r('{ name = "x" && resource.hall = "a" }'), HALL)).toEqual([1]);
+  });
+
+  it('what is found by hand is requests, as the whole of them is measured', () => {
+    expect(isOfRequests(r('{ status = error } | count() > 2'))).toBe(true);
+    expect(isOfRequests(r('{ status = error } | rate()'))).toBe(false);
   });
 
   it('of where steps ran the list counts those that answer somebody', () => {
