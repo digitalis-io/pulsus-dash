@@ -153,31 +153,33 @@ export function BoardToolbar(props: BoardToolbarProps) {
       >
         {t('board.saveRefreshZone')}
       </Checkbox>
-      {/* Its room is kept, so that the first change moves nothing. */}
-      <Input
-        aria-label={t('board.note')}
-        placeholder={t('board.note')}
-        className={cx(styles['saveNote'])}
-        data-off={dirty ? undefined : ''}
-        maxLength={NOTE_MAX}
-        value={props.note}
-        readOnly={busy}
-        onChange={(e) => {
-          props.onNote(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing && dirty) props.onSave();
-        }}
-      />
-      <Button onPress={props.onDiscard} isDisabled={busy || !dirty}>
-        {t('board.discard')}
-      </Button>
-      <Button variant="primary" onPress={props.onSave} isDisabled={busy || !dirty}>
-        {t('board.save')}
-      </Button>
-      <Button onPress={props.onDone} isDisabled={busy}>
-        {t('board.done')}
-      </Button>
+      <div className={cx(styles['saving'])}>
+        {/* Its room is kept, so that the first change moves nothing. */}
+        <Input
+          aria-label={t('board.note')}
+          placeholder={t('board.note')}
+          className={cx(styles['saveNote'])}
+          data-off={dirty ? undefined : ''}
+          maxLength={NOTE_MAX}
+          value={props.note}
+          readOnly={busy}
+          onChange={(e) => {
+            props.onNote(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && dirty) props.onSave();
+          }}
+        />
+        <Button onPress={props.onDiscard} isDisabled={busy || !dirty}>
+          {t('board.discard')}
+        </Button>
+        <Button variant="primary" onPress={props.onSave} isDisabled={busy || !dirty}>
+          {t('board.save')}
+        </Button>
+        <Button onPress={props.onDone} isDisabled={busy}>
+          {t('board.done')}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -32,6 +32,13 @@
   background: var(--surface-2);
 }
 
+/* The note, Discard, Save and Done stay together when the tray has two lines. */
+.saving {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* The note of the next save (SRF-023), beside Save. */
 .saveNote {
   width: calc(var(--space-16) * 3);
@@ -51,6 +58,11 @@
 
 /* On a phone it has a line of its own, and none until it is there. */
 @media (width < 480px) {
+  .saving {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
   .saveNote {
     width: 100%;
   }
