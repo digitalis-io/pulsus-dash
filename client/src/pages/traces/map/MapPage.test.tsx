@@ -49,10 +49,10 @@ describe('unit:map-page', () => {
     expect(sentence()).toHaveTextContent(
       'made-up-fraud fails 27 % of its calls. made-up-payments waits for it, and made-up-checkout and made-up-edge wait for made-up-payments.',
     );
-    expect(box(/^made-up-fraud, 27 % failed, 7\.4\/min$/)).toBeInTheDocument();
-    expect(box(/^made-up-payments, 9\.5 × usual, 6\/min$/)).toBeInTheDocument();
+    expect(box(/^made-up-fraud, 27 % failed, 18\/min$/)).toBeInTheDocument();
+    expect(box(/^made-up-payments, 7\.5 × usual, 15\/min$/)).toBeInTheDocument();
     expect(box(/^made-up-cache, .*records nothing itself$/)).toBeInTheDocument();
-    expect(screen.getByText('counted from 361 requests')).toBeInTheDocument();
+    expect(screen.getByText('counted from 900 requests')).toBeInTheDocument();
     expect(screen.getByText('against the same time a day before')).toBeInTheDocument();
     // One that nobody is known to call is no entry.
     expect(screen.getByText('No caller seen')).toBeInTheDocument();
@@ -76,9 +76,9 @@ describe('unit:map-page', () => {
     const rows = s.getAllByRole('row').map((r) => r.textContent);
     expect(rows).toEqual([
       'nowusual',
-      'Calls7.4/min6/min',
+      'Calls18/min15/min',
       'Failed27 %0 %',
-      '95 of 100 within599 ms33 ms',
+      '95 of 100 within880 ms49 ms',
     ]);
     expect(s.getByRole('button', { name: /^made-up-payments.*waited for/ })).toBeInTheDocument();
     expect(s.getByRole('button', { name: /^made-up-cache/ })).toBeInTheDocument();
@@ -173,7 +173,7 @@ describe('unit:map-page', () => {
     expect(box(/^made-up-payments,/)).toHaveFocus();
     expect(
       await screen.findByText(
-        /^made-up-payments, 6\/min, 9\.5 × usual\. Called by made-up-checkout\./,
+        /^made-up-payments, 15\/min, 7\.5 × usual\. Called by made-up-checkout\./,
       ),
     ).toBeInTheDocument();
     await user.keyboard('{ArrowRight}{ArrowDown}{ArrowUp}{Enter}');
@@ -278,8 +278,8 @@ describe('unit:map-page', () => {
     const { user } = renderApp(page('&by=resource.k8s.pod.name'));
     const m = within(await map());
     expect(m.getAllByRole('button').length).toBeLessThanOrEqual(60);
-    expect(screen.getByText(/^261 joined in 20 boxes$/)).toBeInTheDocument();
-    expect(sentence()).toHaveTextContent('Nothing stands out, but 3 fail often in few calls.');
+    expect(screen.getByText(/^243 joined in 19 boxes$/)).toBeInTheDocument();
+    expect(sentence()).toHaveTextContent('made-up-fraud-00 fails 98 % of its calls.');
     await user.click(m.getByRole('button', { name: /^made-up-identity, 14 boxes/ }));
     await settled();
     await user.click(side().getByRole('button', { name: /^made-up-identity-03/ }));
