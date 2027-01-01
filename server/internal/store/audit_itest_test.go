@@ -368,6 +368,7 @@ func TestAppendOnly(t *testing.T) {
 			}
 			for _, stmt := range []string{
 				"UPDATE audit_events SET action = 'x'",
+				"UPDATE audit_events SET subject_id = NULL, subject_version = NULL, ip = NULL",
 				"DELETE FROM audit_events",
 				"TRUNCATE audit_events",
 				"UPDATE board_versions SET message = 'x'",
