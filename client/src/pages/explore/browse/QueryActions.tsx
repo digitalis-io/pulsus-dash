@@ -66,7 +66,14 @@ export function QueryBar({
     lastOf(row.current)?.focus();
   }, [run.isReady]);
   const toAlert = alert !== undefined && (
-    <Button variant="ghost" isDisabled={alert.on === null} onPress={() => alert.on?.()}>
+    <Button
+      variant="ghost"
+      // One that says why it can't can still be pointed at and reached by the keys.
+      {...(alert.on === null && alert.hint !== undefined
+        ? { 'aria-disabled': true }
+        : { isDisabled: alert.on === null })}
+      onPress={() => alert.on?.()}
+    >
       <Icon name="bell" />
       {t('explore.createAlert')}
     </Button>

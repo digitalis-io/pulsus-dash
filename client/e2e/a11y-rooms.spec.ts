@@ -847,7 +847,9 @@ test.describe('e2e:a11y-rooms explore', () => {
         .getByText(/metrics$/)
         .first()
         .waitFor();
-      await page.getByRole('textbox', { name: 'Find a function' }).fill('percent');
+      await page.getByRole('button', { name: 'Function', exact: true }).click();
+      await page.getByRole('button', { name: 'Find a function' }).click();
+      await page.getByRole('searchbox', { name: 'Find a function' }).fill('percent');
       expect(await seriousViolations(page), 'filtered').toEqual([]);
     });
   }

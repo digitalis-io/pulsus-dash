@@ -16,7 +16,10 @@
 
 .input {
   flex: 1 1 auto;
+  /* All of the field can be pressed. */
+  align-self: stretch;
   min-width: 0;
+  min-height: var(--size-target-min);
   border: none;
   background: none;
   color: var(--text);

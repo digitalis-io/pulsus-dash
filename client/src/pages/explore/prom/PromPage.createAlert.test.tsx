@@ -25,8 +25,7 @@ describe('Create alert (#528 §3.5, ALR-099)', () => {
   it('navigates to a new rule with the query, rate and filters in state', async () => {
     const { user, router } = openExplore(url(Q, '&rate=off&f=job%3Dcheckout'));
     await ready();
-    await user.click(await screen.findByRole('button', { name: 'Save' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Alert me' }));
+    await user.click(await screen.findByRole('button', { name: 'Create alert' }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/t/demo/alerts/rules/new');
     });
@@ -42,7 +41,6 @@ describe('Create alert (#528 §3.5, ALR-099)', () => {
   it('is disabled while the query is blank', async () => {
     openExplore(url());
     await ready();
-    const b = await screen.findByRole('button', { name: 'Save' });
-    expect(b.hasAttribute('disabled') || b.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(await screen.findByRole('button', { name: 'Create alert' })).toBeDisabled();
   });
 });

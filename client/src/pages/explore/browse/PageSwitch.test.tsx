@@ -126,7 +126,10 @@ describe('unit:query-switch the order of the actions', () => {
     await waitFor(() => {
       expect(q()).toBe(EVERYTHING);
     });
-    expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled();
+    // The address is there before the page is drawn.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled();
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => {
       expect(q()).toBe('{service_name="stub"}');

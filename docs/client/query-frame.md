@@ -69,6 +69,7 @@ A section with a list, and one with a chart:
 | `useOfAll.ts` | "17 of 40" in the head of a list |
 | `PageSwitch.tsx` | The switch, in the header through `InTitle` (`shell/PageTitle.tsx`) |
 | `Tray.tsx`, `TrayList.tsx`, `TrayRow.tsx` | The lists of the metrics page ([the PromQL page](prom-page.md)) |
+| `CutName.tsx` | A long name that gives way in its middle, and one that shows whole on several lines |
 | `Trays.tsx` | Cards beside each other, in the box for a condition |
 
 A page, in short:

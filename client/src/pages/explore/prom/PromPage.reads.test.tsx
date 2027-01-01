@@ -489,9 +489,8 @@ describe('unit:prom-page-keys', () => {
 
   it('into a list a second time, at the row it was left at', async () => {
     await openProm();
-    const find = screen.getByRole('textbox', { name: 'Find a metric' });
     for (let i = 0; i < 2; i++) {
-      find.focus();
+      field('metric').focus();
       key('ArrowDown');
       expect(at()).toBe('http_requests_total');
     }

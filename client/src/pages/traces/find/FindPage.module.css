@@ -60,9 +60,6 @@
 }
 
 .conditionBox {
-  /* Two cards beside each other. */
-  --tray-widths: 1fr var(--tray-gap) 1.25fr;
-
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

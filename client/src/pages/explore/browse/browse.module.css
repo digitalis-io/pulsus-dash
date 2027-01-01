@@ -1,7 +1,7 @@
-/* Lists to choose from, in sections beside each other (T09 §4.9) or below each other. Their hue is that of the section. */
+/* Lists to choose from, in sections below each other (T09 §4.9), or two beside each other in a box. Their hue is that of the section. */
 .trays {
   --tray-gap: var(--size-board-gap);
-  --tray-usual: 1.5fr var(--tray-gap) 0.9fr var(--tray-gap) 0.95fr var(--tray-gap) 1.2fr;
+  --tray-usual: 1fr var(--tray-gap) 1.25fr;
   --row-height: var(--size-control);
   --tray-tall: clamp(calc(var(--space-10) * 7), 40dvh, calc(var(--space-10) * 11));
 

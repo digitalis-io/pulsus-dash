@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.51-rc · 2027-01-01 |
+| **Version** | 1.52-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -524,7 +524,7 @@ without the query (AI-031).
 
 ### 4.9 PromQL without its language: the text is the only query
 
-The PromQL page has four lists beside the text: metrics, labels, values and functions (SRF-029). There is no model behind
+The PromQL page has four lists for its text (SRF-029): metrics, labels and values at the left, and the functions behind a button over the page. There is no model behind
 them and no toggle. **The lists are a reading of the text, and every press is an edit of it.** *(Rewritten 1.27-rc; it was a
 builder with a printer, which would lose comments and what is written by hand.)*
 
@@ -572,7 +572,7 @@ functions about the samples or the series themselves (`absent`, `changes`, `time
 
 **A label of another metric** is written as `x * on (p) group_left (n) group by (p, n) (b)`. `group` is 1 whatever the metric is, so a press for a label never changes the values. In a text, `max by (…)` round a metric named `_info`, or that metric alone, is read as the same; with any other metric it multiplies, and shows so. It is offered only if it has one value for every pair, among the labels and by name. The one side of a join keeps one line for each pair: a press that would give it several is refused.
 
-**The functions show as rows**, in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
+**The functions show over the page**, a chip each (*a row* here), in the order they work, each with its values as fields. What is one thing to a person is one row, though the text has several steps for it: the unit of a rate, a label that is lent, a share in %, the average of a histogram, the change since
 a day ago. In the last two both sides are the same but for what is compared, so they show once and are changed together, also when an average is compared with before; what can't go from all of them is refused. A row can be moved where the order of work allows it; where not, it says why.
 
 **The limit of a bucket** (`le`) is a label like any other where no percentile needs it. Under one it stays, unseen.
@@ -580,6 +580,9 @@ a day ago. In the last two both sides are the same but for what is compared, so 
 **Which lines a top keeps** (SRF-079) changes what is drawn, so the page has it, in one menu in the header of the chart and in plain words: *Top 5 by average*.
 
 **The unit of a rate**, `* 60` or `* 3600`, belongs to the rate: it changes with it, and goes with it, which is said.
+
+**What the lists say of themselves.** Each keeps its title. *Metrics* and *Labels* say how many they have, and of how many where the query narrows them and that is known; *Values* says what they are of: a label, a metric, so many metrics, any label. The values of one label are
+open only if somebody pressed it or the query filters by it. With a metric chosen its list is that one, and a press or a search brings back all others, also those that the filters leave out. Two long names that differ MUST NOT read the same where they are cut: they give way in the middle, and the chosen one shows whole.
 
 **What must hold after every press**, checked in one place on the text before and after: two sides that differed don't become the same, lines paired by a label
 included; labels that pair two sides are still on both, and not asked for values that exclude each other; an aggregation still gets the labels it is by; what counts as one number stays one line. What was so before is the
@@ -596,7 +599,7 @@ rate it is for each second. A moment (`_time_seconds`, `_timestamp_seconds`) has
 **Its reads** go through one gate, four at once: the query, facets and pairs, lists and values, label names, then the numbers of the rows in sight. A press reads at once; typing
 reads 300 ms after the last key, and only if the filters or the words are new. The rows of labels and values stay until the next ones are there: one that went from under the pointer would take the press with it. An auto-refresh reads the query alone, a hidden tab nothing.
 
-**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first; one with other filters has no chart). They are read last of all, for what is in sight once it has rested for 200 ms, one read
+**Small charts** (T07-038) stand in the metric rows and on the tiles, in the colour of the type, under the filters of the text (of two metrics those of the first). The chosen metrics have none: they have the large chart. They are read last of all, for what is in sight once it has rested for 200 ms, one read
 at a time; a read whose metrics have all gone out of sight ends. An answer is good for 5 minutes, a failure for one. What never changes is a line in the middle, nothing but zero one at the bottom. A line in sight stays until the next one comes, and its room is there before it is. Without a chart the room is empty and the hint says why.
 Beside a line stands no number: the number of series and what is drawn are in the hint and the row's description. Tests: `unit:use-previews`, `unit:mini-line`, `unit:prom-page-previews`, `e2e:prom-page-reads`, `e2e:prom-page-charts`,
 `bench:prom-browse` (a key in the search over 10,000 metrics: 16 ms).
@@ -608,7 +611,7 @@ those before it. Numbers in another unit than the first query's stand on the axi
 chart. An alert is about the query in hand; a panel takes those that are shown, four at most, each in its own unit where the kind of chart can, else as plain numbers. It is made only when each of them has answered what is asked now: one that is still read is waited for, one that failed must be hidden or taken out first, since its unit isn't known. What is drawn of each query, in which unit and on which axis, is worked out once, and the chart, the limit, an alert and a panel go by that.
 
 **An earlier time and a limit** are of the page and not of the text: `cmp` and `line` in the address. The lines of the earlier time are the same query over the window moved back, asked for once the present is there, so one query is two reads. They are found by their labels, drawn dashed in the colour of the line now and moved onto its times.
-Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which *Save* says.
+Lines that only one of the two times has are counted and said, of the queries whose earlier time was read, among all that are drawn. The last ones stay while the next are read. They are drawn on a line chart alone, and read only then. The limit is a threshold line, on lines and bars, on the axis on the left; bars have one axis for all. An alert takes the limit as its threshold if its query has answered and is known to stand on that axis, and a panel as its step; the earlier time goes along with neither, which the hints of both buttons say.
 
 **On a board** the panel draws what the page did, since the server plans both alike. What differs between the two is written into the panel: the label filters of the address as conditions of every selector; a counter that is drawn as it is
 (`rate=off`) in brackets, since only a bare one is rated; the kind that Auto chose, because a board's Auto chooses among fewer; the unit, which a board doesn't work out; for a top the way its lines are chosen; the table of the series as its legend, sorted as it was.
@@ -1088,3 +1091,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.49-rc | 2027-01-01 | §4.9: the lists of the PromQL page are read page by page (SRF-091, T07-041) |
 | 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
 | 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
+| 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
