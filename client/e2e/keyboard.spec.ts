@@ -70,8 +70,13 @@ declare global {
     __copied: string[];
   }
 }
+
+// The trace keeps the list of actions without a picture of the whole page before and after each of
+// them: there are thousands, and the pictures took longer than the keys.
+test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: false } });
+
 test.describe('e2e:a11y-rooms keyboard', () => {
-  // Seven independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
+  // Nine independent parts (#130), run in parallel and in any CI shard; the coverage rule holds over
   // the union of their files (scripts/keyboard-coverage.ts). No retry: the traversal is
   // deterministic, so a retry only hides a real failure.
   test.describe.configure({ mode: 'parallel', retries: 0 });
@@ -84,16 +89,24 @@ test.describe('e2e:a11y-rooms keyboard', () => {
   part('K2', 'panel editor (L27)', ['@kbd', '@kbd-a'], (s) => boardSteps(s).editor());
   // K8 is K2's second half: the editor's Style section (#411), whose controls the other parts'
   // drains leave to it (`DRAIN_OWNED`); in K2 they took it past its 30-minute timeout.
-  part('K8', 'panel editor Style section (L27 Style)', ['@kbd', '@kbd-a'], (s) => styleSection(s));
+  // It has the board list too, which would make K3 the longest part.
+  part(
+    'K8',
+    'panel editor Style section, board list (L27 Style, L23)',
+    ['@kbd', '@kbd-a'],
+    async (s) => {
+      await styleSection(s);
+      await boardSteps(s).boardList();
+    },
+  );
   // K3 and K6 are the two halves of the `kbd-b` shard, split inside L24 b-1 when K3 alone neared
   // its 30-minute timeout: K3 takes b-1's first two panels, K6 the other two and the View drain.
   part(
     'K3',
-    'board list, log panels, Inspector and b-1 view tools 1 (L23, L34, L35, L24 b-1)',
+    'log panels, Inspector and b-1 view tools 1 (L34, L35, L24 b-1)',
     ['@kbd', '@kbd-b'],
     async (s) => {
       const b = boardSteps(s);
-      await b.boardList();
       await b.logPanels();
       await b.inspector();
       await b.viewTools('b-1', { titles: B1_FIRST, view: false });
@@ -131,7 +144,11 @@ test.describe('e2e:a11y-rooms keyboard', () => {
     await b.filters();
     await logqlLoop(s);
   });
-  part('K9', 'silences (L36)', ['@kbd', '@kbd-a'], (s) => silenceLoop(s, chrome));
+  // K9 has the other pages of alerts too: with them K1 was the longest part.
+  part('K9', 'silences, alerts (L36, L20b–L20e)', ['@kbd', '@kbd-a'], async (s) => {
+    await silenceLoop(s, chrome);
+    await alertLoops(s);
+  });
 });
 
 /** One part: today's session preamble, the part's loops, then its coverage file (only on a pass). */
@@ -797,6 +814,109 @@ async function shellLoops(s: Script): Promise<void> {
     }
   });
 
+  await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {
+    await s.goto(GALLERY_URL);
+    await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(
+      GALLERY_IDS.length,
+    );
+    const MIN = 60_000;
+    const lineStep = Math.floor((GALLERY_TO - GALLERY_FROM) / 1_440);
+    // Title, last sample or bucket start, the second one, and the rows at a sample.
+    const charts: [string, number, number, number][] = [
+      ['Request rate, 1 series', GALLERY_FROM + 1_439 * lineStep, GALLERY_FROM + lineStep, 1],
+      [
+        'Request latency, 50 series × 1 440 points',
+        GALLERY_FROM + 1_439 * lineStep,
+        GALLERY_FROM + lineStep,
+        50,
+      ],
+      [
+        'Queue depth with gaps, 3 series',
+        GALLERY_FROM + 1_439 * lineStep,
+        GALLERY_FROM + lineStep,
+        3,
+      ],
+      ['Pod memory, 600 series', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 500],
+      ['Request latency distribution', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 12],
+      ['Log volume by level', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 5],
+      // #64 Part B: the line chart with threshold lines (the stat sparkline has no crosshair).
+      [
+        'Request latency with an SLO threshold',
+        GALLERY_FROM + 1_439 * lineStep,
+        GALLERY_FROM + lineStep,
+        3,
+      ],
+      // #97: values over [−MAX, MAX].
+      [
+        'Values near the largest finite number',
+        GALLERY_FROM + 1_439 * lineStep,
+        GALLERY_FROM + lineStep,
+        1,
+      ],
+      // #64 Part C: the line chart with event markers.
+      [
+        'Request rate with deploy and change markers',
+        GALLERY_FROM + 1_439 * lineStep,
+        GALLERY_FROM + lineStep,
+        1,
+      ],
+    ];
+    for (const [title, last, second, n] of charts) {
+      const name = `Crosshair: ${title}`;
+      const slider = page.getByRole('slider', { name, exact: true });
+      const tip = page
+        .locator('[data-chart-frame]', { has: slider })
+        .locator('[data-chart-tooltip]');
+      await s.focus(`slider "${name}"`, { max: 60 });
+      await press('End');
+      await expect(slider).toHaveAttribute('aria-valuenow', String(last));
+      await expect(tip).toBeVisible();
+      await expect(tip.locator('[data-row]').first()).toBeVisible();
+      await press('ArrowLeft');
+      await press('Home');
+      await press('ArrowRight');
+      await expect(slider).toHaveAttribute('aria-valuenow', String(second));
+      await press('ArrowDown');
+      if (n > 1)
+        await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`2 of ${String(n)}$`));
+      await press('Escape');
+      await expect(tip).toBeHidden();
+      await expect(slider).toHaveAttribute('aria-valuetext', 'Use the arrow keys to read values');
+    }
+    // #173 Part 3a (ADR-0029), #175: each bar chart's and pie's one tab stop is its mirror listbox; the arrows,
+    // Home and End move the focus bar, and the active option follows.
+    const lists = page.getByRole('listbox');
+    await expect(lists).toHaveCount(8);
+    for (const name of await lists.evaluateAll((els) =>
+      els.map((e) => e.getAttribute('aria-label') ?? ''),
+    )) {
+      const list = page.getByRole('listbox', { name, exact: true });
+      await s.focus(`listbox "${name}"`, { max: 80 });
+      await expect(list).toHaveAttribute('aria-activedescendant', /-0$/);
+      await press('End');
+      const n = await list.getByRole('option').count();
+      await expect(list).toHaveAttribute('aria-activedescendant', new RegExp(`-${String(n - 1)}$`));
+      await press('Home');
+      await expect(list).toHaveAttribute('aria-activedescendant', /-0$/);
+      await press('Escape');
+    }
+  });
+}
+
+/** `act` ends in a new document, so nothing of the old one is left (#60). */
+async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.evaluate(() => {
+    document.documentElement.dataset['old'] = '';
+  });
+  await act();
+  await expect(page.locator('html[data-shell-ready="true"]:not([data-old])')).toBeAttached();
+}
+
+/** L20b–L20e, in K9 after the silences: the rules, the contact points, the routing and the history. */
+async function alertLoops(s: Script): Promise<void> {
+  const { page, h } = s;
+  const { press } = h;
+
   // #528: the Rules room and the rule editor, every control of each (Save on the empty draft fills
   // the error summary, whose buttons are drained too).
   await test.step('L20b Alerts: the Rules room and the rule editor', async () => {
@@ -911,6 +1031,15 @@ async function shellLoops(s: Script): Promise<void> {
     await s.on('button "Back to the list"');
     await expect(row(0)).toBeFocused();
     await s.drain('alert history', () => s.goto(url));
+    // The comparison is named by what is chosen: once more with the other one.
+    await s.on('button "Label"');
+    await s.on('button "is Comparison"');
+    await expect(page.getByRole('listbox', { name: 'Comparison' })).toBeVisible();
+    await press('End');
+    await press('Enter');
+    await s.on('button "is not Comparison"');
+    await expect(page.getByRole('listbox', { name: 'Comparison' })).toBeVisible();
+    await press('Escape');
     // Its page, part 2: the ack keeps the focus while its button changes.
     const range = '?from=now-1h&to=now&refresh=off';
     await s.goto(event + range);
@@ -918,103 +1047,6 @@ async function shellLoops(s: Script): Promise<void> {
     await expect(page.getByRole('button', { name: 'Undo' })).toBeFocused();
     await s.drain('alert event', () => s.goto(event + range));
   });
-
-  await test.step('L22 Chart frames: the crosshair slider of every chart', async () => {
-    await s.goto(GALLERY_URL);
-    await expect(page.locator('[data-chart-frame][data-frame-ready="true"]')).toHaveCount(
-      GALLERY_IDS.length,
-    );
-    const MIN = 60_000;
-    const lineStep = Math.floor((GALLERY_TO - GALLERY_FROM) / 1_440);
-    // Title, last sample or bucket start, the second one, and the rows at a sample.
-    const charts: [string, number, number, number][] = [
-      ['Request rate, 1 series', GALLERY_FROM + 1_439 * lineStep, GALLERY_FROM + lineStep, 1],
-      [
-        'Request latency, 50 series × 1 440 points',
-        GALLERY_FROM + 1_439 * lineStep,
-        GALLERY_FROM + lineStep,
-        50,
-      ],
-      [
-        'Queue depth with gaps, 3 series',
-        GALLERY_FROM + 1_439 * lineStep,
-        GALLERY_FROM + lineStep,
-        3,
-      ],
-      ['Pod memory, 600 series', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 500],
-      ['Request latency distribution', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 12],
-      ['Log volume by level', GALLERY_FROM + 59 * MIN, GALLERY_FROM + MIN, 5],
-      // #64 Part B: the line chart with threshold lines (the stat sparkline has no crosshair).
-      [
-        'Request latency with an SLO threshold',
-        GALLERY_FROM + 1_439 * lineStep,
-        GALLERY_FROM + lineStep,
-        3,
-      ],
-      // #97: values over [−MAX, MAX].
-      [
-        'Values near the largest finite number',
-        GALLERY_FROM + 1_439 * lineStep,
-        GALLERY_FROM + lineStep,
-        1,
-      ],
-      // #64 Part C: the line chart with event markers.
-      [
-        'Request rate with deploy and change markers',
-        GALLERY_FROM + 1_439 * lineStep,
-        GALLERY_FROM + lineStep,
-        1,
-      ],
-    ];
-    for (const [title, last, second, n] of charts) {
-      const name = `Crosshair: ${title}`;
-      const slider = page.getByRole('slider', { name, exact: true });
-      const tip = page
-        .locator('[data-chart-frame]', { has: slider })
-        .locator('[data-chart-tooltip]');
-      await s.focus(`slider "${name}"`, { max: 60 });
-      await press('End');
-      await expect(slider).toHaveAttribute('aria-valuenow', String(last));
-      await expect(tip).toBeVisible();
-      await expect(tip.locator('[data-row]').first()).toBeVisible();
-      await press('ArrowLeft');
-      await press('Home');
-      await press('ArrowRight');
-      await expect(slider).toHaveAttribute('aria-valuenow', String(second));
-      await press('ArrowDown');
-      if (n > 1)
-        await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`2 of ${String(n)}$`));
-      await press('Escape');
-      await expect(tip).toBeHidden();
-      await expect(slider).toHaveAttribute('aria-valuetext', 'Use the arrow keys to read values');
-    }
-    // #173 Part 3a (ADR-0029), #175: each bar chart's and pie's one tab stop is its mirror listbox; the arrows,
-    // Home and End move the focus bar, and the active option follows.
-    const lists = page.getByRole('listbox');
-    await expect(lists).toHaveCount(8);
-    for (const name of await lists.evaluateAll((els) =>
-      els.map((e) => e.getAttribute('aria-label') ?? ''),
-    )) {
-      const list = page.getByRole('listbox', { name, exact: true });
-      await s.focus(`listbox "${name}"`, { max: 80 });
-      await expect(list).toHaveAttribute('aria-activedescendant', /-0$/);
-      await press('End');
-      const n = await list.getByRole('option').count();
-      await expect(list).toHaveAttribute('aria-activedescendant', new RegExp(`-${String(n - 1)}$`));
-      await press('Home');
-      await expect(list).toHaveAttribute('aria-activedescendant', /-0$/);
-      await press('Escape');
-    }
-  });
-}
-
-/** `act` ends in a new document, so nothing of the old one is left (#60). */
-async function leaves(page: Page, act: () => Promise<void>): Promise<void> {
-  await page.evaluate(() => {
-    document.documentElement.dataset['old'] = '';
-  });
-  await act();
-  await expect(page.locator('html[data-shell-ready="true"]:not([data-old])')).toBeAttached();
 }
 
 /** Operates every sidebar and header control on `url`, including each overlay's controls. */

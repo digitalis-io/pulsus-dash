@@ -6,39 +6,56 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 )
 
-// traceSchema compiles the schema name of the API.
-func traceSchema(t *testing.T, name string) *jsonschema.Schema {
+// schemas are the API's, compiled when they are first asked for: reading the document takes most of the time of a small test.
+var schemas struct {
+	sync.Mutex
+	c    *jsonschema.Compiler
+	made map[string]*jsonschema.Schema
+}
+
+// apiSchema is the schema name of the API.
+func apiSchema(t *testing.T, name string) *jsonschema.Schema {
 	t.Helper()
-	b, err := os.ReadFile("../../../api/openapi.yaml")
-	if err != nil {
-		t.Fatal(err)
+	schemas.Lock()
+	defer schemas.Unlock()
+	if schemas.c == nil {
+		b, err := os.ReadFile("../../../api/openapi.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := yaml.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+		j, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := jsonschema.NewCompiler()
+		c.DefaultDraft(jsonschema.Draft2020)
+		if err := c.AddResource("api.json", inst); err != nil {
+			t.Fatal(err)
+		}
+		schemas.c, schemas.made = c, map[string]*jsonschema.Schema{}
 	}
-	var doc any
-	if err := yaml.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	j, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := jsonschema.NewCompiler()
-	c.DefaultDraft(jsonschema.Draft2020)
-	if err := c.AddResource("api.json", inst); err != nil {
-		t.Fatal(err)
-	}
-	s, err := c.Compile("api.json#/components/schemas/" + name)
-	if err != nil {
-		t.Fatalf("%s: %v", name, err)
+	s := schemas.made[name]
+	if s == nil {
+		var err error
+		if s, err = schemas.c.Compile("api.json#/components/schemas/" + name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		schemas.made[name] = s
 	}
 	return s
 }
@@ -46,7 +63,7 @@ func traceSchema(t *testing.T, name string) *jsonschema.Schema {
 // unit:trace-lines (schema part): every line of the fixtures is a TraceLine, from `head` to `end`, and a line of
 // another form isn't one.
 func TestTraceLineFixtures(t *testing.T) {
-	s := traceSchema(t, "TraceLine")
+	s := apiSchema(t, "TraceLine")
 	files, _ := filepath.Glob("../../../wire/fixtures/trace-lines/*.ndjson")
 	if len(files) < 3 {
 		t.Fatalf("%d fixtures", len(files))
@@ -101,7 +118,7 @@ func TestTraceValuesAreTyped(t *testing.T) {
 		{"TraceHeldMost", `{"value":%s,"share":0.5}`, true},
 		{"TraceHeldBy", `{"value":%s,"ns":5}`, true},
 	} {
-		s := traceSchema(t, c.schema)
+		s := apiSchema(t, c.schema)
 		for v, want := range map[string]bool{one: true, `"1"`: false, `1`: false, `{"value":"1"}`: false, `null`: c.none} {
 			inst, err := jsonschema.UnmarshalJSON(strings.NewReader(strings.Replace(c.form, "%s", v, 1)))
 			if err != nil {
@@ -113,7 +130,7 @@ func TestTraceValuesAreTyped(t *testing.T) {
 		}
 	}
 	for _, n := range []string{"TraceqlRange", "TraceSplits", "TraceGroups", "TraceCompare", "TraceHeldRange", "TraceCalls"} {
-		if traceSchema(t, n+"Request").Properties["filters"] == nil {
+		if apiSchema(t, n+"Request").Properties["filters"] == nil {
 			t.Errorf("%s takes no filters", n)
 		}
 	}
@@ -121,7 +138,7 @@ func TestTraceValuesAreTyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := traceSchema(t, "TraceEvent").Validate(event); err != nil {
+	if err := apiSchema(t, "TraceEvent").Validate(event); err != nil {
 		t.Errorf("an event without a time: %v", err)
 	}
 }
@@ -130,9 +147,9 @@ func TestTraceValuesAreTyped(t *testing.T) {
 func TestTraceSchemas(t *testing.T) {
 	for _, n := range []string{"TraceqlRange", "TraceSplits", "TraceGroups", "TraceCompare", "TraceHeld", "TraceHeldRange", "TraceCalls"} {
 		for _, part := range []string{"Request", "Response"} {
-			traceSchema(t, n+part)
+			apiSchema(t, n+part)
 		}
 	}
-	traceSchema(t, "TraceTagsResponse")
-	traceSchema(t, "TraceTagValuesResponse")
+	apiSchema(t, "TraceTagsResponse")
+	apiSchema(t, "TraceTagValuesResponse")
 }

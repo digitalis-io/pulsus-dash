@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.32-rc · 2026-12-31 |
+| **Version** | 1.33-rc · 2027-01-01 |
 | **Requirement area** | `VIZ` |
 | **Source draft** | plans/05-visualisation-catalogue.md (not tracked) |
 | **Depends on** | [03 Interaction model](03-interaction-model.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [04 Surfaces](04-surfaces.md) · [07 Alerting](07-alerting.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -924,7 +924,7 @@ Mockups: [07-logs-workbench](../mockups/07-logs-workbench.svg),
 #### VIZ-033 — Lanes of a trace
 **MUST** · M-UI2 · SRE, Engineer
 
-The lanes of a trace MUST show who held the request at each moment at full strength and all other work pale, in a lane for each value of the attribute that splits the trace. A step that waits for its child MUST look different from one that works. They MUST move
+The lanes of a trace MUST show who held the request at each moment at full strength and all other work pale, in a lane for each value of the attribute that splits the trace, or in a row for each step where nothing does. A step that waits for its child MUST look different from one that works. They MUST move
 and zoom along the time alone, draw traces of 100,000 steps within the frame targets, and count what they join. Two traces are compared by their paths (SRF-045).
 
 *Acceptance:* Given a trace of 100,000 steps, when it opens, then the path is drawn without a gap from the first step's start to its end, moving holds the frame targets, and the counts on the page add up to 100,000.
@@ -1838,6 +1838,7 @@ board.
 | 1.30-rc | 2026-12-29 | #423: VIZ-141 the kinds of match, no data by the no-value text alone, a mapped state counts; no icon, true or false; VIZ-140 a mapping's colour is kept where a kind can't show it |
 | 1.31-rc | 2026-12-29 | #422: VIZ-140 thresholds in percent are of known limits |
 | 1.32-rc | 2026-12-31 | VIZ-033 is the lanes of a trace; the trace skyline is gone; notes at VIZ-073 and VIZ-082 |
+| 1.33-rc | 2027-01-01 | VIZ-033: rows where nothing splits a trace |
 
 ## Resolved during formalisation
 

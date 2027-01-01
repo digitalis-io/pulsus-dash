@@ -51,6 +51,8 @@ type TraceSearchQuery struct {
 	Limit          int // 1..MaxTraceLimit
 	// Status: the query asks for the status of the steps, and nothing else in it is called `status`. Without it Failed is unknown.
 	Status bool
+	// PerTrace is how many of its steps are answered of each trace; 0 is as many as the source gives. Matched counts all.
+	PerTrace int
 }
 
 // TraceFailed is whether a step that was found failed.
@@ -71,6 +73,8 @@ type TraceSummary struct {
 	DurationNs int64 // to the millisecond, unless the longest step was found
 	Matched    int   // steps that were found
 	Failed     TraceFailed
+	// FoundNs and FoundFor are when a step that was found began and how long it took, that of the first one answered.
+	FoundNs, FoundFor int64
 }
 
 // TraceSearchResult is a search's traces, the most recent first.
@@ -85,9 +89,13 @@ func (c *Client) TraceSearch(ctx context.Context, rc *core.RequestCtx, q TraceSe
 	if q.Limit < 1 || q.Limit > MaxTraceLimit || q.StartNs < 0 || q.EndNs < q.StartNs {
 		return nil, protocolError()
 	}
+	steps := q.PerTrace
+	if steps <= 0 || steps > traceSpans {
+		steps = traceSpans
+	}
 	cl := call{route: "traces_search", method: http.MethodGet, path: "/api/traces/v1/search", query: q.Query,
 		form: url.Values{"q": {q.Query}, "start": {nsParam(q.StartNs)}, "end": {nsParam(q.EndNs)},
-			"limit": {strconv.Itoa(q.Limit + 1)}, "spss": {strconv.Itoa(traceSpans)}},
+			"limit": {strconv.Itoa(q.Limit + 1)}, "spss": {strconv.Itoa(steps)}},
 		inputs: []guardInput{{"query", q.Query}}, limit: min(c.o.Limits.DataBody, maxTraceBody), capped: true, retry: true}
 	out := &TraceSearchResult{Traces: []TraceSummary{}}
 	var jobs jobCount

@@ -115,7 +115,7 @@ var longName = strings.Repeat("a", 257)
 
 func TestRecentAnswers(t *testing.T) {
 	now := time.Unix(1000, 0)
-	c := recent{now: func() time.Time { return now }}
+	c := recent{now: func() time.Time { return now }, age: cardinalityAge, most: cardinalityKept}
 	for i := range cardinalityKept + 1 {
 		c.put(fmt.Sprint(i), i)
 		now = now.Add(time.Millisecond)

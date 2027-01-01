@@ -57,7 +57,7 @@ func ofSchema(t *testing.T, what, name string, rec *httptest.ResponseRecorder, d
 	if err != nil {
 		t.Fatalf("%s: %d %.300s: %v", what, rec.Code, rec.Body.String(), err)
 	}
-	if err := traceSchema(t, name).Validate(v); err != nil {
+	if err := apiSchema(t, name).Validate(v); err != nil {
 		t.Errorf("%s: %d %.500s: %v", what, rec.Code, rec.Body.String(), err)
 	}
 	if dst != nil {

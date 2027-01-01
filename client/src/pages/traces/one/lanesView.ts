@@ -4,12 +4,22 @@
  */
 import type { BoxCanvas, Size } from '../../../charts/useBoxCanvas';
 import type { PanZoomControl } from '../../../charts/usePanZoom';
-import { to } from '../../../i18n/messages.tracesOne';
+import { count, to } from '../../../i18n/messages.tracesOne';
 import { eachInSight, firstWhere, stepAt, stretchAt } from '../../../traces/draw/find';
 import { paint, type LaneWords, type Painted } from '../../../traces/draw/paint';
+import { paintRows } from '../../../traces/draw/paintRows';
+import {
+  allRows,
+  rowAt,
+  rowHeight,
+  rowOfStep,
+  stepsOf,
+  type RowHit,
+  type ShownRows,
+} from '../../../traces/draw/rows';
 import {
   closest,
-  NAMES_W,
+  namesOf,
   nsOf,
   RIGHT,
   TOP,
@@ -18,7 +28,14 @@ import {
 } from '../../../traces/draw/scene';
 import { took } from '../../../traces/draw/took';
 import { grainOf } from '../../../traces/read/path';
-import { ANSWER, FAILED, SLICES, WAITED, type Silhouette } from '../../../traces/read/protocol';
+import {
+  ANSWER,
+  FAILED,
+  SLICES,
+  WAITED,
+  type Silhouette,
+  type TraceRows,
+} from '../../../traces/read/protocol';
 import { fitTo, rangeOf, viewOf, type Frame } from '../../../vis/panZoom';
 import { isAnswer } from './words';
 
@@ -48,6 +65,12 @@ const MOVE = 0.25;
 /** A closer silhouette is asked for once a slice is wider than so many px. */
 const COARSE = 1.2;
 
+/** A trace of so many steps is large: who held it may stand far down. */
+const LARGE = 5000;
+/** What is free under the last row, and how far a press goes before it is a drag, px. */
+const BELOW = 14;
+const DRAG_PX = 4;
+
 /** In µs after the trace began, as the address has it; null: all of it. */
 export type Range = { readonly from: number; readonly to: number } | null;
 
@@ -57,8 +80,13 @@ export interface Counts {
   readonly joined: number;
 }
 
+/** What the pointer is at: a step, or a run that is folded. */
+export type Pointed = { readonly i: number } | { readonly run: number };
+
 export interface LanesTold {
   readonly scene: Scene;
+  /** The rows in sight and below; null: lanes. */
+  readonly shown: ShownRows | null;
   readonly words: readonly LaneWords[];
   readonly silhouettes: readonly Silhouette[];
   /** The step's usual duration, ns; null: not known. */
@@ -72,8 +100,12 @@ export interface LanesTold {
   readonly onCloser: (from: number, to: number) => void;
   /** The details of a step are open. */
   readonly opened: boolean;
-  /** A press on a step, or beside any (-1), at a moment. */
-  readonly onPress: (i: number, ns: number) => void;
+  /** A press on a step, or beside any (-1), at a moment; null: on its name. */
+  readonly onPress: (i: number, ns: number | null) => void;
+  /** Opens a run, or folds it. */
+  readonly onFold: (run: number) => void;
+  /** The keys went to a row: its step, or the first one of its run (-1: it is none). */
+  readonly onRow: (i: number, run: number) => void;
   /** The pointer is at a moment. */
   readonly onHover: (ns: number) => void;
   /** Along the path, or to the next error: the step and its moment. */
@@ -84,12 +116,40 @@ export interface LanesTold {
 const sameRange = (a: Range, b: Range): boolean =>
   a === b || (a !== null && b !== null && a.from === b.from && a.to === b.to);
 
+/** The run in which a step stands: the one it is folded into, or the innermost open one; -1: none. */
+function runOf(rows: TraceRows, shown: ShownRows, i: number): number {
+  const line = rows.at[i] ?? -1;
+  if (line < 0) return -1;
+  const folded = rows.line[shown.lines[rowOfStep(rows, shown, i)] ?? 0] ?? 0;
+  if (folded < 0) return -1 - folded;
+  for (let l = line - 1; l >= 0; l--)
+    if ((rows.line[l] ?? 0) < 0 && (rows.end[l] ?? 0) > line) return -1 - (rows.line[l] ?? 0);
+  return -1;
+}
+
 export class LanesView {
   private p: LanesTold | null = null;
   private box: BoxCanvas | null = null;
   private zoom: PanZoomControl | null = null;
   private thumb: HTMLElement | null = null;
+  private scroll: HTMLElement | null = null;
   private painted: Painted | null = null;
+  /** The trace whose rows had their first sight; read on, it gets new ones, and stays where it is. */
+  private begun: Scene['cols'] | null = null;
+  /** A run was folded by the keys: the chosen step comes into sight again. */
+  private follows = false;
+  /** The row under the pointer. */
+  private over = -1;
+  private room = '';
+  /** Where the names end, as the bar was told. */
+  private edge = -1;
+  /** A drag up or down: where it began, and how far the rows were scrolled then. */
+  private pull: {
+    readonly x: number;
+    readonly y: number;
+    readonly top: number;
+    goes: boolean | null;
+  } | null = null;
   private moving = false;
   /** The bar is held: a drag of it is one movement. */
   private held = false;
@@ -106,9 +166,15 @@ export class LanesView {
   ) {}
 
   /** After each render. */
-  take(p: LanesTold, box: BoxCanvas, zoom: PanZoomControl, thumb: HTMLElement | null): void {
+  take(
+    p: LanesTold,
+    box: BoxCanvas,
+    zoom: PanZoomControl,
+    thumb: HTMLElement | null,
+    scroll: HTMLElement | null = null,
+  ): void {
     const first = this.p === null;
-    [this.p, this.box, this.zoom, this.thumb] = [p, box, zoom, thumb];
+    [this.p, this.box, this.zoom, this.thumb, this.scroll] = [p, box, zoom, thumb, scroll];
     // The view of the address: at first, and when Back or Forward brings another one.
     const other = !sameRange(this.given, p.view);
     this.given = p.view;
@@ -127,11 +193,12 @@ export class LanesView {
   readonly frame = (): Frame => {
     const canvas = this.box?.ref.current;
     const w = canvas?.clientWidth ?? 0;
-    const least = Math.max(1, w - NAMES_W - RIGHT) / this.length;
+    const names = this.names(w);
+    const least = Math.max(1, w - names - RIGHT) / this.length;
     return {
       w,
       h: canvas?.clientHeight ?? 0,
-      pad: [TOP, RIGHT, 0, NAMES_W],
+      pad: [TOP, RIGHT, 0, names],
       size: [this.length, 1],
       axes: 'x',
       least,
@@ -139,6 +206,10 @@ export class LanesView {
       edge: 'whole',
     };
   };
+
+  private names(w: number): number {
+    return namesOf(this.p?.scene.facts ?? { rows: null }, w);
+  }
 
   sight(): Sight {
     if (this.zoom === null) return { from: 0, to: this.length };
@@ -151,6 +222,12 @@ export class LanesView {
     if (p === null) return;
     const { scene } = p;
     const v = this.sight();
+    if (p.shown !== null) {
+      this.painted = null;
+      this.drawRows(g, size, p, p.shown, v);
+      return;
+    }
+    this.begun = null;
     const painted = paint(g, size, scene, v, {
       selected: p.selected,
       cursor: p.cursor,
@@ -180,21 +257,152 @@ export class LanesView {
     if (!this.moving) this.tell();
   };
 
+  private drawRows(
+    g: CanvasRenderingContext2D,
+    size: Size,
+    p: LanesTold,
+    shown: ShownRows,
+    v: Sight,
+  ): void {
+    const { scene } = p;
+    const { rows } = scene.facts;
+    if (rows === null) return;
+    // The canvas may have another width than at the last render.
+    this.place();
+    const h = rowHeight(rows, size.h);
+    // What there is to scroll: the canvas itself stays where it is.
+    const room = String(Math.max(0, allRows(shown, h) - size.h));
+    if (room !== this.room) {
+      this.room = room;
+      this.scroll?.style.setProperty('--more', room);
+    }
+    if (this.begun !== scene.cols) {
+      this.begun = scene.cols;
+      // It begins at the top; of a large one, or where a step was asked for, with who held longest, or that step, in sight.
+      if (this.scroll !== null) this.scroll.scrollTop = 0;
+      if (p.opened || scene.cols.n >= LARGE) this.reveal(p.selected, 0.5);
+    }
+    if (this.follows) this.reveal(p.selected);
+    this.follows = false;
+    paintRows(g, size, scene, v, {
+      shown,
+      at: { top: this.top, h },
+      over: this.over,
+      count,
+      selected: p.selected,
+      cursor: p.cursor,
+      answered: to(isAnswer(scene) ? 'lanes.answered' : 'lanes.ended'),
+    });
+    if (!this.moving) this.tellCounts(p, { heaped: 0, joined: 0 });
+  }
+
+  private get top(): number {
+    return this.scroll?.scrollTop ?? 0;
+  }
+
+  /** Brings the row of a step into sight: to this part of the height, or as little as is needed. */
+  private reveal(i: number, part?: number): void {
+    const { scroll, p } = this;
+    const rows = p?.scene.facts.rows ?? null;
+    if (scroll === null || p === null || p.shown === null || rows === null || i < 0) return;
+    const row = rowOfStep(rows, p.shown, i);
+    const height = this.frame().h;
+    if (row < 0 || height === 0) return;
+    const h = rowHeight(rows, height);
+    const [from, to] = [row * h, (row + 1) * h - (height - TOP - BELOW)];
+    const now = scroll.scrollTop;
+    if (now <= from && now >= to) return;
+    scroll.scrollTop =
+      part === undefined ? (now > from ? from : to) : from - part * (height - TOP - BELOW);
+  }
+
+  /** The row under a point, null: none, or lanes. */
+  private rowAt(x: number, y: number): RowHit | null {
+    const { p } = this;
+    const rows = p?.scene.facts.rows ?? null;
+    if (p === null || p.shown === null || rows === null) return null;
+    const { w, h } = this.frame();
+    const at = { top: this.top, h: rowHeight(rows, h) };
+    return rowAt(p.scene, p.shown, at, this.sight(), w, x, y);
+  }
+
+  /** The names are under the pointer: there the wheel scrolls the rows. */
+  onNames(x: number): boolean {
+    return this.p?.shown != null && x < this.names(this.frame().w);
+  }
+
+  readonly scrolled = (): void => {
+    this.over = -1;
+    this.onMoved();
+    this.box?.ask();
+  };
+
+  /** The pointer goes down, and moves while it is: up or down it takes the rows with it, sideways the time; never both. */
+  grab(x: number, y: number): void {
+    this.pull = this.p?.shown == null ? null : { x, y, top: this.top, goes: null };
+  }
+
+  /** Whether it goes up or down: then the time stays. */
+  drag(x: number, y: number): boolean {
+    const { pull, scroll } = this;
+    if (pull === null || scroll === null) return false;
+    const [dx, dy] = [Math.abs(x - pull.x), Math.abs(y - pull.y)];
+    if (pull.goes === null && Math.max(dx, dy) >= DRAG_PX) pull.goes = dy > dx;
+    if (pull.goes !== true) return false;
+    scroll.scrollTop = pull.top - (y - pull.y);
+    return true;
+  }
+
+  letGo(): void {
+    this.pull = null;
+  }
+
   readonly press = (x: number, y: number): void => {
-    if (x > NAMES_W) this.p?.onPress(this.hit(x, y), this.nsAt(x));
+    const { p } = this;
+    // The canvas didn't hear of a drag up or down.
+    if (p === null || this.pull?.goes === true) return;
+    const at = this.rowAt(x, y);
+    if (x > this.names(this.frame().w)) {
+      p.onPress(p.shown === null ? this.hit(x, y) : (at?.i ?? -1), this.nsAt(x));
+      return;
+    }
+    if (at === null) return;
+    if (at.run >= 0) p.onFold(at.run);
+    else p.onPress(at.i, null);
   };
 
   readonly double = (x: number, y: number): void => {
-    const i = x > NAMES_W ? this.hit(x, y) : -1;
+    const at = this.rowAt(x, y);
+    // Its two presses opened and folded it again.
+    if (at?.onName === true && at.run >= 0) {
+      this.p?.onFold(at.run);
+      return;
+    }
+    const inPlot = x > this.names(this.frame().w);
+    const i = at !== null ? at.i : inPlot && this.p?.shown === null ? this.hit(x, y) : -1;
     if (i < 0) this.zoom?.whole();
     else this.fit(i, ROOM);
   };
 
-  /** The step at a point of the canvas, -1: none. Tells the moment, too. */
-  point(x: number, y: number): number {
-    if (x < NAMES_W) return -1;
-    this.p?.onHover(this.nsAt(x));
-    return this.hit(x, y);
+  /** What is at a point of the canvas. Tells the moment, too. */
+  point(x: number, y: number): Pointed | null {
+    const at = this.rowAt(x, y);
+    const row = at?.row ?? -1;
+    if (row !== this.over) {
+      this.over = row;
+      this.box?.ask();
+    }
+    if (x >= this.names(this.frame().w)) this.p?.onHover(this.nsAt(x));
+    else if (at === null) return null;
+    const i = at === null ? this.hit(x, y) : at.i;
+    return i >= 0 ? { i } : at !== null && at.onName && at.run >= 0 ? { run: at.run } : null;
+  }
+
+  /** The pointer is gone. */
+  leave(): void {
+    if (this.over < 0) return;
+    this.over = -1;
+    this.box?.ask();
   }
 
   /** Brings a step into sight, closer if it is thin there. */
@@ -204,6 +412,7 @@ export class LanesView {
     const middle = start + long / 2;
     if (long < (v.to - v.from) * THIN) this.fit(i, AROUND);
     else if (middle < v.from || middle > v.to) this.zoom?.whole();
+    this.reveal(i);
     this.box?.ask();
   }
 
@@ -229,6 +438,7 @@ export class LanesView {
   key(key: string, shift: boolean): boolean {
     const { p, zoom } = this;
     if (p === null || zoom === null) return false;
+    if (p.shown !== null && this.rowKey(p, p.shown, key)) return true;
     const by = key === 'ArrowRight' ? 1 : -1;
     switch (key) {
       case 'ArrowRight':
@@ -266,8 +476,50 @@ export class LanesView {
     }
   }
 
+  /** The keys that only rows have: to the next one, by as many as are in sight, and a run opened or folded. */
+  private rowKey(p: LanesTold, shown: ShownRows, key: string): boolean {
+    const { rows } = p.scene.facts;
+    if (rows === null) return false;
+    if (key === 'Home' && this.scroll !== null) this.scroll.scrollTop = 0;
+    if (key === ' ') {
+      const run = runOf(rows, shown, p.selected);
+      if (run < 0) return true;
+      this.follows = true;
+      p.onFold(run);
+      return true;
+    }
+    const { h } = this.frame();
+    const page = Math.max(1, Math.floor((h - TOP - BELOW) / rowHeight(rows, h)) - 1);
+    const by =
+      key === 'ArrowDown'
+        ? 1
+        : key === 'ArrowUp'
+          ? -1
+          : key === 'PageDown'
+            ? page
+            : key === 'PageUp'
+              ? -page
+              : 0;
+    if (by === 0) return false;
+    const row = p.selected < 0 ? -1 : rowOfStep(rows, shown, p.selected);
+    const last = shown.lines.length - 1;
+    const runAt = (r: number): number => -1 - (rows.line[shown.lines[r] ?? 0] ?? 0);
+    let next = Math.max(0, Math.min(last, row + by));
+    // The row of an open run is only the heading of its steps.
+    while (next >= 0 && shown.open.has(runAt(next))) next += Math.sign(by);
+    // Nothing stands over it: then the first one below. An open run has steps, so this ends.
+    if (next < 0) for (next = 0; shown.open.has(runAt(next));) next++;
+    if (next === row) return true;
+    const run = Math.max(-1, runAt(next));
+    const i = run < 0 ? -1 - runAt(next) : (stepsOf(rows, run)[0] ?? 0);
+    p.onRow(i, run);
+    this.reveal(i);
+    return true;
+  }
+
   private nsAt(x: number): number {
-    return this.within(nsOf(x, this.sight(), this.frame().w));
+    const { w } = this.frame();
+    return this.within(nsOf(x, this.sight(), w, this.names(w)));
   }
 
   private within(ns: number): number {
@@ -301,6 +553,12 @@ export class LanesView {
   /** The thumb of the bar, and whether there is more than is in sight. */
   private place(): void {
     const v = this.sight();
+    // The bar stands under the plot, whose edge the names set.
+    const names = this.names(this.frame().w);
+    if (this.thumb !== null && names !== this.edge) {
+      this.edge = names;
+      this.thumb.parentElement?.style.setProperty('--names', String(names));
+    }
     const share = (ns: number): string => String(this.within(ns) / this.length);
     this.thumb?.style.setProperty('--from', share(v.from));
     this.thumb?.style.setProperty('--to', share(v.to));
@@ -339,6 +597,10 @@ export class LanesView {
         heaped++;
         return true;
       });
+    this.tellCounts(p, { heaped, joined });
+  }
+
+  private tellCounts(p: LanesTold, { heaped, joined }: Counts): void {
     const key = `${String(heaped)} ${String(joined)}`;
     if (key === this.counted) return;
     this.counted = key;
@@ -370,6 +632,7 @@ export class LanesView {
     const v = this.sight();
     const half = (v.to - v.from) / 2;
     if (ns < v.from || ns > v.to) this.zoom?.fly(viewOf(ns - half, ns + half, this.frame()));
+    this.reveal(i);
     p.onStep(i, ns);
   }
 

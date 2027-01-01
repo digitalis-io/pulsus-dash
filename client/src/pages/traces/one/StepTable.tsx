@@ -7,7 +7,7 @@ import type { Scene } from '../../../traces/draw/scene';
 import { moment, took } from '../../../traces/draw/took';
 import { FAILED } from '../../../traces/read/protocol';
 import { oddities } from './StepTip';
-import { attributeWords, laneOfStep, ownWords, stepName } from './words';
+import { attributeWords, isName, ownWords, placeOfStep, stepName } from './words';
 import styles from './OnePage.module.css';
 
 /** A row says its words when it is shown: of 100,000 few are. */
@@ -28,9 +28,10 @@ class Row {
     const start = cols.start[i] ?? 0;
     const held = facts.held[i] ?? 0;
     const state = [...(cols.status[i] === FAILED ? [to('tip.failed')] : []), ...oddities(scene, i)];
+    const place = placeOfStep(scene, i);
     return [
       stepName(scene, i),
-      laneOfStep(scene, i),
+      ...(place === null ? [] : [place]),
       moment(start, cols.length / 1000),
       took((cols.end[i] ?? 0) - start),
       ownWords(facts.own[i]),
@@ -51,7 +52,7 @@ export function StepTable(p: {
     () => ({
       columns: [
         to('table.step'),
-        attributeWords(scene.facts.by),
+        ...(isName(scene.facts.by) ? [] : [attributeWords(scene.facts.by)]),
         to('table.began'),
         to('table.took'),
         to('table.own'),

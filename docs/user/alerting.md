@@ -1804,7 +1804,7 @@ Times are in your time zone, which stands above the week. A silence that repeats
 | make another one like it | the two sheets, or **Make again** at one that has ended |
 
 **While anything is silenced, every page says so in its header**, with a crossed-out bell and the number of silences; it leads to the list. In the last quarter of an hour of a silence whose alerts still fire it says that too, with
-**+1 hour** beside it. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then. The forms say so too.
+**+1 hour** beside it; in a narrow window only the bell and the number are left, or the time when a silence is about to end, and pointing at them shows the rest. **Silences unknown** means that the silences can't be read just now: some alerts may be silenced all the same. **as of 13:03** beside the number means that it is from then. In a narrow window a **?** beside the number, or alone, stands for both: something about the silences isn't known. The forms say so too.
 
 **What goes on.** The alert is evaluated as before. It stays in the lists and on the charts, and its history and incidents go on. Alerts that [an inhibition rule](#routing-notifications) holds back because of a silenced one stay held back:
 the fault is still there.

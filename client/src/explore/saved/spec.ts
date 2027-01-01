@@ -3,60 +3,26 @@
  * readers and writers of `state/`, so what they take for the usual is what isn't written here. What is said is refused by the
  * server (`savedQueries.*`), with its place; nothing is left out here to get past it. Pure.
  */
+import type { SavedQuery, SavedQuerySpec } from '../../api/savedQueries';
 import { FILTER_PARAM, readBoardParams, withFilter } from '../../state/boardParams';
 import {
   contextSearchString,
   type ContextSearch,
   type SearchParamPair,
 } from '../../state/contextSearch';
-import { readExploreParams, writeExploreParams } from '../../state/exploreParams';
+import { readExploreParams, VIS_VALUES, writeExploreParams } from '../../state/exploreParams';
 import { readLogsParams, writeLogsParams } from '../../state/logsParams';
 import { readPromAsks, writePromAsks } from '../../state/promParams';
 import { withSaved } from '../../state/savedParam';
 
 type Pairs = readonly SearchParamPair[];
 
-/** By hand until the routes are in the API file. */
-export interface SavedQueryText {
-  /** A to F, ascending; LogQL has A alone. */
-  ref: string;
-  text: string;
-  /** PromQL: whether a bare counter is drawn as its rate; absent: it is. */
-  rate?: boolean;
-  /** PromQL. */
-  hidden?: boolean;
-}
-
-export interface SavedQuerySpec {
-  lang: 'promql' | 'logql';
-  queries: SavedQueryText[];
-  /** The label filters over the query. */
-  filters?: { name: string; value: string }[];
-  /** PromQL. */
-  chart?: {
-    vis?: 'line' | 'bars' | 'heatmap' | 'stat' | 'barchart' | 'pie' | 'stateTimeline';
-    rankBy?: 'mean' | 'max' | 'p95' | 'last' | 'step';
-    /** How long before the present: `1d`, `1h30m`. */
-    compare?: string;
-    limit?: number;
-  };
-  /** LogQL. */
-  lines?: {
-    order?: 'newest' | 'oldest';
-    dedupe?: 'exact' | 'numbers' | 'signature';
-    view?: 'patterns';
-    baseline?: 'prev' | '1d';
-  };
-}
-
-type Kind = NonNullable<NonNullable<SavedQuerySpec['chart']>['vis']>;
-
 /** What opening one needs. */
-export interface SavedQuery {
-  readonly uid: string;
-  readonly etag: string;
-  readonly spec: SavedQuerySpec;
-}
+type Opened = Pick<SavedQuery, 'uid' | 'etag' | 'spec'>;
+
+type Ref = SavedQuerySpec['queries'][number]['ref'];
+const REFS = ['A', 'B', 'C', 'D', 'E', 'F'] as const satisfies readonly Ref[];
+const refOf = (letter: string): Ref => REFS.find((r) => r === letter) ?? 'A';
 
 /** Blank to the page or to the server, whose white space has U+0085 too. */
 const isBlank = (text: string): boolean => /^[\s\u0085]*$/.test(text);
@@ -73,19 +39,19 @@ export function promSpecOf(rest: Pairs): SavedQuerySpec | null {
   const { queries, cmp, line } = readPromAsks(rest);
   const { vis, rank } = readExploreParams(rest);
   const asked = queries.filter((x) => !isBlank(x.text));
+  const kind = VIS_VALUES.find((k) => k === vis);
   if (asked.length === 0) return null;
   return {
     lang: 'promql',
     queries: asked.map((x) => ({
-      ref: x.letter,
+      ref: refOf(x.letter),
       text: x.text,
       ...(x.raw ? { rate: false } : {}),
       ...(x.hidden ? { hidden: true } : {}),
     })),
     ...some('filters', filtersOf(rest)),
     ...some('chart', {
-      // `VisParam` has more kinds than the address takes.
-      ...(vis === 'auto' ? {} : { vis: vis as Kind }),
+      ...(kind === undefined ? {} : { vis: kind }),
       ...(rank === 'mean' ? {} : { rankBy: rank }),
       ...(cmp === null ? {} : { compare: cmp }),
       ...(line === null ? {} : { limit: line }),
@@ -147,7 +113,7 @@ function pairsOf(spec: SavedQuerySpec, rest: Pairs): Pairs {
 
 /** The search that opens `q`, with its name. What isn't saved stays as it is: the time range, the refresh, how lines are read. */
 export function addressOf(
-  q: SavedQuery,
+  q: Opened,
   now: { readonly search: ContextSearch; readonly rest: Pairs },
 ): string {
   return contextSearchString(now.search, withSaved(pairsOf(q.spec, now.rest), q));
@@ -159,3 +125,7 @@ export function isAsSaved(spec: SavedQuerySpec, rest: Pairs): boolean {
   const [was, is] = [read(pairsOf(spec, [])), read(rest)];
   return was !== null && is !== null && JSON.stringify(was) === JSON.stringify(is);
 }
+
+/** Whether both open the same. */
+export const isSameSpec = (a: SavedQuerySpec, b: SavedQuerySpec): boolean =>
+  a.lang === b.lang && isAsSaved(a, pairsOf(b, []));

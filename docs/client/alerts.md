@@ -1625,6 +1625,8 @@ What holds is what the server's `state` says; the time only decides when to read
 total. While they can't be read it says **Silences unknown**, or beside what was known since when that is (**as of**);
 when its chunk doesn't load, the header shows a button that loads it again (`shell/silenceMark.ts`). So a page never looks as if nothing were silenced when nobody knows. The forms say the same above the week and above the alerts
 (`Doubtful`, over `doubtOf`). The mark isn't on the pages of silences, which say more.
+The page's name, the star and the folder button have the first claim on the header, so the mark goes by the width of the part they share (`useRoom`, `data-room`): all of it from 640 px; from 460 px (`time`) without **+1 hour** and
+the words, so the number and the time left; below that (`bell`) the bell and its number. What it leaves out stays in the page for a screen reader, but for the button, which is in the list too; its tooltip has the reason and the time left at any width.
 
 **Not there yet**: an alert's own mark that it is silenced, in the history, on its page and on charts; the ways in from a panel, a board, a folder, a message and selected rows.
 

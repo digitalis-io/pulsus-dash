@@ -51,6 +51,7 @@ import type { StubContacts } from './stub/contacts';
 import type { StubTokens } from './stub/tokens';
 import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
+import type { StubSavedQueries } from './stub/savedQueries';
 import type { StubEvents } from './stub/events';
 import type { StubRouting } from './stub/routing';
 import type { StubRuleState, StubRules } from './stub/rules';
@@ -539,6 +540,7 @@ export class StubApi implements Api {
   private contactsStore: Promise<StubContacts> | null = null;
   private usersStore: Promise<StubUsers> | null = null;
   private silencesStore: Promise<StubSilences> | null = null;
+  private savedQueriesStore: Promise<StubSavedQueries> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
   private eventsStore: Promise<StubEvents> | null = null;
   /** Deleted boards and their last version: a link to one is unlinked `boardDeleted` (#674). */
@@ -1478,6 +1480,17 @@ export class StubApi implements Api {
       return s;
     });
     return this.silencesStore;
+  }
+
+  /** The stub's saved queries; none at first. Private as its boards are. */
+  savedQueries(): Promise<StubSavedQueries> {
+    this.savedQueriesStore ??= import('./stub/savedQueries').then((m) => {
+      const { id, name } = this.seed.session.user;
+      const isPrivate = this.folders.private;
+      const author = { kind: isPrivate ? 'user' : 'local', name } as const;
+      return new m.StubSavedQueries(this.now, { id, author }, isPrivate);
+    });
+    return this.savedQueriesStore;
   }
 
   traces(): Promise<TracesApi> {

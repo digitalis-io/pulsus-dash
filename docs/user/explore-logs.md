@@ -362,6 +362,47 @@ under **Warnings**; other notes under **Notes**.
   range. Reloading or sharing it shows the same view. The scroll position is
   not kept.
 
+## Saved queries
+
+**Save query…** keeps what the page asks for under a name.
+
+| | |
+|---|---|
+| Name | One is offered; type over it, or press **Enter** |
+| Who sees it | **Only you**, or **Everybody**. Everybody needs the role Editor or Administrator |
+
+What stands in the query is saved, run or not. So are the label filters, the order of the lines, how equal lines are folded, and *Patterns* with what they are compared with. **Not saved** are the time range, the refresh and how you like to read lines (wrapped, JSON over several lines, the minimap): a saved query opens with those you have.
+
+**Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
+
+**Find one.** **Saved queries** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
+to what was there before.
+
+**⋯** beside a query has:
+
+- **Rename…**: type the name and press **Enter**; **Escape** leaves it as it was.
+- **Delete…**: asks first. A deleted query can't be brought back, and a shared one is gone for everybody.
+
+**Which one is open** stands in a line over the query, with *changed since* once the page shows something else:
+
+- **Save changes** writes what the page shows over it. For another name, or to change who sees it, use **Save query…**.
+- **Save as a new one…** stands there if your role can't change shared queries.
+- **×** goes on without the name. The query stays.
+- **Try again** stands there if the name couldn't be read. The query itself runs all the same.
+
+If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved queries**.
+
+The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
+
+| Message | What to do |
+|---|---|
+| Somebody changed it. Save yours as a new one, or open it again | Nothing was written. This also comes after an old link, since it has the query as it was then |
+| It was deleted | Save yours as a new one |
+| No answer came, so it may be done or not | Press again. Nothing is done twice, and nobody's change is written over |
+| There are as many as can be kept there | 500 are shared, and 500 are yours. Delete one that nobody needs |
+
+Programs can use them too: [Saved queries](../api/saved-queries.md) in the API guide.
+
 ## Limits
 
 | Limit | What happens |
@@ -376,7 +417,7 @@ under **Warnings**; other notes under **Notes**.
 | 1 000 patterns, 10 NEW checks | The list keeps the first 1 000 patterns; at most 10 NEW candidates are checked against the baseline, the rest are "not checked" and show no badge |
 | Patterns of loaded lines | A query with a pipeline lists the patterns of the loaded lines only (up to 10⁶), at most 10 000 of them (the rest are "lines in other patterns"); NEW checks go 200 patterns at a time, one batch every 2 seconds |
 
-Not built yet: live tail, what changed at a peak, saved queries, adding a query to a board, patterns of a pipeline query over the whole time range, filtering or excluding a pattern, links from a line or a field to its trace,
+Not built yet: live tail, what changed at a peak, adding a query to a board, patterns of a pipeline query over the whole time range, filtering or excluding a pattern, links from a line or a field to its trace,
 copying from a field, expanding a folded row, and context lines from the server
 around a line (context shows loaded lines only, counted in lines, not time).
 

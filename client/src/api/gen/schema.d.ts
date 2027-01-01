@@ -2386,6 +2386,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dash/v1/lists/names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List metrics, of any number, page by page
+         * @description Those that shared boards use most come first. At most 200 a request; `find` looks through all, also through those that were not listed. An answer that is not whole says so with `listed: some` and, where there is one, the `reason`; it is an answer and no error that the source was slow or refused. Kept for everybody for 5 minutes, or 30 when the source took long for it (T07-041). Served so far: `lang: promql` with `what: metrics`; anything else is 400 `lists.not_yet`. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postListNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/lists/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the values of a label (being built)
+         * @description The form is settled, the answers come with the next version: until then a request that is in order is 400 `lists.not_yet`. Use prom/label-heads, prom/values, query/logql/field-values and traces/tag/{tag}/values meanwhile (T07-041). Hand-written handler; excluded from server generation.
+         */
+        post: operations["postListValues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dash/v1/prom/start": {
         parameters: {
             query?: never;
@@ -2651,6 +2691,86 @@ export interface paths {
         get: operations["getTrace"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/splits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find what tells the steps of traces apart
+         * @description The attributes by whose values the steps of the traces of a query can be told apart, the one to take first: the one whose value changes most at calls from one place to another, and least inside. Looked at are the 200 most recent traces, and for which attributes there are, up to ten of them that are read whole. The query may have several `{ … }`. An answer is kept for ten minutes for the same query and length of time, unless there were no traces, or a read failed, was too slow or stopped early. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceSplits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count steps by attributes
+         * @description How many steps of a query have each value of one to three attributes, how many of them failed, and how long half of them and 95 of 100 took at most. All steps in the time are counted. With `usual` the same for the time a day before, with `points` how many steps there were in equal slices of the time. The source gives at most 1,000 numbers a read, one for each group and status of its steps, and refuses more with 422: so some hundreds of groups are the most, not always 500. A query about two steps of one request is refused with `traces.two_steps`. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceGroups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find what is different about a part of the requests
+         * @description What the requests with steps in a part of the picture, by when they began and how long they took, have that the others do not: the values whose shares of the requests differ most, counted over up to 200 requests of each side with all their steps. A request has a value when one of its steps has it. Which attributes are counted is learnt from the steps that meet the query and its filters, but for the condition that takes only first steps; with other conditions `completeness.infos` says that more may be different. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceCompare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dash/v1/traces/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell who held traces
+         * @description Who held each of up to 50 traces, from its beginning to its end: a strip of the values of one attribute, and who held it longest. It is worked out as on the page of one trace, from the up to 100 steps that a search gives of each; up to ten traces that this does not answer as they are, of at most 5,000 steps, are read whole. Hand-written handler; excluded from server generation.
+         */
+        post: operations["postTraceHeld"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3714,9 +3834,9 @@ export interface components {
             score: number;
         };
         TraceSplitsResponse: {
-            /** @description The best first */
+            /** @description The one to take first. When traces were looked at, the name of the steps is always among them: first when no attribute has a score above 0, else last. Empty when there were no traces */
             items: components["schemas"]["TraceSplit"][];
-            /** @description How many traces were looked at */
+            /** @description How many traces were looked at, up to 100 steps of each */
             traces: number;
             completeness: components["schemas"]["Completeness"];
         };
@@ -3757,10 +3877,13 @@ export interface components {
             p50_ns: number | null;
             /** Format: int64 */
             p95_ns: number | null;
+            /** @description A day before. Not there when that time has no such step, was not asked for, or could not be read or counted to the end; `completeness` says the last */
             usual?: components["schemas"]["TraceGroupNumbers"];
+            /** @description Steps in equal slices of the time, whole seconds long; only slices that lie wholly in it, so there may be fewer than asked for. Not there when they could not be read or counted to the end, which `completeness` says */
             line?: number[];
         };
         TraceGroupsResponse: {
+            /** @description The most steps first */
             rows: components["schemas"]["TraceGroup"][];
             completeness: components["schemas"]["Completeness"];
         };
@@ -3797,8 +3920,9 @@ export interface components {
         TraceCompareSample: {
             selected: number;
             others: number;
-            /** @description The selected ones first */
+            /** @description When the step of each request that the query found began; the selected ones first */
             at_ms: number[];
+            /** @description How long that step took: where it stands in the picture */
             duration_ns: number[];
         };
         TraceCompareRow: {
@@ -3813,13 +3937,19 @@ export interface components {
             has: string;
         };
         TraceCompareResponse: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many steps of the query are in the selection; for a query about first steps, requests
+             */
             selected: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description How many are not
+             */
             others: number;
             sample: components["schemas"]["TraceCompareSample"];
             rows: components["schemas"]["TraceCompareRow"][];
-            /** @description How many values differ too little to be listed */
+            /** @description How many values differ by less than 5 of 100 requests, though at least that many have them */
             same: number;
             completeness: components["schemas"]["Completeness"];
         };
@@ -3833,7 +3963,7 @@ export interface components {
             /** @description 20000 when left out */
             timeout_ms?: number;
         };
-        /** @description A stretch of a trace: who held it (null: a step without the attribute), from and to in ns after the trace began. */
+        /** @description A stretch of a trace: who held it (null: a step without the attribute, or nobody, between several beginnings), from and to in ns after the trace began. */
         TraceHeldStretch: [
             components["schemas"]["TraceValueOrNone"],
             number,
@@ -3848,9 +3978,11 @@ export interface components {
             /** Format: int64 */
             duration_ns: number;
             errors: number;
-            /** @description Worked out from a part of its steps */
+            /** @description Worked out from a part of its steps, so `strip`, `most` and `errors` may be others: it has more than were read, the search stopped early, or steps without a usable id or beginning were left out */
             about: boolean;
+            /** @description Without gaps, until the first step ended; empty when that has no length. Of more than 64 stretches the shortest are joined to the one before */
             strip: components["schemas"]["TraceHeldStretch"][];
+            /** @description Who held it longest, by the steps of one value and name. null: nobody may be named, since no one held a quarter of it, or it can not be told whether other steps were waited for */
             most: components["schemas"]["TraceHeldMost"] | null;
         };
         TraceHeldResponse: {
@@ -3945,6 +4077,222 @@ export interface components {
             calls: components["schemas"]["TraceCall"][];
             /** @description How many it was counted from */
             traces: number;
+            completeness: components["schemas"]["Completeness"];
+        };
+        ListNamesRequest: {
+            /**
+             * @description labels: for traceql its attributes
+             * @enum {string}
+             */
+            what: "metrics" | "labels";
+            /** @enum {string} */
+            lang: "promql" | "logql" | "traceql";
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description promql: of the series of this metric only */
+            metric?: string;
+            matchers?: components["schemas"]["PromMatchers"];
+            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            query?: string;
+            filters?: components["schemas"]["LabelFilters"];
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            find?: string;
+            /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
+            only?: string[];
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
+            after?: string;
+            /** @default 100 */
+            limit: number;
+            /**
+             * @description false: what is known already, at once; nothing is read for it
+             * @default true
+             */
+            wait: boolean;
+            /**
+             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @default false
+             */
+            retry: boolean;
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            page?: string;
+        };
+        ListValuesRequest: {
+            of?: components["schemas"]["ListValuesOf"];
+            /** @enum {string} */
+            lang: "promql" | "logql" | "traceql";
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** @description promql: of the series of this metric only */
+            metric?: string;
+            matchers?: components["schemas"]["PromMatchers"];
+            /** @description traceql: a `{ … }`; logql: the query, for fields of its lines */
+            query?: string;
+            filters?: components["schemas"]["LabelFilters"];
+            /** @description A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused */
+            find?: string;
+            /** @description These alone, whether the list is whole or not. Not with `find` or `after` */
+            only?: string[];
+            /** @description `next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed` */
+            after?: string;
+            /** @default 100 */
+            limit: number;
+            /**
+             * @description false: what is known already, at once; nothing is read for it
+             * @default true
+             */
+            wait: boolean;
+            /**
+             * @description true: ask the source again now although it was late or refused a moment ago; at most once a minute for everybody together
+             * @default false
+             */
+            retry: boolean;
+            /** @description A random text of the page or program that asks, for the searches among values, which are not served yet: until then it is only checked. Never logged */
+            page?: string;
+        };
+        /** @description The label. Left out, with promql: `find` in the labels one after the other, and `next` goes on. */
+        ListValuesOf: {
+            name: string;
+            scope?: components["schemas"]["TraceScope"];
+            /** @enum {string} */
+            source?: "label" | "metadata" | "line";
+        };
+        /** @description A number that is exact, about right, or a lower bound. Where nothing is known the number is left out. */
+        ListCount: {
+            /** Format: int64 */
+            n: number;
+            /** @enum {string} */
+            is: "exact" | "about" | "at_least";
+        };
+        ListWindow: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+        };
+        ListBasis: {
+            /**
+             * @description What the list is made from: all there is, a sample, or the newest alone
+             * @enum {string}
+             */
+            of: "source" | "sample" | "newest";
+            /**
+             * Format: int64
+             * @description How many were looked at, of a sample
+             */
+            looked_at?: number;
+        };
+        /**
+         * @description all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same
+         * @enum {string}
+         */
+        ListListed: "all" | "some";
+        /**
+         * @description Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad
+         * @enum {string}
+         */
+        ListReason: "many" | "reading" | "slow" | "refused";
+        /** @enum {string} */
+        ListMissing: "types" | "series" | "uses";
+        /** @enum {string} */
+        ListMetricType: "counter" | "gauge" | "histogram" | "summary" | "unknown";
+        ListName: {
+            name: string;
+            scope?: components["schemas"]["TraceScope"];
+            /**
+             * Format: int64
+             * @description Queries on shared boards that name it; 0 without the right to read boards
+             */
+            uses: number;
+            /** @description false: known from boards, or from what there is now, and not looked up in this time range */
+            checked: boolean;
+            values?: components["schemas"]["ListCount"];
+            /** @description Of a label: it has over 1,000 values, or probably so */
+            many: boolean;
+            type?: components["schemas"]["ListMetricType"];
+            /** @description At most 300 bytes; left out when not known */
+            help?: string;
+            unit?: string;
+            /** @description Of the whole metric, now: `matchers`, `filters` and the time range do not count */
+            series?: components["schemas"]["ListCount"];
+            /** @description A histogram is one entry; these are the names that the source has for it. Left out where not all of them are known */
+            parts?: string[];
+        };
+        ListNamesResponse: {
+            items: components["schemas"]["ListName"][];
+            listed: components["schemas"]["ListListed"];
+            reason?: components["schemas"]["ListReason"];
+            total?: components["schemas"]["ListCount"];
+            /** @description Send it as `after` for the next page. Left out on the last one */
+            next?: string;
+            /**
+             * @description The fewest characters of `find`
+             * @enum {integer}
+             */
+            min_find: 1 | 3;
+            /**
+             * Format: int64
+             * @description When asking again may bring more; ms since the epoch
+             */
+            retry_at?: number;
+            /** @description The time that the list is of; null: all that the source keeps */
+            window: components["schemas"]["ListWindow"] | null;
+            basis: components["schemas"]["ListBasis"];
+            /**
+             * Format: int64
+             * @description When the oldest part of it was read; ms since the epoch
+             */
+            as_of: number;
+            /** @description What could not be read about the entries */
+            missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
+            completeness: components["schemas"]["Completeness"];
+        };
+        ListValue: {
+            value: string;
+            /** @description In a search through all labels */
+            label?: string;
+            type?: components["schemas"]["TraceValueType"];
+            /** Format: int64 */
+            uses: number;
+            checked: boolean;
+            count?: components["schemas"]["ListCount"];
+        };
+        ListValuesResponse: {
+            items: components["schemas"]["ListValue"][];
+            /** @enum {string} */
+            counted?: "series" | "metrics" | "lines";
+            listed: components["schemas"]["ListListed"];
+            reason?: components["schemas"]["ListReason"];
+            total?: components["schemas"]["ListCount"];
+            /** @description Send it as `after` for the next page. Left out on the last one */
+            next?: string;
+            /**
+             * @description The fewest characters of `find`
+             * @enum {integer}
+             */
+            min_find: 1 | 3;
+            /**
+             * Format: int64
+             * @description When asking again may bring more; ms since the epoch
+             */
+            retry_at?: number;
+            /** @description The time that the list is of; null: all that the source keeps */
+            window: components["schemas"]["ListWindow"] | null;
+            basis: components["schemas"]["ListBasis"];
+            /**
+             * Format: int64
+             * @description When the oldest part of it was read; ms since the epoch
+             */
+            as_of: number;
+            /** @description What could not be read about the entries */
+            missing: components["schemas"]["ListMissing"][];
+            /** @description true: this page goes on behind the last entry of the one before, but in another list, since that one is not kept here any more, or never was. Entries may come twice or be missing; whoever needs them all begins again */
+            changed?: boolean;
             completeness: components["schemas"]["Completeness"];
         };
         PromMatcher: {
@@ -17207,6 +17555,76 @@ export interface operations {
             };
         };
     };
+    postListNames: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListNamesRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNamesResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postListValues: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListValuesRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of the list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListValuesResponse"];
+                };
+            };
+            /** @description Error (400, 403, 404, 413, 429, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getPromStart: {
         parameters: {
             query: {
@@ -17704,6 +18122,150 @@ export interface operations {
             };
             429: components["responses"]["RateLimited"];
             /** @description Error (400, 403, 404, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceSplits: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceSplitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Attributes, the best first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceSplitsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceGroups: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceGroupsRequest"];
+            };
+        };
+        responses: {
+            /** @description Groups, those with the most steps first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceGroupsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceCompare: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Values, the greatest difference first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceCompareResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    postTraceHeld: {
+        parameters: {
+            query: {
+                tenant: components["parameters"]["Tenant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraceHeldRequest"];
+            };
+        };
+        responses: {
+            /** @description Traces in the order asked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraceHeldResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            /** @description Error (400, 403, 404, 413, 422, 502, 503, 504) */
             default: {
                 headers: {
                     [name: string]: unknown;

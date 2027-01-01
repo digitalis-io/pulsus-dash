@@ -28,6 +28,8 @@ export interface LogQueryBarProps {
   readonly notices: readonly Notice[];
   /** Puts a name in place of the one that was typed. */
   readonly onNear: (n: Notice, name: string) => void;
+  /** Over the box; null: nothing. */
+  readonly over: ReactNode;
   /** More beside Undo. */
   readonly tools: ReactNode;
   /** Little room: actions are icons. */
@@ -69,6 +71,7 @@ export function LogQueryBar({
       <h2 id={titleId} className={cx(styles['srOnly'])}>
         {t('explore.query.title')}
       </h2>
+      {p.over}
       <div className={cx(styles['top'])}>
         <Icon name="compass" className={cx(styles['lead'])} />
         <div className={cx(styles['line'])}>

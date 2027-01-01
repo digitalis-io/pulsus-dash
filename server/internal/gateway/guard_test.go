@@ -62,12 +62,18 @@ viewer
 	GET /api/dash/v1/traces/tags
 	GET /api/dash/v1/traces/tag/{tag}/values
 	GET /api/dash/v1/traces/trace/{id}
+	POST /api/dash/v1/traces/splits
+	POST /api/dash/v1/traces/groups
+	POST /api/dash/v1/traces/compare
+	POST /api/dash/v1/traces/held
 	POST /api/dash/v1/query/logql/fields
 	POST /api/dash/v1/query/logql/field-values
 	POST /api/dash/v1/query/logql/compare
 	POST /api/dash/v1/query/logql/places
 	GET /api/dash/v1/prom/cardinality
 	GET /api/dash/v1/prom/cardinality/{metric}
+	POST /api/dash/v1/lists/names
+	POST /api/dash/v1/lists/values
 	GET /api/dash/v1/prom/start
 	POST /api/dash/v1/prom/lists
 	POST /api/dash/v1/prom/label-heads

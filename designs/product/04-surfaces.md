@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.31-rc · 2026-12-31 |
+| **Version** | 1.34-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -647,7 +647,7 @@ Opening one MUST show what was saved; the time range stays the page's. A change 
 *Acceptance:* Given a query saved as Personal by one user, when a second user, an administrator too, lists the saved queries or opens it, then it isn't
 there; when its owner shares it, then the second user finds it and opens the same.
 
-> **Note (2026-12-31):** the store, the service and the routes are there ([T11](../technical/T11-postgres-schema.md) §4.3, [T06](../technical/T06-bff-architecture.md) T06-030); no page yet.
+> **Note (2026-12-31):** stored as [T11](../technical/T11-postgres-schema.md) §4.3 says; which one a page is of, through Undo and links: [T09](../technical/T09-query-editors.md) T09-022.
 
 #### SRF-032 — Cardinality explorer
 **MUST** · M-UI1 · Platform, Engineer
@@ -806,7 +806,7 @@ its share of the selected and of the other requests.
 #### SRF-042 — Who held the request
 **MUST** · M-UI2 · SRE, Engineer
 
-One trace MUST show at sight who held the request at each moment: the path of waiting, in a lane for each value of the attribute that splits the trace, before all else that ran. A sentence
+One trace MUST show at sight who held the request at each moment: the path of waiting, in a lane for each value of the attribute that splits the trace, or, where nothing splits it, in a row for each step in the order of the calls, before all else that ran. A sentence
 above it, made by fixed rules from the numbers, MUST name who held it longest, or say that nobody stands out. The details of a step, its events and links, and the logs of the same moment MUST be
 one press away; its profile too, once the source has profiles (SRF-048).
 
@@ -848,7 +848,7 @@ the list and the picture by any attribute; taking any of it out again. The text 
 The pages of traces MUST NOT know any attribute, service or label by its name. What tells steps apart MUST be chosen from the data by one rule, MUST be named where it is used, and MUST be changeable there; a choice MUST be remembered. Fixed is only what
 every step has by definition: name, kind, status, start, duration and parent.
 
-*Acceptance:* Given traces whose steps are told apart by `hall` and have no service, when one opens, then its lanes are halls and nothing speaks of services; given steps with nothing but names, then the lanes are their names.
+*Acceptance:* Given traces whose steps are told apart by `hall` and have no service, when one opens, then its lanes are halls and nothing speaks of services; given steps with nothing but names, then each has a row under the step that called it.
 
 #### SRF-086 — A large trace is honest
 **MUST** · M-UI2 · Engineer, SRE
@@ -871,6 +871,15 @@ A map MUST show who calls whom among the requests of a query, from the entry on,
 Boards MUST have panels for one trace or the slowest at the moment, for the slow traces with who held each, for who held the requests over time, and for what is different about a part of them; and what the find page shows MUST be savable on a board.
 
 *Acceptance:* Given the find page with a query, when "Add to board" is chosen, then the panel shows the same, follows the board's variables, and pressing a trace opens it.
+
+#### SRF-091 — Lists of any size
+**MUST** · M-UI1 · Engineer, SRE, Platform
+
+The lists of metrics, labels and values MUST be alike on all query pages and hold at any size of the source: the first hundred at once, more while scrolling, and a search of everything by typing. A list that isn't whole
+MUST say so in words, and MUST still offer a way on: examples, what shared boards use, a filter first, or the typed text as it stands.
+
+*Acceptance:* Given a source with a million metrics and a label of ten million values, when the metrics page is opened, then a label with three values shows them, a value of a label of a million is found by typing it, and for the largest
+label the page says that it can't be searched and the typed text can still be used.
 
 ### 4.7 Profiles workbench
 
@@ -1282,6 +1291,7 @@ release and in the team channel.
 | SRF-086 | A large trace is honest | MUST | M-UI2 |
 | SRF-087 | A map of calls | MUST | M-UI2 |
 | SRF-088 | Traces on boards | MUST | M-UI2 |
+| SRF-091 | Lists of any size | MUST | M-UI1 |
 | SRF-036 | Log stream | MUST | M-UI2 |
 | SRF-037 | Line expand and links | MUST | M-UI2 |
 | SRF-038 | Live tail | MUST | M-UI2 |
@@ -1385,3 +1395,5 @@ release and in the team channel.
 | 1.29-rc | 2026-12-31 | Traces: SRF-040, 041, 042, 044, 045 rewritten after the approved pictures, SRF-043 withdrawn, new SRF-084 to SRF-088 |
 | 1.30-rc | 2026-12-31 | #877 part 3: SRF-026 the room by folder and area, the search over both, and copies |
 | 1.31-rc | 2026-12-31 | SRF-086: one tenant doesn't hold up the others |
+| 1.32-rc | 2027-01-01 | SRF-042, SRF-085: a row for each step where nothing splits a trace |
+| 1.34-rc | 2027-01-01 | New SRF-091: lists of any size |

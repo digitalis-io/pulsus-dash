@@ -1598,7 +1598,7 @@ that still fires on Monday is sent then.
 Silences MUST be creatable from an alert, a selection, or a cell in the Segments or Infra view (e.g.
 everything on `node-pool=gpu`), by anybody with the Responder role or higher. Creating one MUST show a preview of matching
 alerts and require a reason and an end; a broad one, "everything" included, MUST have its count confirmed. The preview MUST name what it can't tell, and nothing
-MUST be saved while it is that of an earlier question. While a silence holds, every page of the app MUST say so; when the silences can't be read, it MUST say that it isn't known, or since when. What holds, and the time left, MUST go by the server's clock. A notice in the app MUST come
+MUST be saved while it is that of an earlier question. While a silence holds, every page of the app MUST say so, in fewer words where the page's name needs the room; when the silences can't be read, it MUST say that it isn't known, or since when. What holds, and the time left, MUST go by the server's clock. A notice in the app MUST come
 before one ends whose alerts still fire, and silences MUST have an audit trail.
 
 A silence MUST NOT lose an alert ([ADR-0098](../adr/0098-silences-are-decided-at-the-deadline.md)): the end of an alert that was told still goes out, and one
