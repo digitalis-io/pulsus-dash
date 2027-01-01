@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.302-rc · 2027-01-01 |
+| **Version** | 1.305-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -818,17 +818,18 @@ the merge train), nightly (release blocker).
 | `unit:map-ways` | SRF-087: the queries that a box or a line leads to, from any query: just those of its requests that go through it, judged by what each finds |
 | `unit:map-page` | SRF-085, SRF-087: the page of the map in words: a box, a line, where they lead, keys, another attribute, the table, what is missing, late or failed |
 | `unit:map-scene` | ADR-0100, T23-047: the map standing: lying it is the 2D picture to the px, a floor for each column, no two boxes in one place, where calls leave and come in |
-| `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
+| `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL and the TraceQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
 | `unit:saved-param` | `saved=<uid>.<etag>` is read, written and left alone by the writers of the pages; anything else is no saved query (T09-022) |
 | `unit:saved-name` | The name that is offered for a query: that of a panel, else how the text begins; over 1,000 made-up texts never empty, over 200 characters, of two lines or with a control character |
 | `unit:query-steps` | T09-022: whose saved query each step of Undo is, with equal texts under two names too; what the page's own changes have made of a state, and nobody else's |
-| `unit:saved-line` | T09-022, on both query pages: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of the other language has no line, and the query runs |
+| `unit:saved-line` | T09-022, on every query page: after opening B over A, Undo gives A's line and no way to write B; a change is refused, and nothing written, after somebody else's by a reload, a link, a rename in the list, or Undo; an own save goes on; a uid that is unknown, somebody else's or of another language has no line, and the query runs |
 | `unit:saved-once` | A create or a change whose answer was lost is there once, as it was asked for last, and what somebody else made of it in between stays (SRF-083) |
 | `unit:saved-query-http` | What `SavedQueriesApi` asks of each route, `If-Match`, and its refusals (T06-030) |
-| `unit:saved-late` | T09-022 rule 8, on both query pages: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
+| `unit:saved-late` | T09-022 rule 8, on every query page: Back, another tenant, another page or Escape before or while something is saved, changed or opened: the page that is there then gets no name, query, refusal or focus of it; what was saved is stored; a slow read brings no old name back |
 | `unit:saved-own` | T09-022 rule 8: what one's own changes made of a saved query is known to the same person in the same tenant after the page is left, and to nobody else; what is remembered is bounded, the oldest goes first |
-| `unit:saved-dialogs` | SRF-083, IA-029, on both query pages: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
+| `unit:saved-traces` | SRF-083, T09-022, on the page that finds traces: saved with what its rows are by under a name in words; the dialog says that a selection isn't saved, which stays when a name is given and goes when another query is opened; a page that nothing was asked of, or a blank text, saves all requests |
+| `unit:saved-dialogs` | SRF-083, IA-029, on every query page: save, change, share and take back with their sentences, find, open by keys, rename, delete; what each role is offered; what Personal means until people sign in; refusals in their place |
 | `bench:logql-reader` | Reading, chips, box and each edit of 64,000 characters of 35 shapes in under 50 ms (T09-018) |
 | `bench:logql-count` | Reading and each edit of a count of 64,000 characters of 13 shapes in under 50 ms (T09-027) |
 | `unit:logql-state` | The LogQL mode stack: braces, parens, grouping after `by`/`without`/`on`/`ignoring`, ranges; unmatched closers ignored; depth capped at 64 (#66) |
@@ -1238,7 +1239,7 @@ the merge train), nightly (release blocker).
 | `e2e:personal-boards-http` | #879: Against the BFF and PostgreSQL: a board with an alert goes to Personal, by a drop too, after the question and back by Undo; an alert on a personal board | PR | yes |
 | `e2e:log-line-texts` | SRF-081, T09-029: three rows by pointer without a word of LogQL, Undo; by keys alone with hints at once; every kind of row in both themes and on a phone without a serious fault; on the real server saved, opened again and taken into an alert; at least 20 lines in sight at 1440 × 900, and from the fourth row on the texts scroll; what is looked for is lit. Chromium | PR | yes |
 | `e2e:logs-open` | T09-030: lines at once, wide and on a phone, a text, a label, Clear, an alert with the sentence, no serious fault; on the server a text written before the query is there. Chromium | PR | yes |
-| `e2e:saved-queries` | On the real server: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
+| `e2e:saved-queries` | On the real server, on each query page: saved, there after a reload, found and opened with the same address; by keys alone; Back behind the dialog; the search box of the log page is at least 190 px wide from 360 to 1440 px with the menu open and closed, and a long name, its state and a refusal are readable from 700 px up; on a phone and in both themes without a serious fault; between three people of three roles nobody sees another's personal query, and none is written over a newer one. Chromium | PR | yes |
 | `golden:board-areas` | #879: Both themes: both areas, the stand-in, Personal at the top, empty with the notice, Undo; the Move dialog and its question | PR | yes |
 | `golden:board-tree` | #877: Both themes: levels, five levels, a closed folder, fades, hover, focus, failure, none, a drag over a folder that takes it and one that can't, the filter; the Move and Delete dialogs | PR | yes |
 | `perf:board-tree` | #877: 1,000 boards in 100 open folders: opening a folder and moving the focus pass the trace check of §4.3, without the runner's own recording, which copies every row at each input | PR | yes |
@@ -1277,6 +1278,8 @@ the merge train), nightly (release blocker).
 | `itest:saved-queries-etag` | `TestSavedQueriesEtag`: of two changes at once one wins and the other gets what is there; the order of the refusals; the ETag of a deleted query never fits the next of its uid; a change that changes nothing writes nothing | PR | yes |
 | `itest:saved-queries-bound` | `TestSavedQueriesBound`: 20 creates at once at 495 of 500: five succeed; the areas count apart; over the bound a change that stays in its area succeeds | PR | yes |
 | `itest:saved-queries-switch` | `TestSignInSavedQueries`, `TestSignInSavedQueriesRace`: turning sign-in on shares the local principal's queries under their uids and with who made them; off and on again; 100 rounds beside creates and a move to Personal leave none that nobody can open; a leaver's stay hidden | PR | yes |
+| `itest:saved-queries-traces` | `TestSavedQueriesTraces` (SRF-083): one of traces is made, listed by its language, renamed, changed and deleted, and the audit log has the same of it as of the others | PR | yes |
+| `itest:saved-queries-migration` | `TestMigration58`: no row and no file changes, the check is validated only afterwards, the release before writes beside it, and another language is refused | PR | yes |
 | `itest:saved-queries-audit` | `TestSavedQueriesAudit` (T11-017): one event a write, a diff only of what is shared, and who made it through every change of hands | PR | yes |
 | `itest:saved-queries-api` | `TestSavedQueriesAPI` (SRF-083, T06-030, T11-028), over HTTP with sessions and access tokens: on every route, with any body and `If-Match`, somebody's personal query answers other people, administrators and service accounts as a uid that never was; what each role may do; sign-in turned off and on | PR | yes |
 | `itest:personal-tree` | #879: `TestPersonalTree`, `TestPersonalRootRace`: three first writes at once, 50 rounds, make one root and all succeed; depth, names, 500 folders and 2 000 boards count per area; no request can use the root's uid | PR | yes |
@@ -1402,7 +1405,7 @@ the merge train), nightly (release blocker).
 | `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection in both themes, two steps of one request, a phone | PR | yes |
 | `e2e:query-frame` | SRF-093: lists fold and open by pointer and by keys, the focus kept, also after a reload; a narrow window with its sheet and a board's filters; axe in both themes | PR | yes |
 | `e2e:query-switch` | SRF-093: the switch stands still from page to page, and the time goes along; on each page the actions in one order, nothing over anything else in the header and nothing wider than the window, from 360 to 1920 px with the menu open and closed | PR | yes |
-| `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
+| `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; a level drag selects one row and doesn't move the picture, from 400 to 1440 px; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
 | `e2e:traces-find-http` | SRF-040, T09-025: the same page through the server, over the made-up source: what is counted, listed and opened agrees | PR | yes |
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
 | `e2e:trace-page` | SRF-042, SRF-086, T23-042 to T23-044, T09-023: on the stub, lanes and rows: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
@@ -2476,15 +2479,18 @@ Meta-testing:
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
 | 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
 | 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.291-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
-| 1.292-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
-| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.294-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
-| 1.295-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.296-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.297-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
-| 1.298-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
-| 1.299-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.300-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.301-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.302-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.291-rc | 2027-01-01 | §7.1 `unit:pattern-cost`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.292-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
+| 1.293-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |
+| 1.294-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
+| 1.295-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
+| 1.296-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.297-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
+| 1.298-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.299-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.300-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
+| 1.301-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
+| 1.302-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.303-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.304-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.305-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |

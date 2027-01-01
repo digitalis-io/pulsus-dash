@@ -48,6 +48,15 @@ The box beside the chips is a short cut: a word finds steps with it in their nam
 
 The text can be edited; **Enter** runs it. What the chips can't say stays as you wrote it and is shown as **Written by hand**.
 
+### Save a query
+
+**Save** keeps the query under a name, for yourself or for everybody, and **Saved** finds it again, as on the [other query pages](explore-logs.md#saved-queries). The name that is offered says what you look for: *service.name is cart, failed*.
+
+- Saved are the text, run or not, and what the list is by if you chose it on this page. **Not saved** are the time range and the refresh: a saved query opens with those you have.
+- **What you selected in the picture isn't saved**, and the dialog says so. To keep the durations, press **Add duration to the query** before.
+- Which one is open stands in a line over the text, with *changed since* once the page asks for something else. A selection is no change.
+- **Clear** and **×** in that line go on without the name.
+
 ### With the keys
 
 | Key | What it does |

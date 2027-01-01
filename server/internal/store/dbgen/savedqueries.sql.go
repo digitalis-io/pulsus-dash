@@ -264,7 +264,7 @@ func (q *Queries) ShareLocalSavedQueries(ctx context.Context, arg ShareLocalSave
 }
 
 const updateSavedQuery = `-- name: UpdateSavedQuery :execrows
-UPDATE saved_queries SET title = $1, owner_id = $2, spec = $3, etag = etag + 1, updated_at = now(),
+UPDATE saved_queries SET title = $1, owner_id = $2, spec = coalesce($3, spec), etag = etag + 1, updated_at = now(),
   updated_by_kind = $4, updated_by = $5
 WHERE org_id = $6 AND id = $7 AND (owner_id IS NULL OR owner_id = $8::uuid)
 `
@@ -281,7 +281,7 @@ type UpdateSavedQueryParams struct {
 }
 
 // audience: viewer
-// Who made it stays, whoever changes it and whatever area it goes to.
+// Who made it stays, whoever changes it and whatever area it goes to. Without a spec the stored one stays as it is, with what a later release has put there.
 func (q *Queries) UpdateSavedQuery(ctx context.Context, arg UpdateSavedQueryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateSavedQuery,
 		arg.Title,

@@ -5954,11 +5954,11 @@ export interface components {
             current?: components["schemas"]["SavedQuery"];
         };
         /** @enum {string} */
-        SavedQueryLang: "promql" | "logql";
+        SavedQueryLang: "promql" | "logql" | "traceql";
         /** @description What the address of a query page says, in named fields. All texts together have at most 65,536 bytes. The syntax of a query is not checked. */
         SavedQuerySpec: {
             lang: components["schemas"]["SavedQueryLang"];
-            /** @description Their refs ascend. LogQL has one, A */
+            /** @description Their refs ascend. LogQL and TraceQL have one, A */
             queries: components["schemas"]["SavedQueryText"][];
             filters?: components["schemas"]["LabelFilters"];
             /** @description PromQL only */
@@ -6003,6 +6003,11 @@ export interface components {
                  * @enum {string}
                  */
                 baseline?: "prev" | "1d";
+            };
+            /** @description TraceQL only */
+            traces?: {
+                /** @description What the rows of the list are told apart by, as TraceQL writes it: `name`, `kind`, `status`, or an attribute with its scope such as `resource.service.name`; absent: the page chooses */
+                by?: string;
             };
         };
         SavedQueryText: {
@@ -12341,8 +12346,8 @@ export interface operations {
     listSavedQueries: {
         parameters: {
             query?: {
-                /** @description Only those of this language; absent, of both */
-                lang?: "promql" | "logql";
+                /** @description Only those of this language; absent, of all */
+                lang?: "promql" | "logql" | "traceql";
             };
             header?: never;
             path?: never;

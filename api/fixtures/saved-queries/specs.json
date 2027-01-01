@@ -34,7 +34,12 @@
     { "name": "a time of 64 characters", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "000000000000000000000000000000000000000000000000000000000000001d"}} },
     { "name": "a limit of -1.5", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"limit": -1.5}} },
     { "name": "a limit of 1e+21", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"limit": 1e+21}} },
-    { "name": "a limit of 4.94066e-324", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"limit": 5e-324}} }
+    { "name": "a limit of 4.94066e-324", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"limit": 5e-324}} },
+    { "name": "the least of TraceQL", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}]} },
+    { "name": "all of TraceQL", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": "resource.service.name"}} },
+    { "name": "by what every step has", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": "name"}} },
+    { "name": "by an attribute in quotes", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": "span.\"a b\""}} },
+    { "name": "by nothing in particular", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {}} }
   ],
   "refused": [
     { "name": "no query", "pointer": "/queries", "key": "savedQueries.schema.invalid", "spec": {"lang": "promql", "queries": []} },
@@ -70,6 +75,14 @@
     { "name": "the time -1d", "pointer": "/chart/compare", "key": "savedQueries.compare.invalid", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "-1d"}} },
     { "name": "the time 1D", "pointer": "/chart/compare", "key": "savedQueries.compare.invalid", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "1D"}} },
     { "name": "the time 1d x", "pointer": "/chart/compare", "key": "savedQueries.compare.invalid", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "1d x"}} },
-    { "name": "a time of 65 characters", "pointer": "/chart/compare", "key": "savedQueries.compare.invalid", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "0000000000000000000000000000000000000000000000000000000000000001d"}} }
+    { "name": "a time of 65 characters", "pointer": "/chart/compare", "key": "savedQueries.compare.invalid", "spec": {"lang": "promql", "queries": [{"ref": "A", "text": "up"}], "chart": {"compare": "0000000000000000000000000000000000000000000000000000000000000001d"}} },
+    { "name": "filters of TraceQL", "pointer": "/filters", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "filters": [{"name": "env", "value": "prod"}]} },
+    { "name": "a chart of TraceQL", "pointer": "/chart", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "chart": {"vis": "bars"}} },
+    { "name": "traces of LogQL", "pointer": "/traces", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "logql", "queries": [{"ref": "A", "text": "x"}], "traces": {"by": "name"}} },
+    { "name": "two of TraceQL", "pointer": "/queries", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "x"}, {"ref": "B", "text": "x"}]} },
+    { "name": "by an empty text", "pointer": "/traces/by", "key": "savedQueries.schema.invalid", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": ""}} },
+    { "name": "by a duration", "pointer": "/traces/by", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": "duration"}} },
+    { "name": "by an attribute without a scope", "pointer": "/traces/by", "key": "savedQueries.schema.invalid", "beyondSchema": true, "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"by": ".service.name"}} },
+    { "name": "the times of a selection", "pointer": "/traces/sel", "key": "savedQueries.schema.invalid", "spec": {"lang": "traceql", "queries": [{"ref": "A", "text": "{ status = error }"}], "traces": {"sel": "1,2,3,4"}} }
   ]
 }

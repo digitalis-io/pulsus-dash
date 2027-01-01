@@ -35,6 +35,8 @@ export interface SaveQueryDialogProps {
     readonly spec: SavedQuerySpec;
     /** The name that is offered. */
     readonly name: string;
+    /** What isn't saved, in a sentence; null: nothing that one would miss. */
+    readonly leftOut: string | null;
     /** The one that is open, with the state that a change must be sent with; null: nobody knows it. */
     readonly open: (Omit<SavedQuery, 'etag'> & { readonly etag: string | null }) | null;
     /** A new one is wanted. */
@@ -69,8 +71,8 @@ function Choice({
   );
 }
 
-/** "2 queries, one of them hidden · Bars": what goes along beside the one query that anybody sees; null: nothing. */
-function aboutOf({ queries, chart }: SavedQuerySpec): string | null {
+/** "2 queries, one of them hidden · Bars", "Rows by resource.service.name": what goes along beside the one query that anybody sees; null: nothing. */
+function aboutOf({ queries, chart, traces }: SavedQuerySpec): string | null {
   const n = queries.length;
   const hidden = queries.filter((q) => q.hidden === true).length;
   const several = [
@@ -80,11 +82,12 @@ function aboutOf({ queries, chart }: SavedQuerySpec): string | null {
       : [hidden === 1 ? tsq('hidden.one') : tsq('hidden.many', { n: hidden })]),
   ].join(', ');
   const kind = chart?.vis === undefined ? '' : t(`editor.vis.${chart.vis}`);
-  return [several, kind].filter(Boolean).join(' · ') || null;
+  const by = traces?.by === undefined ? '' : tsq('rows.by', { by: traces.by });
+  return [several, kind, by].filter(Boolean).join(' · ') || null;
 }
 
 export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
-  const { spec, name, open, isNew: wantsNew } = p.what;
+  const { spec, name, leftOut, open, isNew: wantsNew } = p.what;
   const api = useApi();
   const mayShare = useMayShare();
   const isPrivate = useBoardTree(p.tenant).data?.private;
@@ -205,6 +208,7 @@ export function SaveQueryDialog(p: SaveQueryDialogProps): JSX.Element {
         )}
         {area === 'personal' && isPrivate === false && <NotPrivate />}
         {about !== null && <p className={cx(styles['note'])}>{about}</p>}
+        {leftOut !== null && <p className={cx(styles['note'])}>{leftOut}</p>}
         {wrong !== null && !wrong.atName && (
           <p role="alert" className={cx(styles['wrong'])}>
             {wrong.text}

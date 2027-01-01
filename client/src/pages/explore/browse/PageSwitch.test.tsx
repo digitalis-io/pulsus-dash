@@ -107,8 +107,8 @@ describe('unit:query-switch the order of the actions', () => {
       expect(clear).toBeEnabled();
       const main = within(screen.getByRole('group', { name: 'Actions' }));
       const there = ORDER.flatMap((name) => main.queryAllByRole('button', { name }).slice(0, 1));
-      // Traces can't be saved yet, and no alert is made of them.
-      expect(there).toHaveLength({ promql: 7, logql: 7, traceql: 4 }[p.path]);
+      // No alert is made of traces.
+      expect(there).toHaveLength({ promql: 7, logql: 7, traceql: 6 }[p.path]);
       for (const [i, b] of there.slice(1).entries())
         expect(
           (there[i] as HTMLElement).compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
