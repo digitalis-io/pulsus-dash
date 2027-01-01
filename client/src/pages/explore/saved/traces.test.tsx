@@ -1,196 +1,129 @@
 /**
- * unit:saved-traces (SRF-083, T09-022): saved queries of traces, by the parts of the other two pages: saving, the line, what is a
- * change, and opening. On a page that has the address and the text of the one that finds traces, and nothing else.
+ * unit:saved-traces (SRF-083, T09-022): what saved queries have of their own on the page that finds traces: what its rows are by, a
+ * selection that isn't saved, and a text that means all requests. The rest is as on every page (`dialogs`, `SavedLine`, `late`).
  */
-import { screen, waitFor, within } from '@testing-library/react';
-import { useCallback, useRef, type JSX } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
-import { useDraft } from '../../../explore/query/draft';
-import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
-import { tf } from '../../../i18n/messages.tracesFind';
-import { traceName } from '../../../explore/saved/traceName';
-import { writeFind } from '../../../state/tracesParams';
-import { useFindParams } from '../../../state/useFindParams';
-import { useTimeContext } from '../../../state/useTimeContext';
-import { renderApp } from '../../../test/renderApp';
+import { screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import {
-  choose,
-  inLine,
-  LEE,
+  all,
+  etagOf,
   nameIn,
   noDialog,
-  openList,
   openOne,
-  rowsIn,
+  openPage,
+  openSave,
   save,
   savedApi,
   says,
   specOf,
-  type Seed,
+  textOf,
+  typeIn,
+  undo,
 } from '../../../test/savedKit';
-import { asked, START } from '../../traces/find/asks';
-import { SavedButton, SaveQueryButton } from './SavedButton';
-import { nearList, nearSave, useSavedQueries } from './useSavedQueries';
+import { START } from '../../traces/find/asks';
 
-vi.mock('../../traces/find/FindPage', () => ({ FindPage: Page }));
-
-const readAsked = (search: URLSearchParams): string => asked(search.get('q') ?? '');
-
-function Page(): JSX.Element {
-  const { rest } = useTimeContext();
-  const { asks, saved, set } = useFindParams();
-  const q = asked(asks.q);
-  const editor = useRef<QueryEditorHandle>(null);
-  const setQuery = useCallback<SetQuery>(
-    ({ q: text, saved: of }, o) => {
-      set({ q: text === START ? '' : text, sel: null, saved: of }, o);
-    },
-    [set],
-  );
-  const query = useTextQuery(q, saved, setQuery, editor, 'demo', undefined, readAsked);
-  const typed = useDraft(query.draft, (d) => d);
-  const s = useSavedQueries({
-    lang: 'traceql',
-    tenant: 'demo',
-    saved,
-    names: query.names,
-    settle: query.settle,
-    dirty: asked(typed) !== q,
-    pairsOf: (text) => writeFind(rest, { ...asks, q: text }),
-    nameOf: (spec) => traceName(spec.queries[0]?.text ?? ''),
-    onOpen: () => undefined,
-    leftOut: asks.sel === null ? null : tf('sel.notSaved'),
-  });
-  return (
-    <main>
-      <SavedButton buttonRef={s.listRef} onPress={s.onList} onNear={nearList} />
-      <SaveQueryButton
-        buttonRef={s.saveRef}
-        onPress={() => s.onSave?.()}
-        onNear={nearSave}
-        isDisabled={false}
-      />
-      {s.line}
-      <button
-        type="button"
-        onClick={() => {
-          set({ by: { intrinsic: 'name' } }, { replace: false });
-        }}
-      >
-        by name
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          set({ sel: { from: 1, to: 2, min: 3, max: 4 } }, { replace: false });
-        }}
-      >
-        select
-      </button>
-      {s.dialog}
-    </main>
-  );
-}
+vi.mock('../../../editor/traceqlEditor', () => import('../../../test/fakeTraceqlEditor'));
 
 beforeEach(() => {
   localStorage.clear();
-});
-afterEach(() => {
-  localStorage.clear();
+  installResizeObserver();
 });
 
 const FAILED = '{ resource.service.name = "cart" && status = error }';
-const SEEDS: readonly Seed[] = [
-  {
-    uid: 'slow',
-    title: 'Slow ones',
-    area: 'shared',
-    by: LEE,
-    spec: specOf('traceql', '{ duration > 1s }', { traces: { by: 'span."a b"' } }),
-  },
-  { uid: 'm', title: 'A metric', spec: specOf('promql', 'up') },
-];
+const SEL = '&sel=1795012200000,1795012800000,1000000000,2000000000';
+const NOT_SAVED = 'The selected time and durations aren’t saved.';
+const HINT = ' To keep the durations, press “Add duration to the query” first.';
 
-async function open(more: Readonly<Record<string, string>> = {}) {
-  const s = await savedApi({ seeds: SEEDS });
-  const search = new URLSearchParams({ from: 'now-3h', to: 'now', ...more }).toString();
-  const r = renderApp(`/t/demo/query/traceql?${search}`, { api: s.api });
-  await screen.findByRole('button', { name: 'Save query…' });
-  return { ...r, s, params: () => new URLSearchParams(r.router.state.location.search) };
-}
-
-it('saves the text and what the rows are by, under a name in words; a selection is no change, another attribute is', async () => {
-  const { user, s, params } = await open({ q: FAILED, by: 'resource.service.name' });
-  await user.click(screen.getByRole('button', { name: 'Save query…' }));
-  const name = await screen.findByRole('textbox', { name: 'Name' });
-  const dialog = name.closest<HTMLElement>('[role="dialog"]') ?? document.body;
-  expect(nameIn(dialog)).toHaveValue('service.name is cart, failed');
-  expect(within(dialog).getByText('Rows by resource.service.name')).toBeInTheDocument();
-  expect(within(dialog).queryByText(/aren’t saved/)).toBeNull();
-  await choose(user, dialog, 'Everybody');
-  await save(user, dialog);
-  await noDialog();
-  await says('service.name is cart, failed · Shared');
-  const [uid = ''] = (params().get('saved') ?? '').split('.');
-  expect((await s.store.get(uid)).spec).toEqual(
-    specOf('traceql', FAILED, { traces: { by: 'resource.service.name' } }),
-  );
-
-  await user.click(screen.getByRole('button', { name: 'select' }));
-  await waitFor(() => {
-    expect(params().get('sel')).toBe('1,2,3,4');
+describe('unit:saved-traces', () => {
+  it('saves what the rows are by, and offers the conditions in words', async () => {
+    const s = await savedApi();
+    const p = await openPage('traceql', s, FAILED, '&by=resource.service.name');
+    const d = await openSave(p.user);
+    expect(nameIn(d)).toHaveValue('service.name is cart, failed');
+    expect(within(d).getByText('Rows by resource.service.name')).toBeInTheDocument();
+    expect(within(d).queryByText(new RegExp(NOT_SAVED))).toBeNull();
+    await save(p.user, d);
+    await noDialog();
+    await says('service.name is cart, failed · Personal');
+    const [q] = (await s.store.list('traceql')).items;
+    expect((await s.store.get(q?.uid ?? '')).spec).toEqual(
+      specOf('traceql', FAILED, { traces: { by: 'resource.service.name' } }),
+    );
   });
-  await says('service.name is cart, failed · Shared');
-  await user.click(screen.getByRole('button', { name: 'by name' }));
-  await says('service.name is cart, failed · Shared · changed since');
-  await user.click(await inLine('Save changes'));
-  await says('service.name is cart, failed · Shared');
-  expect((await s.store.get(uid)).spec.traces).toEqual({ by: 'name' });
-});
 
-it('lists those of traces alone, and opens one with its rows, over the time range of the page', async () => {
-  const { user, params } = await open({ q: FAILED, by: 'name', sel: '1,2,3,4' });
-  const list = await openList(user);
-  await waitFor(() => {
-    expect(rowsIn(list)).toEqual(['Slow ones']);
+  it.each([
+    ['', FAILED, NOT_SAVED + HINT],
+    [' of two steps, which has no such button', '{ name = "a" } && { name = "b" }', NOT_SAVED],
+  ])('says before it saves that a selection isn’t%s', async (_, text, words) => {
+    const s = await savedApi();
+    const p = await openPage('traceql', s, text, SEL);
+    const d = await openSave(p.user);
+    expect(within(d).getByText(words)).toBeInTheDocument();
+    await save(p.user, d);
+    await noDialog();
+    expect(p.params().has('sel')).toBe(true);
   });
-  await user.keyboard('{Escape}');
-  await noDialog();
-  await openOne(user, 'Slow ones');
-  await says('Slow ones · Shared');
-  const { saved, ...rest } = Object.fromEntries(params());
-  expect(saved).toMatch(/^slow\.\d+$/);
-  expect(rest).toMatchObject({ from: 'now-3h', q: '{ duration > 1s }', by: 'span."a b"' });
-  expect(rest).not.toHaveProperty('sel');
-});
 
-it('says before it saves that a selection isn’t, and how to keep its durations', async () => {
-  const { user, s } = await open({ q: FAILED, sel: '1,2,3,4' });
-  await user.click(screen.getByRole('button', { name: 'Save query…' }));
-  const name = await screen.findByRole('textbox', { name: 'Name' });
-  const dialog = name.closest<HTMLElement>('[role="dialog"]') ?? document.body;
-  expect(
-    within(dialog).getByText(
-      `The selected time and durations aren’t saved. To keep the durations, press “${tf('pic.sel.add')}” first.`,
-    ),
-  ).toBeInTheDocument();
-  await save(user, dialog);
-  await noDialog();
-  const { items } = await s.store.list('traceql');
-  expect(items.map((x) => x.text)).toContain(FAILED);
-});
+  it('a selection is no change, other rows are; opening one drops the selection, and Undo goes back', async () => {
+    const s = await savedApi({
+      seeds: [
+        { uid: 'a', title: 'Alpha', spec: specOf('traceql', FAILED) },
+        {
+          uid: 'b',
+          title: 'Beta',
+          spec: specOf('traceql', '{ duration > 1s }', { traces: { by: 'span."a b"' } }),
+        },
+      ],
+    });
+    const p = await openPage('traceql', s, FAILED, `${SEL}&saved=a.${await etagOf(s, 'a')}`);
+    await says('Alpha · Personal');
+    const range = [p.params().get('from'), p.params().get('to')];
+    await openOne(p.user, 'Beta');
+    await says('Beta · Personal');
+    expect([p.text(), p.params().get('by'), p.params().get('sel')]).toEqual([
+      '{ duration > 1s }',
+      'span."a b"',
+      null,
+    ]);
+    expect([p.params().get('from'), p.params().get('to')]).toEqual(range);
+    undo();
+    // The rows stay, which one sees.
+    await says('Alpha · Personal · changed since');
+    expect(p.text()).toBe(FAILED);
+  });
 
-it('a page that nothing was asked of has all requests to save', async () => {
-  const { user, s, params } = await open();
-  await user.click(screen.getByRole('button', { name: 'Save query…' }));
-  const name = await screen.findByRole('textbox', { name: 'Name' });
-  const dialog = name.closest<HTMLElement>('[role="dialog"]') ?? document.body;
-  expect(nameIn(dialog)).toHaveValue('first step of a request');
-  await save(user, dialog);
-  await noDialog();
-  await says('first step of a request · Personal');
-  expect(params().has('q')).toBe(false);
-  const { items } = await s.store.list('traceql');
-  expect(items.map((x) => x.text)).toContain(START);
+  it('a page that nothing was asked of has all requests to save, and so has a blank text', async () => {
+    const s = await savedApi();
+    const p = await openPage('traceql', s);
+    let d = await openSave(p.user);
+    expect(nameIn(d)).toHaveValue('first step of a request');
+    await save(p.user, d);
+    await noDialog();
+    await says('first step of a request · Personal');
+    expect(p.params().has('q')).toBe(false);
+    const q = await openPage('traceql', s, FAILED);
+    typeIn('traceql', ' ');
+    d = await openSave(q.user);
+    await save(q.user, d);
+    await noDialog();
+    expect(q.params().has('q')).toBe(false);
+    expect(q.saved()).not.toBeNull();
+    for (const x of (await s.store.list('traceql')).items)
+      expect(textOf(await s.store.get(x.uid))).toBe(START);
+    expect(await all(s, 'traceql')).toHaveLength(2);
+  });
+
+  it('a wrong press says so no longer once another one is open', async () => {
+    const s = await savedApi({
+      seeds: [{ uid: 'a', title: 'Alpha', spec: specOf('traceql', FAILED) }],
+    });
+    const p = await openPage('traceql', s);
+    typeIn('traceql', `{ name = "${'x'.repeat(140_000)}" }`);
+    await p.user.click(screen.getByRole('button', { name: 'Run' }));
+    const said = await screen.findByText(/^This query is over/);
+    await openOne(p.user, 'Alpha');
+    await says('Alpha · Personal');
+    expect(said).not.toBeInTheDocument();
+  });
 });
