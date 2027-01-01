@@ -1804,7 +1804,7 @@ callers with `board.write`; to others it is unknown.
 - What is hidden is a number that was never used: 404 `board not found`, the same bytes. `more` counts only what shows.
 - The conditions are in the `WHERE` of `HistoryBoard`, `BoardVersions` and `BoardEvents`; `itest:board-history-who` holds them by random sequences against a model.
 - Of a version without the mark, from before migration 55 or by an older server, those show that were readable when the board left Shared, or above `shared_version`. The one that had come to Shared
-  stays everybody's through later moves: the event of a move to Personal keeps its number. Of a deletion without an event the head
+  stays everybody's through later moves: the event of a move to Personal keeps its number, which counts only if the board was `live` then. Of a deletion without an event the head
   decides. So less may show than there was, never more.
 
 **Specs are read apart** (T11-030). The rows are read in one snapshot, without a spec. Then `versionSpecs.Read` gets those that are asked for, outside any transaction; today from the database (`dbSpecs`). When the
