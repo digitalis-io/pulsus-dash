@@ -4345,7 +4345,7 @@ export interface components {
          */
         ListMissing: "types" | "series" | "uses" | "values" | "lines";
         /**
-         * @description Why the lines of values are not all exact: too many values; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
+         * @description Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source
          * @enum {string}
          */
         ListNumbersWhy: "many_values" | "many_lines" | "many_places" | "not_countable" | "reading" | "slow" | "refused" | "failed";

@@ -29,7 +29,7 @@ const (
 	onlyMost    = 20
 	findFewest  = 3 // letters, where a list isn't whole
 	pageBytes   = 64
-	afterBytes  = 1024
+	afterBytes  = 8 << 10
 )
 
 // listRequest is what both requests have in common.
@@ -68,7 +68,8 @@ type listValuesRequest struct {
 type listAsk struct {
 	*promAsk
 	window stretch
-	step   int64 // of the window, in ms
+	exact  stretch // the time as it was asked for
+	step   int64   // of the window, in ms
 	find   string
 	only   []string
 	after  *listCursor
@@ -138,6 +139,7 @@ func (p *promReads) readList(w http.ResponseWriter, r *http.Request, dst any, re
 		return nil, false
 	}
 	s := stretch{*req.From, *req.To}
+	out.exact = s
 	if out.window, out.step = s.hours(); out.logs != nil {
 		var err error
 		if out.logs.rules, err = p.a.q.d.PulsusDB.RedactionKey(r.Context(), rc); err != nil {
@@ -342,8 +344,14 @@ type listCursor struct {
 	Left bool `json:"o,omitempty"` // of a search through all labels, in which Name is the last label: something was left out before
 }
 
+// cursorWire is a cursor as it is sent: bytes, so that no sign of a long name takes six.
+type cursorWire struct {
+	listCursor
+	Name []byte `json:"n"`
+}
+
 func (c listCursor) text() *string {
-	b, _ := json.Marshal(c) // numbers and texts
+	b, _ := json.Marshal(cursorWire{c, []byte(c.Name)}) // numbers and texts
 	s := base64.RawURLEncoding.EncodeToString(b)
 	return &s
 }
@@ -351,11 +359,12 @@ func (c listCursor) text() *string {
 // cursorOf reads a cursor; nil: it isn't one.
 func cursorOf(text string) *listCursor {
 	b, err := base64.RawURLEncoding.DecodeString(text)
-	var c listCursor
-	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || c.Name == "" {
+	var c cursorWire
+	if len(text) > afterBytes || err != nil || json.Unmarshal(b, &c) != nil || c.List == "" || len(c.Name) == 0 {
 		return nil
 	}
-	return &c
+	c.listCursor.Name = string(c.Name)
+	return &c.listCursor
 }
 
 // changed is true when the page before was of another list than this one.

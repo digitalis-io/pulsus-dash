@@ -3911,7 +3911,7 @@ components:
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
-        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
+        after: { type: string, minLength: 1, maxLength: 8192, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
         retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
@@ -3931,7 +3931,7 @@ components:
         filters: { $ref: '#/components/schemas/LabelFilters' }
         find: { type: string, minLength: 1, maxLength: 256, description: 'A part of the text, plain and in any case; bytes. Shorter than `min_find` it is refused where there are known to be too many' }
         only: { type: array, minItems: 1, maxItems: 20, items: { type: string, minLength: 1, maxLength: 256 }, description: 'These alone, whether the list is whole or not. Not with `find` or `after`' }
-        after: { type: string, minLength: 1, maxLength: 1024, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
+        after: { type: string, minLength: 1, maxLength: 8192, description: '`next` of the answer before, with everything else as it was. The pages are of one list, also when it was read anew meanwhile, or the answer says `changed`' }
         limit: { type: integer, minimum: 1, maximum: 200, default: 100 }
         wait: { type: boolean, default: true, description: 'false: what is known already, at once; nothing is read for it' }
         retry: { type: boolean, default: false, description: 'true: ask the source again now although it was late or refused a moment ago, or a label is known to have too many values; at most once a minute for everybody together' }
@@ -3964,7 +3964,7 @@ components:
     ListListed: { type: string, enum: [all, some], description: 'all: everything there is in `window` that fits. some: there may be more, so what is missing here may be there all the same' }
     ListReason: { type: string, enum: [many, reading, slow, refused], description: 'Why not all: too many values to list; still being read; the source did not answer in time; it refused as too broad' }
     ListMissing: { type: string, enum: [types, series, uses, values, lines], description: 'values: how many values labels have. lines: the sample of log lines, from which examples come' }
-    ListNumbersWhy: { type: string, enum: [many_values, many_lines, many_places, not_countable, reading, slow, refused, failed], description: 'Why the lines of values are not all exact: too many values; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source' }
+    ListNumbersWhy: { type: string, enum: [many_values, many_lines, many_places, not_countable, reading, slow, refused, failed], description: 'Why the lines of values are not all exact: too many values, of which the 500 with the most lines have theirs; over 500,000 lines to take apart; the field is at several places in the lines; no query can name it; nobody asked for a read; the source did not answer in time; it refused; or anything else went wrong, such as a busy source' }
     ListMetricType: { type: string, enum: [counter, gauge, histogram, summary, unknown] }
     ListName:
       type: object

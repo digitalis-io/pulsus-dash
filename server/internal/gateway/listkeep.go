@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
@@ -151,6 +152,46 @@ func (q *promAsk) learn(ctx context.Context, key string, spare bool, err error) 
 	return &p
 }
 
+// restKey is the key of the pause after a late or refused read, of any page or language: of what is asked and its parts, a text that is looked for
+// among them, and not of its exact time. So asking again a moment later is the same question, while a time of another length, or one that
+// ends on another day, is another: what is slow for somebody who looks at last week isn't for who looks at now.
+func (q *promAsk) restKey(s stretch, what string, parts ...string) string {
+	long, step := time.Duration(s.to-s.from)*time.Millisecond, 5*time.Minute
+	if long >= 24*time.Hour {
+		step = 24 * time.Hour
+	} else if long >= time.Hour {
+		step = time.Hour
+	}
+	ends := "now"
+	if s.to < q.p.a.q.now().Add(-time.Hour).UnixMilli() {
+		ends = strconv.FormatInt((s.to-1)/dayMs, 10)
+	}
+	return key(q.rc, "rest", append([]string{what, long.Truncate(step).String(), ends}, parts...)...)
+}
+
+// resting is a read that rests under a restKey after it was late or refused. Who calls it has looked at pause before.
+func (q *promAsk) resting(ctx context.Context, rest string, f func(context.Context) (found, error)) (found, error) {
+	if err := q.begins(rest); err != nil {
+		return found{}, err
+	}
+	x, err := f(ctx)
+	return x, q.learn(ctx, rest, false, tooLateOr(ctx, err))
+}
+
+// restingText is resting for one of many texts, or other choices of a person. Each rests by itself; two different ones that were late close them
+// all for a while, by labelPause under the key all.
+func (q *promAsk) restingText(ctx context.Context, rest, all, text string, f func(context.Context) (found, error)) (found, error) {
+	if err := q.tryLabel(all); err != nil {
+		return found{}, err
+	}
+	defer q.p.lists.pages.ends(all)
+	return q.resting(ctx, rest, func(ctx context.Context) (found, error) {
+		x, err := f(ctx)
+		q.learnLabel(ctx, all, text, tooLateOr(ctx, err))
+		return x, err
+	})
+}
+
 // listWay is how a read of the lists goes.
 type listWay struct {
 	outside bool   // it isn't the database's work, and needs no place
@@ -159,6 +200,7 @@ type listWay struct {
 	names   bool   // of those that may: it goes before others
 	label   string // it is a search among the values of a label, and this is the key of the label's pauses
 	text    string // that it looks for
+	soon    bool   // what it finds is kept for the time asked for and no longer, whatever it cost
 	keptAs  string // the key of what it finds, where that isn't the key of the read and its pauses
 }
 
@@ -192,7 +234,7 @@ func (q *promAsk) listRead(ctx context.Context, k *keptReads, key string, age ti
 			}
 			out.at = k.now()
 			began := time.Now()
-			if x, err = f(ctx); time.Since(began) > rules.dear {
+			if x, err = f(ctx); time.Since(began) > rules.dear && !way.soon {
 				lasts = listDearAge
 			}
 			return err

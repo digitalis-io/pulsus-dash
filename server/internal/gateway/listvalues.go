@@ -199,7 +199,7 @@ func (q *listAsk) searchValues(ctx context.Context) (*textList, time.Time, error
 	}
 	rules, m := &q.p.lists, q.m.Without(q.label)
 	k := q.valuesKey(m, q.label, q.find)
-	way := listWay{label: key(q.rc, q.kind("label late"), q.label, m.Key()), text: q.find}
+	way := listWay{label: q.lateKey(q.label), text: q.find}
 	if err := cmp.Or(q.pause(k), q.labelPause(way.label)); err != nil {
 		return nil, time.Time{}, err
 	}
@@ -252,6 +252,11 @@ func joined(a, b found) found {
 	out.texts = slices.Compact(out.texts)
 	out.distinct = len(out.texts)
 	return found{&out, a.size + b.size, a.brief || b.brief}
+}
+
+// lateKey is that of the pause for all searches among the values of a label.
+func (q *listAsk) lateKey(label string) string {
+	return q.restKey(q.exact, q.kind("label late"), label, q.m.Without(label).Key())
 }
 
 func (q *listAsk) countKey(value string) string {
@@ -551,7 +556,7 @@ func (q *listAsk) lookInto(ctx context.Context, label string, may func() bool) l
 		}
 	}
 	quick := part + quickly
-	if q.pause(quick) != nil || q.labelPause(key(q.rc, "label late", label, m.Key())) != nil {
+	if q.pause(quick) != nil || q.labelPause(q.lateKey(label)) != nil {
 		return looked{done: true}
 	}
 	if !q.p.kept.has(quick, promListAge) && !may() {

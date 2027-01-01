@@ -69,19 +69,20 @@ func (q *listAsk) place(x listRow) listPlace {
 	return p
 }
 
-// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page.
+// ordered puts the rows in order, gives the list its name, and keeps it if it has more than a page, which may end at its bytes, too. What was counted
+// of log lines isn't kept here, as it may only be for minutes (T07-033): its next page is made from that again, and is of the same list.
 func (q *listAsk) ordered(l *rowList) *rowList {
 	slices.SortFunc(l.rows, func(a, b listRow) int { return q.place(a).compare(q.place(b)) })
-	if len(l.rows) <= q.limit {
-		return l
-	}
 	size, h := 0, sha256.New()
 	for i := range l.rows {
 		x := &l.rows[i]
 		_, _ = fmt.Fprintln(h, x.name, x.uses, x.n, x.checked)
-		size += listRowKept + len(x.name) // what a field points to is kept with its sample
+		size += listRowKept + len(x.name)
 	}
 	l.name = base64.RawURLEncoding.EncodeToString(h.Sum(nil)[:12])
+	if q.logs != nil && q.logs.ofLines() || len(l.rows) <= q.limit && 6*size <= listBytes { // a sign may take six bytes in an answer
+		return l
+	}
 	q.p.lists.built.put(q.rc.Tenant.Binding.ID, q.rowsKey(l.name), found{v: l, size: size})
 	return l
 }
@@ -688,8 +689,10 @@ func (q *listAsk) labelsAnswer(l *rowList) api.ListNamesResponse {
 	out.Items, out.Next = pageOf(q, l.name, l.rows, q.place, func(x listRow) api.ListName {
 		y := api.ListName{Name: x.name, Uses: x.uses, Checked: x.checked, Values: x.count, Many: x.many}
 		if x.field != nil {
-			f := toLogField(*x.field)
-			y.Field = &f
+			f := *x.field
+			f.Values = f.Values[:min(countedValues, len(f.Values))]
+			y.Field = new(api.LogField)
+			*y.Field = toLogField(f)
 		} else if q.metric == "" && x.count == nil {
 			var since time.Time
 			y.Values, y.Many, since = q.known(x.name, promListAge)
