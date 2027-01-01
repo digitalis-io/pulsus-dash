@@ -278,7 +278,9 @@ type bookVisit struct {
 func visitBook(t *testing.T, b *logBook) *bookVisit {
 	t.Helper()
 	b.everyMs, b.line = cmp.Or(b.everyMs, 1000), shopLine
-	return &bookVisit{visitLogsOf(t, b.serve), b}
+	v := visitLogsOf(t, b.serve)
+	v.a.q.d.BoardLogQueries = boardQueries()
+	return &bookVisit{v, b}
 }
 
 func (v *bookVisit) post(path, query, more string) *httptest.ResponseRecorder {
@@ -406,38 +408,39 @@ func TestListsLogLabels(t *testing.T) {
 	v.read("under a query", "labels", "numbers")
 	v.want("with another word", shortNames(v.names("labels", `{env="test"} |= "y"`, "")), "all: app=3 env=1")
 	v.read("the streams are the same")
-	v.want("without waiting", shortNames(v.names("labels", `{env="prod"}`, `,"wait":false`)), "some: host=?")
+	v.want("without waiting", shortNames(v.names("labels", `{env="prod"}`, `,"wait":false`)), "some: gone=? host=?")
 	v.read("without waiting")
 	// A label that is known to have many values isn't read.
 	if p := v.values("pod", "label", "", ""); listing(p) != "some many: many_values" || p.Total.N != 1001 || p.Total.Is != api.ListCountIsAtLeast {
 		t.Errorf("%s %+v", listing(p), p.Total)
 	}
-	v.read("many", theSample...)
-	if p := v.values("pod", "label", "", `,"find":"P000"`); listing(p) != "all: p0000=? p0001=? p0002=? p0003=? p0004=? p0005=? p0006=? p0007=? p0008=? p0009=? many_values" {
+	v.read("many", "parts", "lines") // no line of this time has it
+	if p := v.values("pod", "label", "", `,"find":"P000"`); listing(p) != "all: p0000=0 p0001=0 p0002=0 p0003=0 p0004=0 p0005=0 p0006=0 p0007=0 p0008=0 p0009=0" {
 		t.Error(listing(p))
 	}
-	v.read("a text in it", "values")
-	v.want("what was found, counted", listing(v.values("pod", "label", "", `,"only":["p0001","p0002"]`)), "all: p0001=0 p0002=0")
+	v.read("a text in it", "values", "count")
+	v.want("certain ones of many", listing(v.values("pod", "label", "", `,"only":["p0001","p0002"]`)), "all: p0001=0 p0002=0")
 	v.read("counted", "count")
 }
 
 func TestListsLogLabelsOfASlowSource(t *testing.T) {
 	v := visitBook(t, &logBook{fails: failing("numbers", "", 504)})
+	v.now = v.now.Add(10 * time.Second)
 	l := v.names("labels", "", "")
 	v.want("no numbers", shortNames(l)+fmt.Sprint(l.Missing), "all: app=? env=?[values]")
 	v.read("no numbers", "labels", "numbers")
 	v.now = v.now.Add(6 * time.Minute) // another time of the grid, and the pause is over
 	v.b.fail(failing("labels", "", 504))
 	l = v.names("labels", "", "")
-	if shortNames(l) != "some: app=? env=?" || *l.Reason != api.ListReasonSlow || l.RetryAt == nil || l.Window.To >= v.now.UnixMilli() {
+	if shortNames(l) != "some: app=3 env=2" || *l.Reason != api.ListReasonSlow || l.RetryAt == nil {
 		t.Errorf("%s %+v", shortNames(l), l)
 	}
 	v.read("late", "labels", "numbers")
-	// It rests also for who asks with another time.
-	v.now = v.now.Add(30 * time.Second)
-	v.back = 20 * time.Minute
-	if l = v.names("labels", "", ""); shortNames(l) != "some: app=2 env=2" && l.Listed != "some" {
-		t.Error(shortNames(l))
+	// It rests also for who asks of another time; and without numbers, the labels of a time before stand in.
+	v.b.fail(func(string, string) int { return 504 })
+	v.back = -5 * time.Minute
+	if l = v.names("labels", "", ""); shortNames(l) != "some: app=? env=?" || l.Window.To != toMs+300_000 || l.AsOf != toMs+10_000 {
+		t.Errorf("%s %+v %d", shortNames(l), l.Window, l.AsOf)
 	}
 	v.read("a pause", "numbers")
 }
@@ -456,7 +459,7 @@ func TestListsLogValuesOfALabel(t *testing.T) {
 	v.want("certain ones", listing(v.values("app", "label", "", `,"only":["a2","old"]`)), "all: a2=1200 old=0")
 	v.read("of what is there")
 	// What is chosen leaves the others their numbers, and what else is asked holds.
-	const chosen = "all: a1=300 a0=300 a2=300 old=0"
+	const chosen = "all: a1=300 a0=300 a2=300"
 	v.want("chosen", listing(v.values("app", "label", `{app="a1",env="test"}`, "")), chosen)
 	v.read("chosen", "values", "count")
 	v.want("another chosen", listing(v.values("app", "label", `{app=~"a0|a2",env="test"}`, "")), chosen)
@@ -479,13 +482,11 @@ func TestListsLogValuesNotCounted(t *testing.T) {
 	for code, why := range map[int]string{504: "slow", 422: "refused", 429: "failed", 400: "failed"} {
 		v := visitBook(t, &logBook{fails: failing("count", "(app)", code)})
 		want := "all: a0=? a1=? a2=? " + why
+		v.now = v.now.Add(10 * time.Second)
 		l := v.values("app", "label", "", "")
 		v.want(why, listing(l), want)
 		v.read(why, "values", "count")
-		v.now = v.now.Add(time.Minute) // another time for the counts, and the pause of a minute just over
-		if why != "failed" {
-			v.now = v.now.Add(-5 * time.Second)
-		}
+		v.now = v.now.Add(55 * time.Second) // another time for the counts
 		v.want(why+", again", listing(v.values("app", "label", "", "")), want)
 		if why == "failed" {
 			v.read("it may be tried", "count")
@@ -495,11 +496,11 @@ func TestListsLogValuesNotCounted(t *testing.T) {
 			t.Errorf("%s: nobody knows when to ask again", why)
 		}
 		v.read("a pause")
-		v.want("another label", listing(v.values("env", "label", "", "")), "all: prod=2700 test=900")
+		v.want("another label", listing(v.values("env", "label", "", "")), "all: prod=2745 test=915")
 		v.read("another label", "values", "count")
 		v.b.fail(nil)
 		v.now = v.now.Add(6 * time.Second)
-		v.want("after the pause", listing(v.values("app", "label", "", "")), "all: a0=1200 a1=1200 a2=1200")
+		v.want("after the pause", listing(v.values("app", "label", "", "")), "all: a0=1220 a1=1220 a2=1220")
 		v.read("after the pause", "count")
 	}
 }
@@ -514,14 +515,14 @@ func TestListsLogFields(t *testing.T) {
 	v.read("the page", theSample...)
 	l := v.names("fields", query, "")
 	v.read("the same sample")
-	v.want("fields", shortNames(l), "some: detected_level=>=2 mix=>=2 status=>=2 shop=>=15 user=>=950+")
+	v.want("fields", shortNames(l), "some: detected_level=>=2 mix=>=2 status=>=2 shop=>=15 user=>=952+")
 	if l.Basis.Of != "sample" || *l.Basis.LookedAt != 1000 || l.Sample.Lines != 1000 || *l.Sample.Total != 3600 || l.Level.Field != "detected_level" || l.Window.From != fromMs || l.Window.To != toMs {
 		t.Errorf("%+v %+v", l, l.Sample)
 	}
 	if f := l.Items[2].Field; f == nil || f.Source != "line" || f.Parsers[0] != "json" || (*f.Path)[0] != "status" || f.Type != "int" {
 		t.Errorf("%+v", f)
 	}
-	v.want("a text", shortNames(v.names("fields", query, `,"find":"S"`)), "some: status=>=2 shop=>=15 user=>=950+")
+	v.want("a text", shortNames(v.names("fields", query, `,"find":"S"`)), "some: status=>=2 shop=>=15 user=>=952+")
 	v.want("without waiting", shortNames(v.names("fields", `{env="test"}`, `,"wait":false`)), "some:")
 	v.read("nothing")
 	// Of few lines all is known.
@@ -542,20 +543,20 @@ func TestListsLogValuesOfAField(t *testing.T) {
 		{"status", "line", query, "", "all: 200=3060 502=360", 0, nil, andCount},
 		{"status", "line", query, `,"find":"50"`, "all: 502=360", 0, nil, andCount},
 		{"status", "line", query, `,"only":["502","404"]`, "all: 502=360 404=0", 0, nil, andCount},
-		{"shop", "line", `{env="test"}`, "", "all: s0=60 s1=60 s10=60 s11=60 s12=60 s13=60 s14=60 s2=60 s3=60 s4=60 s5=60 s6=60", 0, nil, andCount},
+		{"shop", "line", `{env="test"}`, "", "all: s0=60 s1=60 s10=60 s11=60 s12=60 s13=60 s14=60 s2=60 s3=60 s4=60 s5=60 s6=60", 0, nil, []string{"parts", "lines", "count"}},
 		{"status", "line", query, "", "all: 200=340 502=40", 9000, nil, []string{"parts", "lines"}},
-		{"mix", "line", query, "", "some: json=~3420 text=~180 many_places", 0, nil, theSample},
-		{"status", "line", query, "", "some: 200=~612000 502=~72000 many_lines", 5, nil, theSample},
+		{"mix", "line", query, "", "some: json=~3427 text=~173 many_places", 0, nil, theSample},
+		{"status", "line", query, "", "some: 200=~613440 502=~72000 many_lines", 5, nil, theSample},
 		{"nope", "line", query, "", "some:", 0, nil, theSample},
 		{"nope", "line", query, "", "all:", 9000, nil, []string{"parts", "lines"}},
-		{"status", "line", query, "", "some: 200=~3060 502=~360 slow", 0, failing("count", "", 504), andCount},
-		{"status", "line", query, "", "some: 200=~3060 502=~360 refused", 0, failing("count", "", 422), andCount},
-		{"status", "line", query, "", "some: 200=~3060 502=~360 failed", 0, failing("count", "", 429), andCount},
+		{"status", "line", query, "", "some: 200=~3067 502=~360 slow", 0, failing("count", "", 504), andCount},
+		{"status", "line", query, "", "some: 200=~3067 502=~360 refused", 0, failing("count", "", 422), andCount},
+		{"status", "line", query, "", "some: 200=~3067 502=~360 failed", 0, failing("count", "", 429), andCount},
 		// Nobody knows how many lines there are: what was seen is the least.
-		{"status", "line", query, "", "some: 200=>=850 502=>=100 many_lines", 0, failing("parts", "", 504), theSample},
+		{"status", "line", query, "", "some: 200=>=852 502=>=100 many_lines", 0, failing("parts", "", 504), theSample},
 		{"status", "line", query, "", "some slow:", 0, failing("lines", "", 504), theSample},
 		// Its own condition doesn't count, the others do.
-		{"status", "line", `{env="test"} | json | status="502"`, "", "all: 200=540 502=180", 0, nil, andCount},
+		{"status", "line", `{env="test"} | json | status="502"`, "", "all: 200=720 502=180", 0, nil, []string{"parts", "lines"}},
 	} {
 		v := visitBook(t, &logBook{everyMs: c.everyMs, fails: c.fails})
 		what := c.name + " of " + c.query + c.more
@@ -605,8 +606,16 @@ func TestListsLogLevel(t *testing.T) {
 	late.want("late", listing(late.values("detected_level", "metadata", `{env=~".+"}`, "")), "some: info=~3240 error=~360 slow")
 	late.read("late", andCount...)
 	late.now = late.now.Add(55 * time.Second)
-	late.want("a pause", listing(late.values("detected_level", "metadata", `{env=~".+"}`, "")), "some: info=~3240 error=~360 slow")
+	late.want("a pause", listing(late.values("detected_level", "metadata", `{env=~".+"}`, "")), "some: info=~3294 error=~366 slow")
 	late.read("the sample of another minute", theSample...)
+	// A page that asks for a sample that was late for a list gets the source's error, and no other.
+	late.b.fail(func(string, string) int { return 504 })
+	late.values("status", "line", `{env="test"}`, "")
+	late.b.asked = nil
+	if rec := late.ask(late.a.serveFields, fieldsPath, fmt.Sprintf(`{"query":"{env=\"test\"}","shared":true,"from":%d,"to":%d}`, late.now.UnixMilli()-3_600_000, late.now.UnixMilli())); rec.Code != 504 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	late.read("it isn't asked again")
 }
 
 // Nothing goes from one tenant, kind of access or rules of the redactor to another, nor to who may not read all.

@@ -78,8 +78,8 @@ type promSelect struct {
 	To       *int64               `json:"to"`
 }
 
-// onGrid puts both ends on a grid, so that people who come seconds apart ask for the same.
-func (s stretch) onGrid() stretch {
+// grid is the step of onGrid.
+func (s stretch) grid() time.Duration {
 	step := 5 * time.Minute
 	switch d := time.Duration(s.to-s.from) * time.Millisecond; {
 	case d > 24*time.Hour:
@@ -87,7 +87,12 @@ func (s stretch) onGrid() stretch {
 	case d > 6*time.Hour:
 		step = 30 * time.Minute
 	}
-	ms := step.Milliseconds()
+	return step
+}
+
+// onGrid puts both ends on a grid, so that people who come seconds apart ask for the same.
+func (s stretch) onGrid() stretch {
+	ms := s.grid().Milliseconds()
 	return stretch{s.from / ms * ms, (s.to + ms - 1) / ms * ms}
 }
 
