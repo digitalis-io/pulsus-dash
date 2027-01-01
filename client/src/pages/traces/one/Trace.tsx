@@ -104,16 +104,16 @@ export function Trace(p: {
     setOf(cols);
     setAt(beginning(cols, facts, asks.step));
   }
-  // The runs that are open, until the rows are others.
+  // The runs that are open, for as long as it is this trace: another split leaves their numbers as they are.
   const { rows } = facts;
   const [unfolded, setUnfolded] = useState<{
     readonly of: unknown;
     readonly runs: ReadonlySet<number>;
   }>({
-    of: rows,
+    of: cols,
     runs: NO_RUNS,
   });
-  const runs = unfolded.of === rows ? unfolded.runs : NO_RUNS;
+  const runs = unfolded.of === cols ? unfolded.runs : NO_RUNS;
   const shownNow = useMemo(() => (rows === null ? null : shownRows(rows, runs)), [rows, runs]);
   const [counts, setCounts] = useState(NOTHING_JOINED);
   const [table, setTable] = useState(false);
@@ -289,7 +289,7 @@ export function Trace(p: {
           onFold={(run) => {
             const next = new Set(runs);
             if (!next.delete(run)) next.add(run);
-            setUnfolded({ of: rows, runs: next });
+            setUnfolded({ of: cols, runs: next });
           }}
           onRow={(i, run) => {
             const ns = middleOf(cols, facts, i);

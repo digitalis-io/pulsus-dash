@@ -134,8 +134,10 @@ export class LanesView {
   private thumb: HTMLElement | null = null;
   private scroll: HTMLElement | null = null;
   private painted: Painted | null = null;
-  /** The rows whose first sight was chosen. */
-  private begun: unknown = null;
+  /** The trace whose rows had their first sight; read on, it gets new ones, and stays where it is. */
+  private begun: Scene['cols'] | null = null;
+  /** A run was folded by the keys: the chosen step comes into sight again. */
+  private follows = false;
   /** The row under the pointer. */
   private over = -1;
   private room = '';
@@ -219,9 +221,11 @@ export class LanesView {
     const { scene } = p;
     const v = this.sight();
     if (p.shown !== null) {
+      this.painted = null;
       this.drawRows(g, size, p, p.shown, v);
       return;
     }
+    this.begun = null;
     const painted = paint(g, size, scene, v, {
       selected: p.selected,
       cursor: p.cursor,
@@ -268,12 +272,14 @@ export class LanesView {
       this.room = room;
       this.scroll?.style.setProperty('--more', room);
     }
-    if (this.begun !== rows) {
-      this.begun = rows;
+    if (this.begun !== scene.cols) {
+      this.begun = scene.cols;
       // It begins at the top; of a large one, or where a step was asked for, with who held longest, or that step, in sight.
       if (this.scroll !== null) this.scroll.scrollTop = 0;
-      if (p.opened || p.scene.cols.n >= LARGE) this.reveal(p.selected, 0.5);
+      if (p.opened || scene.cols.n >= LARGE) this.reveal(p.selected, 0.5);
     }
+    if (this.follows) this.reveal(p.selected);
+    this.follows = false;
     paintRows(g, size, scene, v, {
       shown,
       at: { top: this.top, h },
@@ -468,7 +474,9 @@ export class LanesView {
     if (key === 'Home' && this.scroll !== null) this.scroll.scrollTop = 0;
     if (key === ' ') {
       const run = runOf(rows, shown, p.selected);
-      if (run >= 0) p.onFold(run);
+      if (run < 0) return true;
+      this.follows = true;
+      p.onFold(run);
       return true;
     }
     const { h } = this.frame();

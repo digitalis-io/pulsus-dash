@@ -293,3 +293,23 @@ describe('rows', () => {
     expect(l.told.onStep).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('rows that come anew', () => {
+  it('the same trace stays where it was scrolled to, and the keys keep the chosen step in sight', () => {
+    const r = readSteps(single());
+    const { rows } = r.facts;
+    if (rows === null) throw new Error('no rows');
+    const l = lanes(r, 1200);
+    l.draw();
+    l.scroll.scrollTop = 77;
+    l.take({ scene: sceneOf(r.cols, { ...r.facts, rows: { ...rows } }, 'dark') });
+    l.draw();
+    expect(l.scroll.scrollTop).toBe(77);
+    l.take({ shown: shownRows(rows, new Set([0])), selected: rows.of[17] ?? 0 });
+    l.scroll.scrollTop = 400;
+    l.view.key(' ', false);
+    l.take({ shown: shownRows(rows, new Set()) });
+    l.draw();
+    expect(l.scroll.scrollTop).toBe(9 * 24);
+  });
+});
