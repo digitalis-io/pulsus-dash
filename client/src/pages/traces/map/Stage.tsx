@@ -76,6 +76,9 @@ export interface StageProps {
   /** It stands up (ADR-0100), or is asked to. */
   readonly stands: boolean;
   readonly onStands: (to: boolean) => void;
+  /** The engine is there, as far as is known. */
+  readonly can3d: boolean;
+  readonly onCan3d: (can: boolean) => void;
   /** Where the switch for that is. */
   readonly switchIn: Element | null;
 }
@@ -140,6 +143,11 @@ export function Stage(p: StageProps): JSX.Element {
   const [room, size] = useRoom(scrollerRef);
   // What of the 2D picture was in sight when the map stood up: it stands up out of just that.
   const [from, setFrom] = useState({ x: 0, y: 0 });
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    // Whoever turned it: the switch, a key, or the address.
+    if (p.stands && el !== null) setFrom({ x: el.scrollLeft, y: el.scrollTop });
+  }, [p.stands]);
   const world = useRef<HTMLDivElement>(null);
   const at = useMemo(() => placed(columns, size.w, size.h), [columns, size]);
   const drawn = useMemo(() => drawnLines(lines, at), [lines, at]);
@@ -363,9 +371,8 @@ export function Stage(p: StageProps): JSX.Element {
           frame={standing.frame}
           flat={flat}
           switchIn={p.switchIn}
+          onCan={p.onCan3d}
           onPose={(pose) => {
-            const el = scrollerRef.current;
-            if (pose === 'stand' && el !== null) setFrom({ x: el.scrollLeft, y: el.scrollTop });
             leave();
             p.onStands(pose === 'stand');
           }}
@@ -381,12 +388,12 @@ export function Stage(p: StageProps): JSX.Element {
           }}
           onSelect={(id) => {
             const key = id === null ? null : (standing.keys[id] ?? null);
-            p.onBox(key === chosen.key ? null : key);
+            p.onBox(key === chosen.key && chosen.into === null ? null : key);
           }}
         />
       </div>
       <Foot chosen={chosen} known={known} by={by} onFacts={p.onFacts} />
-      <Key boxes={boxes} hasBad={bad.length > 0} start={start} stands={p.stands} />
+      <Key boxes={boxes} hasBad={bad.length > 0} start={start} stands={p.stands && p.can3d} />
       {tip !== null && <Tip of={tip} boxes={known} lines={lines} by={by} />}
     </div>
   );
@@ -543,7 +550,9 @@ function Key({
   const has = (f: (b: MapBox) => boolean): boolean => boxes.some(f);
   return (
     <ul className={cx(styles['key'])}>
-      {stands && <li>{tm('stand.height')}</li>}
+      {stands && (
+        <li>{tm(boxes.some((b) => b.tier === null) ? 'stand.height.uncalled' : 'stand.height')}</li>
+      )}
       <li>
         <i data-key="calls" />
         {tm('key.calls')}

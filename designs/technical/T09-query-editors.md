@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.43-rc · 2027-01-01 |
+| **Version** | 1.44-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -664,7 +664,7 @@ It is pure (`client/src/explore/saved/`, `state/savedParam.ts`) and goes through
 | Find | `q` the text, `by` the attribute of the list, `sel=from,to,min,max` the selection, `show`, `view=3d`, `saved` |
 | One trace | `split` the attribute of the lanes, or `rows` for a row for each step, `step`, `view=from-to` in µs, `at` when it was in ms |
 | Two | `a`, `b` (none: a usual one), `split` |
-| Map | `q`, `by`, `focus` the box that is chosen, `into` the other end of a line that is, `near=1` only what hangs together with `focus`, `outside` what names those that record nothing, `view=3d` |
+| Map | `q`, `by`, `focus` the box that is chosen, `into` the other end of a line that is, `near=1` only what hangs together with `focus`, `outside` what names those that record nothing, `view=3d` or `view=2d`, without it as it was left on this screen |
 
 An attribute is written as TraceQL writes it. A key that can't be read says nothing, and the page opens all the same. Tests: `unit:trace-routes` (the addresses), `unit:traces-params` (the keys).
 
@@ -1010,3 +1010,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.41-rc | 2027-01-01 | T09-023: `split=rows` on the page of one trace |
 | 1.42-rc | 2027-01-01 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |
 | 1.43-rc | 2027-01-01 | T09-023: `into`, `near` and `outside` of the map |
+| 1.44-rc | 2027-01-01 | T09-023: a flat map says that it is, `view=2d` |

@@ -50,7 +50,7 @@ On a phone the facts are below the map; a line at its foot says what is chosen a
 
 ## In 3D
 
-**2D / 3D** at the top, or `T`, stands the map up: each column becomes a floor, with the entry on top, and the calls go down. What fails has its name and number above it from every side. A press on a box does the same as in 2D.
+**2D / 3D** at the top, or `T`, stands the map up: each column becomes a floor, with the entry on top, and the calls go down; the lowest floor has those of which no caller was seen. What fails has its name and number above it from every side, with a line to its box where others took that place. A press on a box does the same as in 2D.
 
 | To | With the mouse | With the keys, when the map has the focus |
 |---|---|---|
@@ -59,7 +59,7 @@ On a phone the facts are below the map; a line at its foot says what is chosen a
 | nearer, further | wheel | `+`, `-` |
 | as it stood up | double-click | `Home` |
 
-It opens the next time as you left it. 3D needs the graphics engine; where that can't run, the switch is off and says so, and nothing is missing in 2D or in the table. On a touch screen one finger turns, two move and zoom.
+From the menu it opens as you left it; a link opens as the map was when it was copied. 3D needs the graphics engine; where that can't run, the switch is off and says so, and nothing is missing in 2D or in the table. On a touch screen one finger turns, two move and zoom.
 
 ## Another way to tell apart
 

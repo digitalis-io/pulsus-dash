@@ -98,6 +98,7 @@ export function Map(p: {
   const side = useRef<HTMLElement>(null);
   const [isTable, setTable] = useState(false);
   const [switchIn, setSwitchIn] = useState<HTMLElement | null>(null);
+  const [can3d, setCan3d] = useState(true);
 
   // The address has values, and two boxes may have the same one, or a box none: what was pressed is kept here.
   const [pressed, setPressed] = useState<Chosen>({ key: null, into: null });
@@ -205,12 +206,12 @@ export function Map(p: {
     },
     [set],
   );
-  // It opens as it was left, whatever page one comes from.
-  const first = useRef(true);
+  // From the menu it opens as it was left, and the address says so from then on.
+  const [left] = useState(keptView);
+  const stands = asks.stands ?? left;
   useEffect(() => {
-    if (first.current && !asks.stands && keptView()) set({ stands: true }, { replace: true });
-    first.current = false;
-  }, [asks.stands, set]);
+    if (asks.stands === null) set({ stands: left }, { replace: true });
+  }, [asks.stands, left, set]);
   // The field is beside the map while nothing is chosen: what is, is let go first.
   const wants = useRef(false);
   const onFind = (): void => {
@@ -232,7 +233,7 @@ export function Map(p: {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || inTextField(e.target)) return;
       if (e.key.toLowerCase() === 't' && e.shiftKey) setTable((on) => !on);
-      else if (e.key === 't' && !isTable) onStands(!asks.stands);
+      else if (e.key === 't' && !isTable && can3d) onStands(!stands);
       else if (e.key === '/') toFind.current();
       else return;
       e.preventDefault();
@@ -241,7 +242,7 @@ export function Map(p: {
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [isTable, asks.stands, onStands]);
+  }, [isTable, can3d, stands, onStands]);
 
   const hasOutside = all.boxes.some((b) => !b.recorded);
   const nearBox = isNear && named !== null ? boxes.get(named) : undefined;
@@ -322,7 +323,9 @@ export function Map(p: {
               side.current?.querySelector('h3')?.focus({ preventScroll: true });
             }}
             say={say}
-            stands={asks.stands}
+            stands={stands}
+            can3d={can3d}
+            onCan3d={setCan3d}
             onStands={onStands}
             switchIn={switchIn}
           />

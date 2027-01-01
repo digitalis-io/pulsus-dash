@@ -92,6 +92,8 @@ export const mapMessages = {
   'key.start': 'names without “{start}”',
   'stand.title': 'Who calls whom. T turns it between 2D and 3D; standing, the arrow keys turn it',
   'stand.height': 'Each floor is one call further from the entry',
+  'stand.height.uncalled':
+    'Each floor is one call further from the entry; on the lowest are those of which no caller was seen',
   // A box.
   'box.failed': '{n} % failed',
   'box.seen': '{n} % fail for callers',
