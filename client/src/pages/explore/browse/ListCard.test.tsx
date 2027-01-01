@@ -142,7 +142,7 @@ describe('unit:list-card what was typed', () => {
       lookIn: { labels: ['user_id'], onLook },
     });
     fireEvent.click(button('Look in user_id for u-4'));
-    expect(onLook).toHaveBeenCalledWith('user_id');
+    expect(onLook).toHaveBeenCalledWith('user_id', 'u-4');
   });
   it('the arrows reach the foot', () => {
     draw(['u-4'], { search: typed('u-4'), onWay: vi.fn() });

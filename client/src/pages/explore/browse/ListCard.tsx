@@ -21,6 +21,8 @@ export type { CardView } from './listWords';
 export type CardItem<T> = {
   /** Of the thing, wherever it stands. */
   readonly key: string;
+  /** What it belongs to, such as the label whose values they are: `onSight` names the groups in sight. */
+  readonly group?: string;
 } & (
   | {
       readonly is: 'row';
@@ -91,8 +93,8 @@ export interface ListCardProps<T> {
   };
   /** In place of the list. */
   readonly instead?: ReactNode;
-  /** The rows in sight, whenever that changes. */
-  readonly onSight?: (rows: readonly T[]) => void;
+  /** The rows in sight, those on top among them, and the groups, whenever that changes. */
+  readonly onSight?: (rows: readonly T[], groups: readonly string[]) => void;
   /** What the list is about beside the words, such as its label: another begins at the top. */
   readonly about?: string;
 }
@@ -114,9 +116,6 @@ function drawnOf<T>(x: CardItem<T>, h: number): Drawn<T> {
   const still = x.is === 'row' ? x.still === true : x.is !== 'button';
   return { key: x.key, height: own ?? h, still, as: 'item', x };
 }
-const rowsOf = <T,>(all: readonly Drawn<T>[]): readonly T[] =>
-  all.flatMap((d) => (d.as === 'item' && d.x.is === 'row' ? [d.x.row] : []));
-
 const NO_CHOSEN: readonly Chosen[] = [];
 const NO_ITEMS: readonly never[] = [];
 
@@ -210,7 +209,11 @@ export function ListCard<T>(p: ListCardProps<T>): JSX.Element {
   const { onSight } = p;
   const seenOf = useCallback(
     (seen: readonly Drawn<T>[]) => {
-      onSight?.([...pinned.flatMap((x) => (x.is === 'row' ? [x.row] : [])), ...rowsOf(seen)]);
+      const all = [...pinned, ...seen.flatMap((d) => (d.as === 'item' ? [d.x] : []))];
+      onSight?.(
+        all.flatMap((x) => (x.is === 'row' ? [x.row] : [])),
+        [...new Set(all.flatMap((x) => x.group ?? []))],
+      );
     },
     [onSight, pinned],
   );

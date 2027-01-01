@@ -123,15 +123,6 @@ export const promPageMessages = {
   'metrics.fits': 'Of some nobody could say whether they fit.',
   'metrics.broad':
     'The filters only leave things out, and too many metrics fit. Add one that says what you want.',
-  'list.some': 'There are more than these. Type to find others.',
-  'list.some.3': 'There are more than these. Type 3 letters to find others.',
-  'list.many': 'Over 1,000 values. Type 3 letters to find one.',
-  'list.slow': 'The source didn’t answer in time, so there may be others.',
-  'list.refused': 'Too much for the source. Choose a label first, or type the whole name.',
-  'list.busy': 'The source is busy. It is asked again by itself.',
-  'list.failed': 'The next ones couldn’t be read.',
-  'list.reading': 'Still reading.',
-  'list.unchecked': 'Not looked up in this time range',
 
   // Small charts: what is drawn, or why there is none. After the number of series.
   'chart.counter': 'The chart is their rate, added up.',
@@ -166,11 +157,8 @@ export const promPageMessages = {
   'labels.row.one': '{name}, 1 value',
   'labels.row.plain': '{name}',
   'labels.filtered': '{name}, filtered: {words}',
-  'labels.group': 'Group by',
-  'labels.group.name': 'Group by {name}',
   'labels.split': 'Split one side',
   'labels.split.tip': 'One side by {name}, the other added up to one line for all',
-  'labels.remove': 'Take {name} out',
   'labels.others': '{n} that this metric doesn’t have',
   'labels.others.hide': 'Hide the others',
   'labels.others.title': 'Not on this metric',
@@ -192,8 +180,6 @@ export const promPageMessages = {
   'values.row': '{label} {value}, {n} series',
   'values.row.metrics': '{label} {value}, {n} metrics',
   'values.row.plain': '{label} {value}',
-  'values.not': 'Not',
-  'values.not.name': 'Not {value}',
   'values.more': '{n} more',
   'values.type': '{n} more. Type to find one.',
   'values.there': 'Is there',
@@ -351,5 +337,4 @@ export type PromPageMessage = keyof typeof promPageMessages;
 export const tq = (id: PromPageMessage, v?: Readonly<Record<string, string | number>>): string =>
   fill(promPageMessages[id], v);
 
-const format = new Intl.NumberFormat('en-GB');
-export const count = (n: number): string => format.format(n);
+export { count } from './messages.queryFrame';

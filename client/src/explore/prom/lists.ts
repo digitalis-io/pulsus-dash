@@ -101,6 +101,8 @@ export interface LabelNumbers {
   /** Its values; null: not known. */
   readonly distinct: number | null;
   readonly isAtLeast?: boolean;
+  /** It has a great many, whatever the number. */
+  readonly isMany?: boolean;
   /** Nobody has looked it up in this time range. */
   readonly isUnsure?: boolean;
 }

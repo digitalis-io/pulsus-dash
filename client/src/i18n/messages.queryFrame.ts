@@ -68,6 +68,7 @@ export const queryFrameMessages = {
   // Rows of labels and values.
   'label.group': 'Group by',
   'label.group.name': 'Group by {name}',
+  'label.many': 'many',
   'value.not': 'Not',
   'value.not.name': 'Not {value}',
 } as const satisfies Record<string, string>;

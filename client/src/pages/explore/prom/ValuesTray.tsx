@@ -15,20 +15,19 @@ import { filtersOf, matchersOf } from '../../../explore/prom/asked';
 import { carried } from '../../../explore/prom/carry';
 import { GROUP_VALUES, type LabelNumbers } from '../../../explore/prom/lists';
 import { marked } from '../../../explore/prom/names';
-import { conditionWords } from '../../../explore/prom/words';
-import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, leftOf, useListNote } from '../browse/listWords';
-import { Tray } from '../browse/Tray';
-import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, SmallButton, Tick, TrayRow, Waiting, type RowState } from '../browse/TrayRow';
-import { useEnter } from '../browse/useEnter';
+import { ListCard, Note, type CardItem, type CardView, type Way } from '../browse/ListCard';
+import { countWords, plainView } from '../browse/listWords';
+import { ValueRow } from '../browse/rows';
+import type { Tab } from '../browse/TrayList';
+import { SmallButton } from '../browse/TrayRow';
 import { atOf, hasMetric, type Browsing } from './browsing';
+import { chosenValues } from './chosen';
 import { PatternForm } from './fields/PatternForm';
-import { Note, Retry } from './MetricsTray';
 
 interface Value {
   readonly label: string;
@@ -41,23 +40,12 @@ interface Value {
   /** It stood there before, and those of the metric are being read. */
   readonly kept?: boolean;
 }
-type Item = TrayItem &
-  (
-    | {
-        readonly what: 'value';
-        readonly v: Value;
-        readonly state?: RowState;
-        readonly bar?: number;
-      }
-    | { readonly what: 'condition'; readonly m: Matcher }
-    | { readonly what: 'heading'; readonly label: string }
-    | { readonly what: 'more'; readonly label: string; readonly n: string }
-    | { readonly what: 'waits' }
-    | { readonly what: 'like' }
-    | { readonly what: 'note'; readonly text: string }
-    | { readonly what: 'further' }
-    | { readonly what: 'again' }
-  );
+interface Row {
+  readonly v: Value;
+  readonly state?: 'on' | 'not' | undefined;
+  readonly bar?: number | undefined;
+}
+type Item = CardItem<Row>;
 
 export interface ValuesTrayProps {
   readonly b: Browsing;
@@ -87,6 +75,12 @@ export interface ValuesTrayProps {
   /** Without a label in hand: those of some labels couldn't be read. */
   readonly failedGroups: boolean;
   readonly onRetry: () => void;
+  /** Labels with very many values: a search through all labels doesn't look in them. */
+  readonly great: readonly string[];
+  /** Takes such a label in hand, with what is looked for. */
+  readonly onLook: (label: string, words: string) => void;
+  /** To the query's text. */
+  readonly onText: () => void;
 }
 
 /** So many of a metric's values are listed; any other is found by typing. */
@@ -108,7 +102,6 @@ function barsOf(ns: readonly (number | null)[]): (n: number | null) => number | 
 
 export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   const { b, own, hand, labels, values, examples, numbers, ofMetric, onSight, failedGroups } = p;
-  const h = usePhone() ? 38 : 28;
   // A search over everything looks in every label.
   const label = b.all === '' ? hand : null;
   const words = (b.all === '' ? own : b.all).trim();
@@ -146,22 +139,17 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   const about = b.named.join(' ');
   const [stood] = useState(() => new Map<string, { about: string; got: readonly Value[] }>());
 
-  const { pinned, items } = useMemo(() => {
-    const stateOf = (l: string, v: string): RowState | undefined => {
+  const { retry: again, more: further } = found;
+  const { onHand } = p;
+  const items = useMemo((): readonly Item[] => {
+    const stateOf = (l: string, v: string): Row['state'] => {
       const f = filters.get(l);
       return f?.is.includes(v) === true ? 'on' : f?.not.includes(v) === true ? 'not' : undefined;
     };
-    const item = (v: Value, more: { bar?: number | undefined; pinned?: boolean } = {}): Item => {
-      const state = stateOf(v.label, v.value);
-      return {
-        key: `${v.label}=${v.value}`,
-        height: more.pinned === true ? h + 1 : h,
-        what: 'value',
-        v,
-        ...(state === undefined ? {} : { state }),
-        ...(more.bar === undefined ? {} : { bar: more.bar }),
-      };
-    };
+    const item = (v: Value, bar?: number): Item => ({
+      ...{ key: `${v.label}=${v.value}`, is: 'row', group: v.label },
+      row: { v, bar, state: stateOf(v.label, v.value) },
+    });
     const numberOf = (value: string) => {
       const c = counts.get(value) ?? null;
       return { n: c?.n ?? null, isAtLeast: c?.is === 'at_least' };
@@ -172,32 +160,27 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       if (was === undefined) return [];
       return was.got.map((v) => ({ ...v, n: was.about === about ? v.n : null, kept: true }));
     };
-    const note = (text: string): Item => ({
-      key: ' note',
-      height: h,
-      still: true,
-      what: 'note',
-      text,
-    });
+    const note = (key: string, text: string): Item => ({ key, is: 'note', text });
 
     if (isAnywhere) {
       const { rows, state } = found;
       if (words !== rested || (state === 'reading' && rows.length === 0))
-        return {
-          pinned: [],
-          items: [{ key: ' waits', height: 5 * h, still: true, what: 'waits' } satisfies Item],
-        };
+        return [{ key: ' waits', is: 'waits', rows: 5 }];
       const list: Item[] = rows.map((v) => item({ label: v.label ?? '', value: v.value, n: null }));
       if (state === 'failed' && rows.length > 0) {
         // What was found stays; only the step that failed is asked for again.
-        list.push(note(tq('values.failed')));
-        list.push({ key: ' again', height: h, what: 'again' });
-      } else if (state === 'slow') list.push(note(tq('values.slow')));
+        list.push(note(' note', tq('values.failed')));
+        list.push({ key: ' again', is: 'button', text: tq('retry'), onPress: again });
+      } else if (state === 'slow') list.push(note(' note', tq('values.slow')));
       else if (state === 'some' || (state === 'all' && !found.isHere)) {
-        list.push(note(tq('values.looked')));
-        if (found.hasMore) list.push({ key: ' further', height: h, what: 'further' });
+        list.push(note(' note', tq('values.looked')));
+        if (found.hasMore)
+          list.push({
+            ...{ key: ' further', is: 'button' },
+            ...{ text: tq('values.further'), onPress: further },
+          });
       }
-      return { pinned: [], items: list };
+      return list;
     }
     if (label === null) {
       const list: Item[] = [];
@@ -207,7 +190,11 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         const got: readonly Value[] | null = isMetric
           ? (facet?.items.map((v) => ({ label: l.name, value: v.value, n: v.series })) ?? null)
           : (some?.map((v) => ({ label: l.name, value: v.value, n: null })) ?? null);
-        list.push({ key: ` ${l.name}`, height: h, still: true, what: 'heading', label: l.name });
+        const open = () => {
+          onHand(l.name);
+        };
+        const group = l.name;
+        list.push({ key: ` ${group}`, group, is: 'heading', text: group, onPress: open });
         if (got === null) {
           if (failedGroups) continue;
           const was = stay(l.name);
@@ -215,7 +202,7 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
             list.push(...was.slice(0, GROUP_VALUES).map((v) => item(v)));
             continue;
           }
-          list.push({ key: ` waits ${l.name}`, height: 2 * h, still: true, what: 'waits' });
+          list.push({ key: ` waits ${group}`, group, is: 'waits', rows: 2 });
           continue;
         }
         for (const v of got.slice(0, GROUP_VALUES)) list.push(item(v));
@@ -225,17 +212,13 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         const left = (number?.n ?? 0) - Math.min(got.length, GROUP_VALUES);
         if (number != null && left > 0)
           list.push({
-            key: ` more ${l.name}`,
-            height: h,
-            what: 'more',
-            label: l.name,
-            n: countWords({ n: left, is: number.is }),
+            ...{ key: ` more ${group}`, group, is: 'button', onPress: open },
+            text: tq('values.more', { n: countWords({ n: left, is: number.is }) }),
           });
       }
-      return { pinned: [], items: list };
+      return list;
     }
     // One label.
-    const asked = filters.get(label);
     const isLoading = isMetric
       ? values === null
       : look.state === 'reading' && look.base.rows.length === 0;
@@ -249,38 +232,21 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
             ...{ label, value: v.value, isUnsure: !v.checked },
             ...numberOf(v.value),
           }));
-    const nOf = (value: string) =>
-      isMetric ? { n: got.find((v) => v.value === value)?.n ?? null } : numberOf(value);
-    const top = [...(asked?.is ?? []), ...(asked?.not ?? [])];
-    const conditions = (asked?.other ?? []).filter((m) => m.values === null || !isThere(m));
     const has = (v: string) => v.toLowerCase().includes(words.toLowerCase());
-    const listed = got.filter((v) => !top.includes(v.value) && has(v.value));
+    const listed = got.filter((v) => has(v.value));
     const bar = isMetric ? barsOf(listed.map((v) => v.n)) : () => undefined;
-    const list = listed.filter((v) => v.isUnsure !== true).map((v) => item(v, { bar: bar(v.n) }));
+    const list = listed.filter((v) => v.isUnsure !== true).map((v) => item(v, bar(v.n)));
     const unsure = listed.filter((v) => v.isUnsure === true);
-    if (unsure.length > 0) list.push({ ...note(tq('list.unchecked')), key: ' unsure' });
+    if (unsure.length > 0) list.push(note(' unsure', tw('list.unchecked')));
     list.push(...unsure.map((v) => item(v)));
     // Also while the source looks for what nothing at hand has.
     const isLooking = !isMetric && look.state === 'reading' && list.length === 0;
     if ((isLoading && got.length === 0) || isLooking)
-      list.push({ key: ' waits', height: 5 * h, still: true, what: 'waits' });
+      list.push({ key: ' waits', is: 'waits', rows: 5 });
     const shown = isMetric ? (values?.found ?? 0) : 0;
-    // Whatever has these words in it, also what comes later.
-    if (words !== '' && list.length > 1) list.unshift({ key: ' like', height: h, what: 'like' });
     if (!isLoading && shown > got.length)
-      list.push(note(tq('values.type', { n: count(shown - got.length) })));
-    return {
-      pinned: [
-        ...conditions.map((m): Item => ({
-          key: ` ${m.op}${m.value ?? ''}`,
-          height: h + 1,
-          what: 'condition',
-          m,
-        })),
-        ...top.map((value) => item({ label, value, ...nOf(value) }, { pinned: true })),
-      ],
-      items: list,
-    };
+      list.push(note(' type', tq('values.type', { n: count(shown - got.length) })));
+    return list;
   }, [
     stood,
     about,
@@ -300,17 +266,22 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
     isMetric,
     words,
     rested,
-    h,
+    again,
+    further,
+    onHand,
   ]);
 
   useEffect(() => {
     if (words !== '') return;
     const now = new Map<string, Value[]>();
-    for (const x of [...pinned, ...items])
-      if (x.what === 'value') now.set(x.v.label, [...(now.get(x.v.label) ?? []), x.v]);
+    for (const x of items) {
+      if (x.is !== 'row') continue;
+      const { v } = x.row;
+      now.set(v.label, [...(now.get(v.label) ?? []), v]);
+    }
     for (const [l, got] of now) stood.set(l, { about, got });
     for (const l of stood.keys()) if (!now.has(l)) stood.delete(l);
-  }, [stood, about, words, pinned, items]);
+  }, [stood, about, words, items]);
 
   const tick = (v: Value, not: boolean) => {
     const asked = filters.get(v.label);
@@ -343,184 +314,58 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
   };
   /** The condition that the form changes; null: it makes a new one. */
   const [changed, setChanged] = useState<Matcher | null>(null);
-  const likeWords = () => {
+  const onWay = (how: Way, text: string) => {
     if (label === null) return;
-    b.press({ do: 'pattern', label, how: 'contains', text: words, not: false, ...atOf(b.at) });
+    const edit = { label, not: false, on: true, ...atOf(b.at) } as const;
+    b.press(
+      how === 'is' ? { ...edit, do: 'value', value: text } : { ...edit, do: 'pattern', how, text },
+    );
     p.onOwn('');
   };
-  const drop = ({ label: of, op, value }: Matcher) => {
-    if (value !== null) b.press({ do: 'condition', label: of, op, value, ...atOf(b.at) });
-  };
 
-  const row = (x: Item, tab: Tab): JSX.Element => {
-    switch (x.what) {
-      case 'heading':
-        return (
-          <div role="gridcell" className={cx(styles['heading'])}>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => {
-                p.onHand(x.label);
-              }}
-            >
-              {x.label}
-            </button>
-          </div>
-        );
-      case 'waits':
-        return (
-          <div role="gridcell">
-            <Waiting rows={x.height / h} />
-          </div>
-        );
-      case 'note':
-        return (
-          <div role="gridcell" className={cx(styles['note'])}>
-            {x.text}
-          </div>
-        );
-      case 'more':
-      case 'further':
-      case 'again':
-      case 'like':
-        return (
-          <div role="gridcell" className={cx(styles['cell'])}>
-            <button
-              type="button"
-              data-main=""
-              tabIndex={tab}
-              className={cx(styles['more'])}
-              onClick={() => {
-                if (x.what === 'more') p.onHand(x.label);
-                else if (x.what === 'like') likeWords();
-                else if (x.what === 'again') found.retry();
-                else found.more();
-              }}
-            >
-              {x.what === 'more'
-                ? tq('values.more', { n: x.n })
-                : x.what === 'like'
-                  ? ts('pattern.all', { words })
-                  : tq(x.what === 'again' ? 'retry' : 'values.further')}
-            </button>
-          </div>
-        );
-      case 'condition': {
-        const text = conditionWords(x.m);
-        const canEdit = !x.m.variable && x.m.values === null;
-        return (
-          <TrayRow
-            tab={tab}
-            state="on"
-            ticked
-            label={`${x.m.label} ${text}`}
-            onPress={() => {
-              drop(x.m);
-            }}
-            tools={
-              canEdit ? (
-                <SmallButton
-                  tab={tab}
-                  icon="pencil"
-                  aria-label={ts('pattern.edit', { words: text })}
-                  onClick={() => {
-                    setChanged(x.m);
-                    p.onPatternOpen(true);
-                  }}
-                />
-              ) : undefined
-            }
-          >
-            <Tick state="on" />
-            <span className={cx(styles['name'])} data-tip={text} data-tip-cut="">
-              {text}
-            </span>
-          </TrayRow>
-        );
-      }
-      case 'value': {
-        const { v, state } = x;
-        const edit = { do: 'value', label: v.label, value: v.value, ...atOf(b.at) } as const;
-        const tried =
-          state === undefined ? b.dry(`v ${v.label}=${v.value}`, { ...edit, not: false }) : null;
-        const no: Refusal | null = tried?.ok === false ? tried.reason : null;
-        const half =
-          tried?.ok === true ? tried.said.find((s) => s.key === 'valueOnlyIn') : undefined;
-        const tip = no !== null ? whyNot(no) : v.value;
-        const n =
-          v.n === null
-            ? ''
-            : countWords({ n: v.n, is: v.isAtLeast === true ? 'at_least' : 'exact' });
-        const label = { label: v.label, value: v.value, n };
-        return (
-          <TrayRow
-            tab={tab}
-            state={state ?? (no === null ? undefined : 'dim')}
-            ticked={state !== undefined}
-            bar={x.bar}
-            label={tq(
-              v.n === null ? 'values.row.plain' : isMetric ? 'values.row' : 'values.row.metrics',
-              label,
-            )}
-            onPress={() => {
-              tick(v, state === 'not');
-            }}
-            tools={
-              state === 'not' ? undefined : (
-                <SmallButton
-                  tab={tab}
-                  data-quiet=""
-                  aria-label={tq('values.not.name', { value: v.value })}
-                  onClick={() => {
-                    tick(v, true);
-                  }}
-                >
-                  {tq('values.not')}
-                </SmallButton>
-              )
-            }
-          >
-            <Tick state={state} />
-            {words !== '' && label.label !== hand && (
-              <span className={cx(styles['label'])}>{v.label}</span>
-            )}
-            <span
-              className={cx(styles['name'])}
-              data-tip={tip}
-              data-tip-cut={no === null ? '' : undefined}
-            >
-              {v.value === '' ? '""' : <Marked pieces={marked(v.value, words)} />}
-            </span>
-            {half?.metric !== undefined && (
-              <span className={cx(styles['label'])}>
-                {tq('values.onlyIn', { metric: half.metric })}
-              </span>
-            )}
-            {(v.n !== null || words === '') && <span className={cx(styles['number'])}>{n}</span>}
-          </TrayRow>
-        );
-      }
-    }
+  const row = ({ v, state, bar }: Row, tab: Tab): JSX.Element => {
+    const edit = { do: 'value', label: v.label, value: v.value, ...atOf(b.at) } as const;
+    const tried =
+      state === undefined ? b.dry(`v ${v.label}=${v.value}`, { ...edit, not: false }) : null;
+    const no: Refusal | null = tried?.ok === false ? tried.reason : null;
+    const half = tried?.ok === true ? tried.said.find((s) => s.key === 'valueOnlyIn') : undefined;
+    const n =
+      v.n === null ? '' : countWords({ n: v.n, is: v.isAtLeast === true ? 'at_least' : 'exact' });
+    const key = v.n === null ? 'values.row.plain' : isMetric ? 'values.row' : 'values.row.metrics';
+    return (
+      <ValueRow
+        {...{ tab, state, bar, words, value: v.value }}
+        label={tq(key, { label: v.label, value: v.value, n })}
+        n={v.n !== null || words === '' ? n : undefined}
+        of={words !== '' && v.label !== hand ? v.label : undefined}
+        aside={
+          half?.metric === undefined ? undefined : tq('values.onlyIn', { metric: half.metric })
+        }
+        why={no === null ? null : whyNot(no)}
+        onTake={(not) => {
+          tick(v, not);
+        }}
+      />
+    );
   };
 
   const foreign = label !== null && !p.has;
   const metric = b.named[0] ?? '';
-  const asked = isAnywhere ? found : isListed ? look : null;
-  const isFailed =
-    asked !== null
-      ? asked.state === 'failed' && asked.rows.length === 0
-      : p.failed || (failedGroups && !items.some((x) => x.what === 'value'));
-  const empty = isFailed ? (
-    <div className={cx(styles['state'])} role="status">
-      <p>{tq('values.failed')}</p>
-      <Retry
-        onPress={() => {
-          (asked?.retry ?? p.onRetry)();
-        }}
-      />
-    </div>
-  ) : foreign ? (
+  const hasRows = items.some((x) => x.is === 'row');
+  const state =
+    p.failed || (failedGroups && !hasRows) ? 'failed' : labels === null ? 'reading' : 'all';
+  const view: CardView = isAnywhere
+    ? {
+        ...found,
+        isAnswered: words === rested && found.isAnswered,
+        // A step further is for a press.
+        ...{ hasMore: false, more: nothing },
+      }
+    : isListed
+      ? look
+      : plainView(items, state, p.onRetry);
+  const isOpen = ['many', 'refused', 'busy', 'reading'].includes(found.state);
+  const other = foreign ? (
     <div className={cx(styles['state'])}>
       <p>{tq('values.foreign', { metric, label })}</p>
       <button
@@ -537,25 +382,10 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
         {tq('values.with')}
       </button>
     </div>
-  ) : asked !== null && asked.state !== 'none' ? null : words !== '' ? (
-    <p className={cx(styles['state'])}>{tq('values.none', { words })}</p>
-  ) : pinned.length > 0 || labels === null ? null : (
-    <p className={cx(styles['state'])}>{tq('values.nothing')}</p>
-  );
+  ) : null;
 
-  const part = useListNote(look);
-  const ofAny = useListNote(found);
-  const isOpen = ['many', 'refused', 'busy', 'reading'].includes(found.state);
-  const said = isListed ? part : isAnywhere && isOpen ? ofAny : null;
-  const isAnswered = isListed
-    ? look.isAnswered
-    : !isAnywhere || (words === rested && found.isAnswered);
-  const onEnter = useEnter(words, isAnswered, () => {
-    const v = items.find((x) => x.what === 'value');
-    if (v?.what === 'value') tick(v.v, false);
-  });
   return (
-    <Tray
+    <ListCard
       kind="value"
       name={tq('values')}
       title={
@@ -580,16 +410,36 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
       // The label's own row has the number; beside its name there is seldom room for one.
       count={label === null ? tq('values.any') : null}
       search={{
-        value: own,
-        onChange: (w) => {
-          p.onOwn(w);
-        },
-        label: tq('values.find'),
-        placeholder: tq('values.short'),
-        isDisabled: b.all !== '',
-        onEnter,
+        ...{ value: own, onChange: p.onOwn, all: b.all },
+        ...{ label: tq('values.find'), placeholder: tq('values.short') },
       }}
-      above={
+      chosen={chosenValues(b, {
+        open: p.onHand,
+        pattern: (m) => {
+          p.onHand(m.label);
+          setChanged(m);
+          p.onPatternOpen(true);
+        },
+        text: p.onText,
+      })}
+      view={view}
+      items={!isListed && !isAnywhere && state === 'failed' ? [] : items}
+      row={row}
+      onTake={({ v }) => {
+        tick(v, false);
+      }}
+      onWay={label === null || foreign ? null : onWay}
+      lookIn={{ labels: p.great, onLook: p.onLook }}
+      // What a search through all labels has to say stands at the end of what it found.
+      {...(isListed || (isAnywhere && isOpen) ? {} : { note: null })}
+      says={{
+        none: tq('values.none', { words }),
+        nothing: tq('values.nothing'),
+        failed: tq('values.failed'),
+      }}
+      instead={other}
+      about={label ?? ''}
+      head={
         <>
           {label !== null && !foreign && (
             <div className={cx(styles['switches'])}>
@@ -637,54 +487,30 @@ export function ValuesTray(p: ValuesTrayProps): JSX.Element {
               }}
             />
           )}
-          {failedGroups && label === null && words === '' && !isFailed && (
+          {failedGroups && label === null && words === '' && hasRows && (
             <Note text={tq('values.failed')} onRetry={p.onRetry} />
           )}
-          {said !== null && <Note {...said} />}
           {p.partly && <Note text={tq('values.part')} />}
         </>
       }
-    >
-      <TrayList
-        id="value"
-        label={tq('values')}
-        pinned={foreign ? [] : pinned}
-        items={foreign || isFailed ? [] : items}
-        about={`${label ?? ''} ${words}`}
-        row={row}
-        empty={empty}
-        nMore={isListed ? leftOf(look) : 0}
-        onMore={isListed ? look.more : undefined}
-        onSight={(seen) => {
-          // Nothing is drawn then; what couldn't be read is still wanted.
-          if (isFailed) return;
-          // Of a group that shows, also when only its values do.
-          const all = seen.flatMap((x) =>
-            x.what === 'heading' || x.what === 'more'
-              ? [x.label]
-              : x.what === 'value'
-                ? [x.v.label]
-                : [],
-          );
-          onSight([...new Set(all)]);
-          const now = [...pinned, ...seen].flatMap((x) => (x.what === 'value' ? [x.v.value] : []));
-          if (isListed && now.join('\n') !== inSight.join('\n')) setInSight(now);
-        }}
-        onKey={(x, key) => {
-          if (x.what === 'condition' && (key === ' ' || key === 'Delete')) drop(x.m);
-          else if (x.what !== 'value') return false;
-          else if (key === ' ' || (key === 'Delete' && x.state !== undefined))
-            tick(x.v, x.state === 'not');
-          else if (key === 'x') tick(x.v, true);
-          else if (key === 'p') {
-            setChanged(null);
-            p.onPatternOpen(true);
-          } else return false;
-          return true;
-        }}
-      />
-    </Tray>
+      onSight={(seen, inGroups) => {
+        // Of a group that shows, also when only its values do; what couldn't be read is still wanted.
+        if (view.state !== 'failed') onSight(inGroups);
+        const now = seen.map((x) => x.v.value);
+        if (isListed && now.join('\n') !== inSight.join('\n')) setInSight(now);
+      }}
+      onKey={({ v, state }, key) => {
+        if (key === ' ' || (key === 'Delete' && state !== undefined)) tick(v, state === 'not');
+        else if (key === 'x') tick(v, true);
+        else if (key === 'p') {
+          setChanged(null);
+          p.onPatternOpen(true);
+        } else return false;
+        return true;
+      }}
+    />
   );
 }
 
+const nothing = (): void => undefined;
 const isThere = (m: Matcher): boolean => m.values?.length === 1 && m.values[0] === '';

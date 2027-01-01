@@ -51,7 +51,7 @@ import { useDraftText } from '../../../explore/query/draft';
 import type { TextQuery } from '../../../explore/query/useTextQuery';
 import { count, tq } from '../../../i18n/messages.promPage';
 import { MOST_QUERIES, type PromQuery } from '../../../state/promParams';
-import { leftOf, useListNote } from '../browse/listWords';
+import { useListNote } from '../browse/listWords';
 import { Columns, useColumnTab } from '../browse/QueryFrame';
 import { AppliedSteps } from './AppliedSteps';
 import { dryRun, type Browsing } from './browsing';
@@ -65,6 +65,8 @@ import { MOST_VALUES, ValuesTray } from './ValuesTray';
 const MOST_GROUPS = 8;
 /** Sides of a query whose labels are read. */
 const MOST_SIDES = 6;
+/** A label with more values is looked in only when somebody presses that. */
+const MANY = 1_000;
 const NO_NAMES: ReadonlySet<string> = new Set();
 const NO_LABELS: readonly LabelNumbers[] = Object.freeze([]);
 
@@ -318,7 +320,8 @@ export function PromLists(p: PromListsProps): JSX.Element {
     (l: ListedName): LabelNumbers => {
       const c = numbers.get(l.name);
       const isAtLeast = c?.is === 'at_least';
-      return { name: l.name, distinct: c?.n ?? null, isAtLeast, isUnsure: !l.checked };
+      const { name, many } = l;
+      return { name, distinct: c?.n ?? null, isAtLeast, isMany: many, isUnsure: !l.checked };
     },
     [numbers],
   );
@@ -329,6 +332,13 @@ export function PromLists(p: PromListsProps): JSX.Element {
       ? shownLabels.rows.filter(isLabel).map(labelOf)
       : null;
   }, [isMetric, ofMetric, shownLabels, labelOf]);
+  const great = useMemo(
+    () =>
+      (labels ?? []).flatMap((l) =>
+        l.isMany === true || (l.distinct ?? 0) > MANY ? [l.name] : [],
+      ),
+    [labels],
+  );
   const isSearch = labelWords.trim() !== '';
   const isPart = useListNote(seenLabels);
   // While those of a metric are read the last ones stay, without their numbers: a row that goes from under the pointer
@@ -618,7 +628,15 @@ export function PromLists(p: PromListsProps): JSX.Element {
         what: {
           title: tq('metrics'),
           said: saidWords.metric,
-          card: <MetricsTray b={b} own={own.metric} onOwn={setWords('metric')} shown={shown} />,
+          card: (
+            <MetricsTray
+              b={b}
+              own={own.metric}
+              onOwn={setWords('metric')}
+              shown={shown}
+              onText={p.onEdit}
+            />
+          ),
         },
         labels: {
           title: tq('labels'),
@@ -635,8 +653,7 @@ export function PromLists(p: PromListsProps): JSX.Element {
               kept={labels === null}
               others={others}
               nOthers={isMetric ? without(looked.base, ownNames) : null}
-              onMore={seenLabels.more}
-              nMore={isMetric && !isSearch ? 0 : leftOf(seenLabels)}
+              view={seenLabels}
               note={
                 isMetric && !isSearch
                   ? null
@@ -644,7 +661,6 @@ export function PromLists(p: PromListsProps): JSX.Element {
                     ? { text: tq('labels.names') }
                     : isPart
               }
-              isLooking={isSearch && !seenLabels.isAnswered}
               lent={lent}
               onPattern={(label) => {
                 onHand(label);
@@ -693,6 +709,12 @@ export function PromLists(p: PromListsProps): JSX.Element {
                 if (isMetric) retryFacets();
                 else retryLabels();
               }}
+              great={great}
+              onLook={(label, words) => {
+                onHand(label);
+                setOwn((o) => ({ ...o, value: words }));
+              }}
+              onText={p.onEdit}
             />
           ),
         },

@@ -16,15 +16,16 @@ import { useAnyMetric, useFamily, useFits } from '../../../explore/prom/reads';
 import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { countWords, leftOf, useListNote } from '../browse/listWords';
+import { ListCard, type CardItem, type CardView } from '../browse/ListCard';
+import { countWords, useListNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
-import { Tray } from '../browse/Tray';
-import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, SmallButton, Tick, TrayRow, Waiting } from '../browse/TrayRow';
-import { useEnter } from '../browse/useEnter';
+import type { Tab } from '../browse/TrayList';
+import { Marked, SmallButton, Tick, TrayRow } from '../browse/TrayRow';
 import { atOf, hasMetric, type Browsing, type Queries } from './browsing';
+import { chosenMetrics } from './chosen';
 import { chartWords, seriesWords } from './smallChart';
 import { TypeIcon } from './TypeIcon';
 
@@ -124,36 +125,27 @@ export function useMetricsList(b: Browsing, own: string, enabled: boolean) {
 }
 export type MetricsShown = ReturnType<typeof useMetricsList>;
 
-type Item = TrayItem &
-  (
-    | { readonly what: 'metric'; readonly m: Metric; readonly as: 'chosen' | 'fits' | 'dim' }
-    | { readonly what: 'about'; readonly m: Metric }
-    | { readonly what: 'heading'; readonly text: string }
-    | { readonly what: 'rest' }
-  );
+/** A metric, or what is known of the chosen one. */
+type Row =
+  | { readonly what: 'metric'; readonly m: Metric; readonly as: 'chosen' | 'fits' | 'dim' }
+  | { readonly what: 'about'; readonly m: Metric };
+type Item = CardItem<Row>;
 
 export interface MetricsTrayProps {
   readonly b: Browsing;
   readonly own: string;
   readonly onOwn: (words: string) => void;
   readonly shown: MetricsShown;
+  /** To the query's text. */
+  readonly onText: () => void;
 }
 
-function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): readonly Item[] {
+function itemsOf(l: MetricsList, rest: Item | null, isOpen: boolean): readonly Item[] {
   const row = (m: Metric, as: 'fits' | 'dim'): Item => ({
-    key: m.name,
-    height: h,
-    what: 'metric',
-    m,
-    as,
+    ...{ key: m.name, is: 'row' },
+    row: { what: 'metric', m, as },
   });
-  const heading = (key: string, text: string): Item => ({
-    key,
-    height: h,
-    still: true,
-    what: 'heading',
-    text,
-  });
+  const heading = (key: string, text: string): Item => ({ key, is: 'heading', text });
   const out: Item[] = [];
   if (l.family.length > 0) {
     out.push(heading('h family', tq('metrics.family')));
@@ -163,20 +155,20 @@ function itemsOf(l: MetricsList, hasRest: boolean, open: boolean, h: number): re
   const isSure = (m: Metric) => m.checked !== false;
   for (const m of l.good.filter(isSure)) out.push(row(m, 'fits'));
   const unsure = l.good.filter((m) => !isSure(m));
-  if (unsure.length > 0) out.push(heading('h unsure', tq('list.unchecked')));
+  if (unsure.length > 0) out.push(heading('h unsure', tw('list.unchecked')));
   for (const m of unsure) out.push(row(m, 'fits'));
-  if (hasRest) out.push({ key: 'rest', height: h, what: 'rest' });
-  if (open) for (const m of l.rest) out.push(row(m, 'dim'));
+  if (rest !== null) out.push(rest);
+  if (isOpen) for (const m of l.rest) out.push(row(m, 'dim'));
   return out;
 }
 
 /** The metrics among some rows that have a small chart: those that don't fit have none. */
-const charted = (xs: readonly Item[]): readonly string[] =>
-  xs.flatMap((x) => (x.what === 'metric' && x.as !== 'dim' ? [chartName(x.m)] : []));
+const charted = (xs: readonly Row[]): readonly string[] =>
+  xs.flatMap((x) => (x.what === 'metric' && x.as === 'fits' ? [chartName(x.m)] : []));
 
-export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Element {
+export function MetricsTray({ b, own, onOwn, shown, onText }: MetricsTrayProps): JSX.Element {
   const { list, words, need, refused, view, total } = shown;
-  const h = usePhone() ? 38 : 28;
+  const top = usePhone() ? 39 : 29;
   const [open, setOpen] = useState(false);
   const hasRest = (shown.rest?.n ?? 0) > 0;
   const fits = useFits(b.scope, open ? shown.check : null, list.rest);
@@ -184,15 +176,27 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
   const items = useMemo(() => {
     const rest =
       shown.check === null ? list.rest : list.rest.filter((m) => fits.of.get(m.name) === false);
-    return itemsOf({ ...list, rest }, hasRest, open, h);
-  }, [list, hasRest, open, h, shown.check, fits]);
+    const button: Item = {
+      ...{ key: 'rest', is: 'button' },
+      text: open
+        ? tq('metrics.rest.hide')
+        : tq('metrics.rest', { n: shown.rest === null ? '' : countWords(shown.rest) }),
+      onPress: () => {
+        setOpen(!open);
+      },
+    };
+    return itemsOf({ ...list, rest }, hasRest ? button : null, open);
+  }, [list, hasRest, open, shown.rest, shown.check, fits]);
   const pinned = useMemo(
     () =>
       list.chosen.flatMap((m): Item[] => [
-        { key: m.name, height: h + 1, what: 'metric', m, as: 'chosen' },
-        { key: `about ${m.name}`, height: 20, still: true, what: 'about', m },
+        { key: m.name, height: top, is: 'row', row: { what: 'metric', m, as: 'chosen' } },
+        {
+          ...{ key: `about ${m.name}`, height: 20, still: true },
+          ...{ is: 'row', row: { what: 'about', m } },
+        },
       ]),
-    [list.chosen, h],
+    [list.chosen, top],
   );
   const { previews } = b.scope;
   const { rested, metrics } = b;
@@ -218,7 +222,7 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
   );
   const isTyping = useRested(words, words === '') !== words;
   const onSight = useCallback(
-    (xs: readonly Item[]) => {
+    (xs: readonly Row[]) => {
       previews.want('rows', charted(xs), isTyping ? REST_MS : STILL_MS);
     },
     [previews, isTyping],
@@ -251,14 +255,8 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
       : tq('metrics.dim.filter');
   };
 
-  const row = (x: Item, tab: Tab): JSX.Element => {
+  const row = (x: Row, tab: Tab): JSX.Element => {
     switch (x.what) {
-      case 'heading':
-        return (
-          <div role="gridcell" className={cx(styles['heading'])}>
-            {x.text}
-          </div>
-        );
       case 'about': {
         const { m } = x;
         const about = [
@@ -280,24 +278,6 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
           </div>
         );
       }
-      case 'rest':
-        return (
-          <div role="gridcell" className={cx(styles['cell'])}>
-            <button
-              type="button"
-              data-main=""
-              tabIndex={tab}
-              className={cx(styles['more'])}
-              onClick={() => {
-                setOpen(!open);
-              }}
-            >
-              {open
-                ? tq('metrics.rest.hide')
-                : tq('metrics.rest', { n: shown.rest === null ? '' : countWords(shown.rest) })}
-            </button>
-          </div>
-        );
       case 'metric': {
         const { m, as } = x;
         return (
@@ -330,27 +310,7 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
     }
   };
 
-  // As they stand: those that nobody has looked up are below the others.
-  const first = items.find((x) => x.what === 'metric');
-  const best = first?.what === 'metric' ? first.m : undefined;
-  const onEnter = useEnter(words, view.isAnswered, () => {
-    if (best !== undefined) choose(best);
-  });
   const isEmpty = view.base.state === 'none' && !shown.narrowed;
-  const empty = shown.isWaiting ? (
-    <Waiting />
-  ) : view.state === 'failed' ? (
-    <div className={cx(styles['state'])} role="status">
-      <p>{tq('metrics.failed')}</p>
-      <Retry onPress={shown.retry} />
-    </div>
-  ) : isEmpty ? (
-    <p className={cx(styles['state'])}>{tq('metrics.empty')}</p>
-  ) : list.chosen.length > 0 || view.state !== 'none' ? null : (
-    <p className={cx(styles['state'])}>
-      {words === '' ? tq('metrics.none.all') : tq('metrics.none', { words })}
-    </p>
-  );
   const isPart = useListNote(shown.isKept ? { ...view, rows: list.good } : view);
   // Of use only while a metric is still looked for.
   const isIdle = refused === 'broad' && list.chosen.length > 0 && words === '';
@@ -365,49 +325,52 @@ export function MetricsTray({ b, own, onOwn, shown }: MetricsTrayProps): JSX.Ele
         : open && fits.failed
           ? { text: tq('metrics.fits'), onRetry: fits.retry }
           : isPart;
-  const note = isIdle || about === null ? null : <Note {...about} />;
   const n = shown.fit === null ? null : countWords(shown.fit);
   const all = total === null ? null : countWords(total);
+  const listed: CardView = {
+    ...view,
+    ...(shown.isWaiting ? { state: 'reading' } : {}),
+    more: (open && hasRest ? (isChecked ? shown.onMoreRest : null) : shown.onMore) ?? nothing,
+    retry: shown.retry,
+  };
   return (
-    <Tray
+    <ListCard
       kind="metric"
-      title={<span>{tq('metrics')}</span>}
       name={tq('metrics')}
       count={
         isEmpty ? null : n === null || all === null || !shown.narrowed ? n : tq('of', { n, all })
       }
       search={{
-        value: own,
-        onChange: onOwn,
-        label: tq('metrics.find'),
-        placeholder: tq('words'),
-        isDisabled: b.all !== '',
-        onEnter,
+        ...{ value: own, onChange: onOwn, all: b.all },
+        ...{ label: tq('metrics.find'), placeholder: tq('words') },
       }}
-      above={note}
-    >
-      <TrayList
-        id="metric"
-        label={tq('metrics')}
-        pinned={pinned}
-        items={items}
-        about={words}
-        row={row}
-        onSight={onSight}
-        onMore={open && hasRest ? (isChecked ? shown.onMoreRest : undefined) : shown.onMore}
-        empty={empty}
-        nMore={leftOf(view)}
-        onKey={(x, key) => {
-          if (x.what === 'metric' && x.as === 'chosen' && (key === ' ' || key === 'Delete'))
-            remove(x.m);
-          else if (x.what === 'metric' && x.as !== 'chosen' && key === ' ') tick(x.m);
-          else return false;
-          return true;
-        }}
-      />
-    </Tray>
+      chosen={chosenMetrics(b, onText)}
+      pinned={pinned}
+      view={listed}
+      items={items}
+      row={row}
+      onTake={(x) => {
+        choose(x.m);
+      }}
+      note={isIdle ? null : about}
+      says={{
+        none: tq('metrics.none', { words }),
+        nothing: tq(isEmpty ? 'metrics.empty' : 'metrics.none.all'),
+        failed: tq('metrics.failed'),
+      }}
+      onSight={onSight}
+      onKey={(x, key) => {
+        if (x.what !== 'metric') return false;
+        if (x.as === 'chosen' && (key === ' ' || key === 'Delete')) remove(x.m);
+        else if (x.as !== 'chosen' && key === ' ') tick(x.m);
+        else return false;
+        return true;
+      }}
+    />
   );
 }
+
+const nothing = (): void => undefined;
 
 /** A metric: its type, its name, and how it went lately. */
 function MetricRow(p: {
@@ -513,30 +476,5 @@ function MetricRow(p: {
         </span>
       )}
     </TrayRow>
-  );
-}
-
-export function Retry({ onPress }: { readonly onPress: () => void }): JSX.Element {
-  return (
-    <button type="button" className={cx(styles['link'])} onClick={onPress}>
-      {tq('retry')}
-    </button>
-  );
-}
-
-/** A line above a list: what couldn't be read or shown. */
-export function Note({
-  text,
-  onRetry,
-}: {
-  readonly text: string;
-  readonly onRetry?: () => void;
-}): JSX.Element {
-  return (
-    <div className={cx(styles['state'])} role="status">
-      <p>
-        {text} {onRetry !== undefined && <Retry onPress={onRetry} />}
-      </p>
-    </div>
   );
 }

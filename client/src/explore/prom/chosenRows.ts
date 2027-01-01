@@ -62,12 +62,3 @@ export function conditionRows(
   }
   return [...rows.values()];
 }
-
-/** Conditions on the metric's own name, and strings that can't be read: they stay as they are written. */
-export const handWritten = (text: string, all: readonly Selector[]): readonly string[] => [
-  ...new Set(
-    all
-      .flatMap((s) => s.matchers.filter((m) => m.label === '__name__' && s.metric === null))
-      .map((m) => text.slice(m.from, m.to)),
-  ),
-];

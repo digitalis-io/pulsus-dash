@@ -11,28 +11,26 @@ import type { Lent } from '../../../explore/prom/lent';
 import type { LabelNumbers } from '../../../explore/prom/lists';
 import { findNames, marked } from '../../../explore/prom/names';
 import { askedWords } from '../../../explore/prom/words';
-import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, whyNot } from '../../../i18n/messages.promPage';
 import { ts } from '../../../i18n/messages.promSteps';
+import { tw } from '../../../i18n/messages.queryFrame';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import styles from '../browse/browse.module.css';
+import { ListCard, Note, type CardItem, type CardView } from '../browse/ListCard';
 import { countWords, type ListNote } from '../browse/listWords';
-import { Tray } from '../browse/Tray';
-import { TrayList, type Tab, type TrayItem } from '../browse/TrayList';
-import { Marked, SmallButton, TrayRow, Waiting } from '../browse/TrayRow';
-import { useEnter } from '../browse/useEnter';
+import { LabelRow } from '../browse/rows';
+import type { Tab } from '../browse/TrayList';
+import { Marked, SmallButton, TrayRow } from '../browse/TrayRow';
 import { atOf, type Browsing } from './browsing';
+import { chosenLabels } from './chosen';
 import { lentEdit, partOf } from './fields/LentLabels';
-import { Note, Retry } from './MetricsTray';
 
-type Item = TrayItem &
-  (
-    | { readonly what: 'label'; readonly l: LabelNumbers; readonly as: 'own' | 'pinned' | 'dim' }
-    | { readonly what: 'heading'; readonly text: string }
-    | { readonly what: 'lent'; readonly lent: Lent }
-    | { readonly what: 'others'; readonly n: string }
-  );
+/** A label: of those in the list, or of those that the metric doesn't have; or one that another metric can lend. */
+type Row =
+  | { readonly what: 'label'; readonly l: LabelNumbers; readonly as: 'own' | 'dim' }
+  | { readonly what: 'lent'; readonly lent: Lent };
+type Item = CardItem<Row>;
 
 export interface LabelsTrayProps {
   readonly b: Browsing;
@@ -50,10 +48,8 @@ export interface LabelsTrayProps {
   /** Labels that the metric doesn't have, as far as they are listed, and how many there are; null: nobody knows. */
   readonly others: readonly LabelNumbers[];
   readonly nOthers: ListCount | null;
-  /** Further ones: of `labels` before there is a metric, else of the others. */
-  readonly onMore: () => void;
-  /** How many they are, as far as they aren't listed; null: nobody knows. */
-  readonly nMore: number | null;
+  /** How the list goes on: that of `labels` before there is a metric, else of the others. */
+  readonly view: CardView;
   /** Labels that another metric can lend. */
   readonly lent: readonly Lent[];
   /** How many `labels` there are, and all that there are when these are fewer. */
@@ -61,72 +57,64 @@ export interface LabelsTrayProps {
   readonly total: ListCount | null;
   /** That it isn't all. */
   readonly note: ListNote | null;
-  /** They are still looked for. */
-  readonly isLooking: boolean;
   readonly onSight: (labels: readonly string[]) => void;
   readonly failed: boolean;
   readonly onRetry: () => void;
 }
 
-const nameOf = (l: LabelNumbers) => l.name;
-
 export function LabelsTray(p: LabelsTrayProps): JSX.Element {
   const { b, own, hand, labels, others, nOthers, lent, onSight } = p;
-  const h = usePhone() ? 38 : 28;
   const [open, setOpen] = useState(false);
   const words = b.all === '' ? own : b.all;
   const groups = useMemo(() => groupsOf(b.reading.root), [b.reading]);
   const filters = useMemo(() => filtersOf(b.selectors), [b.selectors]);
-  const { pinned, items } = useMemo(() => {
-    const top = [...new Set([...filters.keys(), ...groups])];
-    const known = new Map([...others, ...(labels ?? [])].map((l) => [l.name, l]));
-    const item = (l: LabelNumbers, as: 'own' | 'pinned' | 'dim'): Item => ({
-      key: l.name,
-      height: as === 'pinned' ? h + 1 : h,
-      what: 'label',
-      l,
-      as,
+  const isSearch = words.trim() !== '';
+  const items = useMemo((): readonly Item[] => {
+    const item = (l: LabelNumbers, as: 'own' | 'dim'): Item => ({
+      ...{ key: l.name, is: 'row' },
+      row: { what: 'label', l, as },
     });
-    const mine = findNames(labels ?? [], words).filter((l) => !top.includes(l.name));
-    const list: Item[] = mine.filter((l) => l.isUnsure !== true).map((l) => item(l, 'own'));
-    const unsure = mine.filter((l) => l.isUnsure === true);
-    const heading = (key: string, text: string): Item => ({
-      ...{ key, height: h, still: true },
-      ...{ what: 'heading', text },
-    });
-    if (unsure.length > 0) list.push(heading(' unsure', tq('list.unchecked')));
-    list.push(...unsure.map((l) => item(l, 'own')));
+    const heading = (key: string, text: string): Item => ({ key, is: 'heading', text });
     const offers = findNames(
       lent.map((l) => ({ name: l.label, lent: l })),
       words,
-    ).filter((l) => !top.includes(l.name));
+    );
+    const isLent = new Set(offers.map((l) => l.name));
+    const rest = findNames(others, words).filter((l) => !isLent.has(l.name));
+    // One in the query always stands there, though nobody has listed it.
+    const known = new Set([...(labels ?? []), ...others].map((l) => l.name));
+    const asked = [...new Set([...filters.keys(), ...groups])].flatMap((name): LabelNumbers[] =>
+      known.has(name) ? [] : [{ name, distinct: null }],
+    );
+    const mine = findNames([...asked, ...(labels ?? [])], words);
+    const list: Item[] = mine.filter((l) => l.isUnsure !== true).map((l) => item(l, 'own'));
+    const unsure = mine.filter((l) => l.isUnsure === true);
+    if (unsure.length > 0) list.push(heading(' unsure', tw('list.unchecked')));
+    list.push(...unsure.map((l) => item(l, 'own')));
     if (offers.length > 0) {
       list.push(heading(' lent', ts('lent.title')));
       list.push(
         ...offers.map((l): Item => ({
-          key: ` lent ${l.name}`,
-          height: h,
-          what: 'lent',
-          lent: l.lent,
+          ...{ key: ` lent ${l.name}`, is: 'row' },
+          row: { what: 'lent', lent: l.lent },
         })),
       );
     }
-    const isLent = new Set(offers.map((l) => l.name));
-    const rest = findNames(others, words).filter(
-      (l) => !top.includes(l.name) && !isLent.has(l.name),
-    );
     if (rest.length > 0) {
-      const isSearch = words.trim() !== '';
       const n = nOthers === null ? '' : countWords(nOthers);
-      if (!isSearch) list.push({ key: ' others', height: h, what: 'others', n });
-      else list.push(heading(' heading', tq('labels.others.title')));
+      if (isSearch) list.push(heading(' heading', tq('labels.others.title')));
+      else
+        list.push({
+          ...{ key: ' others', is: 'button' },
+          text: open ? tq('labels.others.hide') : tq('labels.others', { n }),
+          onPress: () => {
+            setOpen(!open);
+          },
+        });
       if (isSearch || open) list.push(...rest.map((l) => item(l, 'dim')));
     }
-    return {
-      pinned: top.map((name) => item(known.get(name) ?? { name, distinct: null }, 'pinned')),
-      items: list,
-    };
-  }, [filters, groups, labels, others, nOthers, lent, words, open, h]);
+    return list;
+  }, [filters, groups, labels, others, nOthers, lent, words, isSearch, open]);
 
   const group = (label: string) => {
     const edit = (on: boolean) => carried([{ do: 'group', label, on, ...atOf(b.at) }]);
@@ -151,13 +139,7 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
     });
   };
 
-  const row = (x: Item, tab: Tab): JSX.Element => {
-    if (x.what === 'heading')
-      return (
-        <div role="gridcell" className={cx(styles['heading'])}>
-          {x.text}
-        </div>
-      );
+  const row = (x: Row, tab: Tab): JSX.Element => {
     if (x.what === 'lent') {
       const { label, from } = x.lent;
       const { metric } = from;
@@ -176,12 +158,12 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
             <SmallButton
               tab={tab}
               data-quiet=""
-              aria-label={tq('labels.group.name', { name: label })}
+              aria-label={tw('label.group.name', { name: label })}
               onClick={() => {
                 b.press(lentEdit(x.lent), { do: 'group', label, on: true });
               }}
             >
-              {tq('labels.group')}
+              {tw('label.group')}
             </SmallButton>
           }
         >
@@ -192,26 +174,15 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
         </TrayRow>
       );
     }
-    if (x.what === 'others')
-      return (
-        <div role="gridcell" className={cx(styles['cell'])}>
-          <button
-            type="button"
-            data-main=""
-            tabIndex={tab}
-            className={cx(styles['more'])}
-            onClick={() => {
-              setOpen(!open);
-            }}
-          >
-            {open ? tq('labels.others.hide') : tq('labels.others', { n: x.n })}
-          </button>
-        </div>
-      );
     const { name } = x.l;
     const { distinct } = x.l;
     const is = x.l.isAtLeast === true ? 'at_least' : 'exact';
-    const n = distinct === null ? '' : countWords({ n: distinct, is });
+    const n =
+      distinct !== null
+        ? countWords({ n: distinct, is })
+        : x.l.isMany === true
+          ? tw('label.many')
+          : '';
     const asked = filters.get(name);
     const about = asked === undefined ? '' : askedWords(asked);
     const on = groups.includes(name);
@@ -230,69 +201,37 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
             ? tq('labels.row.one', { name })
             : tq('labels.row', { name, n });
     return (
-      <TrayRow
-        tab={tab}
-        state={hand === name ? 'hand' : x.as === 'dim' ? 'dim' : undefined}
-        label={label}
-        ticked={hand === name}
+      <LabelRow
+        {...{ tab, name, label, words, n }}
+        asked={about}
+        isHand={hand === name}
+        isDim={x.as === 'dim'}
         onPress={() => {
           p.onHand(name);
         }}
-        tools={
-          x.as === 'dim' ? undefined : (
-            <>
-              {splits ? (
-                <SmallButton
-                  tab={tab}
-                  data-quiet=""
-                  data-tip={tq('labels.split.tip', { name })}
-                  onClick={() => {
-                    b.press(apart);
-                  }}
-                >
-                  {tq('labels.split')}
-                </SmallButton>
-              ) : (
-                <SmallButton
-                  tab={tab}
-                  on={on}
-                  data-quiet=""
-                  aria-pressed={on}
-                  aria-label={tq('labels.group.name', { name })}
-                  aria-disabled={no !== null}
-                  data-tip={no === null ? undefined : whyNot(no)}
-                  onClick={() => {
-                    group(name);
-                  }}
-                >
-                  {tq('labels.group')}
-                </SmallButton>
-              )}
-              {x.as === 'pinned' && (
-                <SmallButton
-                  icon="x"
-                  tab={tab}
-                  aria-label={tq('labels.remove', { name })}
-                  onClick={() => {
-                    remove(name);
-                  }}
-                />
-              )}
-            </>
-          )
+        group={
+          x.as === 'dim'
+            ? null
+            : {
+                isOn: on,
+                why: no === null ? null : whyNot(no),
+                onPress: () => {
+                  group(name);
+                },
+              }
         }
-      >
-        <span className={cx(styles['name'])} data-tip={name} data-tip-cut="">
-          <Marked pieces={marked(name, words)} />
-        </span>
-        {about === '' ? (
-          <span className={cx(styles['number'], styles['ofKind'])}>{n}</span>
-        ) : (
-          <span className={cx(styles['asked'])} data-tip={about} data-tip-cut="">
-            {about}
-          </span>
-        )}
-      </TrayRow>
+        other={
+          splits
+            ? {
+                text: tq('labels.split'),
+                tip: tq('labels.split.tip', { name }),
+                onPress: () => {
+                  b.press(apart);
+                },
+              }
+            : null
+        }
+      />
     );
   };
 
@@ -317,32 +256,27 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
       />
     </div>
   );
-  const first = items.find((x) => x.what === 'label');
+  const first = items.find((x) => x.is === 'row');
   // The labels of a metric are all there, whatever is still looked for among the others.
-  const isOwn = b.named.length > 0 && first?.what === 'label' && first.as === 'own';
-  const onEnter = useEnter(words, !p.isLooking || isOwn, () => {
-    if (first?.what === 'label') p.onHand(first.l.name);
-  });
+  const isMetric = b.named.length > 0;
+  const isOwn =
+    isMetric && first?.is === 'row' && first.row.what === 'label' && first.row.as === 'own';
+  const view: CardView = {
+    ...p.view,
+    ...(p.failed && labels === null
+      ? { state: 'failed', retry: p.onRetry }
+      : labels === null
+        ? { state: 'reading', isAnswered: false }
+        : isMetric && !isSearch
+          ? { state: items.length === 0 ? 'none' : 'all', hasMore: false, total: null }
+          : {}),
+    ...(isOwn ? { isAnswered: true } : {}),
+    more: !isMetric || open || isSearch ? p.view.more : nothing,
+  };
   const n = p.n === null ? null : countWords(p.n);
-  const empty = p.failed ? (
-    <div className={cx(styles['state'])} role="status">
-      <p>{tq('labels.failed')}</p>
-      <Retry onPress={p.onRetry} />
-    </div>
-  ) : labels === null || (p.isLooking && items.length + pinned.length === 0) ? (
-    <>
-      <Waiting rows={6} />
-      <p className={cx(styles['state'], styles['later'])} role="status">
-        {tq('labels.reading')}
-      </p>
-    </>
-  ) : pinned.length > 0 && words === '' ? null : (
-    <p className={cx(styles['state'])}>{tq('labels.none')}</p>
-  );
   return (
-    <Tray
+    <ListCard
       kind="label"
-      title={<span>{tq('labels')}</span>}
       name={tq('labels')}
       count={
         labels === null || n === null
@@ -352,50 +286,48 @@ export function LabelsTray(p: LabelsTrayProps): JSX.Element {
             : tq('of', { n, all: countWords(p.total) })
       }
       search={{
-        value: own,
-        onChange: p.onOwn,
-        label: tq('labels.find'),
-        placeholder: tq('labels.short'),
-        isDisabled: b.all !== '',
-        onEnter,
+        ...{ value: own, onChange: p.onOwn, all: b.all },
+        ...{ label: tq('labels.find'), placeholder: tq('labels.short') },
       }}
-      above={
+      chosen={chosenLabels(b, { open: p.onHand, out: group })}
+      view={view}
+      items={items}
+      row={row}
+      onTake={(x) => {
+        if (x.what === 'label') p.onHand(x.l.name);
+      }}
+      head={
         <>
           {sides}
-          {p.failed && labels !== null ? (
-            <Note text={tq('labels.failed')} onRetry={p.onRetry} />
-          ) : (
-            p.note !== null && <Note {...p.note} />
-          )}
+          {p.failed && labels !== null && <Note text={tq('labels.failed')} onRetry={p.onRetry} />}
         </>
       }
-    >
-      <TrayList
-        id="label"
-        label={tq('labels')}
-        pinned={pinned}
-        items={items}
-        about={words}
-        row={row}
-        empty={empty}
-        nMore={p.nMore}
-        onMore={b.named.length === 0 || open || words !== '' ? p.onMore : undefined}
-        onSight={(seen) => {
-          onSight([...pinned, ...seen].flatMap((x) => (x.what === 'label' ? [nameOf(x.l)] : [])));
-        }}
-        onKey={(x, key) => {
-          if (x.what === 'lent' && (key === ' ' || key === 'g')) {
-            b.press(lentEdit(x.lent), { do: 'group', label: x.lent.label, on: true });
-            return true;
-          }
-          if (x.what !== 'label' || x.as === 'dim') return false;
-          if (key === ' ' || key === 'g') group(x.l.name);
-          else if (key === 'p') p.onPattern(x.l.name);
-          else if (key === 'Delete' && x.as === 'pinned') remove(x.l.name);
-          else return false;
+      note={p.failed ? null : p.note}
+      says={{
+        none: tq('labels.none'),
+        nothing: tq('labels.none'),
+        failed: tq('labels.failed'),
+        reading: tq('labels.reading'),
+      }}
+      onSight={(seen) => {
+        onSight(seen.flatMap((x) => (x.what === 'label' ? [x.l.name] : [])));
+      }}
+      onKey={(x, key) => {
+        if (x.what === 'lent') {
+          if (key !== ' ' && key !== 'g') return false;
+          b.press(lentEdit(x.lent), { do: 'group', label: x.lent.label, on: true });
           return true;
-        }}
-      />
-    </Tray>
+        }
+        const { name } = x.l;
+        if (x.as === 'dim') return false;
+        if (key === ' ' || key === 'g') group(name);
+        else if (key === 'p') p.onPattern(name);
+        else if (key === 'Delete' && (filters.has(name) || groups.includes(name))) remove(name);
+        else return false;
+        return true;
+      }}
+    />
   );
 }
+
+const nothing = (): void => undefined;
