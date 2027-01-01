@@ -628,6 +628,7 @@ func TestListsChecksOfValues(t *testing.T) {
 func TestListsHonest(t *testing.T) {
 	for name, w := range map[string]*listgen.World{"small": listgen.Small(), "skewed": listgen.Skewed(), "large": listgen.Large()} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // they mostly wait
 			v := visitLists(t, w, listgen.Options{})
 			srv := httptest.NewServer(listgen.NewSource(w, listgen.Options{On: func(r *listgen.Read) { r.Cost, r.Status = 0, 200 }}))
 			defer srv.Close()
