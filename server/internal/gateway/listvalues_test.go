@@ -616,7 +616,7 @@ func TestListsChecksOfValues(t *testing.T) {
 		`{"lang":"promql","from":1,"to":2,"of":{"name":"x","scope":"span"}}`:   "/of/scope field.unexpected",
 		`{"lang":"promql","from":1,"to":2,"of":{"name":"x","source":"label"}}`: "/of/source field.unexpected",
 		`{"lang":"promql","from":3,"to":2,"of":{"name":"x"}}`:                  "/to field.range",
-		`{"lang":"logql","from":1,"to":2,"of":{"name":"x"}}`:                   "/lang lists.not_yet",
+		`{"lang":"traceql","from":1,"to":2,"of":{"name":"x"}}`:                   "/lang lists.not_yet",
 	} {
 		at, key, _ := strings.Cut(want, " ")
 		wantError(t, body[:min(len(body), 100)], v.ask(t.Context(), listValuesPath, body), 400, "invalid", at, key)

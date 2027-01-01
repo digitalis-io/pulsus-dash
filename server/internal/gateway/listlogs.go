@@ -642,7 +642,7 @@ func (q *listAsk) fieldOf(c *fieldsCounted) (out *logfields.Field, split bool) {
 	inText := func(s pulsusdb.FieldSource) bool { return s == pulsusdb.SourceLine || s == pulsusdb.SourceQuery }
 	for i := range c.fields {
 		f := &c.fields[i]
-		if f.Name != q.label || f.Source != q.logs.source && !(inText(f.Source) && inText(q.logs.source)) {
+		if same := f.Source == q.logs.source || inText(f.Source) && inText(q.logs.source); f.Name != q.label || !same {
 			continue
 		}
 		if split = out != nil; !split || f.Source == q.logs.source {
