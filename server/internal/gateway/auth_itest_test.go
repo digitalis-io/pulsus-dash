@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,6 +50,21 @@ type authEnv struct {
 	ada, vic core.User
 	assets   *static.Set
 	closeDB  func() // of the last server started
+	still    atomic.Pointer[time.Time]
+}
+
+// elapsed is the clock of the servers' memory of sessions and tokens.
+func (e *authEnv) elapsed() time.Time {
+	if t := e.still.Load(); t != nil {
+		return *t
+	}
+	return time.Now()
+}
+
+// stop stops that clock: what a server remembers from now on stays fresh, however long the test takes.
+func (e *authEnv) stop() {
+	now := time.Now()
+	e.still.Store(&now)
 }
 
 func authClusters(t *testing.T, f func(e *authEnv)) {
@@ -93,7 +109,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	}
 	e.org = install.BootstrapOrg
 	log := slog.New(slog.NewJSONHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc, err := auth.New(auth.Options{DB: db, Org: e.org, Logger: log, Proxies: p})
+	svc, err := auth.New(auth.Options{DB: db, Org: e.org, Logger: log, Proxies: p, Elapsed: e.elapsed})
 	if err != nil {
 		e.t.Fatal(err)
 	}

@@ -2576,6 +2576,32 @@ paths:
         '200': { description: Traces in the order asked, content: { application/json: { schema: { $ref: '#/components/schemas/TraceHeldResponse' } } } }
         '429': { $ref: '#/components/responses/RateLimited' }
         default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/held/range:
+    post:
+      operationId: postTraceHeldRange
+      summary: 'Tell who held requests over time'
+      tags: [query]
+      description: 'For each slice of the time, how long the steps of each value of one attribute held a request: medians over up to 20 of its most recent traces, worked out as on the page of one trace. Slices that are over for 5 minutes are kept, so asking again reads the newest few. What time ran out for, what the source failed for and what it stopped early is said and not kept; the next request goes on with the slices that were not tried yet. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceHeldRangeRequest' } } } }
+      responses:
+        '200': { description: The slices in the order of time, content: { application/json: { schema: { $ref: '#/components/schemas/TraceHeldRangeResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+  /api/dash/v1/traces/calls:
+    post:
+      operationId: postTraceCalls
+      summary: 'Tell who calls whom'
+      tags: [query]
+      description: 'The calls between the values of one attribute among the requests of a query, counted from a sample of up to 1,000 of its traces that is spread over the time, up to 100 steps of each. The numbers of the boxes are of all steps, as the source counts them, beside those of a day before, when no condition of the query can leave out a step of its requests; else they are from the sample and say so. Hand-written handler; excluded from server generation.'
+      x-permission: query.read
+      parameters: [{ $ref: '#/components/parameters/Tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TraceCallsRequest' } } } }
+      responses:
+        '200': { description: Who calls whom, content: { application/json: { schema: { $ref: '#/components/schemas/TraceCallsResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { description: 'Error (400, 403, 404, 413, 422, 502, 503, 504)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/datasource/check:
     get:
       operationId: getDatasourceCheck
@@ -3719,22 +3745,24 @@ components:
         to: { type: integer, format: int64, maximum: 9223372036854 }
         timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
         split: { $ref: '#/components/schemas/TraceAttribute' }
-        slices: { type: integer, minimum: 1, maximum: 48 }
+        slices: { type: integer, minimum: 1, maximum: 48, description: 'How many slices at most. From 3 on they are whole ones of a round length, such as 5 minutes, so that the next request finds the same ones: there may be fewer, the first may begin before `from` and the last end after `to`' }
     TraceHeldSlice:
       type: object
       additionalProperties: false
       required: [at, traces, held]
       properties:
         at: { type: integer, format: int64, description: 'When it begins, ms since the epoch' }
-        traces: { type: integer, minimum: 0, maximum: 20, description: How many it was worked out from }
-        held: { type: array, items: { $ref: '#/components/schemas/TraceHeldBy' } }
+        to: { type: integer, format: int64, description: 'When it ends, ms since the epoch' }
+        traces: { type: integer, minimum: 0, maximum: 20, description: 'How many it was worked out from. Traces of which nobody can tell who held them, or whose first step has no length, are not among them' }
+        about: { type: integer, minimum: 0, maximum: 20, description: 'How many of these were worked out from a part of their steps: they have over 100, reach far beyond the time, have steps that can not be used, or the source stopped early. Not there when none was' }
+        held: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/TraceHeldBy' }, description: 'The longest first. A value that is not here held nothing in at least half of the traces' }
     TraceHeldBy:
       type: object
       additionalProperties: false
       required: [value, ns]
       properties:
         value: { $ref: '#/components/schemas/TraceValueOrNone' }
-        ns: { type: integer, format: int64, minimum: 0, description: The median over the traces of the slice }
+        ns: { type: integer, format: int64, minimum: 0, description: 'The median over the traces of the slice, 0 for one that it did not hold. Medians do not add up to the median of whole requests' }
     TraceHeldRangeResponse:
       type: object
       additionalProperties: false
@@ -3755,8 +3783,9 @@ components:
         timeout_ms: { type: integer, minimum: 200, maximum: 20000, description: '20000 when left out' }
         split: { $ref: '#/components/schemas/TraceAttribute' }
         traces: { type: integer, minimum: 1, maximum: 1000, description: How many traces to count from }
+        outside: { $ref: '#/components/schemas/TraceAttribute', description: 'The attribute of a step that names what it calls where that records nothing, to be tried before those that are found by rule. Its value may be a text of at most 256 bytes, a number or a boolean' }
     TraceCallUsual:
-      description: The same numbers of the same length of time a day before (T23-047).
+      description: The same numbers of the same length of time a day before (T23-047), counted in the same way.
       type: object
       additionalProperties: false
       required: [count, failed, p95_ns]
@@ -3764,6 +3793,14 @@ components:
         count: { type: integer, format: int64, minimum: 0 }
         failed: { type: number, minimum: 0, maximum: 1 }
         p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
+    TraceCallUntold:
+      type: object
+      additionalProperties: false
+      required: [count, failed]
+      description: 'Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039).'
+      properties:
+        count: { type: integer, format: int64, minimum: 1 }
+        failed: { type: number, minimum: 0, maximum: 1, description: Share of them that failed }
     TraceCallNode:
       type: object
       additionalProperties: false
@@ -3771,23 +3808,27 @@ components:
       properties:
         id: { type: integer, minimum: 0, description: What the calls name it by }
         value: { $ref: '#/components/schemas/TraceValueOrNone' }
-        attribute: { $ref: '#/components/schemas/TraceAttribute' }   # what an unrecorded one is named by; absent: the split
-        tier: { type: integer, minimum: 0, description: Calls between it and an entry }
-        count: { type: integer, format: int64, minimum: 0 }
-        rate: { type: number, minimum: 0, description: Calls a second }
+        attribute: { $ref: '#/components/schemas/TraceAttribute' }   # what an unrecorded one is named by; absent: the split, or nobody says what it is
+        tier: { type: [integer, 'null'], minimum: 0, description: 'The most calls on a way to it from where requests begin; a ring is broken at its rarest call. null: no request of the sample went through it, so it is not known who calls it' }
+        count: { type: integer, format: int64, minimum: 0, description: 'How many calls its numbers are from: its steps that took a call or began a request, or for one that records nothing the steps that called it' }
+        rate: { type: [number, 'null'], minimum: 0, description: 'Calls a second. null: it could not be told' }
         failed: { type: number, minimum: 0, maximum: 1, description: Share of its calls }
-        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0 }
-        usual: { $ref: '#/components/schemas/TraceCallUsual' }   # absent: there is no day before
-        recorded: { type: boolean, description: 'false: it is only known from those that call it' }
+        p95_ns: { type: [integer, 'null'], format: int64, minimum: 0, description: 'By its own clock, or for one that records nothing by that of the steps that called it' }
+        usual: { $ref: '#/components/schemas/TraceCallUsual', description: 'Not there when it had no calls then, when there is no day before, or it could not be read to its end. Nor beside a box that is `sampled` while the source counted others. `completeness` says the last two' }
+        untold: { $ref: '#/components/schemas/TraceCallUntold', description: 'Calls that may have been to it, so it may look better than it is. Not there when there are none' }
+        sampled: { type: boolean, description: 'true: `count`, `failed` and `p95_ns` are of the sample, and `rate` is worked out from it. Else the source counted all steps. All boxes that are `recorded` are of the sample when the query has a condition that some steps of its requests may not meet' }
+        recorded: { type: boolean, description: 'false: it sent no steps of its own and is known only from those that call it. Without a value nobody says what it is' }
     TraceCall:
       type: object
       additionalProperties: false
       required: [from, to, rate, failed]
       properties:
         from: { type: integer, minimum: 0 }
-        to: { type: integer, minimum: 0 }
-        rate: { type: number, minimum: 0 }
-        failed: { type: number, minimum: 0, maximum: 1 }
+        to: { type: integer, minimum: 0, description: 'The same as `from` when it calls itself' }
+        count: { type: integer, format: int64, minimum: 1, description: 'How many calls of the sample these are; each attempt is one, and both sides of a call together' }
+        rate: { type: [number, 'null'], minimum: 0, description: 'Calls a second, worked out from the sample and the rate of the box they come from. null: it could not be told' }
+        failed: { type: number, minimum: 0, maximum: 1, description: 'Share of the calls of which one of the sides failed' }
+        waited: { type: number, minimum: 0, maximum: 1, description: 'Share of them that the caller waited for, of those of which that can be told; 0 for messages that are only sent. Not there when it can not be told of any' }
     TraceCallsResponse:
       type: object
       additionalProperties: false
@@ -3796,6 +3837,7 @@ components:
         nodes: { type: array, maxItems: 500, items: { $ref: '#/components/schemas/TraceCallNode' } }
         calls: { type: array, maxItems: 2000, items: { $ref: '#/components/schemas/TraceCall' } }
         traces: { type: integer, minimum: 0, description: How many it was counted from }
+        outside: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/TraceAttribute' }, description: 'The attributes by which what records nothing is named, in the order in which they are tried' }
         completeness: { $ref: '#/components/schemas/Completeness' }
     # ---- End of the traces.
     # The lists of the query pages (T07-041): one form for metrics, logs and traces.

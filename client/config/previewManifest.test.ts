@@ -68,6 +68,13 @@ function listening(port: number): Promise<boolean> {
   });
 }
 
+/** Where the server says it listens: `localhost` is 127.0.0.1 on one machine and ::1 on another. */
+function origin(s: PreviewServer): string {
+  const url = s.resolvedUrls?.local[0];
+  if (url === undefined) throw new Error('the preview names no local URL');
+  return new URL(url).origin;
+}
+
 async function start(root: string, port: number, host?: string | boolean): Promise<PreviewServer> {
   const s = await preview({
     configFile: false,
@@ -88,8 +95,8 @@ const refusal = (host: string): string =>
 describe('previewManifest (plan #256 §3.5)', () => {
   it("serves the dist's manifest: sorted, SHA-384, no .vite/, the production headers", async () => {
     const port = await freePort();
-    await start(fixture(), port);
-    const r = await fetch(`http://127.0.0.1:${String(port)}/asset-manifest.json`);
+    const at = origin(await start(fixture(), port));
+    const r = await fetch(`${at}/asset-manifest.json`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toBe('application/json');
     expect(r.headers.get('cache-control')).toBe('no-store');
@@ -103,13 +110,11 @@ describe('previewManifest (plan #256 §3.5)', () => {
         return { path, sha384: sha(text), size: Buffer.byteLength(text) };
       }),
     );
-    const head = await fetch(`http://127.0.0.1:${String(port)}/asset-manifest.json`, {
-      method: 'HEAD',
-    });
+    const head = await fetch(`${at}/asset-manifest.json`, { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(head.headers.get('content-type')).toBe('application/json');
     // Other paths pass through to the preview's own files.
-    const js = await fetch(`http://127.0.0.1:${String(port)}/assets/a.js`);
+    const js = await fetch(`${at}/assets/a.js`);
     expect(await js.text()).toBe(FILES['assets/a.js']);
   });
 
