@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.251-rc · 2026-12-31 |
+| **Version** | 1.253-rc · 2026-12-31 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -763,7 +763,7 @@ the merge train), nightly (release blocker).
 | `unit:compare-requests` | SRF-041: 400 made-up requests of which one inner step carries the value: 98 % and 6 % of requests, `has` marks the same ones; requests that aren't answered aren't counted. 190 MB of answers: at most 30 MB live |
 | `unit:trace-steps` | T06-031: steps by ids: attributes with the key of what every step has, a list, a missing parent; each trace handed on and let go |
 | `unit:traces-api` | T06-031, T04-020: what `TracesApi` asks of each route and takes as an answer, a refusal with its time to wait, and a trace handed on in chunks as it comes, broken off or given up; an error of its taker stays that error. What the stub lists, counts and opens agrees |
-| `unit:trace-routes` | IA-022, T09-023: the four pages of traces by their addresses, any other address is not found, and no item of the menu leads there until they can be used |
+| `unit:trace-routes` | IA-022, T09-023: the four pages of traces by their addresses, any other address is not found; *TraceQL* in the menu leads to the first, and *Traces* above the others back to it |
 | `unit:traceql-lex` | The tokens of TraceQL: strings, raw ones over lines, keys in quotes or with a minus, numbers, durations of several units, operators; any text lexes into tokens without a gap; what the editor marks (T09-003) |
 | `unit:traceql-chips` | SRF-084, T09-024: each task of the find page as edits with its exact text; what is read and what stays by hand, word for word; each refusal leaves the text; values keep their type; the words of the chips |
 | `prop:traceql-roundtrip` | T09-024, over made-up queries, by controls, typed, cut off or mixed up: what was asked for comes back; what is read finds the steps that the source finds; an edit does what it says to what is found; reading never throws |
@@ -775,6 +775,8 @@ the merge train), nightly (release blocker).
 | `unit:findings` | T23-045: each finding just in and just out, and the sentence made of them |
 | `unit:splits` | T23-041, SRF-085: the choice of the split over `wire/fixtures/trace-splits`; the server's rule is held against the same files (`unit:splits-parity`) |
 | `unit:trace-lanes`, `unit:trace-took` | T23-042, T23-043: where lanes and steps stand, what is under the pointer, at most 4,000 shapes with every step counted; times as text |
+| `unit:traces-find` | SRF-040, SRF-084, T09-025, T23-047: the picture as numbers in whole slices of time, selections that snap to cells, the slowest; which rows of the list need a look, at both sides of each limit; what is asked for a query, two steps and by hand included, and what a press makes of it; what the box takes |
+| `unit:traces-find-page` | SRF-040, SRF-084, SRF-085, T09-023, T09-025: the page that finds traces on the stub: each control with its exact text, the list, the picture by the keys and as a table, the traces; nothing but names in the steps; a list that fails, a split that never comes, no day before, a query that is refused, nothing found, a long time |
 | `unit:trace-page`, `unit:trace-address` | SRF-042, SRF-085, SRF-086, T09-023: the page of one trace in words, its keys, sheet, table and way to the logs, and what it says when a trace isn't whole |
 | `prop:saved-address` | 1,000 made-up addresses of the PromQL page and as many of the LogQL page, built from the lists of their keys, so that a new key fails until it is saved or named as not saved: read as a saved query, stored and opened over another address of the page, each gives the same view, and what isn't saved is untouched; what is made passes the rules of the server's check (T09-022) |
 | `unit:saved-is-as-saved` | The order of keys, another range and a value as usual that is written out are no change of a saved query; each single key of it is (T09-022) |
@@ -1316,6 +1318,9 @@ the merge train), nightly (release blocker).
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
+| `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection and the box of a condition in both themes, two steps of one request, a phone | PR | yes |
+| `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
+| `e2e:traces-find-http` | SRF-040, T09-025: the same page through the server, over the made-up source: what is counted, listed and opened agrees | PR | yes |
 | `golden:trace-lanes` | T23-042, VIZ-033: the page of one trace, small and with 100,000 steps in both themes, a broken one, closer, and with a step open | PR | yes |
 | `e2e:trace-page` | SRF-042, SRF-086, T23-044, T09-023: on the stub: the wheel, a drag and its run-out, a press, a double-click, buttons, bar and keys; the view, split and step of the address; the traces with faults; axe in both themes; a phone | PR | yes |
 | `e2e:trace-page-http` | SRF-042, SRF-086, T04-020: the page of one trace through the server, over the made-up source: each named trace says word for word what it says on the stub, one over the limits says so, an unknown id isn't found | PR | yes |
@@ -2329,3 +2334,4 @@ Meta-testing:
 | 1.250-rc | 2026-12-31 | §7.1 the gates of the page of one trace: `unit:trace-read`, `prop:path-covers`, `unit:held`, `unit:findings`, `unit:splits`, `unit:trace-lanes`, `unit:trace-took`, `unit:trace-page`, `unit:trace-address`, `e2e:trace-page`, `e2e:trace-page-http`, `golden:trace-lanes`, `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
 | 1.251-rc | 2026-12-31 | §7.1 `unit:self-profiles`, `itest:self-profiles`, `unit:send-traces` |
 | 1.252-rc | 2026-12-31 | §7.1 `unit:trace-lists`, `unit:traces-splits`, `unit:splits-parity`, `unit:traces-groups`, `unit:compare-requests`, `unit:trace-steps`; `unit:held-parity` and `unit:big-reads` wider |
+| 1.253-rc | 2026-12-31 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |

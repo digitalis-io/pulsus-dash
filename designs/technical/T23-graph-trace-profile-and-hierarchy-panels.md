@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.5-rc · 2026-12-31 |
+| **Version** | 1.6-rc · 2026-12-31 |
 | **Milestone** | M-UI2 (2D flame, suspects) → M-UI3 (3D flame) |
 | **Related ADRs** | [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0019](../adr/0019-chart-frame-drawn-event-and-frame-id.md), [ADR-0020](../adr/0020-chart-camera-commit-and-value-range.md) (I1 adds a seam ADR at the next free number) |
 | **Source draft** | plans/152 (not tracked) |
@@ -58,7 +58,7 @@ Non-goals:
 | [VIZ-033](../product/05-visualisation-catalogue.md#viz-033--lanes-of-a-trace), [SRF-042](../product/04-surfaces.md#srf-042--who-held-the-request) | §4.3 (T23-040 to T23-045) | `prop:path-covers`, `unit:held`, `unit:findings`, `golden:trace-lanes`, `e2e:trace-page` |
 | [SRF-085](../product/04-surfaces.md#srf-085--no-name-is-built-in) | §4.3 (T23-041) | `ci:no-built-in-names`, `unit:splits`; `unit:splits-parity` |
 | [SRF-086](../product/04-surfaces.md#srf-086--a-large-trace-is-honest) | §4.3 (T23-043) | `bench:trace-worker-1e5`, `bench:trace-lanes-1e5` |
-| [SRF-040](../product/04-surfaces.md#srf-040--requests-by-duration-come-first) | §4.3, T07-039 | `e2e:traces-find` (owed) |
+| [SRF-040](../product/04-surfaces.md#srf-040--requests-by-duration-come-first) | §4.3, T07-039, T09-025 | `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `golden:traces-find` |
 | [SRF-045](../product/04-surfaces.md#srf-045--trace-diff) | §4.3 (T23-046) | `unit:steps-match`, `e2e:trace-compare` (owed) |
 | [SRF-087](../product/04-surfaces.md#srf-087--a-map-of-calls) | §4.3 (T23-047) | `unit:map-layout`, `e2e:service-map` (owed) |
 | [SRF-088](../product/04-surfaces.md#srf-088--traces-on-boards) | §4.3 (T23-048) | `e2e:trace-panels` (owed) |
@@ -612,3 +612,4 @@ None. Owner decisions of 2026-11-24:
 | 1.3-rc | 2026-12-31 | T23-040, T23-041, T23-045 as the page of one trace has them: a ring, steps without the attribute, findings alike |
 | 1.4-rc | 2026-12-31 | T23-040, 042, 045 after review: work that goes on isn't named, nobody holds after the answer, attempts don't overlap, errors by where they stopped, what the usual is compared with, and nothing said of clocks, waiting and gaps that the trace doesn't tell |
 | 1.5-rc | 2026-12-31 | `unit:splits-parity`: the server chooses what splits by the examples of the page |
+| 1.6-rc | 2026-12-31 | Satisfies SRF-040: its tests are there |

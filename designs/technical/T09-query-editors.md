@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.37-rc · 2026-12-31 |
+| **Version** | 1.38-rc · 2026-12-31 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -84,7 +84,7 @@ licence-compatible, and R17 (permissive syntax crates) drops to *nice-to-have*.
 | [SRF-029](../product/04-surfaces.md#srf-029--building-a-query-without-its-language) | §4.9, T09-020, T09-021 | `unit:prom-read`, `prop:prom-read`: any text is read whole, and 60 query shapes of real boards without an error; `unit:prom-edit`, `prop:prom-edit`: what each press writes, and that nothing outside its stretch changes; `unit:prom-tasks`: each task by presses alone |
 | [SRF-082](../product/04-surfaces.md#srf-082--metrics-labels-values-and-functions-beside-each-other) | §4.9 | `unit:prom-lists`: the order of each list and what stands in it; `unit:prom-page-sync`, `e2e:prom-page`: any order gives one query, over two sources without a label in common; `e2e:prom-page-keyboard`, `e2e:prom-page-phone`; `unit:add-to-board`, `e2e:prom-page-add`: a panel of a board draws what the page did |
 | [SRF-083](../product/04-surfaces.md#srf-083--saved-queries) | T09-022 | `prop:saved-address`: opening one shows what was saved, and the time range stays the page's; `unit:saved-is-as-saved`, `unit:saved-param`, `unit:saved-name` |
-| [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`; `e2e:traces-find` (owed): every task without typing a character of the language |
+| [SRF-084](../product/04-surfaces.md#srf-084--traces-without-their-language) | §4.11, T09-023, T09-024, T09-025 | `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`, `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`: every task without typing a character of the language |
 | [VL-030](../product/08-visual-language.md#vl-030--a-colour-for-each-kind-of-thing-in-a-query) | §4.8, §4.9 | `unit:query-token-contrast`: text and icons in both themes; `golden:prom-page` |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) | §4.10, T09-018, T09-019 | `unit:log-page` and `e2e:log-page` (the page); `unit:logql-reader` and `prop:logql-reader`: words, fields, addresses, times and names that are no field are taken as §4.10 says; any text is read whole; an edit changes nothing outside its stretches |
 | [SRF-030](../product/04-surfaces.md#srf-030--metrics-auto-vis-and-multiple-queries) | §4.6 (`VisHint`), §5.1 (multiple editors, A/B refs) | `e2e:metrics-autovis`: a histogram metric shows a heatmap; queries A, B and `A / B` show overlaid or as small multiples (T07 co-owns expression evaluation); §4.9 for the PromQL page: `unit:prom-several`, `unit:compare-run`, `e2e:prom-page-several` |
@@ -729,9 +729,22 @@ of them, a text inside, a range, or "first step of a request". A `{ … }` after
 5. Two `{ … }` can't be counted by the source, so a measure over them is refused.
 6. "Only" on a value that some inner step has takes the place of "first step of a request", with durations of the whole request. Where the query says more about the first step it MUST be asked of a step of its own instead, and where a
    measure or anything else follows the braces it MUST be refused, as that would then be about other steps. The control says which form it takes.
-7. "Isn't" MUST find just the steps that have the field with another value, numbers and booleans too, however the list was typed.
+7. "Isn't" finds the steps that have the field with another value **of the same type**: the source's `!=` with a text finds no number. So "isn't" of a text and a number at once would find nothing, and MUST be refused.
 
 Tests: `unit:traceql-chips`, `prop:traceql-roundtrip`, `unit:traceql-meaning`.
+
+#### T09-025 — What the find page asks, and what a press makes of the query
+**MUST** — The page begins with the first steps of requests. Each of its parts reads by itself, four reads at once at most, the picture and the traces first and the day before last; one that is late or fails MUST say so in its own place and keep no other waiting, and what stood there stays, pale while it is of another query.
+
+1. **The picture** is counted by the source, in the doublings that it has, over whole slices of time. A selection snaps to its cells and is kept in the address, not in the query, until a press adds its durations.
+2. **What the source can't count** (two steps of one request, or what is written by hand) is drawn from the traces of one search, 1,000 at most, by the duration of the whole request, and says so. The list by an attribute isn't there then, and says why.
+3. **The traces** are the 50 most recent, sorted by duration; all of them, if it is known that they are at most 200, or at most 1,000 in a selection. "Show the slowest" selects the highest rows of the picture that hold at least 50.
+4. **The list by an attribute** shows what else could be chosen: it counts the steps that the other conditions leave, without those on the attribute itself and on the status. What is asked of the first step alone isn't asked of the others, but for the duration, which is that of the request. For an attribute of the
+   resource only steps that answer somebody are counted (kind server or consumer), if there are any: a place is as slow as its callers find it, not as its many short inner steps. The list says what it counts.
+5. **A press on a value** is "only" (T09-024 item 6), takes the place of another value of the attribute, or takes the value out; the durations of a selection go along, and the selection is dropped. A query without a condition is the beginning again.
+6. **The box of a condition** says how many steps have each value. A value that no first step has, but steps inside do, is asked of those.
+
+Tests: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `golden:traces-find`.
 
 ## 5. Interfaces
 
@@ -985,3 +998,4 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.35-rc | 2026-12-31 | §4.9: lines without an earlier time are counted among all that are drawn |
 | 1.36-rc | 2026-12-31 | New T09-023: the addresses of traces; Satisfies SRF-084 |
 | 1.37-rc | 2026-12-31 | New §4.11 and T09-024: a trace query as conditions and back; T09-023 its keys are read |
+| 1.38-rc | 2026-12-31 | New T09-025: what the page that finds traces asks, and what a press makes of the query; T09-024 item 7: another value is one of the same type |

@@ -1,10 +1,77 @@
-# Traces: read one
+# Traces
 
-A trace is one request, or one job, as the steps it was made of: who called whom, and for how long. This page is about reading one. For developers: [the pages of traces](../client/traces.md).
+A trace is one request, or one job, as the steps it was made of: who called whom, and for how long. This page is about [finding traces](#find-traces) and [reading one](#read-one). For developers: [the pages of traces](../client/traces.md).
 
-> The page opens from its address, `/t/{tenant}/query/traceql/trace/{id}`. It isn't in the menu yet. Finding traces, comparing two and the map come with their own pages.
+## Find traces
 
-## What you see
+**TraceQL** under *Query* in the menu. You need no query language: everything has a control, and the text under the controls always says the same.
+
+**To the slowest failed request of one service**: press the service in the list at the left, press **Failed only**, press **Show the slowest** if it is there, and press the first trace.
+
+### What you see
+
+| Part | What it says |
+|---|---|
+| **The picture** | Every request by when it began and how long it took; the stronger the colour, the more there were. They are counted, not a sample. The number stands above it |
+| **The list at the left** | How each service does, or each value of another attribute: requests a second, how many failed, what 95 of 100 took at most, and how that compares with the same time a day before |
+| **Traces** | The requests themselves, the slowest first. It says how many they are of: "50 most recent", or "all 76". Press one to open it |
+
+**A value needs a look** if over 5 % of its requests failed and that is twice the usual, or if it takes over 1.5 times the usual, from 100 requests on. Without a day before only failures count, and the list says so.
+
+**What the list is by** was chosen from your data: it is what changes when one step calls another somewhere else. Press the name above the list for another attribute; it is remembered. The **i** beside it says which steps are counted.
+
+### Look closer
+
+- **Drag over what looks wrong** in the picture. The traces below are those that you selected, and the line above says how many. **Add duration to the query** keeps the durations as a condition, **Zoom to this time** sets the time range, **×** drops the selection.
+- **Press a value** in the list to see it alone, another one to change over, the same one again to take it out.
+- **Show the slowest** selects the slowest in the picture, so that the list has them all.
+
+### Conditions
+
+Each condition is a chip. Press it to change it, its **×** to take it out. **+ Condition** opens a box: choose an attribute at the left, then its values at the right. What you press holds at once.
+
+| You want | Press |
+|---|---|
+| one value, or one of several | tick them; the number says how many steps have each |
+| all but some | **is not**, and tick them |
+| a part of a text | **contains** |
+| slower than something | *duration*, then **1s** or your own bounds, with their unit: `500ms`, `2s` |
+| an attribute that is there, or missing | **is there**, **is missing** |
+| requests, not the steps inside them | *first step of a request*. The page begins with it |
+| a request that also has some other step | **Another step of the same request** |
+
+- **inside** beside a number: the steps inside your requests have this value, but not the first one. Pressing it asks for those steps, and the picture is of them then.
+- "Is not" finds steps that have the attribute with another value of the same kind. A step without it is found by **is missing**.
+- **Two steps of one request** can be found but not counted. The picture is then made from the 1,000 most recent requests, and the list at the left is off.
+
+The box beside the chips is a short cut: a word finds steps with it in their name, `region:eu` is a condition, an id opens its trace, and a text that begins with `{` is a whole query.
+
+The text can be edited; **Enter** runs it. What the chips can't say stays as you wrote it and is shown as **Written by hand**.
+
+### With the keys
+
+| Key | What it does |
+|---|---|
+| `/` | goes to the box |
+| arrows in a list | from row to row; `Enter` presses it |
+| arrows in the picture | from cell to cell, each is read out; with `Shift` five at a time |
+| `S` in the picture | begins a selection, the arrows grow it, `Enter` takes it, `Escape` drops it |
+| `Shift+T` | the numbers as a table |
+| `Ctrl+Z`, `Ctrl+Shift+Z` | undo, redo |
+
+### If something is missing
+
+Each part reads by itself: a slow one says so and keeps nothing else waiting, one that fails has **Try again**. What is pale is still of the query before. Over 7 days the list waits until you press **Count them**.
+
+The address has the query, what the list is by and the selection: copy it with the button beside the text. **Back** undoes the last step.
+
+> What is different about the slow ones, who held each trace, comparing two traces and the map of calls aren't built yet.
+
+## Read one
+
+Press a trace in the list, or open its address, `/t/{tenant}/query/traceql/trace/{id}`. **Traces** above its name leads back.
+
+### What a trace shows
 
 **The sentence** says who held the request longest: *"payments held this request for 1.77 s of 2.84 s, in wait for connection. Three attempts, each stopped after 604 ms."* It is made by fixed rules from
 the numbers, never guessed. If nobody held a quarter of it, it says so and names the first three.
@@ -34,7 +101,7 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 
 **The row at the bottom** is one moment: who waited for whom, down to the one that held it, what else was at work, and the last thing that step said.
 
-## Moving
+### Moving
 
 | To | With the mouse | With the keys, when the lanes have the focus |
 |---|---|---|
@@ -50,18 +117,18 @@ for a step below. A red end is a failure, hatching a step whose caller wasn't re
 
 On a touch screen one finger moves along the time and two zoom.
 
-## What the lanes are
+### What the lanes are
 
 Beside the number of steps stands what the lanes are, such as **8 service.name**. It was chosen from the data: what changes when one step calls another somewhere else. Press it for another choice. The next trace
 starts with your choice, if it can be split by it.
 
-## A step
+### A step
 
 **Open step** shows how long it took, how much of that was its own work or wait, how long it held the request, its attributes, where it ran, its events and its links to other traces.
 
 **Logs of this moment** goes to the log lines five seconds around the moment that carry the trace's id, from where the step ran. It is off, and says why, when the logs have no label for that.
 
-## Large and broken traces
+### Large and broken traces
 
 | It says | It means |
 |---|---|
@@ -77,6 +144,6 @@ starts with your choice, if it can be split by it.
 | **–** as *Own work or wait* | Not known: steps below it aren't shown, or the trace wasn't read whole |
 | **Several beginnings** | Steps of one trace without a common first one. Between them nothing was recorded |
 
-## Links
+### Links
 
 The address has the part in sight, what the lanes are and the open step: copy it with the button at the top right, and others see the same. **Back** undoes the last choice.
