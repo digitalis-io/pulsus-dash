@@ -110,7 +110,7 @@ func TestTraceHeldRange(t *testing.T) {
 	a, clock, ask := clocked(t, up, now)
 	x := ask(slicedBody(firstSteps, now-dayMs, now, 48, ""))
 	at, others := searches(up)
-	if len(x.Slices) != 48 || x.Completeness.Truncated || len(at) != 48 || others != 13 {
+	if len(x.Slices) != 48 || x.Completeness.Truncated || len(at) != 48 || others != 14 {
 		t.Fatalf("%d slices by %d and %d reads, %+v", len(x.Slices), len(at), others, x.Completeness)
 	}
 	for i, s := range x.Slices {
@@ -169,15 +169,15 @@ func TestTraceHeldRange(t *testing.T) {
 	}{
 		{"a minute later", 60_000, func(now int64) string { return slicedBody(firstSteps, now-dayMs, now, 48, "") }, 1, 1},
 		{"a part of the same time", 0, func(now int64) string { return slicedBody(firstSteps, now-dayMs/2, now, 24, "") }, 1, 1},
-		{"just after a slice ended", 19 * 60_000, func(now int64) string { return slicedBody(firstSteps, now-dayMs, now, 48, "") }, 2, 1},
+		{"just after a slice ended", 19 * 60_000, func(now int64) string { return slicedBody(firstSteps, now-dayMs, now, 48, "") }, 2, 2},
 		{"a time that is over", 0, func(now int64) string { return slicedBody(firstSteps, now-dayMs, now-3_600_000, 47, "") }, 0, 0},
-		{"another query", 0, func(now int64) string { return slicedBody(`{ kind = server }`, now-dayMs/8, now, 6, "") }, 6, 2},
+		{"another query", 0, func(now int64) string { return slicedBody(`{ kind = server }`, now-dayMs/8, now, 6, "") }, 6, 3},
 		{"a filter", 0, func(now int64) string {
 			return slicedBody(firstSteps, now-dayMs/8, now, 6, `,"filters":[{"name":"cloud.region","value":"eu-west"}]`)
-		}, 6, 2},
+		}, 6, 3},
 		{"another split", 0, func(now int64) string {
 			return strings.Replace(slicedBody(firstSteps, now-dayMs/8, now, 6, ""), byPlace, `{"intrinsic":"name"}`, 1)
-		}, 6, 2},
+		}, 6, 3},
 	} {
 		clock.Add(c.later)
 		up.reset()
@@ -258,16 +258,16 @@ func TestTraceHeldRangeSlow(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		quick time.Duration
-		reads int64 // of each request that are answered
+		reads int64 // searches of each request that are answered
 		want  []int // slices of each answer
 	}{
-		// 2 slices by 3 reads, then 8 by 10. One of the 12 isn't finished, and is read each time.
-		{"many at once", time.Hour, 13, []int{10, 12}},
-		{"two at once", 0, 3, []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+		// 2 slices, then 8. One of the 12 isn't finished, and is read each time.
+		{"many at once", time.Hour, 10, []int{10, 12}},
+		{"two at once", 0, 2, []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
 	} {
 		var left atomic.Int64
 		up := newLogUpstream(t, func(w http.ResponseWriter, r *http.Request) {
-			if left.Add(-1) < 0 {
+			if isSearch(r) && left.Add(-1) < 0 {
 				<-r.Context().Done()
 				return
 			}
@@ -395,7 +395,7 @@ func TestTraceHeldRangeFails(t *testing.T) {
 	fail.Store(1000)
 	up.reset()
 	wantError(t, "all fail", a.ask(context.Background(), a.serveHeldRange, listPath("held/range", "demo"), slicedBody(firstSteps, listFrom, listTo, 12, "")), 502, "unavailable", "-", "")
-	if n := len(up.requests()); n != 6 { // three rounds of two
+	if n := len(up.requests()); n != 6 && n != 7 { // the second of two that run may begin just before the sixth has failed
 		t.Errorf("%d reads of a source that refuses", n)
 	}
 }

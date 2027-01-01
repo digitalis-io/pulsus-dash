@@ -166,8 +166,29 @@ func (c *callTally) mayBe(k sendKind, like *likeCalls) []int32 {
 	return slices.Sorted(maps.Keys(all))
 }
 
+// mayBeToo are those of may who may have been called though a text of the i-th attribute names a box of its own: when no call with that text was ever
+// answered, it may be a new address of somebody who has others. Not of one whose own calls lack the attribute or have its name there each time.
+func (c *callTally) mayBeToo(i int, v int16, may []int32, like *likeCalls) (out []int32) {
+	if like == nil || i == 0 && c.fixed || c.texts[i].fineSent[v] {
+		return nil
+	}
+	for _, to := range may {
+		side := like.to[to]
+		if side == nil || side.has[i] == 0 {
+			continue
+		}
+		for w := range side.texts[i] {
+			if w < 0 || !sounds(c.texts[i].texts[w].Value, c.places[to].value) {
+				out = append(out, to)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // mayName reports whether the text of the i-th attribute may name a box of its own, for a call of kind k of which it isn't known who was called. It may not if
-// it may just as well say what went wrong.
+// it may just as well say what went wrong, or if another text of the step led to somebody.
 func (c *callTally) mayName(i int, k sendKind, like *likeCalls) bool {
 	v, x := k.texts[i], &c.texts[i]
 	switch {
@@ -179,6 +200,8 @@ func (c *callTally) mayName(i int, k sendKind, like *likeCalls) bool {
 		return false
 	case x.fineSent[v]:
 		return true
+	case len(c.mayBe(k, nil)) > 0:
+		return false
 	case like != nil:
 		if like.tells(i) {
 			return true
@@ -188,10 +211,15 @@ func (c *callTally) mayName(i int, k sendKind, like *likeCalls) bool {
 				return false
 			}
 		}
-	case len(c.mayBe(k, nil)) > 0:
-		return false
 	}
-	return len(x.fineSent) > 0 && len(x.placed) != 1
+	// One whose texts all led to one place, as a status does where only one answers, doesn't say whom.
+	places := map[int32]bool{}
+	for _, to := range x.placed {
+		for at := range to {
+			places[at] = true
+		}
+	}
+	return len(x.fineSent) > 0 && len(places) != 1
 }
 
 // placedAt is where nearly all recorded calls with a text went; -1 when there is no such place.

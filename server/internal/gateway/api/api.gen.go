@@ -13087,7 +13087,7 @@ type TraceCallNode struct {
 	Value *TraceValueOrNone `json:"value"`
 }
 
-// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name. One call may be counted at several values (T07-039).
+// TraceCallUntold Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039).
 type TraceCallUntold struct {
 	Count int64 `json:"count"`
 

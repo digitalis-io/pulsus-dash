@@ -106,6 +106,7 @@ type callTally struct {
 	seen                                                int      // traces that were answered
 	unusable                                            int      // steps
 	nobody                                              callLuck // calls of which it isn't known who was called
+	unanswered                                          callLuck // calls to a box whose name nobody answered by, and which may be another name of somebody who records
 	refused                                             int      // calls that nobody took, with a text of the attribute that was asked for that can't be held
 	matched, matchedWhole                               int64
 	at                                                  map[pulsusdb.TraceValue]int32
@@ -757,11 +758,15 @@ func (c *callTally) links(places []*callBox, all *[]*callBox, out *api.TraceCall
 				break
 			}
 		}
-		if key.name < 0 {
-			c.nobody.n, c.nobody.failed = c.nobody.n+sum.n, c.nobody.failed+sum.failed
-			for _, to := range may[k] {
-				places[to].untold.n, places[to].untold.failed = places[to].untold.n+sum.n, places[to].untold.failed+sum.failed
-			}
+		mayBe, luck := may[k], &c.nobody
+		if key.name >= 0 {
+			mayBe, luck = c.mayBeToo(key.name, key.text, mayBe, like[lostName{k.from, k.name}]), &c.unanswered
+		}
+		if key.name < 0 || len(mayBe) > 0 {
+			luck.n, luck.failed = luck.n+sum.n, luck.failed+sum.failed
+		}
+		for _, to := range mayBe {
+			places[to].untold.n, places[to].untold.failed = places[to].untold.n+sum.n, places[to].untold.failed+sum.failed
 		}
 		b := outside[key]
 		if b == nil {
@@ -845,10 +850,14 @@ func (c *callTally) say(s *leftOut, places []*callBox) {
 		if c.nobody.failed > 0 {
 			text += "; " + strconv.FormatInt(c.nobody.failed, 10) + " of them failed"
 		}
-		if may := mayHaveBeen(places); may != "" {
+		if may := mayHaveBeen(places); may != "" && c.unanswered.n == 0 {
 			text += "; some may have been to " + may
 		}
 		s.info(text)
+	}
+	if c.unanswered.n > 0 {
+		s.info(counted(int(c.unanswered.n), "call went only to where nobody ever answered, so it may have been to another one", "calls went only to where nobody ever answered, so those may have been to others") +
+			"; some may have been to " + mayHaveBeen(places))
 	}
 	if c.refused > 0 {
 		s.info(counted(c.refused, "call has a value of the attribute that was asked for which can't name a box: it is too long, a list, or one of too many", "calls have values of the attribute that was asked for which can't name a box: they are too long, lists, or too many"))

@@ -4100,7 +4100,7 @@ export interface components {
             /** Format: int64 */
             p95_ns: number | null;
         };
-        /** @description Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name. One call may be counted at several values (T07-039). */
+        /** @description Calls of the sample that nobody recorded taking, of which it is not known who was called, and that may have been to this value: others of their name from the same value went to it, or others with one of their texts. They are not in its numbers; they are among the calls to the box without a name, or to one at whose text nobody ever answered, which may be a new address of this value. One call may be counted at several values (T07-039). */
         TraceCallUntold: {
             /** Format: int64 */
             count: number;

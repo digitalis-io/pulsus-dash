@@ -159,7 +159,8 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 	}
 	if first > 0 && failed[0] != nil {
 		s.info("what names those that record nothing couldn't be read in time")
-	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped {
+	} else if !isKnown && !ofNames.Stopped && !sample.comp.Stopped && len(outside) > 0 && (len(sample.ids) >= callIDs || sample.all && asked.to <= q.to) {
+		// From few traces it may lack what the next request needs; so it is kept only if there are no more of them, and won't be.
 		a.callers.put(again, outside)
 	}
 
@@ -229,6 +230,7 @@ func (a *analysisRoutes) callsOf(ctx context.Context, t *turns, q tracesAsked, c
 type tracesSample struct {
 	ids     []string
 	matched map[string]int
+	all     bool // there are no others
 	comp    pulsusdb.Completeness
 }
 
@@ -236,9 +238,9 @@ type tracesSample struct {
 // couldn't be searched; when none could, that is an error.
 func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsked, from, to int64, n, stretches int) (out tracesSample, missed int, err error) {
 	times := slicesEven(from, to, min(n, stretches))
-	found := make([]*pulsusdb.TraceSearchResult, len(times))
+	found, each := make([]*pulsusdb.TraceSearchResult, len(times)), (n+len(times)-1)/len(times)
 	failed, err := a.some(ctx, t, len(times), func(ctx context.Context, i int) (err error) {
-		found[i], err = a.search(ctx, q, q.steps.Then(""), times[i].at, times[i].to, (n+len(times)-1)/len(times))
+		found[i], err = a.search(ctx, q, q.steps.Then(""), times[i].at, times[i].to, each)
 		return err
 	})
 	if err != nil {
@@ -248,12 +250,13 @@ func (a *analysisRoutes) sampleTraces(ctx context.Context, t *turns, q tracesAsk
 	if missed == len(times) {
 		return out, missed, why
 	}
-	out.matched = map[string]int{}
+	out.matched, out.all = map[string]int{}, missed == 0
 	for _, r := range found {
 		if r == nil {
 			continue
 		}
 		out.comp = mergeCompleteness(out.comp, r.Completeness)
+		out.all = out.all && len(r.Traces) < each
 		for _, x := range r.Traces {
 			if _, twice := out.matched[x.TraceID]; !twice && len(out.ids) < n {
 				out.ids = append(out.ids, x.TraceID)

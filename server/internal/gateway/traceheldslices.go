@@ -147,6 +147,15 @@ func (k *keptSlices) note(key sliceKey, n sliceNote) {
 	k.set(&keptSlice{key: key, size: triedBytes, note: n})
 }
 
+// forget drops what was noted of a slice.
+func (k *keptSlices) forget(key sliceKey) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if e := k.m[key]; e != nil && e.Value.(*keptSlice).s == nil {
+		k.drop(e)
+	}
+}
+
 func (k *keptSlices) set(x *keptSlice) {
 	if e := k.m[x.key]; e != nil {
 		k.drop(e)
@@ -168,6 +177,6 @@ func (k *keptSlices) drop(e *list.Element) {
 // sliceNote is what is known of a slice that isn't kept.
 type sliceNote struct {
 	tries  int  // in vain
-	alone  bool // it failed or hung by itself, so it is read alone
+	alone  bool // it failed or took too long, so it is read alone
 	failed bool // and it was the source that failed
 }
