@@ -75,11 +75,19 @@ func (s *Service) AuditExport(ctx context.Context, rc *core.RequestCtx, f core.A
 	if f.Before.IsZero() || f.Before.After(own.At) {
 		f.Before = own.At
 	}
+	// The thing whose uid the filter has is looked up once. Later it may leave Shared, or another may have its uid: the export goes on with this one, and views decides at each page what may be told of it.
+	var thing uuid.UUID
 	return func(ctx context.Context) ([]core.AuditView, bool, error) {
 		var out []core.AuditView
 		var more bool
 		err := s.read(ctx, rc, func(ctx context.Context, tx *store.OrgTx) error {
-			rows, m, err := tx.AuditEntriesWhole(ctx, f, exportPage, exportBytes)
+			if thing == uuid.Nil && f.Resource != nil {
+				var err error
+				if thing, err = tx.AuditSubjectOf(ctx, *f.Resource); err != nil {
+					return err
+				}
+			}
+			rows, m, err := tx.AuditEntriesWhole(ctx, f, thing, exportPage, exportBytes)
 			if err != nil {
 				return err
 			}

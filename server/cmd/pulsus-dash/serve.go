@@ -371,7 +371,7 @@ func cmdServe(ctx context.Context, e runEnv, args []string) int {
 			Boards: boardSvc, BoardQueries: boardSvc.SharedPromQueries, BoardLogQueries: boardSvc.SharedLogQueries, Folders: boardSvc, BoardImports: boardSvc, BoardHistory: boardSvc, SavedQueries: savedqueries.New(db, az), Annotations: annotations.New(db), AlertRules: ruleSvc, Redaction: redact.NewService(db, logger),
 			ContactPoints: cps, Templates: cps, NotificationTemplates: cps, Policies: polSvc, AlertPreviews: previews,
 			AlertHistory: hist, AlertIncidents: hist, Silences: silenceapi.New(silenceapi.Options{DB: db, History: hist, Authz: az, Logger: logger}), AlertFeed: feedHub, AlertOverlays: overlays.New(db, loader, authz.ReadFilter(az)), Authz: az, Org: install.BootstrapOrg, AuditPartitions: partitions,
-			AlertingStatus: status.Status, Retention: ret, AuditLog: auditlog.New(db, loader),
+			AlertingStatus: status.Status, Retention: ret, AuditLog: auditlog.New(db, loader), Stopping: ctx,
 			// The incidents the grouper writes (#678): the backtest's recall and lead time.
 			Incidents:   incidents.NewSource(db),
 			HTTP2Limits: gateway.HTTP2Limits{InFlight: cfg.Client.HTTP2InFlight, LowInFlight: cfg.Client.HTTP2LowInFlight},

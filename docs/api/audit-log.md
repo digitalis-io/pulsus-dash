@@ -102,13 +102,25 @@ tail -n 1 audit-log.jsonl
 ```
 
 - **`format=jsonl`** has an entry on each line, as the single entry above with its `diff`, and a last line that says how many there are.
-- **`format=csv`** is a table for a spreadsheet: `time`, `actor_kind`, `actor_id`, `actor`, `token_id`, `token`, `address`, `action`, `change`, `resource_kind`, `resource_id`, `subject`, `resource` (its name),
-  `version`, `request_id`, `diff`. A cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so that nothing that somebody typed runs as a formula.
+- **`format=csv`** is a table for a spreadsheet: `id`, `time`, `actor_kind`, `actor_id`, `actor`, `token_id`, `token`, `address`, `action`, `change`, `resource_kind`, `resource_id`, `subject`, `resource` (its name),
+  `version`, `request_id`, `diff`. Its last line is `end` and the number of entries: `end,1234,,,`. A cell that begins with `=`, `+`, `-`, `@`, a tab or a return gets a `'` in front, so that nothing that somebody typed runs as a formula.
+  So does one of the first four behind a `;`, a tab or a line break inside a cell, as many spreadsheets split there. To read exactly what was typed, take `jsonl`. Import the table with a comma as the separator.
 - All parameters of [Ask for less](#ask-for-less) hold, but not `limit`. What is withheld or masked in an entry is so in the file.
 - **The export is an entry too**, `audit.export`, with its format and filter. It isn't in its own file, nor is anything that came later.
 
-**Look whether the file is whole.** If an export can't be finished the connection is cut: `curl` fails, a browser says that the download failed, and the last line of `jsonl` is missing. An export has an hour, and a caller that takes nothing for
-30 seconds is cut off. So is one whose token is revoked, or who loses the role, while it runs: each page asks again. To go on, ask again with `before`, the `id` of the last entry you have. Each server runs one export at a time; another one gets a 429 with `Retry-After`.
+- **With `resource`** it stays with the thing that had the uid when the export began. If that leaves Shared meanwhile, its later entries are there as the list has them then: withheld.
+
+**Look whether the file is whole: its last line says so**, whatever is between you and the server. If an export can't be finished that line is missing:
+
+```sh
+tail -n 1 audit-log.jsonl | grep -q '^{"end":true,' || echo "audit-log.jsonl isn't whole"
+```
+
+Of a `csv` file it begins with `end,`. The connection is cut too, so as a rule `curl` fails and a browser says that the download failed; but a proxy may end the answer as if all were well. An export is cut after an hour, when its caller takes nothing for 30 seconds, when the server
+stops, and when the token is revoked or the role taken away while it runs: each page asks again.
+
+**To go on,** ask again with `before`, the `id` of the last whole entry you have. The last one may be there in part only: drop it, and take the one before. Read the `id` from the file itself, since a spreadsheet may round a number that long.
+Each server runs one export at a time; another one gets a 429 with `Retry-After`.
 
 ## Actions
 
@@ -130,7 +142,7 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 |---|---|---|
 | 400 | `audit.<parameter>.invalid` | That parameter is wrong |
 | 403 | `audit.read` | Only an administrator may read the log |
-| 403 | `cross_origin` | The page of another site asked for an export |
+| 403 | `cross_origin` | A page of another site, or an address typed into a browser, asked for an export. Only a page of the app or a program can |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

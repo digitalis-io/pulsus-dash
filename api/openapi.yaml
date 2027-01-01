@@ -1345,7 +1345,7 @@ paths:
       operationId: exportAuditEntries
       summary: 'The entries of the audit log as a file'
       tags: [audit]
-      description: 'All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can''t be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.'
+      description: 'All entries that the filters of GET /audit leave, newest first, as they are told there, with their diff: what is withheld or masked there is so here. csv is a table with one line for each, in which a cell that a spreadsheet would take for a formula begins with an apostrophe; jsonl has an AuditEntry on each line, and an AuditExportEnd on the last. The last line of csv is end and the number of entries. The export leaves an entry of its own (audit.export), and has those before it. One runs at a time on each server, for an hour at most. If it can''t be finished, or whoever asked may no longer read the log, which each page asks again, the connection is cut, without the last line. Hand-written handler; excluded from server generation.'
       x-permission: audit.read
       parameters:
         - { name: format, in: query, required: true, schema: { type: string, enum: [csv, jsonl] } }
@@ -1361,7 +1361,7 @@ paths:
       responses:
         '200': { description: 'The file', headers: { Content-Disposition: { description: 'attachment, with a file name', schema: { type: string } } }, content: { text/csv: { schema: { type: string } }, application/x-ndjson: { schema: { oneOf: [ { $ref: '#/components/schemas/AuditEntry' }, { $ref: '#/components/schemas/AuditExportEnd' } ] } } } }
         '400': { description: 'An invalid parameter (/<parameter> audit.<parameter>.invalid); limit is one', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
-        '403': { description: 'The page of another site asked (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'A browser asked, and not for a page of the app: Sec-Fetch-Site is something else than same-origin (hint.reason cross_origin)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '429': { description: 'Another export is running on this server (hint.reason audit.export.busy)', headers: { Retry-After: { description: 'Seconds', schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the first read took more than 5 s (hint.reason audit.slow)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/audit/{id}:

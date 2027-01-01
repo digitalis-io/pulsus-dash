@@ -64,16 +64,31 @@ func (q *auditSQL) newest(limit string, more ...string) string {
 // AuditEntries is a page of the audit log: the newest entries that f leaves, at most limit, the newest first, and whether there are more.
 // Everybody who may ask gets the same: it doesn't go by who the transaction is for.
 func (t *OrgTx) AuditEntries(ctx context.Context, f core.AuditFilter, limit int) ([]AuditRow, bool, error) {
-	return t.auditEntries(ctx, f, limit, 0)
+	return t.auditEntries(ctx, f, uuid.Nil, limit, 0)
 }
 
-// AuditEntriesWhole is AuditEntries with the diff of every entry. The page ends sooner, but never empty, when its diffs take more than bytes as they are stored, which is compressed.
-func (t *OrgTx) AuditEntriesWhole(ctx context.Context, f core.AuditFilter, limit, bytes int) ([]AuditRow, bool, error) {
-	return t.auditEntries(ctx, f, limit, bytes)
+// AuditSubjectOf is the id of the thing in Shared that has the uid of r now, deleted or not, or uuid.Nil: there is none, or things of its kind have no id of their own in the log.
+func (t *OrgTx) AuditSubjectOf(ctx context.Context, r core.AuditResource) (uuid.UUID, error) {
+	if !core.AuditKindHasSubject(r.Kind) {
+		return uuid.Nil, nil
+	}
+	id, err := t.q.AuditSubjectOf(ctx, dbgen.AuditSubjectOfParams{Kind: r.Kind, OrgID: pgUUID(t.org), Uid: r.ID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store: audit subject: %w", err)
+	}
+	return id.Bytes, nil
+}
+
+// AuditEntriesWhole is AuditEntries with the diff of every entry. thing is the id that f.Resource means, if AuditSubjectOf was asked before; uuid.Nil asks it now. The page ends sooner, but never empty, when its diffs take more than bytes as they are stored, which is compressed.
+func (t *OrgTx) AuditEntriesWhole(ctx context.Context, f core.AuditFilter, thing uuid.UUID, limit, bytes int) ([]AuditRow, bool, error) {
+	return t.auditEntries(ctx, f, thing, limit, bytes)
 }
 
 // auditEntries is a page, with every diff if bytes isn't 0.
-func (t *OrgTx) auditEntries(ctx context.Context, f core.AuditFilter, limit, bytes int) ([]AuditRow, bool, error) {
+func (t *OrgTx) auditEntries(ctx context.Context, f core.AuditFilter, thing uuid.UUID, limit, bytes int) ([]AuditRow, bool, error) {
 	actions, some := f.Actions()
 	if some && len(actions) == 0 {
 		return nil, false, nil // such as the sign-ins of boards
@@ -111,14 +126,13 @@ func (t *OrgTx) auditEntries(ctx context.Context, f core.AuditFilter, limit, byt
 	var sql string
 	switch {
 	case r != nil && core.AuditKindHasSubject(r.Kind):
-		id, err := t.q.AuditSubjectOf(ctx, dbgen.AuditSubjectOfParams{Kind: r.Kind, OrgID: pgUUID(t.org), Uid: r.ID})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, false, nil
+		if thing == uuid.Nil {
+			var err error
+			if thing, err = t.AuditSubjectOf(ctx, *r); err != nil || thing == uuid.Nil {
+				return nil, false, err
+			}
 		}
-		if err != nil {
-			return nil, false, fmt.Errorf("store: audit subject: %w", err)
-		}
-		sql = q.ofThing(*r, uuid.UUID(id.Bytes), lim)
+		sql = q.ofThing(*r, thing, lim)
 	case r != nil:
 		sql = q.newest(lim, q.with("resource_kind = $", r.Kind), q.with("resource_id = $", r.ID))
 	case some && !ofOne:
