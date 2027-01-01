@@ -120,9 +120,9 @@ test.describe('e2e:board-deleted', () => {
       await remove(page, 'Postgres', 'Delete folder');
       await toDeleted(page);
       await fits();
-      // Where, when and by whom can be read whole.
+      // Where, when and by whom can be read whole. A name may end in “…”, as in every list.
       const cut = await row(page, 'Replication')
-        .locator('td')
+        .locator('td:not(:first-child)')
         .evaluateAll((cells) =>
           cells
             .flatMap((c) => [c, ...c.querySelectorAll<HTMLElement>('span, a')])

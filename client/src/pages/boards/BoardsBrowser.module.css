@@ -209,6 +209,11 @@
 /* What has no room beside the name goes below it. */
 .table[data-deleted] .cell {
   flex-wrap: wrap;
+  padding-left: var(--space-6);
+}
+
+.table[data-deleted] .cell > :first-child {
+  margin-left: calc(0px - var(--space-6));
 }
 
 .table[data-deleted] .aside {
