@@ -24,6 +24,7 @@ export const messages = {
   'nav.traces': 'TraceQL',
   'nav.tracesNote': 'traces',
   'breadcrumb.traces': 'Traces',
+  'nav.map': 'Service map',
   'nav.admin': 'Admin',
   'nav.users': 'Users',
   'nav.alerts': 'Alerts',

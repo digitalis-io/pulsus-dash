@@ -40,9 +40,28 @@ Press **/** anywhere on the page to go to the box, type, and press **Enter**.
 - Something like `http://example.test` or `14:05` is searched for as text, and the page says so if it could have been meant as a field.
 - **A slash too many** does no harm: `/level:error` is the filter `level:error`. A path such as `/api/v1` is searched for.
 
+## Text in the lines
+
+Under the box each text that the lines are filtered by has a row. **+ Text** adds one: write what to look for and press **Enter**.
+
+| Choose | You get lines |
+|---|---|
+| contains, doesn't contain | with this text in them, or without it |
+| matches the pattern, doesn't match the pattern | in which a regular expression fits, or doesn't: `took \d+ms` |
+| has an IP address, has no IP address | with an address such as `10.1.2.3`, in a network such as `10.0.0.0/8` or in a range such as `10.0.0.1-10.0.0.9`; also IPv6. Every line is read for this, so choose a label or a text too |
+
+- **+ or** adds another text to a row: one of them is enough. With "contains none of" a line may have none of them. Rows all hold together.
+- **Aa** lit: capitals count, `Error` isn't `error`. Press it and they are the same. The next new row begins as you left it.
+- A row runs when you press **Enter**, leave it, choose something else in its list or press **Aa**. What you typed stays when you choose. Each run is a step for **Undo**. **Esc** brings back what ran.
+- **×** takes the row away.
+- **What is wrong is said under the field and isn't run**, such as a bracket that isn't closed or an address that is none. The lines stay those of the query before.
+- **Text that you typed in LogQL shows as rows too.** What no choice says exactly is "Written by hand" and stays as it is: for example `word("…")`, a variable, or a sign that the source doesn't know.
+- "Of the changed line": a stage before the row changes the line, and the row looks at the new one.
+- While no label is chosen, and in a query that counts, **+ Text** is pale and says why.
+
 ## The query: chips and text
 
-Each part of the query is a **chip** beside the box. Click a chip to turn it into its opposite ("status is 500" becomes "status is not 500"). Click **×** to take it away.
+Each other part of the query is a **chip** beside the box. Click a chip to turn it into its opposite ("status is 500" becomes "status is not 500"). Click **×** to take it away.
 
 The LogQL **text** is always below. It is the same query: what you click changes the text, and that part lights up for a moment, which is a good way to learn the
 language. What you type changes the chips. A part that the page can't read is a chip "written by hand" and stays as it is.

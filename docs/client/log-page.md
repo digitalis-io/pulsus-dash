@@ -15,6 +15,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/query/steps.ts` | The queries that ran, for Undo and Redo, and which [saved query](prom-page.md#saved-queries) each is of |
 | `explore/query/draft.ts` | The typed text outside React's state: a key re-renders only what shows it |
 | `explore/logs/planBox.ts` | What Enter in the box does: the edits, what stays in the box, what is said |
+| `explore/logs/lineItems.ts` | The rows of texts in the lines: which is which after the text has changed, and when one can run |
 | `explore/logs/suggest.ts` | The word at the caret and what fits it |
 | `explore/logs/rail.ts` | The order of the fields, how each is shown, honest counts |
 | `explore/logs/choices.ts` | Places to look in, the filter in the way, a longer range, a missing bracket |
@@ -24,7 +25,7 @@ from the draft; clicks, chips and the box are edits of the draft, and run it. Th
 | `explore/logs/placeCounts.ts` | Lines and errors of the places at the start, as the server counts them |
 | `logs/lineField.ts`, `logs/lineActions.ts` | What a value of an opened line is for a query, and the context that gives lines their Only and Not |
 | `logs/useKeptPager.ts` | The lines before, until the new ones are there |
-| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
+| `pages/explore/logs/` | The parts one sees: `LogQueryBar`, `LogSearchBox`, `LogChips`, `LineTexts`, `LogFieldsRail`, `FieldsSheet`, `LogVolumeCard`, `LogLinesCard`, `LogStates` |
 
 The words are in `i18n/messages.logPage.ts` (`tl`). All of this is in the chunk of the page; `ci:dep-audit` fails if any of it, or the reader, gets into the first
 load or a board.
@@ -51,6 +52,17 @@ The list belongs to the tenant: another one begins with the query it comes with.
 Query › PromQL and in the panel editor. The draft follows the address only when that changed from outside the page.
 
 **Keys** without a field in focus: `/` the box, `j` and `k` the lines (then the list's own, `rowStep`), `a` an alert.
+
+## Text in the lines
+
+`LineTexts` ([T09-029](../../designs/technical/T09-query-editors.md#t09-029--text-in-the-lines-is-a-row-that-is-changed-where-it-stands)) stands by itself: it takes the draft, a function
+that makes an edit and says whether it could, and what the source said of the query that ran. Its rows are read from the draft.
+
+- **What is typed in a row and hasn't run** is kept beside the row (`LineItem.draft`). When the text changes, `follow` finds each row again by its filter, so a field that is wrong keeps what was typed while another row goes.
+- **Leaving** is leaving the row: its own buttons take what was typed along, so a text and a choice are one run.
+- **A new row** has no filter yet. It stands where its filter will go, so nothing moves when it runs.
+- **Chosen as a pattern**, a plain text with `(?i)` reads like a text. The page remembers such a choice by what the filter means.
+- **The source's answer** stands at a row if its position is in it, or else if only one pattern or address is in the message.
 
 ## The box
 

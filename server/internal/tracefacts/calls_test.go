@@ -1,8 +1,10 @@
 package tracefacts
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -135,22 +137,27 @@ func TestCalls(t *testing.T) {
 }
 
 func TestTiers(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		links  []Link
-		begins []int64
-		want   []int32
-	}{
-		{"nothing", nil, []int64{0, 0}, []int32{0, 0}},
-		{"the longest way", []Link{{0, 1, 5}, {0, 2, 1}, {1, 2, 1}, {2, 3, 9}}, []int64{5, 0, 0, 0}, []int32{0, 1, 2, 3}},
-		{"itself", []Link{{0, 1, 5}, {1, 1, 9}}, []int64{5, 0}, []int32{0, 1}},
-		{"there and back", []Link{{0, 1, 5}, {1, 0, 2}}, []int64{0, 9}, []int32{0, 1}},
-		{"there and back as often", []Link{{0, 1, 5}, {1, 0, 5}}, []int64{1, 9}, []int32{1, 0}},
-		{"a ring behind an entry", []Link{{0, 1, 5}, {1, 2, 4}, {2, 3, 4}, {3, 1, 1}}, []int64{5, 0, 0, 0}, []int32{0, 1, 2, 3}},
-		{"two rings with one place", []Link{{0, 1, 9}, {1, 0, 3}, {1, 2, 9}, {2, 1, 3}}, []int64{9, 0, 0}, []int32{0, 1, 2}},
-	} {
-		if got := Tiers(len(c.begins), c.links, c.begins); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+	// The page lays out anew what it joined, by the same rule over the same cases.
+	raw, err := os.ReadFile("../../../wire/fixtures/trace-tiers/tiers.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Name   string     `json:"name"`
+		Links  [][3]int64 `json:"links"`
+		Begins []int64    `json:"begins"`
+		Tiers  []int32    `json:"tiers"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) == 0 {
+		t.Fatalf("%d cases: %v", len(cases), err)
+	}
+	for _, c := range cases {
+		links := make([]Link, len(c.Links))
+		for i, l := range c.Links {
+			links[i] = Link{int32(l[0]), int32(l[1]), l[2]} //nolint:gosec // few
+		}
+		if got := Tiers(len(c.Begins), links, c.Begins); !slices.Equal(got, c.Tiers) {
+			t.Errorf("%s: %v, want %v", c.Name, got, c.Tiers)
 		}
 	}
 	// Whatever calls whom, the way is finite, and the same links in another order give the same.
