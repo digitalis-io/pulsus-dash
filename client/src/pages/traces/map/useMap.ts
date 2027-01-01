@@ -7,7 +7,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { attributeText, type TraceAttribute } from '../../../api/traces';
-import { ask, splitsQuery, type ReadScope } from '../reads';
+import { ask, onceMore, splitsQuery, type ReadScope } from '../reads';
 import { mapOf, type MapData } from './boxes';
 import type { Second } from './fold';
 import { Joined } from './join';
@@ -88,9 +88,11 @@ export function useMap(
       if (by === null) throw new Error('nothing to tell apart by');
       const own = outside === null ? {} : { outside };
       const mapFrom = async (traces: number, signal: AbortSignal): Promise<MapAnswer> => {
-        const c = await ask(s, 'calls', signal, (t) =>
-          t.calls(s.tenant, { query, from, to, split: by, traces, ...own }, signal),
-        );
+        const read = () =>
+          ask(s, 'calls', signal, (t) =>
+            t.calls(s.tenant, { query, from, to, split: by, traces, ...own }, signal),
+          );
+        const c = await (traces === FIRST ? onceMore(signal, read) : read());
         let joined = joins.get(asked.question);
         if (joined === undefined) {
           joins.clear();
