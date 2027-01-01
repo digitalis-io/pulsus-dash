@@ -21,8 +21,8 @@ import { attributeWords } from '../one/words';
 import { FieldTray, type FieldGroup } from './FieldTray';
 import { listOf, SLOWER, type ListRow } from './needsLook';
 import { Failed, Slow } from './Reading';
-import { nameOf, percent, rate } from './said';
-import type { Found } from './useFind';
+import { nameOf, notesWords, percent, rate } from './said';
+import { notesOf, type Found } from './useFind';
 import { goRows } from './useRow';
 import type { Uncounted } from './asks';
 import styles from './FindPage.module.css';
@@ -66,6 +66,10 @@ export function GroupList(p: GroupListProps): JSX.Element {
     () => listOf(groups?.rows ?? [], beforeIs === 'there' ? (before?.rows ?? null) : null),
     [groups, before, beforeIs],
   );
+  const notes =
+    groups === null
+      ? ''
+      : notesWords(tf('list.cut'), groups.completeness.truncated, notesOf(groups.completeness));
   const words = by === null ? '' : attributeWords(by);
   const n = look.length + rest.length;
   const [topRows, restRows] = all
@@ -165,9 +169,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
                   {tf('list.more', { n: count(n) })}
                 </Button>
               )}
-              {groups.completeness.truncated && (
-                <small>{[tf('list.cut'), ...groups.completeness.warnings].join(' ')}</small>
-              )}
+              {notes !== '' && <small>{notes}</small>}
               {beforeIs === 'reading' && <small>{tf('list.comparing')}</small>}
               {beforeIs === 'none' && <small>{tf('list.noBefore')}</small>}
               {beforeIs === 'failed' && <small>{tf('list.beforeFailed')}</small>}
@@ -208,6 +210,10 @@ function ByMenu({
 }: GroupListProps & { readonly words: string }): JSX.Element | null {
   const [isOpen, setOpen] = useState(false);
   if (by === null) return null;
+  const about =
+    splits === null
+      ? ''
+      : notesWords(tf('by.cut'), splits.completeness.truncated, notesOf(splits.completeness));
   const best = (splits?.items ?? []).map((i) => ({
     field: i.attribute,
     note: tf('by.values', { n: count(i.values) }),
@@ -249,6 +255,7 @@ function ByMenu({
               onBy(f as TraceAttribute);
             }}
           />
+          {about !== '' && <p className={cx(styles['said'])}>{about}</p>}
         </Dialog>
       </Popover>
     </DialogTrigger>

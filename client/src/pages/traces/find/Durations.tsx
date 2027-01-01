@@ -36,7 +36,7 @@ import {
 import { GridTable } from './GridTable';
 import { paintGrid, Place, PLOT } from './paintGrid';
 import { Failed, Slow } from './Reading';
-import { amount, between, timeBetween } from './said';
+import { amount, between, notesWords, timeBetween } from './said';
 import { MOST, type Picture, type ReadState } from './useFind';
 import styles from './FindPage.module.css';
 
@@ -155,6 +155,7 @@ function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
   if (picture === null || p.state.isOld) return p.state.isOld ? <span>{tf('pic.old')}</span> : null;
   const { grid, traces, isCut, notes } = picture;
   if (grid.rows === 0) return null;
+  const said = notesWords(tf('pic.cut'), traces === null && isCut, notes);
   const how =
     traces === null
       ? tf('pic.byTime')
@@ -164,7 +165,7 @@ function PictureWords(p: Omit<DurationsProps, 'sizeRef'>): JSX.Element | null {
   return (
     <p className={cx(styles['amount'])}>
       <b>{amount(grid.total, p.ofRequests)}</b> {how}
-      {traces === null && isCut && `. ${[tf('pic.cut'), ...notes].join(' ')}`}
+      {said !== '' && `. ${said}`}
     </p>
   );
 }

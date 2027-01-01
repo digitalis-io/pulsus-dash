@@ -1,5 +1,5 @@
 /** Words of the find page that several of its parts say. */
-import type { TraceAttribute, TraceValue } from '../../../api/traces';
+import type { TraceValue } from '../../../api/traces';
 import { isApiError } from '../../../api/types';
 import { errorView } from '../../../explore/statusText';
 import { formatDate, formatHourMinute, formatMoment } from '../../../i18n/format';
@@ -74,5 +74,9 @@ export function rate(n: number, seconds: number): string {
   return tf('row.rateHour', { n: digits(each * 3600) });
 }
 
-export const isSame = (a: TraceAttribute, b: TraceAttribute): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+/** "Not all could be counted: …", or what there is to know besides; blank: nothing. */
+export function notesWords(cut: string, isCut: boolean, notes: readonly string[]): string {
+  const all = notes.join('; ');
+  if (!isCut) return all === '' ? '' : `${all.charAt(0).toUpperCase()}${all.slice(1)}.`;
+  return all === '' ? `${cut}.` : `${cut}: ${all}.`;
+}

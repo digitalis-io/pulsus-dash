@@ -143,6 +143,7 @@ isn't the one for the number 1. What can't be read says nothing.
 - A sample at `t` is about the slice that ends there. The one at the beginning is of the time before, and isn't drawn.
 - What the list is by is `by` of the address, else the last choice (shared with the lanes of one trace) if it has two values here, else the first of `splits`, else the name of the step.
 - An answer for another query is drawn pale (`data-old`) until the new one is there. An error in the query itself is said under its text, not by each part. The server's reasons `traces.two_steps`, `traces.by_hand` and `traces.filters_open` have words in `said.ts`.
+- What an answer says of itself (`warnings`, `infos`) stands in its own part: under the list, beside the number of the picture, above the traces, in the menu of attributes. A day before that wasn't counted whole isn't compared with.
 - A press on "only" drops the selection with the same step of the address, so pressing twice adds nothing.
 
 Not built yet: what is different about a selection, who held each trace, and the picture in 3D.

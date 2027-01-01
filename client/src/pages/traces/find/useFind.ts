@@ -156,6 +156,12 @@ export interface Picture {
 /** The query is one for numbers over time, which only a text that is typed can be. */
 export class NumbersOnly extends Error {}
 
+/** What the server says of an answer: what is missing first. */
+export const notesOf = (c: Groups['completeness']): readonly string[] => [
+  ...c.warnings,
+  ...c.infos,
+];
+
 function usePicture(s: FindScope, r: Reading, t: GridTime | null) {
   const own = uncounted(r) === null;
   const query = own ? pictureText(r) : r.text;
@@ -179,7 +185,8 @@ function usePicture(s: FindScope, r: Reading, t: GridTime | null) {
           signal,
         ),
       );
-      const notes = a.completeness.warnings;
+      // That a search has more is said by its number.
+      const notes = a.kind === 'series' ? notesOf(a.completeness) : a.completeness.warnings;
       const isCut = a.completeness.truncated;
       if (a.kind === 'series') {
         if (!own) throw new NumbersOnly();
@@ -194,6 +201,8 @@ export interface Listed {
   readonly traces: readonly TraceSummary[];
   readonly isCut: boolean;
   readonly query: string;
+  /** What is missing. */
+  readonly notes: readonly string[];
 }
 
 /** How many to ask for: all of them, when it is known that they are few. */
@@ -226,7 +235,8 @@ function useListed(
         api.range(s.tenant, { query, from, to, width_px: 1, limit }, signal),
       );
       if (a.kind === 'series') throw new NumbersOnly();
-      return { traces: a.traces, isCut: a.completeness.truncated, query };
+      const { truncated: isCut, warnings: notes } = a.completeness;
+      return { traces: a.traces, isCut, query, notes };
     },
   });
 }
@@ -327,7 +337,7 @@ export function useFind(a: {
           t.duration_ns > sel.min &&
           t.duration_ns <= sel.max),
     );
-    return { traces: some, isCut: p.isCut, query: p.query };
+    return { traces: some, isCut: p.isCut, query: p.query, notes: p.notes };
   }, [own, list.data, sampled, p, sel]);
 
   const state = (

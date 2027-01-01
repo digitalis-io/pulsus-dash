@@ -14,6 +14,7 @@ import { took } from '../../../traces/draw/took';
 import { cssVar } from '../../../explore/query/cssVar';
 import { startOf } from './bucketGrid';
 import { Failed, Slow } from './Reading';
+import { notesWords } from './said';
 import { MOST, type Listed, type ReadState } from './useFind';
 import { goRows } from './useRow';
 import styles from './FindPage.module.css';
@@ -61,6 +62,9 @@ export function TraceList(p: TraceListProps): JSX.Element {
           </Button>
         )}
       </header>
+      {listed !== null && listed.notes.length > 0 && !p.isSampled && (
+        <p className={cx(styles['reading'])}>{notesWords('', false, listed.notes)}</p>
+      )}
       {state.error !== null && <Failed words={tf('traces.failed')} state={state} />}
       {listed === null ? (
         state.isReading && <Slow words={tf('traces.reading')} />

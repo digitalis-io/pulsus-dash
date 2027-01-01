@@ -439,6 +439,7 @@
 
 .byBox {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   width: min(calc(var(--space-16) * 5 + var(--space-8)), 100vw - var(--space-10));
   height: min(calc(var(--space-16) * 7), 60dvh);
 }

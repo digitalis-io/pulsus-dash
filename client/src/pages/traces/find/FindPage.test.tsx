@@ -299,14 +299,42 @@ describe('unit:traces-find-page', () => {
       apiWith((own) => ({
         groups: async (tenant, req, signal) => ({
           ...(await own.groups(tenant, req, signal)),
-          completeness: { truncated: true, warnings: ['the source stopped early'], infos: [] },
+          completeness: {
+            truncated: true,
+            warnings: ['the source stopped early'],
+            infos: ['2 steps without a usable id were left out'],
+          },
         }),
       })),
     );
     expect(await list().findByText(/^The day before couldn’t be read/)).toBeInTheDocument();
     expect(list().queryByText(/usual$/i)).toBeNull();
     expect(
-      list().getByText('Not all could be counted. the source stopped early'),
+      list().getByText(
+        'Not all could be counted: the source stopped early; 2 steps without a usable id were left out.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('a search that stopped early says so above its traces, not that there are more', async () => {
+    await open(
+      '',
+      apiWith((own) => ({
+        range: async (tenant, req, signal) => ({
+          ...(await own.range(tenant, req, signal)),
+          completeness: {
+            truncated: true,
+            warnings: ['the source stopped early'],
+            infos: ['there are more'],
+          },
+        }),
+      })),
+    );
+    expect(await traces().findByText('The source stopped early.')).toBeInTheDocument();
+    expect(
+      await picture().findByText(
+        /Not all could be read: the source stopped early; there are more\.$/,
+      ),
     ).toBeInTheDocument();
   });
 
