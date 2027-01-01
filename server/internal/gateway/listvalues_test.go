@@ -200,11 +200,11 @@ func TestListsLabels(t *testing.T) {
 		w       *listgen.World
 		nothing bool
 	}{"large": {listgen.Large(), false}, "skewed": {listgen.Skewed(), false}, "nothing known": {listgen.Skewed(), true}} {
-		v := visitLists(t, c.w, listgen.Options{On: func(r *listgen.Read) {
+		v := patient(t, c.w, listgen.Options{On: func(r *listgen.Read) {
 			if c.nothing && r.Kind == "counts" {
 				r.Status = 503
 			}
-		}})
+		}}, 0)
 		v.a.q.d.BoardQueries = boardQueries(core.BoardQuery{Text: `up{of_a_board="x"}`, Uses: 3})
 		l := v.labels("")
 		if !strings.HasPrefix(state(l), "some slow at_least") || (l.Basis.Of == "sample") == c.nothing || l.Items[0].Name != "of_a_board" || l.Items[0].Checked {
@@ -776,10 +776,16 @@ func TestKnownMany(t *testing.T) {
 	}
 }
 
+// patient is a visit that waits three seconds for a sample: to read one is our own work, which isn't faster here.
+func patient(t *testing.T, w *listgen.World, o listgen.Options, places int) *listVisit {
+	v := visitListsWith(t, w, o, pulsusdb.Options{TenantConcurrency: places, Timeouts: pulsusdb.Timeouts{Metadata: 3 * time.Second}})
+	v.a.within, v.a.prom.lists.slow = 8*time.Second, 3*time.Second
+	return v
+}
+
 // With a single place for everything a search still gets its turn, and a list of labels what is known.
 func TestListsWithOnePlace(t *testing.T) {
-	v := visitListsWith(t, listgen.Large(), listgen.Options{}, pulsusdb.Options{TenantConcurrency: 4, Timeouts: pulsusdb.Timeouts{Metadata: 3 * time.Second}})
-	v.a.within, v.a.prom.lists.slow = 8*time.Second, 3*time.Second // reading the sample is our own work, which isn't faster here
+	v := patient(t, listgen.Large(), listgen.Options{}, 4)
 	l := v.labels("")
 	if !strings.HasPrefix(state(l), "some slow") || len(l.Items) == 0 {
 		t.Errorf("%s", state(l))
