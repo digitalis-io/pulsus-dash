@@ -30,6 +30,11 @@ export class Changes {
   /** By uid and state: how the query is if that was done, as far as it is known. */
   readonly #sent = new Map<string, SavedQueryChange[]>();
 
+  /** What was sent that is remembered. */
+  get size(): number {
+    return [...this.#sent.values()].reduce((n, x) => n + x.length, 0);
+  }
+
   /**
    * Changes `uid` from the state `etag`. `was`: what is known of that state beside `asked`. `isSure`: it is one change of that
    * state; else somebody else may have changed what wasn't asked for.

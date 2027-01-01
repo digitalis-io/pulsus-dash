@@ -3,6 +3,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../api/types';
+import { routeModules } from '../../../app/routeModules';
 import { installResizeObserver } from '../../../test/fakeResizeObserver';
 import { installLogsLayout } from '../../../test/logsPageKit';
 import {
@@ -16,12 +17,14 @@ import {
   LANGS,
   LEE,
   lineText,
+  lose,
   nameIn,
   noDialog,
   openList,
   openOne,
   openPage,
   openSave,
+  ready,
   rowIn,
   save,
   savedApi,
@@ -76,6 +79,28 @@ const settled = (): Promise<void> =>
   act(async () => {
     await new Promise((r) => setTimeout(r, 30));
   });
+/** Goes to the boards, whose code stays on its way until `come`. */
+function toBoards(p: Page): { readonly come: () => Promise<void> } {
+  let come = (): void => undefined;
+  const wait = new Promise<void>((done) => (come = done));
+  const real = routeModules.boards;
+  vi.spyOn(routeModules, 'boards').mockImplementationOnce(async () => {
+    await wait;
+    return real();
+  });
+  act(() => {
+    void p.router.navigate('/t/demo/boards');
+  });
+  expect(p.router.state.navigation.location?.pathname).toBe('/t/demo/boards');
+  return {
+    come: async () => {
+      come();
+      await waitFor(() => {
+        expect(p.router.state.navigation.state).toBe('idle');
+      });
+    },
+  };
+}
 const elsewhere = (p: Page, tenant: string): string => {
   const { pathname, search } = p.router.state.location;
   return pathname.replace('/t/demo/', `/t/${tenant}/`) + search;
@@ -266,6 +291,84 @@ describe.each(LANGS)('unit:saved-late %s: the line', (lang) => {
     await answer.go();
     await settled();
     expect(p.router.state.location.pathname).toBe('/t/demo/boards');
+  });
+
+  it('a page is left as soon as another one is asked for, however slowly its code comes', async () => {
+    const { s, p } = await onto(lang);
+    const answer = hold(s, 'update');
+    await p.user.click(await inLine('Save changes'));
+    const boards = toBoards(p);
+    await answer.go();
+    await settled();
+    await boards.come();
+    expect(p.router.state.location.pathname).toBe('/t/demo/boards');
+    expect(await all(s, lang)).toContain(`Alpha (personal): ${other}`);
+  });
+
+  it('so it is for a new one: it is saved, and the page is left', async () => {
+    const { s, p } = await onto(lang);
+    const answer = hold(s, 'create');
+    const d = await openSave(p.user, lang);
+    await asNew(p, lang, d);
+    const boards = toBoards(p);
+    await answer.go();
+    await settled();
+    await boards.come();
+    expect(p.router.state.location.pathname).toBe('/t/demo/boards');
+    expect(await all(s, lang)).toContain(`New ${lang} (personal): ${other}`);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'left, and back %s the answer: the next change goes on from one’s own',
+    async (when) => {
+      const { s, p } = await onto(lang);
+      const answer = hold(s, 'update');
+      await p.user.click(await inLine('Save changes'));
+      await go(p, '/t/demo/boards');
+      if (when === 'after') await answer.go();
+      await go(p, -1);
+      await ready(lang);
+      if (when === 'before') await answer.go();
+      await says('Alpha · Personal');
+      await edit(lang, p, b);
+      await says('Alpha · Personal · changed since');
+      await p.user.click(await inLine('Save changes'));
+      await says('Alpha · Personal');
+      expect(screen.queryByText(/^Somebody changed it/)).toBeNull();
+      expect(textOf(await s.store.get('a'))).toBe(b);
+      expect(p.saved()).toBe(`a.${await etagOf(s, 'a')}`);
+    },
+  );
+
+  it('left after an answer that was lost, and back: it goes on from what was sent', async () => {
+    const { s, p } = await onto(lang);
+    lose(s, 'update');
+    await p.user.click(await inLine('Save changes'));
+    await screen.findByText(/^No answer came/);
+    await go(p, '/t/demo/boards');
+    await go(p, -1);
+    await ready(lang);
+    await edit(lang, p, b);
+    await p.user.click(await inLine('Save changes'));
+    await says('Alpha · Personal');
+    expect(textOf(await s.store.get('a'))).toBe(b);
+  });
+
+  it('left, and somebody else changed it since: refused, theirs stays', async () => {
+    const { s, p } = await onto(lang);
+    const answer = hold(s, 'update');
+    await p.user.click(await inLine('Save changes'));
+    await go(p, '/t/demo/boards');
+    await answer.go();
+    // From another tab, say.
+    const etag = await etagOf(s, 'a');
+    await s.store.update('a', etag, { spec: specOf(lang, 'theirs') });
+    await go(p, -1);
+    await ready(lang);
+    await edit(lang, p, b);
+    await p.user.click(await inLine('Save changes'));
+    expect(await screen.findByText(/^Somebody changed it/)).toBeInTheDocument();
+    expect(textOf(await s.store.get('a'))).toBe('theirs');
   });
 
   it('a refusal is about the state that was sent, not about what was opened since', async () => {
