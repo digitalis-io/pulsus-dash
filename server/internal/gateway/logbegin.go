@@ -522,7 +522,7 @@ func (b *beginAsk) search(ctx context.Context, label beginLabel) (big []string, 
 	for parts := 0; ; {
 		big = slices.Sorted(maps.Keys(s.big))
 		left := slices.DeleteFunc(slices.Clone(names), s.isBig)
-		if len(big) > beginLeftOut || 2*len(big) > len(names) { // that isn't everything any more
+		if len(big) > beginLeftOut || len(left) == 0 || 2*len(big) > len(names) { // that isn't everything any more
 			return nil, 0, errTooLarge
 		}
 		hunting := slices.ContainsFunc(s.hot, func(n string) bool { return slices.Contains(left, n) })
