@@ -4,7 +4,14 @@
  */
 import { attributeText, type TraceAttribute } from '../../api/traces';
 import type { TraceReader } from './columns';
-import { FLAG, KIND, LANES, type SplitChoice, type TraceColumns } from './protocol';
+import {
+  FLAG,
+  KIND,
+  LANES,
+  type SplitChoice,
+  type TraceColumns,
+  type TraceSplit,
+} from './protocol';
 
 /** Key, type, text: places in the lists of the trace. */
 export type Attr = readonly [key: number, type: string, text: number];
@@ -247,18 +254,18 @@ export function chosen(
   r: TraceReader,
   c: TraceColumns,
   splits: readonly SplitChoice[],
-  asked: TraceAttribute | null,
-  liked: TraceAttribute | null,
-): { readonly by: TraceAttribute; readonly values: StepValues } {
+  asked: TraceSplit | null,
+  liked: TraceSplit | null,
+): { readonly by: TraceAttribute; readonly values: StepValues; readonly rows: boolean } {
   for (const [by, least] of [
     [asked, 1],
     [liked, 2],
   ] as const) {
-    if (by === null) continue;
+    if (by === null || by === 'rows') continue;
     const values = valuesOf(r, c, by);
-    if (values.values.length >= least) return { by, values };
+    if (values.values.length >= least) return { by, values, rows: false };
   }
   const [best] = splits;
   const by = best !== undefined && best.score > 0 ? best.by : NAME;
-  return { by, values: valuesOf(r, c, by) };
+  return { by, values: valuesOf(r, c, by), rows: false };
 }

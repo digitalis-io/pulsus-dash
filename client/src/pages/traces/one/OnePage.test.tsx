@@ -147,7 +147,12 @@ describe('unit:trace-page', () => {
       within(menu)
         .getAllByRole('menuitemradio')
         .map((x) => x.textContent),
-    ).toEqual(['service.name8 values', 'k8s.pod.name8 values', 'name of the step']);
+    ).toEqual([
+      'service.name8 values',
+      'k8s.pod.name8 values',
+      'name of the step',
+      'one row for each step',
+    ]);
     await user.click(within(menu).getByRole('menuitemradio', { name: /name of the step/ }));
     await waitFor(async () => {
       expect(await sentence()).toHaveTextContent(
@@ -166,7 +171,7 @@ describe('unit:trace-page', () => {
 
   it.each([
     [6, /^made-up-packing held this request for 5\.14 s of 9\.40 s, in wrap\./, /^4 hall:/],
-    [5, /^read held this trace for 410 ms of 900 ms/, /^\d+ name of the step:/],
+    [5, /^read held this trace for 410 ms of 900 ms/, /^One row for each step:/],
   ])('trace %i has no service, and the page has no such word', async (n, words, split) => {
     renderApp(page(n));
     expect(await sentence()).toHaveTextContent(words);
@@ -238,6 +243,84 @@ describe('unit:trace-page', () => {
       await screen.findByRole('button', { name: /more steps between aren’t listed/ }),
     ).toBeDisabled();
     expect(deep()).toHaveLength(5_000);
+  });
+});
+
+describe('a trace that nothing splits', () => {
+  const rowsSplit = { name: 'One row for each step: change what the rows are' };
+  const moment = () => screen.getByRole('region', { name: 'At this moment' });
+
+  it('shows a row for each step, says what the colour tells, and counts what is folded', async () => {
+    renderApp(page(9));
+    expect(await sentence()).toHaveTextContent(/^SELECT stock held this request for/);
+    expect(screen.getByRole('button', rowsSplit)).toBeVisible();
+    expect(screen.getByText('63 steps,')).toBeInTheDocument();
+    expect(screen.getByText('30 steps folded into 2 rows')).toBeInTheDocument();
+    const colours = within(screen.getByRole('list', { name: 'The colour is the kind of step' }));
+    expect(colours.getAllByRole('listitem').map((x) => x.textContent)).toEqual([
+      'own work',
+      'calls another',
+      'serves a call',
+      'sends a message',
+    ]);
+    expect(screen.getByRole('application')).toHaveAccessibleName(/^One row for each of 63 steps/);
+  });
+
+  it('says a name once: at the moment, among the callers, in the details and when it is spoken', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    expect(moment().textContent).toMatch(/SELECT stock/);
+    expect(moment().textContent).not.toMatch(/SELECT stock SELECT stock/);
+    screen.getByRole('application').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByText(/^[\d.]+ ms: load lines, held it for/)).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    const sheet = await screen.findByRole('complementary', { name: 'load lines' });
+    expect(sheet.textContent.match(/load lines/g)).toHaveLength(1);
+    const callers = within(sheet).getAllByRole('button', { name: /^(GET \/basket|load basket) / });
+    expect(callers.map((x) => x.textContent)).toEqual(['GET /basket 640 ms', 'load basket 324 ms']);
+  });
+
+  it('by the keys from row to row, and a run opens with Space', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    const rows = screen.getByRole('application');
+    rows.focus();
+    // From the run that held longest: the row below it, and back.
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByText(/: sign pictures, /)).toBeInTheDocument();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByText(/^18 × SELECT stock, folded\. Space opens them/)).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(await screen.findByText('12 steps folded into 1 row')).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByText(/: SELECT stock, /)).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(await screen.findByText('30 steps folded into 2 rows')).toBeInTheDocument();
+  });
+
+  it('a long name of an attribute can break where its words end, and is never cut', async () => {
+    const { user } = renderApp(page(9));
+    await sentence();
+    const sheet = await openFromTable(user, 'GET /basket', 0);
+    const key = await within(sheet).findByText('http.request.method_original');
+    expect(key.querySelectorAll('wbr')).toHaveLength(3);
+    expect(within(sheet).getByText('http.request.method')).toBeInTheDocument();
+  });
+
+  it('lanes and rows are a choice for any trace, kept in the address', async () => {
+    const { user, router } = renderApp(page(1));
+    await sentence();
+    await user.click(screen.getByRole('button', { name: /: change what the lanes are$/ }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'one row for each step' }));
+    expect(await screen.findByRole('button', rowsSplit)).toBeVisible();
+    expect(locationOf(router)).toContain('split=rows');
+    // What splits the trace still says who held it, and gives the colour.
+    expect(await sentence()).toHaveTextContent(/^made-up-fraud held this request/);
+    expect(screen.getByRole('list', { name: 'The colour is the service.name' })).toBeVisible();
+    await user.click(screen.getByRole('button', rowsSplit));
+    await user.click(await screen.findByRole('menuitemradio', { name: /^name of the step/ }));
+    expect(await screen.findByRole('button', { name: /^\d+ name of the step:/ })).toBeVisible();
   });
 });
 

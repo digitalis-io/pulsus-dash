@@ -7,6 +7,7 @@ import type { TraceAttribute } from '../api/traces';
 import { fieldText, isAttribute, readField } from '../traces/query/field';
 import { readValue } from '../traces/query/read';
 import { literalOf, type Value } from '../traces/query/value';
+import type { TraceSplit } from '../traces/read/protocol';
 import type { SearchParamPair } from './contextSearch';
 
 type Pairs = readonly SearchParamPair[];
@@ -32,7 +33,8 @@ export interface FindAsks {
 }
 
 export interface OneAsks {
-  readonly split: TraceAttribute | null;
+  /** What the lanes are; `rows`: a row for each step instead. */
+  readonly split: TraceSplit | null;
   /** The id of the open step, 16 hex digits. */
   readonly step: string | null;
   /** The part in view, in µs after the trace began. */
