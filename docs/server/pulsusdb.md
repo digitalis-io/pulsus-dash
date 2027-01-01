@@ -38,8 +38,8 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/begin?tenant=<slug>` | `{"from", "to", "filters"?, "timeout_ms"?, "retry"?}` | `LogqlBeginResponse` ([A query of everything](#a-query-of-everything-t07-042)) | 10 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
-| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` | 20 s |
-| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | `ListValuesResponse`; so far `promql` | 20 s; a search 48 s with its waiting |
+| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "query"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` and `logql` | 20 s |
+| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | `ListValuesResponse`; so far `promql` and `logql` | 20 s; a search 48 s with its waiting |
 | `GET /api/dash/v1/prom/start` | `tenant`, `want` (`metrics` or `labels`) | `PromStartMetrics` or `PromStartLabels` ([Lists](#lists-of-the-promql-page-t07-036)) | 20 s |
 | `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
 | `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
@@ -1806,7 +1806,7 @@ Refusals, all before any read: 400 with the place in the body (`/matchers/2/valu
 ### Lists of any size (T07-041)
 
 `POST …/lists/{names,values}` (`internal/gateway/lists.go`, `listkeep.go`, `listlong.go`, `listmetrics.go`, `listlabels.go`, `listvalues.go`; why it is so: [ADR-0103](../../designs/adr/0103-lists-of-any-size-stay-on-the-server.md)). How to use it is in
-[the API guide](../api/queries.md#lists-of-any-size). So far they have the lists of PromQL; the other languages follow. The reads go the way of the section above, with these rules in addition:
+[the API guide](../api/queries.md#lists-of-any-size). So far they have the lists of PromQL and, [further down](#lists-of-logs-t07-041), LogQL; traces follow. The reads go the way of the section above, with these rules in addition:
 
 | Matter | Rule |
 |---|---|
@@ -1833,6 +1833,24 @@ boards ask for (`=`, or `=~` with nothing but plain alternatives), until a read 
 
 **For an operator.** A tenant's reads for all these lists stay within a quarter of `pulsusdb.tenant_concurrency`, and half of these, at least one, may be long. With three servers that is three times as much, and each server learns of a late source by itself: six long reads at once, six late texts before a label rests, each list read three times.
 PulsusDB may work on a read after PulsusIX has given it up, until its own `PULSUS_QUERY_TIMEOUT`. The debug records are `list_names` and `list_values`, with numbers only.
+
+### Lists of logs (T07-041)
+
+`internal/gateway/listlogs.go`, with the queries of `pulsusdb/logs/lists.go`. They go the way of the lists above; what differs:
+
+| List | Read | Window | Without it |
+|---|---|---|---|
+| Labels of streams | `labels` and `detected_labels`, for the selector alone: 2 reads | the grid of 5, 30 or 60 minutes | `labels` late: those that have a number, or those of a time before. Numbers late: `missing: [values]` |
+| Fields | the sample of T07-033, which the log page shares: 0 to 5 | 1 minute, 5 over 6 hours | `listed: some` with the reason |
+| Values of a label | its values, 1,001 at most, then one count of all lines by it: 2. Known to have more: none | that of the count | the values, without numbers |
+| Level in a label or metadata | one count, however many lines there are: 1 | as the sample | the sample |
+| Values of a field | the sample, then one count: 1 to 6. No count when all lines were read, over 500,000 lines had to be taken apart, the field is at several places, or has very many values | as the sample | the sample |
+| `only`; `find` in a label or field with many | one count of the values that fit, of a label after its search | as the count | |
+
+- **The query is read here.** Matchers on the label itself go out of the selector, which then asks for `label=~".+"`, and stages that are one condition on it alone go, too. A label filter of a board stays. Where nothing goes out, the text is that of the page, so that they share the sample.
+- **A count has 6 s.** A late or refused read rests for a minute, then longer, by what is asked and how long a time, not by when that ends: the windows move on with each minute, and a slow source would be asked again in each. The values of a label aren't counted when their list has just been late.
+- Kept under the redactor's rules, beside tenant binding, scope and kind of access: lists and counts with the lists above, samples with [what is counted for all](#what-is-counted-for-all).
+- Names and values of shared boards come from their LogQL queries: matchers with `=` for values.
 
 ### Facets and joins (T07-037)
 

@@ -404,7 +404,29 @@ ask '{of: {name: "pod"}, find: "checkout"}' | jq -c '{listed, found: [.items[].v
 - Without `of`, `find` looks into all labels by name; each item has its `label`, at most ten a label. `next` goes on with further labels. The first answer makes twelve reads at most, and fewer the more labels were read before. `reason: slow` ends it: look in one label then.
 - With `metric` everything is exact and counts series (`counted: series`), of the last day of the time range; `window` says so. Of a metric with over 50,000 series it is a part, and values of over 256 bytes are left out (`listed: some`).
 
-Logs and traces come later under the same two addresses; until then they are refused with `lists.not_yet`.
+**Of logs** the same two addresses list the labels of the streams, the fields that were found in the lines, and the values of both. Send a `query` for lines in place of matchers; for labels it may be left out.
+
+```sh
+logs() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "logql", from: $from, to: $to} + '"$1"; }
+logs '{what: "labels"}' | api "$LISTS" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {name, values}'
+logs '{query: "{service=\"cart\"} | detected_level=\"error\"", of: {name: "detected_level", source: "metadata"}}' |
+  api "$VALUES" -H 'Content-Type: application/json' --data-binary @- | jq -c '.items[] | {value, count}'
+```
+
+```json
+{"name":"service","values":{"n":69,"is":"exact"}}
+{"name":"trace_id"}
+{"value":"info","count":{"n":48210,"is":"exact"}}
+{"value":"error","count":{"n":312,"is":"exact"}}
+```
+
+- `what: fields` gives metadata and the fields of the text, the most useful first, from the same sample as [`query/logql/fields`](#fields-of-log-lines) with `shared: true`. `field` says where a query finds each, `sample` what was looked at, and `level` what holds the level. `listed: all` only when every line was read.
+- `of.source` is the one that the list of names gave. What the query asks of that label or field itself doesn't count, so the values that weren't chosen keep their numbers; a condition that it shares with others, such as `a="1" or b="2"`, does.
+- **Numbers are lines of `window`** (`counted: lines`). `exact`: all lines were counted. `about`: the part of the value in the sample, put in proportion. `at_least`: as many were seen. `why` says why they aren't exact, or aren't there. `as_of` is when the oldest part was read.
+- A label with over 1,000 values has none; `only`, or a `find` that up to 1,000 values fit, counts those. So it is with fields that most lines have a value of their own for, such as ids.
+- PulsusDB gives no number of values for labels whose values are all numbers or ids.
+
+Traces come later under the same addresses; until then they are refused with `lists.not_yet`.
 
 ## Finding metrics, labels and values
 

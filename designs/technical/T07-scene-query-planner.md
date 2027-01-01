@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.46-rc · 2027-01-01 |
+| **Version** | 1.47-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -1286,7 +1286,11 @@ One `page` of a person or token has one such search at a time, or one step of a 
 
 A label is read for up to 1,000 values. One that has more MUST be said to have too many, and isn't read again for 6 hours for the same filters, but in a time range that may differ it is. Where a list isn't whole, examples come from a sample of series that fit the filters, and MUST be told from values of boards. A number that nobody asked for isn't read: numbers come one after the other, and stop when one took over a second; a slow label rests by itself, and all only after a second one. `as_of` MUST be that of the oldest part, and what is older than five minutes is read anew when it is asked for. All of it goes the way of T07-036.
 
-Tests: `itest:lists-metrics`, `itest:lists-time`, `itest:lists-back-off`, `itest:lists-pages`, `itest:lists-scope`, `itest:lists-press`, `itest:lists-find`, `itest:lists-labels`, `itest:lists-numbers`, `itest:lists-boards-unchecked`, `itest:lists-names-first`, `itest:lists-typing`, `itest:lists-late-label`, `itest:lists-fifty`, `itest:lists-honest`, `itest:lists-filters`, `itest:lists-numbers-slow`, `itest:lists-as-of`, `itest:lists-only`, `itest:lists-crowd`, over the made-up sources of `unit:listgen`.
+**Of logs** the lists are the labels of the streams of a query, the fields found in the sample of T07-033, and the values of both, on the grids of T07-036 and T07-033 in place of whole hours. A number of a value is that of lines of the query without what it asks of that label or field alone, so that a chosen value MUST leave the others their numbers.
+It is exact after one count of all lines of at most 6 s, which MUST NOT be tried for a label with over 1,000 values, nor where T07-033 forbids it, unless only values that were named or looked for are counted; the level in a label or metadata is always counted. Otherwise it is about, in proportion to the sample; at least what was seen, when it isn't known how many lines there are; or missing.
+The answer MUST say why. What was late or refused rests whatever minute the time of the next question ends in.
+
+Tests: `itest:lists-logs`, `itest:lists-metrics`, `itest:lists-time`, `itest:lists-back-off`, `itest:lists-pages`, `itest:lists-scope`, `itest:lists-press`, `itest:lists-find`, `itest:lists-labels`, `itest:lists-numbers`, `itest:lists-boards-unchecked`, `itest:lists-names-first`, `itest:lists-typing`, `itest:lists-late-label`, `itest:lists-fifty`, `itest:lists-honest`, `itest:lists-filters`, `itest:lists-numbers-slow`, `itest:lists-as-of`, `itest:lists-only`, `itest:lists-crowd`, over the made-up sources of `unit:listgen`.
 
 #### T07-042 — A query of everything says what it leaves out
 **MUST** — LogQL needs a label with a value, and PulsusDB may refuse a query of too many streams, whatever its time. The server MUST offer a query for the lines of everything, without reading a line: `{L=~".+"}` for the label L whose
@@ -1622,5 +1626,6 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.40-rc | 2026-12-31 | T07-039: the four lists of the find page, from what and by which rule; the text `nil` for a missing attribute |
 | 1.43-rc | 2027-01-01 | New T07-041: lists of any size ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)); Satisfies SRF-091 |
 | 1.44-rc | 2027-01-01 | T07-039: who held requests over time and who calls whom: slices that are kept, how long their reads may take, what a call is, who was called when nobody recorded it, what names those that record nothing, when the numbers are the source's |
+| 1.47-rc | 2027-01-01 | T07-041: labels, fields and values of logs, with their lines |
 | 1.46-rc | 2027-01-01 | New T07-042: a query of everything; T07-033, T07-034: what was counted of log lines may be kept for minutes, lines never; Satisfies row SRF-081 |
 | 1.45-rc | 2027-01-01 | T07-041: labels and values, long searches by page and label ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)) |
