@@ -17,19 +17,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function open(how = '', permissions?: string[]) {
+async function open(how = '', permissions?: string[], list?: () => Promise<never>) {
   localStorage.setItem('pulsus-dash.stub.audit', how);
   const seed = seedWith();
   if (permissions !== undefined) seed.session.permissions = permissions;
   const api = new StubApi(seed, () => T);
   const store = await api.audit();
   const check = vi.spyOn(store, 'check');
+  if (list !== undefined) vi.spyOn(store, 'list').mockImplementation(list);
   const app = renderApp('/t/demo/admin/audit?from=now-30d&to=now&refresh=off', {
     api,
     now: () => T,
   });
   close = app.view.unmount;
-  await screen.findByRole('region', { name: /Changes, newest first/ });
+  if (list === undefined) await screen.findByRole('region', { name: /Changes, newest first/ });
+  await screen.findByRole('button', { name: 'Check' });
   return { check, ...app };
 }
 const button = () => screen.getByRole('button', { name: 'Check' });
@@ -56,6 +58,9 @@ describe('unit:audit-check-page', () => {
     expect(after[0]).toBeUndefined();
     expect(new Set(after).size).toBe(after.length);
     expect(screen.getByText(/^Last hash: [0-9a-f]{64}, of the entry of 19 Nov 2026/)).toBeVisible();
+    await waitFor(() => {
+      expect(within(region()).getByRole('button', { name: 'Close' })).toBeEnabled();
+    });
     await press(user, 'Close');
     expect(screen.queryByText(/^Unbroken/)).toBeNull();
     expect(button()).toHaveFocus();
@@ -67,7 +72,7 @@ describe('unit:audit-check-page', () => {
     await screen.findByText(/but for what follows/);
     const unclear = within(region()).getByRole('group', { name: /nobody can tell/ });
     const [one] = within(unclear).getAllByRole('button');
-    expect(one).toHaveTextContent('19 Nov 2026, 12:42:00');
+    expect(one).toHaveTextContent('19 Nov 2026, 12:42:00 GMT');
     expect(within(region()).getByRole('group', { name: /as an earlier release/ })).toBeVisible();
     if (one !== undefined) await user.click(one);
     expect(locationOf(router)).toMatch(/entry=\d+/);
@@ -93,7 +98,8 @@ describe('unit:audit-check-page', () => {
     await screen.findByText(/^30 entries checked, up to/);
     await press(user, 'Stop');
     expect(signalOf(check, 1).aborted).toBe(true);
-    expect(button()).toHaveFocus();
+    // Where a second Enter does nothing.
+    expect(screen.getByText('Stopped.').parentElement).toHaveFocus();
     expect(screen.getByText('Stopped.')).toBeInTheDocument();
     expect(screen.getByText(/^So far it is unbroken.*30 entries/)).toBeInTheDocument();
     expect(screen.queryByText(/^(Unbroken|Last hash)/)).toBeNull();
@@ -102,6 +108,62 @@ describe('unit:audit-check-page', () => {
     await press(user, 'Go on');
     await screen.findByText(/^Unbroken from .*It begins/);
     expect(check.mock.calls[2]?.[0].after).toBe(after);
+  });
+
+  it('a double press on Stop closes nothing', async () => {
+    const { user } = await open('slow');
+    await user.click(button());
+    await screen.findByText(/^30 entries checked, up to/);
+    await user.dblClick(within(region()).getByRole('button', { name: 'Stop' }));
+    expect(screen.getByText('Stopped.')).toBeInTheDocument();
+    const shut = within(region()).getByRole('button', { name: 'Close' });
+    await user.click(shut);
+    expect(screen.getByText('Stopped.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(shut).toBeEnabled();
+    });
+    await user.click(shut);
+    expect(screen.queryByText('Stopped.')).toBeNull();
+  });
+
+  it('Enter on Stop as the check ends leaves the outcome, which has the focus', async () => {
+    const { user, check } = await open();
+    let answer: (c: AuditCheck) => void = () => undefined;
+    check.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await user.click(button());
+    (await screen.findByRole('button', { name: 'Stop' })).focus();
+    await act(async () => {
+      answer({ ...PART, start: 'first', hash: 'a' });
+      await Promise.resolve();
+    });
+    const outcome = await screen.findByText(/^Unbroken from/);
+    await user.keyboard('{Enter}');
+    expect(outcome).toBeInTheDocument();
+    expect(outcome.closest('[role=status]')).toHaveFocus();
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the entry also when the list can’t be read, or isn’t there yet', async () => {
+    for (const list of [
+      () => Promise.reject(refusal('unavailable', 'audit.slow')),
+      () => new Promise<never>(() => undefined),
+    ]) {
+      const { user } = await open('changed', undefined, list);
+      await user.click(button());
+      await screen.findByText(/^Broken: /);
+      await press(user, 'Show this entry');
+      const linked = await screen.findByRole('region', { name: 'The entry of this address' });
+      expect(await within(linked).findByText('Renamed the folder Payments')).toBeInTheDocument();
+      close();
+    }
+  });
+
+  it('writes the thousands of what is left out with a comma', async () => {
+    const { user, check } = await open();
+    const unclear = { count: 12_345, ids: ['1795000000000000'] };
+    check.mockResolvedValueOnce({ ...PART, start: 'first', hash: 'a', unclear });
+    await user.click(button());
+    expect(await screen.findByText('and 12,344 more')).toBeInTheDocument();
   });
 
   it('a lost answer keeps what was checked, and goes on', async () => {
