@@ -67,7 +67,29 @@ export interface LogPlacesResult {
   readonly asOf: number;
 }
 
+export interface LogBeginRequest extends Omit<LogFieldsRequest, 'query'> {
+  /** A person asks for a new look. */
+  readonly retry?: boolean;
+}
+
+/** A query for the lines of everything, and what it leaves out (T07-042). */
+export interface LogBegin {
+  /** Null: there is none, or with `pending` none yet. */
+  readonly text: string | null;
+  /** Its streams have this label. */
+  readonly label: string | null;
+  /** The values of the label that it leaves out. */
+  readonly without: readonly Readonly<S['LogLeftOut']>[];
+  /** `some`: there are lines without the label. Nobody can say that there are none. */
+  readonly covers: 'some' | 'unknown';
+  /** More follows when it is asked again. */
+  readonly pending: boolean;
+  /** Why there is no text. */
+  readonly reason: 'refused' | 'slow' | 'no_labels' | null;
+}
+
 export interface LogFieldsApi {
+  begin(tenant: string, req: LogBeginRequest, signal?: AbortSignal): Promise<LogBegin>;
   /** Errors as `queryLogs`; `detail.hint.reason` `too_many_streams`: only a narrower selector helps. */
   fields(tenant: string, req: LogFieldsRequest, signal?: AbortSignal): Promise<LogFieldsResult>;
   values(

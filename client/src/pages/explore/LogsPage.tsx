@@ -13,11 +13,13 @@ import { useCan } from '../../app/can';
 import { ApiContext, useApi } from '../../app/providers';
 import { isApiError } from '../../api/types';
 import type { SavedQuerySpec } from '../../api/savedQueries';
+import type { LogBegin } from '../../api/logFields';
 import type { LogLevel } from '../../data/logFrame';
 import { barSteps } from '../../data/step';
 import { levelField, levelValues, type KnownFields } from '../../editor/lang/logql/box';
 import { countQuery } from '../../editor/lang/logql/count';
 import type { Edit, FieldRef, Refusal } from '../../editor/lang/logql/edit';
+import { inEverything, lacksPlace, mayBeEverything } from '../../editor/lang/logql/everything';
 import { readQuery } from '../../editor/lang/logql/read';
 import type { Diagnostic } from '../../editor/lang/types';
 import type { QueryEditorHandle } from '../../editor/QueryEditorHost';
@@ -34,6 +36,7 @@ import { Draft, useDraft } from '../../explore/query/draft';
 import { gatedApi } from '../../explore/logs/gatedApi';
 import { insteadOfText, planBox, type Notice } from '../../explore/logs/planBox';
 import { PAGE_READS, ReadGate } from '../../explore/query/readGate';
+import { everythingNote, useBegin } from '../../explore/logs/useBegin';
 import { useLogFields, useLogLabels, type LogFieldsAsk } from '../../explore/logs/useLogFields';
 import { useLogQuery } from '../../explore/logs/useLogQuery';
 import { useNarrow } from '../../explore/query/useNarrow';
@@ -101,6 +104,9 @@ const QUARTER_HOUR = 15 * 60_000;
 const ALERT_RANGE = '5m';
 
 const said = (text: string): readonly Notice[] => [{ text, near: [], name: null }];
+/** Shown only while that is so. */
+const LOOKING = said(tl('every.looking'));
+const NO_EVERYTHING = said(tl('every.none'));
 const whyNot = (r: Refusal | 'same'): readonly Notice[] => said(tl(`no.${r}`));
 
 /** The first line in sight gets the focus; from there the keys are the list's own (T26-008). */
@@ -157,8 +163,35 @@ function LogsView(): JSX.Element {
     () => (labels.values === null ? undefined : [...labels.values, 'detected_level']),
     [labels.values],
   );
-  const query = useLogQuery(q, saved, set, editorRef, labelNames, tenant);
-  const { draft, apply, run, undo, redo } = query;
+  const read = useMemo(() => readQuery(q), [q]);
+  const counts = read.kind === 'metric';
+  const empty = q.trim() === '';
+  // The query for everything (T09-030): where one has no place to look in, and for what the page says of one about everything.
+  const [needsBegin, setNeedsBegin] = useState(false);
+  const begin = useBegin(ask, needsBegin || lacksPlace(read) || mayBeEverything(read));
+  const everything = begin.text;
+  const query = useLogQuery(q, saved, set, editorRef, labelNames, tenant, everything);
+  const { draft, apply, fill, run, undo, redo } = query;
+  const draftLacks = useDraft(draft, (d) => lacksPlace(readQuery(d)));
+  if (draftLacks && !needsBegin) setNeedsBegin(true);
+  // What the page filled in by itself is the one of the range that is chosen, until somebody touches it.
+  const isFilled = query.isFilled();
+  const isJustEverything = empty || isFilled;
+  // Those of other times, which a query may still come from.
+  const [given, setGiven] = useState<{ readonly of: string; readonly all: readonly LogBegin[] }>({
+    of: tenant,
+    all: [],
+  });
+  const { answer } = begin;
+  if (given.of !== tenant) setGiven({ of: tenant, all: [] });
+  else if (answer?.text != null && !given.all.some((b) => b.text === answer.text)) {
+    setGiven({ of: tenant, all: [...given.all, answer] });
+  }
+  useEffect(() => {
+    if (everything !== null && isJustEverything && q !== everything) fill(q, everything);
+  }, [everything, isJustEverything, q, fill]);
+  /** There is no query to show lines of. */
+  const isStuck = empty && begin.why !== null;
 
   // --- the run ---
 
@@ -174,7 +207,6 @@ function LogsView(): JSX.Element {
   const runStep = loaded ? step : null;
   const runReady = runStep !== null;
   const urlRefusal = useMemo(() => (overQueryLimit(q) ? ('queryTooLarge' as const) : null), [q]);
-  const counts = useMemo(() => readQuery(q).kind === 'metric', [q]);
 
   const [runSeq, setRunSeq] = useState(0);
   const generation = `${String(refreshEpoch)}.${String(runSeq)}`;
@@ -226,7 +258,11 @@ function LogsView(): JSX.Element {
   const [last, setLast] = useState<LastLogsResult | null>(null);
   const cur = nextLast(last, tenant, state, exploreFilters.key);
   if (cur !== last) setLast(cur);
-  const layout = counts ? 'series' : layoutOf(state?.phase ?? null, cur?.layout ?? null);
+  const layout = counts
+    ? 'series'
+    : empty
+      ? 'streams'
+      : layoutOf(state?.phase ?? null, cur?.layout ?? null);
   // The rules covering the metric answer's query (#647 §4.1): read only while it is the current
   // pager's settled answer (its text, window and run; not a kept one) and the chart is in 2D.
   const tenantInfo = useSessionTenant(tenant);
@@ -266,23 +302,54 @@ function LogsView(): JSX.Element {
   const [notices, setNotices] = useState<readonly Notice[]>(NO_NOTICES);
   /** The fields that the box was read with: its notices are about these, not about those of the query that came of it. */
   const readWith = useRef<KnownFields | null>(null);
-  /** The box waits for the fields and goes on by itself. */
-  const [waits, setWaits] = useState(false);
+  /** The box waits for the query for everything, or for the fields, and goes on by itself. */
+  const [waits, setWaits] = useState<{
+    readonly for: 'place' | 'fields';
+    readonly visit: string;
+  } | null>(null);
+  /** A press that waits for the query for everything. */
+  const [later, setLater] = useState<{
+    readonly text: string;
+    readonly edits: Edit | readonly Edit[];
+    readonly visit: string;
+  } | null>(null);
 
   const onBox = useCallback(
     (text: string) => {
       box.set(text);
-      setWaits(false);
+      setWaits(null);
     },
     [box],
   );
+  const { isOpen } = begin;
+  const { visit, turnAway } = query;
+  /** In which query `LOOKING` was said. */
+  const [lookedAt, setLookedAt] = useState('');
+  /** What is said of an edit that couldn't be made. */
+  const refusal = useCallback(
+    (no: Refusal | 'same') => {
+      if (no !== 'needs-label' || everything !== null) return whyNot(no);
+      setNeedsBegin(true);
+      setLookedAt(visit());
+      return isOpen ? LOOKING : NO_EVERYTHING;
+    },
+    [everything, isOpen, visit],
+  );
   const edit = useCallback(
     (edits: Edit | readonly Edit[]): boolean => {
+      const text = draft.get();
       const no = apply(edits);
-      setNotices(no === null ? NO_NOTICES : whyNot(no));
+      setNotices(no === null ? NO_NOTICES : refusal(no));
+      // A row of a text waits by itself, as it can still be changed.
+      const isRow = 'do' in edits && edits.do === 'line';
+      setLater(
+        no === 'needs-label' && everything === null && !isRow
+          ? { text, edits, visit: visit() }
+          : null,
+      );
       return no === null || no === 'same';
     },
-    [apply],
+    [apply, draft, everything, refusal, visit],
   );
   const submit = useCallback(
     (text: string) => {
@@ -297,45 +364,55 @@ function LogsView(): JSX.Element {
       if (plan.edits.length > 0) {
         const no = apply(plan.edits);
         if (no !== null && no !== 'same') {
-          setNotices(no === 'needs-label' ? said(tl('box.choose')) : whyNot(no));
-          // It goes on once there is a place to look in.
-          setWaits(no === 'needs-label');
+          setNotices(refusal(no));
+          // It goes on once there is a query to look in.
+          setWaits(
+            no === 'needs-label' && everything === null ? { for: 'place', visit: visit() } : null,
+          );
           return;
         }
-      } else if (plan.waits && q.trim() === '') {
-        setNotices(said(tl('box.choose')));
       }
       box.set(plan.rest);
-      setWaits(plan.waits);
-      if (plan.edits.length > 0 || !plan.waits || plan.notices.length > 0) setNotices(plan.notices);
+      setWaits(plan.waits ? { for: 'fields', visit: visit() } : null);
+      setNotices(plan.notices);
     },
-    [known, q, run, apply, box],
+    [known, q, run, apply, box, everything, refusal, visit],
   );
-  // What waited for the fields goes on when they are known.
-  const latest = useRef({ submit, waits });
+  // What waited goes on when there is a query to look in, or the fields are known.
+  const latest = useRef({ submit, edit, waits });
   useEffect(() => {
-    latest.current = { submit, waits };
+    latest.current = { submit, edit, waits };
   });
   useEffect(() => {
+    if (everything === null || later === null || later.visit !== visit()) return;
+    // Its place may be another by now.
+    if (later.text.trim() === '' || draft.get() === later.text) latest.current.edit(later.edits);
+  }, [everything, later, draft, visit]);
+  useEffect(() => {
     const l = latest.current;
-    if (l.waits && known !== null && q.trim() !== '') l.submit(box.get());
-  }, [known, q, box]);
+    const goesOn =
+      l.waits !== null &&
+      // Another query came: what it was written for is gone, and it stays in the box.
+      l.waits.visit === visit() &&
+      (l.waits.for === 'place' ? everything !== null || !empty : known !== null && !empty);
+    if (goesOn) l.submit(box.get());
+  }, [known, empty, everything, box, visit]);
 
   const choosePlace = useCallback(
     (label: string, value: string) => {
       const field: FieldRef = { name: label, source: 'label', parsers: [] };
       // Words that wait in the box go along; those that may be fields follow when these are known.
       const plan = planBox(box.get(), knownLabels(labels.values ?? []), true);
-      const words = waits && plan.kind === 'edits' ? plan : null;
+      const words = waits !== null && plan.kind === 'edits' ? plan : null;
       if (!edit([{ do: 'only', field, values: [value] }, ...(words?.edits ?? [])])) return;
       if (words !== null) {
         box.set(words.rest);
-        setWaits(words.waits);
+        setWaits(words.waits ? { for: 'fields', visit: visit() } : null);
         setNotices(words.notices);
       }
       boxRef.current?.focus();
     },
-    [box, waits, labels.values, edit],
+    [box, waits, labels.values, edit, visit],
   );
   const onNear = (n: Notice, name: string) => {
     const edits = insteadOfText(draft.get(), n, name, readWith.current);
@@ -396,6 +473,8 @@ function LogsView(): JSX.Element {
   const onDraft = useCallback(
     (d: string) => {
       draft.set(d);
+      // A press was about the text before.
+      setLater(null);
       setRunRefusal(null);
     },
     [draft],
@@ -405,7 +484,8 @@ function LogsView(): JSX.Element {
     setNotices(NO_NOTICES);
     if (d.trim() === '') {
       setRunRefusal(null);
-      run('');
+      // As it is already: what was typed goes.
+      run(isFilled ? q : '');
       return;
     }
     if (overQueryLimit(d)) {
@@ -421,7 +501,7 @@ function LogsView(): JSX.Element {
     }
     setRunSeq((n) => n + 1);
     volume.rerun();
-  }, [draft, run, runReady, q, volume]);
+  }, [draft, run, runReady, q, volume, isFilled]);
   const runText = (d: string) => {
     setNotices(NO_NOTICES);
     run(d);
@@ -484,8 +564,9 @@ function LogsView(): JSX.Element {
     dir,
     diagnostics,
   });
-  const fix =
-    view.kind === 'error' && !dirty && isApiError(runError, 'queryInvalid') ? closed(q) : null;
+  const isInvalid = view.kind === 'error' && !dirty && isApiError(runError, 'queryInvalid');
+  const bracket = isInvalid ? closed(q) : null;
+  const fix = bracket ?? (isInvalid && everything !== null ? inEverything(q, everything) : null);
 
   const { rest } = time;
   const pairsOf = useCallback(
@@ -502,8 +583,9 @@ function LogsView(): JSX.Element {
     pairsOf,
     nameOf: nameOfSpec,
     onOpen: () => {
+      turnAway();
       setNotices(NO_NOTICES);
-      setWaits(false);
+      setWaits(null);
     },
   });
   const isTyped = useDraft(draft, (d) => d.trim() !== '');
@@ -523,6 +605,18 @@ function LogsView(): JSX.Element {
   };
 
   const mayAlert = useCan('alert.rule.write');
+  const isLooking = everything === null && lookedAt === visit();
+  const saidNow =
+    notices !== LOOKING
+      ? notices
+      : !isLooking
+        ? NO_NOTICES
+        : begin.why === null
+          ? LOOKING
+          : NO_EVERYTHING;
+  // What a query about everything has and leaves out: in the head of the lines, and in the alert that is made of it.
+  const note = useMemo(() => everythingNote(read, answer, given.all), [read, answer, given.all]);
+  const without = note?.without ?? null;
   // Create alert (#528 §3.5, T09): the query and the label filters go in navigation state.
   const onCreateAlert = useCallback((): string | null => {
     // An alert compares numbers: that of the lines, for a query that lists them.
@@ -539,11 +633,12 @@ function LogsView(): JSX.Element {
           lang: 'logql',
           query: count.ok ? count.text : q,
           filters: exploreFilters.filters.map((f) => ({ label: f.key, value: f.value })),
+          ...(without === null ? {} : { note: without }),
         },
       },
     });
     return null;
-  }, [navigate, tenant, search, q, counts, exploreFilters.filters]);
+  }, [navigate, tenant, search, q, counts, exploreFilters.filters, without]);
   // `/` for the box, `j` and `k` for the lines, `a` for an alert; Undo and Redo where no text field has its own.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -577,11 +672,10 @@ function LogsView(): JSX.Element {
 
   // --- what shows ---
 
-  const empty = q.trim() === '';
   // Places are offered where choosing one can be written into the query.
   const place = useMemo(() => placeLabel(labels.values ?? [], q), [labels.values, q]);
   const byText = refused === 'streams' && !empty && !takesPlace(q, place ?? 'app');
-  const places = empty || (refused === 'streams' && !byText);
+  const places = isStuck || (refused === 'streams' && !byText);
   // Nothing is read any more, and nothing came of it.
   const idle = stopped || state?.phase === 'failed';
   // The text has an error, said under it, and there is nothing from before to show.
@@ -589,7 +683,7 @@ function LogsView(): JSX.Element {
     isApiError(runError, 'queryInvalid') &&
     (layout === 'series' ? cur?.series == null : shown.pager === pager);
   // The column of the fields is there before the first answer, so its width is the run's from the start.
-  const side = !narrow && !counts && layout === 'streams' && !empty;
+  const side = !narrow && !counts && layout === 'streams' && !isStuck;
   const rail = (
     <LogFieldsRail
       key={tenant}
@@ -612,7 +706,28 @@ function LogsView(): JSX.Element {
         volume.stop();
       }}
     />
+  ) : empty && !isStuck ? (
+    <SlowRead onShorter={null} onStop={null} />
   ) : null;
+  // Values that are too much together with the others, unless the query leaves them out or names its own.
+  const big = begin.answer?.without.map((w) => w.value) ?? [];
+  const bigOf = begin.answer?.label ?? '';
+  const named = read.selector?.items.some(
+    (m) => m.kind === 'condition' && m.name === bigOf && m.value.text !== '.+',
+  );
+  const leaveOut =
+    refused === 'streams' && big.length > 0 && named !== true
+      ? {
+          values: big.join(', '),
+          onPress: () => {
+            edit({
+              do: 'not',
+              field: { name: bigOf, source: 'label', parsers: [] },
+              values: big,
+            });
+          },
+        }
+      : null;
 
   return (
     // Around the Inspector too: it filters by the fields of its line.
@@ -634,7 +749,12 @@ function LogsView(): JSX.Element {
             draft={draft}
             onEdit={edit}
             notices={
-              waits && known === null && notices.length === 0 ? said(tl('box.waiting')) : notices
+              waits?.for === 'fields' &&
+              waits.visit === visit() &&
+              known === null &&
+              notices.length === 0
+                ? said(tl('box.waiting'))
+                : saidNow
             }
             onNear={onNear}
             narrow={narrow}
@@ -680,12 +800,13 @@ function LogsView(): JSX.Element {
                 : null
             }
             onClear={
-              isTyped || !empty || isBoxed
+              isBoxed || dirty || (!empty && !isJustEverything)
                 ? () => {
                     setNotices(NO_NOTICES);
-                    setWaits(false);
+                    setWaits(null);
+                    setLater(null);
                     box.set('');
-                    query.clear('');
+                    if (!isFilled || dirty) query.clear('');
                   }
                 : null
             }
@@ -700,6 +821,9 @@ function LogsView(): JSX.Element {
             copied={link.status === 'idle' ? null : <CopyResult {...link} />}
             modules={modules}
             q={q}
+            value={query.value}
+            place={`${everything ?? ''} ${String(lacksPlace(read))}`}
+            visit={visit}
             source={source}
             diagnostics={diagnostics}
             onDraft={onDraft}
@@ -720,7 +844,7 @@ function LogsView(): JSX.Element {
                         runText(fix);
                       }}
                     >
-                      {tl('text.close')}
+                      {tl(bracket === null ? 'every.fix' : 'text.close')}
                     </Button>
                   )}
                 </>
@@ -743,6 +867,8 @@ function LogsView(): JSX.Element {
                   ask={ask}
                   labels={labels}
                   q={q.trim()}
+                  begin={begin}
+                  leaveOut={leaveOut}
                   onChoose={choosePlace}
                   longer={longer}
                 />
@@ -823,6 +949,7 @@ function LogsView(): JSX.Element {
                   />
                   <LogLinesCard
                     q={q}
+                    everything={note}
                     pager={shown.pager}
                     state={shown.state}
                     old={shown.old}

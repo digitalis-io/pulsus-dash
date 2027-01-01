@@ -24,7 +24,13 @@ export interface LineItems {
 export const NO_ITEMS: LineItems = { rows: [], items: [], next: 0 };
 
 /** The rows after the text has changed. Each stays the same one, with what is typed in it, where its filter stays. */
-export function follow(s: LineItems, rows: readonly LineRow[], slot: number): LineItems {
+export function follow(
+  s: LineItems,
+  rows: readonly LineRow[],
+  slot: number,
+  /** A new row looks at a line that was changed before it. */
+  isNewChanged = false,
+): LineItems {
   const old = s.items.filter((i) => i.row !== null && i.id !== s.gone);
   const fresh = s.items.find((i) => i.row === null);
   const kept = (i: LineItem | undefined, row: LineRow | undefined) =>
@@ -36,7 +42,7 @@ export function follow(s: LineItems, rows: readonly LineRow[], slot: number): Li
   while (tail < most - head && kept(old.at(-1 - tail), rows.at(-1 - tail))) tail++;
   let { next } = s;
   // One more than before is the new row, if that was ready to go.
-  let sent = fresh?.draft && ready(fresh.draft) !== null ? fresh : undefined;
+  let sent = fresh?.draft && ready(fresh.draft, null, isNewChanged) !== null ? fresh : undefined;
   const items = rows.map((row, k): LineItem => {
     const was =
       k < head

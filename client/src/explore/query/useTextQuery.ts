@@ -53,8 +53,13 @@ export interface TextQuery {
   readonly turn: (to: (whole: string) => void) => void;
   /** What was typed and not run becomes a step of its own, so that Undo brings it back whatever comes next. */
   readonly settle: () => void;
-  /** Changes it without a step. */
-  readonly amend: (change: (whole: string) => string) => void;
+  /** Changes it without a step; `isFilled`: the page fills it in by itself. */
+  readonly amend: (change: (whole: string) => string, isFilled?: boolean) => void;
+  /** The query is as the page filled it in, and nobody has touched it since. */
+  readonly isFilled: () => boolean;
+  /** Another one as soon as another query comes from outside the page, or `turn` says so: what waited is not about that. */
+  readonly visit: () => string;
+  readonly turnAway: () => void;
   /** Asks for `whole`, of no saved query: a step, before which what was typed has one of its own. */
   readonly clear: (whole: string) => void;
   readonly names: StepNames;
@@ -252,9 +257,9 @@ export function useTextQuery(
     [settle, steps, put],
   );
   const amend = useCallback(
-    (make: (whole: string) => string) => {
+    (make: (whole: string) => string, isFilled = false) => {
       const to = make(steps.now);
-      steps.amend(to);
+      steps.amend(to, isFilled);
       set({ q: to, saved: steps.name }, { replace: true });
     },
     [set, steps],
@@ -353,6 +358,11 @@ export function useTextQuery(
     return go(was, steps.redo());
   }, [steps, go]);
   const now = useCallback(() => whole.textOf(steps.now), [steps, whole]);
+  const isFilled = useCallback(() => steps.isFilled, [steps]);
+  const visit = useCallback(() => `${tenant} ${String(steps.turns)}`, [steps, tenant]);
+  const turnAway = useCallback(() => {
+    steps.turn();
+  }, [steps]);
   const subscribe = useCallback(
     (l: () => void) => {
       const ends = [steps.subscribe(l), whole.subscribe(l)];
@@ -378,9 +388,30 @@ export function useTextQuery(
       turn,
       settle,
       amend,
+      isFilled,
+      visit,
+      turnAway,
       clear,
       names,
     }),
-    [draft, now, value, change, run, undo, redo, canUndo, act, turn, settle, amend, clear, names],
+    [
+      draft,
+      now,
+      value,
+      change,
+      run,
+      undo,
+      redo,
+      canUndo,
+      act,
+      turn,
+      settle,
+      amend,
+      isFilled,
+      visit,
+      turnAway,
+      clear,
+      names,
+    ],
   );
 }

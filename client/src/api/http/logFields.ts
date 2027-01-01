@@ -3,6 +3,8 @@ import type { Client } from 'openapi-fetch';
 import { decodeLogqlPlanned } from '../../data/decode';
 import type { components, paths } from '../gen/schema';
 import type {
+  LogBegin,
+  LogBeginRequest,
   LogField,
   LogFieldsApi,
   LogFieldsRequest,
@@ -15,7 +17,7 @@ import type {
   LogPlacesResult,
   LogSample,
 } from '../logFields';
-import { answer, bad, isCount, isObj, type Obj } from './answer';
+import { answer, answered, bad, isCount, isObj, type Obj } from './answer';
 
 type S = components['schemas'];
 
@@ -64,8 +66,36 @@ function placeOf(v: unknown): LogPlace {
   return v as unknown as LogPlace;
 }
 
+function beginOf(b: unknown): LogBegin {
+  if (!isObj(b)) throw bad('');
+  const { text, label, without } = b;
+  if (text !== null && typeof text !== 'string') throw bad('/text');
+  if (label !== null && typeof label !== 'string') throw bad('/label');
+  const good = (x: unknown) => isObj(x) && typeof x['value'] === 'string';
+  if (!Array.isArray(without) || !without.every(good)) throw bad('/without');
+  return {
+    text,
+    label,
+    without: without as LogBegin['without'],
+    covers: b['covers'] === 'some' ? 'some' : 'unknown',
+    pending: b['pending'] === true,
+    reason: (b['reason'] ?? null) as LogBegin['reason'],
+  };
+}
+
 export class HttpLogFields implements LogFieldsApi {
   constructor(private readonly client: Client<paths>) {}
+
+  async begin(tenant: string, req: LogBeginRequest, signal?: AbortSignal): Promise<LogBegin> {
+    const b = await answered(() =>
+      this.client.POST('/api/dash/v1/query/logql/begin', {
+        params: { query: { tenant } },
+        body: { ...whenOf(req), ...(req.retry === true ? { retry: true } : {}) },
+        ...(signal === undefined ? {} : { signal }),
+      }),
+    );
+    return beginOf(b);
+  }
 
   async fields(tenant: string, req: LogFieldsRequest, signal?: AbortSignal) {
     const b = await answer(

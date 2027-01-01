@@ -88,6 +88,18 @@ const PLACES = new Map([
 ]);
 
 export const stubLogFields: LogFieldsApi = {
+  begin: (_tenant, _req, signal) => {
+    signal?.throwIfAborted();
+    return Promise.resolve({
+      // One made-up service with too many streams to be read with the others.
+      text: '{service_name=~".+", service_name!="edge"}',
+      label: 'service_name',
+      without: [{ value: 'edge', share: 0.4 }],
+      covers: 'unknown',
+      pending: false,
+      reason: null,
+    });
+  },
   fields: (_tenant, req, signal) => {
     signal?.throwIfAborted();
     return Promise.resolve({

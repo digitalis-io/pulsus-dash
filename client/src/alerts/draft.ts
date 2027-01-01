@@ -109,6 +109,8 @@ export interface ExplorePrefill {
   readonly series?: { readonly labels: Readonly<Record<string, string>> };
   readonly entityId?: string;
   readonly threshold?: number;
+  /** What the query leaves out, in a sentence. */
+  readonly note?: string;
 }
 
 /** The owner team last saved in this browser (no teams until T10). */
@@ -333,6 +335,7 @@ export function isPrefill(v: unknown): v is ExplorePrefill {
   const entity = p['entityId'];
   const threshold = p['threshold'];
   return (
+    (p['note'] === undefined || typeof p['note'] === 'string') &&
     (entity === undefined || typeof entity === 'string') &&
     (threshold === undefined || (typeof threshold === 'number' && Number.isFinite(threshold)))
   );

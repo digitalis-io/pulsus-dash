@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.38-rc · 2027-01-01 |
+| **Version** | 1.39-rc · 2027-01-01 |
 | **Requirement area** | `SRF` |
 | **Source draft** | plans/04-surfaces.md (not tracked) |
 | **Depends on** | [01 Vision & principles](01-vision-and-principles.md) · [01a Audiences & perspectives](01a-audiences-and-perspectives.md) · [02 Information architecture](02-information-architecture.md) · [03 Interaction model](03-interaction-model.md) · [05 Visualisation catalogue](05-visualisation-catalogue.md) · [07 Alerting](07-alerting.md) · [08 Visual language](08-visual-language.md) · [09 Performance contract](09-performance-contract.md) · [15 Estate navigation](15-estate-navigation.md) |
@@ -744,6 +744,7 @@ the chips, and what the page can't read stays as written and shows as "written b
 
 - A number MUST belong to the query and time that show, be marked as from before, or not be there.
 - Undo MUST step through clicks and edits alike, change the query alone and never leave the page; each MUST be a step for the browser's Back. The part of the text that a click changed MUST light up for a moment.
+- The page MUST open with the newest lines of everything; nothing has to be chosen before one can search.
 - A query that can't be answered MUST offer some that can: places to look in when it covers too many streams (a shorter time doesn't help then), a shorter time when it reads
   too much, the query without the filter that leaves no lines when nothing matches, or a longer time when none alone does.
 
@@ -1435,3 +1436,4 @@ release and in the team channel.
 | 1.36-rc | 2027-01-01 | SRF-081: a row for each text in the lines |
 | 1.37-rc | 2027-01-01 | #990: SRF-023 a page of the history with what changed in words, the changed panels in pairs, what a restore does to alert rules; new SRF-092, deleted boards |
 | 1.38-rc | 2027-01-01 | #990: SRF-092 only people who may edit see the list, which says before that a link is taken and that a board would show to everybody |
+| 1.39-rc | 2027-01-01 | SRF-081: the page opens with the lines of everything |

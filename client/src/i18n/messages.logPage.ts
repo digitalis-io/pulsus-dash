@@ -19,8 +19,25 @@ export const logPageMessages = {
   'box.noLines':
     'The query has no lines to look at, so nobody can tell whether {field} is a field. Take a filter away or choose a longer time first.',
   'box.waiting': 'Looking up the fields…',
-  'box.choose': 'Choose where to look first: a query needs a service or another label.',
   'box.didYouMean': 'Use {name}',
+
+  // The query for the lines of everything.
+  'every.head': 'Lines with {label}',
+  'every.others': 'There are also lines without {label}',
+  'every.hint': 'Others may exist. The source can’t say.',
+  'every.share': '{value}, about {share} of the log data',
+  'every.unknown': '{value}, how much isn’t known',
+  'every.without': 'Without {what}: too many streams to read together.',
+  'every.looking': 'Looking for the lines of everything. This goes on by itself.',
+  'every.none': 'There is no query for the lines of everything. Choose a label and value below.',
+  'every.fix': 'Look in everything',
+  'every.leaveOut': 'Leave out {values}',
+  'every.refused': 'Too much for the source',
+  'every.refused.detail': 'Choose a label and value first.',
+  'every.slow': 'The source didn’t answer in time',
+  'every.failed': 'The source didn’t answer',
+  'every.failed.detail': 'Try again, or choose a label and value.',
+  'every.again': 'Try again',
 
   // Chips.
   chips: 'What the query asks for',
@@ -169,8 +186,7 @@ export const logPageMessages = {
   'volume.only': 'Only ',
 
   // States.
-  'place.title': 'Where do you want to look?',
-  'place.detail': 'Choose one, or type above. Logs are read one {label} at a time.',
+  'place.label': 'Label',
   'place.refused': 'That is too much to read at once',
   'place.refused.detail':
     'The query covers more than 100,000 log streams, the most that is read at once. A shorter time doesn’t help; a {label} does:',

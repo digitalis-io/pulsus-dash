@@ -4,7 +4,9 @@
  */
 import { useMemo, type JSX, type ReactNode } from 'react';
 import type { Api } from '../../../api/Api';
+import type { EverythingNote } from '../../../explore/logs/useBegin';
 import { usePhone } from '../../../explore/query/useNarrow';
+import { tl } from '../../../i18n/messages.logPage';
 import { t } from '../../../i18n/t';
 import type { InspectOrigin } from '../../../inspector/types';
 import { useChartInspect } from '../../../inspector/useChartInspect';
@@ -13,6 +15,7 @@ import type { LogPager, LogPagerState } from '../../../logs/logPager';
 import { LogStream, type LogStreamProps } from '../../../logs/LogStream';
 import { patternsCompleteness, usePatternEntry } from '../../../logs/patternCache';
 import type { LogsParams } from '../../../state/logsParams';
+import { Tip, useTip } from '../browse/Tip';
 import { CompletenessNotice } from '../CompletenessNotice';
 import styles from './LogResults.module.css';
 import { LinesSkeleton } from './LogStates';
@@ -28,6 +31,8 @@ export interface LogLinesCardProps {
   readonly busy: boolean;
   /** Nothing is read: it was stopped, or has failed. */
   readonly idle: boolean;
+  /** What a query about everything has, and what not; null for any other. */
+  readonly everything: EverythingNote | null;
   readonly params: LogsParams;
   /** Changes how the lines are shown; the address follows. */
   readonly onParams: (p: Partial<LogsParams>) => void;
@@ -44,7 +49,8 @@ export interface LogLinesCardProps {
 }
 
 export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
-  const { params, onParams, state } = p;
+  const { params, onParams, state, everything } = p;
+  const { tip, on } = useTip();
   const phone = usePhone();
   // While Patterns is shown the notice is the patterns answer's (T26-049, PRF-031; #376 §4.3).
   const patterns = usePatternEntry(p.pager, params.patternBaseline);
@@ -88,16 +94,35 @@ export function LogLinesCard(p: LogLinesCardProps): JSX.Element {
   const waits = !p.idle && (p.pager === null || state === null || state.phase === 'pending');
   return (
     <section className={cx(styles['card'])} aria-labelledby="log-lines-title">
-      <header className={cx(styles['head'])}>
+      <header className={cx(styles['head'])} {...on}>
         <h2 id="log-lines-title" className={cx(styles['title'])}>
           {t('explore.logs.stream.card')}
         </h2>
+        {everything !== null && (
+          <span
+            className={cx(styles['status'])}
+            data-log-everything=""
+            data-tip={everything.others ? undefined : tl('every.hint')}
+          >
+            {tl('every.head', { label: everything.label })}
+            {everything.others && `. ${tl('every.others', { label: everything.label })}`}
+            {!everything.others && (
+              <span className={cx(styles['srOnly'])}>. {tl('every.hint')}</span>
+            )}
+          </span>
+        )}
+        <Tip tip={tip} />
         {p.status !== null && (
           <span role="status" className={cx(styles['status'])}>
             {p.status}
           </span>
         )}
       </header>
+      {everything?.without != null && (
+        <p className={cx(styles['without'])} data-log-without="">
+          {everything.without}
+        </p>
+      )}
       {completeness !== null && (
         <CompletenessNotice completeness={completeness} onNarrow={p.onNarrow} />
       )}

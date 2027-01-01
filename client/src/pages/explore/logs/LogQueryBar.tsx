@@ -51,6 +51,11 @@ export interface LogQueryBarProps {
 
   readonly modules: LogqlModules;
   readonly q: string;
+  /** What the text field follows. */
+  readonly value: string;
+  /** As of `LineTexts`. */
+  readonly place: string;
+  readonly visit: () => string;
   /** Null until the editor chunk has loaded. */
   readonly source: LogSource | null;
   readonly diagnostics: readonly Diagnostic[];
@@ -72,7 +77,12 @@ export function LogQueryBar({
   const titleId = useId();
   const statusId = useId();
   const Editor = p.modules.editor?.LogQLEditor ?? null;
-  const field = { value: p.q, onChange: p.onDraft, onRun: p.onRun, label: t('explore.logs.label') };
+  const field = {
+    value: p.value,
+    onChange: p.onDraft,
+    onRun: p.onRun,
+    label: t('explore.logs.label'),
+  };
   return (
     <section className={cx(styles['card'])} aria-labelledby={titleId} data-log-query="">
       <h2 id={titleId} className={cx(styles['srOnly'])}>
@@ -123,7 +133,13 @@ export function LogQueryBar({
           )}
         </div>
       </div>
-      <LineTexts draft={p.draft} onEdit={p.onEdit} diagnostics={p.diagnostics} />
+      <LineTexts
+        draft={p.draft}
+        onEdit={p.onEdit}
+        diagnostics={p.diagnostics}
+        place={p.place}
+        visit={p.visit}
+      />
       <div className={cx(styles['text'])}>
         <span className={cx(styles['lang'])}>{t('explore.logs.language')}</span>
         {Editor !== null && p.source !== null ? (
@@ -145,7 +161,7 @@ export function LogQueryBar({
         ) : (
           // The text itself, where the editor will have it: nothing jumps when that comes.
           <div className={cx(styles['editor'], styles['placeholder'])}>
-            {p.q === '' ? t('explore.query.loading') : p.q}
+            {p.value === '' ? t('explore.query.loading') : p.value}
           </div>
         )}
         <IconButton
