@@ -26,6 +26,12 @@ import styles from './FindPage.module.css';
 type Op = 'is' | 'isNot' | 'contains' | 'size' | 'has' | 'hasNot';
 const OPS: readonly Op[] = ['is', 'isNot', 'contains', 'size', 'has', 'hasNot'];
 
+/**
+ * An edit of the query, or what makes one of the query as it is by then: two quick presses may come before the page has drawn
+ * the first.
+ */
+export type OnEdit = (e: Edit | ((r: Reading) => Edit | null)) => void;
+
 export interface ConditionBoxProps {
   readonly scope: FindScope;
   readonly reading: Reading;
@@ -35,7 +41,7 @@ export interface ConditionBoxProps {
   readonly at: Place | null;
   /** Of which `{ … }`. */
   readonly step: number;
-  readonly onEdit: (e: Edit) => void;
+  readonly onEdit: OnEdit;
   readonly onDone: () => void;
 }
 
@@ -176,6 +182,22 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
   );
 }
 
+/** Where the condition on a field is that can be changed here: the one the box was opened for, else the first of its step. */
+function placeOf(r: Reading, step: number, field: Field, at: Place | null): Place | null {
+  if (at !== null) return at;
+  const item = (r.steps[step]?.items ?? []).findIndex(
+    (i) =>
+      i.kind === 'condition' &&
+      !i.variable &&
+      i.condition.kind !== 'first' &&
+      sameField(i.condition.field, field) &&
+      opOf(i.condition) !== null,
+  );
+  return item < 0 ? null : { step, item };
+}
+const ownOf = (c: Condition | null): readonly Value[] =>
+  c?.kind === 'is' ? c.values.filter((v): v is Value => v !== null) : [];
+
 /** How a field is compared, and with what. */
 function Values(p: {
   readonly scope: FindScope;
@@ -183,7 +205,7 @@ function Values(p: {
   readonly field: Field;
   readonly at: Place | null;
   readonly step: number;
-  readonly onEdit: (e: Edit) => void;
+  readonly onEdit: OnEdit;
   /** The condition went into a step of its own. */
   readonly onBeside: () => void;
 }): JSX.Element {
@@ -203,31 +225,24 @@ function Values(p: {
     ofFirst && by !== null ? listText(reading, by) : null,
   );
 
-  // The condition that this box is about: the one it was opened for, else the first of this field that it can change.
-  const items = reading.steps[step]?.items ?? [];
-  const found = items.findIndex(
-    (i) =>
-      i.kind === 'condition' &&
-      !i.variable &&
-      i.condition.kind !== 'first' &&
-      sameField(i.condition.field, field) &&
-      opOf(i.condition) !== null,
-  );
-  const at = p.at ?? (found < 0 ? null : { step, item: found });
+  const at = placeOf(reading, step, field, p.at);
   const now = conditionAt(reading, at);
   const [chosen, setOp] = useState<Op | null>(null);
   const op = chosen ?? opOf(now) ?? (isDuration(field) ? 'size' : 'is');
 
-  const put = (condition: Condition | null): void => {
-    if (condition === null) {
-      if (at !== null) p.onEdit({ do: 'remove', at });
-    } else if (at !== null) p.onEdit({ do: 'replace', at, condition });
-    else if (reading.steps[step] === undefined && reading.kind !== 'empty')
-      p.onEdit({ do: 'addStep', conditions: [condition] });
-    else p.onEdit({ do: 'add', condition, step });
+  /** Puts a condition, made of the one there is, in its place; null takes it out. */
+  const put = (make: (now: Condition | null) => Condition | null): void => {
+    p.onEdit((r) => {
+      const place = placeOf(r, step, field, p.at);
+      const condition = make(conditionAt(r, place));
+      if (condition === null) return place === null ? null : { do: 'remove', at: place };
+      if (place !== null) return { do: 'replace', at: place, condition };
+      if (r.steps[step] === undefined && r.kind !== 'empty')
+        return { do: 'addStep', conditions: [condition] };
+      return { do: 'add', condition, step };
+    });
   };
-  const own =
-    now?.kind === 'is' ? now.values.filter((v): v is Value => v !== null) : ([] as Value[]);
+  const own = ownOf(now);
   const isNumber = (values.data?.values ?? []).some((v) =>
     ['int', 'float', 'duration'].includes(v.type),
   );
@@ -248,10 +263,14 @@ function Values(p: {
       not,
       values: all,
     });
-    if (next === 'has' || next === 'hasNot') put(is(next === 'has', [null]));
-    // The values stay as they were ticked.
-    else if ((next === 'is' || next === 'isNot') && own.length > 0) put(is(next === 'isNot', own));
-    else if (now?.kind === 'is' && own.length === 0) put(null);
+    put((was) => {
+      if (next === 'has' || next === 'hasNot') return is(next === 'has', [null]);
+      const values = ownOf(was);
+      // The values stay as they were ticked; "is there" goes when something else is asked.
+      if (next === 'is' || next === 'isNot')
+        return values.length > 0 ? is(next === 'isNot', values) : null;
+      return was?.kind === 'is' && values.length === 0 ? null : was;
+    });
   };
   const isInside = (v: Value): boolean => {
     if (!ofFirst || op !== 'is' || !('key' in field)) return false;
@@ -265,9 +284,12 @@ function Values(p: {
       p.onEdit({ do: 'only', condition: { kind: 'is', field, not: false, values: [v] } });
       return;
     }
-    const rest = own.filter((x) => !sameValue(x, v));
-    const all = rest.length < own.length ? rest : [...own, v];
-    put(all.length === 0 ? null : { kind: 'is', field, not: op === 'isNot', values: all });
+    put((was) => {
+      const old = ownOf(was);
+      const rest = old.filter((x) => !sameValue(x, v));
+      const values = rest.length < old.length ? rest : [...old, v];
+      return values.length === 0 ? null : { kind: 'is', field, not: op === 'isNot', values };
+    });
   };
   const name = fieldWords(field);
   const above = offered.length > 1 && (
@@ -309,7 +331,7 @@ function Values(p: {
           <TextForm
             text={now?.kind === 'contains' ? now.text : ''}
             onText={(text) => {
-              put({ kind: 'contains', field, not: false, text });
+              put(() => ({ kind: 'contains', field, not: false, text }));
             }}
           />
         ) : (
@@ -317,7 +339,9 @@ function Values(p: {
             isDuration={isDuration(field)}
             field={field}
             now={now?.kind === 'range' ? now : null}
-            onRange={put}
+            onRange={(range) => {
+              put(() => range);
+            }}
           />
         )}
       </div>

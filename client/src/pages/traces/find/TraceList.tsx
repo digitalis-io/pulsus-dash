@@ -117,11 +117,6 @@ function Row(p: {
       className={cx(styles['trace'])}
       data-row={t.trace_id}
       tabIndex={p.tab}
-      aria-label={[
-        tf('traces.open', { name, ns, time: `${day}${time}` }),
-        ...(t.matched > 1 ? [tf('traces.steps', { n: count(t.matched) })] : []),
-        ...(t.failed === true ? [tf('traces.didFail')] : []),
-      ].join(', ')}
     >
       <span className={cx(styles['when'])}>
         {day !== '' && <small>{day}</small>}

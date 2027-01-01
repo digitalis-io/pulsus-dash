@@ -13,7 +13,7 @@ import { isApiError } from '../../../api/types';
 import { useApi } from '../../../app/providers';
 import type { Diagnostic } from '../../../editor/lang/types';
 import type { QueryEditorHandle } from '../../../editor/QueryEditorHost';
-import { useDraft, useDraftText } from '../../../explore/query/draft';
+import { useDraft } from '../../../explore/query/draft';
 import { PAGE_READS, ReadGate } from '../../../explore/query/readGate';
 import { useTextQuery, type SetQuery } from '../../../explore/query/useTextQuery';
 import { overQueryLimit } from '../../../explore/querySize';
@@ -45,6 +45,7 @@ import {
   uncounted,
 } from './asks';
 import { countIn, slowest, timeOf } from './bucketGrid';
+import type { OnEdit } from './ConditionBox';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
@@ -104,7 +105,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const query = useTextQuery(q, setQuery, editor, tenant, undefined, readAsked);
   const { draft, act, run: runText, undo, redo } = query;
   const isDirty = useDraft(draft, (d) => asked(d) !== q);
-  const typed = useDraftText(draft);
+  const typed = useDraft(draft, (d) => d);
   const reading = useMemo<Reading>(() => readQuery(q), [q]);
   // The chips follow what is typed.
   const drafted = useMemo<Reading>(() => readQuery(asked(typed)), [typed]);
@@ -133,9 +134,13 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [act],
   );
-  const onEdit = useCallback(
-    (e: Edit) => {
-      change((text) => apply(readQuery(text), e));
+  const onEdit = useCallback<OnEdit>(
+    (e) => {
+      change((text) => {
+        const r = readQuery(text);
+        const edit = typeof e === 'function' ? e(r) : e;
+        return edit === null ? text : apply(r, edit);
+      });
     },
     [change],
   );

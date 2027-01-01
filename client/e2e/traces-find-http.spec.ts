@@ -29,7 +29,9 @@ test.describe('e2e:traces-find-http', () => {
     const first = page.locator('[data-traces] a[data-row]').first();
     const took = (await first.locator('b').textContent()) ?? '';
     await first.click();
-    await expect(page.getByRole('heading', { level: 2 }).first()).toContainText(took);
+    await expect(page.locator('main').getByRole('heading', { level: 2 }).first()).toContainText(
+      took,
+    );
   });
 
   test('two steps of one request are found, and what can’t be counted says so', async ({

@@ -52,7 +52,9 @@ test.describe('e2e:traces-find', () => {
     await expect(page.getByText(/^all \d+, the slowest first$/)).toBeVisible();
     const took = await traces(page).first().locator('b').textContent();
     await traces(page).first().click();
-    await expect(page.getByRole('heading', { level: 2 }).first()).toContainText(`of ${took ?? ''}`);
+    await expect(page.locator('main').getByRole('heading', { level: 2 }).first()).toContainText(
+      took ?? '',
+    );
     // Back is to the same place, and its header leads there, too.
     await page.goBack();
     await expect(page.getByText(/^all \d+, the slowest first$/)).toBeVisible();

@@ -21,7 +21,7 @@ import type { Reading } from '../../../traces/query/read';
 import { ShareButton } from '../../alerts/history/ShareButton';
 import { QueryFallback } from '../../explore/QueryFallback';
 import { FAILED } from './asks';
-import { ConditionBox } from './ConditionBox';
+import { ConditionBox, type OnEdit } from './ConditionBox';
 import type { FindScope } from './useFind';
 import type { QueryModules } from './useQueryModules';
 import styles from './FindPage.module.css';
@@ -31,7 +31,7 @@ export interface QueryCardProps {
   readonly reading: Reading;
   readonly tags: TraceTags | null;
   readonly tagsFailed: boolean;
-  readonly onEdit: (e: Edit) => void;
+  readonly onEdit: OnEdit;
   /** Words, or whatever the box takes; false: nothing could be made of them. */
   readonly onTyped: (text: string) => boolean;
   readonly boxRef: Ref<HTMLInputElement>;

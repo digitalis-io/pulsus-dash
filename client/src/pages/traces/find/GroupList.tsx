@@ -91,7 +91,7 @@ export function GroupList(p: GroupListProps): JSX.Element {
 
   const title = (key: string, text: string) => (
     <li key={key}>
-      <h3>{text}</h3>
+      <h2>{text}</h2>
     </li>
   );
   const lookWords =

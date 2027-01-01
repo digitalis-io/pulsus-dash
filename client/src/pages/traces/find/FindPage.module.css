@@ -444,7 +444,7 @@
   overflow: hidden auto;
 }
 
-.groupRows h3 {
+.groupRows h2 {
   padding: var(--space-2) var(--space-2) var(--space-1);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
