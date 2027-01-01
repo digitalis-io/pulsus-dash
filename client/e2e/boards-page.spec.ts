@@ -231,6 +231,7 @@ test.describe('e2e:boards-page-folders', () => {
         await expect(mark).toHaveAttribute('data-room', step);
         await expect(more).toHaveCount(step === 'all' ? 1 : 0);
         await expect(mark).toContainText('1 ends in 8 min');
+        if (step === 'bell') await expect(mark.locator('[data-brief]')).toHaveText('8 min');
       }
     }
     await page.setViewportSize({ width: 900, height: 800 });

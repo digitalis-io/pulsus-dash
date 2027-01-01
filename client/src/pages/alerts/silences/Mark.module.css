@@ -43,6 +43,11 @@
   color: var(--section-hue-3);
 }
 
+/* In the brief form: the time until it ends. */
+.link .ends {
+  color: var(--state-text);
+}
+
 .soon {
   display: inline-flex;
   gap: var(--space-2);

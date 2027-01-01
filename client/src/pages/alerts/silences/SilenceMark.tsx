@@ -2,7 +2,8 @@
  * The mark in the header while alerts are silenced (ALR-077): how many silences hold, what is about to end, and those that can't be
  * read; and, when the silences themselves can't be read, that nobody knows, or since when. It leads to the list. The message after a save or an end is here too, since the mark is on every page. Loaded by itself,
  * after the page. The name of the page comes first in the header: where that has little room the mark leaves out its button and
- * its words, then all but the bell and its number (`useRoom`); a screen reader has the words all the same.
+ * its words, then all but the bell and its number (`useRoom`), or the time when one is about to end, with a "?" for what isn't known; a
+ * screen reader has the words all the same.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { Focusable } from 'react-aria-components';
@@ -161,6 +162,10 @@ function Mark(): JSX.Element | null {
   const soon = on.filter((s) => isSoon(s, now));
   const [first] = soon;
   const text = on.length === 0 ? ts('mark.none') : tn('mark.on', on.length);
+  const ends = left((soon.length === 1 ? first : soon.at(-1))?.window?.end);
+  // With room for the bell only: the time instead of the number when one is about to end, and "?" for what isn't known.
+  const number = on.length > 0 ? String(on.length) : '';
+  const brief = `${first === undefined ? number : ends}${unread > 0 || old !== null ? '?' : ''}`;
   return (
     <div {...box}>
       <Tooltip label={lines.join('\n')} placement="bottom end" wide>
@@ -171,12 +176,24 @@ function Mark(): JSX.Element | null {
             aria-label={old === null ? text : `${text}, ${ts('mark.old', { time: old })}`}
           >
             <Icon name="bell-off" className={cx(on.length > 0 && styles['bell'])} />
-            <span>
-              <b>{on.length === 0 ? text : on.length}</b>
-              {on.length > 0 && (
-                <span className={cx(styles['word'])}>{text.replace(/^\d+/, '')}</span>
-              )}
-            </span>
+            {room === 'bell' ? (
+              <b
+                className={cx(
+                  first !== undefined && StateEncoding.degraded.className,
+                  first !== undefined && styles['ends'],
+                )}
+                data-brief=""
+              >
+                {brief}
+              </b>
+            ) : (
+              <span>
+                <b>{on.length === 0 ? text : on.length}</b>
+                {on.length > 0 && (
+                  <span className={cx(styles['word'])}>{text.replace(/^\d+/, '')}</span>
+                )}
+              </span>
+            )}
           </Link>
         </Focusable>
       </Tooltip>
@@ -192,7 +209,7 @@ function Mark(): JSX.Element | null {
             <span className={cx(styles['word'])}>
               {tn('mark.soon', soon.length, { time: '' }).trimEnd()}{' '}
             </span>
-            {left((soon.length === 1 ? first : soon.at(-1))?.window?.end)}
+            {ends}
           </span>
           {may && room === 'all' && soon.length === 1 && (
             <Button
