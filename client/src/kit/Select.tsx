@@ -4,6 +4,7 @@
  * Options with a `group` are shown in sections under that header (consecutive options of one group
  * are one section, `role="group"` named by it); the keyboard skips the headers.
  */
+import { useId } from 'react';
 import {
   Button as AriaButton,
   FieldError,
@@ -75,6 +76,7 @@ export function Select<K extends string>({
   error,
   placeholder,
 }: SelectProps<K>) {
+  const id = useId();
   const invalid = error !== null && error !== undefined;
   const item = (o: SelectOption<K>) => (
     <ListBoxItem key={o.id} id={o.id} textValue={o.label} className={cx(styles['option'])}>
@@ -97,14 +99,19 @@ export function Select<K extends string>({
       className={cx(styles['field'])}
     >
       <Label className={cx(styles[hideLabel || isChip ? 'srOnly' : 'label'])}>{label}</Label>
-      <AriaButton className={cx(isChip ? chip : styles['trigger'], isChip && styles['chip'])}>
-        {/* The label is its name already. */}
+      <AriaButton
+        className={cx(isChip ? chip : styles['trigger'], isChip && styles['chip'])}
+        // Named as it reads: the name, then the value.
+        {...(isChip ? { 'aria-labelledby': `${id}-name ${id}-value` } : {})}
+      >
         {isChip && (
-          <span className={chipLabel} aria-hidden="true">
+          <span id={`${id}-name`} className={chipLabel}>
             {label}
           </span>
         )}
-        <SelectValue className={cx(styles['value'])} />
+        <span id={`${id}-value`} className={cx(styles['value'])}>
+          <SelectValue className={cx(styles['value'])} />
+        </span>
         <Icon name="chevron-down" />
       </AriaButton>
       <FieldError className={cx(styles['error'])}>{error}</FieldError>
