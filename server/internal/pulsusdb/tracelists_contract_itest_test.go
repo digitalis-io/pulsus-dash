@@ -3,7 +3,9 @@
 package pulsusdb
 
 import (
+	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +14,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/tracefacts"
 )
 
-// itest:traceql (T06-031): what the lists of the find page rely on, asked of a real deployment with three small reads; skipped
+// itest:traceql (T06-031): what the lists of the find page rely on, asked of a real deployment with a few small reads; skipped
 // unless DASH_CONTRACT_PULSUSDB_URL is set. No value that is answered is shown.
 func TestTraceListsContract(t *testing.T) {
 	base := os.Getenv("DASH_CONTRACT_PULSUSDB_URL")
@@ -64,4 +66,52 @@ func TestTraceListsContract(t *testing.T) {
 	if err != nil || n != len(ids) || comp.Truncated {
 		t.Errorf("%d of %d traces, %+v, %v", n, len(ids), comp, err)
 	}
+	// An attribute that some steps of a trace have and some don't: each step is counted once, those without it in groups that say so, by a
+	// missing label or by the text "nil".
+	for _, x := range found.Traces {
+		tr, err := c.Trace(ctxWithin(t, 30*time.Second), rc, TraceQuery{ID: x.TraceID, AtMs: x.StartNs / 1e6})
+		if err != nil || tr.Cut != "" {
+			t.Fatalf("a whole trace: %v", err)
+		}
+		have := map[string]int{}
+		var d TraceDetail
+		first, last := tr.Step(0).Start, int64(0)
+		for i := range tr.Len() {
+			first, last = min(first, tr.Step(i).Start), max(last, tr.Step(i).Start)
+			tr.Detail(i, &d)
+			for _, a := range d.Attrs {
+				if a.Type != 'x' && plainName.MatchString(string(tr.Key(a.Key))) {
+					have[string(tr.Key(a.Key))]++
+				}
+			}
+		}
+		keys := slices.Sorted(maps.Keys(have))
+		at := slices.IndexFunc(keys, func(k string) bool { return have[k] < tr.Len() && CheckReserved("", k) == nil })
+		if at < 0 {
+			continue
+		}
+		ns, _, err := c.TraceNumbers(ctxWithin(t, 30*time.Second), rc, TraceNumbersQuery{StartNs: first, EndNs: last + 1,
+			Query: `{ trace:id = "` + x.TraceID + `" } | count_over_time() by (span.` + keys[at] + `)`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		with, without, text := 0, 0, false
+		for _, n := range ns {
+			v, labelled := n.Label(named("span." + keys[at]))
+			if labelled && v != (TraceValue{"string", "nil"}) {
+				with += int(n.Value)
+				continue
+			}
+			without, text = without+int(n.Value), text || labelled
+		}
+		t.Logf("steps without the attribute have the text nil: %t", text)
+		if with != have[keys[at]] || without != tr.Len()-with {
+			t.Errorf("%d steps with the attribute and %d without it; the trace has %d of %d", with, without, have[keys[at]], tr.Len())
+		}
+		return
+	}
+	t.Log("no trace has an attribute on some of its steps alone")
 }
+
+// plainName is a key that needs no quotes in a query.
+var plainName = regexp.MustCompile(`^[a-z_]+(\.[a-z_]+)*$`)
