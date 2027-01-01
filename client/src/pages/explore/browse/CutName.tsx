@@ -1,5 +1,5 @@
 /** A name that gives way in its middle where it has no room, so that its end stays in sight. Its parent is a `twoParts`. */
-import type { JSX } from 'react';
+import { Fragment, type JSX } from 'react';
 import type { Piece } from '../../../explore/prom/names';
 import { Marked } from './TrayRow';
 
@@ -29,6 +29,22 @@ export function CutName({
       <span data-end="">
         <Marked pieces={end} />
       </span>
+    </>
+  );
+}
+
+/** A name with room for all of it, on several lines if it must: they end after a part of it. Its parent is a `whole`. */
+export function WholeName({ pieces }: { readonly pieces: readonly Piece[] }): JSX.Element {
+  return (
+    <>
+      {pieces.flatMap((x, i) =>
+        x.text.split(/(?<=[_:.])/).map((text, k) => (
+          <Fragment key={`${String(i)} ${String(k)}`}>
+            <Marked pieces={[{ ...x, text }]} />
+            {/[_:.]$/.test(text) && <wbr />}
+          </Fragment>
+        )),
+      )}
     </>
   );
 }
