@@ -182,6 +182,7 @@ type AuditPages func(ctx context.Context) ([]AuditView, bool, error)
 // AuditValues is what a sentence about an action needs of its diff: these members of it, and no others.
 var AuditValues = map[string][]string{
 	"user.update":             {"role", "active", "name"},
+	"service_account.update":  {"role", "active", "name"},
 	"silence.create":          {"until", "minutes"},
 	"silence.update":          {"until", "minutes"},
 	"silence.extend":          {"until", "minutes"},

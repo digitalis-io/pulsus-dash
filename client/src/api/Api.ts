@@ -74,6 +74,7 @@ import type {
   VariableValuesRequest,
   VolumeRequest,
 } from './types';
+import type { AuditApi } from './audit';
 import type { TokensApi } from './tokens';
 import type { LogFieldsApi } from './logFields';
 import type { PromBrowseApi } from './promBrowse';
@@ -180,6 +181,8 @@ export interface Api {
   savedQueries(): Promise<SavedQueriesApi>;
   /** The history of boards, loaded with its pages. */
   boardHistory(): Promise<BoardHistoryApi>;
+  /** The audit log, for administrators (#992); loaded with its page. */
+  audit(): Promise<AuditApi>;
   /** A PromQL range query on the BFF's grid (plan #62 §4.5). */
   queryRange(tenant: string, req: RangeRequest, signal?: AbortSignal): Promise<RangeResult>;
   /** A PromQL instant query. */

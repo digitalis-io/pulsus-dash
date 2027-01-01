@@ -8,6 +8,7 @@ import type { ServiceAccount, Token } from '../../api/tokens';
 import { useApi } from '../../app/providers';
 import { tk } from '../../i18n/messages.tokens';
 import { tu } from '../../i18n/messages.users';
+import { t } from '../../i18n/t';
 import { Button } from '../../kit/Button';
 import { cx } from '../../kit/cx';
 import { EmptyState } from '../../kit/EmptyState';
@@ -17,6 +18,7 @@ import { Menu, MenuItem } from '../../kit/Menu';
 import { Popover } from '../../kit/Popover';
 import { useClock, useTimeContext } from '../../state/useTimeContext';
 import pages from '../pages.module.css';
+import { useToAudit } from '../shared/useToAudit';
 import { AccountDialogs, type AccountDialog } from './AccountDialogs';
 import { useCopy } from './dialogParts';
 import { NewTokenDialog, RevokeDialog } from './TokenDialogs';
@@ -66,6 +68,7 @@ function RowMenu(p: {
 }): JSX.Element {
   const { account } = p;
   const label = tu('users.actions', { name: account.name });
+  const audit = useToAudit();
   const open = (kind: 'token' | 'edit' | 'disable' | 'enable') => (): void => {
     p.onOpen({ kind, account });
   };
@@ -82,6 +85,17 @@ function RowMenu(p: {
           <MenuItem id="edit" icon={<Icon name="pencil" />} onAction={open('edit')}>
             {tk('accounts.edit')}
           </MenuItem>
+          {audit !== null && (
+            <MenuItem
+              id="audit"
+              icon={<Icon name="scroll-text" />}
+              onAction={() => {
+                audit.go({ actor: account.id });
+              }}
+            >
+              {t('admin.audit.show')}
+            </MenuItem>
+          )}
           {account.active ? (
             <MenuItem id="disable" icon={<Icon name="pause" />} onAction={open('disable')}>
               {tk('accounts.disable')}

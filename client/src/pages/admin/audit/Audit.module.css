@@ -1,0 +1,61 @@
+/* The audit log (ENT-018): the rows are those of a board's history (`pages/shared/history`). Here only what stands in an opened one. */
+
+/* How the export goes; it takes no room while there is nothing to say. */
+.said {
+  margin: 0;
+}
+
+.said:empty {
+  position: absolute;
+}
+
+/* All below the filters; it takes the focus when what had it goes. */
+.found {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* No number before what was done. */
+.list {
+  --columns: var(--space-5) calc(var(--space-6) + var(--space-1)) 0 minmax(0, 1fr)
+    calc(var(--space-16) * 3) var(--space-12);
+  --acts: ;
+}
+
+.list .opened {
+  padding-top: var(--space-2);
+}
+
+/* Below the words of its row. */
+@container history (width >= 900px) {
+  .list .opened {
+    padding-inline-start: calc(var(--space-16) + var(--space-6) + var(--space-1));
+  }
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.about > div {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.about dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.does {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

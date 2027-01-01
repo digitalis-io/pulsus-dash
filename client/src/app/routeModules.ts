@@ -15,6 +15,7 @@ export const routeModules = {
   traces: () => import('../pages/traces/TracePages'),
   admin: () => import('../pages/admin/AdminPage'),
   users: () => import('../pages/admin/UsersPage'),
+  audit: () => import('../pages/admin/audit/AuditPage'),
   alertRules: () => import('../pages/alerts/RulesPage'),
   alertRule: () => import('../pages/alerts/RuleEditorPage'),
   alertEvent: () => import('../pages/alerts/history/EventPage'),

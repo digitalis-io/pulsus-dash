@@ -332,7 +332,10 @@ describe('unit:tokens-page, service accounts', () => {
     expect(screen.getByText('s-terraform')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'deploy' }));
     expect(row('first try')).toHaveTextContent('Revoked 15 Nov');
-    expect(screen.queryByRole('button', { name: 'Actions for first try' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for first try' }));
+    const does = (await screen.findAllByRole('menuitem')).map((m) => m.textContent);
+    expect(does).toEqual(['Show in the audit log']);
+    await user.keyboard('{Escape}');
     await user.type(screen.getByRole('searchbox', { name: 'Search service accounts' }), 'terra');
     expect(screen.getByText('1 service account')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'deploy' })).toBeNull();

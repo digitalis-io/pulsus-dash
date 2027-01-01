@@ -1,0 +1,37 @@
+/** `golden:audit` (ENT-018, #992), on the stub in both themes: the entries of every kind, one open and one withheld, and a filter that finds nothing. Chromium only (T05-005). */
+import { expect, test } from '@playwright/test';
+import { animationsDone, open } from './helpers.ts';
+
+for (const theme of ['dark', 'light'] as const)
+  for (const size of ['wide', 'phone'] as const)
+    test(`golden:audit ${size} ${theme}`, async ({ page }) => {
+      await page.setViewportSize(
+        size === 'phone' ? { width: 390, height: 1400 } : { width: 1440, height: 1000 },
+      );
+      await page.addInitScript((t) => {
+        localStorage.setItem('pulsus-dash.theme', t);
+      }, theme);
+      const shot = async (name: string): Promise<void> => {
+        await page.mouse.move(0, 0);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await animationsDone(page);
+        // What is in sight, with the filters on top: the whole list would hide them under the header.
+        await page.evaluate(() => {
+          window.scrollTo(0, 0);
+        });
+        await expect(page).toHaveScreenshot(`${name}-${size}-${theme}.png`);
+      };
+      await open(page, '/t/demo/admin/audit?from=now-30d&to=now');
+      await page
+        .getByRole('button', { name: 'Show what changed: Changed the alert rule Checkout' })
+        .first()
+        .click();
+      await expect(page.getByText('Severity: from SEV3 to SEV2')).toBeVisible();
+      await shot('list');
+      await page.getByRole('button', { name: 'Show what changed: Changed a board' }).click();
+      await expect(page.getByText('Personal area')).toBeVisible();
+      await shot('withheld');
+      await open(page, '/t/demo/admin/audit?from=now-30d&to=now&kind=secret');
+      await expect(page.getByText(/^Nobody did this/)).toBeVisible();
+      await shot('empty');
+    });

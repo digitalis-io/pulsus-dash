@@ -153,8 +153,8 @@ test.describe('e2e:tokens', () => {
     await revoke.getByRole('button', { name: 'Revoke', exact: true }).click();
     await expect(page.getByText('The token pipeline was revoked.')).toBeVisible();
     await expect(row(page, 'pipeline')).toContainText('Revoked');
-    // The menu that led there is gone.
-    await expect(page.getByRole('table', { name: 'Service accounts' })).toBeFocused();
+    // Its menu stays, for the way to the audit log.
+    await expect(page.getByRole('button', { name: 'Actions for pipeline' })).toBeFocused();
     await expect.poll(who).toBe(401);
     await program.dispose();
 

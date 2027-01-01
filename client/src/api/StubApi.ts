@@ -49,6 +49,7 @@
 import { checkBoardSpec, canonicalJson } from '../boards/spec';
 import type { StubImports } from './stub/imports';
 import type { StubContacts } from './stub/contacts';
+import type { StubAudit } from './stub/audit';
 import type { StubTokens } from './stub/tokens';
 import type { StubSilences, StubSilenceSeed } from './stub/silences';
 import type { StubUsers } from './stub/users';
@@ -545,6 +546,7 @@ export class StubApi implements Api {
   private imports: Promise<StubImports> | null = null;
   private contactsStore: Promise<StubContacts> | null = null;
   private usersStore: Promise<StubUsers> | null = null;
+  private auditStore: Promise<StubAudit> | null = null;
   private silencesStore: Promise<StubSilences> | null = null;
   private savedQueriesStore: Promise<StubSavedQueries> | null = null;
   private routingStore: Promise<StubRouting> | null = null;
@@ -1653,6 +1655,14 @@ export class StubApi implements Api {
       (m) => new m.StubUsers(this.now, this.seed.session.user.id),
     );
     return this.usersStore;
+  }
+
+  /** The stub's audit log, made up; tests replace its entries (`reset`). */
+  audit(): Promise<StubAudit> {
+    this.auditStore ??= import('./stub/audit').then(
+      (m) => new m.StubAudit(this.now, this.seed.session.user),
+    );
+    return this.auditStore;
   }
 
   /** Of the same people. */
