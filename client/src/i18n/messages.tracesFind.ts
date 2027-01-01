@@ -170,8 +170,7 @@ export const findTracesMessages = {
   'traces.slowest': 'Show the slowest',
   'traces.slowest.reading': 'Looking for the slowest…',
   'traces.slowest.failed': 'The slowest couldn’t be found.',
-  'traces.slowest.equal':
-    'The slowest can’t be told from the others: too many took about as long.',
+  'traces.slowest.equal': 'The slowest can’t be told from the others: too many took about as long.',
   'traces.reading': 'Looking for traces…',
   'traces.failed': 'The traces couldn’t be read.',
   'traces.none': 'No trace fits these conditions in this time.',

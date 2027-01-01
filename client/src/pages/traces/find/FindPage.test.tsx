@@ -192,11 +192,11 @@ describe('unit:traces-find-page', () => {
     await user.click(box.getByRole('button', { name: 'cloud.region' }));
     expect(router.state.location.search).toContain('by=resource.cloud.region');
     expect(await list().findByRole('button', { name: /^eu-west/ })).toBeInTheDocument();
-    expect(localStorage.getItem('pulsus-dash.traceSplit')).toBe('resource.cloud.region');
+    expect(localStorage.getItem('pulsus-dash.traceShown')).toBe('resource.cloud.region');
   });
 
   it('a remembered choice that tells nothing apart here gives way to what the data says', async () => {
-    localStorage.setItem('pulsus-dash.traceSplit', 'resource.hall');
+    localStorage.setItem('pulsus-dash.traceShown', 'resource.hall');
     await open();
     expect(
       await screen.findByRole('button', { name: 'List by service.name: change it' }),

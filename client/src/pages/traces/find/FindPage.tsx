@@ -184,7 +184,11 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const tags = useTags(scope);
 
   // What the list is by: as the address says, else the last choice if it tells these steps apart, else what the data says.
-  const [liked, setLiked] = useState(likedSplit);
+  const [liked, setLiked] = useState(() => {
+    const own = likedSplit();
+    // A trace may be shown by its steps; a list can't.
+    return own === 'rows' ? null : own;
+  });
   const [isTried, setTried] = useState(false);
   const [first] = useState(q);
   const [isMenuOpen, setMenuOpen] = useState(false);

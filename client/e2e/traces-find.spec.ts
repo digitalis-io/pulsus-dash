@@ -201,6 +201,40 @@ test.describe('e2e:traces-find', () => {
     await expect(page).toHaveURL(/\/traceql\/trace\/[0-9a-f]{32}/);
   });
 
+  test('the box of a chip stays when its only value is unticked, and its place is kept', async ({
+    page,
+  }) => {
+    await shown(
+      page,
+      `&q=${enc('{ name = "POST /checkout" && resource.cloud.region = "eu-west" }')}`,
+    );
+    await page.getByRole('button', { name: 'Change: cloud.region is eu-west' }).click();
+    await animationsDone(page);
+    const before = await dialog(page).boundingBox();
+    await box(page, /^eu-west/).click();
+    await expect(chips(page)).toHaveText(['name is POST /checkout']);
+    await box(page, /^us-east/).click();
+    await expect
+      .poll(() => q(page))
+      .toBe('{ name = "POST /checkout" && resource.cloud.region = "us-east" }');
+    expect(await dialog(page).boundingBox()).toEqual(before);
+    await box(page, 'Done').click();
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test('the slowest of a day with more slow requests than a search gives', async ({ page }) => {
+    const day = `from=${enc('2026-11-18T00:00:00.000Z')}&to=${enc('2026-11-18T23:59:00.000Z')}&refresh=off`;
+    const query = '{ nestedSetParent < 0 && duration < 4.2s }';
+    await open(page, `/t/demo/query/traceql?${day}&q=${enc(query)}`);
+    await page.getByRole('button', { name: 'Show the slowest' }).click();
+    const all = page.getByText(/^all \d+, the slowest first$/);
+    await expect(all).toBeVisible();
+    const said = await all.textContent();
+    await expect(traces(page).first().locator('b')).toHaveText(/^4\.(1\d|20) s$/);
+    await page.reload();
+    await expect(page.getByText(said ?? '')).toBeVisible();
+  });
+
   test('a text that is typed runs with Enter, one that is wrong is said once', async ({ page }) => {
     await shown(page);
     await page.locator('[data-find-query] .cm-content').click();
