@@ -91,7 +91,7 @@ describe('unit:table-view', () => {
     expect([v.total, v.shown]).toEqual([7, 2]);
   });
 
-  it('regex: compiled with u; an invalid or too long pattern is an error and filters nothing', () => {
+  it('regex: an invalid or too long pattern is an error and filters nothing', () => {
     const m = model();
     const ok = tableView(
       m,
@@ -108,6 +108,21 @@ describe('unit:table-view', () => {
       q({ filters: [{ field: 'host', op: 'regex', pattern: 'a'.repeat(257) }] }),
     );
     expect(long.errors[0]?.index).toBe(0);
+  });
+
+  it('regex: what isn’t known or is too much work is said, and filters nothing', () => {
+    const by = (m: ReturnType<typeof model>, pattern: string) =>
+      tableView(m, q({ filters: [{ field: 'host', op: 'regex', pattern }] }));
+    for (const pattern of ['(?=a)', '(a)\\1', '\\p{L}', '(a{100}){100}']) {
+      const v = by(model(), pattern);
+      expect([v.shown, v.errors.length]).toEqual([7, 1]);
+      expect(v.errors[0]?.message).toContain('can’t be used here');
+    }
+    const long = { ...model(), dict: model().dict.map((x) => `${x}${'a'.repeat(200_000)}`) };
+    const from = performance.now();
+    const v = by(long, '(\\w+\\s?)+(a|a)*a{100}:');
+    expect(performance.now() - from).toBeLessThan(2_000);
+    expect([v.shown, v.errors[0]?.message]).toEqual([7, expect.stringContaining('too much work')]);
   });
 
   it('cmp and between on numbers; nulls never match', () => {
