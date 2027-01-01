@@ -44,14 +44,22 @@ type listVisit struct {
 
 var listNoon = time.Date(2026, 1, 1, 14, 2, 0, 0, time.UTC)
 
+const underA = `,"matchers":[{"label":"env","op":"=","value":"a"}]`
+
 func visitLists(t *testing.T, w *listgen.World, o listgen.Options) *listVisit {
+	t.Helper()
+	return visitListsWith(t, w, o, pulsusdb.Options{})
+}
+
+func visitListsWith(t *testing.T, w *listgen.World, o listgen.Options, c pulsusdb.Options) *listVisit {
 	t.Helper()
 	v := &listVisit{t: t, scope: core.FullTenantScope(), calls: callCount{next: &http.Transport{}}}
 	v.clock.Store(listNoon.UnixMilli())
 	v.source(w, o)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { v.src.Load().ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
-	v.a = analysisServer(srv.URL, pulsusdb.Options{Transport: &v.calls, Timeouts: pulsusdb.Timeouts{Metadata: 10 * time.Second / faster}})
+	c.Transport, c.Timeouts.Metadata = &v.calls, 10*time.Second/faster
+	v.a = analysisServer(srv.URL, c)
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: srv.URL, Kind: "pulsusdb"}
 	v.a.q.d.Now = func() time.Time { return time.UnixMilli(v.clock.Load()) }
 	v.a.q.d.BoardQueries = boardQueries()
@@ -70,6 +78,11 @@ func (v *listVisit) source(w *listgen.World, o listgen.Options) {
 }
 
 func (v *listVisit) later(d time.Duration) { v.clock.Add(d.Milliseconds()) }
+
+func (v *listVisit) idle() {
+	v.t.Helper()
+	eventually(v.t, "all reads are over", func() bool { return v.calls.now.Load() == 0 && v.a.flights.waitingFor() == 0 })
+}
 
 func (v *listVisit) ask(ctx context.Context, path, body string) *httptest.ResponseRecorder {
 	rc := &core.RequestCtx{Principal: core.Principal{ID: "local", Role: "viewer"}, Scope: v.scope}
