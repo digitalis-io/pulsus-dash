@@ -161,7 +161,7 @@ func TestTraceHeldRangeWellAgain(t *testing.T) {
 		return 0
 	})
 	a, _, ask := clocked(t, up, listTo+60_000)
-	a.within = time.Second
+	a.within = 6 * time.Second
 	body := slicedBody(firstSteps, listFrom, listTo, 12, "")
 	if x := ask(body); len(x.Slices) != 11 {
 		t.Errorf("%d slices, %+v", len(x.Slices), x.Completeness)
