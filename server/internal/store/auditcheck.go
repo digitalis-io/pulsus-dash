@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 )
@@ -64,33 +66,63 @@ func (t *OrgTx) AuditFloor(ctx context.Context) (floor time.Time, err error) {
 	return floor, nil
 }
 
-// AuditHead is the hash of the last entry that was written, nil without any.
-func (t *OrgTx) AuditHead(ctx context.Context) (hash []byte, err error) {
-	if err := t.tx.QueryRow(ctx, "SELECT (SELECT last_hash FROM audit_chain_heads WHERE org_id = $1)", pgUUID(t.org)).Scan(&hash); err != nil {
-		return nil, fmt.Errorf("store: audit head: %w", err)
-	}
-	return hash, nil
+// AuditHead is the head of the log: the hash of the last entry that was written, nil without any, when that was, and when the first one of the new form was (zero: none was).
+type AuditHead struct {
+	Hash         []byte
+	At, NewSince time.Time
 }
 
-// AuditBefore is the hash of the last entry before a time (zero: of all), and that of the last one that was written; nil for none. Hidden entries count, and one that was dropped by its cut. It is the only
-// read that looks below the floor, and nothing but a hash comes out. It takes a transaction of its own, which waits for a drop of months: in the snapshot of the check the cut could be older than what is left.
-func (d *Db) AuditBefore(ctx context.Context, org core.OrgID, at time.Time) (before, head []byte, err error) {
-	err = d.Tx(ctx, org, func(ctx context.Context, t *OrgTx) error {
+// AuditHead reads it.
+func (t *OrgTx) AuditHead(ctx context.Context) (h AuditHead, err error) {
+	var since *time.Time
+	err = t.tx.QueryRow(ctx, "SELECT last_hash, last_at, new_since FROM audit_chain_heads WHERE org_id = $1", pgUUID(t.org)).Scan(&h.Hash, &h.At, &since)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return h, fmt.Errorf("store: audit head: %w", err)
+	}
+	if since != nil {
+		h.NewSince = *since
+	}
+	return h, nil
+}
+
+// AuditBefore is what comes before a time: the last entry, or the cut if none is left there. Hash is nil if there is neither.
+type AuditBefore struct {
+	Hash  []byte
+	At    time.Time
+	Cut   bool
+	Head  AuditHead
+	Floor time.Time
+}
+
+// AuditBefore reads what comes before a time (zero: all). Hidden entries count, and one that was dropped by its cut. It is the only
+// read that looks below the floor, and nothing but a hash and its time comes out. It takes a transaction of its own, which waits for a drop of months: in the snapshot of the check the cut could be older than what is left.
+func (d *Db) AuditBefore(ctx context.Context, org core.OrgID, at time.Time) (out AuditBefore, err error) {
+	err = d.Tx(ctx, org, func(ctx context.Context, t *OrgTx) (err error) {
 		if err := t.SetStatementTimeout(ctx, AuditReadTimeout); err != nil {
 			return err
 		}
+		if out.Floor, err = t.AuditFloor(ctx); err != nil {
+			return err
+		}
 		if _, err := t.tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(8103502347670585347), set_config('pulsus.floor.audit', '-infinity', true)"); err != nil {
+			return err
+		}
+		if out.Head, err = t.AuditHead(ctx); err != nil {
 			return err
 		}
 		var to *time.Time
 		if !at.IsZero() {
 			to = &at
 		}
-		return t.tx.QueryRow(ctx, `SELECT coalesce((SELECT hash FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at < coalesce($3, 'infinity'::timestamptz) ORDER BY at DESC, id DESC LIMIT 1),
-			(SELECT hash FROM audit_chain_cuts WHERE org_id = $1)), (SELECT last_hash FROM audit_chain_heads WHERE org_id = $1)`, pgUUID(t.org), auditClass, to).Scan(&before, &head)
+		err = t.tx.QueryRow(ctx, `SELECT * FROM ((SELECT hash, at, false FROM audit_events WHERE org_id = $1 AND rclass = $2 AND at < coalesce($3, 'infinity'::timestamptz) ORDER BY at DESC, id DESC LIMIT 1)
+			UNION ALL SELECT hash, at, true FROM audit_chain_cuts WHERE org_id = $1) b (hash, at, cut) ORDER BY cut LIMIT 1`, pgUUID(t.org), auditClass, to).Scan(&out.Hash, &out.At, &out.Cut)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
 	})
 	if err != nil {
-		return nil, nil, fmt.Errorf("store: audit before: %w", err)
+		return AuditBefore{}, fmt.Errorf("store: audit before: %w", err)
 	}
-	return before, head, nil
+	return out, nil
 }

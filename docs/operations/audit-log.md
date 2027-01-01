@@ -74,8 +74,8 @@ Backups have what the database had when they were made.
 
 ## `audit_chain_broken`
 
-Somebody checked the log, and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). The application can't do that, as it may only add entries; whoever owns the database can. Compare that entry with
-a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same.
+Somebody checked the log, and it isn't as it was written: `why` is `changed`, `gap` or `end`, and `entry` is where ([what they mean](../api/audit-log.md#is-it-as-it-was-written)). Whoever owns the database can do that. The application's own role can't change or remove an entry, but it writes the end of the log (`audit_chain_heads`), so somebody with its password can make a sound log look broken: an `end`, or a `gap`
+once the next entry is written. Compare that entry with a backup. A database that was restored in part, `audit_events` without `audit_chain_heads` and `audit_chain_cuts` of the same moment, looks the same. So does a log that lost months too early, by a clock of the database that was ahead: a `gap` at the oldest entry.
 
 `audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
 without new ones no change could be saved.

@@ -5737,11 +5737,13 @@ export interface components {
         AuditCheckRequest: {
             /** @description next of the part before; absent: from the oldest entry */
             after?: string;
+            /** @description A hash that an earlier check gave and somebody kept: expected says which entry has it */
+            expect?: string;
         };
         AuditCheck: {
             /**
              * Format: int64
-             * @description How many entries of this part are as they were written, up to the first fault
+             * @description How many entries of this part there are up to the first fault. All are as they were written, but for those in unclear
              */
             checked: number;
             /**
@@ -5757,13 +5759,28 @@ export interface components {
             /** @description The log goes on: send this as after. Absent when the check is done */
             next?: string;
             /**
-             * @description Of a part from the oldest entry. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
+             * @description Of a part from the oldest entry; one that was asked for with after begins there too if that is too old by now, and counts anew. first: it is the very first of the log. continues: it follows on from the last one that is too old to be kept
              * @enum {string}
              */
             start?: "first" | "continues";
             /** @description The hash of the last of them, in hex. Noted somewhere else, it shows later whether the log was written anew */
             hash?: string;
+            /** @description The id of the entry that has the hash expect; absent if none of this part has it */
+            expected?: string;
+            /** @description Entries of a release before whose hash doesn't fit what they say, which may be only because a number was sent in another spelling than the database keeps: nobody can tell whether they are as they were written. Absent for none */
+            unclear?: components["schemas"]["AuditSome"];
+            /** @description Entries with a hash as the release before wrote it, more than 7 days after this one began to write. Right if that release ran then; else somebody put them in or changed them. Absent for none */
+            late?: components["schemas"]["AuditSome"];
             broken?: components["schemas"]["AuditBreak"];
+        };
+        AuditSome: {
+            /**
+             * Format: int64
+             * @description How many in this part
+             */
+            count: number;
+            /** @description The first 20 of them */
+            ids: string[];
         };
         /** @description The first fault; absent if there is none. What comes after it was not looked at */
         AuditBreak: {
@@ -14917,7 +14934,7 @@ export interface operations {
                     "application/json": components["schemas"]["AuditCheck"];
                 };
             };
-            /** @description Another body (audit.check.invalid), or no entry has the id after (/after audit.after.invalid): check from the beginning */
+            /** @description Another body (audit.check.invalid), an expect that is no hash (/expect audit.expect.invalid), or no entry has the id after (/after audit.after.invalid): check from the beginning */
             400: {
                 headers: {
                     [name: string]: unknown;

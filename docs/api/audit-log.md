@@ -134,7 +134,7 @@ api -X POST "$PULSUSIX/api/dash/v1/audit/check"
 {"checked": 1234, "from": "2026-01-01T00:00:00.123456Z", "to": "2026-12-27T09:00:00.123456Z", "start": "first", "hash": "5f0c…"}
 ```
 
-- **While `next` is there** the log goes on: ask again with `{"after": "<next>"}`. Without `next` and `broken` all of it is as it was written. What is written meanwhile is no fault.
+- **While `next` is there** the log goes on: ask again with `{"after": "<next>"}`. Without `next`, `broken`, `unclear` and `late` all of it is as it was written. What is written meanwhile is no fault.
 - **`broken`** is the first fault, and nothing after it was looked at:
 
 | `why` | What happened |
@@ -143,8 +143,29 @@ api -X POST "$PULSUSIX/api/dash/v1/audit/check"
 | `gap` | Between `after` and `id` something is missing, or one of the two was put in. Without `after`, what came before the oldest is missing |
 | `end` | The newest are missing, or some were put in at the end. `id` is the last one there |
 
-- **`start`** is `first` if the oldest is the very first entry, and `continues` if it follows on from one that is [too old to be kept](#how-long-it-is-kept).
-- **It can't find** somebody who owns the database and writes all hashes anew, or takes the newest entries away and sets the log's end back. Note `hash` with the `id` of that time somewhere else: if the entry is gone later, or its log no longer leads to that hash, somebody did.
+- **`start`** is `first` if the oldest is the very first entry, and `continues` if it follows on from one that is [too old to be kept](#how-long-it-is-kept). If a later part has it too, the entry to go on after has become too old meanwhile: that part begins anew, so count from there.
+- **`unclear`** has a `count`, and the `ids` of the first 20: nobody can tell whether these entries are as they were written. A release before kept the hash of numbers as they were sent, and the database writes some in another way: `1e-9` as `0.000000001`. The check tries the usual spellings.
+  If none fits, either a number was sent in another one, or somebody changed the entry. The check goes on behind it. Entries of this release are never unclear.
+- **`late`** has entries with a hash as the release before wrote it, more than 7 days after this one began to write. If a server of that release ran at that time, it is right. If none did, somebody put them in or changed them.
+
+### Is it still the same log?
+
+The check can't find somebody who owns the database and makes the rest fit: who writes all later hashes anew, takes the newest entries away and sets the log's end back, takes the oldest away and writes down a false beginning, or empties it with all that says it ever had entries.
+**So keep `hash` and `to` of the last part somewhere else**, and ask for it later:
+
+```sh
+HASH=$(api -X POST "$PULSUSIX/api/dash/v1/audit/check" | jq -r .hash)
+api -X POST "$PULSUSIX/api/dash/v1/audit/check" -d "{\"expect\": \"$HASH\"}" | jq '{broken, found: (.expected != null)}'
+```
+
+```json
+{"broken": null, "found": true}
+```
+
+`expected` is the `id` of the entry that has the hash, in the part that it is in: send `expect` with each part. Then all up to it is as it was that day. If no part has it, its entry is gone: because it is [too old](#how-long-it-is-kept) by now, or because the log was cut off or written anew. The time `to` that you kept tells which.
+
+Three things no hash shows: a change in an entry that is hidden as too old, entries that the owner of the database hides by a policy of its own, and one that somebody with the application's own password added in the right way.
+
 - It leaves no entry. Each server runs one check at a time; another one gets a 429 with `Retry-After`.
 
 ## Actions
@@ -221,6 +242,7 @@ api "$PULSUSIX/api/dash/v1/retention" | jq '.domains[] | select(.domain == "audi
 | 403 | `cross_origin` | The page of another site asked for an export |
 | 404 | | No entry has this id, or it is older than the log is kept |
 | 429 | `audit.export.busy` | Another export is running on this server: try again after `Retry-After` seconds |
-| 400 | `audit.check.invalid` | The body of a check is something else than `after` |
+| 400 | `audit.check.invalid` | The body of a check has something else than `after` and `expect` |
+| 400 | `audit.expect.invalid` | `expect` isn't a hash: 64 digits in hex |
 | 429 | `audit.check.busy` | Another check is running on this server |
 | 503 | `audit.slow` | It took more than 5 seconds: ask for a shorter time |

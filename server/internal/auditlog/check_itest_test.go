@@ -106,6 +106,13 @@ func TestAuditCheck(t *testing.T) {
 				if i > 0 {
 					b.After = at[i-1]
 				}
+				// With another hash, and a number, it could be of a release before; but what follows shows that it isn't.
+				switch {
+				case i == 5 && strings.HasPrefix(col, "hash"):
+					b = core.AuditBreak{Why: gap, At: at[6], After: at[5]}
+				case i == 8 && strings.HasPrefix(col, "hash"):
+					b = core.AuditBreak{Why: end, At: at[8]}
+				}
 				faults = append(faults, fault{fmt.Sprintf("%s of %d", col, i), func() { exec(set+col+one, at[i]) }, b})
 			}
 		}
