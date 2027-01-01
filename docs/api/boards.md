@@ -126,6 +126,34 @@ today's rules refuse it (`invalid`); comparing it is refused with 409 and the re
 
 The history of a deleted board is there too, for the role `editor`.
 
+### Restore a version
+
+Ask first what it would do. `rules` has the alert rules that would lose their panel, or differ from it afterwards:
+
+```sh
+api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions/1/restore" | jq '{same, private, changes: .changes.items, rules}'
+```
+
+```json
+{"same": false, "private": false, "changes": [{"what": "title", "did": "changed", "from": "Checkout and payments", "to": "Checkout"}], "rules": {"items": [], "hidden": false}}
+```
+
+Then restore it. It is saved as a new version, and the ones between stay in the history:
+
+```sh
+ETAG=$(api "$PULSUSIX/api/dash/v1/boards/$BOARD" | jq .etag)
+api "$PULSUSIX/api/dash/v1/boards/$BOARD/versions/1/restore" -H "If-Match: $ETAG" \
+  -H 'Content-Type: application/json' -d '{"message": "Back to the old title"}' |
+  jq '{changed, version: .board.version, title: .board.title}'
+```
+
+```json
+{"changed": true, "version": 3, "title": "Checkout"}
+```
+
+- **You may send it again** when you got no answer: once the board is as the version, you get `"changed": false` and no other version, whatever `If-Match` says.
+- 409 with `current` means that somebody saved meanwhile, as in [Change a board](#change-a-board). With a reason in `hint`: `version_unreadable`, or `private` for a version from your Personal area on a shared board. Everyone would see it, so it needs `"showPrivate": true`.
+
 ## Folders
 
 One request answers all folders, and where each board is:
@@ -201,6 +229,26 @@ api -X DELETE "$PULSUSIX/api/dash/v1/folders/$FOLDER?ifEmpty=true"
 
 Deleting a folder deletes nothing in it: its boards and folders move up to the folder above. The answer
 counts them. With `ifEmpty=true` a folder with something in it stays: 409 with the reason `not_empty`. Alert rules count too, also those that you can't read.
+
+### Bring a deleted board back
+
+The last deleted board comes first. `q=` finds a part of the title:
+
+```sh
+api "$PULSUSIX/api/dash/v1/deleted-boards?limit=1" | jq '.items[] | {title, place, folderGone, linkTaken, by: .deletedBy.name}'
+api "$PULSUSIX/api/dash/v1/deleted-boards/$BOARD/restore" -H 'Content-Type: application/json' -d '{}' |
+  jq '{changed, title, version, folder, linkTaken}'
+```
+
+```json
+{"changed": true, "title": "Checkout", "version": 3, "folder": "root", "linkTaken": false}
+```
+
+- It comes back with its versions, its stars and its links to alert rules, into the folder it was in. When that folder was deleted too, `folderGone` says so beforehand, and the board comes into the one around it.
+- `"folder": "…"` puts it into another folder of the same area. `root` and `personal` are the tops of the two.
+- **Sent again** it answers with `"changed": false`. A board that isn't deleted is refused: 409 with the reason `not_deleted`.
+- When another board has its `uid` by now, `linkTaken` is `true`, and the board has a new `uid`, by which the list has it and by which you bring it back.
+- What somebody deleted in their Personal area only they can find.
 
 ## Import dashboard files
 

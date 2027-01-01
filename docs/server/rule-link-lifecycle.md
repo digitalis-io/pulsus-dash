@@ -50,16 +50,26 @@ isn't linked to its successor by that, even if a panel has the same id:
 - A link made after the deletion, or to a uid that no board had yet, is meant for the board to come and binds when that is created. So the order
   in which a program makes its boards and rules doesn't matter. The same holds for a rule that came back after the deletion.
 
-`TestOwnUIDLinks`, `TestOwnUIDLinksOfRestoredRule`, `TestOwnUIDLinkBesideDelete`, `TestOwnUIDLinksDeletedBefore`.
+### A board that comes back
+
+When a deleted board is [brought back](boards-api.md#deleted-boards), the marked links of its uid that were made for it (`board_gone_id`) lose their mark, under the board's link lock, and the rows are recomputed: they are in sync again if nothing
+changed meanwhile, also when their rule was saved in between. Links of another board that had the uid before stay marked. Of a link marked without a board, by an older server, nobody knows whose it was; it counts as the returning
+board's only if the audit log has no `board.uid.free` of the uid, so if there never was another board.
+
+If the uid was given away, the board comes back under another one and its rules stay `unlinked` · `boardDeleted`: their links name the old uid, which is another board's.
+
+`TestBoardUndeleteLinks`, `TestOwnUIDLinks`, `TestOwnUIDLinksOfRestoredRule`, `TestOwnUIDLinkBesideDelete`, `TestOwnUIDLinksDeletedBefore`.
 
 ## When rows are recomputed
 
 | Writer | What it does |
 |---|---|
 | Rule create, save, detach, pin, re-sync, delete | Rewrites the rule's rows (`linkstate.RuleRows`), each evaluated against its board's head; a delete deletes them |
-| Board create, save that moves the head, delete | Recomputes every row of the board (`linkstate.RecomputeBoard`) after the head moved: no audit event, no notification (no rule changes, T16-030) |
+| Board create, save or restore that moves the head, delete, return | Recomputes every row of the board (`linkstate.RecomputeBoard`) after the head moved: no audit event, no notification (no rule changes, T16-030) |
 | Pin to a new panel | Saves the board as version n+1, then recomputes the board's other rows |
 | The sweeper | Recomputes a board whose rows' checked head is not its committed head |
+
+`linkstate.Preview` says what a board that isn't saved would do to its links, for the [preview of a restore](boards-api.md#restoring-a-version). It writes nothing and takes no lock.
 
 A save of an unchanged board, a 409 and a version restore that saves nothing recompute nothing; a
 version restore is a save. A duplicated board or panel gets new uids and panel ids, so it has no
@@ -75,7 +85,7 @@ its uid, which no row lock can (there is no board row yet).
 | Writer | 1 | 2 | 3 | 4 |
 |---|---|---|---|---|
 | Rule writes (delete included) | the rule's row (`LockRule`; none on create) | a pin to a new panel: the board's row (`LockBoard`) | `LockLinkBoards(S)` | rewrite the rule's rows |
-| Board save, delete, create; the sweeper | the board's row (create: its insert; sweeper: none) | — | `LockLinkBoards([uid])` | `SetLinkStates` |
+| Board save, delete, return, create; the sweeper | the board's row (create: its insert; return: after its folder; sweeper: none) | — | `LockLinkBoards([uid])` | `SetLinkStates` |
 
 S is the rule's boards: create, the new links' boards; save, the head's and the new links'; detach,
 re-sync and delete, the head's (a link not on the head is 404 first); pin, the head's and the

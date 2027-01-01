@@ -1574,8 +1574,8 @@ indexes. Nothing is filled in, so for a board that was deleted before nobody is 
 |---|---|
 | `board_versions.changes` | What the version changed: `{"v": 1, "items": […], "more": 0}`, with `v` the number of the rules. Null for the first version, and for one written before or by an older server |
 | `board_versions.private` | Written in the Personal area of a person. Null: nobody said, before this migration or by an older server |
-| `board_versions.restored_from` | The version that a restore took. Nothing writes it yet |
-| `board_events` | One row for each `move`, `delete` and `undelete` of a board: the version and the uid it had, when, who, `private`, the areas, and for a folder in Shared its id and the titles on the way to it from the top (`{}` for the top itself). `shared_version` is the board's when it left Shared. `undelete` has no writer yet |
+| `board_versions.restored_from` | The version that a restore took. Null for any other version |
+| `board_events` | One row for each `move`, `delete` and `undelete` of a board: the version and the uid it had, when, who, `private`, the areas, and for a folder in Shared its id and the titles on the way to it from the top (`{}` for the top itself). `shared_version` is the board's when it left Shared. |
 | `boards.delete_event` | The event of this deletion. Null for a live board, and for one that an older server or the deletion of a leaver's area deleted |
 | `alert_rule_links.board_gone_id` | The deleted board that a marked link was made for. Null when nobody knows |
 | `boards_deleted` | Index `(org_id, deleted_at DESC, id)` of the deleted boards |
