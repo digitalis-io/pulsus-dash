@@ -3,53 +3,28 @@
  * button in the first head, a double click on the edge or Enter show every name whole. While they are whole, the column gets
  * wider for longer names that come into sight, and never narrower by itself. The results keep half of the page.
  */
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-  type ReactNode,
-} from 'react';
+import { useEffect, useLayoutEffect, useRef, type JSX, type ReactNode } from 'react';
 import { t } from '../../../i18n/t';
 import { cx } from '../../../kit/cx';
 import { WidthEdge } from '../../../kit/WidthEdge';
-import {
-  clampWidth,
-  readWidth,
-  shownWidth,
-  switchedWidth,
-  WIDTH_MAX,
-  WIDTH_MIN,
-  writeWidth,
-  type WidthState,
-} from '../../../kit/widths';
-import { safeStorage } from '../../../theme/theme';
+import { clampWidth, shownWidth, WIDTH_MAX, WIDTH_MIN } from '../../../kit/widths';
 import styles from './frame.module.css';
-import { LISTS_KEY, LISTS_USUAL, NamesSwitchContext, widthOfLists } from './listsWidth';
-
-const read = (): WidthState => readWidth(safeStorage(), LISTS_KEY, LISTS_USUAL);
+import {
+  forgetListsWidth,
+  setListsWidth,
+  switchNames,
+  useListsWidth,
+  widthOfLists,
+} from './listsWidth';
 
 export function ListsColumn(p: {
   readonly label: string;
   readonly children: ReactNode;
 }): JSX.Element {
-  const [width, setWidth] = useState(read);
+  const width = useListsWidth();
   const lists = useRef<HTMLElement>(null);
   const isWhole = width.fit !== null;
   const shown = shownWidth(width);
-
-  const change = useCallback((next: WidthState): void => {
-    writeWidth(safeStorage(), LISTS_KEY, next);
-    setWidth(next);
-  }, []);
-  const flip = useCallback((): void => {
-    const el = lists.current;
-    if (el !== null) change(switchedWidth(width, widthOfLists(el), LISTS_USUAL));
-  }, [change, width]);
-  const names = useMemo(() => ({ isWhole, flip }), [isWhole, flip]);
 
   useLayoutEffect(() => {
     lists.current?.style.setProperty('--lists-width', String(shown));
@@ -63,12 +38,7 @@ export function ListsColumn(p: {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const need = widthOfLists(el);
-        setWidth((w) => {
-          if (w.fit === null || need <= w.fit) return w;
-          const next = { own: w.own, fit: need };
-          writeWidth(safeStorage(), LISTS_KEY, next);
-          return next;
-        });
+        if (need > shown) setListsWidth({ own: width.own, fit: need });
       });
     };
     grow();
@@ -78,11 +48,11 @@ export function ListsColumn(p: {
       cancelAnimationFrame(frame);
       rows.disconnect();
     };
-  }, [isWhole]);
+  }, [isWhole, shown, width.own]);
 
   return (
     <aside ref={lists} className={cx(styles['left'])} aria-label={p.label}>
-      <NamesSwitchContext value={names}>{p.children}</NamesSwitchContext>
+      {p.children}
       <WidthEdge
         isBeside
         label={t('explore.listsWidth')}
@@ -90,18 +60,18 @@ export function ListsColumn(p: {
         min={WIDTH_MIN}
         max={WIDTH_MAX}
         of={(e) => e.closest('aside')}
-        onSwitch={flip}
+        onSwitch={() => {
+          switchNames(lists.current);
+        }}
         onDrag={(px) => {
-          setWidth({ own: clampWidth(px), fit: null });
+          setListsWidth({ own: clampWidth(px), fit: null }, false);
         }}
         onDrop={(px) => {
-          if (px !== null) change({ own: clampWidth(px), fit: null });
+          if (px !== null) setListsWidth({ own: clampWidth(px), fit: null });
         }}
-        onCancel={() => {
-          setWidth(read());
-        }}
+        onCancel={forgetListsWidth}
         onKey={(px) => {
-          change({ own: clampWidth(px), fit: null });
+          setListsWidth({ own: clampWidth(px), fit: null });
         }}
       />
     </aside>
