@@ -14,6 +14,7 @@ import { ShareButton } from '../../alerts/history/ShareButton';
 import { askedOf } from './asks';
 import type { MapData } from './boxes';
 import type { Said } from './said';
+import { MAYBE } from './Stage';
 import type { MapAnswer } from './useMap';
 import { saidWords } from './words';
 import styles from './MapPage.module.css';
@@ -57,7 +58,7 @@ export function Head(p: {
         <h2 aria-live="polite">
           {state !== null && !p.isOld && (
             <i className={cx(styles['mark'], StateEncoding[state].className)} aria-hidden="true">
-              {StateEncoding[state].glyph}
+              {said.t === 'look' && said.box.look === 'untold' ? MAYBE : StateEncoding[state].glyph}
             </i>
           )}
           {p.isOld ? tm('said.old') : saidWords(said, p.by)}
