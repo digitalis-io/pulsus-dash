@@ -710,14 +710,18 @@ export class Matcher implements Finder {
   /** Goes on from a state to all that are reached without a letter, the better way first. */
   #add(ways: Ways, from: number, text: string, at: number, begin: Trail, budget: Budget): void {
     const { states, trails } = this.#later;
+    const all = this.#states;
+    const seen = this.#seen;
+    const turn = this.#turn;
     let n = 0;
     let k = from;
     let trail = begin;
+    let steps = 0;
     for (;;) {
-      budget.left--;
-      if (this.#seen[k] !== this.#turn) {
-        this.#seen[k] = this.#turn;
-        const s = this.#states[k] as State;
+      steps++;
+      if (seen[k] !== turn) {
+        seen[k] = turn;
+        const s = all[k] as State;
         if (s.letters !== null || s.to < 0) {
           ways.states[ways.n] = k;
           ways.trails[ways.n++] = trail;
@@ -731,10 +735,11 @@ export class Matcher implements Finder {
           continue;
         }
       }
-      if (n === 0) return;
+      if (n === 0) break;
       k = states[--n] as number;
       trail = trails[n] as Trail;
     }
+    budget.left -= steps;
   }
 
   /** The first match from a place on, in the letters before another; `any`: or a worse one; `whole`: only one of all letters. */
@@ -746,6 +751,7 @@ export class Matcher implements Finder {
     want?: 'any' | 'whole',
   ): Found | null {
     const isWhole = want === 'whole';
+    const all = this.#states;
     let found: Found | null = null;
     this.#now.n = 0;
     this.#goOn();
@@ -762,7 +768,8 @@ export class Matcher implements Finder {
       next.n = 0;
       this.#goOn();
       // The cases of a letter are worked out once for all states.
-      let [low, up] = [c, c];
+      let low = c;
+      let up = c;
       if (c > 127 && this.#anyCase && now.n > 0) {
         low = plain(c);
         up = cased(low, 'toUpperCase');
@@ -771,7 +778,7 @@ export class Matcher implements Finder {
       const then = at + (c > 0xffff ? 2 : 1);
       for (let i = 0; i < now.n; i++) {
         budget.left--;
-        const s = this.#states[now.states[i] as number] as State;
+        const s = all[now.states[i] as number] as State;
         const trail = now.trails[i] as Trail;
         if (s.letters === null) {
           if (isWhole && at < to) continue;
