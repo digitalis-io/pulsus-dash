@@ -7,6 +7,7 @@
  * query over another.
  */
 import type { SavedParam } from '../../state/savedParam';
+import { States } from '../saved/states';
 
 /** Steps kept of a visit. */
 const MOST = 200;
@@ -25,11 +26,12 @@ export class Steps {
   #at = 0;
   /** Runs of this page that the address hasn't shown yet, as they were written into it. */
   #sent: Step[] = [];
-  /** What a change made on this page made of a state: `<uid>.<etag>` and the etag after it. */
-  readonly #became = new Map<string, string>();
+  /** What one's own changes have made of a state, also those of a visit before. */
+  readonly #states: States;
   readonly #listeners = new Set<() => void>();
 
-  constructor(text: string, name: SavedParam | null = null) {
+  constructor(text: string, name: SavedParam | null = null, states = new States()) {
+    this.#states = states;
     this.#all = [{ text, name }];
   }
 
@@ -50,16 +52,13 @@ export class Steps {
   }
 
   /**
-   * The saved query that it is of, with the state that a change of it must be sent with: that which was opened, or what this
-   * page's own changes have made of that. Never one that was only read later, which may be somebody else's.
+   * The saved query that it is of, with the state that a change of it must be sent with: that which was opened, or what
+   * one's own changes have made of that. Never one that was only read later, which may be somebody else's.
    */
   get name(): SavedParam | null {
     const { name } = this.#here;
-    if (name === null) return null;
-    let { etag } = name;
-    for (let next = etag; next !== null; next = this.#became.get(`${name.uid}.${next}`) ?? null)
-      etag = next;
-    return { uid: name.uid, etag };
+    if (name?.etag == null) return name;
+    return { uid: name.uid, etag: this.#states.latest(name.uid, name.etag) };
   }
 
   /** Which of them it is at, for as long as none is new. */
@@ -92,7 +91,7 @@ export class Steps {
 
   /** A change of `uid` that was sent with the state `sent` has made `got` of it. */
   became(uid: string, sent: string, got: string): void {
-    if (sent !== got) this.#became.set(`${uid}.${sent}`, got);
+    this.#states.became(uid, sent, got);
   }
 
   /** A new query, of the saved one before unless told otherwise; false when it is the one that runs already. */

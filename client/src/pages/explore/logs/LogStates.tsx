@@ -334,11 +334,12 @@ export function NoLines({
   const remove = (primary: boolean, f: Filter) => (
     <Button
       {...(primary ? { variant: 'primary' } : {})}
+      className={cx(styles['long'])}
       onPress={() => {
         onChange(f.without);
       }}
     >
-      {tl('none.remove', { words: quoted(f.chip.words) })}
+      <span>{tl('none.remove', { words: quoted(f.chip.words) })}</span>
     </Button>
   );
   const said = (): string => {
