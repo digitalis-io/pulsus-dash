@@ -7,21 +7,27 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCan } from '../../../app/can';
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Input, SearchField } from 'react-aria-components';
 import { Link } from 'react-router';
 import type { ContactPointSummary } from '../../../api/types';
 import { ROLES } from '../../../alerts/contacts/draft';
 import { kindLabel } from '../../../alerts/contacts/kinds';
 import { tc } from '../../../alerts/contacts/t';
+import { HUES } from '../../../alerts/hues';
 import { healthMark, markedNames } from '../../../alerts/contacts/week';
 import { useApi } from '../../../app/providers';
 import { preloadRoute } from '../../../app/routeModules';
 import { formatDate, formatMoment, formatTime } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
+import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
+import { ButtonLink } from '../../../kit/ButtonLink';
 import { cx } from '../../../kit/cx';
+import { EmptyState } from '../../../kit/EmptyState';
 import { Icon } from '../../../kit/Icon';
 import { inTextField } from '../../../kit/inTextField';
+import { Section } from '../../../kit/Section';
+import { listTable } from '../../../kit/table';
+import { FilterField } from '../../../shell/tree/FilterField';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { useContactSearch } from '../../../state/contactListParams';
@@ -35,6 +41,8 @@ import { relativeTime } from '../shared/relativeTime';
 import { useContactPoints } from '../shared/useContactPoints';
 import { routesText } from '../shared/UsedByList';
 import styles from './Contacts.module.css';
+
+const NOTHING = (): void => undefined;
 
 /** The rows shown at first, and the most each Show more adds. */
 const PAGE = 100;
@@ -131,15 +139,10 @@ export function ContactPointsPage(): JSX.Element {
   };
   const mayWrite = useCan('alert.contact.write');
   const add = mayWrite && (
-    <Link
-      to={to('new')}
-      className={cx(styles['primaryLink'])}
-      onPointerEnter={preload}
-      onFocus={preload}
-    >
+    <ButtonLink variant="primary" to={to('new')} onPointerEnter={preload} onFocus={preload}>
       <Icon name="plus" />
       {tc('contacts.list.add')}
-    </Link>
+    </ButtonLink>
   );
 
   const items = list.data?.items ?? [];
@@ -234,22 +237,35 @@ export function ContactPointsPage(): JSX.Element {
     );
   } else if (items.length === 0) {
     body = (
-      <section className={cx(styles['empty'])}>
-        <span className={cx(styles['emptyMark'])} aria-hidden="true">
-          <Icon name="send" />
-        </span>
-        <h2 className={cx(styles['emptyTitle'])}>{tc('contacts.list.empty')}</h2>
-        <p className={cx(styles['emptyBody'])}>{tc('contacts.list.emptyBody')}</p>
-        {add}
-      </section>
+      <EmptyState title={tc('contacts.list.empty')}>
+        <p className={cx(pages['muted'])}>{tc('contacts.list.emptyBody')}</p>
+      </EmptyState>
     );
   } else if (found.length === 0) {
-    body = <p className={cx(pages['muted'])}>{tc('contacts.list.none', { q: text.trim() })}</p>;
+    body = (
+      <div role="status">
+        <EmptyState title={tc('contacts.list.none', { q: text.trim() })} />
+      </div>
+    );
   } else {
     const left = Math.min(PAGE, found.length - shown);
     body = (
-      <>
-        <table className={cx(styles['table'])} aria-label={tc('contacts.title')}>
+      <Section
+        hue={HUES.points}
+        title={tc('contacts.title')}
+        isPadded
+        count={
+          <span role="status">
+            <span aria-hidden="true">{found.length}</span>
+            <span className={cx(styles['srOnly'])}>
+              {found.length === 1
+                ? tc('contacts.list.countOne')
+                : tc('contacts.list.count', { n: found.length })}
+            </span>
+          </span>
+        }
+      >
+        <table className={cx(listTable, styles['table'])} aria-label={tc('contacts.title')}>
           <thead>
             <tr>
               <th scope="col" className={cx(styles['colName'])}>
@@ -266,44 +282,47 @@ export function ContactPointsPage(): JSX.Element {
           <tbody>{found.slice(0, shown).map(row)}</tbody>
         </table>
         {left > 0 && (
-          <Button
-            className={cx(styles['showMore'])}
-            onPress={() => {
-              setShown(shown + PAGE);
-            }}
-          >
-            {tc('contacts.list.more', { n: left })}
-          </Button>
+          <div className={cx(styles['showMore'])}>
+            <Button
+              onPress={() => {
+                setShown(shown + PAGE);
+              }}
+            >
+              {tc('contacts.list.more', { n: left })}
+            </Button>
+          </div>
         )}
-      </>
+      </Section>
     );
   }
 
   return (
     <div className={cx(pages['page'], styles['page'])}>
-      {items.length > 0 && (
-        <div className={cx(styles['toolbar'])}>
-          <SearchField
-            aria-label={tc('contacts.list.search')}
-            value={text}
-            onChange={setText}
-            className={cx(styles['search'])}
-          >
-            <Input
-              ref={box}
-              className={cx(styles['searchInput'])}
-              placeholder={tc('contacts.list.placeholder')}
-            />
-          </SearchField>
-          <span className={cx(styles['hint'])} role="status">
-            {found.length === 1
-              ? tc('contacts.list.countOne')
-              : tc('contacts.list.count', { n: found.length })}
-          </span>
-          <span className={cx(styles['spacer'])} />
-          {add}
-        </div>
-      )}
+      <Bar
+        label={tc('contacts.list.actions')}
+        actions={add}
+        chosen={
+          items.length > 0 && (
+            <ChipRow>
+              <div className={cx(styles['find'])}>
+                <FilterField
+                  ref={box}
+                  label={tc('contacts.list.search')}
+                  hint={tc('contacts.list.placeholder')}
+                  text={text}
+                  count={null}
+                  onText={setText}
+                  onClear={() => {
+                    setText('');
+                  }}
+                  onDown={NOTHING}
+                  onEnter={NOTHING}
+                />
+              </div>
+            </ChipRow>
+          )
+        }
+      />
       {list.data?.truncated === true && (
         <p className={cx(styles['hint'])}>{tc('contacts.list.truncated')}</p>
       )}

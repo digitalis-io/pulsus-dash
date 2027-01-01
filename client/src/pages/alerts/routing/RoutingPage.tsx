@@ -20,15 +20,19 @@ import {
   type Change,
   type PolicyFile,
 } from '../../../alerts/routing/change';
+import { HUES } from '../../../alerts/hues';
 import { aboveOf, effectiveIn, formOf, newForm } from '../../../alerts/routing/form';
 import { matchersText, onePer, pointOf, whoOf, type Known } from '../../../alerts/routing/text';
 import { tr } from '../../../alerts/routing/t';
 import { useAnswer } from '../../../alerts/routing/useAnswer';
 import { useApi } from '../../../app/providers';
 import { t } from '../../../i18n/t';
+import { Bar, ChipRow } from '../../../kit/Bar';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
+import { EmptyState } from '../../../kit/EmptyState';
 import { Icon } from '../../../kit/Icon';
+import { Section } from '../../../kit/Section';
 import { usePageTitle } from '../../../shell/PageTitle';
 import { useShellRoute } from '../../../shell/useShellRoute';
 import { contextSearchString } from '../../../state/contextSearch';
@@ -386,43 +390,58 @@ export function RoutingPage(): JSX.Element {
 
   return (
     <div ref={root} className={cx(pages['page'], base['page'])}>
-      <div className={cx(base['toolbar'])}>
-        <span className={cx(base['chip'])}>{tc('contacts.editor.version', { n: version })}</span>
-        <span className={cx(base['meta'])} role="status" data-in-use={!behind}>
-          {tr(behind ? 'taking' : 'inUse', { n: version })}
-        </span>
-        {updating && dest !== null && <span className={cx(base['hint'])}>{tr('updating')}</span>}
-        <span className={cx(base['spacer'])} />
-        <span className={cx(base['hint'])}>{blocked && tr('blocked')}</span>
-        {mayWrite && (
-          <ImportButton
-            isDisabled={change !== null}
-            onFile={(name, yaml) => {
-              // A change started while the file was read stays.
-              if (now.current.change !== null) return;
-              start(null, null);
-              setFile({ name, yaml, n: (files.current += 1) });
-            }}
-            onRefused={setNotice}
-          />
-        )}
-        <Button isDisabled={blocked} onPress={() => void exportYaml()}>
-          {tr('export')}
-        </Button>
-        {mayWrite && (
-          <Button
-            variant="primary"
-            isDisabled={blocked}
-            data-add=""
-            onPress={() => {
-              add(null);
-            }}
-          >
-            <Icon name="plus" />
-            {tr('add')}
-          </Button>
-        )}
-      </div>
+      <Bar
+        label={tr('bar')}
+        chosen={
+          <ChipRow>
+            <div className={cx(styles['version'])}>
+              <span className={cx(base['chip'])}>
+                {tc('contacts.editor.version', { n: version })}
+              </span>
+              <span className={cx(base['meta'])} role="status" data-in-use={!behind}>
+                {tr(behind ? 'taking' : 'inUse', { n: version })}
+              </span>
+              {updating && dest !== null && (
+                <span className={cx(base['hint'])}>{tr('updating')}</span>
+              )}
+              <span className={cx(base['hint'])}>{blocked && tr('blocked')}</span>
+            </div>
+          </ChipRow>
+        }
+        actions={
+          <>
+            {mayWrite && (
+              <ImportButton
+                isDisabled={change !== null}
+                onFile={(name, yaml) => {
+                  // A change started while the file was read stays.
+                  if (now.current.change !== null) return;
+                  start(null, null);
+                  setFile({ name, yaml, n: (files.current += 1) });
+                }}
+                onRefused={setNotice}
+              />
+            )}
+            <Button variant="ghost" isDisabled={blocked} onPress={() => void exportYaml()}>
+              <Icon name="square-arrow-out-up-right" />
+              {tr('export')}
+            </Button>
+            {mayWrite && (
+              <Button
+                variant="primary"
+                isDisabled={blocked}
+                data-add=""
+                onPress={() => {
+                  add(null);
+                }}
+              >
+                <Icon name="plus" />
+                {tr('add')}
+              </Button>
+            )}
+          </>
+        }
+      />
       {notice !== '' && <Notice>{notice}</Notice>}
       {late && <Notice>{tr('late', { old: policy.routedVersion, n: version })}</Notice>}
       {list.isError && (
@@ -449,78 +468,77 @@ export function RoutingPage(): JSX.Element {
       {key === IMPORT && panel}
       <div className={cx(base['grid'], styles['grid'])}>
         <div className={cx(base['main'])}>
-          <RouteCard
-            id=""
-            to={to}
-            owner={effective.ownerOfOrigin}
-            lit={lit ? lit.get('') === true : undefined}
-            how={[
-              ...(to.uid === null
-                ? []
-                : [tr(tree.receiver === undefined ? 'root.default' : 'root.chosen')]),
-              onePer(effective.groupBy),
-            ]}
-          >
-            <h2 className={cx(base['sideTitle'], base['spacer'])}>{tr('root')}</h2>
-            <span className={cx(base['meta'])}>
-              {countText(dest?.routes.find((r) => r.at.length === 0))}
-            </span>
-            {mayWrite && (
-              <Button
-                variant="ghost"
-                className={cx(base['quiet'])}
-                isDisabled={blocked}
-                aria-label={`${tr('edit')}: ${tr('root')}`}
-                onPress={() => {
-                  edit(null, []);
-                }}
+          <Section hue={HUES.routes} title={tr('list')} count={routes.length || null}>
+            <div className={cx(base['main'])}>
+              <RouteCard
+                id=""
+                to={to}
+                owner={effective.ownerOfOrigin}
+                lit={lit ? lit.get('') === true : undefined}
+                how={[
+                  ...(to.uid === null
+                    ? []
+                    : [tr(tree.receiver === undefined ? 'root.default' : 'root.chosen')]),
+                  onePer(effective.groupBy),
+                ]}
               >
-                {tr('edit')}
-              </Button>
-            )}
-          </RouteCard>
-          {key === '' && panel}
-          {routes.length === 0 && (
-            <Notice>
-              {mayWrite && known.complete && known.items.length === 0 ? (
-                <>
-                  {tc('contacts.list.empty')}
-                  <Link
-                    className={cx(base['link'])}
-                    to={{
-                      pathname: `/t/${tenant}/alerts/contact-points/new`,
-                      search: contextSearchString(search),
+                <h2 className={cx(base['sideTitle'], base['spacer'])}>{tr('root')}</h2>
+                <span className={cx(base['meta'])}>
+                  {countText(dest?.routes.find((r) => r.at.length === 0))}
+                </span>
+                {mayWrite && (
+                  <Button
+                    variant="ghost"
+                    className={cx(base['quiet'])}
+                    isDisabled={blocked}
+                    aria-label={`${tr('edit')}: ${tr('root')}`}
+                    onPress={() => {
+                      edit(null, []);
                     }}
                   >
-                    {tc('contacts.list.add')}
-                  </Link>
-                </>
-              ) : (
-                tr('first')
+                    {tr('edit')}
+                  </Button>
+                )}
+              </RouteCard>
+              {key === '' && panel}
+              {routes.length === 0 &&
+                (mayWrite && known.complete && known.items.length === 0 ? (
+                  <EmptyState title={tc('contacts.list.empty')}>
+                    <Link
+                      className={cx(base['link'])}
+                      to={{
+                        pathname: `/t/${tenant}/alerts/contact-points/new`,
+                        search: contextSearchString(search),
+                      }}
+                    >
+                      {tc('contacts.list.add')}
+                    </Link>
+                  </EmptyState>
+                ) : (
+                  <EmptyState title={tr('first')} />
+                ))}
+              {routes.length > 0 && (
+                <RouteList
+                  list={{
+                    fixed: !mayWrite,
+                    counts: dest?.routes ?? [],
+                    point,
+                    pending: key,
+                    replace: change !== null && 'form' in change,
+                    panel,
+                    lit,
+                    onVerb,
+                  }}
+                  routes={routes}
+                  at={[]}
+                  above={effective}
+                />
               )}
-            </Notice>
-          )}
-          {routes.length > 0 && (
-            <RouteList
-              list={{
-                fixed: !mayWrite,
-                counts: dest?.routes ?? [],
-                point,
-                pending: key,
-                replace: change !== null && 'form' in change,
-                panel,
-                lit,
-                onVerb,
-              }}
-              routes={routes}
-              at={[]}
-              above={effective}
-            />
-          )}
-          {dest?.scope === 'readable' && <p className={cx(base['hint'])}>{tr('partial')}</p>}
+              {dest?.scope === 'readable' && <p className={cx(base['hint'])}>{tr('partial')}</p>}
+            </div>
+          </Section>
           {mutes.length > 0 && (
-            <section className={cx(base['card'])}>
-              <h2 className={cx(base['sideTitle'])}>{tr('mutes')}</h2>
+            <Section hue={HUES.muted} title={tr('mutes')} count={mutes.length} isPadded>
               <ul className={cx(styles['list'])}>
                 {mutes.map((m) => (
                   <li key={m.id}>
@@ -533,7 +551,7 @@ export function RoutingPage(): JSX.Element {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Section>
           )}
         </div>
         <TryIt

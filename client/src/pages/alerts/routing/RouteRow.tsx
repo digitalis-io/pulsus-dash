@@ -16,10 +16,11 @@ import { tr } from '../../../alerts/routing/t';
 import { cx } from '../../../kit/cx';
 import { IconButton } from '../../../kit/IconButton';
 import { Menu, MenuItem } from '../../../kit/Menu';
+import { panelCard } from '../../../kit/panelCard';
 import { Popover } from '../../../kit/Popover';
 import { StateEncoding } from '../../../theme/stateEncoding';
 import base from '../contacts/Contacts.module.css';
-import { HUE_CLASS, hueOf, KindIcon } from '../shared/KindIcon';
+import { KindIcon } from '../shared/KindIcon';
 import { rulesText } from '../shared/UsedByList';
 import styles from './Routing.module.css';
 
@@ -69,7 +70,7 @@ export function Nobody(p: {
   );
 }
 
-/** A card with the contact point's hue: its head, then where alerts go from here. */
+/** A panel: its head, then where alerts go from here. */
 export function RouteCard(p: {
   readonly id: string;
   readonly to: Point;
@@ -82,12 +83,7 @@ export function RouteCard(p: {
 }): JSX.Element {
   const { name, kind, why } = p.to;
   return (
-    <div
-      className={cx(HUE_CLASS, base['card'], base['integration'], styles['row'])}
-      data-hue={hueOf(kind)}
-      data-route={p.id}
-      data-lit={p.lit}
-    >
+    <div className={cx(panelCard, styles['row'])} data-route={p.id} data-lit={p.lit}>
       {p.children}
       <div className={cx(styles['target'])}>
         <span aria-hidden="true">→</span>

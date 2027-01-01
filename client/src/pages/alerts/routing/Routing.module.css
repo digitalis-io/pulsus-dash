@@ -1,4 +1,4 @@
-/* Alerts › Routing (#764 §4.2): #763's cards, with their 3 px edge in the contact point's hue. No
+/* Alerts › Routing (#764 §4.2): routes as panels in a section. No
    state colour but on what reaches nobody. Tokens only. */
 
 @media (width >= 1000px) {
@@ -18,7 +18,24 @@
 }
 
 .row {
-  padding-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Which version this is. */
+.version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--size-control);
+}
+
+/* The fields of Try it, one below the other. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .target {
