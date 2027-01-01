@@ -8826,7 +8826,7 @@ type AuditCheck struct {
 	// Checked How many entries of this part there are up to the first fault. All are as they were written, but for those in unclear
 	Checked int64 `json:"checked"`
 
-	// Expected The id of the entry that has the hash expect; absent if none of this part has it
+	// Expected The id of the entry that has the hash expect; absent if none of this part has it. Of a log whose entries are all too old to be seen, the last one that was written
 	Expected *string `json:"expected,omitempty"`
 
 	// From The time of the first of them; absent without any

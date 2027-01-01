@@ -68,6 +68,7 @@ type number struct {
 type spellings struct {
 	prev, canon, hash []byte
 	numbers           []number
+	tooMany           bool // numbers, to look for their spellings
 	tries, bytes      int
 }
 
@@ -115,6 +116,10 @@ func (s *spellings) find() {
 			text := string(s.canon[i:to])
 			n, ok := known[text]
 			if !ok {
+				if len(known) == maxNumbers {
+					s.tooMany = true
+					return
+				}
 				n = spelled(text)
 				known[text] = n
 			}
@@ -130,6 +135,9 @@ func (s *spellings) find() {
 
 // search tries what is likely first: one writer's spelling of all numbers; one number in any spelling, wherever it stands or in one place; then any of them together.
 func (s *spellings) search() bool {
+	if s.tooMany {
+		return false
+	}
 	for w := range writers {
 		if s.over() {
 			return false

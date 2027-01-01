@@ -99,7 +99,7 @@ that is left. A log without a cut has its first entry still. For logs that had l
 | The old one, no number in the diff | sound | `changed` |
 | The old one, with a number | sound | tried in other spellings; sound if one fits, else `unclear` |
 
-- **The spellings:** those of the usual encoders for all numbers (Go and JavaScript, Python, Rust, Java), `-0`, then by hand (`1E+3`, `15e2`), one number at a time and several together, until 4,096 tries or 32 MB of hashing. Each is one that `jsonb` stores as what is there, so a changed value never fits.
+- **The spellings:** those of the usual encoders for all numbers (Go and JavaScript, Python, Rust, Java), `-0`, then by hand (`1E+3`, `15e2`), one number at a time and several together, until 4,096 tries or 32 MB of hashing; an entry with more than 20,000 different numbers isn't tried. Each is one that `jsonb` stores as what is there, so a changed value never fits.
 - **An entry of the new form can't be made an old one:** its hash would be another, which the next entry or the head doesn't have. Whoever writes all later hashes anew as well can do anything, but old ones long after `audit_chain_heads.new_since` are named (`late`), sound or not: 7 days are left for a roll or a step back to the release before. The check takes the first entry of the new form that it
   sees itself if that is earlier.
 - **What remains:** an old entry with a number that was changed is `unclear` and not `changed`, until such entries have gone by their age. It goes for one that was put in, too, in those 7 days.
