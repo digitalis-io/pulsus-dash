@@ -203,8 +203,9 @@ state, flags and data. `Restart` (a rule that was deleted and is back) keeps `Un
 While `Unseen` is `firing`, a value that says nothing of the condition (`unknown`) counts as a tick without data, in every kind but absence: the alert is held, and then ends unseen or as NoData. It is
 
 - NaN, as of a ratio without requests (0 ÷ 0);
-- a `change` whose older value is unknown or NaN, or whose difference has no size (from Inf to Inf, or from Inf by percent);
-- a `change` by percent from 0 in the direction that the condition looks for: it did change, and by more than any percentage.
+- a `change` whose older value is unknown or NaN, or whose size isn't known: from Inf to Inf, or by percent from ±Inf in the direction that the condition looks for.
+
+A `change` by percent from 0 in that direction (`fromNothing`) has data, and is more than any percentage: the condition holds for an alert that fired, and begins none.
 
 ±Inf in the other conditions is a value like any other. For every other instance all of these only don't meet the condition, so none of them makes a NoData.
 

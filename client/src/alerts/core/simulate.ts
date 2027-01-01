@@ -76,7 +76,7 @@ const BLOCK = 64;
 interface ChangeArrays {
   /** Go's `holds` arithmetic: d, or d / |past| × 100 in percent mode. */
   readonly q: Float64Array;
-  /** 0 where the condition is false whatever `by`: no point, no past, or past 0 in percent mode. */
+  /** 1: `q` decides. Else the condition is false for a new alert; 0: one that fired may be held or go on (`unknown`, `fromNothing`). */
   readonly ok: Uint8Array;
   readonly qmin: Float64Array;
   readonly qmax: Float64Array;
@@ -105,7 +105,7 @@ export interface Prepared {
   readonly change: Map<string, readonly ChangeArrays[]>;
 }
 
-/** `ok` of a tick whose change has no size and isn't met: 1 has one, 0 says nothing (`unknown` of the core). */
+/** `ok` of a tick whose change has no size and isn't met, for any alert. */
 const KNOWN_FALSE = 2;
 
 /** A series outside a shard has no blocks. */
@@ -205,7 +205,8 @@ function changeArrays(p: Prepared, op: string, percent: boolean): readonly Chang
         const d = op === 'decrease' ? past - v : v - past;
         if (!percent) x = d;
         else if (past !== 0) x = (d / Math.abs(past)) * 100;
-        else if (!(d > 0)) ok[i] = KNOWN_FALSE;
+        // Inf since Inf, and up from 0 or ±Inf, are decided by whether the alert fired (ok 0).
+        if (Number.isNaN(x) && d <= 0) ok[i] = KNOWN_FALSE;
       }
       if (Number.isNaN(x)) {
         allOk[b] = 0;
@@ -350,7 +351,7 @@ function condAt(tr: Track, i: number): boolean {
   return v !== null && holdsValue(tr, v[i] ?? NaN);
 }
 
-/** Whether a present tick i says nothing of the condition (the core's `unknown`): for an alert that fired it is one without data. */
+/** Whether a present tick i is another for an alert that fired than for the others (`unknown`, `fromNothing`). */
 function muteAt(tr: Track, i: number): boolean {
   return tr.change !== null && tr.change.ok[i] === 0;
 }

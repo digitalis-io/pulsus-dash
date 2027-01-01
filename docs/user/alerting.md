@@ -179,7 +179,7 @@ goes for some of the rule's alerts only.
 what it opened.
 
 **A value that says nothing counts as missing data for such an alert:** NaN, as of errors ÷ requests when the service died and gets no requests (0 ÷ 0), and a **Change** whose value of `over`
-ago isn't known, as after an outage, or is 0 when it has changed by percent in the direction you look for. An alert that didn't fire is only not met by it.
+ago isn't known, as after an outage. An alert that didn't fire is only not met by it. A change by percent from 0 has no percentage, so no alert begins with it; one that fired goes on.
 
 A query that answers only while something is wrong, such as `rate(errors[5m]) > 5` or `absent(up)`, finds nothing when all is fine, and that looks like missing data: its alert ends as
 **Data stopped**, and what it opened stays open. Write the query without the comparison and put the limit in the condition; for `absent`, take a [No data condition](#rule-kinds-and-conditions).

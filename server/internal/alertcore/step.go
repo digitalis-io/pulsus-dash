@@ -307,7 +307,7 @@ func classify(in TickInput, rule CoreRule, s *InstanceState) outcome {
 			s.AbsentSince = 0
 			return outFalse
 		}
-		if holds(rule.Cond, in.Result) {
+		if holds(rule.Cond, in.Result) || s.Unseen == Firing && fromNothing(rule.Cond, in.Result) {
 			return outTrue
 		}
 		return outFalse
@@ -346,8 +346,16 @@ func classify(in TickInput, rule CoreRule, s *InstanceState) outcome {
 	return outSkip
 }
 
-// unknown is whether a value says nothing of the condition: NaN, or a change from an older value that isn't known, or that has no size (Inf
-// since Inf, or by percent from 0 in the direction that is looked for). holds is false for all of them.
+// moved is how far a value moved from a known older one in the direction that the condition looks for.
+func moved(c Condition, v, past float64) float64 {
+	if c.Op == OpDecrease {
+		return past - v
+	}
+	return v - past
+}
+
+// unknown is whether a value says nothing of the condition: NaN, or a change from an older value that isn't known, or whose size isn't (Inf since
+// Inf, or by percent from ±Inf in the direction that is looked for). holds is false for all of them.
 func unknown(c Condition, r Result) bool {
 	if math.IsNaN(r.Value) {
 		return true
@@ -358,15 +366,14 @@ func unknown(c Condition, r Result) bool {
 	if r.Past == nil || math.IsNaN(*r.Past) {
 		return true
 	}
-	past := *r.Past
-	d := r.Value - past
-	if c.Op == OpDecrease {
-		d = past - r.Value
-	}
-	if c.Percent && past == 0 {
-		return d > 0
-	}
-	return math.IsNaN(d) || c.Percent && math.IsNaN(d/math.Abs(past))
+	d := moved(c, r.Value, *r.Past)
+	return math.IsNaN(d) || c.Percent && math.IsInf(*r.Past, 0) && d > 0
+}
+
+// fromNothing is a change by percent from 0 in the direction that is looked for. holds is false, since it has no percentage, and so no alert
+// begins with it; but it is more than any, so an alert that fired goes on.
+func fromNothing(c Condition, r Result) bool {
+	return c.Type == CondChange && c.Percent && r.Past != nil && *r.Past == 0 && moved(c, r.Value, 0) > 0
 }
 
 // holds is the condition on a value (product 07 Table 4.3). NaN anywhere is false; an unknown

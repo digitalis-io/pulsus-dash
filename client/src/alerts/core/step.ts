@@ -272,7 +272,10 @@ function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
         s.absentSince = 0;
         return 'false';
       }
-      return holds(rule.cond, input.result) ? 'true' : 'false';
+      return holds(rule.cond, input.result) ||
+        (s.unseen === 'firing' && fromNothing(rule.cond, input.result))
+        ? 'true'
+        : 'false';
     case 'noSeries':
       s.errors = 0;
       if (rule.kind === 'absence') {
@@ -302,20 +305,30 @@ function classify(input: TickInput, rule: CoreRule, s: Mut): Outcome {
   }
 }
 
+/** How far a value moved from a known older one in the direction that the condition looks for. */
+const moved = (c: Condition, v: number, past: number): number =>
+  c.op === 'decrease' ? past - v : v - past;
+
 /**
  * Whether a value says nothing of the condition: NaN, or a change from an older value that isn't
- * known, or that has no size (Inf since Inf, or by percent from 0 in the direction that is looked
- * for). `holds` is false for all of them.
+ * known, or whose size isn't (Inf since Inf, or by percent from ±Inf in the direction that is
+ * looked for). `holds` is false for all of them.
  */
 export function unknown(c: Condition, r: Result): boolean {
-  const v = r.value;
-  if (Number.isNaN(v)) return true;
+  if (Number.isNaN(r.value)) return true;
   if (c.type !== 'change') return false;
   const past = r.past ?? NaN;
   if (Number.isNaN(past)) return true;
-  const d = c.op === 'decrease' ? past - v : v - past;
-  if (c.percent && past === 0) return d > 0;
-  return Number.isNaN(d) || (c.percent && Number.isNaN(d / Math.abs(past)));
+  const d = moved(c, r.value, past);
+  return Number.isNaN(d) || (c.percent && Math.abs(past) === Infinity && d > 0);
+}
+
+/**
+ * A change by percent from 0 in the direction that is looked for. `holds` is false, since it has no
+ * percentage, and so no alert begins with it; but it is more than any, so an alert that fired goes on.
+ */
+export function fromNothing(c: Condition, r: Result): boolean {
+  return c.type === 'change' && c.percent && r.past === 0 && moved(c, r.value, 0) > 0;
 }
 
 /**
