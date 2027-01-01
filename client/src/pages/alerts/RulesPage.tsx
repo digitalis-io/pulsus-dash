@@ -470,6 +470,7 @@ export function RulesPage(): JSX.Element {
             className={cx(listTable, styles['ruleTable'])}
             aria-label={ta('alerts.rules.title')}
             data-narrow={width < NARROW ? '' : undefined}
+            data-few={has('version') ? undefined : ''}
           >
             <thead>
               <tr>
