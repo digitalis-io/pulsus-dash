@@ -49,18 +49,62 @@
   content: '';
 }
 
-/* The title has what the others leave; which of them are there is for the page to say (`ROOM`). */
-.ruleTable .colEvaluated,
+.ruleRoom {
+  container-type: inline-size;
+}
+
+/* The title has what the others leave; which of them are there is for the page to say (`ROOM`). Columns whose texts have any
+   length grow with the page. */
+.ruleTable .colEvaluated {
+  width: max(calc(var(--space-16) * 1.75), 9cqi);
+}
+
 .ruleTable .colTeam {
-  width: calc(var(--space-16) * 1.75);
+  width: max(calc(var(--space-16) * 1.75), calc(17cqi - var(--space-16)));
 }
 
 .ruleTable .colLinks {
-  width: calc(var(--space-16) * 2);
+  width: max(calc(var(--space-16) * 2), calc(17cqi - var(--space-12)));
 }
 
 .ruleTable .colUpdated {
-  width: calc(var(--space-16) * 1.625);
+  width: max(calc(var(--space-16) * 1.625), 9cqi);
+}
+
+/* Without the kind and the version there is more for them. */
+.ruleTable[data-few] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(33cqi - var(--space-16) * 2.75));
+}
+
+.ruleTable[data-few] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(33cqi - var(--space-16) * 2.5));
+}
+
+/* A badge beside the title needs its line whole, so they begin to grow where it has that. */
+.ruleTable[data-managed] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(20cqi - var(--space-16) * 1.75));
+}
+
+.ruleTable[data-managed] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(20cqi - var(--space-16) * 1.5));
+}
+
+.ruleTable[data-managed][data-few] .colTeam {
+  width: max(calc(var(--space-16) * 1.75), calc(45cqi - var(--space-16) * 5));
+}
+
+.ruleTable[data-managed][data-few] .colLinks {
+  width: max(calc(var(--space-16) * 2), calc(45cqi - var(--space-16) * 4.75));
+}
+
+/* A chip that has to be cut ends in "…", as the texts beside it. */
+.ruleTable .chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: calc(var(--size-list-chip) - 2 * var(--border-hairline));
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 /* Faint where nothing is wrong. */
@@ -341,6 +385,12 @@
   color: var(--text-muted);
   font-size: var(--font-size-sm);
   font-variant-numeric: tabular-nums;
+}
+
+.times {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
 }
 
 .previewRow {
@@ -1067,6 +1117,7 @@
 }
 
 .propose {
+  min-height: var(--size-target-min);
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
@@ -1133,39 +1184,56 @@
   white-space: pre;
 }
 
-/* A managed rule's badge after its title in the Rules room. */
+/* A managed rule's badge after its title in the Rules room, or under it where there is no room for both. */
 .rowManaged {
   display: inline-flex;
-  margin-left: var(--space-2);
-  vertical-align: middle;
+  min-width: 0;
 }
 
 .yamlCopy {
   margin-left: auto;
 }
 
-/* A managed rule's title line: the title ellipsizes and the badge keeps its width; the cell lets
-   Propose change's tooltip out below the row. */
+/* The cell lets Propose change's tooltip out below the row. */
 .titleManaged {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
   align-items: center;
-  max-width: 100%;
-  vertical-align: middle;
+  padding-block: var(--space-0-5);
 }
 
 .titleManaged > a {
+  display: block;
+  line-height: var(--size-target-min);
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.titleManaged .rowManaged {
-  flex-shrink: 0;
-}
-
 .ruleTable td:has(.titleManaged) {
   overflow: visible;
+}
+
+/* The words alone, on as many lines as they need. */
+.ruleTable[data-narrow] :is(.managedChip, .propose) {
+  text-align: start;
+  white-space: normal;
+}
+
+.ruleTable[data-narrow] .managedChip {
+  padding-inline: var(--space-1);
+}
+
+.ruleTable[data-narrow] :is(.managedChip > [aria-hidden], .managedSep) {
+  display: none;
+}
+
+/* Over the tags of the rows below. */
+.ruleTable td:has([role='tooltip']:not([hidden])) {
+  z-index: 1;
 }
 
 /* SLO burn window pairs (#684 §4.3): rows on surface-2, 6 px corners, tabular numerals. */

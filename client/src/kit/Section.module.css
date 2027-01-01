@@ -49,6 +49,10 @@
   --section-hue: var(--section-hue-6);
 }
 
+.section[data-hue='none'] {
+  --section-hue: var(--text-muted);
+}
+
 /* The hue over the whole tray (after), and its hairline ring (before). */
 .section::before,
 .section::after {
@@ -311,6 +315,19 @@
 .sectionBar:has(> .sectionOver) > :is(.sectionCount, .sectionUndo, .sectionActions),
 .sectionBar:has(> .sectionOver) .sectionName {
   visibility: hidden;
+}
+
+@media (width < 800px) {
+  .section[data-wrapped] .sectionBar,
+  .section[data-wrapped] .sectionActions {
+    flex-wrap: wrap;
+  }
+
+  /* In line with the title where they are under it. */
+  .section[data-wrapped] .sectionActions {
+    flex: 1 1 auto;
+    padding-inline-start: var(--space-1);
+  }
 }
 
 /* On a phone the tools of a chart go on a line of their own where they have no room beside the title. */

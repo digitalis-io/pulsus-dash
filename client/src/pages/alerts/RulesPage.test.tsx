@@ -16,6 +16,7 @@ import type { AlertRuleSpec } from '../../alerts/spec';
 import { requestTimeout } from '../../data/requestTimeout';
 import { installResizeObserver, resizeOf } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp } from '../../test/renderApp';
+import { comeBack } from '../../test/routingKit';
 import { dataNote, RuleStateTag } from './RulesPage';
 
 beforeEach(() => {
@@ -1015,6 +1016,95 @@ describe('Rules room: as the boards (T08 §4.7)', () => {
         String(expected.length),
       );
     }
+  });
+
+  it('keeps an open dialog, with what is typed, when its column has no room any more', async () => {
+    installResizeObserver();
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user } = renderApp('/t/demo/alerts/rules', { api });
+    await user.click(await screen.findByRole('button', { name: `Silence ${SPEC.title}` }));
+    const reason = await screen.findByRole('textbox', { name: 'Reason' });
+    await user.type(reason, 'Disk is being replaced');
+    wide(341);
+    expect(document.querySelectorAll('[data-rule-row] [data-silence]')).toHaveLength(0);
+    expect(screen.getByRole('textbox', { name: 'Reason' })).toBe(reason);
+    expect(reason).toHaveValue('Disk is being replaced');
+  });
+
+  it.each([
+    ['its row', 'search'],
+    ['its column', 'rule'],
+  ] as const)('the focus stays on the page when %s is gone as the dialog closes', async (_, to) => {
+    installResizeObserver();
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const { user } = renderApp('/t/demo/alerts/rules', { api });
+    await user.click(await screen.findByRole('button', { name: `Silence ${SPEC.title}` }));
+    await screen.findByRole('textbox', { name: 'Reason' });
+    if (to === 'rule') wide(341);
+    else {
+      const list = api.listAlertRules.bind(api);
+      vi.spyOn(api, 'listAlertRules').mockImplementation(async (req, signal) => ({
+        ...(await list(req, signal)),
+        items: [],
+      }));
+      comeBack();
+      await waitFor(() => {
+        expect(document.querySelector('[data-rule-row]')).toBeNull();
+      });
+    }
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute(to === 'rule' ? 'title' : 'aria-label')).toBe(
+        to === 'rule' ? SPEC.title : 'Search rules',
+      );
+    });
+  });
+
+  it('says in full, on hover, what a narrow column may cut', async () => {
+    const api = new StubApi();
+    const { uid } = await api.createAlertRule({
+      ...SPEC,
+      ownerTeam: 'platform-infrastructure',
+      links: [
+        {
+          board: 'gone',
+          panel: 'p-1',
+          refs: ['A'],
+          origin: true,
+          source: { boardVersion: 1, queryHash: `sha256:${'0'.repeat(64)}` },
+        },
+      ],
+    });
+    renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    const row = document.querySelector<HTMLElement>(`[data-rule-row="${uid}"]`);
+    if (row === null) throw new Error('no row');
+    expect(within(row).getByTitle('platform-infrastructure')).toBeInTheDocument();
+    expect(within(row).getByTitle('Unlinked · board missing')).toBeInTheDocument();
+    // The time in full, and who.
+    expect(row.querySelector('[data-relative-time]')?.getAttribute('title')).toMatch(
+      /\d{4}, \d\d:\d\d.* · Ada Admin$/,
+    );
+  });
+
+  it('leaves more room to the title where a badge stands beside it', async () => {
+    installResizeObserver();
+    const api = new StubApi();
+    await api.createAlertRule(SPEC);
+    const list = api.listAlertRules.bind(api);
+    vi.spyOn(api, 'listAlertRules').mockImplementation(async (req, signal) => {
+      const page = await list(req, signal);
+      return { ...page, items: page.items.map((i) => ({ ...i, managedBy: 'git:ops' })) };
+    });
+    renderApp('/t/demo/alerts/rules', { api });
+    await screen.findByRole('link', { name: SPEC.title });
+    wide(1100);
+    expect(screen.queryByRole('columnheader', { name: 'Kind' })).toBeNull();
+    // The page of a window of 1440 px.
+    wide(1179);
+    expect(screen.getByRole('columnheader', { name: 'Kind' })).toBeInTheDocument();
   });
 
   it('names a filter as it reads, and has its actions in the order of the other pages', async () => {

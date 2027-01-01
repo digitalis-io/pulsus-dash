@@ -11,14 +11,15 @@ import styles from './Section.module.css';
 
 /** The number of curated section hues (`section-hue-1`…`section-hue-6` in the tokens). */
 export const SECTION_HUES = 6;
+/** 1 to `SECTION_HUES`; `none`: neutral, for what is over. */
+export type SectionHue = number | 'none';
 
 export interface SectionProps extends Omit<
   HTMLAttributes<HTMLElement>,
   'title' | 'className' | 'children' | 'onToggle'
 > {
   readonly ref?: Ref<HTMLElement>;
-  /** 1 to `SECTION_HUES`. */
-  readonly hue: number;
+  readonly hue: SectionHue;
   readonly title: ReactNode;
   readonly heading?: 'h2' | 'h3';
   /** Beside the title. */
@@ -37,6 +38,8 @@ export interface SectionProps extends Omit<
   readonly isPadded?: boolean;
   /** Below the strip, also of a folded one: what must be seen of it in any case. */
   readonly always?: ReactNode;
+  /** On a narrow page the actions go under the title, whole, where they have no room beside it. */
+  readonly isWrapped?: boolean;
   /** A field over the title and the actions. */
   readonly over?: ReactNode;
   readonly children?: ReactNode;
@@ -54,6 +57,7 @@ export function Section({
   isToggleDisabled = false,
   isFilled = false,
   isPadded = false,
+  isWrapped = false,
   over,
   always,
   children,
@@ -70,6 +74,7 @@ export function Section({
       data-folded={isFolded ? '' : undefined}
       data-filled={isFilled ? '' : undefined}
       data-padded={isPadded ? '' : undefined}
+      data-wrapped={isWrapped ? '' : undefined}
       data-hue={hue}
       className={cx(styles['section'])}
     >

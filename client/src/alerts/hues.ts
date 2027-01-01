@@ -13,8 +13,8 @@ export const HUES = {
   /** When something begins: what comes, and a time to choose. */
   time: 6,
   repeats: 5,
-  /** What is over. */
-  past: 2,
+  /** What is over has no colour: amber is for what ends soon. */
+  past: 'none',
   reason: 1,
   /** What came of it: a chart, what was sent. */
   result: 1,

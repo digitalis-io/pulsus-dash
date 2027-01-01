@@ -10,6 +10,7 @@ import { cx } from '../../../kit/cx';
 import { ModalDialog } from '../../../kit/Dialog';
 import { Icon } from '../../../kit/Icon';
 import { LoadFailed } from '../../../kit/LoadFailed';
+import { useReturnFocus } from '../../../kit/returnFocus';
 import styles from './SilenceButton.module.css';
 
 const form = chunkLoader(() => import('./QuickSilence').then((m) => m.QuickSilence));
@@ -17,7 +18,14 @@ const preload = (): void => {
   form.load().catch(() => undefined);
 };
 
-function Form(p: { readonly target: Target; readonly onClose: () => void }): JSX.Element | null {
+/** The short form over the page that it was opened from. */
+export function SilenceDialog(p: {
+  readonly target: Target;
+  readonly onClose: () => void;
+  /** Gets the focus when the button that opened it is gone by then. */
+  readonly returnTo?: (() => HTMLElement | null) | undefined;
+}): JSX.Element | null {
+  useReturnFocus(p.returnTo);
   const chunk = useChunk(form);
   if (chunk.kind === 'loading') return null;
   if (chunk.kind === 'failed') {
@@ -34,7 +42,7 @@ function Form(p: { readonly target: Target; readonly onClose: () => void }): JSX
     );
   }
   const QuickSilence = chunk.value;
-  return <QuickSilence {...p} />;
+  return <QuickSilence target={p.target} onClose={p.onClose} />;
 }
 
 export function SilenceButton(p: {
@@ -47,6 +55,10 @@ export function SilenceButton(p: {
   readonly describedBy?: string;
   /** The alert is over: no button, but a form that is open stays. */
   readonly isOver?: boolean;
+  /** The page shows the dialog (`SilenceDialog`), for where the button may go while it is open. */
+  readonly onOpen?: (target: Target) => void;
+  /** As the dialog's. */
+  readonly returnTo?: () => HTMLElement | null;
 }): JSX.Element | null {
   const may = useCan('alert.silence');
   const [open, setOpen] = useState(false);
@@ -67,15 +79,17 @@ export function SilenceButton(p: {
         onHoverStart={preload}
         onFocus={preload}
         onPress={() => {
-          setOpen(true);
+          if (p.onOpen === undefined) setOpen(true);
+          else p.onOpen(target);
         }}
       >
         <Icon name="bell-off" />
         {as !== 'icon' && <span>{ts('form.silence')}</span>}
       </Button>
       {open && (
-        <Form
+        <SilenceDialog
           target={target}
+          returnTo={p.returnTo}
           onClose={() => {
             setOpen(false);
           }}

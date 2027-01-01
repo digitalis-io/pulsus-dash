@@ -103,6 +103,8 @@ describe('shown parts (#764 §4.1, §4.2)', () => {
       /severity is SEV1maybe 2 rules.*Reaches nobody: Pager has no enabled integration/,
     );
     expect((await card('2')).textContent).toMatch(/Search.*1 rule.*search-chat.*then continues/);
+    // Its button's name has all that it shows.
+    expect(screen.getByRole('button', { name: /^Route 2: Search, \w/ })).toBeTruthy();
     expect(root().textContent).toMatch(
       /Alerts that match no route below go to9 rules.*Ops webhookthe default contact point · One message per alert name/,
     );

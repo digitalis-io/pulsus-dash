@@ -90,6 +90,8 @@ describe('contact point list (#763 §4.9)', () => {
     await waitFor(() => {
       expect(alpha?.textContent).toContain('Healthy');
     });
+    // What a narrow column may cut.
+    expect(within(alpha as HTMLElement).getByTitle('1 route')).toBeTruthy();
     expect(gamma?.textContent).toMatch(/Heartbeat.*Managed.*Webhook.*0 routes/);
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(

@@ -57,6 +57,7 @@ import {
 } from '../../../alerts/contacts/testResult';
 import { tc, type ContactsMessageId } from '../../../alerts/contacts/t';
 import { useApi } from '../../../app/providers';
+import { formatDate, formatTime } from '../../../i18n/format';
 import { t } from '../../../i18n/t';
 import { usePoliteAnnouncer } from '../../../kit/announce';
 import { Bar, ChipRow } from '../../../kit/Bar';
@@ -75,6 +76,7 @@ import { contextSearchString } from '../../../state/contextSearch';
 import { useArrival } from '../../../state/useArrival';
 import { useIsLeaving } from '../../../state/useLeaving';
 import { useTimeContext } from '../../../state/useTimeContext';
+import { relativeTime } from '../shared/relativeTime';
 import { isApplePlatform } from '../../../theme/platform';
 import pages from '../../pages.module.css';
 import { FormSection } from '../shared/FormSection';
@@ -192,7 +194,7 @@ function Editor({
   const navigate = useNavigate();
   const location = useLocation();
   const { tenant } = useShellRoute();
-  const { search } = useTimeContext();
+  const { search, timeZone } = useTimeContext();
   const announcer = usePoliteAnnouncer();
   const isLeaving = useIsLeaving();
   const root = useRef<HTMLDivElement>(null);
@@ -703,6 +705,16 @@ function Editor({
     ),
     used === undefined ? null : (
       <span key="u">{`${routesText(used.routes.length)} · ${rulesText(used.rulesTotal)}`}</span>
+    ),
+    base === null ? null : (
+      <span
+        key="t"
+        title={`${formatDate(Date.parse(base.updatedAt), timeZone)}, ${formatTime(Date.parse(base.updatedAt), timeZone)}`}
+      >
+        {tc('contacts.editor.updated', {
+          time: relativeTime(Date.parse(base.updatedAt), readAt, timeZone),
+        })}
+      </span>
     ),
     dirty || base === null ? (
       <span key="d" className={cx(styles['unsaved'])}>

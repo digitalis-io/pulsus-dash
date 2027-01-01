@@ -63,6 +63,15 @@ async function addSlack(user: User, url = URL_A): Promise<HTMLElement> {
 const settingsOf = (call: readonly unknown[] | undefined, at: number): unknown =>
   (call?.[at] as { integrations: { settings: unknown }[] } | undefined)?.integrations[0]?.settings;
 
+it('says when it was changed, as the list has no room for that in a narrow window', async () => {
+  const updatedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+  await open('payments', [point({ updatedAt })]);
+  expect(screen.getByText('Updated 5 min ago')).toHaveAttribute(
+    'title',
+    expect.stringMatching(/\d{4}, \d\d:\d\d/),
+  );
+});
+
 describe('secrets (#763 §4.3, ALR-062)', () => {
   it('keeps an untouched secret and one put back', async () => {
     const s = await open('payments', [point()]);

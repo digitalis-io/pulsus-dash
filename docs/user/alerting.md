@@ -467,7 +467,7 @@ Back undoes the last change.
 - **Kind** keeps **Threshold** or **Absence** rules; **Severity** keeps one of SEV1 to SEV4;
   **State** keeps the rules in one state ([states](#states)).
 - **Clear filters** removes the board, team, folder, kind and severity filters at once.
-- In a narrow window the list leaves out what matters least, such as the kind and the version. The rule's own page has it.
+- In a narrow window the list leaves out what matters least, such as the kind and the version. The rule's own page has it, and says behind its version and state when the rule was changed and last evaluated.
 
 The **Links** column reads **≠ Drifted** when one of the rule's links drifted, else
 **Unlinked · ‹reason›** when one is unlinked (the first by board and chart), else **Standalone**,
@@ -2126,6 +2126,8 @@ Error, so an outage lists one Error row per alert, and a firing one after it.
 | **Data stopped**, **Became No data**, **Became Error**, **Rule paused**, **Rule deleted**, **Back to pending** | what ended it. You find these under **Interrupted**. **Data stopped** is a firing alert whose data was gone [for an hour](#missing-data): what it opened outside is still open |
 | **Before 17 Nov 2026**, **over 3 d** | it began before the history that is kept |
 | **Acknowledged** | when somebody acknowledged this very alert; a dash when nobody did |
+
+In a narrow window each alert is a few lines instead of a row with columns, and **When** is left out.
 
 The labels that tell a rule's alerts apart come first; **2 more** shows the rest. **When** shows where the alert lies in the
 range. A click on a row, or Enter, opens [the alert's own page](#the-page-of-an-alert).

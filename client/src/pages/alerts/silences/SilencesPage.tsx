@@ -207,7 +207,7 @@ function ActiveCard(p: { readonly s: Silence; readonly c: Ctx }): JSX.Element {
       className={cx(
         panelCard,
         styles['card'],
-        soon && litRow['lit'],
+        soon && litRow['litCard'],
         soon && StateEncoding.degraded.className,
       )}
       data-silence={s.uid}
@@ -443,7 +443,8 @@ export function SilencesPage(): JSX.Element {
   const over = ended.data?.pages.flatMap((p) => p.items) ?? [];
 
   /** Nothing of any kind, and nothing ever was. */
-  const isBare = all.length === 0 && ended.data !== undefined && over.length === 0;
+  const isBare =
+    all.length === 0 && ended.data !== undefined && !ended.isError && over.length === 0;
 
   if (open.isPending) {
     return (

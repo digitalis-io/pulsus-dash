@@ -12,7 +12,7 @@ for (const theme of ['dark', 'light'] as const) {
     }, theme);
     await seedRules(page);
     await open(page, '/t/demo/alerts/rules?severity=SEV1');
-    await expect(page.locator('[data-rule-row]')).toHaveCount(2);
+    await expect(page.locator('[data-rule-row]')).toHaveCount(3);
     await page.getByRole('button', { name: 'Clear filters' }).click();
     await expect(page.locator('[data-rule-row]')).toHaveCount(ruleSeeds.length);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));

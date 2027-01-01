@@ -104,6 +104,9 @@ export const alertsMessages = {
 
   'alerts.editor.new': 'New rule',
   'alerts.editor.version': 'v{n} · {who}',
+  'alerts.editor.updated': 'Updated {time}',
+  'alerts.editor.evaluated': 'Evaluated {time}',
+  'alerts.editor.neverEvaluated': 'Never evaluated',
   'alerts.editor.unsaved': 'Not saved yet',
   'alerts.editor.draftNew': 'Draft · not saved · checked again when you save',
   'alerts.editor.draftDirty': 'Unsaved changes',

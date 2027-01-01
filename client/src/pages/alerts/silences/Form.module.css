@@ -5,18 +5,17 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1)
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--size-page-padding)
   );
-  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
   min-width: 0;
   min-height: calc(var(--space-16) * 10);
 }
 
 :global(body:has([data-engine-mode-banner])) .page {
   height: calc(
-    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--space-3) + var(--space-1) -
+    100dvh - var(--size-header) - var(--size-page-padding-top) - var(--size-page-padding) -
       var(--space-6)
   );
 }
@@ -597,7 +596,7 @@ p.line,
 
   .columns {
     grid-template:
-      'what when' minmax(calc(var(--space-16) * 10), auto)
+      'what when' minmax(calc(var(--space-16) * 10 - var(--space-5)), auto)
       'mutes why' auto / calc(var(--space-16) * 4.4) minmax(0, 1fr);
   }
 
@@ -620,17 +619,8 @@ p.line,
     height: calc(var(--space-16) * 6.75);
   }
 
-  .when header {
-    flex-wrap: wrap;
-  }
-
-  /* A line of its own when the zone, which must be readable, leaves no room beside the title. */
-  .when header > div {
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-  }
-
-  .when .zone {
+  /* It must be readable. */
+  .columns .zone {
     flex: none;
   }
 

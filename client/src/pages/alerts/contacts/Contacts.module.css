@@ -36,6 +36,10 @@
   font-weight: var(--font-weight-medium);
 }
 
+.room {
+  container-type: inline-size;
+}
+
 /* Names and kinds may need more than one line. */
 .table tbody td {
   padding-block: var(--space-1);
@@ -50,6 +54,15 @@
   width: 27%;
 }
 
+.colUsed {
+  width: calc(var(--space-16) * 1.5);
+}
+
+/* A day, a year and a time. */
+.colUpdated {
+  width: calc(var(--space-16) * 2.5);
+}
+
 .nameCell {
   display: flex;
   flex-wrap: wrap;
@@ -59,6 +72,7 @@
 }
 
 .nameCell > a {
+  overflow-wrap: anywhere;
   white-space: normal;
 }
 
@@ -610,8 +624,18 @@
   }
 }
 
+@container (width < 1000px) {
+  .colName {
+    width: 26%;
+  }
+
+  .colKinds {
+    width: 24%;
+  }
+}
+
 /* With little room: the name, where it sends to and its health; the rest is on its own page. */
-@media (width < 960px) {
+@container (width < 680px) {
   .table :is(thead th, tbody td) {
     padding-inline: var(--space-2);
   }
@@ -626,5 +650,11 @@
 
   .colKinds {
     width: 38%;
+  }
+}
+
+@container (width < 330px) {
+  .table :is(thead th, tbody td) {
+    padding-inline: var(--space-1);
   }
 }
