@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.54-rc · 2027-01-01 |
+| **Version** | 1.55-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (PromQL editor, errors on run, completion, explain, controls beside the text, auto-vis hint; LogQL validation on run and label/value completion for LogQL panels) → M-UI2 (pre-run positioned diagnostics and formatting from the WASM parser crates (SRF-078), LogQL detected fields, LogQL ⌘K detection, TraceQL, profile selectors, ⌘K detection for all four, history) → M-UI4 (alert-rule editor, AI explain/generate, virtual-source diagnostics) → M-UI5 (Board variables UI, LogQL/TraceQL builders) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (supersede ADR-0001, ADR-0002 and ADR-0004), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0018](../adr/0018-query-language-modules.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md) |
 | **Source draft** | plans/tech/T09-query-editors.md (not tracked) |
@@ -1092,5 +1092,6 @@ revived if a non-AGPL edition is planned (D3, R17).
 | 1.50-rc | 2027-01-01 | T09-029: an empty row is always open; more than three scroll; what is looked for is lit in the lines |
 | 1.51-rc | 2027-01-01 | §4.12: the query pages are built as boards are, from the parts of the kit: lists at the left, chart over results, one row of actions with Run |
 | 1.52-rc | 2027-01-01 | §4.9: the functions stand over the page and their list behind a button; heads say how far a list is narrowed and of what; long names; the chosen metric whole, without a small chart; only a pressed or filtered label is open |
-| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
-| 1.54-rc | 2027-01-01 | T09-022: a trace query is saved too |
+| 1.53-rc | 2027-01-01 | T09-029: a pattern is lit only if it is a list of texts; on a label's value the browser runs one only as a flat row with two repeats at the most |
+| 1.54-rc | 2027-01-01 | T09-029: a pattern is lit only if its shape bounds the browser's work |
+| 1.55-rc | 2027-01-01 | T09-022: a trace query is saved too |

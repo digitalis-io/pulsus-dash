@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.305-rc · 2027-01-01 |
+| **Version** | 1.309-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -2477,20 +2477,24 @@ Meta-testing:
 | 1.286-rc | 2027-01-01 | #990: §7.1 `itest:versions-diff-restore`, `itest:board-history-who`, `itest:board-history-cost`, `unit:board-history-api`; `itest:board-visibility` asks for the history too |
 | 1.287-rc | 2027-01-01 | §7.1 `unit:map-first` |
 | 1.288-rc | 2027-01-01 | §7.1 adds `itest:no-data-optional`, `itest:no-data-firing`, `itest:no-data-error`, `itest:unseen-end`, `itest:data-gone-page`, `itest:data-gone-nan`, `itest:data-gone-count`, `itest:open-outside`, `unit:log-counts`, `itest:data-gone-outside`, `itest:data-gone-routes`, `itest:data-gone-random`, `prop:unseen-ends` and `unit:short-windows` |
-| 1.289-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.290-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.291-rc | 2027-01-01 | §7.1 `unit:pattern-cost`; `unit:line-parts` and `unit:kit-surface` with more cases |
-| 1.292-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
-| 1.293-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |
-| 1.294-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
-| 1.295-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
-| 1.296-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.297-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
-| 1.298-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.299-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.300-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
-| 1.301-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
-| 1.302-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
-| 1.303-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
-| 1.304-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
-| 1.305-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.290-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.291-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.292-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.293-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.294-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.295-rc | 2027-01-01 | §7.1 `unit:pattern-cost`; `unit:line-parts` and `unit:kit-surface` with more cases |
+| 1.296-rc | 2027-01-01 | §7.1 `unit:saved-traces`, `itest:saved-queries-traces`, `itest:saved-queries-migration`; `prop:saved-address` has traces |
+| 1.297-rc | 2027-01-01 | §7.1 `unit:saved-line`, `unit:saved-late`, `unit:saved-dialogs` and `e2e:saved-queries` on traces too; `unit:saved-traces` on the page itself |
+| 1.298-rc | 2027-01-01 | §7.1 `unit:rules-room-columns`, `e2e:alert-lists-room`, `golden:alert-rules` |
+| 1.299-rc | 2027-01-01 | §7.1 `e2e:alert-lists-room`: texts that are cut, the dialog over a row, the gutter of a new silence |
+| 1.300-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.301-rc | 2027-01-01 | §7.1 adds `e2e:header-narrow` |
+| 1.302-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.303-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.304-rc | 2027-01-01 | #990: §7.1 `unit:restore-text`, `unit:board-restore`, `unit:dialog-body`; `e2e:board-history`, `e2e:board-history-http` and `golden:board-history` restore a version |
+| 1.305-rc | 2027-01-01 | #990: §7.1 `unit:deleted-boards`, `e2e:board-deleted`, `e2e:board-deleted-http`; `golden:boards-page` has the deleted boards |
+| 1.306-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
+| 1.307-rc | 2027-01-01 | §7.1 `unit:line-parts`, `e2e:log-line-texts` |
+| 1.308-rc | 2027-01-01 | §7.1 `unit:query-sheet`, `unit:query-of-all`, `unit:kit-surface`; `ci:token-lint` has `kit-surface`; `unit:query-frame`, `unit:query-switch` and `e2e:query-frame` as the pages are now |
+| 1.309-rc | 2027-01-01 | §7.1 `unit:pattern-shape`; `unit:line-parts` and `unit:kit-surface` with more cases |
