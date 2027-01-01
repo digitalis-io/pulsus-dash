@@ -468,7 +468,7 @@ describe('standing', () => {
     await next.user.keyboard('t');
     await settled();
     expect(pose()).toBe('false');
-    expect(paramsOf(next.router).has('view')).toBe(false);
+    expect(paramsOf(next.router).get('view')).toBe('2d');
   });
 
   it('a press on a standing box chooses it, beside them all lets go', async () => {
@@ -492,13 +492,58 @@ describe('standing', () => {
   });
 
   it('without the engine it lies flat, whole, and says why', async () => {
-    const { user } = standing(page(), fakeBoxEngine('no-gpu'));
+    const { user, router } = standing(page(), fakeBoxEngine('no-gpu'));
     await map();
     await user.click(screen.getByRole('radio', { name: '3D' }));
     await settled();
     expect(screen.getByRole('radio', { name: '3D' })).toBeDisabled();
     expect(screen.getByText('3D needs the GPU engine')).toBeInTheDocument();
     expect(box(/^made-up-fraud,/)).toBeInTheDocument();
+    // Nor does the key do anything, and what is said below the map is of the flat one.
+    await user.keyboard('t');
+    await settled();
+    expect(paramsOf(router).get('view')).toBe('2d');
+    expect(localStorage.getItem('pulsus-dash.mapView')).toBe('2d');
+    expect(screen.queryByText(/^Each floor is one call further/)).toBeNull();
+  });
+
+  it('a link to the flat map is flat for who left theirs standing', async () => {
+    localStorage.setItem('pulsus-dash.mapView', '3d');
+    const { router } = standing(page('&view=2d'));
+    await map();
+    await settled();
+    expect(pose()).toBe('false');
+    expect(paramsOf(router).get('view')).toBe('2d');
+  });
+
+  it('with a line chosen a press on the box where it begins opens that box', async () => {
+    const { router, engine } = standing(
+      page('&view=3d&focus="made-up-payments"&into="made-up-fraud"'),
+    );
+    await map();
+    await settled();
+    const f = engine.frames[0];
+    const id = f?.sent[0]?.spec.labels.findIndex((l) => l.text === 'payments') ?? -1;
+    act(() => {
+      f?.tell('box', { id, click: true });
+    });
+    await settled();
+    expect(paramsOf(router).get('focus')).toBe('"made-up-payments"');
+    expect(paramsOf(router).has('into')).toBe(false);
+  });
+
+  it('it stands up out of what is in sight, whoever turns it', async () => {
+    const { user, engine } = standing(page());
+    const scroller = (await map()).parentElement;
+    if (scroller === null) throw new Error('nothing scrolls');
+    scroller.scrollLeft = 120;
+    await user.keyboard('t');
+    await settled();
+    const span = engine.frames[0]?.sent.at(-1)?.spec.span;
+    expect(span?.x0).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/^Each floor is .*; on the lowest are those of which no caller was seen$/),
+    ).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeNames, type NameBox } from './boxLabels';
+import { placeNames, stemOf, type NameBox } from './boxLabels';
 
 const name = (o: Partial<NameBox> = {}): NameBox => ({
   w: 60,
@@ -77,5 +77,33 @@ describe('the names of a scene of boxes', () => {
       300,
     );
     expect(at).toEqual([null, null, [6, 6], [170, 92], null]);
+  });
+
+  it('a floor’s name stays inside, and gives way to what is there', () => {
+    const at = placeNames(
+      [
+        name({ side: 'start' }),
+        name({ side: 'end' }),
+        name({ side: 'end' }),
+        name({ side: 'end' }),
+      ],
+      [
+        [0, 50, 1],
+        [30, 150, 1],
+        [30, 50, 1],
+        [-2, 250, 1],
+      ],
+      400,
+      300,
+    );
+    expect(at.slice(1)).toEqual([[6, 142], null, null]);
+  });
+
+  it('a name that had to move has a line to its box, one in its place none', () => {
+    const chip = name({ keep: true, side: 'over' });
+    expect(stemOf(chip, [70, 182], [100, 200])).toEqual({ x: 30, y: 0, h: 0 });
+    expect(stemOf(chip, [70, 100], [100, 200])).toEqual({ x: 30, y: 16, h: 84 });
+    expect(stemOf(chip, [70, 260], [100, 200])).toEqual({ x: 30, y: -60, h: 60 });
+    expect(stemOf(chip, [6, 100], [2, 200]).x).toBe(1);
   });
 });

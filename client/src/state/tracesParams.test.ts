@@ -62,7 +62,7 @@ describe('unit:traces-params', () => {
       into: { value: { type: 'int', value: '2' } as const },
       near: true,
       outside: { scope: 'span', key: 'peer' } as const,
-      stands: false,
+      stands: null,
     };
     expect(writeMap([], map)).toEqual(
       pairs({
@@ -78,6 +78,10 @@ describe('unit:traces-params', () => {
     expect(writeMap([], { ...map, focus: null }).map(([k]) => k)).toEqual(['by', 'outside', 'q']);
     expect(readMap(pairs({ into: '2', near: '1' }))).toMatchObject({ into: null, near: false });
     expect(readMap(writeMap(OTHERS, map))).toEqual(map);
+    // A flat map is one for whoever opens its address, however they left theirs.
+    expect(writeMap([], { ...map, stands: false })).toContainEqual(['view', '2d']);
+    for (const stands of [true, false])
+      expect(readMap(writeMap(OTHERS, { ...map, stands })).stands).toBe(stands);
     expect(readMap(writeMap([], { ...map, focus: { value: null } })).focus).toEqual({
       value: null,
     });

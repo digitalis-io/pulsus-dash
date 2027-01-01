@@ -9,11 +9,12 @@ import { mulberry32 } from '../../../test/random';
 import { mapOf, type MapBox, type MapData } from './boxes';
 import { fold, MOST_BOXES, textOf } from './fold';
 import { asksFor, Joined } from './join';
-import { columnsOf, placesOf, withGone } from './layout';
+import { columnsOf, placed, placesOf, withGone } from './layout';
 import { boxCells } from './MapTable';
 import { saidOf } from './said';
+import { specOf, standingOf } from './scene';
 import { partOf } from './Side';
-import { percent, saidWords, stateParts } from './words';
+import { percent, saidWords, stateParts, stateWords } from './words';
 
 const ROUNDS = 4000;
 /** Those that once failed are always among them. */
@@ -164,6 +165,34 @@ describe('prop:map-truth', () => {
         if (isWell(t)) expect(cells.at(-1), at).toBe(n.recorded ? '' : 'records nothing itself');
         expect(cells[3], at).toBe(`${percent(n.failed)} %`);
         if (t.slow) expect(cells[6], at).toMatch(/ × usual$/);
+      });
+    }
+  });
+
+  it('standing, each name says the same, and what is wrong is never hidden', () => {
+    for (const seed of SEEDS.slice(0, KEPT.length + 1000)) {
+      const a = anyAnswer(mulberry32(seed));
+      const m = mapOf(a);
+      const columns = columnsOf(m);
+      const at = placed(columns, 900, 600);
+      const standing = standingOf(columns, m.lines, at, 900, 'dark');
+      const { labels } = specOf(standing, {
+        columns,
+        at,
+        sight: { x: 0, y: 0, w: 900, h: 600 },
+        pose: 'stand',
+        title: '',
+        nameOf: (b) => b.key,
+        stateOf: stateWords,
+        bright: null,
+        chosen: null,
+      });
+      each(a, m, (n, t, b) => {
+        const label = labels.find((l) => l.text === b.key);
+        const where = `seed ${String(seed)}, ${nameIn(n)}`;
+        expect(label?.keep, where).toBe(!isWell(t));
+        for (const w of against(n, t)) expect(label?.sub, where).toContain(w);
+        if (isWell(t)) expect(label?.sub, where).toBeUndefined();
       });
     }
   });
