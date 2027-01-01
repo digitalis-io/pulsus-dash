@@ -9,16 +9,15 @@ import { useLooked } from '../../../explore/lists/useLooked';
 import type { ListState } from '../../../explore/lists/useList';
 import { metricsList, pickMetrics, type MetricsList } from '../../../explore/prom/lists';
 import { matchersOf } from '../../../explore/prom/asked';
-import { canon } from '../../../explore/prom/facts';
 import { chartName, type Metric } from '../../../explore/prom/metrics';
 import { alikeOf, cutsOf, longestOf, marked } from '../../../explore/prom/names';
 import { useAnyMetric, useFamily, useFits } from '../../../explore/prom/reads';
-import { STILL_MS, usePreview, useWant, type Previews } from '../../../explore/prom/usePreviews';
+import { STILL_MS, usePreview, type Previews } from '../../../explore/prom/usePreviews';
 import { usePhone } from '../../../explore/query/useNarrow';
 import { count, tq, typeWords } from '../../../i18n/messages.promPage';
 import { cx } from '../../../kit/cx';
 import styles from '../browse/browse.module.css';
-import { CutName } from '../browse/CutName';
+import { CutName, WholeName } from '../browse/CutName';
 import { countWords, leftOf, useListNote } from '../browse/listWords';
 import { MiniLine } from '../browse/MiniLine';
 import { Tray } from '../browse/Tray';
@@ -189,7 +188,9 @@ const charted = (xs: readonly Item[]): readonly string[] =>
 export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): JSX.Element {
   const { list, words, need, refused, view, total } = shown;
   const h = usePhone() ? 38 : 28;
-  const [open, setOpen] = useState(false);
+  const [isOpen, setOpen] = useState<boolean | null>(null);
+  // Who looks for another metric by name means any, also one that the filters of this one don't fit.
+  const open = isOpen ?? (words.trim() !== '' && b.named.length > 0);
   const hasRest = (shown.rest?.n ?? 0) > 0;
   const fits = useFits(b.scope, open ? shown.check : null, list.rest);
   const isChecked = shown.check === null || fits.of.size >= list.rest.length;
@@ -215,27 +216,6 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
     [list],
   );
   const { previews } = b.scope;
-  const { rested, metrics } = b;
-  // The charts go by the filters of the first selector; what the query filters in another way has none.
-  const others = useMemo(() => {
-    const nameOf = (metric: string | null) => metrics.listed(metric ?? '')?.name ?? metric;
-    const lead = canon(matchersOf(rested[0]));
-    const names = new Set(
-      rested.flatMap((s) => (canon(matchersOf(s)) === lead ? [] : [nameOf(s.metric)])),
-    );
-    // One metric on both sides, as in a share of errors, has the chart of the first.
-    names.delete(nameOf(rested[0]?.metric ?? null));
-    return names;
-  }, [rested, metrics]);
-  useWant(
-    previews,
-    'chosen',
-    useMemo(() => {
-      // A name that is being typed isn't one yet.
-      const names = new Set(rested.map((s) => metrics.listed(s.metric ?? '')?.name ?? s.metric));
-      return list.chosen.filter((m) => names.has(m.name) && !others.has(m.name)).map(chartName);
-    }, [list.chosen, rested, metrics, others]),
-  );
   const isTyping = useRested(words, words === '') !== words;
   const onSight = useCallback(
     (xs: readonly Item[]) => {
@@ -326,7 +306,6 @@ export function MetricsTray({ b, own, onOwn, shown, onAll }: MetricsTrayProps): 
             as={as}
             tab={tab}
             previews={previews}
-            isOther={as === 'chosen' && others.has(m.name)}
             words={words}
             cut={cuts.get(m.name)}
             why={as === 'dim' ? why(m) : null}
@@ -444,8 +423,6 @@ function MetricRow(p: {
   readonly as: 'chosen' | 'fits' | 'dim';
   readonly tab: Tab;
   readonly previews: Previews;
-  /** The query filters it in another way than the first metric. */
-  readonly isOther: boolean;
   /** Of the search, marked in the name. */
   readonly words: string;
   /** Where its name has the part that stays in sight. */
@@ -460,10 +437,10 @@ function MetricRow(p: {
   readonly onRemove: (() => void) | null;
 }): JSX.Element {
   const { m, as, tab, why } = p;
-  const read = usePreview(p.previews, chartName(m));
-  const chart = p.isOther ? null : read;
+  const chart = usePreview(p.previews, chartName(m));
   const isChosen = as === 'chosen';
-  const about = why ?? chartWords(m, chart, p.isOther);
+  // What is known of the chosen one stands below it.
+  const about = isChosen ? undefined : (why ?? chartWords(m, chart));
   const label = { name: m.name, type: typeWords(m.type).name.toLowerCase() };
   const { queries } = p;
   const mine = queries.others.get(m.name) ?? [];
@@ -530,15 +507,21 @@ function MetricRow(p: {
         <span className={cx(styles['letter'])}>{queries.letter}</span>
       )}
       <TypeIcon type={m.type} />
-      <span
-        className={cx(styles['name'], styles['twoParts'])}
-        data-tip={why === null ? m.name : `${m.name}: ${why}`}
-        data-tip-cut={why === null ? '' : undefined}
-      >
-        <CutName pieces={marked(m.name, p.words)} at={p.cut} />
-      </span>
+      {isChosen ? (
+        <span className={cx(styles['name'], styles['whole'])}>
+          <WholeName pieces={marked(m.name, p.words)} />
+        </span>
+      ) : (
+        <span
+          className={cx(styles['name'], styles['twoParts'])}
+          data-tip={why === null ? m.name : `${m.name}: ${why}`}
+          data-tip-cut={why === null ? '' : undefined}
+        >
+          <CutName pieces={marked(m.name, p.words)} at={p.cut} />
+        </span>
+      )}
       {/* Its room is there before it is. */}
-      {as !== 'dim' && (
+      {as === 'fits' && (
         <span className={cx(styles['mini'])} data-type={m.type} data-tip={about} data-mini="">
           {chart?.points != null && <MiniLine points={chart.points} filled />}
         </span>

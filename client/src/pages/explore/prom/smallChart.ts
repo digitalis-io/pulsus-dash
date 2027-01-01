@@ -14,10 +14,8 @@ const drawn = (m: Metric, isNarrowed: boolean): string => {
   return tq(isNarrowed ? `chart.fit.${what}` : `chart.${what}`);
 };
 
-/** `isOther`: the query filters it in another way than the metric that the charts go by. */
-export function chartWords(m: Metric, chart: SmallChart | null, isOther = false): string {
+export function chartWords(m: Metric, chart: SmallChart | null): string {
   const series = m.series === null ? '' : seriesWords(m.series);
-  if (isOther) return [series === '' ? '' : `${series}.`, tq('chart.other')].join(' ').trim();
   if (chart?.reason === 'too_many')
     return series === '' ? tq('chart.many.some') : tq('chart.many', { series });
   const isNarrowed = chart?.isNarrowed === true;

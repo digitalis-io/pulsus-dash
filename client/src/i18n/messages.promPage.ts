@@ -149,7 +149,6 @@ export const promPageMessages = {
   'chart.many': '{series}, too many for a small chart.',
   'chart.many.some': 'Too many series for a small chart.',
   'chart.none': 'No data for this time and these filters.',
-  'chart.other': 'No small chart: the query has other filters for it than for the first metric.',
   'chart.failed': 'The small chart couldn’t be read.',
 
   // What is chosen in a column, in short.
