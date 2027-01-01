@@ -209,7 +209,8 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     return own === 'rows' ? null : own;
   });
   const [isTried, setTried] = useState(false);
-  const [first] = useState(q);
+  // What the page was opened with; a text that is too long is never sent.
+  const [first] = useState(() => (isTooLong ? START : q));
   const [isMenuOpen, setMenuOpen] = useState(false);
   const own = asks.by ?? liked;
   const splits = useSplits(scope, first, !isTooLong && (own === null || isMenuOpen));

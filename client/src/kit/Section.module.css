@@ -318,6 +318,11 @@
   row-gap: 0;
 }
 
+/* Tools can go by its width. */
+.section[data-filled][data-padded] .sectionHeader {
+  container-type: inline-size;
+}
+
 /* It takes the room that is left, and never sends them there. */
 .section[data-filled][data-padded] .sectionCount {
   flex: 1 1 0;
