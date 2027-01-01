@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.299-rc · 2027-01-01 |
+| **Version** | 1.295-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1394,6 +1394,11 @@ the merge train), nightly (release blocker).
 | `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore` | #992: What was seen before a shorter class is there for 7 days: the case of 25 months in between, and a model with random classes and times; the application's role can't shorten them; a confirmation of another class or of long ago is refused; after a jump of the clock months wait a steady day; a dump of the data alone keeps a policy (needs `pg_dump`) | PR | yes |
 | `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning or all of it, and none else; it waits for a writer and holds others up for a moment | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
+| `itest:audit-export` | #992: 50,000 entries and large diffs: each once, in order, with its diff, under 20 MB more memory; the export's own entry; the database goes | PR | yes |
+| `itest:audit-export-access` | #992: A token revoked, a role taken away, a session ended or a user deactivated while an export runs: it is cut at the next page; another's goes on | PR | yes |
+| `itest:audit-export-thing` | #992: An export of one thing, which between two pages moves to Personal, is deleted, or gives its uid to another: every entry of it, none of the other, withheld as the entry by itself | PR | yes |
+| `unit:audit-export-stopping` | #992: A server that stops cuts a running export at once, also one whose caller reads nothing; `serve` exits 0 | PR | yes |
+| `unit:audit-export-broken` | #992: An export that can't go on is cut, without its last line, to HTTP/1.0 by a reset, and gives its place back: no database, no time, a caller that reads nothing or goes away; a second one 429 | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
 | `itest:token-old-binary` | #60: `make itest-old-binary`: the schema-50 release on schema 51, off and on; no token beside it; a program with its id is refused there; what it disables or resets ends tokens | local | yes |
@@ -2483,6 +2488,7 @@ Meta-testing:
 | 1.289-rc | 2027-01-01 | #992: §7.1 `itest:audit-hash-fields`, `itest:audit-subjects`, `itest:audit-masks-email`, `itest:audit-index-migration`, `itest:audit-actions-listed` |
 | 1.290-rc | 2027-01-01 | #992: §7.1 `itest:audit-filter`, `itest:audit-filter-model`, `itest:audit-entry`, `itest:audit-page-cost`, `bench:pg-audit-filter` |
 | 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
-| 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
-| 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
-| 1.299-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore`, `itest:audit-cuts-migration` |
+| 1.292-rc | 2027-01-01 | #992: §7.1 `itest:audit-export`, `itest:audit-export-access`, `itest:audit-export-thing`, `unit:audit-export-broken`, `unit:audit-export-stopping` |
+| 1.293-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
+| 1.294-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
+| 1.295-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-retention-back`, `itest:audit-retention-by-hand`, `itest:audit-retention-confirm`, `itest:audit-retention-clock`, `itest:audit-retention-restore`, `itest:audit-cuts-migration` |

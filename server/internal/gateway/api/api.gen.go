@@ -8768,7 +8768,7 @@ type AuditEntry struct {
 	At      time.Time        `json:"at"`
 	Change  AuditEntryChange `json:"change"`
 
-	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id}
+	// Diff Exactly what changed: a JSON Patch (RFC 6902), or an object. E-mail addresses are masked, and the scope of a silence as the silence itself shows it. Only from GET /audit/{id} and GET /audit/export
 	Diff *json.RawMessage `json:"diff,omitempty"`
 
 	// Facts What that version changed. Absent when it isn't known
@@ -8783,7 +8783,7 @@ type AuditEntry struct {
 	Resource  AuditResource `json:"resource"`
 	Token     *AuditToken   `json:"token,omitempty"`
 
-	// Values A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together
+	// Values A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together
 	Values *json.RawMessage `json:"values,omitempty"`
 
 	// Version The version of a board that the change made
@@ -8795,6 +8795,15 @@ type AuditEntry struct {
 
 // AuditEntryChange defines model for AuditEntry.Change.
 type AuditEntryChange string
+
+// AuditExportEnd defines model for AuditExportEnd.
+type AuditExportEnd struct {
+	// End Always true: the export is whole
+	End bool `json:"end"`
+
+	// Entries How many there are before this line
+	Entries int64 `json:"entries"`
+}
 
 // AuditKind What kind of thing an entry is about
 type AuditKind string

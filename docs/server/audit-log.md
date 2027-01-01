@@ -113,7 +113,7 @@ a page of 50, all in memory: at most 4 ms with 13 months, 20 ms with 84; the fir
 ## Answering
 
 `auditlog.Service` turns stored entries into answers, for `GET /api/dash/v1/audit` and `GET /api/dash/v1/audit/{id}` (`gateway/auditlog.go`, permission `audit.read`; [for programs](../api/audit-log.md)).
-Everything goes through `views`, the one place that decides what may be said. An export must use it too.
+Everything goes through `views`, the one place that decides what may be said, the export too.
 
 - **Names are those of now**, read in the snapshot of the page by one statement (`AuditThings`). An entry without a subject goes by its uid, if the thing that has that now is older than the entry.
   Of an `*.uid.free` without one nobody can tell.
@@ -133,6 +133,30 @@ Everything goes through `views`, the one place that decides what may be said. An
   fails to give the policy, the whole answer is a 503. Nothing is ever shown unmasked instead.
 - Tokens have a name until 90 days after their end.
 
+## The export
+
+`GET /api/dash/v1/audit/export` (`gateway/auditexport.go`, `auditlog/export.go`) writes the entries of a filter as a file.
+
+1. It writes `audit.export` and commits it. Only then it reads, so nobody reads the log unseen, and it reads what is older than that entry.
+2. It reads the first page before the answer begins, so that what is wrong then is still a 503.
+3. `AuditPages` gives page after page through `views`, each in a transaction of its own, so a slow reader holds no connection to the database, and names are those of the moment the page is read. A page has 500 entries at most and ends
+   sooner when its diffs take 1 MB as they are stored, which is compressed (`AuditEntriesWhole`): the size is known without reading them. Measured with 50,000 entries and 40 diffs of 2 MB, which hardly compress: at most 6 MB in memory. Diffs that
+   compress to a tenth take more: with 300 of 340 KB a page held 9 MB and the process less than 30 MB.
+4. The thing that a filter by `resource` means is looked up once, with the first page (`AuditSubjectOf`). Later pages go by its id, so none of its entries is lost when it leaves Shared or its uid goes to another thing; what may be told is decided
+   anew at each page.
+5. Each entry is written by itself and each page is flushed. A piece has 30 s to be taken and the whole an hour; each read has the 5 s of any other.
+6. Before each page that follows, `stillMay` (`gateway/recheck.go`, which the live feed of alerts uses too) asks again for the session or the token, the organisation and `audit.read`, as for a new request. If the answer is no, or nobody can say, the export is cut. What
+   another server changed is noticed within 2 s, as everywhere; while the database doesn't answer, what it said in the last minute holds.
+
+**An export that can't go on is cut.** The answer has begun by then, so no status could say it. Either way its place is free at once; one runs at a time for each server.
+
+- The file says it by itself: both forms end with a line that has the number of entries, and a cut one lacks it.
+- The handler ends the connection (`http.ErrAbortHandler`). To HTTP/1.0, which some proxies speak to the server, that is how any answer ends, so there the connection is reset (`cutOff`).
+- The log says `audit_export_cut` with a `reason`: `stopped_reading`, `server_stopping`, or `failed` with the error. It says nothing when whoever asked went away.
+- **A server that stops cuts a running export at once** (`Deps.Stopping`, `zipped.endWith`), also one that waits for its caller, so it holds no roll up. The caller goes on with `before`.
+
+A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check for other sites lets every GET pass, and this one writes. `none` may ask, as for writes: somebody typed the address or kept it. Programs don't send the header.
+
 ## A new action
 
 1. Add it to `core.AuditActions`, with its kind of resource and its kind of change. An integration test whose database has an action that isn't there fails; names
@@ -148,12 +172,11 @@ Everything goes through `views`, the one place that decides what may be said. An
 | `access` | sign-in, sessions, refusals, exports |
 | `system` | keys and retention |
 
-`audit.export` is in the list, but nothing writes it yet.
 
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds`, `TestGatherRun` (`auditlog`); `TestRefusalsTakeNoLock`, `TestRefusedSignInNamesNobody` (`gateway`); `TestServeWritesRefusalsAtStop` (`cmd/pulsus-dash`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` and `TestServeWritesRefusalsAtStop` in `cmd/pulsus-dash`; `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds` and `TestGatherRun` in `auditlog`; `TestRefusalsTakeNoLock` and `TestRefusedSignInNamesNobody` in `gateway`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

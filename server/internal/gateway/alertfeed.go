@@ -15,7 +15,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
-	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
 )
@@ -62,7 +61,7 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusServiceUnavailable, api.Unavailable, msgUnavailable)
 		return
 	}
-	opened, asked := callerFrom(r.Context())
+	opened, _ := callerFrom(r.Context())
 	// A program with an access token sends no Origin, and no page can send its header.
 	program := opened.token != nil
 	if !program && !sameOrigin(r) {
@@ -73,20 +72,8 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	// A browser can't send a header with an upgrade, so the page says in the query whom it was loaded for.
 	page := r.URL.Query().Get("user")
-	// again asks once more with what opened the feed.
-	cookie := cookieToken(r, sessionCookie)
-	again := func(ctx context.Context, page string) (caller, *reqError) {
-		return identify(ctx, a.d.Auth, cookie, page)
-	}
-	if program {
-		secret, from := bearerFrom(ctx).secret, a.d.Auth.Proxies().Client(r)
-		again = func(ctx context.Context, page string) (caller, *reqError) {
-			c, _, e := identifyToken(ctx, a.d.Auth, secret, from, page)
-			return c, e
-		}
-	}
 	if a.d.Auth != nil && page != "" {
-		if _, e := again(ctx, page); e != nil {
+		if _, e := askAgain(a.d, r)(ctx, page); e != nil {
 			writeReqError(w, e)
 			return
 		}
@@ -125,9 +112,7 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 		},
 		Handler: func(ws *websocket.Conn) {
 			started = true
-			if asked {
-				go a.watch(context.WithoutCancel(ctx), sess, opened, func(ctx context.Context) (caller, *reqError) { return again(ctx, "") })
-			}
+			go watchFeed(context.WithoutCancel(ctx), sess, stillMay(a.d, r, "GET "+feedRoute))
 			serveFeed(context.WithoutCancel(ctx), ws, hj.conn, sess)
 		},
 	}
@@ -137,9 +122,9 @@ func (a *feedRoutes) upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// watch ends the socket with 4401 once its caller is no longer who opened it, and with 1008 once they may no longer
+// watchFeed ends the socket with 4401 once its caller is no longer who opened it, and with 1008 once they may no longer
 // open it. While the database or the authoriser doesn't answer, it stays open.
-func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened caller, again func(context.Context) (caller, *reqError)) {
+func watchFeed(ctx context.Context, sess *feed.Session, still func(context.Context) *reqError) {
 	t := time.NewTicker(feedSessionCheck)
 	defer t.Stop()
 	for {
@@ -148,22 +133,15 @@ func (a *feedRoutes) watch(ctx context.Context, sess *feed.Session, opened calle
 			return
 		case <-t.C:
 		}
-		now, e := again(ctx)
-		if e != nil && (e.status == http.StatusServiceUnavailable || e.status == http.StatusTooManyRequests) {
+		switch e := still(ctx); {
+		case e == nil, e.status == http.StatusServiceUnavailable, e.status == http.StatusTooManyRequests:
 			continue
-		}
-		if e != nil || now.local != opened.local {
-			sess.End(feed.CloseReason{Code: feed.CloseSignedOut, Text: "signed out"})
-			return
-		}
-		rc := ruleRC(ctx)
-		from := rc.Actor.Address
-		rc.Principal, rc.Actor = now.who()
-		rc.Actor.Address = from
-		if p, err := operationAccess["GET "+feedRoute].missing(ctx, authz.Or(a.d.Authz), rc); err == nil && p != "" {
+		case e.status == http.StatusForbidden:
 			sess.End(feed.CloseReason{Code: feed.ClosePolicy, Text: "not allowed"})
-			return
+		default:
+			sess.End(feed.CloseReason{Code: feed.CloseSignedOut, Text: "signed out"})
 		}
+		return
 	}
 }
 

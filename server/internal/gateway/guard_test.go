@@ -201,6 +201,7 @@ admin
 	GET /api/dash/v1/retention
 	PUT /api/dash/v1/retention/{domain}
 	GET /api/dash/v1/audit
+	GET /api/dash/v1/audit/export
 	GET /api/dash/v1/audit/{id}
 	GET /api/dash/v1/service-accounts
 	POST /api/dash/v1/service-accounts
