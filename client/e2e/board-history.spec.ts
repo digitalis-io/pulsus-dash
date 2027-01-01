@@ -66,7 +66,7 @@ test.describe('e2e:board-history', () => {
   });
 
   for (const theme of ['dark', 'light'] as const)
-    for (const width of [1440, 390])
+    for (const width of [1440, 1000, 390])
       test(`reads well for everyone: ${theme}, ${String(width)} px`, async ({ page }) => {
         await page.setViewportSize({ width, height: 900 });
         await page.addInitScript((t) => {
@@ -82,4 +82,28 @@ test.describe('e2e:board-history', () => {
         );
         expect(wider).toBeLessThanOrEqual(0);
       });
+
+  test('no sentence and no note is squeezed, however wide the window is', async ({ page }) => {
+    await open(page, '/t/demo/board/b-1/history');
+    await list(page).getByRole('button', { name: 'Show the 5 saves' }).click();
+    for (const width of [390, 700, 900, 1000, 1100, 1200, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await animationsDone(page);
+      // Each of its lines but the last has room for some words: no more lines than its length asks for.
+      const squeezed = await list(page)
+        .locator('li span[class*="text"]')
+        .evaluateAll((els) =>
+          els
+            .filter((e) => e.getClientRects().length > 0)
+            .map((e) => {
+              const lines = Math.round(
+                e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight),
+              );
+              return { lines, text: e.textContent };
+            })
+            .filter(({ lines, text }) => lines > 1 + Math.ceil(text.length / 30)),
+        );
+      expect(squeezed, String(width)).toEqual([]);
+    }
+  });
 });

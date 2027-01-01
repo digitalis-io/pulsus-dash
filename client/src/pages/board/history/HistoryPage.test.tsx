@@ -176,6 +176,13 @@ describe('unit:board-history-page: the rows', () => {
       [list3(0, known), 'Changed the board and changed it backin 3 saves'],
       [list3(0), 'Changed the boardin 3 saves, 1 of them not known'],
       [list3(4, known), 'Changed the boardand more, in 3 saves'],
+      // The version before that one can't be read.
+      [
+        list3(0, {
+          changes: { items: [{ what: 'other', did: 'changed', name: 'unreadable' }], more: 0 },
+        }),
+        'Changed the boardin 3 saves, 1 of them not known',
+      ],
     ] as const) {
       openWith(pages);
       const fold = within(await list()).getByRole('button', { name: 'Show the 3 saves' });
@@ -221,6 +228,28 @@ describe('unit:board-history-page: reading', () => {
     expect(api.list.mock.calls.map((c) => c[1])).toEqual([undefined, 51, 51]);
     expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
     expect(all).toHaveTextContent('Versions 1 to 48 and 52 to 59 were written in Personal.');
+  });
+
+  it('after older ones couldn’t be read, Refresh doesn’t call the list old', async () => {
+    const { user, api } = openWith(
+      answer([version(60)], { more: true }),
+      new ApiError('unavailable', 'down'),
+    );
+    await list();
+    await user.click(screen.getByRole('button', { name: 'Show older' }));
+    await screen.findByText('Older versions can’t be read now.');
+    let give: (l: BoardVersionList) => void = () => undefined;
+    api.list.mockImplementationOnce(() => new Promise((done) => (give = done)));
+    await user.click(screen.getByRole('button', { name: /^Refresh/ }));
+    await waitFor(() => {
+      expect(api.list).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.queryByText('Loading the history…')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^(Try again|Show older)$/ })).toHaveLength(1);
+    give(answer([version(61), version(60)], { more: true }));
+    await waitFor(() => {
+      expect(row(61)).toBeVisible();
+    });
   });
 
   it('a board that isn’t there is told from one that can’t be read', async () => {

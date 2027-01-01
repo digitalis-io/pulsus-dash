@@ -265,6 +265,16 @@ describe('unit:change-text: several saves as one', () => {
     expect(all([renamed], [{ ...came('removed', 'B'), id: 'p' }])).toBe('Removed A');
   });
 
+  it('and by that one also after a save that nothing is known of', () => {
+    const at = (c: BoardChange): BoardChange => ({ ...c, id: 'p' });
+    expect(all([at(panel('CPU', ['query']))], null, [at(came('removed', 'Load'))])).toBe(
+      'Removed CPU',
+    );
+    const kind = at(panel('B', ['kind'], { from: 'line', to: 'stat' }));
+    const title = at(panel('B', ['title'], { from: 'A', to: 'B' }));
+    expect(all([kind, title], null, [at(came('removed', 'C'))])).toBe('Removed A');
+  });
+
   it('follows two panels that change their ids for each other’s', () => {
     const a = { ...came('added', 'A'), id: 'p-1' };
     expect(
