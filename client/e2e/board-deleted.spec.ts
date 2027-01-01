@@ -1,0 +1,96 @@
+/**
+ * `e2e:board-deleted` (SRF-092): a board that is deleted is found on the page of deleted boards and brought back, with the
+ * mouse and the keyboard, also when its folder is gone. On the stub.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { DEEP, seedTree } from './boardTreeKit.ts';
+import { animationsDone, open } from './helpers.ts';
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+const row = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('row', { name: new RegExp(`^${name}`) });
+
+/** By the menu of its row, or of the folder that is open. */
+async function remove(page: Page, name: string, primary: string): Promise<void> {
+  await page
+    .getByRole('main')
+    .getByRole('button', { name: `Actions for ${name}` })
+    .click();
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: primary }).click();
+  await expect(dialog).toHaveCount(0);
+}
+async function toDeleted(page: Page): Promise<void> {
+  await page.getByRole('navigation', { name: 'Folder path' }).getByRole('link').first().click();
+  await page.getByRole('button', { name: 'Deleted boards' }).click();
+  await expect(page).toHaveURL(/\/deleted-boards\?/);
+}
+
+test.describe('e2e:board-deleted', () => {
+  test('comes back to its folder with the keyboard, and opens from its row', async ({ page }) => {
+    await seedTree(page, DEEP);
+    await open(page, '/t/demo/boards?folder=shop');
+    await remove(page, 'Conversion', 'Delete');
+    await toDeleted(page);
+    await expect(row(page, 'Conversion')).toContainText('Shared / Shop');
+    await page.getByRole('searchbox', { name: 'Search deleted boards' }).fill('conv');
+    await expect(page).toHaveURL(/q=conv/);
+    await page.keyboard.press('ArrowDown');
+    await expect(row(page, 'Conversion').getByRole('link')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(row(page, 'Conversion')).toContainText('Back in');
+    const go = row(page, 'Conversion').getByRole('button', { name: 'Open' });
+    await expect(go).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/board\/s-2\?/);
+  });
+
+  test('asks where to when its folder is gone, and makes that again', async ({ page }) => {
+    await seedTree(page, DEEP);
+    await open(page, '/t/demo/boards?folder=pg');
+    await remove(page, 'Replication', 'Delete');
+    await remove(page, 'Postgres', 'Delete folder');
+    await toDeleted(page);
+    await expect(row(page, 'Replication')).toContainText('Folder is gone');
+    await row(page, 'Replication').getByRole('button', { name: 'Bring back…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Bring back “Replication”' });
+    await expect(dialog.getByRole('treeitem', { name: 'Infrastructure' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await dialog.getByText('Make the folder “Postgres” again in Infrastructure').click();
+    await dialog.getByRole('button', { name: 'Bring back' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row(page, 'Replication')).toContainText('Shared / Infrastructure / Postgres');
+  });
+
+  for (const theme of ['dark', 'light'] as const)
+    for (const width of [1440, 390])
+      test(`reads well for everyone: ${theme}, ${String(width)} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await seedTree(page, DEEP, [], theme);
+        await open(page, '/t/demo/boards?folder=pg');
+        await remove(page, 'Replication', 'Delete');
+        await remove(page, 'Postgres', 'Delete folder');
+        await toDeleted(page);
+        const ask = row(page, 'Replication').getByRole('button', { name: 'Bring back…' });
+        await expect(ask).toBeInViewport({ ratio: 1 });
+        await animationsDone(page);
+        const check = async (of: string): Promise<void> => {
+          const r = await new AxeBuilder({ page }).include(of).withTags(TAGS).analyze();
+          expect(r.violations.map((v) => v.id)).toEqual([]);
+        };
+        await check('main');
+        const wider = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(wider).toBeLessThanOrEqual(0);
+        await ask.click();
+        await expect(page.getByRole('dialog').getByRole('tree')).toBeVisible();
+        await animationsDone(page);
+        await check('[role=dialog]');
+      });
+});

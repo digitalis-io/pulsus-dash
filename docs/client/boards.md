@@ -134,6 +134,23 @@ widget never reaches anything on this page.
 - **The header's room** (`useRoom` in `BoardPlace.tsx`, on the width of the bar's left part): the folders' names shrink before the board's does; below 420 px all but the last folder are in "…", with Boards, below 300 px
   that one too, and below 200 px the way isn't there. The star and the folder button stay.
 
+## Deleted boards (#990, SRF-092)
+
+`/t/{tenant}/deleted-boards` is a lazy route for `board.write`, in `pages/boards/`.
+
+| File | What |
+|---|---|
+| `DeletedBoards.tsx` | The page: reads 50 at a time (`useInfiniteQuery`, `['deletedBoards', tenant, q]`, never taken as fresh), the rows, and bringing one back at once |
+| `BringBackDialog.tsx` | What is asked first: where to, and whether everyone may see it. A `ChangeDialog` with the `FolderPicker` of Move to… |
+| `BoardTable.tsx` | The table, its heads, the way to a folder, the date and the line of what went wrong, for the Boards page and for this one |
+| `deletedText.ts`, `i18n/messages.deletedBoards.ts` | The strings, and what a refusal means |
+
+- **The search** is the server's and in the address (`q`, `useSearchText`), as on the Boards page.
+- **A board that is back** keeps its row: the page remembers it, whatever the list says when it is read again. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
+- **The folder made again** (`POST /folders`) is remembered until the board is in it, so a second try makes no other.
+- **Refusals.** `private` opens the dialog, or asks in it. `not_deleted` and a 404 read the list again. A cursor that isn't valid any more reads it from the start. Only an error without an answer (`isUnanswered`) is told as not known.
+- **Not yet:** looking at a deleted board as it was comes with the page of a version.
+
 ## The history of a board (#990, SRF-023)
 
 `board/:uid/history/*` is one lazy route; `HistoryPages` tells its pages apart. All below `pages/board/history/`.

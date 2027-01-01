@@ -93,7 +93,7 @@ goes back to the field. **Escape** clears the search. The boards that the page k
 Edit mode. A name is required and can be at most 200 characters. **New folder** and **Import dashboards…** are beside it. All three start with the folder on the page.
 
 **Rename** in a row's menu is saved against the latest version of the board, so it never undoes someone else's change. If the board changed while the dialog was open,
-the dialog says so; **Save** again renames the latest version. **Delete…** removes the board and its versions from the list, and asks again if the board changed meanwhile.
+the dialog says so; **Save** again renames the latest version. **Delete…** takes the board with its versions out of the list, and asks again if the board changed meanwhile. It can be [brought back](#deleted-boards).
 
 - After **Move to…**, **Undo** shows at the foot of the page for 8 seconds.
 - An address of a folder that isn't there for you says **This folder can't be opened**. If it was deleted, what was in it is in the folder that was around it. Choose
@@ -149,6 +149,19 @@ Stars and recent boards start empty.
 - **Add alert…** on a personal board asks: **Create without a link** makes a rule with the panel's queries that stands alone, and
   **Move the board to Shared…** moves the board first and then links the rule to the panel.
 - If a board goes to Personal while its alert window is open, the window stays with what you typed, and says that the rule will have no link.
+
+## Deleted boards
+
+**Deleted boards** on the Boards page lists the boards that were deleted, the last one first, for everyone who may edit boards. Each row says where the board was, when it was deleted and by whom, if that is known. Its name opens [its history](#the-history-of-a-board).
+Type a part of a name to find one; **Show older** at the end brings more.
+
+**Bring back** puts a board into the folder it was in, with its versions, its stars, its link and its links to alert rules. The row stays and says where the board is now, with **Open**.
+
+- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose.
+- **Link is taken**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
+- **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
+- A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.
+- If somebody else has brought it back meanwhile, the page says that it isn't deleted any more. If no answer comes, it says that this isn't known; you can press again, nothing happens twice.
 
 ## The history of a board
 
