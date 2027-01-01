@@ -91,7 +91,7 @@ func namedArgs(t *testing.T, names []string, vals map[string]any) []any {
 // its start; and each statement, as EXPLAIN (ANALYZE, BUFFERS) shows it, scans at most 2 leaves per
 // class of each history table, visits no more rows of them than the authorised rules have in the
 // window (nothing before lo; a leaf may be read whole when it has at most fewPages or the window holds a
-// tenth of it, as in a month's first days), at most 49 coverage rows, and at most 49 stats rows per rule from the
+// tenth of it, as the window of every rule does until about the 20th of a month), at most 49 coverage rows, and at most 49 stats rows per rule from the
 // window's daily leaves.
 func TestStateAtCost(t *testing.T) {
 	for _, c := range storetest.Clusters(t) {

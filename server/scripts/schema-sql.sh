@@ -65,7 +65,7 @@ VERSION=$(sed -n 's/^schema at version \([0-9]*\).*/\1/p' "$T/migrate.log" | tai
 [ -n "$VERSION" ] || { cat "$T/migrate.log" >&2; echo "schema-sql: migrate printed no version" >&2; exit 1; }
 
 # The partitions that hold a span of time, found by their bounds and not by a list of names: a new
-# partitioned table needs no change here.
+# partitioned table needs no change here. One that a migration itself makes with fixed dates would be left out, too: there is none.
 LEAVES=$(psql_c -d pulsus_dash -At -c "SELECT format('--exclude-table=%I.%I', n.nspname, c.relname)
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE c.relispartition AND pg_get_expr(c.relpartbound, c.oid) ~ '^FOR VALUES FROM \(''[0-9]{4}-' ORDER BY 1")
