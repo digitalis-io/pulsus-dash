@@ -5,20 +5,7 @@ import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
 import styles from './KindIcon.module.css';
 
-/** The class that sets `--kind-hue` with `data-hue`. */
-export const HUE_CLASS = cx(styles['hue']);
-
-export function hueOf(kind: string): number {
-  return kindOf(kind)?.hue ?? 0;
-}
-
-/** The kind's icon large and faint, behind a card's text: decoration only. */
-export function KindMark(p: { readonly kind: string }): JSX.Element | null {
-  const icon = kindOf(p.kind)?.icon;
-  return icon === undefined ? null : (
-    <span className={cx(styles['mark'], styles[icon])} aria-hidden="true" />
-  );
-}
+const hueOf = (kind: string): number => kindOf(kind)?.hue ?? 0;
 
 export function KindIcon(p: {
   readonly kind: string;
@@ -31,7 +18,7 @@ export function KindIcon(p: {
   return (
     <span
       className={cx(
-        HUE_CLASS,
+        styles['hue'],
         styles['tile'],
         p.small === true && styles['small'],
         p.large === true && styles['large'],

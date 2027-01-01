@@ -41,7 +41,7 @@ A section with a list, and one with a chart:
 | `isFilled` | It has the height that the page gives, and its content scrolls |
 | `isPadded` | Room around the content, as a chart has |
 | `over` | A field over the title, as the search |
-| `always` | Below the strip, also while it is folded |
+| `always`, `isQuiet` | Below the strip, also while it is folded. With `isQuiet` it has nothing to say: it takes no room, but a status in it is there before its words come |
 | `news` | What is new since, as a status at the right of the strip; `false` while there is none. Under 560 px it takes the place of the title, so that the strip stays one line. With it the strip stays in sight in every browser, also in those without scroll-state queries |
 
 **Layers.** The body of a section is below its strip, whatever `z-index` is in it. What has to come over the strip or out of the section goes to the browser's top layer: a popover of the kit, a chart's readout, or the suggestions of a query, which `editor/topLayer.ts` puts there.

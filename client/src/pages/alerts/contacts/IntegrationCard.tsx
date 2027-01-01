@@ -150,7 +150,13 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           <span id={id}>{label}</span>
         </>
       }
-      count={summary}
+      count={
+        summary !== '' && (
+          <span className={cx(styles['cardSummary'])} title={summary}>
+            {summary}
+          </span>
+        )
+      }
       isFolded={!p.open}
       onToggle={p.onToggle}
       isToggleDisabled={p.busy}
@@ -178,39 +184,38 @@ export function IntegrationCard(p: IntegrationCardProps): JSX.Element {
           )}
         </>
       }
+      isQuiet={!isSaying}
       always={
-        isSaying && (
-          <div className={cx(styles['cardSays'])}>
-            {i.disabled && !unsupported && (
-              <p id={`${id}-off`} className={cx(styles['hint'])}>
-                {tc('contacts.card.testDisabled')}
-              </p>
-            )}
-            {warns && (
-              <p id={`${id}-test`} className={cx(styles['hint'])}>
-                {k.tickets === true
-                  ? tc('contacts.tickets.test')
-                  : tc('contacts.incidents.test', { name: label })}
-              </p>
-            )}
-            <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
-            {cardErrors.map((e) => (
-              <p
-                key={e.key}
-                className={cx(styles['fieldError'])}
-                data-field={`${i.uid}|`}
-                tabIndex={-1}
-              >
-                {e.text}
-              </p>
-            ))}
-            {k === undefined && (
-              <p className={cx(styles['hint'])}>
-                {tc(unsupported ? 'contacts.card.unsupported' : 'contacts.card.unknown')}
-              </p>
-            )}
-          </div>
-        )
+        <div className={cx(styles['cardSays'])} data-quiet={isSaying ? undefined : ''}>
+          {i.disabled && !unsupported && (
+            <p id={`${id}-off`} className={cx(styles['hint'])}>
+              {tc('contacts.card.testDisabled')}
+            </p>
+          )}
+          {warns && (
+            <p id={`${id}-test`} className={cx(styles['hint'])}>
+              {k.tickets === true
+                ? tc('contacts.tickets.test')
+                : tc('contacts.incidents.test', { name: label })}
+            </p>
+          )}
+          <TestAnswer run={p.run} edited={p.edited} onReload={p.onReload} />
+          {cardErrors.map((e) => (
+            <p
+              key={e.key}
+              className={cx(styles['fieldError'])}
+              data-field={`${i.uid}|`}
+              tabIndex={-1}
+            >
+              {e.text}
+            </p>
+          ))}
+          {k === undefined && (
+            <p className={cx(styles['hint'])}>
+              {tc(unsupported ? 'contacts.card.unsupported' : 'contacts.card.unknown')}
+            </p>
+          )}
+        </div>
       }
       data-integration={i.uid}
     >

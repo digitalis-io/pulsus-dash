@@ -1,7 +1,5 @@
-/* Alerts › Contact points and their editor (#763 §4.2): cards of 8 px on the card sheen and
-   elevation, controls of 32 px with 6 px corners, chips of 4 px. An integration's card
-   has a 3 px edge and a faint wash in its kind's hue; state colour comes only from StateEncoding.
-   Tokens only. */
+/* Alerts › Contact points and their editor (#763 §4.2), in the kit's sections. An integration is a section too: its kind has
+   its hue on the icon alone. State colour comes only from StateEncoding. Tokens only. */
 
 .page,
 .editor {
@@ -168,7 +166,7 @@
   background: var(--canvas);
 }
 
-.grid {
+.editor .grid {
   --size-header: var(--below-bar);
 }
 
@@ -278,8 +276,16 @@
   gap: var(--space-2);
 }
 
-.cardSays:not(:last-child) {
+.cardSays:not(:last-child, [data-quiet]) {
   margin-bottom: var(--space-3);
+}
+
+/* A long address ends in "…", and is whole in its tooltip. */
+.cardSummary {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardBody {
@@ -485,7 +491,7 @@
 
 /* A test's answer: its words in text colour, its state on the glyph and the edge. */
 .answer:empty {
-  display: none;
+  position: absolute;
 }
 
 .answer p {

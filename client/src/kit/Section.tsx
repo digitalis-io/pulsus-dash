@@ -43,6 +43,8 @@ export interface SectionProps extends Omit<
   readonly isPadded?: boolean;
   /** Below the strip, also of a folded one: what must be seen of it in any case. */
   readonly always?: ReactNode;
+  /** That says nothing now: it takes no room, and is there all the same, so that it is heard when it does. */
+  readonly isQuiet?: boolean;
   /** On a narrow page the actions go under the title, whole, where they have no room beside it. */
   readonly isWrapped?: boolean;
   /** A field over the title and the actions. */
@@ -66,11 +68,13 @@ export function Section({
   isWrapped = false,
   over,
   always,
+  isQuiet = false,
   children,
   ...rest
 }: SectionProps): JSX.Element {
   const id = useId();
-  const isSlim = isFolded && (always == null || always === false);
+  const hasAlways = always != null && always !== false;
+  const isSlim = isFolded && (!hasAlways || isQuiet);
   const isNews = news != null && news !== false;
   const swatch = <span aria-hidden="true" className={cx(styles['sectionSwatch'])} />;
   return (
@@ -128,8 +132,12 @@ export function Section({
           )}
         </div>
       </div>
-      {!isSlim && (
-        <div id={`${id}-grid`} className={cx(styles['sectionBody'])}>
+      {(!isFolded || hasAlways) && (
+        <div
+          id={`${id}-grid`}
+          className={cx(styles['sectionBody'])}
+          data-quiet={isSlim ? '' : undefined}
+        >
           {always}
           {!isFolded && children}
         </div>

@@ -13,6 +13,16 @@
   padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
 }
 
+/* The light of its state is by its severity, as in the history. */
+.head[data-running][data-severity='SEV1']::after {
+  opacity: var(--opacity-area);
+}
+
+.head[data-running][data-severity='SEV4']::after,
+.head[data-running]:not([data-severity])::after {
+  opacity: var(--opacity-section-tint);
+}
+
 /* It ended, but not by itself: a trace of what it was is left. */
 .head[data-cut]::after {
   opacity: var(--opacity-section-tint);
