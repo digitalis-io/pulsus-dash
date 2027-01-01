@@ -61,7 +61,7 @@ func visitListsWith(t *testing.T, w *listgen.World, o listgen.Options, c pulsusd
 	v.source(w, o)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { v.src.Load().ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
-	c.Transport, c.Timeouts.Metadata = &v.calls, 10*time.Second/faster
+	c.Transport, c.Timeouts.Metadata = &v.calls, cmp.Or(c.Timeouts.Metadata, 10*time.Second/faster)
 	v.a = analysisServer(srv.URL, c)
 	v.binding = core.TenantBinding{OrgID: pdbOrg, ID: demoBindingID, Slug: "demo", DatasourceURL: srv.URL, Kind: "pulsusdb"}
 	v.a.q.d.Now = func() time.Time { return time.UnixMilli(v.clock.Load()) }

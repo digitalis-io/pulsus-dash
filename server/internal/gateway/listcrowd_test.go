@@ -38,7 +38,7 @@ func late(labels ...string) listgen.Options {
 
 // unhurried is a visit in which only the source makes a read late, whatever else the machine does.
 func unhurried(t *testing.T, w *listgen.World, o listgen.Options) *listVisit {
-	v := visitLists(t, w, o)
+	v := visitListsWith(t, w, o, pulsusdb.Options{Timeouts: pulsusdb.Timeouts{Metadata: 10 * time.Second}})
 	v.a.within, v.a.wait = analysisDeadline, analysisWait
 	l := &v.a.prom.lists
 	l.slow, l.quick, l.brisk, l.find, l.wait = listSlow, listQuick, listQuick, listFind, listWait
@@ -491,22 +491,24 @@ func TestListsSameTextTwice(t *testing.T) {
 
 // At a source of a million metrics the first sample has three, taken for large; when they turn out small there is a second one.
 func TestListsSecondSample(t *testing.T) {
-	v := visitLists(t, listgen.Large(), listgen.Options{})
+	var most atomic.Int64
+	v := unhurried(t, listgen.Large(), listgen.Options{On: func(r *listgen.Read) {
+		switch r.Kind {
+		case "labels":
+			r.Status = 503
+		case "series":
+			most.Store(max(most.Load(), r.Cost.Milliseconds()))
+		}
+		r.Cost = 0
+	}})
 	v.metrics("")
-	eventually(t, "the names are there", func() bool { return v.metrics("").Reason == nil })
 	v.src.Load().Reset()
 	l := v.labels(`,"limit":200`)
 	if l.Basis.Of != "sample" || *l.Basis.LookedAt < 150 || len(l.Items) < 30 {
 		t.Errorf("%+v, %d labels", l.Basis, len(l.Items))
 	}
 	v.wantReads("the samples", "series", 2)
-	most := int64(0)
-	for _, r := range v.src.Load().Reads() {
-		if r.Kind == "series" {
-			most = max(most, r.Cost.Milliseconds())
-		}
-	}
-	if most > 1000 {
+	if most := most.Load(); most > 1000 {
 		t.Errorf("%d ms for a sample", most)
 	}
 }

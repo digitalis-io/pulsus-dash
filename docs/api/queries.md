@@ -309,11 +309,12 @@ jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "me
 LISTS="$PULSUSIX/api/dash/v1/lists/names?tenant=default"
 ask() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to} + '"$1" |
   api "$LISTS" -H 'Content-Type: application/json' --data-binary @-; }
-ask '{find: "request", limit: 200}' | jq -r '.items[].name'
+ask '{find: "request", limit: 200}' | jq -c '[.items[].name]'
 ask '{only: ["http_requests_total", "gone_total"]}' | jq -c '{listed, names: [.items[].name]}'
 ```
 
 ```json
+["http_requests_total"]
 {"listed": "all", "names": ["http_requests_total"]}
 ```
 
@@ -325,7 +326,7 @@ ask '{only: ["http_requests_total", "gone_total"]}' | jq -c '{listed, names: [.i
 | `some` | none | there are over 10,000. Look for a part of the name, three letters or more (`min_find`) |
 | `some` | `slow` | PulsusDB didn't answer in time. Ask again at `retry_at` |
 | `some` | `refused` | the search was too much for PulsusDB. Filter by a label with `matchers`, or look for the whole name |
-| `some` | `reading` | only with `wait: false`: nothing was read for this answer |
+| `some` | `reading` | not everything was read for this answer: with `wait: false` nothing is, and of numbers no more after a slow one. Ask again |
 | `some` | `many` | of values: there are over 1,000, or as many were found. Look for a longer part |
 
 A program that needs a complete list must check for `all`; HTTP 200 alone doesn't say so.
