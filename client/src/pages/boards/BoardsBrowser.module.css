@@ -17,7 +17,8 @@
 
 .adders {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
   margin-left: auto;
 }
@@ -201,9 +202,24 @@
   width: calc(var(--space-16) * 2);
 }
 
-/* Without the glyph's own gap to its words. */
+.table[data-deleted] .date {
+  width: calc(var(--space-16) * 2.75);
+}
+
+/* What has no room beside the name goes below it. */
+.table[data-deleted] .cell {
+  flex-wrap: wrap;
+}
+
+.table[data-deleted] .aside {
+  flex: 0 1 auto;
+  white-space: normal;
+}
+
+/* The glyph has its own gap to the words. */
 .was {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
@@ -361,7 +377,6 @@
   }
 
   .adders {
-    flex-wrap: wrap;
     width: 100%;
   }
 
@@ -378,18 +393,13 @@
   }
 
   .by,
-  .table[data-found] .date,
-  .table[data-deleted] :is(.place, .date) {
+  .table[data-found] .date {
     display: none;
   }
 
   .name,
   .table[data-found] .name {
     width: 50%;
-  }
-
-  .table[data-deleted] .name {
-    width: auto;
   }
 
   .place {
@@ -407,5 +417,76 @@
   .browser:has(input:focus) .table[data-found] tbody tr:first-child td:first-child {
     outline: var(--space-0-5) solid Highlight;
     outline-offset: calc(var(--space-0-5) * -1);
+  }
+}
+
+/* Deleted boards without room for the columns: below the name where it was, then when and by whom. */
+.room {
+  container: deleted / inline-size;
+}
+
+@container deleted (width < 960px) {
+  /* Only for screen readers. */
+  .table[data-deleted] thead {
+    position: absolute;
+    display: block;
+    width: var(--border-hairline);
+    height: var(--border-hairline);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table[data-deleted] tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    /* In line with the name, past its picture. */
+    padding: var(--space-1) 0 var(--space-1) var(--space-6);
+  }
+
+  .table[data-deleted] tbody tr + tr {
+    border-top: var(--border-hairline) solid var(--hairline);
+  }
+
+  .table[data-deleted] tbody tr:hover {
+    background: var(--surface-hover);
+  }
+
+  .table[data-deleted] tbody td {
+    display: block;
+    height: auto;
+    border: 0;
+    background: none;
+  }
+
+  .table[data-deleted] :is(.name, .place, .date, .by, .actions) {
+    width: auto;
+  }
+
+  .table[data-deleted] .name {
+    flex: 1 1 0;
+    margin-left: calc(0px - var(--space-6));
+  }
+
+  .table[data-deleted] .actions {
+    flex: none;
+  }
+
+  .table[data-deleted] .place {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .table[data-deleted] :is(.date, .by) {
+    flex: none;
+    order: 1;
+  }
+
+  .table[data-deleted] .way {
+    flex-wrap: wrap;
+  }
+
+  .table[data-deleted] .lead {
+    display: block;
   }
 }

@@ -20,13 +20,14 @@ export const deletedBoardsMessages = {
   'place.gone': 'Folder is gone',
   'place.back': 'Back in',
   'link.taken': 'Link is taken',
-  'link.taken.why': 'Its old link opens another board now. This one gets a new link.',
-  'link.taken.opens': 'Its old link opens “{title}” now. This one gets a new link.',
+  'link.taken.by': 'Link is taken by “{title}”',
   'link.new': 'New link',
+  'link.new.by': 'New link, “{title}” has the old one',
   private: 'Only you see it',
   open: 'Open',
   back: 'Bring back',
   'back.ask': 'Bring back…',
+  button: '{what} “{title}”',
 
   // What was done, and what went wrong.
   done: '“{title}” is back in {to}',
@@ -43,6 +44,10 @@ export const deletedBoardsMessages = {
   'folder.around': 'Its folder “{folder}” was deleted. It comes back into {to}.',
   to: 'Bring back to',
   make: 'Make the folder “{folder}” again in {to}',
+  'make.unsure':
+    'No answer came: the folder “{folder}” may be made or not. The board is still deleted. You can press again.',
+  'make.failed': 'The folder “{folder}” could not be made. Try again.',
+  'made.empty': 'The folder “{folder}” was made in {to}, and is empty',
   show: 'Bring back and show it',
   'private.ask':
     'It was deleted in Personal, and only you see it. Everyone in the organisation will see it.',

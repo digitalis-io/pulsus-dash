@@ -145,9 +145,10 @@ widget never reaches anything on this page.
 | `BoardTable.tsx` | The table, its heads, the way to a folder, the date and the line of what went wrong, for the Boards page and for this one |
 | `deletedText.ts`, `i18n/messages.deletedBoards.ts` | The strings, and what a refusal means |
 
-- **The search** is the server's and in the address (`q`, `useSearchText`), as on the Boards page.
-- **A board that is back** keeps its row: the page remembers it, whatever the list says when it is read again. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
-- **The folder made again** (`POST /folders`) is remembered until the board is in it, so a second try makes no other.
+- **The search** is the server's and in the address (`q`, `useSearchText`), as on the Boards page. The server doesn't look past accents, so what the page has read of all deleted boards is searched too (`foundOf`); while older ones aren't read, an empty answer says so. Until the server answers, it is neither counted nor said that there are none.
+- **A board that is back** keeps its row: the page remembers it by its uid and when it was deleted, so one that is deleted again is a deleted board again. Any change of the boards' lists reads this one again (`invalidateBoardLists`), and a failed read leaves the rows. The row's button stays the same element, so that it keeps the focus, and becomes **Open**.
+- **The folder made again** (`POST /folders`) is remembered until the board is in it, so a second try makes no other, and it moves along when another place is chosen. If the answer to making it was lost, the next try looks for it first. If the dialog closes without the board in it, the page says that it is empty.
+- **Widths.** The list changes by its own room, not by the window's: below 960 px its rows have three lines. The Boards page's buttons wrap.
 - **Refusals.** `private` opens the dialog, or asks in it. `not_deleted` and a 404 read the list again. A cursor that isn't valid any more reads it from the start. Only an error without an answer (`isUnanswered`) is told as not known.
 - **Not yet:** looking at a deleted board as it was comes with the page of a version.
 

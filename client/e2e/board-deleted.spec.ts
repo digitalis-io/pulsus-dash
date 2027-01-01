@@ -42,7 +42,7 @@ test.describe('e2e:board-deleted', () => {
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await expect(row(page, 'Conversion')).toContainText('Back in');
-    const go = row(page, 'Conversion').getByRole('button', { name: 'Open' });
+    const go = row(page, 'Conversion').getByRole('button', { name: 'Open “Conversion”' });
     await expect(go).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/board\/s-2\?/);
@@ -64,6 +64,7 @@ test.describe('e2e:board-deleted', () => {
     await dialog.getByText('Make the folder “Postgres” again in Infrastructure').click();
     await dialog.getByRole('button', { name: 'Bring back' }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(row(page, 'Replication')).toContainText('Back in');
     await expect(row(page, 'Replication')).toContainText('Shared / Infrastructure / Postgres');
   });
 
@@ -93,4 +94,44 @@ test.describe('e2e:board-deleted', () => {
         await animationsDone(page);
         await check('[role=dialog]');
       });
+
+  for (const width of [500, 640, 768, 1024, 1280])
+    test(`both pages fit at ${String(width)} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await seedTree(page, DEEP);
+      await open(page, '/t/demo/boards?folder=pg');
+      const fits = async (): Promise<void> => {
+        const main = page.getByRole('main');
+        const wider = await main.evaluate((m) => {
+          const end = m.getBoundingClientRect().right;
+          return [...m.querySelectorAll('button')]
+            .filter((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().right > end)
+            .map((b) => b.textContent);
+        });
+        expect(wider).toEqual([]);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+      };
+      await fits();
+      await remove(page, 'Replication', 'Delete');
+      await remove(page, 'Postgres', 'Delete folder');
+      await toDeleted(page);
+      await fits();
+      // Where, when and by whom can be read whole.
+      const cut = await row(page, 'Replication')
+        .locator('td')
+        .evaluateAll((cells) =>
+          cells
+            .flatMap((c) => [c, ...c.querySelectorAll<HTMLElement>('span, a')])
+            .filter((c) => c.clientWidth === 0 || c.scrollWidth > c.clientWidth + 1)
+            .filter((c) => c.textContent !== '' && getComputedStyle(c).display !== 'inline')
+            .map((c) => c.textContent),
+        );
+      expect(cut).toEqual([]);
+      for (const text of ['Folder is gone', 'Nov 2026', 'Ada Admin'])
+        await expect(row(page, 'Replication').getByText(text)).toBeInViewport({ ratio: 1 });
+    });
 });

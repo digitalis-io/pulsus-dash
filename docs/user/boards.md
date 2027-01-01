@@ -153,12 +153,12 @@ Stars and recent boards start empty.
 ## Deleted boards
 
 **Deleted boards** on the Boards page lists the boards that were deleted, the last one first, for everyone who may edit boards. Each row says where the board was, when it was deleted and by whom, if that is known. Its name opens [its history](#the-history-of-a-board).
-Type a part of a name to find one; **Show older** at the end brings more.
+Type a part of a name to find one, without its accents if you like; where not every deleted board is on the page yet, type accented letters as they are written. **Show older** at the end brings more. In a narrow window a row has where, when and by whom below the name.
 
 **Bring back** puts a board into the folder it was in, with its versions, its stars, its link and its links to alert rules. The row stays and says where the board is now, with **Open**.
 
-- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose.
-- **Link is taken**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
+- **Folder is gone**: the folder was deleted too. **Bring back…** asks where the board should go; the folder around the old one is chosen. You can have the old folder made again in the one you choose. If the board doesn't come back then, the page says that the folder was made and is empty.
+- **Link is taken by “…”**: another board has the old link by now. This one gets a new link, and the old one stays with the other board.
 - **Only you see it**: you deleted the board in your Personal area, and its folder came to Shared since. **Bring back…** says that everyone in the organisation will see it, and waits for **Bring back and show it**.
 - A board comes back into the area it was in, Shared or Personal. To change that, move it afterwards. What somebody else deleted in their Personal area isn't in your list.
 - If somebody else has brought it back meanwhile, the page says that it isn't deleted any more. If no answer comes, it says that this isn't known; you can press again, nothing happens twice.

@@ -1,10 +1,11 @@
 /** `unit:deleted-boards` (SRF-092): the way to the list, what a row says beforehand, and bringing a board back. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardHistoryApi, BoardReturned, DeletedBoard } from '../../api/boardHistory';
 import { ApiError } from '../../api/types';
 import { StubApi } from '../../api/StubApi';
 import { defaultSeed } from '../../api/stubData';
+import { invalidateBoardLists } from '../../boards/queries';
 import { api as treeApi } from '../../test/boardTree';
 import { installResizeObserver } from '../../test/fakeResizeObserver';
 import { locationOf, renderApp, T } from '../../test/renderApp';
@@ -46,7 +47,7 @@ function open(rows: DeletedBoard[], url = '/t/demo/deleted-boards') {
 }
 const line = (title: string) => screen.findByRole('row', { name: new RegExp(`^${title}`) });
 const press = async (title: string, name: string) =>
-  within(await line(title)).findByRole('button', { name });
+  within(await line(title)).findByRole('button', { name: `${name} “${title}”` });
 
 describe('unit:deleted-boards', () => {
   it('is reached from the Boards page, by who may edit, and has the board until it is back', async () => {
@@ -88,16 +89,22 @@ describe('unit:deleted-boards', () => {
     expect(deletedBy).toBeDefined();
     open([
       row(),
-      row({ uid: 'd-2', title: 'Ads', folderGone: ['Shop', 'Ads'], linkTaken: true }),
+      row({
+        uid: 'd-2',
+        title: 'Ads',
+        folderGone: ['Shop', 'Ads'],
+        linkTaken: true,
+        linkOpens: { uid: 'x', title: 'Search' },
+      }),
       unknown,
     ]);
     expect(await line('Campaigns')).toHaveTextContent(
       /^CampaignsShared \/ Shop19 Nov 2026, 12:03:00Ben LindqvistBring back$/,
     );
     const ads = await line('Ads');
-    expect(ads).toHaveTextContent('Link is taken');
+    expect(ads).toHaveTextContent('Link is taken by “Search”');
     expect(ads).toHaveTextContent('Shared / Shop / AdsFolder is gone');
-    expect(within(ads).getByRole('button', { name: 'Bring back…' })).toBeVisible();
+    expect(within(ads).getByRole('button', { name: 'Bring back… “Ads”' })).toBeVisible();
     expect(await line('Old')).toHaveTextContent('Only you see it');
     // What happened to it is in its history.
     expect(
@@ -263,5 +270,174 @@ describe('unit:deleted-boards', () => {
     expect(await screen.findByText('The deleted boards can’t be read now.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await line('Campaigns')).toBeVisible();
+  });
+
+  const newer = new Date(T - 60_000).toISOString();
+
+  it('a board that came back and is deleted again can be brought back again', async () => {
+    const { user, deleted, bringBack, queryClient } = open([row()]);
+    await user.click(await press('Campaigns', 'Bring back'));
+    await press('Campaigns', 'Open');
+    deleted.mockResolvedValue({ items: [row({ deletedAt: newer })] });
+    await queryClient.invalidateQueries({ queryKey: ['deletedBoards'] });
+    await user.click(await press('Campaigns', 'Bring back'));
+    expect(bringBack).toHaveBeenCalledTimes(2);
+    expect(await press('Campaigns', 'Open')).toBeVisible();
+  });
+
+  it('a board deleted from the menu beside the page is listed at once', async () => {
+    const { deleted, queryClient } = open([row()]);
+    await line('Campaigns');
+    deleted.mockResolvedValue({ items: [row({ uid: 'd-9', title: 'Late' }), row()] });
+    await invalidateBoardLists(queryClient);
+    expect(await line('Late')).toBeVisible();
+  });
+
+  it('while it searches it says neither that there are none nor how many', async () => {
+    const { user, deleted } = open([row()]);
+    await line('Campaigns');
+    let answer: (list: { items: DeletedBoard[] }) => void = () => undefined;
+    const wait = (): Promise<{ items: DeletedBoard[] }> => new Promise((done) => (answer = done));
+    deleted.mockImplementation(wait);
+    const field = screen.getByRole('searchbox');
+    await user.type(field, 'zz');
+    expect(await screen.findByText('Loading the deleted boards…')).toBeVisible();
+    expect(screen.queryByText(/No deleted board/)).toBeNull();
+    answer({ items: [] });
+    expect(await screen.findByText('No deleted board is called “zz”')).toBeVisible();
+    await user.clear(field);
+    // What was read of all of them is there again.
+    expect(await line('Campaigns')).toBeVisible();
+    expect(screen.queryByText(/No deleted board/)).toBeNull();
+    await user.type(field, 'camp');
+    expect(await line('Campaigns')).toBeVisible();
+    expect(screen.queryByText('1 found')).toBeNull();
+  });
+
+  it('finds a name without its accents, as the Boards page does, and hints where it may not', async () => {
+    const { user, deleted } = open([row({ title: 'Café orders' })]);
+    await line('Café orders');
+    deleted.mockResolvedValue({ items: [] });
+    await user.type(screen.getByRole('searchbox'), 'cafe');
+    await waitFor(() => {
+      expect(deleted.mock.lastCall?.[0]).toBe('cafe');
+    });
+    expect((await line('Café orders')).querySelector('mark')).toHaveTextContent('Café');
+    cleanup();
+    const more = open([row()]);
+    more.deleted.mockResolvedValue({ items: [row()], nextCursor: 'c' });
+    await more.queryClient.invalidateQueries({ queryKey: ['deletedBoards'] });
+    await screen.findByRole('button', { name: 'Show older' });
+    more.deleted.mockResolvedValue({ items: [] });
+    await more.user.type(screen.getByRole('searchbox'), 'zz');
+    expect(await screen.findByText(/type accented letters as they are written/)).toBeVisible();
+  });
+
+  it('a later read that fails leaves the rows, with the line above them', async () => {
+    const { user, deleted, queryClient } = open([row()]);
+    await user.click(await press('Campaigns', 'Bring back'));
+    await press('Campaigns', 'Open');
+    deleted.mockRejectedValue(new ApiError('unavailable', 'x'));
+    await queryClient.invalidateQueries({ queryKey: ['deletedBoards'] });
+    expect(await screen.findByText('The deleted boards can’t be read now.')).toBeVisible();
+    expect(await press('Campaigns', 'Open')).toBeVisible();
+  });
+
+  it('gives the focus to the next row, or to the search, when its row goes', async () => {
+    const { user, deleted, bringBack } = open([row(), row({ uid: 'd-2', title: 'Ads' })]);
+    await line('Campaigns');
+    bringBack.mockRejectedValue(refused('not_deleted'));
+    deleted.mockResolvedValue({ items: [row({ uid: 'd-2', title: 'Ads' })] });
+    await user.click(await press('Campaigns', 'Bring back'));
+    await waitFor(async () => {
+      expect(within(await line('Ads')).getByRole('link')).toHaveFocus();
+    });
+    deleted.mockResolvedValue({ items: [] });
+    await user.click(await press('Ads', 'Bring back'));
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+  });
+
+  it('a dialog that learns that the board is back has the list read again', async () => {
+    const { user, deleted, bringBack } = open([row({ folderGone: ['Shop', 'Ads'] })]);
+    await user.click(await press('Campaigns', 'Bring back…'));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('tree');
+    bringBack.mockRejectedValue(refused('not_deleted'));
+    deleted.mockResolvedValue({ items: [] });
+    await user.click(within(dialog).getByRole('button', { name: 'Bring back' }));
+    expect(await within(dialog).findByText('“Campaigns” isn’t deleted any more')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('No deleted boards')).toBeVisible();
+    await waitFor(() => {
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+  });
+
+  describe('the folder made again', () => {
+    const start = async () => {
+      const all = open([row({ folderGone: ['Shop', 'Ads'] })]);
+      await all.user.click(await press('Campaigns', 'Bring back…'));
+      const dialog = await screen.findByRole('dialog');
+      await all.user.click(await within(dialog).findByRole('checkbox'));
+      const go = (): Promise<void> =>
+        all.user.click(within(dialog).getByRole('button', { name: 'Bring back' }));
+      return { ...all, dialog, go };
+    };
+
+    it('goes along when another place is chosen, and is told when nothing came into it', async () => {
+      const { user, api, dialog, go, bringBack } = await start();
+      const move = vi.spyOn(api, 'updateFolder');
+      bringBack.mockRejectedValue(new ApiError('unavailable', 'x'));
+      await go();
+      await within(dialog).findByText('“Campaigns” did not come back. Try again.');
+      await user.click(within(dialog).getByRole('treeitem', { name: 'Kafka' }));
+      await go();
+      await waitFor(() => {
+        expect(bringBack).toHaveBeenCalledTimes(2);
+      });
+      const { folders } = await api.getBoardTree('demo');
+      const made = folders.filter((f) => f.title === 'Ads');
+      expect(made.map((f) => f.parent)).toEqual(['kafka']);
+      expect(move).toHaveBeenCalledWith('demo', made[0]?.uid, { parent: 'kafka' });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(
+        await screen.findByText('The folder “Ads” was made in Kafka, and is empty'),
+      ).toBeVisible();
+    });
+
+    it('tells a folder that may be made or not from a board that may be back, and takes it then', async () => {
+      const { api, dialog, go, bringBack } = await start();
+      const create = vi.spyOn(api, 'createFolder');
+      create.mockImplementationOnce(async (tenant, title, parent) => {
+        await StubApi.prototype.createFolder.call(api, tenant, title, parent);
+        throw new ApiError('network', 'lost');
+      });
+      await go();
+      expect(
+        await within(dialog).findByText(
+          'No answer came: the folder “Ads” may be made or not. The board is still deleted. You can press again.',
+        ),
+      ).toBeVisible();
+      expect(bringBack).not.toHaveBeenCalled();
+      await go();
+      await waitFor(() => {
+        expect(bringBack).toHaveBeenCalledTimes(1);
+      });
+      const { folders } = await api.getBoardTree('demo');
+      const made = folders.filter((f) => f.title === 'Ads');
+      expect(made).toHaveLength(1);
+      expect(bringBack).toHaveBeenCalledWith('d-1', { folder: made[0]?.uid });
+    });
+
+    it('says that the folder could not be made', async () => {
+      const { api, dialog, go } = await start();
+      vi.spyOn(api, 'createFolder').mockRejectedValue(new ApiError('unavailable', 'x'));
+      await go();
+      expect(
+        await within(dialog).findByText('The folder “Ads” could not be made. Try again.'),
+      ).toBeVisible();
+    });
   });
 });

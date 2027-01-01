@@ -2,8 +2,8 @@
  * The deleted boards (SRF-092), for who may edit: the list of the Boards page with where each was, who deleted it and when, and
  * the way back. A board that came back keeps its row, with the way to it.
  */
-import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { BoardReturned, DeletedBoard, DeletedBoardList } from '../../api/boardHistory';
 import { isApiError } from '../../api/types';
@@ -19,7 +19,9 @@ import { usePageTitle } from '../../shell/PageTitle';
 import { BOARD_LINK_STATE } from '../../shell/SidebarBoards';
 import { FilterField } from '../../shell/tree/FilterField';
 import { fold } from '../../shell/tree/filter';
+import { focusLost, useAfterDialog } from '../../shell/tree/focusLost';
 import { PageNote } from '../../shell/tree/PageNote';
+import { tt } from '../../shell/tree/text';
 import { NO_NOTE, type Note } from '../../shell/tree/TreeNote';
 import { useShellRoute } from '../../shell/useShellRoute';
 import { contextSearchString } from '../../state/contextSearch';
@@ -42,12 +44,14 @@ const asksFirst = (row: DeletedBoard): boolean => row.private || row.folderGone 
 
 function Row({
   row,
+  index,
   now,
   query,
   busy,
   onBack,
 }: {
   readonly row: DeletedBoard;
+  readonly index: number;
   /** It is back. */
   readonly now: BoardReturned | undefined;
   /** Folded. */
@@ -66,13 +70,15 @@ function Row({
   const preload = (): void => {
     preloadRoute(isBack ? 'board' : 'boardHistory');
   };
-  const taken =
-    row.linkOpens === undefined
-      ? td('link.taken.why')
-      : td('link.taken.opens', { title: row.linkOpens.title });
   const isNew = row.linkTaken || now?.linkTaken === true;
+  const other = row.linkOpens?.title;
+  const taken =
+    other === undefined
+      ? td(isBack ? 'link.new' : 'link.taken')
+      : td(isBack ? 'link.new.by' : 'link.taken.by', { title: other });
+  const what = td(isBack ? 'open' : asksFirst(row) ? 'back.ask' : 'back');
   return (
-    <tr data-row="">
+    <tr data-row={index}>
       <td className={cx(styles['name'])}>
         <span className={cx(styles['cell'])}>
           <Icon name="layout-dashboard" className={cx(styles['board'])} />
@@ -86,11 +92,7 @@ function Row({
           >
             <Name title={row.title} query={query} />
           </Link>
-          {isNew && (
-            <span className={cx(styles['aside'])} title={taken}>
-              {td(isBack ? 'link.new' : 'link.taken')}
-            </span>
-          )}
+          {isNew && <span className={cx(styles['aside'])}>{taken}</span>}
           {row.private && !isBack && <span className={cx(styles['aside'])}>{td('private')}</span>}
         </span>
       </td>
@@ -117,43 +119,65 @@ function Row({
       <td className={cx(styles['by'])}>{row.deletedBy?.name}</td>
       <td className={cx(styles['actions'])}>
         <Button
+          aria-label={td('button', { what, title: row.title })}
           isPending={busy}
           onPress={() => {
             if (isBack) void navigate(to, { state: BOARD_LINK_STATE });
             else onBack();
           }}
         >
-          {td(isBack ? 'open' : asksFirst(row) ? 'back.ask' : 'back')}
+          {what}
         </Button>
       </td>
     </tr>
   );
 }
 
-function useDeleted(tenant: string, q: string) {
+function useDeleted(tenant: string, q: string, isWanted: boolean) {
   const api = useApi();
-  const queryClient = useQueryClient();
-  const queryKey = ['deletedBoards', tenant, q];
-  const list = useInfiniteQuery({
-    queryKey,
+  return useInfiniteQuery({
+    queryKey: ['deletedBoards', tenant, q],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ signal, pageParam }) =>
       (await api.boardHistory()).deleted(q, pageParam, signal),
     getNextPageParam: (last: DeletedBoardList) => last.nextCursor,
-    // What is typed doesn't empty the page.
-    placeholderData: keepPreviousData,
-    // Somebody may have deleted one since.
+    enabled: isWanted,
+    // Somebody may have deleted one since, or brought one back.
     staleTime: 0,
+    refetchOnWindowFocus: 'always',
   });
-  return { list, again: () => void queryClient.resetQueries({ queryKey }) };
 }
+type Read = ReturnType<typeof useDeleted>;
+
+const itemsOf = (read: Read): readonly DeletedBoard[] | undefined =>
+  read.data?.pages.flatMap((p) => p.items);
+
+/** As the server compares: the case of ASCII letters alone. */
+const asServer = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/**
+ * What is found: the server's answer, and of what the page has already those whose accents the server doesn't look past, as on
+ * the Boards page. Until the answer is there, all of the page's own. Undefined: nothing is known yet.
+ */
+function foundOf(all: Read, found: Read, q: string): readonly DeletedBoard[] | undefined {
+  const own = itemsOf(all)?.filter((r) => fold(r.title).includes(fold(q)));
+  const answer = itemsOf(found);
+  if (answer === undefined) return own;
+  const there = new Set(answer.map((r) => r.uid));
+  const more = own?.filter((r) => !there.has(r.uid) && !asServer(r.title).includes(asServer(q)));
+  return [...answer, ...(more ?? [])];
+}
+
+/** It came back here, and wasn't deleted again since. */
+const isStill = (b: Returned | undefined, row: DeletedBoard): b is Returned =>
+  b?.row.deletedAt === row.deletedAt;
 
 /** With those that came back here, in their old places. */
 function rowsOf(
   items: readonly DeletedBoard[],
   back: ReadonlyMap<string, Returned>,
   query: string,
-) {
+): readonly DeletedBoard[] {
   const there = new Set(items.map((r) => r.uid));
   const more = [...back.values()]
     .map((b) => b.row)
@@ -168,7 +192,13 @@ export function DeletedBoards() {
   const queryClient = useQueryClient();
   const { params, set } = useBoardsParams();
   const { text, type, flush } = useSearchText(params, set);
-  const { list, again } = useDeleted(tenant, params.q);
+  const { q } = params;
+  const all = useDeleted(tenant, '', true);
+  const found = useDeleted(tenant, q, q !== '');
+  const list = q === '' ? all : found;
+  const again = (): void => {
+    void queryClient.resetQueries({ queryKey: ['deletedBoards', tenant, q] });
+  };
   const [back, setBack] = useState<ReadonlyMap<string, Returned>>(new Map());
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<DeletedBoard | null>(null);
@@ -202,47 +232,86 @@ export function DeletedBoards() {
     setBusy(null);
   };
 
-  const query = fold(params.q);
-  const items = list.data?.pages.flatMap((p) => p.items);
+  /** The row that has the focus: when it goes, the one in its place takes it, else the search. */
+  const held = useRef<number | null>(null);
+  const focusNear = (i: number): void => {
+    const links = [...(root.current?.querySelectorAll<HTMLElement>('[data-row] a') ?? [])];
+    (links[Math.min(i, links.length - 1)] ?? field.current)?.focus();
+  };
+  useLayoutEffect(() => {
+    if (held.current !== null && focusLost()) focusNear(held.current);
+  });
+  const onFocus = (e: FocusEvent): void => {
+    // A dialog's comes here too, by way of React.
+    if (!e.currentTarget.contains(e.target)) return;
+    const row = e.target.closest<HTMLElement>('[data-row]');
+    held.current = row === null ? null : Number(row.dataset['row']);
+  };
+  const onBlur = (e: FocusEvent): void => {
+    // An element that is taken out of the page sends none.
+    if (document.activeElement !== e.target) held.current = null;
+  };
+  /** The row whose dialog is open. */
+  const asked = useRef(0);
+  const afterDialog = useAfterDialog();
+
+  const query = fold(q);
+  const items = q === '' ? itemsOf(all) : foundOf(all, found, q);
   const rows = items === undefined ? [] : rowsOf(items, back, query);
   const isMoreFailed = list.isFetchNextPageError;
+  const isFailed = list.isError && !isMoreFailed;
+  const isAnswered = list.data !== undefined;
   let body;
-  if (items === undefined || (list.isError && !isMoreFailed))
-    body =
-      list.isError && !list.isFetching ? (
-        <Line text={td('failed')} label={td('again')} retry={again} />
-      ) : (
-        <p className={cx(pages['muted'])} aria-busy="true">
-          {td('loading')}
-        </p>
-      );
-  else if (rows.length === 0)
-    body = (
-      <EmptyState title={query === '' ? td('none') : td('nothing', { q: params.q })}>
-        {query === '' && <p className={cx(pages['muted'])}>{td('none.hint')}</p>}
+  if (rows.length === 0)
+    body = isFailed ? null : !isAnswered ? (
+      <p className={cx(pages['muted'])} aria-busy="true">
+        {td('loading')}
+      </p>
+    ) : (
+      <EmptyState title={q === '' ? td('none') : td('nothing', { q })}>
+        {q === '' ? (
+          <p className={cx(pages['muted'])}>{td('none.hint')}</p>
+        ) : (
+          all.hasNextPage && <p className={cx(pages['muted'])}>{tt('page.nothingAccents')}</p>
+        )}
       </EmptyState>
     );
   else
     body = (
-      <BoardTable
-        label={td('list')}
-        kind="deleted"
-        heads={{ place: td('col.place'), date: td('col.at'), by: td('col.by') }}
-      >
-        {rows.map((row) => (
-          <Row
-            key={row.uid}
-            row={row}
-            now={back.get(row.uid)?.now}
-            query={query}
-            busy={busy === row.uid}
-            onBack={() => void bring(row)}
-          />
-        ))}
-      </BoardTable>
+      <div className={cx(styles['room'])}>
+        <BoardTable
+          label={td('list')}
+          kind="deleted"
+          heads={{ place: td('col.place'), date: td('col.at'), by: td('col.by') }}
+        >
+          {rows.map((row, i) => {
+            const was = back.get(row.uid);
+            return (
+              <Row
+                key={row.uid}
+                row={row}
+                index={i}
+                now={isStill(was, row) ? was.now : undefined}
+                query={query}
+                busy={busy === row.uid}
+                onBack={() => {
+                  asked.current = i;
+                  void bring(row);
+                }}
+              />
+            );
+          })}
+        </BoardTable>
+      </div>
     );
   return (
-    <div ref={root} className={cx(pages['page'], styles['browser'])}>
+    <div
+      ref={root}
+      role="presentation"
+      className={cx(pages['page'], styles['browser'])}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
       <div className={cx(styles['bar'])}>
         <div className={cx(styles['find'])}>
           <FilterField
@@ -250,7 +319,7 @@ export function DeletedBoards() {
             label={td('search')}
             hint={td('hint')}
             text={text}
-            count={query === '' || items === undefined || list.hasNextPage ? null : rows.length}
+            count={q === '' || !isAnswered || isFailed || list.hasNextPage ? null : rows.length}
             onText={type}
             onClear={() => {
               type('');
@@ -264,6 +333,10 @@ export function DeletedBoards() {
           />
         </div>
       </div>
+      {isFailed &&
+        (list.isFetching && !isAnswered && rows.length === 0 ? null : (
+          <Line text={td('failed')} label={td('again')} retry={() => void list.refetch()} />
+        ))}
       {body}
       {isMoreFailed ? (
         <Line
@@ -288,6 +361,13 @@ export function DeletedBoards() {
           row={ask}
           onClose={() => {
             setAsk(null);
+            afterDialog(() => {
+              if (focusLost()) focusNear(asked.current);
+            });
+          }}
+          onOver={() => void list.refetch()}
+          onLeft={(text) => {
+            setNote({ text });
           }}
           onDone={(now) => {
             done(ask, now);

@@ -6,7 +6,7 @@ import { announceBoardTree } from './prefs';
 export const RECENT_LIMIT = 5;
 
 /**
- * After a create, rename, save or delete: the board list, the tree and the sidebar groups show titles.
+ * After a create, rename, save, delete or return: the board list, the deleted boards, the tree and the sidebar groups show titles.
  * Starred and Recent are the same under every tenant, so the prefixes are invalidated. The rule list's
  * Board filter shows titles too.
  */
@@ -16,6 +16,7 @@ export async function invalidateBoardLists(qc: QueryClient): Promise<void> {
     qc.invalidateQueries({ queryKey: ['boards'] }),
     qc.invalidateQueries({ queryKey: ['starred'] }),
     qc.invalidateQueries({ queryKey: ['recent'] }),
+    qc.invalidateQueries({ queryKey: ['deletedBoards'] }),
   ]);
 }
 

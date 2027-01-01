@@ -94,6 +94,7 @@ test.describe('e2e:board-deleted-http', () => {
     const dialog = page.getByRole('dialog', { name: `Bring back “Campaigns ${id}”` });
     await dialog.getByText(`Make the folder “Ads” again in Shop ${id}`).click();
     await dialog.getByRole('button', { name: 'Bring back' }).click();
+    await expect(campaigns).toContainText('Back in');
     await expect(campaigns).toContainText(`Shared / Shop ${id} / Ads`);
     const tree = (await (await request.get('/api/dash/v1/board-tree')).json()) as {
       folders: { uid: string; title: string; parent: string }[];
