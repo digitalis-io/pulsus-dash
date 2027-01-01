@@ -71,7 +71,7 @@ export function Head(p: {
           )}
           {p.isOld
             ? tm('said.old')
-            : answer.isPart
+            : answer.isPart && p.next === null
               ? tm('said.part', { said: saidWords(said, p.by) })
               : saidWords(said, p.by)}
         </h2>

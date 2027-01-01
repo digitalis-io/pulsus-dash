@@ -33,8 +33,9 @@ export interface MapAnswer {
   /** What is missing; and what there is to know besides. */
   readonly warnings: readonly string[];
   readonly infos: readonly string[];
-  /** What it was asked for. */
+  /** What it was asked for, and at which refresh. */
   readonly question: string;
+  readonly at: string;
 }
 
 interface Asked {
@@ -46,6 +47,8 @@ interface Asked {
   readonly to: number;
   readonly epoch: string;
 }
+
+const atOf = (a: Asked): string => `${String(a.from)} ${String(a.to)} ${a.epoch}`;
 
 export function useMap(
   s: ReadScope,
@@ -117,6 +120,7 @@ export function useMap(
           warnings,
           infos,
           question: asked.question,
+          at: atOf(asked),
         };
       };
       if (begun.question === asked.question) return mapFrom(TRACES, signal);
@@ -160,14 +164,15 @@ export function useMap(
     first !== null && first.question === asked.question && whole?.question !== asked.question
       ? first
       : whole;
-  // The whole map waits until it can replace the first one without moving what is read: the map says when.
+  // The whole map waits until it can replace the first one without moving what is read: the map says when. The next refresh doesn't wait for that.
   const [shown, setShown] = useState(newest);
   const isHeld =
     shown !== null &&
     newest !== null &&
     shown.isPart &&
     !newest.isPart &&
-    shown.question === newest.question;
+    shown.question === newest.question &&
+    newest.at === atOf(asked);
   if (newest !== shown && !isHeld) setShown(newest);
   const answer = isHeld ? shown : newest;
   const isOther = asked.question !== question;

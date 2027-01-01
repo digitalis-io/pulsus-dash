@@ -168,17 +168,18 @@ export function Map(p: {
   );
   const room = useRef<HTMLDivElement>(null);
   const under = useRef<Element | null>(null);
-  const isChosen = key !== null;
-  // The map of all requests comes when nothing that it would move is pointed at, has the focus, or is chosen.
+  // The map of all requests comes when nothing that it would move is pointed at, or has the focus by the keys: a press leaves it, too.
   useEffect(() => {
     if (next === null) return undefined;
     const look = (): void => {
-      const focused = document.activeElement;
+      const focused = document.activeElement?.matches(':focus-visible')
+        ? document.activeElement
+        : null;
       const held = [under.current?.closest(READ) ?? null, focused].filter(
         (e) => e !== null && e !== room.current && room.current?.contains(e) === true,
       );
       const isBeside = held.some((e) => side.current?.contains(e) === true);
-      if (alike ? !isBeside : held.length === 0 && !isChosen) onNext();
+      if (alike ? !isBeside : held.length === 0) onNext();
     };
     look();
     const later = (): void => void window.setTimeout(look, 0);
@@ -186,7 +187,7 @@ export function Map(p: {
     return () => {
       for (const e of EVENTS) window.removeEventListener(e, later);
     };
-  }, [next, onNext, alike, isChosen]);
+  }, [next, onNext, alike]);
   const boxes = useMemo(
     () => new globalThis.Map([...all.boxes, ...shown.boxes].map((b) => [b.key, b])),
     [all, shown],
@@ -195,7 +196,9 @@ export function Map(p: {
     () => (key !== null && boxes.has(key) ? { key, into } : { key: null, into: null }),
     [key, into, boxes],
   );
-  const sentence = useMemo(() => saidOf(all), [all]);
+  // What stands out in the whole map is said as soon as that is known.
+  const told = (p.next ?? answer).data;
+  const sentence = useMemo(() => saidOf(told), [told]);
 
   const say = useCallback(
     (k: string): void => {
