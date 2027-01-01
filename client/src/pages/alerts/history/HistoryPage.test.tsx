@@ -62,7 +62,7 @@ describe('the page', () => {
       .getAllByRole('link')
       .map((a) => a.textContent);
     expect(
-      links.slice(links.indexOf('TraceQL traces') + 1, links.indexOf('Contact points') + 1),
+      links.slice(links.indexOf('Service map') + 1, links.indexOf('Contact points') + 1),
     ).toEqual(['History', 'Rules', 'Silences', 'Routing', 'Contact points']);
     const link = within(nav).getByRole('link', { name: 'History' });
     expect(link.getAttribute('aria-current')).toBe('page');

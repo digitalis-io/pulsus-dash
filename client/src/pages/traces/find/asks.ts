@@ -21,8 +21,8 @@ export const START = `{ ${FIRST} }`;
 /** Nothing typed is the beginning. */
 export const asked = (q: string): string => (q.trim() === '' ? START : q);
 
-const DURATION: Field = { intrinsic: 'duration' };
-const WHOLE: Field = { intrinsic: 'trace:duration' };
+export const DURATION: Field = { intrinsic: 'duration' };
+export const WHOLE: Field = { intrinsic: 'trace:duration' };
 const STATUS: Field = { intrinsic: 'status' };
 export const FAILED: Condition = {
   kind: 'is',
@@ -93,11 +93,11 @@ export const searchText = (r: Reading, sel: TraceSelected | null): string => {
       });
 };
 
-const isAbout = (f: Field, by: Field): boolean =>
+export const isAbout = (f: Field, by: Field): boolean =>
   sameField(f, by) || ('key' in f && 'key' in by && f.scope === 'any' && f.key === by.key);
 
 /** Whether a condition on the first step is one on its whole request, so that it holds for all its steps. */
-const isOfAll = (c: Condition): boolean =>
+export const isOfAll = (c: Condition): boolean =>
   c.kind !== 'first' &&
   'intrinsic' in c.field &&
   ['trace:duration', 'trace:id', 'rootName'].includes(c.field.intrinsic);

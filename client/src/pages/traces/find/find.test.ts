@@ -175,23 +175,32 @@ describe('unit:traces-needs-look', () => {
     return [look, rest].map((l) => l.map((r) => r.value?.value));
   };
 
-  it('over 5 % failed and twice the usual, or over 1.5 times as slow, from 100 steps on', () => {
-    const before = ['a', 'b', 'c', 'd', 'e'].map((n) => row(n, 1000, n === 'd' ? 40 : 0, 100));
+  it('over 5 % failed, as before or not, or over 1.5 times as slow, from 100 steps on', () => {
+    const before = ['a', 'b', 'c', 'd', 'e'].map((n) => row(n, 1000, n === 'd' ? 79 : 0, 100e6));
     expect(
       names(
         [
-          row('a', 1000, 51, 100),
-          row('b', 1000, 50, 150),
-          row('c', 1000, 0, 151),
-          row('d', 1000, 79, 100),
-          row('e', 99, 99, 900),
+          row('a', 1000, 51, 100e6),
+          row('b', 1000, 50, 150e6),
+          row('c', 1000, 0, 151e6),
+          row('d', 1000, 79, 100e6),
+          row('e', 99, 99, 900e6),
         ],
         before,
       ),
     ).toEqual([
-      ['a', 'c'],
-      ['b', 'd', 'e'],
+      ['d', 'a', 'c'],
+      ['b', 'e'],
     ]);
+  });
+
+  it('what fails always needs a look, and a few ms more never do', () => {
+    expect(
+      names(
+        [row('a', 5000, 5000, 1e6), row('b', 5000, 0, 1.6e6)],
+        [row('a', 5000, 5000, 1e6), row('b', 5000, 0, 1e6)],
+      ),
+    ).toEqual([['a'], ['b']]);
   });
 
   it('a day before with few steps says nothing about failures either', () => {
