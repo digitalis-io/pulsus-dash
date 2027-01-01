@@ -337,6 +337,18 @@ func senders(key string, texts ...string) string {
 	return strings.Join(out, ",")
 }
 
+// onBothSides is the same of one that the steps which are called have as often, with texts of their own.
+func onBothSides(key string, texts ...string) string {
+	meta := func(m string) string { return lbl("__meta_type", "stringValue", m) }
+	out := []string{series(100, meta("selection_total"), lbl("kind", "stringValue", "nil")), series(100, meta("baseline_total"), lbl("kind", "stringValue", "nil"))}
+	for _, v := range texts {
+		for _, side := range []string{"selection", "baseline"} {
+			out = append(out, series(100/len(texts), meta(side), lbl("span."+key, "stringValue", v)))
+		}
+	}
+	return strings.Join(out, ",")
+}
+
 // What makes a map wrong if it isn't seen: rings, a service that is down, sides that are missing, attributes that say how and not whom, a sample that
 // stands for more, a rare value.
 func TestTraceCallsCases(t *testing.T) {
@@ -353,6 +365,15 @@ func TestTraceCallsCases(t *testing.T) {
 	lost := func(name, attrs string, fail bool) []callStep {
 		return []callStep{entry, {place: "a", under: 0, kind: "client", name: name, attrs: attrs, fail: fail}}
 	}
+	inner := func(place, name string) []callStep { // the step that sends has another one between itself and who is called
+		return []callStep{entry, {place: "a", under: 0, kind: "client", name: name}, {place: "a", under: 1}, {place: place, under: 2, kind: "server"}}
+	}
+	cat := func(all ...[][]callStep) [][]callStep { return slices.Concat(all...) }
+	far := make([][]callStep, 250) // each to a host of its own
+	for i := range far {
+		far[i] = lost("POST", fmt.Sprintf("to=h%d", i), true)
+	}
+	noCompare := func(q string) bool { return strings.Contains(q, "compare") }
 	for _, c := range []struct {
 		name  string
 		src   callSource
@@ -371,6 +392,26 @@ func TestTraceCallsCases(t *testing.T) {
 		{"an attribute that says how and not whom", callSource{traces: repeat(9, to("b", "x", "how=GET"), to("c", "y", "how=GET"), lost("z", "how=GET", false), lost("z", "how=PUT", false)),
 			weight: 1, outside: senders("how", "GET", "PUT")}, "", "? 1, a 0, b 1, c 1, a>? 0/18 0.005, a>b 0/9 0.0025, a>c 0/9 0.0025", "", ""},
 		{"a service that is down some of the time", callSource{traces: repeat(9, to("b", "call b", ""), lost("call b", "", true)), weight: 1}, "", "a 0, b 1, a>b 9/18 0.005", "9 calls have no step of who took them", ""},
+		{"a service that is down, and what fails says why", callSource{traces: cat(repeat(20, to("b", "POST", "")), repeat(5, lost("POST", "why=timeout", true), lost("POST", "why=refused", true))), weight: 1,
+			outside: senders("why", "timeout", "refused")}, "", "a 0, b 1, a>b 10/30 0.00833", "10 calls have no step of who took them", ""},
+		{"the same with one reason", callSource{traces: cat(repeat(20, to("b", "POST", "")), repeat(10, lost("POST", "why=timeout", true))), weight: 1, outside: senders("why", "timeout")}, "",
+			"a 0, b 1, a>b 10/30 0.00833", "10 calls have no step of who took them", ""},
+		{"down, with an inner step between who sends and who is called", callSource{traces: cat(repeat(20, inner("b", "POST")), repeat(10, lost("POST", "", true))), weight: 1}, "",
+			"a 0, b 1, a>b 10/30 0.00833", "10 calls have no step of who took them", ""},
+		{"down for most of the time, by its address", callSource{traces: cat(repeat(5, to("b", "POST", "to=b.local:80")), repeat(30, lost("POST", "to=b.local:80", true))), weight: 1, outside: senders("to", "b.local:80")}, "",
+			"a 0, b 1, a>b 30/35 0.00972", "30 calls have no step of who took them", ""},
+		{"down, asked by a name that it never answered to", callSource{traces: cat(repeat(5, to("b", "GET", "to=x1"), to("c", "GET", "to=x2")), repeat(30, lost("PUT", "to=x1", true))), weight: 1, outside: senders("to", "x1", "x2")}, "",
+			"a 0, b 1, c 1, a>b 30/35 0.00972, a>c 0/5 0.00139", "30 calls have no step of who took them", ""},
+		{"another one is down, more often asked than the one that is well", callSource{traces: cat(repeat(10, to("b", "POST", "")), repeat(30, lost("POST", "", true))), weight: 1}, "",
+			"? 1, a 0, b 1, a>? 30/30 0.00833, a>b 0/10 0.00278", "", ""},
+		{"another one is down, and what names it couldn't be read", callSource{traces: cat(repeat(20, to("b", "POST", "to=b")), repeat(10, lost("POST", "to=bank", true))), weight: 1, fail: noCompare}, "",
+			"? 1, a 0, b 1, a>? 10/10 0.00278, a>b 0/20 0.00556", "what names those", ""},
+		{"another one is down, and the steps that are called have the name too", callSource{traces: cat(repeat(20, to("b", "POST", "to=b")), repeat(10, lost("POST", "to=bank", true))), weight: 1, outside: onBothSides("to", "b", "bank")}, "",
+			"a 0, b 1, to=bank 1, a>b 0/20 0.00556, a>to=bank 10/10 0.00278", "", ""},
+		{"others are down, more than there are names held", callSource{traces: cat(repeat(300, to("b", "POST", "to=b")), far), weight: 1, outside: senders("to", "b", "h1")}, "",
+			"? 1, a 0, b 1, a>? 250/250 0.0694, a>b 0/300 0.0833", "", ""},
+		{"another one is down that alone has a name", callSource{traces: cat(repeat(20, to("b", "POST", "")), repeat(10, lost("POST", "to=bank", true)), repeat(10, lost("POST", "to=post", false))), weight: 1, outside: senders("to", "bank", "post")}, "",
+			"a 0, b 1, to=bank 1, to=post 1, a>b 0/20 0.00556, a>to=bank 10/10 0.00278, a>to=post 0/10 0.00278", "", ""},
 		{"calls of one name to two places", callSource{traces: repeat(9, to("b", "GET", ""), to("c", "GET", ""), lost("GET", "", true)), weight: 1}, "", "? 1, a 0, b 1, c 1, a>? 9/9 0.0025, a>b 0/9 0.0025, a>c 0/9 0.0025", "", ""},
 		{"the name that was asked for goes first", callSource{traces: repeat(9, lost("GET", "to=bank path=/pay", false), lost("GET", "to=post", false)), weight: 1, outside: senders("to", "bank", "post")},
 			`,"outside":{"scope":"span","key":"path"}`, "a 0, path=/pay 1, to=post 1, a>path=/pay 0/9 0.0025, a>to=post 0/9 0.0025", "", ""},
