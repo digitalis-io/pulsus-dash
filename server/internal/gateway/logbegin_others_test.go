@@ -235,3 +235,13 @@ func TestKindsAddUpTheirLevels(t *testing.T) {
 		t.Errorf("%+v", rows[0])
 	}
 }
+
+func TestLogBeginWithOtherRules(t *testing.T) {
+	v := visitLogs(t, &logWorld{streams: shops(9)})
+	v.begin("")
+	all := len(v.began())
+	v.secret = "u:another-password-2"
+	if v.begin(""); len(v.began()) != all {
+		t.Errorf("not %d reads", all)
+	}
+}
