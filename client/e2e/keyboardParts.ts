@@ -185,7 +185,6 @@ export const DRAIN_SKIP: Readonly<Record<KeyboardPart, readonly string[]>> = {
     onBoard('menu "Panel menu: Request rate" › menuitem "Edit panel"'),
     onBoard('menu "Panel menu: Request rate" › menuitem "Open in Query"'),
     onBoard('menu "Panel menu: Request rate" › menuitem "Remove"'),
-    onBoard('none › button "Done"'),
     onBoard('none › button "Full screen: Error ratio"'),
     onBoard('none › button "Full screen: Errors"'),
     onBoard('none › button "Full screen: Request latency"'),
