@@ -205,16 +205,24 @@ export function pressEdit(
     : { do: 'only', condition, within: ends(roundly(sel)) };
 }
 
+/** An edit of the query as it is, or of the one that `on` gives, which it takes the place of. */
+export type Put = Edit | { readonly on: string; readonly edit: Edit };
+/**
+ * An edit, or what makes one of the query as it is by then: two quick presses may come before the page has drawn the first.
+ */
+export type Press = Put | ((r: Reading) => Put | null);
+
 /** Edits one after the other; or why one of them can't be made, and then none is. Null changes nothing. */
 export function through(
   text: string,
-  edits: readonly (Edit | ((r: Reading) => Edit | null))[],
+  edits: readonly Press[],
 ): { readonly text: string } | { readonly refused: Refusal } {
   let now = text;
   for (const e of edits) {
-    const r = readQuery(now);
-    const edit = typeof e === 'function' ? e(r) : e;
-    if (edit === null) continue;
+    const own = typeof e === 'function' ? e(readQuery(now)) : e;
+    if (own === null) continue;
+    const { on, edit } = 'on' in own ? own : { on: now, edit: own };
+    const r = readQuery(on);
     const why = whyNot(r, edit);
     if (why !== null) return { refused: why };
     now = apply(r, edit);

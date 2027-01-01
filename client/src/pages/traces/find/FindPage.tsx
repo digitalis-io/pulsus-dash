@@ -46,9 +46,9 @@ import {
   START,
   through,
   uncounted,
+  type Press,
 } from './asks';
 import { countOf, timeOf } from './bucketGrid';
-import type { OnEdit } from './ConditionBox';
 import { Durations } from './Durations';
 import { fieldGroups } from './FieldTray';
 import { GroupList } from './GroupList';
@@ -146,7 +146,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   );
   /** All of the edits of the text as it is by now, or none of them and why; false: none. */
   const press = useCallback(
-    (...edits: readonly Parameters<OnEdit>[0][]): boolean => {
+    (...edits: readonly Press[]): boolean => {
       const done = through(asked(draft.get()), edits);
       if ('refused' in done) {
         setRefused(whyWords(done.refused));
@@ -157,7 +157,6 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
     },
     [change, draft],
   );
-  const onEdit = useCallback<OnEdit>((e) => void press(e), [press]);
 
   // --- the reads ---
 
@@ -291,7 +290,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
   const slowest = useSlowest({
     scope,
     reading,
-    grid: held,
+    picture: held === null ? null : picture,
     sel,
     of: JSON.stringify([q, range, sel]),
     onFound: (s) => {
@@ -331,7 +330,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
         reading={drafted}
         tags={tags.data ?? null}
         tagsFailed={tags.isError}
-        onEdit={onEdit}
+        onEdit={press}
         onTyped={onTyped}
         boxRef={box}
         onUndo={
@@ -423,7 +422,7 @@ function Find({ tenant }: { readonly tenant: string }): JSX.Element {
             onAdd={
               why === null
                 ? (s) => {
-                    onEdit({ do: 'add', condition: durationsOf(s) });
+                    press({ do: 'add', condition: durationsOf(s) });
                   }
                 : null
             }

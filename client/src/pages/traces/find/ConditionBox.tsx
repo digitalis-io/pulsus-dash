@@ -10,27 +10,35 @@ import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { SegmentedControl } from '../../../kit/SegmentedControl';
 import { fieldWords } from '../../../traces/query/chips';
-import { onlyAs, whyNot, type Edit, type Place } from '../../../traces/query/edit';
-import { isAttribute, sameField, takesSize, type Field } from '../../../traces/query/field';
-import type { Condition, Reading } from '../../../traces/query/read';
+import { apply, onlyAs, whyNot, type Edit, type Place } from '../../../traces/query/edit';
+import { isAttribute, takesSize, type Field } from '../../../traces/query/field';
+import { readQuery, type Condition, type Reading } from '../../../traces/query/read';
 import { areAlike, sameValue, type Value } from '../../../traces/query/value';
 import browse from '../../explore/browse/browse.module.css';
 import { Trays } from '../../explore/browse/Trays';
 import { FieldTray, fieldGroups, type FieldGroup } from './FieldTray';
-import { besides, hasFirst, listText } from './asks';
+import { besides, hasFirst, listText, type Press } from './asks';
 import { SizeForm, TextForm } from './ConditionForms';
+import {
+  chosen,
+  conditionAt,
+  held,
+  opOf,
+  placed,
+  slotOf,
+  ticked,
+  type Make,
+  type Op,
+  type Slot,
+} from './slot';
 import { useCounts, valuesQuery, type FindScope } from './useFind';
 import { ValueTray } from './ValueTray';
 import styles from './FindPage.module.css';
 
-type Op = 'is' | 'isNot' | 'contains' | 'size' | 'has' | 'hasNot';
 const OPS: readonly Op[] = ['is', 'isNot', 'contains', 'size', 'has', 'hasNot'];
 
-/**
- * An edit of the query, or what makes one of the query as it is by then: two quick presses may come before the page has drawn
- * the first.
- */
-export type OnEdit = (e: Edit | ((r: Reading) => Edit | null)) => void;
+/** Makes all of these edits, or none: false, and why is said. */
+export type OnEdit = (...edits: readonly Press[]) => boolean;
 
 export interface ConditionBoxProps {
   readonly scope: FindScope;
@@ -45,20 +53,8 @@ export interface ConditionBoxProps {
   readonly onDone: () => void;
 }
 
-const conditionAt = (r: Reading, at: Place | null): Condition | null => {
-  const i = at === null ? undefined : r.steps[at.step]?.items[at.item];
-  return i?.kind === 'condition' ? i.condition : null;
-};
 const fieldOf = (c: Condition | null): Field | null =>
   c === null || c.kind === 'first' ? null : c.field;
-
-function opOf(c: Condition | null): Op | null {
-  if (c === null || c.kind === 'first' || c.kind === 'matches') return null;
-  if (c.kind === 'range') return 'size';
-  if (c.kind === 'contains') return c.not ? null : 'contains';
-  if (c.values.length === 1 && c.values[0] === null) return c.not ? 'has' : 'hasNot';
-  return c.not ? 'isNot' : 'is';
-}
 
 /** What every step has. */
 const OWN: readonly Field[] = [
@@ -73,10 +69,8 @@ const isDuration = (f: Field): boolean =>
 
 export function ConditionBox(p: ConditionBoxProps): JSX.Element {
   const { reading, scope, tags } = p;
-  const [isOther, setOther] = useState(false);
   const [field, setField] = useState<Field | null>(() => fieldOf(conditionAt(reading, p.at)));
-  // The one it was opened for; once that is taken out, whatever stands in its place is another one.
-  const [at, setAt] = useState(p.at);
+  const [slot, setSlot] = useState<Slot>(() => slotOf(p.at, p.step));
   const [tab, setTab] = useState(field === null ? 'label' : 'value');
   const groups = useMemo<readonly FieldGroup[]>(
     () => [
@@ -87,13 +81,15 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
   );
   // One more `{ … }` stands behind the others, once it has a condition.
   const [steps] = useState(reading.steps.length);
-  const step = isOther ? steps : p.step;
+  const canOther = p.at === null && p.step === 0 && steps === 1;
+  const isOther = canOther && slot.step === 1;
+  const { step } = slot;
   const first: Edit = { do: 'add', condition: { kind: 'first' }, step };
   const canFirst = !hasFirst(reading, step) && !isOther && whyNot(reading, first) === null;
 
   return (
     <div className={cx(styles['conditionBox'])} data-condition-box="">
-      {p.at === null && p.step === 0 && steps === 1 && (
+      {canOther && (
         <div className={cx(styles['whichStep'])}>
           <SegmentedControl
             label={tf('cond.where')}
@@ -103,7 +99,7 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
             ]}
             value={isOther ? 'other' : 'same'}
             onChange={(v) => {
-              setOther(v === 'other');
+              setSlot(slotOf(null, v === 'other' ? 1 : 0));
             }}
           />
           {isOther && <span>{tf('cond.new.note', { n: count(1000) })}</span>}
@@ -144,24 +140,13 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
                 </section>
               ) : (
                 <Values
-                  key={`${JSON.stringify(field)} ${String(step)}`}
+                  key={`${JSON.stringify(field)} ${String(held(slot, field, reading).step)}`}
                   scope={scope}
                   reading={reading}
+                  slot={slot}
                   field={field}
-                  at={
-                    at !== null &&
-                    sameField(fieldOf(conditionAt(reading, at)) ?? { intrinsic: 'span:id' }, field)
-                      ? at
-                      : null
-                  }
-                  step={step}
                   onEdit={p.onEdit}
-                  onGone={() => {
-                    setAt(null);
-                  }}
-                  onBeside={() => {
-                    setOther(true);
-                  }}
+                  onSlot={setSlot}
                 />
               ),
           },
@@ -184,36 +169,22 @@ export function ConditionBox(p: ConditionBoxProps): JSX.Element {
   );
 }
 
-/** Where the condition on a field is that can be changed here: the one the box was opened for, else the first of its step. */
-function placeOf(r: Reading, step: number, field: Field, at: Place | null): Place | null {
-  if (at !== null) return at;
-  const item = (r.steps[step]?.items ?? []).findIndex(
-    (i) =>
-      i.kind === 'condition' &&
-      !i.variable &&
-      i.condition.kind !== 'first' &&
-      sameField(i.condition.field, field) &&
-      opOf(i.condition) !== null,
-  );
-  return item < 0 ? null : { step, item };
-}
 const ownOf = (c: Condition | null): readonly Value[] =>
   c?.kind === 'is' ? c.values.filter((v): v is Value => v !== null) : [];
 
 /** How a field is compared, and with what. */
 function Values(p: {
   readonly scope: FindScope;
+  /** The query as it is. */
   readonly reading: Reading;
+  readonly slot: Slot;
   readonly field: Field;
-  readonly at: Place | null;
-  readonly step: number;
   readonly onEdit: OnEdit;
-  /** The condition was taken out. */
-  readonly onGone: () => void;
-  /** The condition went into a step of its own. */
-  readonly onBeside: () => void;
+  readonly onSlot: (s: Slot) => void;
 }): JSX.Element {
-  const { reading, field, step } = p;
+  const { field, slot } = p;
+  // While its condition is out the box shows what it did with it, but for the ticks.
+  const { reading, step, now, at } = held(slot, field, p.reading);
   const by: TraceAttribute | null = isAttribute(field) ? field : null;
   const values = useQuery(valuesQuery(p.scope, by));
   const ofFirst = hasFirst(reading, step);
@@ -229,26 +200,18 @@ function Values(p: {
     ofFirst && by !== null ? listText(reading, by) : null,
   );
 
-  const at = placeOf(reading, step, field, p.at);
-  const now = conditionAt(reading, at);
-  const [chosen, setOp] = useState<Op | null>(null);
-  const op = chosen ?? opOf(now) ?? (isDuration(field) ? 'size' : 'is');
+  const [asked, setOp] = useState<Op | null>(null);
+  const op = asked ?? opOf(now) ?? (isDuration(field) ? 'size' : 'is');
 
   /** Puts a condition, made of the one there is, in its place; null takes it out. */
-  const put = (make: (now: Condition | null) => Condition | null): void => {
-    p.onEdit((r) => {
-      const place = placeOf(r, step, field, p.at);
-      const condition = make(conditionAt(r, place));
-      if (condition === null) {
-        if (place === null) return null;
-        p.onGone();
-        return { do: 'remove', at: place };
-      }
-      if (place !== null) return { do: 'replace', at: place, condition };
-      if (r.steps[step] === undefined && r.kind !== 'empty')
-        return { do: 'addStep', conditions: [condition] };
-      return { do: 'add', condition, step };
+  const put = (make: Make): void => {
+    const to: { slot: Slot | null } = { slot: null };
+    const isDone = p.onEdit((r) => {
+      const own = placed(slot, field, r, make);
+      to.slot = own?.slot ?? null;
+      return own?.edit ?? null;
     });
+    if (isDone && to.slot !== null) p.onSlot(to.slot);
   };
   const own = ownOf(now);
   const isNumber = (values.data?.values ?? []).some((v) =>
@@ -265,20 +228,7 @@ function Values(p: {
   });
   const choose = (next: Op): void => {
     setOp(next);
-    const is = (not: boolean, all: readonly (Value | null)[]): Condition => ({
-      kind: 'is',
-      field,
-      not,
-      values: all,
-    });
-    // What there is stays until a value is chosen, a text or a size: nothing else could take its place yet.
-    put((was) => {
-      if (next === 'has' || next === 'hasNot') return is(next === 'has', [null]);
-      const values = ownOf(was);
-      return values.length > 0 && (next === 'is' || next === 'isNot')
-        ? is(next === 'isNot', values)
-        : was;
-    });
+    put(chosen(field, next));
   };
   /** Whether it is known that no first step has it, and that other steps do. */
   const isInside = (v: Value): boolean => {
@@ -289,18 +239,18 @@ function Values(p: {
     return isWhole && !has(counts.data) && has(inside.data);
   };
   const toggle = (v: Value): void => {
-    if (own.length === 0 && isInside(v)) {
-      // Of the first step it would find nothing: it is asked of any step of the request.
-      if (onlyAs(reading) === 'beside') p.onBeside();
-      p.onEdit({ do: 'only', condition: { kind: 'is', field, not: false, values: [v] } });
+    if (own.length > 0 || !isInside(v)) {
+      put(ticked(field, v, op === 'isNot'));
       return;
     }
-    put((was) => {
-      const old = ownOf(was);
-      const rest = old.filter((x) => !sameValue(x, v));
-      const values = rest.length < old.length ? rest : [...old, v];
-      return values.length === 0 ? null : { kind: 'is', field, not: op === 'isNot', values };
+    // Of the first step it would find nothing: it is asked of any step of the request, in place of what was asked of the first.
+    const out = at === null ? null : ({ do: 'remove', at } as const);
+    const left = out === null ? reading : readQuery(apply(reading, out));
+    const isDone = p.onEdit(out === null ? () => null : { on: reading.text, edit: out }, {
+      do: 'only',
+      condition: { kind: 'is', field, not: false, values: [v] },
     });
+    if (isDone) p.onSlot(slotOf(null, onlyAs(left) === 'beside' ? left.steps.length : step));
   };
   const name = fieldWords(field);
   const above = offered.length > 1 && (

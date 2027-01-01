@@ -222,6 +222,37 @@ test.describe('e2e:traces-find', () => {
     await expect(dialog(page)).toHaveCount(0);
   });
 
+  test('the box of a chip and what the list counts, by the keys alone', async ({ page }) => {
+    await shown(page, `&q=${enc('{ resource.cloud.region = "eu-west" }')}`);
+    const chip = page.getByRole('button', { name: 'Change: cloud.region is eu-west' });
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(chip).toBeFocused();
+    await page.keyboard.press('Enter');
+    await box(page, /^eu-west/).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => q(page)).toBe(START);
+    await box(page, /^us-east/).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => q(page)).toBe('{ resource.cloud.region = "us-east" }');
+    await box(page, /^us-east/).focus();
+    await page.keyboard.press('Space');
+    await expect.poll(() => q(page)).toBe(START);
+    // Its chip has gone with the condition: the focus is on the ones that are left.
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('[data-chip] button').first()).toBeFocused();
+    const about = page.getByRole('button', { name: 'What is counted' });
+    await about.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'What is counted' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(about).toBeFocused();
+  });
+
   test('the slowest of a day with more slow requests than a search gives', async ({ page }) => {
     const day = `from=${enc('2026-11-18T00:00:00.000Z')}&to=${enc('2026-11-18T23:59:00.000Z')}&refresh=off`;
     const query = '{ nestedSetParent < 0 && duration < 4.2s }';

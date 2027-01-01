@@ -44,7 +44,7 @@ const QUICK = [1e8, 5e8, 1e9, 2e9, 5e9].map((ns) => durationText(ns) ?? '');
 function read(text: string, isDuration: boolean): Value | null | undefined {
   const signs = text.replace(/\s+/g, '');
   // As the page writes numbers: between thousands. Any other one stands before a part of one.
-  const own = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])/.test(signs)
+  const own = /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?![\d,])/.test(signs)
     ? signs.replaceAll(',', '')
     : signs.replace(',', '.');
   if (own === '') return null;

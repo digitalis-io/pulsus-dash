@@ -1331,6 +1331,7 @@ the merge train), nightly (release blocker).
 | `e2e:switch-while-editing` | #60: The commands under an open draft: Ada signs in and it is saved as hers; turned off, it is saved as the local user | PR | yes |
 | `golden:users` | #60: The list, the dialogs and the password in both themes and on a phone | PR | yes |
 | `golden:tokens` | #60: Service accounts, everybody's tokens, one's own, and their dialogs, in both themes and on a phone | PR | yes |
+| `prop:traces-box` | SRF-084, T09-025: thousands of made-up queries: whatever is pressed in the box of one condition, the text before and after it stays, and its step | PR | yes |
 | `golden:traces-find` | SRF-040, SRF-084: the page that finds traces with a selection in both themes, two steps of one request, a phone | PR | yes |
 | `e2e:traces-find` | SRF-040, SRF-084, SRF-085, T09-023 to T09-025: on the stub: from the menu to the slowest failed request of one place in five presses; each task by the pointer and by the keys, without typing a character of the language; a drag, a reload, Back, a link; nothing jumps while a part is read; axe in both themes; a phone | PR | yes |
 | `e2e:traces-find-http` | SRF-040, T09-025: the same page through the server, over the made-up source: what is counted, listed and opened agrees | PR | yes |
@@ -2355,4 +2356,4 @@ Meta-testing:
 | 1.256-rc | 2027-01-01 | §7.1 adds `unit:saved-own` |
 | 1.257-rc | 2027-01-01 | §7.1 `unit:trace-rows`; `e2e:trace-page`, `golden:trace-lanes` and `bench:trace-lanes-1e5` have rows, too |
 | 1.258-rc | 2027-01-01 | §7.1 `itest:lists-metrics`, `itest:lists-time`, `itest:lists-pages`, `itest:lists-back-off`, `itest:lists-scope` |
-| 1.259-rc | 2027-01-01 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |
+| 1.259-rc | 2027-01-01 | §7.1 the gates of the page that finds traces: `unit:traces-find`, `unit:traces-find-page`, `prop:traces-box`, `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find`; `unit:trace-routes` has the item of the menu |

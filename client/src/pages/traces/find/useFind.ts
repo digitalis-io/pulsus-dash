@@ -236,17 +236,16 @@ async function readPicture(
   return { grid: gridOfTraces(a.traces, t), traces: a.traces, isCut, notes };
 }
 
-/** How many of a selection there are, by the source: also of durations between two rows of the picture. */
-export async function countAbove(
+/** The picture of a selection alone, counted by the source: also of durations between two rows of the whole one. */
+export function readSelected(
   s: FindScope,
   r: Reading,
   sel: TraceSelected,
   step: number,
   signal: AbortSignal,
-): Promise<number> {
+): Promise<Picture> {
   const query = pictureText(readQuery(searchText(r, sel)));
-  const { grid } = await readPicture(s, query, { from: sel.from, to: sel.to, step }, true, signal);
-  return grid.total;
+  return readPicture(s, query, { from: sel.from, to: sel.to, step }, true, signal);
 }
 
 function usePicture(s: FindScope, r: Reading, t: GridTime | null) {
@@ -274,10 +273,12 @@ export interface Listed {
   readonly notes: readonly string[];
 }
 
-/** How many to ask for: all of them, when it is known that they are few, or not known how many are selected. */
-function limitOf(p: Picture | undefined, sel: TraceSelected | null): number {
-  const n = p === undefined ? null : sel === null ? p.grid.total : countOf(p.grid, sel);
-  if (n === null) return sel === null ? LISTED : MOST;
+/** How many to ask for: all of them, when it is known that they are few, or the picture can't say how many are selected. */
+function limitOf(p: Picture | undefined, isComing: boolean, sel: TraceSelected | null): number {
+  if (p === undefined) return sel === null || isComing ? LISTED : MOST;
+  const n = sel === null ? p.grid.total : countOf(p.grid, sel);
+  // Of a part there may be more.
+  if (n === null || (sel !== null && p.isCut && n <= MOST_LISTED)) return MOST;
   // A few more: some may have come since they were counted.
   return n > LISTED && n <= (sel === null ? ALL : MOST_LISTED) ? n + MORE : LISTED;
 }
@@ -288,9 +289,11 @@ function useListed(
   t: GridTime | null,
   sel: TraceSelected | null,
   p: Picture | undefined,
+  /** The picture of this query isn't there yet. */
+  isComing: boolean,
 ) {
   const query = searchText(r, sel);
-  const limit = limitOf(p, sel);
+  const limit = limitOf(p, isComing, sel);
   // The time that was asked for, or that of the cells: the picture may begin and end a little beyond the former.
   const { from, to } = sel ?? s;
   const read = useQuery({
@@ -434,7 +437,14 @@ export function useFind(a: {
   const picture = usePicture(s, r, time);
   const pictureState = stateOf(picture);
   const p = picture.last?.data;
-  const list = useListed(s, r, time, sel, pictureState.isOld ? undefined : p);
+  const list = useListed(
+    s,
+    r,
+    time,
+    sel,
+    pictureState.isOld ? undefined : p,
+    pictureState.isOld || pictureState.isReading,
+  );
   const groups = useGroups(s, r, by, !isLong);
   const { before } = groups;
   const events = useEvents(s);
@@ -456,6 +466,8 @@ export function useFind(a: {
     return { traces: some, isCut: p.isCut, among: sampled.length, notes: p.notes };
   }, [isCounted, own, p, sel]);
 
+  const listState = isCounted ? stateOf(list) : pictureState;
+
   const g = groups.last?.data;
   const groupsState = stateOf(groups);
   // Rows by another attribute would stand under the name of this one.
@@ -464,7 +476,11 @@ export function useFind(a: {
     picture: p ?? null,
     pictureState,
     listed,
-    listState: isCounted ? stateOf(list) : pictureState,
+    // A picture that was counted has no traces to show meanwhile.
+    listState:
+      listed === null
+        ? { ...listState, isReading: listState.error === null, isOld: false }
+        : listState,
     groups: isShown ? g : null,
     groupsState: isShown
       ? groupsState

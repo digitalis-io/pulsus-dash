@@ -65,9 +65,9 @@ export function TraceList(p: TraceListProps): JSX.Element {
           </Button>
         )}
       </header>
-      {sought === 'equal' && (
+      {(sought === 'equal' || sought === 'stopped') && (
         <p role="alert" className={cx(styles['reading'])}>
-          {tf('traces.slowest.equal')}
+          {tf(`traces.slowest.${sought}`)}
         </p>
       )}
       {typeof sought === 'object' && slowest !== null && (

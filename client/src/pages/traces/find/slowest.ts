@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { TraceSelected } from '../../../state/tracesParams';
 import type { Reading } from '../../../traces/query/read';
 import { countIn, slowest, type DurationGrid } from './bucketGrid';
-import { countAbove, MOST_LISTED, type FindScope } from './useFind';
+import { MOST_LISTED, readSelected, type FindScope, type Picture } from './useFind';
 
 /** So many the list shows: "the slowest" are at least these. */
 const LEAST = 50;
@@ -52,24 +52,41 @@ export async function leastOf(
 
 export interface Slowest {
   readonly find: () => void;
-  /** It is looked for; or why it wasn't found: an error, or too many took about as long. */
-  readonly is: 'idle' | 'reading' | 'equal' | { readonly error: unknown };
+  /**
+   * It is looked for; or why it wasn't found: too many took about as long, the source didn't count to the end, or an error.
+   */
+  readonly is: 'idle' | 'reading' | 'equal' | 'stopped' | { readonly error: unknown };
+}
+
+/** The source didn't count to the end, so nobody knows how many there are. */
+class Stopped extends Error {}
+
+/** So many took longer, or more. */
+async function countTo(read: Promise<Picture>): Promise<number> {
+  const { grid, isCut } = await read;
+  // Of a part there are at least as many: too many stay too many.
+  if (isCut && grid.total <= MOST_LISTED) throw new Stopped();
+  return grid.total;
+}
+
+interface State {
+  readonly of: string;
+  readonly is: Slowest['is'];
+  /** The search that says so. */
+  readonly by: AbortController | null;
 }
 
 /** Selects the slowest of the picture, or of what is selected in it. `of`: what was asked for; another one ends the search. */
 export function useSlowest(a: {
   readonly scope: FindScope;
   readonly reading: Reading;
-  readonly grid: DurationGrid | null;
+  readonly picture: Picture | null;
   readonly sel: TraceSelected | null;
   readonly of: string;
   readonly onFound: (s: TraceSelected) => void;
 }): Slowest {
-  const { scope, reading, grid, sel, of, onFound } = a;
-  const [state, setState] = useState<{ readonly of: string; readonly is: Slowest['is'] }>({
-    of,
-    is: 'idle',
-  });
+  const { scope, reading, picture, sel, of, onFound } = a;
+  const [state, setState] = useState<State>({ of, is: 'idle', by: null });
   const running = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -78,32 +95,41 @@ export function useSlowest(a: {
     [of],
   );
   const find = (): void => {
-    const top = grid === null ? null : slowest(grid, LEAST, sel);
-    if (grid === null || top === null) return;
+    if (picture === null) return;
+    const { grid, isCut } = picture;
+    const top = slowest(grid, LEAST, sel);
+    if (top === null) return;
+    running.current?.abort();
+    if (isCut) {
+      setState({ of, is: 'stopped', by: null });
+      return;
+    }
     const n = countIn(grid, top);
     if (n <= MOST_LISTED) {
       onFound(top);
       return;
     }
-    running.current?.abort();
     const own = new AbortController();
     running.current = own;
-    setState({ of, is: 'reading' });
+    setState({ of, is: 'reading', by: own });
+    /** One that was ended says nothing of the next one. */
+    const end = (is: Slowest['is']): void => {
+      setState((s) => (s.by === own ? { ...s, is: own.signal.aborted ? 'idle' : is } : s));
+    };
     // The lowest of its rows holds too many, those above it too few.
     const edge = lowestTop(grid, top);
     const least = leastOf(
       { ns: top.min, n },
       { ns: edge, n: countIn(grid, { ...top, min: edge }) },
-      (ns) => countAbove(scope, reading, { ...top, min: ns }, grid.step, own.signal),
+      (ns) => countTo(readSelected(scope, reading, { ...top, min: ns }, grid.step, own.signal)),
     );
     least.then(
       (min) => {
-        if (own.signal.aborted) return;
-        setState({ of, is: min === null ? 'equal' : 'idle' });
-        if (min !== null) onFound({ ...top, min });
+        end(min === null ? 'equal' : 'idle');
+        if (min !== null && !own.signal.aborted) onFound({ ...top, min });
       },
       (error: unknown) => {
-        if (!own.signal.aborted) setState({ of, is: { error } });
+        end(error instanceof Stopped ? 'stopped' : { error });
       },
     );
   };

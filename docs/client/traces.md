@@ -129,6 +129,7 @@ isn't the one for the number 1. What can't be read says nothing.
 | `bucketGrid.ts`, `paintGrid.ts`, `Durations.tsx`, `GridTable.tsx` | The picture: as numbers, on a 2D canvas, with the hand and the keys, as a table |
 | `needsLook.ts`, `GroupList.tsx` | Which values need a look (T23-047), and the list |
 | `slowest.ts` | The slowest of more than a search gives: a duration above which 50 to 990 are, by up to 12 counts |
+| `slot.ts` | The condition that the box is about: where it stands, and where it stood when its only value is out |
 | `TraceList.tsx` | The traces, each a link with `at` |
 | `QueryCard.tsx`, `ConditionBox.tsx`, `ConditionForms.tsx`, `FieldTray.tsx`, `ValueTray.tsx` | The chips and the text; the box of a condition, made of the cards of the [query pages](explore.md) |
 | `typed.ts` | What the box takes: words, `field:value`, an id, a query |
@@ -245,6 +246,7 @@ hide them: while the run is folded those below its steps, too. The number beside
 | `unit:traceql-meaning` | the judge itself: `client/src/test/traceqlMeaning.ts` reads TraceQL as the [made-up source](../development/testing-pulsusdb.md) does. `wire/fixtures/traceql/meaning.json` holds about 450 texts with the steps each finds, and `TestMeaning` asks the source the same |
 | `unit:traces-params` | the keys of the addresses |
 | `unit:traces-find`, `unit:traces-find-page` | the page that finds traces: its numbers and texts (`pages/traces/find/find.test.ts`), and the page in words (`FindPage.test.tsx`) |
+| `prop:traces-box` | the box of one condition changes that one alone, in made-up queries (`find/slot.property.test.ts`) |
 | `e2e:traces-find`, `e2e:traces-find-http`, `golden:traces-find` | the same in a browser, through the server, and as pictures |
 | `unit:held` | whether steps were waited for, who held, and all sentences about it, over `wire/fixtures/trace-held`: `pages/traces/one/held.test.ts` |
 | `unit:trace-read`, `prop:path-covers`, `unit:findings`, `unit:splits`, `bench:trace-worker-1e5` | the page of one trace in its worker: `traces/read/*.test.ts` |

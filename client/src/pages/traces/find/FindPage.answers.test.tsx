@@ -180,23 +180,19 @@ describe('unit:traces-find-page: the slowest', () => {
     expect(picture().getByText(`${String(n)} requests`)).toBeInTheDocument();
   });
 
-  it.each(['a selection made and dropped', 'another query, and Back'])(
+  it.each(['a selection made and dropped', 'another query, and this one again'])(
     'the search ends with %s while it reads, and can be begun again',
     async (way) => {
       const { reads, api } = slowly();
       const { user, router } = await open('', api, page(q(QUERY), DAY));
       await traces().findByText('50 most recent, sorted by duration');
-      const before = router.state.location.search;
       reads.hold();
       await user.click(await traces().findByRole('button', { name: 'Show the slowest' }));
       expect(traces().getByRole('button', { name: 'Looking for the slowest…' })).toBeDisabled();
       const sel = `&sel=${[at(0, 0), at(6, 0), 2 ** 29, 2 ** 30].join(',')}`;
       const other = way.startsWith('a selection') ? q(QUERY) + sel : q('{ name = "x" }');
       await act(() => router.navigate(page(other, DAY)));
-      await act(() => router.navigate(-1));
-      await waitFor(() => {
-        expect(router.state.location.search).toBe(before);
-      });
+      await act(() => router.navigate(page(q(QUERY), DAY)));
       await reads.go();
       await user.click(await traces().findByRole('button', { name: 'Show the slowest' }));
       expect(await traces().findByText(/^all [\d,]+, the slowest first$/)).toBeInTheDocument();
