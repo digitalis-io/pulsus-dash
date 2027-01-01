@@ -183,10 +183,14 @@ func (e *henv) emitQuiet(t *testing.T, rule uuid.UUID, lh byte, state, to string
 	storetest.Exec(t, e.tdb.SuperURL, `UPDATE alert_events SET body = body || jsonb_build_object('quietEnd', jsonb_build_array($2::text)) WHERE id = $1`, id, state)
 }
 
-// podEndsQuietly is podIs of an event that ends the alert of the state without a message.
+// podEndsQuietly is podIs of an event that ends the alert of the state without a message, with its row of the history.
 func (x *podEnv) podEndsQuietly(t *testing.T, lh byte, node, state, to string, s int) {
 	t.Helper()
 	x.emitQuiet(t, x.pod, lh, state, to, x.at(s), map[string]string{"app": "shop", "pod": fmt.Sprintf("shop-%d", lh), "node": node})
+	storetest.Exec(t, x.tdb.SuperURL, `INSERT INTO alert_transitions (org_id, rclass, at, id, rule_id, rule_version, labels_hash, kind, from_state,
+			to_state, from_since, flags_before, flags_after, severity, tenant_binding_id, labels, fencing, data_status)
+		VALUES ($1, 13, $3, gen_random_uuid(), $2, 1, $4, 'state', $5, $6, $3, 0, 0, 'SEV2', gen_random_uuid(), '{}', 1, 'ok')`,
+		uuid.UUID(x.org), x.pod, x.at(s), lhBytes(lh), state, to)
 }
 
 // itest:quiet-end: in a routed organisation an alert that ends without a message leaves its group: the others go on and their end is told

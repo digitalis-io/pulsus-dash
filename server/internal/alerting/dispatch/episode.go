@@ -114,7 +114,7 @@ func clone(eps []Episode) []Episode {
 // another state ends it at the event's time and opens the new state's; inactive ends it. With
 // none, or an ended one: active opens an episode (older ones are untouched); inactive changes
 // nothing. A hold (a move to paused) changes nothing but the open episode's event id. An open episode that
-// the event ends quietly (Event.Quiet) is taken out instead of ended: its group then has nothing to say of it, and a group
+// the event ends quietly (Event.Quiet) is taken out instead of ended, with the episodes of other states that it followed without a gap: its group then has nothing to say of it, and a group
 // that is left empty closes its lineage (cleanup).
 func Fold(eps []Episode, ev Event) []Episode {
 	if n := len(eps); n > 0 && ev.ID <= eps[n-1].EventID {
@@ -132,7 +132,11 @@ func Fold(eps []Episode, ev Event) []Episode {
 		return out
 	}
 	if n := len(eps); n > 0 && eps[n-1].End == nil && ev.State != eps[n-1].State && slices.Contains(ev.Quiet, eps[n-1].State) {
-		eps = eps[:n-1]
+		// With its whole run: an earlier state that people were told of isn't told as resolved either, since the alert went on from it.
+		start := eps[n-1].Start
+		for eps = eps[:n-1]; len(eps) > 0 && eps[len(eps)-1].End != nil && eps[len(eps)-1].End.Equal(start); eps = eps[:len(eps)-1] {
+			start = eps[len(eps)-1].Start
+		}
 	}
 	out := clone(eps)
 	n := len(out)

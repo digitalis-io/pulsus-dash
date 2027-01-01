@@ -229,12 +229,12 @@ func opened(before, after []Episode) bool {
 	return m > 0 && (n == 0 || !after[m-1].Start.Equal(before[n-1].Start)) && after[m-1].End == nil
 }
 
-// takenOut are the stored copies whose episode a fold took out, since it ended without a message (Fold). eps are the
+// takenOut are the stored copies whose episode a fold took out, since its alert ended without a message (Fold). eps are the
 // alert's episodes now.
 func takenOut(rows []store.EpisodeRow, eps func([24]byte) []Episode) []store.EpisodeRow {
 	var out []store.EpisodeRow
 	for _, r := range rows {
-		if r.End == nil && !slices.ContainsFunc(eps(r.Key), func(e Episode) bool { return e.Start.Equal(r.Start) }) {
+		if !slices.ContainsFunc(eps(r.Key), func(e Episode) bool { return e.Start.Equal(r.Start) }) {
 			out = append(out, r)
 		}
 	}
