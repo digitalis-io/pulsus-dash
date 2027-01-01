@@ -3,6 +3,7 @@
  * deletions between them. The pages of a board's history load the client's half (`Api.boardHistory`).
  */
 import type { components } from './gen/schema';
+import type { SaveResult } from './types';
 
 type S = components['schemas'];
 
@@ -14,9 +15,21 @@ export type BoardVersionInfo = Readonly<S['BoardVersionInfo']>;
 /** `version` is the board's at that moment: it happened after that one and before the next. */
 export type BoardHistoryEvent = Readonly<S['BoardHistoryEvent']>;
 export type BoardVersionList = Readonly<S['BoardVersionList']>;
+/** What a restore would change. `private`: it needs `showPrivate`, whatever the version itself says. */
+export type BoardRestorePreview = Readonly<S['BoardRestorePreview']>;
+/** An alert rule that would lose its panel, or differ from it. */
+export type RestoredRule = Readonly<S['RestoredRule']>;
+export type BoardRestore = Readonly<S['BoardRestore']>;
 
 /** Errors: `notFound` for a board that isn't there or that the reader may not see, `unavailable`, `network`. */
 export interface BoardHistoryApi {
   /** At most 50 versions older than `before`, or the newest, newest first. */
   list(uid: string, before?: number, signal?: AbortSignal): Promise<BoardVersionList>;
+  /** Writes nothing. `conflict` with the hint `version_unreadable` when it or the live board can't be read. */
+  previewRestore(uid: string, version: number, signal?: AbortSignal): Promise<BoardRestorePreview>;
+  /**
+   * Saves the board as it was in `version`. `etag`: of the board last read. Errors: `BoardConflictError` when somebody saved
+   * since, `conflict` with a hint (`private`, `version_unreadable`), `invalid`, `notFound`.
+   */
+  restore(uid: string, version: number, etag: string, how: BoardRestore): Promise<SaveResult>;
 }

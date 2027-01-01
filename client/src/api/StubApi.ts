@@ -753,6 +753,7 @@ export class StubApi implements Api {
     etag: string,
     spec: BoardSpec,
     message?: string,
+    restoredFrom?: number,
   ): Promise<SaveResult> {
     return settle(() => {
       const b = this.find(tenant, uid);
@@ -766,7 +767,7 @@ export class StubApi implements Api {
       if (canonicalJson(spec) === canonicalJson(b.spec)) {
         return { board: structuredClone(b), changed: false };
       }
-      this.bump(b, structuredClone(spec), message);
+      this.bump(b, structuredClone(spec), message, restoredFrom);
       return { board: structuredClone(b), changed: true };
     });
   }
@@ -1132,13 +1133,13 @@ export class StubApi implements Api {
   }
 
   /** A new version: version and etag + 1, `updatedAt` now. */
-  private bump(b: Board, spec: BoardSpec, message?: string): void {
+  private bump(b: Board, spec: BoardSpec, message?: string, restoredFrom?: number): void {
     b.version += 1;
     b.etag = String(Number(b.etag) + 1);
     b.updatedAt = this.stamp();
     b.title = spec.title;
     b.spec = spec;
-    this.noteSave(b, message);
+    this.noteSave(b, message, restoredFrom);
   }
 
   /** What every entry of the journal says of the board. */
@@ -1147,8 +1148,11 @@ export class StubApi implements Api {
     return { uid, version, at: this.stamp(), isPrivate };
   }
 
-  private noteSave(b: Board, message?: string): void {
-    const note = message === undefined ? {} : { message };
+  private noteSave(b: Board, message?: string, restoredFrom?: number): void {
+    const note = {
+      ...(message === undefined ? {} : { message }),
+      ...(restoredFrom === undefined ? {} : { restoredFrom }),
+    };
     this.journal.push({ ...this.noted(b), kind: 'save', spec: b.spec, ...note });
   }
 
@@ -1562,6 +1566,8 @@ export class StubApi implements Api {
         },
         isPrivate: (uid) => this.folders.private && this.folders.isPersonal(uid),
         importName: async (uid, version) => (await this.imports)?.nameOf(uid, version),
+        restore: (uid, etag, spec, from, message) =>
+          this.saveBoard(this.seed.session.tenants[0]?.slug ?? '', uid, etag, spec, message, from),
       });
     });
     return this.historyStore;

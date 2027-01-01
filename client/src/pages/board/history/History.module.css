@@ -487,6 +487,10 @@ button.note {
   white-space: nowrap;
 }
 
+.acts {
+  justify-self: end;
+}
+
 .srOnly {
   position: absolute;
   width: var(--border-hairline);
@@ -523,13 +527,21 @@ button.note {
   font-size: var(--font-size-sm);
 }
 
-.facts ul {
+/* Also in the dialog of a restore. */
+.list {
   display: flex;
   flex-direction: column;
   gap: calc(var(--space-1) + var(--space-0-5));
   margin: 0;
   padding: 0;
+  font-size: var(--font-size-sm);
   list-style: none;
+}
+
+/* A dialog doesn't scroll: a list in it does, so that its buttons stay in sight. */
+.within {
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .rest {
@@ -566,7 +578,7 @@ button.note {
 
 @container history (width < 900px) {
   .row {
-    grid-template-columns: var(--space-5) var(--mark) minmax(0, 1fr) auto;
+    grid-template-columns: var(--space-5) var(--mark) minmax(0, 1fr) auto var(--size-target-min);
     gap: var(--space-0-5) var(--space-2);
     padding: var(--space-2) var(--space-3);
   }
@@ -614,6 +626,11 @@ button.note {
     max-width: 100%;
   }
 
+  .acts {
+    grid-row: 1 / 3;
+    grid-column: 5;
+  }
+
   .who,
   .at {
     grid-row: 2;
@@ -646,7 +663,7 @@ button.note {
   .row {
     grid-template-columns:
       var(--space-5) var(--mark) calc(var(--space-10) + var(--space-1)) minmax(0, 1fr)
-      auto;
+      auto var(--size-target-min);
   }
 
   .row > :nth-child(3):not(.number) {
@@ -665,6 +682,10 @@ button.note {
 
   .what {
     grid-column: 4 / 6;
+  }
+
+  .acts {
+    grid-column: 6;
   }
 
   .who {

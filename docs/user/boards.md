@@ -174,6 +174,18 @@ A save with a note, the first version and the live one always have a row of thei
   sees, as "The board as it was when it was shared".
 - "Changed the board" stands where it isn't known what a save changed, "Changed. The version before can't be read." where that one was made by a newer release or is broken.
 
+### Restore an earlier version
+
+If you may edit boards, each version but the live one has a clock with an arrow at its end: **Restore version 3…**. The versions of several saves in one row have it once you open the row. It opens a window that says what would become of the board before
+anything happens: which panels go away or come back, which get an earlier query or look back, and what else changes.
+
+- **Alert rules** that were made from a panel that goes away, or whose panel gets another query, are named with it. They go on checking with their own queries. Rules that you can't see are mentioned without names.
+- **Why? (optional)** is the note of the new version in the history.
+- **Restore** saves the board as it was then, as a new version: nothing is taken out of the history. The line at the foot of the page then offers **Undo**, which makes the version before live again and links the alert rules to their panels again. Later you can restore that version from the list.
+- If somebody saves the board while the window is open, nothing is restored yet: the window says who it was and shows what would change now. **Restore** then goes over that too.
+- A version written in your Personal area, on a board that is in Shared now: the window says that everyone who can open the board will see it.
+- A version that was made by a newer release, or that breaks today's rules for boards, can't be restored; the window says which it is.
+
 ## Viewing a board
 
 A board opens in **View** mode. Under the page header:
@@ -2021,7 +2033,7 @@ If their version has settings of a newer version of the app, yours can't be save
   repeated panels, threshold areas,
   legend values other than the last in a list, adding or editing notes on the board, clicking a marker to
   compare before and after (INT-030), event markers on the pages under Query, the anomaly strip of a
-  collapsed section, tag suggestions, viewing or restoring old versions, and permissions (everyone
+  collapsed section, tag suggestions, viewing old versions, and permissions (everyone
   can edit every board).
 
 ## Design references

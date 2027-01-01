@@ -143,6 +143,7 @@ widget never reaches anything on this page.
 | `HistoryPage.tsx` | Reads the pages of 50 (`useInfiniteQuery`, `['boardHistory', tenant, uid]`, never taken as fresh), groups the rows by day in the page's time zone, and says what was written in Personal |
 | `fold.ts` | `rowsOf`: versions and events in one order, with runs of saves; `writtenInPersonal` |
 | `changeText.ts` | `sentences`: the server's facts in words, each with the part of the board that gives it its hue; `together`: the facts of several saves as those of one |
+| `RestoreDialog.tsx`, `restoreText.ts` | The dialog of a restore, and what it will change, in words; `HistoryPage` has the line with **Undo** |
 | `HistoryRows.tsx`, `Mark.tsx` | The rows, their marks and tiles |
 | `i18n/messages.boardHistory.ts`, `text.ts` | The strings, loaded with the page |
 | `api/boardHistory.ts`, `api/http/`, `api/stub/` | The client's half, on demand (`Api.boardHistory`) |
@@ -162,7 +163,11 @@ widget never reaches anything on this page.
 - **The address** keeps the time and the variables of the board, so that **Open board** goes back to what was there. Opened from a list, it has the link state of the list's own links, and passes it on: the board then opens at its saved time. `BoardPlace` shows the board as the last step of the way (`below`).
 - **The note of a save** is in `BoardPage`, for the next save, and goes with it, with **Discard** and with taking theirs. While there is nothing to save it is kept out of sight, and not sent. In the toolbar its room is kept from the start of Edit mode, so the first change moves nothing.
 - **The stub** notes saves, moves and deletions in a journal (`StubApi`), and has a made-up past for its first board, which is at version 14.
-- **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and the buttons at the end.
+- **A restore goes over one board only:** the one whose `etag` the page had when the dialog opened, and the preview is read after that, so that it is never older. On `BoardConflictError` the dialog takes the version and the `etag` of `current`, says who saved, and reads the
+  preview again before **Restore** works. `showPrivate` is sent if, and only if, the preview has said `private`, as the dialog then does too. A 409 without `current` is told by `hint.reason`.
+- **Undo** is a restore of the version that was live before, with the `etag` of the answer: if somebody has saved since, it changes nothing and says so.
+- **Shared parts.** The dialog is the board tree's `ChangeDialog`, the line with **Undo** its `PageNote` (`shell/tree/`), as on the Boards page.
+- **Room is left** in each row for what comes with later parts: the tick of two versions to compare before the mark, and more buttons at the end.
 
 ## What a panel sends (ADR-0021)
 

@@ -21,9 +21,8 @@ import { AddWidgetMenu } from './AddWidgetMenu';
 import styles from './Board.module.css';
 import { BoardTagsButton } from './BoardTagsButton';
 import { BoardVariablesButton, type BoardVariablesButtonProps } from './BoardVariablesButton';
+import { NOTE_MAX } from './noteMax';
 
-/** The server's limit of a note. */
-const NOTE_MAX = 500;
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;

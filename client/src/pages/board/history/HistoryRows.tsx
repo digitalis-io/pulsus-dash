@@ -5,6 +5,8 @@ import { formatDate, formatHourMinute, formatTime } from '../../../i18n/format';
 import { Button } from '../../../kit/Button';
 import { cx } from '../../../kit/cx';
 import { Icon } from '../../../kit/Icon';
+import { IconButton } from '../../../kit/IconButton';
+import { Tooltip } from '../../../kit/Tooltip';
 import { AreaGlyph, FolderGlyph } from '../../../shell/tree/FolderGlyph';
 import { initials } from '../../../shell/UserMenu';
 import { boardHistoryMessages } from '../../../i18n/messages.boardHistory';
@@ -27,6 +29,8 @@ export interface RowContext {
   /** What one version changed, in full. */
   readonly isWhole: (v: BoardVersionInfo) => boolean;
   readonly toggleWhole: (v: BoardVersionInfo) => void;
+  /** Asks to restore it; null: nobody may, or the board is deleted. */
+  readonly onRestore: ((v: BoardVersionInfo) => void) | null;
 }
 
 /** A longer note opens with the row. */
@@ -74,7 +78,7 @@ function At({ from, to, context }: { from?: string; to: string; context: RowCont
   );
 }
 
-function Fact({ s, main = false }: { readonly s: Sentence; readonly main?: boolean }) {
+export function Fact({ s, main = false }: { readonly s: Sentence; readonly main?: boolean }) {
   return (
     <span className={cx(styles['fact'], main && styles['main'])}>
       <Tile part={s.part} />
@@ -252,12 +256,23 @@ export function VersionRow({
         </div>
         <Who author={v.author} context={context} />
         <At to={v.createdAt} context={context} />
+        {context.onRestore !== null && !isLive && (
+          <span className={cx(styles['acts'])}>
+            <Tooltip label={tbh('restore')} placement="bottom end">
+              <IconButton
+                icon="history"
+                aria-label={tbh('restore.it', { n: v.version })}
+                onPress={() => context.onRestore?.(v)}
+              />
+            </Tooltip>
+          </span>
+        )}
       </div>
       {isOpen && (
         <div id={id} className={cx(styles['facts'])}>
           {isLong && <p className={cx(styles['wholeNote'])}>{v.message}</p>}
           {!(kind !== 'save' && left === 1) && (
-            <ul>
+            <ul className={cx(styles['list'])}>
               {rest.map((s, i) => (
                 <li key={i}>
                   <Fact s={s} />

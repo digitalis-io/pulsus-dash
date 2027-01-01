@@ -294,7 +294,8 @@ function toSpec(s: WireSpec): BoardSpec {
   };
 }
 
-function toBoard(b: WireBoard): Board {
+/** A board from the wire. */
+export function toBoard(b: WireBoard): Board {
   return { ...toSummary(b), etag: b.etag, spec: toSpec(b.spec) };
 }
 

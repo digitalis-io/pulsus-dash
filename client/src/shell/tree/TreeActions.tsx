@@ -5,16 +5,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCan } from '../../app/can';
 import type { Folder } from '../../api/types';
-import { cx } from '../../kit/cx';
 import { AskDialog } from './AskDialog';
 import type { TreeAsk } from './asks';
 import { focusLost, useAfterDialog } from './focusLost';
 import { EMPTY_MODEL, isPlaced, type TreeModel } from './model';
 import type { Moved } from './moves';
+import { PageNote } from './PageNote';
 import { TreeMenu, type MenuFor } from './TreeMenu';
-import { NO_NOTE, TreeNote, unfinished, type Note } from './TreeNote';
+import { NO_NOTE, unfinished, type Note } from './TreeNote';
 import { useUndo } from './useUndo';
-import styles from './TreeActions.module.css';
 
 export interface TreeActionsProps {
   readonly tenant: string;
@@ -66,10 +65,8 @@ export function TreeActions(p: TreeActionsProps) {
   };
   return (
     <>
-      <TreeNote
+      <PageNote
         note={note}
-        shown
-        over={cx(styles['over'])}
         onEnd={endNote}
         onUndo={(moved) => {
           endNote();
