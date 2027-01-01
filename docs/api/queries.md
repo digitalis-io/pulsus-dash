@@ -285,6 +285,61 @@ api "$PULSUSIX/api/dash/v1/prom/cardinality?tenant=default&prefix=http_&limit=10
 - The list has the 10,000 largest metrics. When `completeness.truncated` is `true` there are more: `total.metrics` and `matched`
   are then "at least", and a metric that isn't found may be a small one. Ask for it with `match`.
 
+## Lists of any size
+
+`lists/names` lists the metrics, however many there are, a page at a time. Those that shared boards use come first, then the largest:
+
+```sh
+jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to, limit: 1}' |
+  api "$PULSUSIX/api/dash/v1/lists/names?tenant=default" -H 'Content-Type: application/json' --data-binary @-
+```
+
+```json
+{
+  "items": [{"name": "http_requests_total", "type": "counter", "help": "Requests served", "series": {"n": 1200, "is": "exact"}, "uses": 14, "checked": true, "many": false}],
+  "listed": "all", "total": {"n": 7261, "is": "exact"}, "next": "eyJ0IjoxNzY3...", "min_find": 1,
+  "window": {"from": 1767272400000, "to": 1767279600000}, "basis": {"of": "source"}, "as_of": 1767276120000, "missing": [],
+  "completeness": {"truncated": false, "warnings": [], "infos": []}
+}
+```
+
+**All of them, or one:** send `next` as `after` for the next page, until there is no `next`. To look for a part of the name use `find`; to ask whether certain metrics are there, `only`:
+
+```sh
+LISTS="$PULSUSIX/api/dash/v1/lists/names?tenant=default"
+ask() { jq -n --argjson from "$HOUR_AGO" --argjson to "$NOW" '{lang: "promql", what: "metrics", from: $from, to: $to} + '"$1" |
+  api "$LISTS" -H 'Content-Type: application/json' --data-binary @-; }
+ask '{find: "request", limit: 200}' | jq -r '.items[].name'
+ask '{only: ["http_requests_total", "gone_total"]}' | jq -c '{listed, names: [.items[].name]}'
+```
+
+```json
+{"listed": "all", "names": ["http_requests_total"]}
+```
+
+**Is that all?** Look at `listed` before you take anything for missing:
+
+| `listed` | `reason` | Means |
+|---|---|---|
+| `all` | | everything that fits, in `window`. What isn't in it isn't there |
+| `some` | none | there are over 10,000. Look for a part of the name, three letters or more (`min_find`) |
+| `some` | `slow` | PulsusDB didn't answer in time. Ask again at `retry_at` |
+| `some` | `refused` | the search was too much for PulsusDB. Filter by a label with `matchers`, or look for the whole name |
+| `some` | `reading` | only with `wait: false`: nothing was read for this answer |
+
+A program that needs a complete list must check for `all`; HTTP 200 alone doesn't say so.
+
+- **Numbers** are `exact`, `about` or `at_least`, or left out when nobody knows. `series` is of now; for a time range that is over it says `about`.
+- `window` is the time that was read: whole hours, and over 7 days whole days.
+- `checked: false` marks an entry that is known only from shared boards, or only of now. It may not be there in this time range; `only` tells.
+- A histogram is one entry, and `parts` are its names at the source. `find` and `only` know it by any of them.
+- `uses` counts the queries on shared boards, for who may read boards. Boards in somebody's Personal area never count.
+- `missing` names what couldn't be read about the entries: `types`, `series` or `uses`.
+- `wait: false` answers at once with what is known, for example while another request waits for the whole list. `retry: true` asks PulsusDB again before `retry_at`; that works once a minute for everybody together.
+- `matchers` and `filters` are those of the next section, and `metric` is short for a matcher of the name.
+
+Labels and values, and the same for logs and traces, come later under the same two addresses; until then they are refused with `lists.not_yet`.
+
 ## Finding metrics, labels and values
 
 These seven routes are what the PromQL page asks. Their answers are kept for some minutes for everybody (`as_of` says since when), so ask as often as you like.

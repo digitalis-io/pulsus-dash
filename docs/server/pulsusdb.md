@@ -37,6 +37,8 @@ proves the rule fires ([build and CI](../development/build-and-ci.md#make-target
 | `POST /api/dash/v1/query/logql/places?tenant=<slug>` | `{"label", "from", "to", "filters"?}` | `LogqlPlacesResponse` ([Places](#places-t07-035)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality` | `tenant`, `prefix`, `name` (at most 50), `match`, `limit` (1 to 10 000, default 100) | `PromCardinalityResponse` ([Cardinality](#cardinality-t07-034)) | 20 s |
 | `GET /api/dash/v1/prom/cardinality/{metric}` | `metric` (1 to 256 bytes), `tenant` | `PromMetricCardinalityResponse` | 20 s |
+| `POST /api/dash/v1/lists/names?tenant=<slug>` | `{"lang", "what", "from", "to", "metric"?, "matchers"?, "filters"?, "find"?, "only"?, "after"?, "limit"?, "wait"?, "retry"?, "page"?}` | `ListNamesResponse` ([Lists of any size](#lists-of-any-size-t07-041)); so far `promql` and `metrics` | 20 s |
+| `POST /api/dash/v1/lists/values?tenant=<slug>` | as above without `what`; `"of"?` | not yet: 400 `lists.not_yet` | |
 | `GET /api/dash/v1/prom/start` | `tenant`, `want` (`metrics` or `labels`) | `PromStartMetrics` or `PromStartLabels` ([Lists](#lists-of-the-promql-page-t07-036)) | 20 s |
 | `POST /api/dash/v1/prom/lists?tenant=<slug>` | `{"matchers"?, "filters"?, "from", "to", "want", "contains"?}` | `PromListsResponse` | 20 s |
 | `POST /api/dash/v1/prom/label-heads?tenant=<slug>` | as above without `want` and `contains`; `"labels"`, `"values"?`, `"only"?` | `PromLabelHeadsResponse` | 20 s |
@@ -1746,6 +1748,27 @@ Identical searches are one run, and looking through the lists takes a place of t
 
 Refusals, all before any read: 400 with the place in the body (`/matchers/2/value` or `/with/matchers/2/value`, `query.invalid` for a pattern that can't be read), 400 `virtual_unsupported` for a
 [reserved name](#reserved-selectors-t07-0-t07-020-v1). The debug records are `prom_start`, `prom_lists`, `prom_label_heads`, `prom_values`, `prom_facets`, `prom_joins` and `prom_previews`, with numbers only.
+
+### Lists of any size (T07-041)
+
+`POST …/lists/names` (`internal/gateway/lists.go`, `listkeep.go`, `listmetrics.go`; why it is so: [ADR-0103](../../designs/adr/0103-lists-of-any-size-stay-on-the-server.md)). How to use it is in
+[the API guide](../api/queries.md#lists-of-any-size). So far it has the metrics; `lists/values` and the other languages follow. The reads go the way of the section above, with these rules in addition:
+
+| Matter | Rule |
+|---|---|
+| Time | `from` down and `to` up to whole hours, over 7 days to whole days (UTC). PulsusDB gets the end a minute earlier, or it would take the next hour too |
+| Kept | 5 minutes, or 30 when the read took over 2 s; then up to an hour while it is read anew. `as_of` says since when. The list of the hour before stands in for a new hour, as `reading` or `slow`. The one before the newest stays too, for who is going through its pages |
+| Names of all metrics | one read of 10,001. After 10 s it goes on by itself, for a minute in all, in the place that it has; one at a time for a tenant on each server. Who waits gets what is known, `reason: slow`. Without that turn it ends and is tried again a minute later |
+| Everything else | 10 s, and it ends with the last who waits |
+| Pause | after a read that was late (504, 503 `timeout`, or our own time) or refused (422): 1 minute, 2, 4 … 60, for the same tenant binding, scope, kind of access, hours, matchers and text. A good read ends it. `retry` passes it, once a minute for everybody. A lost connection, 429 and other errors make none, and are answered as errors |
+| Uses | of shared boards, for who holds `board.read`, else 0 |
+| Memory | the store of the section above; the pauses are in one of their own with 4,096 a tenant binding, for 3 hours |
+
+**What is in the list.** Under 10,000 metrics all of them, with type, help and number of series by two more reads that everybody shares; a search is done here. Above that the first 10,000 by name, the 10,000 largest of now and those of shared boards, `listed: some`; a
+search asks PulsusDB by a pattern, and when that is refused, as above 200,000 metrics it always is, looks up the text as a whole name. The entries at hand that fit are given either way.
+
+**For an operator.** A tenant's reads for all these lists stay within a quarter of `pulsusdb.tenant_concurrency`, and one of them may last a minute. With three servers that is three times as much, and each server learns of a late source by itself.
+PulsusDB may work on a read after PulsusIX has given it up, until its own `PULSUS_QUERY_TIMEOUT`. The debug record is `list_names`, with numbers only.
 
 ### Facets and joins (T07-037)
 

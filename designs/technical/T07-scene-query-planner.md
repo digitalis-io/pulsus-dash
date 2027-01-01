@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.40-rc · 2026-12-31 |
+| **Version** | 1.43-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (metrics, step/level, dedupe, cancel, passes P0–P4, human budgets, expressions) → M-UI2 (all signals, R2/R9 fallbacks, fusion, approach prefetch) → M-UI3 (local placement, R5/R6 fallbacks, Postgres fallback pyramids, level-split) → M-UI4 (virtual sources, BFF joins, agent budgets) → M-UI5 (Board variables, 200 viewports) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md), [ADR-0014](../adr/0014-typescript-react-web-client.md) (supersede ADR-0001), [ADR-0005](../adr/0005-arrow-wire-format.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0013](../adr/0013-metrics-data-scopes.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0070](../adr/0070-stable-top-k-in-the-bff.md) |
 | **Source draft** | plans/tech/T07-scene-query-planner.md (not tracked) |
@@ -148,6 +148,7 @@ JSON form and is held to the same semantics by shared fixtures (§0).
 | [SRF-034](../product/04-surfaces.md#srf-034--patterns-as-the-default-for-large-results) | §4.12 (R9 pattern diff, NEW verification) | `itest:pattern-diff-verify` |
 | [SRF-035](../product/04-surfaces.md#srf-035--detected-fields) | §4.16, T07-033 (the server part) | `unit:log-fields`: made-up lines give each field its source, parser, type and values, with the sample they are of |
 | [SRF-081](../product/04-surfaces.md#srf-081--one-box-for-words-fields-and-queries) (the places to begin with) | §4.16, T07-035 | `unit:log-places`: each service has its lines and errors, or is said to be too big or not counted; whatever is too big, one read is enough in the end |
+| [SRF-091](../product/04-surfaces.md#srf-091--lists-of-any-size) | §4.16, T07-041 (the server part) | `itest:lists-metrics`: of a million metrics the largest stand there at once, and a whole name is found though the source refuses to search<br>`e2e:lists-large` (owed) |
 | [SRF-031](../product/04-surfaces.md#srf-031--metric-browser-and-series-table) (type, series, labels and values) | §4.16, T07-036 to T07-038 (the server part) | `itest:prom-start`: the metrics that shared boards use most come first, each with its type and number of series<br>`itest:prom-facets`: the values of a label come with their numbers of series under the other labels' matchers |
 | [SRF-032](../product/04-surfaces.md#srf-032--cardinality-explorer) | §4.16, T07-034 (the server part) | `unit:cardinality`: a metric's labels come with their number of values and of series, the largest first |
 | [ALR-085](../product/07-alerting.md#alr-085--history-queryable-as-telemetry) | §4.11, T07-020, T07-021, T07-022 | `itest:vsrc-alerts-per-team`: `sum by (team) (count_over_time(ALERTS{alertstate="firing"}[1w]))` over a seeded week matches the transition table; `{source="pulsus-dash", kind="alert_transition"}` rows match; the PulsusDB query log shows neither |
@@ -1268,6 +1269,19 @@ of series can't be learned, MUST NOT be read. A chart that isn't there MUST say 
 
 Tests: `unit:prom-preview-query`, `itest:prom-previews`.
 
+#### T07-041 — A list is bounded, says what it leaves out, and has a way on
+**MUST** — A list of names or values on a query page MUST be answered in pages of at most 200 entries and 256 KB, whatever the size of the source, and searched on the server
+([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)). It MUST say whether it is everything that fits in the time it names, and if not, why, where that is known: too many, still being read, late, refused. A number MUST be exact, or be
+called about or at least, or be missing. What is known only from boards, or only of now, MUST be marked as not checked; it MUST go once a read has shown that it isn't there, and boards MUST count only for who may read them, and never a Personal one.
+Going on behind a page MUST neither repeat an entry nor leave one out when the list was read anew meanwhile.
+
+Times MUST go out to whole hours, over 7 days to whole days. A list is kept for 5 minutes, 30 when its read took over 2 s, and then given for up to an hour while it is read anew; the one of the hour before stands in for a new hour, marked as being read.
+Only a read that was too slow for its time, or that the source called too broad, makes a pause: 1 minute for the same question, then twice as long up to an hour. A good read ends it, and a person MAY end it once a minute for everybody. A lost connection,
+a busy source or a read that nobody waited for MUST NOT make one, and the last whole list stays.
+The names of all metrics MAY go on by themselves for up to a minute once they took 10 s, in the place they have, one such read at a time for a tenant; who waits is told. Every other read ends with the last who waits for it. All of it goes the way of T07-036.
+
+Tests: `itest:lists-metrics`, `itest:lists-time`, `itest:lists-back-off`, `itest:lists-pages`, `itest:lists-scope`, over the made-up sources of `unit:listgen`.
+
 #### T07-039 — What is worked out from a sample of traces says so
 **MUST** — What the source can count, it counts: requests by duration, numbers by attribute. What it can't is worked out from traces that are read: which attribute splits them (200 traces), what tells the selected from the others (200 requests of each), who held them over time (20 a slice), and who calls whom (up to 1,000). Each
 such answer MUST say from how many, and a sample MUST be spread over the time that was asked about. A part that isn't there when the time is over MUST be marked as missing. A finished slice of time MAY be kept, for its tenant and scope alone, from 5 minutes after its end.
@@ -1575,3 +1589,4 @@ R13/R14 paths are flag-gated per cluster as PulsusDB ships them.
 | 1.39-rc | 2026-12-31 | T07-039, T07-002: what is sent for a query about traces; labels with types; no value where no step was or it was 0; filters hold for every text, or it is refused; `failed` is of the status alone |
 | 1.38-rc | 2026-12-31 | New T07-039: what is worked out from a sample of traces says so; Satisfies SRF-041, SRF-044, SRF-087. Values have their type, labels are read by key, filters of a board |
 | 1.40-rc | 2026-12-31 | T07-039: the four lists of the find page, from what and by which rule; the text `nil` for a missing attribute |
+| 1.43-rc | 2027-01-01 | New T07-041: lists of any size ([ADR-0103](../adr/0103-lists-of-any-size-stay-on-the-server.md)); Satisfies SRF-091 |

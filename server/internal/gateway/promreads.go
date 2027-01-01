@@ -64,7 +64,7 @@ type promReads struct {
 }
 
 func newPromReads(a *analysisRoutes) *promReads {
-	return &promReads{a: a, renewed: map[string]time.Time{}, look: lookTime,
+	return &promReads{a: a, renewed: map[string]time.Time{}, look: lookTime, lists: newListRules(a.q.now),
 		kept:     keptReads{now: a.q.now, one: keptOfTenant, all: keptOfAll, most: keptMost},
 		tables:   keptReads{now: a.q.now, one: keptOfTenant, all: keptOfAll, most: keptMost},
 		previews: keptReads{now: a.q.now, one: previewsOfTenant, all: previewsOfAll, most: previewsMost}}
@@ -99,6 +99,8 @@ type promAsk struct {
 	m   *promplan.Matchers
 	s   stretch
 	pre string // of all its keys
+	// A request of the lists reads by further rules (listkeep.go). retry: a person asked to try again.
+	paced, retry bool
 }
 
 func (p *promReads) asking(rc *core.RequestCtx, m *promplan.Matchers, s stretch) *promAsk {
@@ -181,6 +183,9 @@ func (q *promAsk) once(ctx context.Context, key string, age time.Duration, inPla
 
 // onceIn is once with the answers of k.
 func (q *promAsk) onceIn(ctx context.Context, k *keptReads, key string, age time.Duration, inPlace bool, f func(context.Context) (found, error)) (any, time.Time, error) {
+	if q.paced {
+		return q.listRead(ctx, k, key, age, inPlace, false, f)
+	}
 	if v, at, ok := k.get(key, age); ok {
 		return v, at, nil
 	}
@@ -271,6 +276,7 @@ func partly(truncated bool, warnings ...string) api.Completeness {
 type keptReads struct {
 	now            func() time.Time
 	one, all, most int
+	oldest         time.Duration // then it goes; 0: an hour
 	mu             sync.Mutex
 	m              map[string]*keptRead
 	of             map[uuid.UUID]*keptOf
@@ -282,6 +288,7 @@ type keptRead struct {
 	key   string
 	size  int
 	brief bool
+	lasts time.Duration // it is as good as new for so long, where that is longer than whoever asks for it thinks
 }
 
 // keptOf are those of a binding, the oldest first.
@@ -294,7 +301,7 @@ func (k *keptReads) get(key string, age time.Duration) (any, time.Time, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	r := k.m[key]
-	if r == nil || k.now().Sub(r.at) >= age || r.brief && k.now().Sub(r.at) >= promPartialAge {
+	if r == nil || k.now().Sub(r.at) >= max(age, r.lasts) || r.brief && k.now().Sub(r.at) >= promPartialAge {
 		return nil, time.Time{}, false
 	}
 	return r.v, r.at, true
@@ -305,7 +312,20 @@ func (k *keptReads) has(key string, age time.Duration) bool {
 	return ok
 }
 
-func (k *keptReads) put(binding uuid.UUID, key string, x found) {
+// lastsOf is for how long the read under key is as good as new, if it said so.
+func (k *keptReads) lastsOf(key string) time.Duration {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if r := k.m[key]; r != nil {
+		return r.lasts
+	}
+	return 0
+}
+
+func (k *keptReads) put(binding uuid.UUID, key string, x found) { k.putAt(binding, key, x, k.now(), 0) }
+
+// putAt keeps what was read at a time before now, and says for how long it is as good as new.
+func (k *keptReads) putAt(binding uuid.UUID, key string, x found, at time.Time, lasts time.Duration) {
 	size := x.size + 2*len(key) + keptOverhead
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -323,12 +343,12 @@ func (k *keptReads) put(binding uuid.UUID, key string, x found) {
 		o = &keptOf{}
 		k.of[binding] = o
 	}
-	r := &keptRead{timed{x.v, k.now()}, strings.Clone(key), size, x.brief}
+	r := &keptRead{timed{x.v, at}, strings.Clone(key), size, x.brief, lasts}
 	k.m[r.key] = r
 	o.reads = append(o.reads, r)
 	o.bytes += size
 	k.bytes += size
-	for o.bytes > k.one || len(o.reads) > k.most || k.now().Sub(o.reads[0].at) >= promStartOldest {
+	for o.bytes > k.one || len(o.reads) > k.most || k.now().Sub(o.reads[0].at) >= cmp.Or(k.oldest, promStartOldest) {
 		k.drop(binding, 0)
 	}
 	for k.bytes > k.all {

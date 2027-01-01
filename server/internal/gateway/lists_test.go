@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/authz"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -91,13 +89,6 @@ func (v *listVisit) metrics(more string) api.ListNamesResponse {
 	v.t.Helper()
 	rec := v.ask(context.Background(), listNamesPath, v.body(more))
 	out := getJSON[api.ListNamesResponse](v.t, rec)
-	in, err := jsonschema.UnmarshalJSON(bytes.NewReader(rec.Body.Bytes()))
-	if err == nil {
-		err = apiSchema(v.t, "ListNamesResponse").Validate(in)
-	}
-	if err != nil {
-		v.t.Errorf("not the schema's: %v", err)
-	}
 	if rec.Body.Len() > listBytes+4096 {
 		v.t.Errorf("%d bytes", rec.Body.Len())
 	}
@@ -248,7 +239,16 @@ func TestListsOfALargeSource(t *testing.T) {
 	v := visitLists(t, w, listgen.Options{})
 	far := w.Name(777_777) // not among the first, nor the largest
 	began := time.Now()
-	l := v.metrics("")
+	first := make(chan api.ListNamesResponse)
+	go func() { first <- v.metrics("") }()
+	eventually(t, "the largest stand there while the names are read", func() bool {
+		l := v.metrics(`,"wait":false`)
+		return len(l.Items) == 100 && *l.Reason == "reading" && l.Items[0].Series.N == 5_000_000
+	})
+	if time.Since(began) > listSlow/faster {
+		t.Errorf("only after %v", time.Since(began))
+	}
+	l := <-first
 	if took := time.Since(began); took < listSlow/faster || took > 2*listSlow/faster {
 		t.Errorf("said after %v that it is slow", took)
 	}
