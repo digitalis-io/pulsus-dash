@@ -19,8 +19,8 @@ An entry needs a diff that is valid JSON, as the column does. Nothing else about
 
 | Column | Content |
 |---|---|
-| `actor_kind`, `actor_id`, `token_id` | Who, and the access token it was done with |
-| `ip` | The address the request came from (`core.Actor.Address`). Nothing sets it yet |
+| `actor_kind`, `actor_id`, `token_id` | Who, and the access token it was done with. `nobody` for [refusals](#refused-attempts) of a password or a token |
+| `ip` | The client's address ([below](#the-address)) |
 | `action` | One of `core.AuditActions` |
 | `resource_kind`, `resource_id` | What it is about, by uid, or by id for a kind without one |
 | `subject_id` | The thing's own id, for **boards, folders, contact points and saved queries**. Their uid can go to another thing after they are deleted; the id can't. `*.uid.free` has the id of the one that gave the uid up. Null for every other kind, and in entries from before [migration 57](database.md#schema-migration-57) |
@@ -29,6 +29,33 @@ An entry needs a diff that is valid JSON, as the column does. Nothing else about
 | `request_id` | The request |
 | `prev_hash`, `hash` | The chain |
 | `reason`, `on_behalf_of` | Nothing writes them |
+
+## The address
+
+`core.Actor.Address` is the address that the sign-in counts too: the peer's, or behind a proxy of [`server.trusted_proxies`](../operations/sign-in.md#servertrusted_proxies) the last one of `X-Forwarded-For` that isn't such a proxy
+(`auth.Proxies.Known`). What a client writes into that header itself is never taken. The gateway sets it once, where it makes the `RequestCtx`, and the sign-in service for the actors that it makes itself, so a service passes on `rc.Actor` and does nothing else for it.
+
+There is none while the setting isn't there, since the peer may then be a proxy that all clients share; for commands; for the server's own work; and in entries from before.
+
+## Refused attempts
+
+A wrong password, a token that isn't good and a role that isn't enough are in the log, but never one by one: an entry takes the one lock of the organisation, which whoever has no right to anything must not hold. So `auditlog.Gatherer` counts them in
+memory (`Note`: a mutex and a map, no request waits for more) and writes a few entries every 5 minutes, and when the server stops. Each server writes its own. The lines in the server's log stay as they are.
+
+| Action | Counted | `resource_id` | Actor |
+|---|---|---|---|
+| `sign_in.refused` | `failed` and `throttled`, also for the own password beside a change | the user's id; none if nobody has the e-mail | `nobody` |
+| `token.refused` | `token.invalid`, `.malformed`, `.misplaced`, `.expired`, `.revoked`, `.throttled` and `bearer.unknown`; not `token.busy` and the like | the token's id, if it is known | `nobody` |
+| `access.refused` | what is logged as `permission_denied`: the missing permission, or `token.not_allowed` for a route closed to tokens | the organisation's | who, with their token |
+
+- **Nothing that was typed or sent is kept.** An e-mail or a token that nobody has counts with all others as unknown.
+- **For each action the ten people or tokens with the most refusals** have an entry each, the most first, and all others one together: 33 entries at most. The unknown count as one of them.
+- **`diff`** is `count`, `from` and `to` (epoch ms), `reasons` with how many of each, `addresses`, `moreAddresses` and `others`, which is how many people or tokens the entry is of when it is of all others. `ip` is set if everything came from one address.
+- **Addresses:** 32 are kept for each person or token, by the "space saving" count: each with more than 1/32 of their refusals is among them, an IPv6 one as its `/64`. The entry has the ten heaviest, and `atLeast` is how many came from
+  each for certain. So however many addresses somebody uses, the memory stays small, and it is bounded by the people and tokens that there are.
+- **An attempt that is refused from memory** doesn't ask the database who it was for. It counts for the user if an attempt on this server has found them since it started, else as unknown.
+- **If writing fails** the counts are in the next write. Before that the gatherer looks, under the log's lock, whether the entries are there after all, since the answer to the commit may have been lost: so none is there twice. A crash loses up to 5 minutes.
+- **When the server stops** it writes at once, beside the requests that still run, and once more after them, both within `server.shutdown_grace` and 5 seconds each. If that fails, the log says `audit_refusals_not_written`.
 
 ## The chain
 
@@ -142,12 +169,10 @@ A `Sec-Fetch-Site` of `cross-site` or `same-site` is refused, since the check fo
 | `access` | sign-in, sessions, refusals, exports |
 | `system` | keys and retention |
 
-`sign_in.refused`, `token.refused` and `access.refused` are in the list, but nothing writes them yet.
-
 ## Tests
 
 `TestMaskAuditDiff`, `TestAuditActionsList` (`server/internal/core`); `TestAuditHashNewFields`, `TestAuditMaskBeforeLock`, `TestMigration57`, `TestMigration57BesideWriter`, `TestAppendOnly`
-(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` in `cmd/pulsus-dash`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
+(`server/internal/store`); `TestAuditFilterPersonAndKind`, `TestAuditFiltersAgainstModel`, `TestAuditEntry`, `TestAuditPageCost` (reading); `TestAuditOnlyAdministrators`, `TestAuditPersonalStaysPrivate`, `TestAuditReusedUid`, `TestAuditAnswers`, `TestAuditQuery`, `TestAuditEnums`, `TestAuditAddress`, `TestAuditAddressEverywhere` (`gateway`); `TestAuditActionsListed` (`storetest`); `TestHeaviest`, `TestGatherNamesTheTarget`, `TestGatherBounds`, `TestGatherKinds`, `TestGatherRun` (`auditlog`); `TestRefusalsTakeNoLock`, `TestRefusedSignInNamesNobody` (`gateway`); `TestServeWritesRefusalsAtStop` (`cmd/pulsus-dash`); `TestAuditSubjects` in `boards`, `contacts` and `savedqueries`; `TestAuditMasksEmail` in `contacts`; `TestAuditSilenceMasked` in `silenceapi`; `TestAuditExport` in `auditlog`; `TestServeStopsBesideExport` in `cmd/pulsus-dash`; `TestAuditExportAccess`, `TestAuditExportThing`, `TestAuditExportForms`, `TestAuditExportRefused`, `TestAuditExportBrokenOff`, `TestAuditExportHTTP10` and `TestAuditExportStopping` in `gateway`, whose other tests compare every answer with the export of the same filter.
 
 ## Designs
 

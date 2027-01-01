@@ -5498,10 +5498,10 @@ export interface components {
                 order: "asc" | "desc";
             };
         };
-        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local and system */
+        /** @description The principal of a write (#530 §3.7): name is the display name stored with it, else the user's name now (#60), else the kind's default; id is absent for local, system and nobody, which only the audit log has, for refused attempts to sign in or to use a token */
         Author: {
             /** @enum {string} */
-            kind: "local" | "user" | "service_account" | "system";
+            kind: "local" | "user" | "service_account" | "system" | "nobody";
             name: string;
             /** Format: uuid */
             id?: string;
@@ -5672,7 +5672,7 @@ export interface components {
         AuditResource: {
             /** @description An AuditKind */
             kind: string;
-            /** @description Its uid at that moment, or its id for a kind without one */
+            /** @description Its uid at that moment, or its id for a kind without one. Empty for refusals of a user or token that nobody knows, or of several */
             id: string;
             /**
              * Format: uuid
@@ -5704,7 +5704,7 @@ export interface components {
             version?: number;
             /** @description What that version changed. Absent when it isn't known */
             facts?: components["schemas"]["BoardChanges"];
-            /** @description A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export */
+            /** @description A few members of the diff, for some actions: role, active and name (true: it changed) of user.update; until and minutes of a silence; everywhere of session.close; from and to of retention_policy.update; format and filter of audit.export; of sign_in.refused, token.refused and access.refused, which sum up the refusals of some minutes, count, from and to (epoch ms), reasons (how many of each), addresses (the heaviest, each with address, an IPv6 one as its /64, and atLeast, how many came from it for certain), moreAddresses (there were others), and others: the entry is of so many people or tokens together */
             values?: Record<string, never>;
             /** @description GET /audit/{id} has the diff */
             hasDiff: boolean;

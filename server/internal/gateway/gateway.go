@@ -133,6 +133,8 @@ type Deps struct {
 	// D12's: the local principal sees the full tenant. The alert rule and history routes carry it
 	// unchanged to their services (tests set a restricted one).
 	Scope func(core.Principal) core.DataScope
+	// Refused is told of each caller whose role or token isn't enough, as the log is; it must not wait for anything. Nil is nobody.
+	Refused func(core.Refusal)
 	// AuditPartitions is the audit partition health for /readyz; nil reports unknown.
 	AuditPartitions interface{ Check() string }
 	// PushKey is the organisation's VAPID public key, 65 bytes (#662: push.PublicKey); nil (or a

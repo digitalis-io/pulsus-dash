@@ -40,13 +40,13 @@ api "$PULSUSIX/api/dash/v1/audit/$ENTRY" | jq .
 | Field | |
 |---|---|
 | `id` | The entry's time in microseconds. No other entry has it |
-| `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off) or the `system`. With an access token there is a `token` too |
-| `address` | The network address it came from. Absent where the server doesn't know it, as today |
+| `actor` | Who: a `user`, a `service_account`, `local` (everybody, while sign-in is off), the `system`, or `nobody` for a [refused](#refused-attempts) password or token. With an access token there is a `token` too |
+| `address` | The network address it came from. Absent for commands and for what the server does by itself, in entries from before it was kept, and where the server isn't told of [its proxies](../operations/sign-in.md#servertrusted_proxies) |
 | `action`, `change` | What was done, and what kind of change that is ([below](#actions)) |
 | `resource` | What it is about: its `kind`, its `id` then, its `name` **now**, and whether it still `exists`, which isn't said of an `annotation`, `secret`, `data_key` and `alert_instance`. No `name`: it has none, or nobody can tell which thing it was. The names of rules and incidents are masked as in their lists, so a rule's name can read `[redacted-…]` while its `diff` has the title in full, as the rule's own page does |
 | `resource.subject` | Of a board, folder, contact point or saved query its own id. A `uid` can go to another thing after a deletion; this can't |
 | `version`, `facts` | Of a board the version that was made, and what it changed, as in [its history](boards.md). Nothing in `facts` is masked, as in the board itself: an e-mail address in a panel's title is there in full |
-| `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts |
+| `values` | A few parts of the diff that say the most: the role of a user from and to, until when a silence lasts, how often something was [refused](#refused-attempts) |
 | `hasDiff`, `diff` | Exactly what changed, as a [JSON Patch](https://www.rfc-editor.org/rfc/rfc6902) or an object. Only the single entry and the export have it, the list doesn't. E-mail addresses read `[redacted-email]`. The labels in the scope of a silence are masked as [the silence](silences.md#masked) shows them, and an alert that it names reads `[redacted-hash]` |
 | `withheld` | `true`: it is about a board, folder or saved query that isn't in Shared now, or nobody can tell. Then there is no name, `facts`, `values` and `diff`, **for its owner too**. So it is with a silence while the redaction policy can't be used; save that policy again to mend it |
 
@@ -130,11 +130,41 @@ An action is the kind of thing and what was done to it: `board.update`, `silence
 |---|---|
 | `create`, `change`, `delete`, `restore` | Boards, folders, saved queries, alert rules, contact points, templates, the notification policy, annotations, users, service accounts, tokens, secrets and settings |
 | `alert` | Silences, acknowledgements, incidents, test messages |
-| `access` | Signing in and out, turning sign-in on and off, exports of this log |
+| `access` | Signing in and out, turning sign-in on and off, [refused attempts](#refused-attempts), exports of this log |
 | `system` | What the server does by itself with its keys and with old data |
 
 `kind` is one of `board`, `folder`, `saved_query`, `alert_rule`, `alert_instance`, `silence`, `incident`, `contact_point`, `notification_template`, `notification_policy`, `annotation`, `user`,
 `service_account`, `token`, `secret`, `data_key`, `redaction_policy`, `retention_policy` and `organisation`.
+
+## Refused attempts
+
+`sign_in.refused`, `token.refused` and `access.refused` (the role wasn't enough) each sum up some minutes: one entry for each of the ten people or tokens with the most refusals, and one for all others. They are written every 5 minutes by each server.
+
+```sh
+api "$PULSUSIX/api/dash/v1/audit?from=$HOUR_AGO&change=access" |
+  jq '{more, refused: [.items[] | select(.action | endswith(".refused")) | .values.count] | add // 0}'
+```
+
+```json
+{"more": false, "refused": 412}
+```
+
+The `values` of such an entry, here 412 attempts for one user from one address:
+
+```text
+{"count": 412, "from": 1798361700000, "to": 1798361990000, "reasons": {"failed": 9, "throttled": 403},
+ "addresses": [{"address": "192.0.2.7", "atLeast": 412}], "moreAddresses": false}
+```
+
+| `values` | |
+|---|---|
+| `count`, `from`, `to` | How many, and when the first and the last were, in milliseconds |
+| `reasons` | How many of each. For `access.refused` it is the missing permission, or `token.not_allowed` |
+| `addresses` | At most ten that the most came from. At least `atLeast` came from it. An IPv6 address stands for its `/64` |
+| `moreAddresses` | `true`: there were other addresses too |
+| `others` | The entry is of this many people or tokens together |
+
+`resource` is the user or the token that was tried. Without an `id` and `others` it is one that nobody has; what was typed isn't kept. The `actor` of `access.refused` is who was refused.
 
 ## Refusals
 

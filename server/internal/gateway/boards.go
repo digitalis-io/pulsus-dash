@@ -134,7 +134,7 @@ func writeFields(w http.ResponseWriter, msg string, fields []spec.FieldError) {
 }
 
 // requestCtx puts the request's core.RequestCtx in its context: the configured organisation, the
-// principal and actor the session middleware found (Deps.Identify in tests) and the request ID. Without
+// principal and actor the session middleware found (Deps.Identify in tests), the actor with the client's address, and the request ID. Without
 // sign-in, or while it is off, they are the fixed local principal's (D12, #60).
 func requestCtx(d Deps) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -149,6 +149,9 @@ func requestCtx(d Deps) func(http.Handler) http.Handler {
 			principal, actor := c.who()
 			if d.Identify != nil {
 				principal, actor = d.Identify(r)
+			}
+			if d.Auth != nil {
+				actor.Address = d.Auth.Proxies().Known(r)
 			}
 			scope := dataScope()
 			if d.Scope != nil {

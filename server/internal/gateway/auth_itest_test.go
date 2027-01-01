@@ -23,6 +23,7 @@ import (
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed"
 	"github.com/digitalis-io/pulsus-dash/server/internal/alerting/feed/feedtest"
+	"github.com/digitalis-io/pulsus-dash/server/internal/auditlog"
 	"github.com/digitalis-io/pulsus-dash/server/internal/auth"
 	boardsvc "github.com/digitalis-io/pulsus-dash/server/internal/boards"
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -45,6 +46,7 @@ type authEnv struct {
 	tdb      *storetest.TestDB
 	org      core.OrgID
 	svc      *auth.Service
+	gather   *auditlog.Gatherer // of the first server
 	srv      *httptest.Server
 	log      *bytes.Buffer
 	ada, vic core.User
@@ -109,7 +111,11 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	}
 	e.org = install.BootstrapOrg
 	log := slog.New(slog.NewJSONHandler(e.log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc, err := auth.New(auth.Options{DB: db, Org: e.org, Logger: log, Proxies: p, Elapsed: e.elapsed})
+	g := auditlog.NewGatherer(db, e.org, log)
+	if e.gather == nil {
+		e.gather = g
+	}
+	svc, err := auth.New(auth.Options{DB: db, Org: e.org, Logger: log, Proxies: p, Elapsed: e.elapsed, Refused: g.Note})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -117,7 +123,7 @@ func (e *authEnv) serve(p auth.Proxies) (*auth.Service, *httptest.Server) {
 	e.t.Cleanup(stop)
 	go svc.Watch(ctx)
 	bs := boardsvc.New(db, nil)
-	srv := httptest.NewServer(New(Deps{Logger: log, Assets: e.assets, Auth: svc, Leavers: bs, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
+	srv := httptest.NewServer(New(Deps{Logger: log, Assets: e.assets, Auth: svc, Refused: g.Note, Leavers: bs, Org: e.org, Bootstrap: db.BootstrapView, Boards: bs, Folders: bs, Now: time.Now,
 		AlertFeed: feed.New(feed.Options{RuleRead: core.AllRuleIDsReadable})}))
 	e.t.Cleanup(srv.Close)
 	return svc, srv

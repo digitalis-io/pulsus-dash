@@ -148,10 +148,18 @@ func (s *Service) EnterToken(id uuid.UUID) (func(), bool) { return s.running.ent
 // EnterFeed is EnterToken for a live feed, of which there are 10 for each token.
 func (s *Service) EnterFeed(id uuid.UUID) (func(), bool) { return s.feeds.enter(id) }
 
-// TokenResult counts a request with a token, and logs a refusal, at most once a minute for each address and reason. id is
+// refusedTokens are the results that the audit log hears of: the token is unknown or none of ours, expired or revoked, or an address has tried too many. Not one that is good
+// but has too much under way, nor a header that a proxy made too long.
+var refusedTokens = map[string]bool{"token.invalid": true, "token.malformed": true, "token.misplaced": true, "bearer.unknown": true,
+	"token.expired": true, "token.revoked": true, "token.throttled": true}
+
+// TokenResult counts a request with a token, for the audit log too, and logs a refusal, at most once a minute for each address and reason. id is
 // uuid.Nil when the token isn't known.
 func (s *Service) TokenResult(ctx context.Context, result string, id uuid.UUID, from netip.Addr, requestID string) {
 	s.asked.WithLabelValues(result).Inc()
+	if refusedTokens[result] {
+		s.note("token.refused", result, id, from)
+	}
 	if result == "ok" || !s.refusedTokens.due(addressKey(from)+" "+result) {
 		return
 	}
