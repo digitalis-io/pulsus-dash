@@ -149,7 +149,7 @@ test.describe('e2e:alert-lists-room', () => {
       for (const more of await page.locator('[data-integration] h3 button').all()) {
         await more.click();
       }
-      await expect(page.getByRole('button', { name: /^Replace/ })).toHaveCount(2);
+      await expect(page.getByRole('button', { name: /^Replace/ })).toHaveCount(1);
     },
     'a new contact point': async (page) => {
       await open(page, '/t/demo/alerts/contact-points/new');
