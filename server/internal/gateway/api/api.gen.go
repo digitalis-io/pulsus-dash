@@ -4481,6 +4481,7 @@ func (e RestoredRuleReason) Valid() bool {
 // Defines values for RetentionPolicyDomain.
 const (
 	AlertHistory RetentionPolicyDomain = "alert_history"
+	Audit        RetentionPolicyDomain = "audit"
 	EvalHealth   RetentionPolicyDomain = "eval_health"
 )
 
@@ -4488,6 +4489,8 @@ const (
 func (e RetentionPolicyDomain) Valid() bool {
 	switch e {
 	case AlertHistory:
+		return true
+	case Audit:
 		return true
 	case EvalHealth:
 		return true
@@ -12763,6 +12766,9 @@ type RestoredRuleReason string
 
 // RetentionPolicy defines model for RetentionPolicy.
 type RetentionPolicy struct {
+	// BackUntil Of the audit log after a shorter class: until then nothing that it hides is deleted, and a longer class brings it back
+	BackUntil *time.Time `json:"backUntil,omitempty"`
+
 	// ChangedAt The last change; absent while the domain has its default
 	ChangedAt *time.Time `json:"changedAt,omitempty"`
 
@@ -12798,6 +12804,9 @@ type RetentionPolicyList struct {
 // RetentionPut defines model for RetentionPut.
 type RetentionPut struct {
 	Class int64 `json:"class"`
+
+	// Confirm Asked for a shorter class of the audit log
+	Confirm *bool `json:"confirm,omitempty"`
 }
 
 // RetentionSaveResult defines model for RetentionSaveResult.

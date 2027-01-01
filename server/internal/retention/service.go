@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
@@ -25,6 +26,8 @@ const (
 	defaultQuota    = 20
 	defaultBudget   = 30 * time.Minute
 	heldAlertAge    = 7 * 24 * time.Hour
+	// maxGoing is how far the entries are counted that a shorter class of the audit log would hide.
+	maxGoing = 1_000_000
 	unitJobs        = "notification_jobs"
 )
 
@@ -67,6 +70,10 @@ func policyOf(r store.RetentionRow) core.RetentionPolicy {
 		p.ChangedAt = &at
 		p.Converging = r.ConvergedAt == nil
 	}
+	if r.BackUntil != nil && r.BackFloor != nil && r.BackUntil.After(time.Now()) && r.BackFloor.Before(r.Floor) {
+		until := r.BackUntil.UTC()
+		p.BackUntil = &until
+	}
 	return p
 }
 
@@ -95,6 +102,9 @@ func (s *Service) Get(ctx context.Context, rc *core.RequestCtx) ([]core.Retentio
 // class writes nothing (changed false); otherwise the class changes, the maintenance creates the
 // class's leaves, and the change is audited, all before the commit, from which every binary's
 // reads use the new floor.
+//
+// A shorter class of the audit log needs confirm, else it is a *core.RetentionConfirmError, which says what would go; nothing is written. It hides that at once, and for
+// core.AuditRetentionBack nothing of it is dropped and a longer class brings it back.
 func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.RetentionDomain, class int64, confirm bool) (core.RetentionPolicy, bool, error) {
 	spec, err := core.RetentionSpec(d)
 	if err != nil {
@@ -119,11 +129,15 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			return nil
 		}
 		from = cur.Class
-		row, err := tx.SetRetentionClass(ctx, string(d), class, rc.Actor.ID)
-		if err != nil {
-			return err
+		if d == core.RetentionAudit && class < from && !confirm {
+			floor, n, err := tx.AuditEntriesGoing(ctx, class, maxGoing+1)
+			if err != nil {
+				return err
+			}
+			return &core.RetentionConfirmError{Floor: floor.UTC(), Entries: min(n, maxGoing), More: n > maxGoing}
 		}
-		if _, err := tx.MaintainAlertingPartitions(ctx); err != nil {
+		row, err := setClass(ctx, tx, d, class, rc.Actor.ID)
+		if err != nil {
 			return err
 		}
 		diff, err := json.Marshal(map[string]int64{"from": from, "to": class})
@@ -149,6 +163,22 @@ func (s *Service) Set(ctx context.Context, rc *core.RequestCtx, d core.Retention
 			"request_id", rc.RequestID)
 	}
 	return p, changed, nil
+}
+
+// setClass changes the class: of an alerting domain with the partitions for it, of the audit log while none are dropped.
+func setClass(ctx context.Context, tx *store.OrgTx, d core.RetentionDomain, class int64, by uuid.UUID) (store.RetentionRow, error) {
+	if d == core.RetentionAudit {
+		if err := tx.LockAuditPartitions(ctx); err != nil {
+			return store.RetentionRow{}, err
+		}
+		return tx.SetAuditRetention(ctx, class, by)
+	}
+	row, err := tx.SetRetentionClass(ctx, string(d), class, by)
+	if err != nil {
+		return row, err
+	}
+	_, err = tx.MaintainAlertingPartitions(ctx)
+	return row, err
 }
 
 // ConvergeReport is one Converge run: the organisations and (policy, unit) pairs visited, the

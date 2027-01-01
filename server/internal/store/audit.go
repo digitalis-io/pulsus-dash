@@ -18,8 +18,7 @@ import (
 	"github.com/digitalis-io/pulsus-dash/server/internal/store/dbgen"
 )
 
-// auditClass is the default audit retention class (T11 Table 4.11a): every row is stamped 13
-// until retention_policies exists.
+// auditClass is what every row is stamped with, however long its organisation keeps the log: an entry can't be moved (T11-009).
 const auditClass = 13
 
 // auditTimeFormat is the at field of the audit hash input: UTC with microseconds, as stored.

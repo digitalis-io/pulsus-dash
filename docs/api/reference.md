@@ -20,7 +20,7 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [getReadyz](../../api/openapi.yaml#L12) | `GET /readyz` | Whether the server can serve: its database and schema | public | not needed |
 | [getVersion](../../api/openapi.yaml#L22) | `GET /api/dash/v1/version` | The server's version and commit | any | yes |
 | [getBootstrap](../../api/openapi.yaml#L32) | `GET /api/dash/v1/bootstrap` | Who you are and what you may do; the organisation and its tenants | any | yes |
-| [getDatasourceCheck](../../api/openapi.yaml#L2765) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
+| [getDatasourceCheck](../../api/openapi.yaml#L2767) | `GET /api/dash/v1/datasource/check` | Whether the data source answers | viewer | yes |
 
 ## Sign-in and users
 
@@ -55,42 +55,42 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
-| [postPromqlRange](../../api/openapi.yaml#L2232) | `POST /api/dash/v1/query/promql/range` | Query metrics over a time range | viewer | yes |
-| [postPromqlInstant](../../api/openapi.yaml#L2256) | `POST /api/dash/v1/query/promql/instant` | Query metrics at one moment | viewer | yes |
-| [getPromLabels](../../api/openapi.yaml#L2281) | `GET /api/dash/v1/prom/labels` | List the label names of metrics | viewer | yes |
-| [getPromLabelValues](../../api/openapi.yaml#L2297) | `GET /api/dash/v1/prom/label/{name}/values` | List the values of a metric label; of `__name__`, the metrics | viewer | yes |
-| [getPromSeries](../../api/openapi.yaml#L2314) | `GET /api/dash/v1/prom/series` | List the series that match a selector | viewer | yes |
-| [getPromMetadata](../../api/openapi.yaml#L2330) | `GET /api/dash/v1/prom/metadata` | The type and help text of metrics | viewer | yes |
-| [postLogqlRange](../../api/openapi.yaml#L2344) | `POST /api/dash/v1/query/logql/range` | Read log lines, or a metric computed from them | viewer | yes |
-| [postLogqlFields](../../api/openapi.yaml#L2380) | `POST /api/dash/v1/query/logql/fields` | The fields of log lines, with their most frequent values | viewer | yes |
-| [postLogqlFieldValues](../../api/openapi.yaml#L2392) | `POST /api/dash/v1/query/logql/field-values` | More values of one field of log lines, counted exactly where that is cheap enough | viewer | yes |
-| [postLogqlCompare](../../api/openapi.yaml#L2404) | `POST /api/dash/v1/query/logql/compare` | What differs in the log lines of one stretch of time from another | viewer | yes |
-| [postLogqlPlaces](../../api/openapi.yaml#L2416) | `POST /api/dash/v1/query/logql/places` | How many log lines and errors each value of a label has | viewer | yes |
-| [postLogqlBegin](../../api/openapi.yaml#L2428) | `POST /api/dash/v1/query/logql/begin` | A query for the lines of everything, and what it leaves out | viewer | yes |
-| [getPromCardinality](../../api/openapi.yaml#L2440) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
-| [getPromMetricCardinality](../../api/openapi.yaml#L2456) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
-| [postListNames](../../api/openapi.yaml#L2469) | `POST /api/dash/v1/lists/names` | List metrics, labels or the fields of log lines, of any number, page by page | viewer | yes |
-| [postListValues](../../api/openapi.yaml#L2481) | `POST /api/dash/v1/lists/values` | List the values of a label, or look for one in all labels | viewer | yes |
-| [getPromStart](../../api/openapi.yaml#L2493) | `GET /api/dash/v1/prom/start` | All metrics, or all labels, those that boards use most first | viewer | yes |
-| [postPromLists](../../api/openapi.yaml#L2506) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |
-| [postPromLabelHeads](../../api/openapi.yaml#L2518) | `POST /api/dash/v1/prom/label-heads` | How many values some labels have, and their first ones | viewer | yes |
-| [postPromValueSearch](../../api/openapi.yaml#L2530) | `POST /api/dash/v1/prom/values` | Find values of a label, or of all labels, by a part of them | viewer | yes |
-| [postPromFacets](../../api/openapi.yaml#L2542) | `POST /api/dash/v1/prom/facets` | The labels and values of one metric, with their numbers of series | viewer | yes |
-| [postPromJoins](../../api/openapi.yaml#L2554) | `POST /api/dash/v1/prom/joins` | Which labels pair two metrics, or which _info metrics can lend a label | viewer | yes |
-| [postPromPreviews](../../api/openapi.yaml#L2566) | `POST /api/dash/v1/prom/previews` | Small charts of up to 12 metrics | viewer | yes |
-| [getLogsLabels](../../api/openapi.yaml#L2578) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
-| [getLogsLabelValues](../../api/openapi.yaml#L2594) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
-| [getLogsSeries](../../api/openapi.yaml#L2611) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
-| [postTraceqlRange](../../api/openapi.yaml#L2628) | `POST /api/dash/v1/query/traceql/range` | Find traces, or read numbers computed from them | viewer | yes |
-| [getTraceTags](../../api/openapi.yaml#L2640) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
-| [getTraceTagValues](../../api/openapi.yaml#L2654) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
-| [getTrace](../../api/openapi.yaml#L2672) | `GET /api/dash/v1/traces/trace/{id}` | Read one trace | viewer | yes |
-| [postTraceSplits](../../api/openapi.yaml#L2687) | `POST /api/dash/v1/traces/splits` | Find what tells the steps of traces apart | viewer | yes |
-| [postTraceGroups](../../api/openapi.yaml#L2700) | `POST /api/dash/v1/traces/groups` | Count steps by attributes | viewer | yes |
-| [postTraceCompare](../../api/openapi.yaml#L2713) | `POST /api/dash/v1/traces/compare` | Find what is different about a part of the requests | viewer | yes |
-| [postTraceHeld](../../api/openapi.yaml#L2726) | `POST /api/dash/v1/traces/held` | Tell who held traces | viewer | yes |
-| [postTraceHeldRange](../../api/openapi.yaml#L2739) | `POST /api/dash/v1/traces/held/range` | Tell who held requests over time | viewer | yes |
-| [postTraceCalls](../../api/openapi.yaml#L2752) | `POST /api/dash/v1/traces/calls` | Tell who calls whom | viewer | yes |
+| [postPromqlRange](../../api/openapi.yaml#L2234) | `POST /api/dash/v1/query/promql/range` | Query metrics over a time range | viewer | yes |
+| [postPromqlInstant](../../api/openapi.yaml#L2258) | `POST /api/dash/v1/query/promql/instant` | Query metrics at one moment | viewer | yes |
+| [getPromLabels](../../api/openapi.yaml#L2283) | `GET /api/dash/v1/prom/labels` | List the label names of metrics | viewer | yes |
+| [getPromLabelValues](../../api/openapi.yaml#L2299) | `GET /api/dash/v1/prom/label/{name}/values` | List the values of a metric label; of `__name__`, the metrics | viewer | yes |
+| [getPromSeries](../../api/openapi.yaml#L2316) | `GET /api/dash/v1/prom/series` | List the series that match a selector | viewer | yes |
+| [getPromMetadata](../../api/openapi.yaml#L2332) | `GET /api/dash/v1/prom/metadata` | The type and help text of metrics | viewer | yes |
+| [postLogqlRange](../../api/openapi.yaml#L2346) | `POST /api/dash/v1/query/logql/range` | Read log lines, or a metric computed from them | viewer | yes |
+| [postLogqlFields](../../api/openapi.yaml#L2382) | `POST /api/dash/v1/query/logql/fields` | The fields of log lines, with their most frequent values | viewer | yes |
+| [postLogqlFieldValues](../../api/openapi.yaml#L2394) | `POST /api/dash/v1/query/logql/field-values` | More values of one field of log lines, counted exactly where that is cheap enough | viewer | yes |
+| [postLogqlCompare](../../api/openapi.yaml#L2406) | `POST /api/dash/v1/query/logql/compare` | What differs in the log lines of one stretch of time from another | viewer | yes |
+| [postLogqlPlaces](../../api/openapi.yaml#L2418) | `POST /api/dash/v1/query/logql/places` | How many log lines and errors each value of a label has | viewer | yes |
+| [postLogqlBegin](../../api/openapi.yaml#L2430) | `POST /api/dash/v1/query/logql/begin` | A query for the lines of everything, and what it leaves out | viewer | yes |
+| [getPromCardinality](../../api/openapi.yaml#L2442) | `GET /api/dash/v1/prom/cardinality` | How many series there are, in total and per metric | viewer | yes |
+| [getPromMetricCardinality](../../api/openapi.yaml#L2458) | `GET /api/dash/v1/prom/cardinality/{metric}` | How many values each label of a metric has | viewer | yes |
+| [postListNames](../../api/openapi.yaml#L2471) | `POST /api/dash/v1/lists/names` | List metrics, labels or the fields of log lines, of any number, page by page | viewer | yes |
+| [postListValues](../../api/openapi.yaml#L2483) | `POST /api/dash/v1/lists/values` | List the values of a label, or look for one in all labels | viewer | yes |
+| [getPromStart](../../api/openapi.yaml#L2495) | `GET /api/dash/v1/prom/start` | All metrics, or all labels, those that boards use most first | viewer | yes |
+| [postPromLists](../../api/openapi.yaml#L2508) | `POST /api/dash/v1/prom/lists` | The metrics, or the labels, of the series that match | viewer | yes |
+| [postPromLabelHeads](../../api/openapi.yaml#L2520) | `POST /api/dash/v1/prom/label-heads` | How many values some labels have, and their first ones | viewer | yes |
+| [postPromValueSearch](../../api/openapi.yaml#L2532) | `POST /api/dash/v1/prom/values` | Find values of a label, or of all labels, by a part of them | viewer | yes |
+| [postPromFacets](../../api/openapi.yaml#L2544) | `POST /api/dash/v1/prom/facets` | The labels and values of one metric, with their numbers of series | viewer | yes |
+| [postPromJoins](../../api/openapi.yaml#L2556) | `POST /api/dash/v1/prom/joins` | Which labels pair two metrics, or which _info metrics can lend a label | viewer | yes |
+| [postPromPreviews](../../api/openapi.yaml#L2568) | `POST /api/dash/v1/prom/previews` | Small charts of up to 12 metrics | viewer | yes |
+| [getLogsLabels](../../api/openapi.yaml#L2580) | `GET /api/dash/v1/logs/labels` | List the label names of logs | viewer | yes |
+| [getLogsLabelValues](../../api/openapi.yaml#L2596) | `GET /api/dash/v1/logs/label/{name}/values` | List the values of a log label | viewer | yes |
+| [getLogsSeries](../../api/openapi.yaml#L2613) | `GET /api/dash/v1/logs/series` | List the log streams that match a selector | viewer | yes |
+| [postTraceqlRange](../../api/openapi.yaml#L2630) | `POST /api/dash/v1/query/traceql/range` | Find traces, or read numbers computed from them | viewer | yes |
+| [getTraceTags](../../api/openapi.yaml#L2642) | `GET /api/dash/v1/traces/tags` | List the attributes of traces | viewer | yes |
+| [getTraceTagValues](../../api/openapi.yaml#L2656) | `GET /api/dash/v1/traces/tag/{tag}/values` | List the values of an attribute of traces | viewer | yes |
+| [getTrace](../../api/openapi.yaml#L2674) | `GET /api/dash/v1/traces/trace/{id}` | Read one trace | viewer | yes |
+| [postTraceSplits](../../api/openapi.yaml#L2689) | `POST /api/dash/v1/traces/splits` | Find what tells the steps of traces apart | viewer | yes |
+| [postTraceGroups](../../api/openapi.yaml#L2702) | `POST /api/dash/v1/traces/groups` | Count steps by attributes | viewer | yes |
+| [postTraceCompare](../../api/openapi.yaml#L2715) | `POST /api/dash/v1/traces/compare` | Find what is different about a part of the requests | viewer | yes |
+| [postTraceHeld](../../api/openapi.yaml#L2728) | `POST /api/dash/v1/traces/held` | Tell who held traces | viewer | yes |
+| [postTraceHeldRange](../../api/openapi.yaml#L2741) | `POST /api/dash/v1/traces/held/range` | Tell who held requests over time | viewer | yes |
+| [postTraceCalls](../../api/openapi.yaml#L2754) | `POST /api/dash/v1/traces/calls` | Tell who calls whom | viewer | yes |
 
 ## Saved queries
 
@@ -137,30 +137,30 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
-| [getAlertingStatus](../../api/openapi.yaml#L1527) | `GET /api/dash/v1/alerting/status` | Whether alerting itself works | viewer | yes |
-| [listAlertInstances](../../api/openapi.yaml#L1547) | `GET /api/dash/v1/alerting/instances` | List the alerts of now, by state, rule and label | viewer | yes |
-| [listAlertEvents](../../api/openapi.yaml#L1566) | `GET /api/dash/v1/alerting/events` | List the alerts of a time range, ended ones too | viewer | yes |
-| [getAlertEvent](../../api/openapi.yaml#L1591) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}` | Read one alert event | viewer | yes |
-| [listIncidents](../../api/openapi.yaml#L1681) | `GET /api/dash/v1/alerting/incidents` | List incidents | viewer | yes |
-| [getIncident](../../api/openapi.yaml#L1699) | `GET /api/dash/v1/alerting/incidents/{id}` | Read an incident with its alerts | viewer | yes |
-| [ackIncident](../../api/openapi.yaml#L1713) | `POST /api/dash/v1/alerting/incidents/{id}/ack` | Acknowledge an incident | responder | yes |
-| [unackIncident](../../api/openapi.yaml#L1729) | `POST /api/dash/v1/alerting/incidents/{id}/unack` | Take back the acknowledgement of an incident | responder | yes |
-| [resolveIncident](../../api/openapi.yaml#L1745) | `POST /api/dash/v1/alerting/incidents/{id}/resolve` | Resolve an incident by hand | responder | yes |
-| [listJobAttempts](../../api/openapi.yaml#L1856) | `GET /api/dash/v1/alerting/jobs/{job}/attempts` | Each attempt to send one message | viewer | yes |
-| [getAlertStateAt](../../api/openapi.yaml#L1874) | `GET /api/dash/v1/alerting/state-at` | The alerts as they were at a past time | viewer | yes |
+| [getAlertingStatus](../../api/openapi.yaml#L1529) | `GET /api/dash/v1/alerting/status` | Whether alerting itself works | viewer | yes |
+| [listAlertInstances](../../api/openapi.yaml#L1549) | `GET /api/dash/v1/alerting/instances` | List the alerts of now, by state, rule and label | viewer | yes |
+| [listAlertEvents](../../api/openapi.yaml#L1568) | `GET /api/dash/v1/alerting/events` | List the alerts of a time range, ended ones too | viewer | yes |
+| [getAlertEvent](../../api/openapi.yaml#L1593) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}` | Read one alert event | viewer | yes |
+| [listIncidents](../../api/openapi.yaml#L1683) | `GET /api/dash/v1/alerting/incidents` | List incidents | viewer | yes |
+| [getIncident](../../api/openapi.yaml#L1701) | `GET /api/dash/v1/alerting/incidents/{id}` | Read an incident with its alerts | viewer | yes |
+| [ackIncident](../../api/openapi.yaml#L1715) | `POST /api/dash/v1/alerting/incidents/{id}/ack` | Acknowledge an incident | responder | yes |
+| [unackIncident](../../api/openapi.yaml#L1731) | `POST /api/dash/v1/alerting/incidents/{id}/unack` | Take back the acknowledgement of an incident | responder | yes |
+| [resolveIncident](../../api/openapi.yaml#L1747) | `POST /api/dash/v1/alerting/incidents/{id}/resolve` | Resolve an incident by hand | responder | yes |
+| [listJobAttempts](../../api/openapi.yaml#L1858) | `GET /api/dash/v1/alerting/jobs/{job}/attempts` | Each attempt to send one message | viewer | yes |
+| [getAlertStateAt](../../api/openapi.yaml#L1876) | `GET /api/dash/v1/alerting/state-at` | The alerts as they were at a past time | viewer | yes |
 
 ## Silences
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
-| [listSilences](../../api/openapi.yaml#L2012) | `GET /api/dash/v1/alerting/silences` | List silences: active, planned or ended | viewer | yes |
-| [createSilence](../../api/openapi.yaml#L2028) | `POST /api/dash/v1/alerting/silences` | Silence alerts: now, later or repeatedly | responder | yes |
-| [previewSilence](../../api/openapi.yaml#L2044) | `POST /api/dash/v1/alerting/silences/preview` | What a silence would mute now | responder | yes |
-| [listSilenceLabels](../../api/openapi.yaml#L2059) | `GET /api/dash/v1/alerting/silences/labels` | Labels and values of the alerts of now, to choose from | viewer | yes |
-| [getSilence](../../api/openapi.yaml#L2075) | `GET /api/dash/v1/alerting/silences/{uid}` | Read a silence | viewer | yes |
-| [updateSilence](../../api/openapi.yaml#L2088) | `PUT /api/dash/v1/alerting/silences/{uid}` | Change a silence that is not over | responder | yes |
-| [endSilence](../../api/openapi.yaml#L2109) | `POST /api/dash/v1/alerting/silences/{uid}/end` | End a silence, or its present window | responder | yes |
-| [extendSilence](../../api/openapi.yaml#L2128) | `POST /api/dash/v1/alerting/silences/{uid}/extend` | Move the end of a silence | responder | yes |
+| [listSilences](../../api/openapi.yaml#L2014) | `GET /api/dash/v1/alerting/silences` | List silences: active, planned or ended | viewer | yes |
+| [createSilence](../../api/openapi.yaml#L2030) | `POST /api/dash/v1/alerting/silences` | Silence alerts: now, later or repeatedly | responder | yes |
+| [previewSilence](../../api/openapi.yaml#L2046) | `POST /api/dash/v1/alerting/silences/preview` | What a silence would mute now | responder | yes |
+| [listSilenceLabels](../../api/openapi.yaml#L2061) | `GET /api/dash/v1/alerting/silences/labels` | Labels and values of the alerts of now, to choose from | viewer | yes |
+| [getSilence](../../api/openapi.yaml#L2077) | `GET /api/dash/v1/alerting/silences/{uid}` | Read a silence | viewer | yes |
+| [updateSilence](../../api/openapi.yaml#L2090) | `PUT /api/dash/v1/alerting/silences/{uid}` | Change a silence that is not over | responder | yes |
+| [endSilence](../../api/openapi.yaml#L2111) | `POST /api/dash/v1/alerting/silences/{uid}/end` | End a silence, or its present window | responder | yes |
+| [extendSilence](../../api/openapi.yaml#L2130) | `POST /api/dash/v1/alerting/silences/{uid}/extend` | Move the end of a silence | responder | yes |
 
 ## Alert rules
 
@@ -178,34 +178,34 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 | [pauseAlertRule](../../api/openapi.yaml#L1182) | `POST /api/dash/v1/alerting/rules/{uid}/pause` | Pause a rule: no queries and no messages | editor | yes |
 | [resumeAlertRule](../../api/openapi.yaml#L1200) | `POST /api/dash/v1/alerting/rules/{uid}/resume` | Resume a paused rule | editor | yes |
 | [detachAlertRuleLink](../../api/openapi.yaml#L1218) | `DELETE /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}` | Take a rule off a board panel | editor | yes |
-| [getAlertInstance](../../api/openapi.yaml#L1629) | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | Read one alert of now | viewer | yes |
-| [ackAlertInstance](../../api/openapi.yaml#L1645) | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack` | Acknowledge an alert | responder | yes |
-| [unackAlertInstance](../../api/openapi.yaml#L1663) | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack` | Take back the acknowledgement of an alert | responder | yes |
-| [getAlertRuleHistory](../../api/openapi.yaml#L1775) | `GET /api/dash/v1/alerting/rules/{uid}/history` | What happened to a rule's alerts, change by change | viewer | yes |
-| [listAlertNotifications](../../api/openapi.yaml#L1797) | `GET /api/dash/v1/alerting/rules/{uid}/notifications` | Which messages were sent for a rule | viewer | yes |
+| [getAlertInstance](../../api/openapi.yaml#L1631) | `GET /api/dash/v1/alerting/rules/{uid}/instances/{instance}` | Read one alert of now | viewer | yes |
+| [ackAlertInstance](../../api/openapi.yaml#L1647) | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/ack` | Acknowledge an alert | responder | yes |
+| [unackAlertInstance](../../api/openapi.yaml#L1665) | `POST /api/dash/v1/alerting/rules/{uid}/instances/{instance}/unack` | Take back the acknowledgement of an alert | responder | yes |
+| [getAlertRuleHistory](../../api/openapi.yaml#L1777) | `GET /api/dash/v1/alerting/rules/{uid}/history` | What happened to a rule's alerts, change by change | viewer | yes |
+| [listAlertNotifications](../../api/openapi.yaml#L1799) | `GET /api/dash/v1/alerting/rules/{uid}/notifications` | Which messages were sent for a rule | viewer | yes |
 
 ## Contact points and routing
 
 | Operation | Request | What it does | Role | Token |
 |---|---|---|---|---|
-| [listContactPoints](../../api/openapi.yaml#L1396) | `GET /api/dash/v1/alerting/contact-points` | List contact points | editor | yes |
-| [createContactPoint](../../api/openapi.yaml#L1405) | `POST /api/dash/v1/alerting/contact-points` | Create a contact point | admin | yes |
-| [getContactPoint](../../api/openapi.yaml#L1426) | `GET /api/dash/v1/alerting/contact-points/{uid}` | Read a contact point, without its secrets | editor | yes |
-| [updateContactPoint](../../api/openapi.yaml#L1438) | `PUT /api/dash/v1/alerting/contact-points/{uid}` | Save a contact point | admin | yes |
-| [deleteContactPoint](../../api/openapi.yaml#L1458) | `DELETE /api/dash/v1/alerting/contact-points/{uid}` | Delete a contact point | admin | yes |
-| [getContactPointUsedBy](../../api/openapi.yaml#L1477) | `GET /api/dash/v1/alerting/contact-points/{uid}/used-by` | What sends to a contact point | editor | yes |
-| [moveContactPointRole](../../api/openapi.yaml#L1492) | `POST /api/dash/v1/alerting/contact-points/{uid}/roles/{role}` | Make a contact point the default, fallback or heartbeat one | admin | yes |
-| [testContactPointIntegration](../../api/openapi.yaml#L1510) | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test` | Send a test message | admin | yes |
-| [listNotificationTemplates](../../api/openapi.yaml#L1935) | `GET /api/dash/v1/alerting/notification-templates` | List message templates | editor | yes |
-| [createNotificationTemplate](../../api/openapi.yaml#L1944) | `POST /api/dash/v1/alerting/notification-templates` | Create a message template | admin | yes |
-| [getNotificationTemplate](../../api/openapi.yaml#L1964) | `GET /api/dash/v1/alerting/notification-templates/{name}` | Read a message template | editor | yes |
-| [updateNotificationTemplate](../../api/openapi.yaml#L1976) | `PUT /api/dash/v1/alerting/notification-templates/{name}` | Save a message template | admin | yes |
-| [deleteNotificationTemplate](../../api/openapi.yaml#L1995) | `DELETE /api/dash/v1/alerting/notification-templates/{name}` | Delete a message template | admin | yes |
-| [getNotificationPolicy](../../api/openapi.yaml#L2147) | `GET /api/dash/v1/alerting/notification-policy` | Read the notification policy: which alerts go where | editor | yes |
-| [putNotificationPolicy](../../api/openapi.yaml#L2156) | `PUT /api/dash/v1/alerting/notification-policy` | Save the notification policy | admin | yes |
-| [importNotificationPolicy](../../api/openapi.yaml#L2173) | `POST /api/dash/v1/alerting/notification-policy/import` | Import a notification policy from YAML | admin | yes |
-| [exportNotificationPolicy](../../api/openapi.yaml#L2193) | `GET /api/dash/v1/alerting/notification-policy/export` | Export the notification policy as YAML | editor | yes |
-| [simulateRouting](../../api/openapi.yaml#L2206) | `POST /api/dash/v1/alerting/routing/simulate` | Where an alert with given labels would go | editor | yes |
+| [listContactPoints](../../api/openapi.yaml#L1398) | `GET /api/dash/v1/alerting/contact-points` | List contact points | editor | yes |
+| [createContactPoint](../../api/openapi.yaml#L1407) | `POST /api/dash/v1/alerting/contact-points` | Create a contact point | admin | yes |
+| [getContactPoint](../../api/openapi.yaml#L1428) | `GET /api/dash/v1/alerting/contact-points/{uid}` | Read a contact point, without its secrets | editor | yes |
+| [updateContactPoint](../../api/openapi.yaml#L1440) | `PUT /api/dash/v1/alerting/contact-points/{uid}` | Save a contact point | admin | yes |
+| [deleteContactPoint](../../api/openapi.yaml#L1460) | `DELETE /api/dash/v1/alerting/contact-points/{uid}` | Delete a contact point | admin | yes |
+| [getContactPointUsedBy](../../api/openapi.yaml#L1479) | `GET /api/dash/v1/alerting/contact-points/{uid}/used-by` | What sends to a contact point | editor | yes |
+| [moveContactPointRole](../../api/openapi.yaml#L1494) | `POST /api/dash/v1/alerting/contact-points/{uid}/roles/{role}` | Make a contact point the default, fallback or heartbeat one | admin | yes |
+| [testContactPointIntegration](../../api/openapi.yaml#L1512) | `POST /api/dash/v1/alerting/contact-points/{uid}/integrations/{integration}/test` | Send a test message | admin | yes |
+| [listNotificationTemplates](../../api/openapi.yaml#L1937) | `GET /api/dash/v1/alerting/notification-templates` | List message templates | editor | yes |
+| [createNotificationTemplate](../../api/openapi.yaml#L1946) | `POST /api/dash/v1/alerting/notification-templates` | Create a message template | admin | yes |
+| [getNotificationTemplate](../../api/openapi.yaml#L1966) | `GET /api/dash/v1/alerting/notification-templates/{name}` | Read a message template | editor | yes |
+| [updateNotificationTemplate](../../api/openapi.yaml#L1978) | `PUT /api/dash/v1/alerting/notification-templates/{name}` | Save a message template | admin | yes |
+| [deleteNotificationTemplate](../../api/openapi.yaml#L1997) | `DELETE /api/dash/v1/alerting/notification-templates/{name}` | Delete a message template | admin | yes |
+| [getNotificationPolicy](../../api/openapi.yaml#L2149) | `GET /api/dash/v1/alerting/notification-policy` | Read the notification policy: which alerts go where | editor | yes |
+| [putNotificationPolicy](../../api/openapi.yaml#L2158) | `PUT /api/dash/v1/alerting/notification-policy` | Save the notification policy | admin | yes |
+| [importNotificationPolicy](../../api/openapi.yaml#L2175) | `POST /api/dash/v1/alerting/notification-policy/import` | Import a notification policy from YAML | admin | yes |
+| [exportNotificationPolicy](../../api/openapi.yaml#L2195) | `GET /api/dash/v1/alerting/notification-policy/export` | Export the notification policy as YAML | editor | yes |
+| [simulateRouting](../../api/openapi.yaml#L2208) | `POST /api/dash/v1/alerting/routing/simulate` | Where an alert with given labels would go | editor | yes |
 
 ## Audit log
 
@@ -220,9 +220,9 @@ Operations that exist for the web pages of PulsusIX are in [a list of their own]
 |---|---|---|---|---|
 | [getRedactionPolicy](../../api/openapi.yaml#L1296) | `GET /api/dash/v1/redaction-policy` | Read what is masked in alert messages | admin | yes |
 | [putRedactionPolicy](../../api/openapi.yaml#L1305) | `PUT /api/dash/v1/redaction-policy` | Save what is masked in alert messages | admin | yes |
-| [getRetention](../../api/openapi.yaml#L1357) | `GET /api/dash/v1/retention` | How long the alert history is kept | admin | yes |
+| [getRetention](../../api/openapi.yaml#L1357) | `GET /api/dash/v1/retention` | How long the alert history and the audit log are kept | admin | yes |
 | [putRetention](../../api/openapi.yaml#L1367) | `PUT /api/dash/v1/retention/{domain}` | Change how long one kind of history is kept | admin | yes |
-| [testRedactionPolicy](../../api/openapi.yaml#L1383) | `POST /api/dash/v1/redaction-policy/test` | Try the masking on values of your own | admin | yes |
+| [testRedactionPolicy](../../api/openapi.yaml#L1385) | `POST /api/dash/v1/redaction-policy/test` | Try the masking on values of your own | admin | yes |
 
 ## For the web pages
 
@@ -249,15 +249,15 @@ This is how things are today, not a promise about the operations above.
 | [pinAlertRuleLink](../../api/openapi.yaml#L1240) | `POST /api/dash/v1/alerting/rules/{uid}/links` | Show a rule on a board panel | editor | yes |
 | [getAlertRuleLinkDrift](../../api/openapi.yaml#L1259) | `GET /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/drift` | Compare a rule with the panel it is linked to | viewer | yes |
 | [resyncAlertRuleLink](../../api/openapi.yaml#L1275) | `POST /api/dash/v1/alerting/rules/{uid}/links/{board}/{panel}/resync` | Copy a panel's queries to the rule linked to it | editor | yes |
-| [getPushVapidKey](../../api/openapi.yaml#L1537) | `GET /api/dash/v1/alerting/push/vapid-key` | The key a browser needs to subscribe to push messages | editor | yes |
-| [getAlertEventSeries](../../api/openapi.yaml#L1609) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}/series` | The data behind one alert event | viewer | yes |
-| [openAlertFeed](../../api/openapi.yaml#L1760) | `GET /api/dash/v1/alerting/feed` | Alerts as they change, over a WebSocket | viewer | yes |
-| [getBoardAlertOverlays](../../api/openapi.yaml#L1819) | `GET /api/dash/v1/alerting/boards/{uid}/overlays` | The alerts that a board draws on its panels | viewer | yes |
-| [getExploreAlertOverlays](../../api/openapi.yaml#L1837) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that a query page draws on its chart | viewer | yes |
-| [openAlertLink](../../api/openapi.yaml#L1890) | `GET /a/{uid}/{fp}/{win}` | Follow the short link of a push message | viewer | yes |
-| [previewAlertNotification](../../api/openapi.yaml#L1906) | `POST /api/dash/v1/alerting/preview` | What messages a rule would send | editor | yes |
-| [previewTemplates](../../api/openapi.yaml#L1921) | `POST /api/dash/v1/alerting/templates/preview` | Try message templates on a sample alert | admin | yes |
-| [routingDestinations](../../api/openapi.yaml#L2219) | `POST /api/dash/v1/alerting/routing/destinations` | Where the alerts of given rules go | editor | yes |
-| [postVariableValues](../../api/openapi.yaml#L2268) | `POST /api/dash/v1/variables/values` | The values of a board's variable | viewer | yes |
-| [postLogqlVolume](../../api/openapi.yaml#L2356) | `POST /api/dash/v1/query/logql/volume` | How many log lines there are, by level | viewer | yes |
-| [postLogqlPatterns](../../api/openapi.yaml#L2368) | `POST /api/dash/v1/query/logql/patterns` | Recurring patterns in log lines, and what changed | viewer | yes |
+| [getPushVapidKey](../../api/openapi.yaml#L1539) | `GET /api/dash/v1/alerting/push/vapid-key` | The key a browser needs to subscribe to push messages | editor | yes |
+| [getAlertEventSeries](../../api/openapi.yaml#L1611) | `GET /api/dash/v1/alerting/events/{rule}/{instance}/{at}/series` | The data behind one alert event | viewer | yes |
+| [openAlertFeed](../../api/openapi.yaml#L1762) | `GET /api/dash/v1/alerting/feed` | Alerts as they change, over a WebSocket | viewer | yes |
+| [getBoardAlertOverlays](../../api/openapi.yaml#L1821) | `GET /api/dash/v1/alerting/boards/{uid}/overlays` | The alerts that a board draws on its panels | viewer | yes |
+| [getExploreAlertOverlays](../../api/openapi.yaml#L1839) | `GET /api/dash/v1/alerting/explore/overlays` | The alerts that a query page draws on its chart | viewer | yes |
+| [openAlertLink](../../api/openapi.yaml#L1892) | `GET /a/{uid}/{fp}/{win}` | Follow the short link of a push message | viewer | yes |
+| [previewAlertNotification](../../api/openapi.yaml#L1908) | `POST /api/dash/v1/alerting/preview` | What messages a rule would send | editor | yes |
+| [previewTemplates](../../api/openapi.yaml#L1923) | `POST /api/dash/v1/alerting/templates/preview` | Try message templates on a sample alert | admin | yes |
+| [routingDestinations](../../api/openapi.yaml#L2221) | `POST /api/dash/v1/alerting/routing/destinations` | Where the alerts of given rules go | editor | yes |
+| [postVariableValues](../../api/openapi.yaml#L2270) | `POST /api/dash/v1/variables/values` | The values of a board's variable | viewer | yes |
+| [postLogqlVolume](../../api/openapi.yaml#L2358) | `POST /api/dash/v1/query/logql/volume` | How many log lines there are, by level | viewer | yes |
+| [postLogqlPatterns](../../api/openapi.yaml#L2370) | `POST /api/dash/v1/query/logql/patterns` | Recurring patterns in log lines, and what changed | viewer | yes |

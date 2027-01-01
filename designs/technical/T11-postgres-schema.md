@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.83-rc · 2027-01-01 |
+| **Version** | 1.84-rc · 2027-01-01 |
 | **Milestone** | M-UI1 (tenancy, prefs, boards v0) → M-UI3 (entities, derived state) → M-UI4 (alerting, investigations, alert history) → M-UI5 (versions UI, dashboard import) → M-UI6 (identity, Git sync, Terraform) |
 | **Related ADRs** | [ADR-0015](../adr/0015-go-bff.md) (Go BFF), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0008](../adr/0008-dash-alert-evaluator.md), [ADR-0009](../adr/0009-optional-object-storage.md), [ADR-0011](../adr/0011-terraform-provider-in-go.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md), [ADR-0021](../adr/0021-query-planning-is-server-side.md), [ADR-0076](../adr/0076-notification-episodes-and-lineages.md), [ADR-0081](../adr/0081-stage-1-origins-reach-the-grouper-as-timed-results.md) |
 | **Source draft** | plans/tech/T11-postgres-schema.md (not tracked) |
@@ -112,7 +112,7 @@ conventions of §4.0.
 | [ENT-014](../product/11-enterprise.md#ent-014--group-to-team-and-role-mapping) | §4.2 `idp_group_mappings`; `grants.source='idp'` read-only | `itest:idp-managed-grants` |
 | [ENT-015](../product/11-enterprise.md#ent-015--api-tokens) | §4.2 `api_tokens.expires_at NOT NULL`, `permissions`, `scope_id` | `itest:token-expiry-scope` |
 | [ENT-016](../product/11-enterprise.md#ent-016--kiosk-tokens) | §4.2 `kiosks`, `kiosk_pairings` | `itest:kiosk-pairing` |
-| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds` |
+| [ENT-017](../product/11-enterprise.md#ent-017--append-only-audit-log) | §4.7 `audit_events`: no UPDATE/DELETE for any app role, hash chain | `itest:audit-append-only`; `itest:audit-hash-chain`; `itest:audit-hash-fields`; `itest:audit-subjects`; `itest:audit-masks-email`; `itest:audit-address`; `itest:audit-gather-bounds`; `itest:audit-retention` |
 | [ENT-018](../product/11-enterprise.md#ent-018--audit-viewer) | §4.7 audit indexes on actor, action, resource | `itest:audit-filter`; `itest:audit-filter-model`; `bench:pg-audit-filter` (2 × 10⁵ events, 13 and 84 months, ≤ 50 ms) |
 | [ENT-019](../product/11-enterprise.md#ent-019--siem-export) | §4.7 `audit_export_cursors` | `itest:audit-export-cursor` |
 | [ENT-020](../product/11-enterprise.md#ent-020--configuration-and-derived-state-in-postgres) | §4.1 RLS on every table (from #59: `orgs`, `tenant_bindings`; from #61: `folders`, `boards`, `board_versions`, `audit_events` and its partitions, `audit_chain_heads`, `stars`, `recent_views`; from #64: `annotations`; partial, roadmap Table 2.1c); §4.11 drop-partition retention; T11-001 no extensions | `itest:rls-isolation`; `itest:retention-drop`; `itest:no-extensions` (vanilla PG 15) |
@@ -1671,6 +1671,7 @@ visible event, which may be below the retention floor (T11-010).
   `server.trusted_proxies` isn't set; commands and the server's own work have none.
 - *Refused attempts.* A refused password, token or permission MUST NOT take the lock or wait for it. Each server counts them in memory and writes every 5 minutes, and when it stops: for each action an entry for each of the ten people or tokens with the most, and one for
   all others. What was typed or sent MUST NOT be kept: whatever nobody has counts as one. The memory MUST be bounded whatever addresses come: 32 for each person or token, each with more than 1/32 of its refusals among them. Counts MUST NOT be lost when a write fails, nor written twice when its answer is lost.
+- *The beginning.* When a month is dropped, `audit_chain_cuts (org_id, at, hash)` MUST keep the last entry of each log in it, in the same transaction, so that the chain can be checked from the oldest entry left. The application MUST NOT write it.
 - *Actions.* One list in the code (`core.AuditActions`) names every action, its kind of resource and its kind of change; an action outside it fails the tests.
 - *Reading (ENT-018).* A page is keyed by `at`, which is unique in an organisation. Each statement names `rclass` and reads an index from its end; a filter by change or kind is a set of
   actions, each looked up by itself. An answer withholds the name, the facts and the diff of a board, folder or saved query that isn't in Shared now or that can't be told, for its owner too; of a deleted one being in
@@ -1919,7 +1920,7 @@ TimescaleDB, which not every managed Postgres offers.
 `SECURITY DEFINER` function `pulsus_audit_partitions_maintain(months)` (owned by `pulsus_owner`,
 `search_path = pg_catalog, pg_temp`, every name qualified, executable by `pulsus_app`, months 1–12)
 creates the class-13 leaves `audit_events_r13_YYYY_MM` for the current UTC month and 3 months
-ahead, and detaches and drops a leaf once its upper bound is more than 13 months old. `migrate`
+ahead, and detaches and drops a leaf once it is over for every organisation (T11-009; until #992: 13 months). `migrate`
 calls it on every run, and `serve` at start and then every 24 h (1 h after a failure). Leaves are
 validated, never trusted by name: a relation with a leaf's name that is not an ordinary table, a
 direct child of `audit_events_r13`, owned by `pulsus_owner`, with exactly the month's bounds, fails
@@ -1945,15 +1946,15 @@ once per transaction by `pulsus_bind_org`, which sets `pulsus.rclass.<domain>`; 
 org in it.
 
 ```sql
--- as built (#641, migration 25); the other domains (anomaly, pyramids, change_events, audit)
--- are added with their tables
+-- as built (#641, migration 25); audit since migration 59 (#992); the other domains (anomaly, pyramids,
+-- change_events) are added with their tables
 CREATE TABLE retention_policies (org_id uuid NOT NULL REFERENCES orgs (id),
-  domain text NOT NULL CHECK (domain IN ('alert_history','eval_health')),
-  rclass bigint NOT NULL, changed_at timestamptz NOT NULL, changed_by uuid,
-  floor_min timestamptz, converged_at timestamptz,
+  domain text NOT NULL, rclass bigint NOT NULL, changed_at timestamptz NOT NULL, changed_by uuid,
+  floor_min timestamptz, converged_at timestamptz, back_until timestamptz, back_floor timestamptz,
   purged_rows bigint NOT NULL DEFAULT 0, moved_rows bigint NOT NULL DEFAULT 0,
   CHECK ((domain = 'alert_history' AND rclass IN (3,6,13,25,37))
-      OR (domain = 'eval_health' AND rclass IN (30,90))),
+      OR (domain = 'eval_health' AND rclass IN (30,90))
+      OR (domain = 'audit' AND rclass IN (13,25,37,61,84))),
   PRIMARY KEY (org_id, domain));
 -- the converge job's rotation: one row per (policy, unit), the policy version of the visit
 CREATE TABLE retention_progress (org_id uuid NOT NULL, domain text NOT NULL, tbl text NOT NULL,
@@ -1977,11 +1978,15 @@ CREATE TABLE alert_transitions_r13_2026_11 PARTITION OF alert_transitions_r13
 | `pyramids` | `pyramid_tiles` | Day | 3, **7**, 14 days | 7 days, regenerated on demand |
 | `change_events` | `entity_change_events` | Week | 30, **90**, 180, 400 days | 90 days |
 | `eval_health` | `rule_eval_stats` | Day | **30**, 90 days | 30 days |
-| `audit` | `audit_events` | Month | 3, 6, **13**, 25, 37, 61, 84 months | 13 months (org policy 3–84) |
+| `audit` | `audit_events`, all in the partitions of class 13 | Month | **13**, 25, 37, 61, 84 months | 13 months |
 
 Fixed classes keep the partition count bounded (worst case for one table: the sum of its classes'
 periods, e.g. 84 monthly partitions for `alert_history`) regardless of org count; partitions are
 created only for classes that at least one org uses.
+
+*The audit log (#992, migration 59):* an entry can't be moved, so all stay in the partitions of class 13, and a class is a floor only. A month MUST NOT be dropped before it is over for every organisation. What is hidden of one that keeps less stays on disk for that long.
+A shorter class MUST be confirmed after the caller was told the new floor and how many entries go, and for 7 days nothing that it hides is dropped and a longer class shows it again. An access token MUST NOT change the class. A change and a drop exclude each other by a lock. If the
+function that drops can't read the policies or the log, it MUST fail and drop nothing.
 
 #### T11-010 — Expired rows are invisible before they are dropped
 **MUST** — A partition is dropped only when its whole range is older than its class's retention, so
@@ -2755,3 +2760,4 @@ row, field)`, so ciphertext moved between rows fails to decrypt. Exports exclude
 | 1.80-rc | 2027-01-01 | #992: T11-017 reading the audit log, and what an answer withholds; §3 ENT-018 its tests |
 | 1.82-rc | 2027-01-01 | #992: T11-017 the client's address |
 | 1.83-rc | 2027-01-01 | #992: T11-017 refused attempts |
+| 1.84-rc | 2027-01-01 | #992 (migration 59): T11-009, Table 4.11a how long the audit log is kept; T11-008 when a month of it goes; T11-017 `audit_chain_cuts` |

@@ -27,6 +27,8 @@ type RetentionRow struct {
 	FloorMin      *time.Time
 	ConvergedAt   *time.Time
 	Purged, Moved int64
+	// BackUntil and BackFloor: until when a longer class shows entries down to that floor again (the audit log).
+	BackUntil, BackFloor *time.Time
 }
 
 // RetentionWork is one (policy, converge unit) pair of the rotation.
@@ -43,6 +45,11 @@ func retentionRow(domain string, class int64, changed, floorMin, converged, floo
 		ConvergedAt: tsPtr(converged), Purged: purged, Moved: moved}
 }
 
+func (r RetentionRow) back(until, floor pgtype.Timestamptz) RetentionRow {
+	r.BackUntil, r.BackFloor = tsPtr(until), tsPtr(floor)
+	return r
+}
+
 // RetentionPolicies returns the bound organisation's policy of each domain, in the order given:
 // its row, or the default class (ChangedAt zero) without one.
 func (t *OrgTx) RetentionPolicies(ctx context.Context, domains []string) ([]RetentionRow, error) {
@@ -52,7 +59,7 @@ func (t *OrgTx) RetentionPolicies(ctx context.Context, domains []string) ([]Rete
 	}
 	out := make([]RetentionRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, retentionRow(r.Domain, r.Rclass, r.ChangedAt, r.FloorMin, r.ConvergedAt, r.Floor, r.PurgedRows, r.MovedRows))
+		out = append(out, retentionRow(r.Domain, r.Rclass, r.ChangedAt, r.FloorMin, r.ConvergedAt, r.Floor, r.PurgedRows, r.MovedRows).back(r.BackUntil, r.BackFloor))
 	}
 	return out, nil
 }
@@ -128,6 +135,31 @@ func (t *OrgTx) MaintainAlertingPartitions(ctx context.Context) (PartitionReport
 	return PartitionReport{Created: int(r.Created), Dropped: int(r.Dropped), Held: int(r.Held), Busy: int(r.Busy)}, nil
 }
 
-func (t *OrgTx) LockAuditPartitions(ctx context.Context) error { return errors.New("not yet") }
+// LockAuditPartitions takes the lock under which months of the audit log are dropped, until the transaction ends: a drop goes by the policies from before or after it, and a
+// change of them knows what is gone.
+func (t *OrgTx) LockAuditPartitions(ctx context.Context) error {
+	if err := t.q.LockAuditPartitions(ctx); err != nil {
+		return fmt.Errorf("store: lock audit partitions: %w", err)
+	}
+	return nil
+}
 
-func (t *OrgTx) SetAuditRetention(ctx context.Context, class int64, by uuid.UUID) (RetentionRow, error) { return RetentionRow{}, errors.New("not yet") }
+// SetAuditRetention changes the class of the audit log; the row must exist and the partitions be locked (LockAuditPartitions). What a shorter class hides can be taken back for
+// core.AuditRetentionBack.
+func (t *OrgTx) SetAuditRetention(ctx context.Context, class int64, by uuid.UUID) (RetentionRow, error) {
+	r, err := t.q.SetAuditRetention(ctx, dbgen.SetAuditRetentionParams{Rclass: class, ChangedBy: nullUUID(by),
+		BackFor: pgtype.Interval{Microseconds: core.AuditRetentionBack.Microseconds(), Valid: true}})
+	if err != nil {
+		return RetentionRow{}, fmt.Errorf("store: set audit retention: %w", err)
+	}
+	return retentionRow(r.Domain, r.Rclass, r.ChangedAt, r.FloorMin, r.ConvergedAt, r.Floor, r.PurgedRows, r.MovedRows).back(r.BackUntil, r.BackFloor), nil
+}
+
+// AuditEntriesGoing is the floor that the class would give the audit log, and how many of the entries seen now are below it, up to lim.
+func (t *OrgTx) AuditEntriesGoing(ctx context.Context, class int64, lim int32) (time.Time, int64, error) {
+	r, err := t.q.AuditEntriesGoing(ctx, dbgen.AuditEntriesGoingParams{Rclass: class, Lim: lim})
+	if err != nil {
+		return time.Time{}, 0, fmt.Errorf("store: audit entries going: %w", err)
+	}
+	return pgTime(r.Floor), r.Entries, nil
+}

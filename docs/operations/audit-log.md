@@ -39,7 +39,7 @@ Each later month gets its indexes when it is made.
 ## E-mail addresses in older entries
 
 From this release on, addresses are masked before an entry is written. Entries from before keep the addresses of contact points that they were written with, in the database and in
-its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month after 13 months.
+its backups. They can't be corrected, since each entry's hash covers what it says; they go with their month ([below](#what-stays-on-the-disk)).
 
 ## Network addresses
 
@@ -54,3 +54,15 @@ Wrong passwords, bad tokens and missing roles are summed up in the log every 5 m
 `sign_in_refused` and `permission_denied` all of them, `token_refused` once a minute for each address and reason.
 
 `audit_refusals_not_written` in the log: the database didn't take them. They are kept and written later, unless the server was stopping. A server that is killed loses those of the last 5 minutes.
+
+## What stays on the disk
+
+An organisation keeps its log for 13 months, or for 25, 37, 61 or 84 if an administrator chose so ([for programs](../api/audit-log.md#how-long-it-is-kept)). Older entries are hidden at that moment. They are deleted by whole months, in the daily run, and only when
+
+- the month is over for **every** organisation in the database: if one keeps 84 months, hidden entries of all others stay on the disk for 84 months too;
+- nobody can take a shorter time back any more, which is possible for 7 days. To undo a mistake, choose the longer time again within them.
+
+Backups have what the database had when they were made.
+
+`audit_maintain_rights` in the log (`audit_partitions_failed`): a row security policy that the daily run needs is missing, so it deletes nothing and makes no new months either. `migrate` doesn't repair that: put the policy back as it is in `schema.sql`. After three months
+without new ones no change could be saved.

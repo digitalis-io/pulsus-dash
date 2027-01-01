@@ -11,6 +11,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const auditEntriesGoing = `-- name: AuditEntriesGoing :one
+SELECT f.floor::timestamptz AS floor, (SELECT count(*) FROM (SELECT 1 FROM audit_events e
+    WHERE e.org_id = pulsus_org() AND e.rclass = 13 AND e.at < f.floor LIMIT $1::int) x)::bigint AS entries
+FROM (SELECT pulsus_retention_floor('audit', $2::bigint, p.floor_min) AS floor FROM retention_policies p WHERE p.org_id = pulsus_org() AND p.domain = 'audit') f
+`
+
+type AuditEntriesGoingParams struct {
+	Lim    int32
+	Rclass int64
+}
+
+type AuditEntriesGoingRow struct {
+	Floor   pgtype.Timestamptz
+	Entries int64
+}
+
+// AuditEntriesGoing is the floor that another class of the audit log would have, and how many of the entries that are seen now would be below it, counted up to lim.
+func (q *Queries) AuditEntriesGoing(ctx context.Context, arg AuditEntriesGoingParams) (AuditEntriesGoingRow, error) {
+	row := q.db.QueryRow(ctx, auditEntriesGoing, arg.Lim, arg.Rclass)
+	var i AuditEntriesGoingRow
+	err := row.Scan(&i.Floor, &i.Entries)
+	return i, err
+}
+
 const convergeRetention = `-- name: ConvergeRetention :one
 SELECT purged::bigint AS purged, moved::bigint AS moved, remaining::boolean AS remaining
 FROM public.pulsus_retention_converge($1::text, $2::int)
@@ -51,9 +75,19 @@ func (q *Queries) EnsureRetentionPolicy(ctx context.Context, arg EnsureRetention
 	return err
 }
 
+const lockAuditPartitions = `-- name: LockAuditPartitions :exec
+SELECT pg_advisory_xact_lock(8103502347670585347)
+`
+
+// LockAuditPartitions is the lock of pulsus_audit_partitions_maintain.
+func (q *Queries) LockAuditPartitions(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAuditPartitions)
+	return err
+}
+
 const lockRetentionPolicy = `-- name: LockRetentionPolicy :one
 SELECT domain, rclass, changed_at, floor_min, converged_at, purged_rows, moved_rows,
-  pulsus_retention_floor(domain, rclass, floor_min)::timestamptz AS floor
+  pulsus_retention_floor(domain, rclass, floor_min)::timestamptz AS floor, back_until, back_floor
 FROM retention_policies WHERE org_id = pulsus_org() AND domain = $1
 FOR UPDATE
 `
@@ -67,6 +101,8 @@ type LockRetentionPolicyRow struct {
 	PurgedRows  int64
 	MovedRows   int64
 	Floor       pgtype.Timestamptz
+	BackUntil   pgtype.Timestamptz
+	BackFloor   pgtype.Timestamptz
 }
 
 // LockRetentionPolicy reads the domain's row under FOR UPDATE: a change and the converge batches
@@ -83,6 +119,8 @@ func (q *Queries) LockRetentionPolicy(ctx context.Context, domain string) (LockR
 		&i.PurgedRows,
 		&i.MovedRows,
 		&i.Floor,
+		&i.BackUntil,
+		&i.BackFloor,
 	)
 	return i, err
 }
@@ -187,7 +225,8 @@ const retentionPolicies = `-- name: RetentionPolicies :many
 SELECT d.domain::text AS domain, COALESCE(p.rclass, pulsus_retention_default(d.domain))::bigint AS rclass,
   p.changed_at, p.floor_min, p.converged_at, COALESCE(p.purged_rows, 0)::bigint AS purged_rows,
   COALESCE(p.moved_rows, 0)::bigint AS moved_rows,
-  pulsus_retention_floor(d.domain, COALESCE(p.rclass, pulsus_retention_default(d.domain)), p.floor_min)::timestamptz AS floor
+  pulsus_retention_floor(d.domain, COALESCE(p.rclass, pulsus_retention_default(d.domain)), p.floor_min)::timestamptz AS floor,
+  p.back_until, p.back_floor
 FROM unnest($1::text[]) WITH ORDINALITY AS d(domain, ord)
 LEFT JOIN retention_policies p ON p.org_id = pulsus_org() AND p.domain = d.domain
 ORDER BY d.ord
@@ -202,6 +241,8 @@ type RetentionPoliciesRow struct {
 	PurgedRows  int64
 	MovedRows   int64
 	Floor       pgtype.Timestamptz
+	BackUntil   pgtype.Timestamptz
+	BackFloor   pgtype.Timestamptz
 }
 
 // Per-organisation retention classes (#641, T11-009, T11-010). Every query runs in an
@@ -226,6 +267,8 @@ func (q *Queries) RetentionPolicies(ctx context.Context, domains []string) ([]Re
 			&i.PurgedRows,
 			&i.MovedRows,
 			&i.Floor,
+			&i.BackUntil,
+			&i.BackFloor,
 		); err != nil {
 			return nil, err
 		}
@@ -237,6 +280,59 @@ func (q *Queries) RetentionPolicies(ctx context.Context, domains []string) ([]Re
 	return items, nil
 }
 
+const setAuditRetention = `-- name: SetAuditRetention :one
+UPDATE retention_policies p SET rclass = $1, changed_at = now(), changed_by = $2, converged_at = now(),
+  floor_min = CASE WHEN $1 < p.rclass THEN p.floor_min WHEN p.back_until > clock_timestamp() THEN p.back_floor
+    ELSE pulsus_retention_floor(p.domain, p.rclass, p.floor_min) END,
+  back_floor = CASE WHEN $1 > p.rclass THEN p.back_floor
+    ELSE least(pulsus_retention_floor(p.domain, p.rclass, p.floor_min), CASE WHEN p.back_until > clock_timestamp() THEN p.back_floor END) END,
+  back_until = CASE WHEN $1 < p.rclass THEN now() + $3::interval
+    WHEN pulsus_retention_floor(p.domain, $1, NULL) > p.back_floor + $3::interval THEN p.back_until END
+WHERE p.org_id = pulsus_org() AND p.domain = 'audit'
+RETURNING p.domain, p.rclass, p.changed_at, p.floor_min, p.converged_at, p.purged_rows, p.moved_rows,
+  pulsus_retention_floor(p.domain, p.rclass, p.floor_min)::timestamptz AS floor, p.back_until, p.back_floor
+`
+
+type SetAuditRetentionParams struct {
+	Rclass    int64
+	ChangedBy pgtype.UUID
+	BackFor   pgtype.Interval
+}
+
+type SetAuditRetentionRow struct {
+	Domain      string
+	Rclass      int64
+	ChangedAt   pgtype.Timestamptz
+	FloorMin    pgtype.Timestamptz
+	ConvergedAt pgtype.Timestamptz
+	PurgedRows  int64
+	MovedRows   int64
+	Floor       pgtype.Timestamptz
+	BackUntil   pgtype.Timestamptz
+	BackFloor   pgtype.Timestamptz
+}
+
+// SetAuditRetention changes the class of the audit log (#992), whose entries never move, so it is converged at once. The caller holds the lock that the drop takes: what is
+// above back_floor is there until back_until, so that a longer class can show it again; after that it stays hidden. Two shorter classes in a row are taken back together. Once all
+// is back but what has aged since, there is nothing left to take back.
+func (q *Queries) SetAuditRetention(ctx context.Context, arg SetAuditRetentionParams) (SetAuditRetentionRow, error) {
+	row := q.db.QueryRow(ctx, setAuditRetention, arg.Rclass, arg.ChangedBy, arg.BackFor)
+	var i SetAuditRetentionRow
+	err := row.Scan(
+		&i.Domain,
+		&i.Rclass,
+		&i.ChangedAt,
+		&i.FloorMin,
+		&i.ConvergedAt,
+		&i.PurgedRows,
+		&i.MovedRows,
+		&i.Floor,
+		&i.BackUntil,
+		&i.BackFloor,
+	)
+	return i, err
+}
+
 const setRetentionClass = `-- name: SetRetentionClass :one
 UPDATE retention_policies p SET rclass = $1, changed_at = now(), changed_by = $2,
   converged_at = NULL, purged_rows = 0, moved_rows = 0,
@@ -244,7 +340,7 @@ UPDATE retention_policies p SET rclass = $1, changed_at = now(), changed_by = $2
     THEN greatest(p.floor_min, pulsus_retention_floor(p.domain, p.rclass, NULL)) ELSE p.floor_min END
 WHERE p.org_id = pulsus_org() AND p.domain = $3
 RETURNING p.domain, p.rclass, p.changed_at, p.floor_min, p.converged_at, p.purged_rows, p.moved_rows,
-  pulsus_retention_floor(p.domain, p.rclass, p.floor_min)::timestamptz AS floor
+  pulsus_retention_floor(p.domain, p.rclass, p.floor_min)::timestamptz AS floor, p.back_until, p.back_floor
 `
 
 type SetRetentionClassParams struct {
@@ -262,6 +358,8 @@ type SetRetentionClassRow struct {
 	PurgedRows  int64
 	MovedRows   int64
 	Floor       pgtype.Timestamptz
+	BackUntil   pgtype.Timestamptz
+	BackFloor   pgtype.Timestamptz
 }
 
 // SetRetentionClass changes the class: unconverged again, the counters reset, and a change to a
@@ -278,6 +376,8 @@ func (q *Queries) SetRetentionClass(ctx context.Context, arg SetRetentionClassPa
 		&i.PurgedRows,
 		&i.MovedRows,
 		&i.Floor,
+		&i.BackUntil,
+		&i.BackFloor,
 	)
 	return i, err
 }

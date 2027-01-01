@@ -1356,7 +1356,7 @@ paths:
   /api/dash/v1/retention:
     get:
       operationId: getRetention
-      summary: 'How long the alert history is kept'
+      summary: 'How long the alert history and the audit log are kept'
       tags: [alerting]
       description: 'The organisation''s retention class of each domain (T11-009, T11 Table 4.11a, plan #641), in a fixed order; a domain never changed reads its default class without changedAt. converging is true while rows of an earlier class are still being moved or purged. Hand-written handler; excluded from server generation.'
       x-permission: retention.write
@@ -1368,15 +1368,17 @@ paths:
       operationId: putRetention
       summary: 'Change how long one kind of history is kept'
       tags: [alerting]
-      description: 'Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. Hand-written handler; excluded from server generation.'
+      description: 'Changes the class of one domain. From the commit every replica, the previous release included, hides rows older than the new class (a longer class never shows what had already expired); the rows of the earlier class are then moved or purged by the daily converge job. The same class writes nothing (changed false). Audited as retention_policy.update, and retention_policy.converge by system once converged. For the audit log (audit, #992) a shorter class needs confirm, else it is a 409 that says what would go; for 7 days nothing that it hides is deleted, and a longer class brings it back. No access token can change that domain. Hand-written handler; excluded from server generation.'
       x-permission: retention.write
       parameters:
         - { name: domain, in: path, required: true, schema: { type: string } }
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RetentionPut' } } } }
       responses:
         '200': { description: 'Changed, or unchanged', content: { application/json: { schema: { $ref: '#/components/schemas/RetentionSaveResult' } } } }
-        '400': { description: 'Not exactly {"class": integer} (retention.schema.invalid), or a class the domain does not offer (/class retention.class.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '400': { description: 'Not exactly {"class": integer}, maybe with confirm (retention.schema.invalid), a class the domain does not offer (/class retention.class.invalid), or a confirm that is no boolean (/confirm retention.confirm.invalid)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '403': { description: 'An access token can''t change how long the audit log is kept (hint.reason token.not_allowed)', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '404': { description: Unknown domain (retention.domain.unknown), content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
+        '409': { description: 'A shorter class of the audit log without confirm (hint.reason retention.audit.confirm): hint.floor is the time before which entries would be hidden, hint.entries how many, counted up to 1000000, hint.more whether there are more, hint.back_days how many days it can be taken back. Nothing was written', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '413': { description: Request body over 1 KiB, content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
         '503': { description: 'Configuration store unavailable, or the partitions could not be locked within 5 s', content: { application/json: { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } }
   /api/dash/v1/redaction-policy/test:
@@ -6755,7 +6757,7 @@ components:
       additionalProperties: false
       required: [domain, unit, class, default, classes, floor, converging]
       properties:
-        domain: { type: string, enum: [alert_history, eval_health] }
+        domain: { type: string, enum: [alert_history, eval_health, audit] }
         unit: { type: string, enum: [month, day], description: The grain of the classes }
         class: { type: integer, format: int64, description: 'The current class, in units' }
         default: { type: integer, format: int64 }
@@ -6763,8 +6765,9 @@ components:
         floor: { type: string, format: date-time, description: 'No row older than this is visible: now less the class, never below what had expired before a change to a longer class' }
         changedAt: { type: string, format: date-time, description: The last change; absent while the domain has its default }
         converging: { type: boolean, description: Rows of an earlier class are still being moved or purged }
+        backUntil: { type: string, format: date-time, description: 'Of the audit log after a shorter class: until then nothing that it hides is deleted, and a longer class brings it back' }
     RetentionPolicyList: { type: object, additionalProperties: false, required: [domains], properties: { domains: { type: array, items: { $ref: '#/components/schemas/RetentionPolicy' } } } }
-    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 } } }
+    RetentionPut: { type: object, additionalProperties: false, required: [class], properties: { class: { type: integer, format: int64 }, confirm: { type: boolean, description: 'Asked for a shorter class of the audit log' } } }
     RetentionSaveResult: { type: object, additionalProperties: false, required: [policy, changed], properties: { policy: { $ref: '#/components/schemas/RetentionPolicy' }, changed: { type: boolean } } }
     RedactionPolicyConflict: { type: object, additionalProperties: false, required: [error, current], properties: { error: { $ref: '#/components/schemas/ErrorBody' }, current: { $ref: '#/components/schemas/RedactionPolicy' } } }
     PolicyMatcher:

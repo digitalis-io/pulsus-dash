@@ -146,7 +146,7 @@ const sqlstateSignInOn = "PD401"
 
 // bindOrg binds the transaction to org through public.pulsus_bind_org (T11-003, T11-009,
 // T11-010), all transaction-local: pulsus.org_id; pulsus.floor.audit, which hides audit events
-// older than the default class's 13 months; and per alerting domain the organisation's class
+// older than the organisation keeps its log (the floor passed here is for schemas before 59); and per alerting domain the organisation's class
 // (pulsus.rclass.<domain>, which every insert stamps) and floor (pulsus.floor.<domain>), from its
 // retention policy or the default class (13 months of alert history, 30 days of evaluation
 // health).

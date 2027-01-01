@@ -304,7 +304,7 @@ in PostgreSQL, in tenant-scoped tables under row-level security. DDL is in
 | Alert transitions, notification attempts | 13 months |
 | Anomaly scores (5-minute resolution per entity × signal) | 30 days |
 | Fallback pyramids | 7 days, regenerated on demand |
-| Audit events | Per org policy |
+| Audit events | 13 months; up to 84 by choice |
 
 #### ENT-020 — Configuration and derived state in Postgres
 **MUST** · M-UI1 · Admin, Platform

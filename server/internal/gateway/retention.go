@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/digitalis-io/pulsus-dash/server/internal/core"
 	"github.com/digitalis-io/pulsus-dash/server/internal/gateway/api"
@@ -33,10 +34,14 @@ const (
 	msgRetentionNone  = "unknown retention domain"
 )
 
-// retentionBodyShape is the PUT body's only property.
-var retentionBodyShape = &redact.Shape{Keys: map[string]*redact.Shape{"class": nil}}
+// retentionBodyShape is the PUT body's properties; confirm is for the audit log.
+var retentionBodyShape = &redact.Shape{Keys: map[string]*redact.Shape{"class": nil, "confirm": nil}}
 
-type retentionRoutes struct{ d Deps }
+type retentionRoutes struct {
+	d Deps
+	// closed says in the log that a token was refused (guard.log).
+	closed func(r *http.Request, route, lacks string)
+}
 
 func (a *retentionRoutes) mount(r chi.Router) {
 	r.Get(retentionRoute, a.get)
@@ -62,6 +67,7 @@ type (
 		Floor      time.Time  `json:"floor"`
 		ChangedAt  *time.Time `json:"changedAt,omitempty"`
 		Converging bool       `json:"converging"`
+		BackUntil  *time.Time `json:"backUntil,omitempty"`
 	}
 	retentionListJSON struct {
 		Domains []retentionPolicyJSON `json:"domains"`
@@ -71,12 +77,13 @@ type (
 		Changed bool                `json:"changed"`
 	}
 	retentionPutJSON struct {
-		Class *int64 `json:"class"`
+		Class   *int64 `json:"class"`
+		Confirm bool   `json:"confirm"`
 	}
 )
 
 func toRetentionJSON(p core.RetentionPolicy) retentionPolicyJSON {
-	out := retentionPolicyJSON{Domain: string(p.Domain), Class: p.Class, Floor: p.Floor.UTC(), Converging: p.Converging, Classes: []int64{}}
+	out := retentionPolicyJSON{Domain: string(p.Domain), Class: p.Class, Floor: p.Floor.UTC(), Converging: p.Converging, BackUntil: p.BackUntil, Classes: []int64{}}
 	if spec, err := core.RetentionSpec(p.Domain); err == nil {
 		out.Unit, out.Default, out.Classes = string(spec.Unit), spec.Default, append(out.Classes, spec.Classes...)
 	}
@@ -90,7 +97,11 @@ func toRetentionJSON(p core.RetentionPolicy) retentionPolicyJSON {
 // fail answers a service error: 404 for an unknown domain, 400 for a class not offered, 503
 // otherwise (logged unless cancelled).
 func (a *retentionRoutes) fail(ctx context.Context, w http.ResponseWriter, op string, err error) {
+	var ask *core.RetentionConfirmError
 	switch {
+	case errors.As(err, &ask):
+		WriteErrorBody(w, http.StatusConflict, api.ErrorBody{Code: api.Conflict, Message: `entries of the audit log would go: send "confirm": true to do it`,
+			Hint: hint("reason", "retention.audit.confirm", "floor", ask.Floor.UTC(), "entries", ask.Entries, "more", ask.More, "back_days", int(core.AuditRetentionBack/(24*time.Hour)))})
 	case errors.Is(err, core.ErrRetentionDomain):
 		WriteErrorBody(w, http.StatusNotFound, api.ErrorBody{Code: api.NotFound, Message: msgRetentionNone,
 			Fields: &[]api.FieldError{{Pointer: "", MessageKey: "retention.domain.unknown"}}})
@@ -120,44 +131,51 @@ func (a *retentionRoutes) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// retentionRequest decodes a PUT body strictly: exactly {"class": <integer>}.
-func retentionRequest(body []byte) (int64, *reqError) {
+// retentionRequest decodes a PUT body strictly: {"class": <integer>}, and maybe "confirm".
+func retentionRequest(body []byte) (retentionPutJSON, *reqError) {
 	if fe := redact.ExactKeys(body, retentionBodyShape); fe != nil {
-		return 0, fieldError(fe.Pointer, "retention.schema.invalid", msgInvalidRequest)
+		return retentionPutJSON{}, fieldError(fe.Pointer, "retention.schema.invalid", msgInvalidRequest)
 	}
 	var req retentionPutJSON
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		var te *json.UnmarshalTypeError
-		if errors.As(err, &te) && te.Field == "class" {
-			return 0, fieldError("/class", "retention.class.invalid", msgInvalidRequest)
+		if errors.As(err, &te) && (te.Field == "class" || te.Field == "confirm") {
+			return retentionPutJSON{}, fieldError("/"+te.Field, "retention."+te.Field+".invalid", msgInvalidRequest)
 		}
-		return 0, fieldError("", "retention.schema.invalid", msgInvalidRequest)
+		return retentionPutJSON{}, fieldError("", "retention.schema.invalid", msgInvalidRequest)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return 0, fieldError("", "retention.schema.invalid", msgInvalidRequest)
+		return retentionPutJSON{}, fieldError("", "retention.schema.invalid", msgInvalidRequest)
 	}
 	if req.Class == nil {
-		return 0, fieldError("/class", "retention.class.invalid", msgInvalidRequest)
+		return retentionPutJSON{}, fieldError("/class", "retention.class.invalid", msgInvalidRequest)
 	}
-	return *req.Class, nil
+	return req, nil
 }
 
 func (a *retentionRoutes) put(w http.ResponseWriter, r *http.Request) {
 	if !a.available(w) {
 		return
 	}
+	// A token that leaked could have years of the log dropped: how long it is kept only a person changes.
+	domain := core.RetentionDomain(chi.URLParam(r, "domain"))
+	if domain == core.RetentionAudit && rcFrom(r.Context()).Actor.Token != uuid.Nil {
+		a.closed(r, r.Method+" "+chi.RouteContext(r.Context()).RoutePattern(), "x-token")
+		writeReqError(w, errTokenClosed)
+		return
+	}
 	body, ok := readLimited(w, r, maxRetentionBody)
 	if !ok {
 		return
 	}
-	class, e := retentionRequest(body)
+	req, e := retentionRequest(body)
 	if e != nil {
 		writeReqError(w, e)
 		return
 	}
-	p, changed, err := a.d.Retention.Set(r.Context(), ruleRC(r.Context()), core.RetentionDomain(chi.URLParam(r, "domain")), class, false)
+	p, changed, err := a.d.Retention.Set(r.Context(), ruleRC(r.Context()), domain, *req.Class, req.Confirm)
 	if err != nil {
 		a.fail(r.Context(), w, "set", err)
 		return

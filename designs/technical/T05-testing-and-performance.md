@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Review |
-| **Version** | 1.298-rc · 2027-01-01 |
+| **Version** | 1.299-rc · 2027-01-01 |
 | **Milestone** | M-UI0 (pyramid skeleton, goldens, R1 harness, lab (a)(b), perf gates blocking) → M-UI1 (gallery corpus, replay, lab (c), RUM) → M-UI4 (incident corpus, bug-report replay) |
 | **Related ADRs** | [ADR-0014](../adr/0014-typescript-react-web-client.md), [ADR-0015](../adr/0015-go-bff.md) (both supersede ADR-0001), [ADR-0003](../adr/0003-wgpu-rendering.md), [ADR-0007](../adr/0007-in-house-vis-engine.md), [ADR-0006](../adr/0006-pulsusdb-and-postgres.md), [ADR-0012](../adr/0012-derived-state-in-postgres.md) |
 | **Source draft** | plans/tech/T05-testing-and-performance.md (not tracked) |
@@ -1389,6 +1389,9 @@ the merge train), nightly (release blocker).
 | `itest:audit-refusals-no-lock` | #992: 2,000 refusals are answered while the audit log's lock is held, and then all are counted | PR | yes |
 | `itest:audit-refused-nobody` | #992: No e-mail, password or token that was sent is in an entry, an answer or the log; whoever is known has their id; administrators alone read it, by the filters | PR | yes |
 | `itest:audit-refusals-stop` | #992: A server that stops writes what it counted, without an address while `server.trusted_proxies` isn't set | PR | yes |
+| `itest:audit-retention` | #992: The audit log's class longer and shorter over 40 months and two organisations: what the 409 says, hidden at once, taken back whole and in steps, too late; a month goes only when nobody keeps it; the cut continues the chain; `itest:audit-administrators`: no token changes it | PR | yes |
+| `itest:audit-retention-rights`, `itest:audit-retention-old` | #992: Without one of its policies the drop fails and drops nothing; the floor that the release before passes changes nothing; a class taken back at the last moment beside a drop | PR | yes |
+| `itest:audit-cuts-migration` | #992: Migration 59 writes a cut for a log that has lost its beginning, and none else; it waits for a writer and holds others up for a moment | PR | yes |
 | `itest:audit-silence-masked` | #992: The scope of a silence, and the names of rules and incidents, as their own API has them under the redaction policy of now; with a policy that can't be used nothing of them, and all the rest | PR | yes |
 | `itest:tokens-command` | #60: What an operator types and sees, with and without a server; the token alone on standard output; a closed pipe revokes it, with the built program, and no output at all makes none | PR | yes |
 | `itest:migration-51-beside-writer` | #60: A transaction that stays open holds the migration up, and others for a moment only | PR | yes |
@@ -2481,3 +2484,4 @@ Meta-testing:
 | 1.291-rc | 2027-01-01 | #992: §7.1 `itest:audit-administrators`, `itest:audit-personal`, `itest:audit-reused-uid`, `itest:audit-answers`, `itest:audit-silence-masked` |
 | 1.297-rc | 2027-01-01 | #992: §7.1 `itest:audit-address` |
 | 1.298-rc | 2027-01-01 | #992: §7.1 `unit:audit-heaviest`, `itest:audit-gather-target`, `itest:audit-gather-bounds`, `itest:audit-refusals-no-lock`, `itest:audit-refused-nobody`, `itest:audit-refusals-stop` |
+| 1.299-rc | 2027-01-01 | #992: §7.1 `itest:audit-retention`, `itest:audit-retention-rights`, `itest:audit-retention-old`, `itest:audit-cuts-migration` |

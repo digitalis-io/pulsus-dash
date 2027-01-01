@@ -30,7 +30,7 @@ const (
 
 // RetentionDomainSpec is one domain of T11 Table 4.11a: its class grain, the classes an
 // organisation may choose, the default class and the converge units (a unit is a table, or the
-// notification job log with its members, which move together).
+// notification job log with its members, which move together; none for the audit log).
 type RetentionDomainSpec struct {
 	Domain  RetentionDomain
 	Unit    RetentionUnit
@@ -47,6 +47,7 @@ var RetentionDomains = []RetentionDomainSpec{
 		Tables: []string{"alert_transitions", "alert_transition_carries", "notification_deliveries", "notification_jobs"}},
 	{Domain: RetentionEvalHealth, Unit: RetentionDay, Classes: []int64{30, 90}, Default: 30,
 		Tables: []string{"rule_eval_stats"}},
+	{Domain: RetentionAudit, Unit: RetentionMonth, Classes: []int64{13, 25, 37, 61, 84}, Default: AuditRetentionMonths},
 }
 
 // The errors of a retention change: an unknown domain (404) and a class the domain does not offer
