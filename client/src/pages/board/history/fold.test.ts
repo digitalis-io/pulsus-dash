@@ -15,6 +15,7 @@ const v = (version: number, s: number, more: Partial<BoardVersionInfo> = {}): Bo
   author: ADA,
   schemaVersion: 1,
   private: false,
+  others: more.private !== true,
   source: 'ui',
   ...more,
 });
@@ -115,17 +116,16 @@ describe('unit:version-fold', () => {
 describe('unit:version-fold: written in Personal', () => {
   const mine = { private: true };
   it('names one’s own, but for what was live when the board was shared', () => {
-    const all = [v(4, 30), v(3, 20, mine), v(2, 10, mine), v(1, 0, mine)];
-    expect(writtenInPersonal(all, [moved(3, { toArea: 'shared' })], 4, false)).toEqual({
-      mine: [[1, 2]],
-      hidden: [],
-    });
+    // Of a move from before the events were kept there is none: the server says who sees the version.
+    const all = [v(4, 30), v(3, 20, { ...mine, others: true }), v(2, 10, mine), v(1, 0, mine)];
+    expect(writtenInPersonal(all, 4, false)).toEqual({ mine: [[1, 2]], hidden: [] });
+    expect(writtenInPersonal(all.slice(1), 3, false).mine).toEqual([[1, 2]]);
   });
 
   it('names the numbers that are not there, of what the list has come to', () => {
     const bare = v(3, 0, { private: true, source: undefined as never });
     const all = [v(8, 30), v(6, 20), v(5, 10), bare];
-    expect(writtenInPersonal(all, [], 8, false)).toEqual({
+    expect(writtenInPersonal(all, 8, false)).toEqual({
       mine: [],
       hidden: [
         [1, 2],
@@ -133,7 +133,7 @@ describe('unit:version-fold: written in Personal', () => {
         [7, 7],
       ],
     });
-    expect(writtenInPersonal(all, [], 8, true).hidden).toEqual([
+    expect(writtenInPersonal(all, 8, true).hidden).toEqual([
       [4, 4],
       [7, 7],
     ]);

@@ -41,6 +41,7 @@ const version = (n: number, more: Partial<BoardVersionInfo> = {}): BoardVersionI
   author: { kind: 'user', id: 'u-ada', name: 'Ada Admin' },
   schemaVersion: 1,
   private: false,
+  others: more.private !== true,
   source: 'ui',
   ...more,
 });
@@ -153,6 +154,14 @@ describe('unit:board-history-page: the rows', () => {
     expect(row(3)).toHaveTextContent('Changed the board');
     await user.click(within(row(2)).getByRole('button', { name: '2 changes' }));
     expect(row(2)).toHaveTextContent('Renamed from A to B');
+  });
+
+  it('never says “only you” of a version that others see', async () => {
+    const mine = { private: true };
+    openWith(answer([version(3, { ...mine, others: true }), version(2, mine), version(1, mine)]));
+    expect(await list()).toHaveTextContent(
+      'Versions 1 and 2 were written in Personal. Only you see them.',
+    );
   });
 
   it('a deleted board has no live version and no way to open it', async () => {
