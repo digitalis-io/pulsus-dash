@@ -17,6 +17,15 @@ describe('unit:logql-reader count', () => {
     );
   });
 
+  it('has one series inside the sum as soon as there are stages', () => {
+    const rest = '| drop __error__, __error_details__ | keep pulsus_dash_field';
+    for (const stages of ['|= "x"', '| level="error"', '| json | __error__=""']) {
+      expect(count(`{app="shop"} ${stages}`)).toBe(
+        `sum(count_over_time({app="shop"} ${stages} ${rest} [5m]))`,
+      );
+    }
+  });
+
   it('refuses what it can’t count for certain', () => {
     expect(count('sum(rate({a="b"}[5m]))')).toBe('refused: metric');
     expect(count('{a="b"} | json | unwrap took')).toBe('refused: metric');

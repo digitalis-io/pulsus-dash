@@ -33,6 +33,20 @@ export const logQueryMessages = {
   quoted: '“{text}”',
   empty: 'empty',
 
+  // Queries that count.
+  unreadCounted: 'Lines that can’t be read are counted too.',
+  unreadOut: 'Lines that can’t be read are left out.',
+  numberOut: 'Lines without a number in {field} are left out.',
+  unreadRefused: 'If a single line can’t be read, the source refuses this count.',
+  noByHand: 'This would change what is written by hand. Change it in the text.',
+  noSeveral:
+    'The query takes lines from several places, so it isn’t clear which is meant. Change it in the text.',
+  noCount: 'Choose first what to count.',
+  noGroup:
+    'With the fields of the lines, almost every line would be a curve of its own. Group by a label first.',
+  noOwnNumber: 'A sum can’t be grouped by the number that it adds up.',
+  noTop: 'Write a whole number from 1 to 1,000.',
+
   // What the search box says.
   unknown: 'There is no field {field}.',
   unknownNear: 'There is no field {field}. Did you mean {near}?',
