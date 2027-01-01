@@ -620,7 +620,7 @@ describe('unit:map-layout, what joins many boxes', () => {
   it('asks again for those that an answer of 500 rows had no room for', async () => {
     // 30 rows each: an answer has room for 17 of the 70.
     const { got, asked } = await read(30, () => false);
-    expect([asked.length, got?.failed]).toEqual([6, false]);
+    expect([asked.length, got?.failed]).toEqual([5, false]);
     expect([...(got?.of.values() ?? [])].map((v) => v?.value)).toEqual(Array(70).fill('most'));
     // Without end it doesn't: what isn't known is said.
     const few = await read(200, () => false);

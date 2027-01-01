@@ -239,7 +239,7 @@ describe('unit:map-first', () => {
     await calls.answer(0, madeCalls({}, {}, { traces: 0 }));
     expect(screen.queryByText('No requests in this time')).toBeNull();
     await calls.answer(1, SAME);
-    expect(screen.getByText('bb isn’t in the requests of this time')).toBeInTheDocument();
+    expect(await screen.findByText('bb isn’t in the requests of this time')).toBeInTheDocument();
   });
 
   it('nor on a first map: not of what the address names, and not that requests begin somewhere', async () => {

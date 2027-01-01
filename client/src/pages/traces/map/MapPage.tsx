@@ -49,7 +49,7 @@ const isSameKey = (a: TraceAttribute | null, b: TraceAttribute | null): boolean 
 /** The attribute somebody chose before, where a map can be made by it: the names of steps are no places. */
 function likedPlace(): TraceAttribute | null {
   const by = likedSplit();
-  return by === null || by === 'rows' || 'intrinsic' in by ? null : by;
+  return by === null || 'intrinsic' in by || by === 'rows' || 'intrinsic' in by ? null : by;
 }
 
 function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
@@ -72,6 +72,9 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
   // The map doesn't wait for what tells best apart: it begins with what did the last time, or a choice from few requests. All are asked
   // when the map is there, so that they keep nothing from it.
   const [usual] = useState(() => usualSplit(tenant));
+  // By query, what was found in this visit, the last one at the end; the names of steps are only for want of anything else.
+  const [found, setFound] = useState<readonly (readonly [string, TraceAttribute])[]>([]);
+  const known = (found.find(([q]) => q === query) ?? found.at(-1))?.[1] ?? usual;
   const here = `${range}|${query}`;
   const [mapped, setMapped] = useState('');
   const splits = useQuery({
@@ -80,17 +83,21 @@ function OneMap({ tenant }: { readonly tenant: string }): JSX.Element {
   });
   const choice = useQuery({
     ...splitsQuery(scope, query, CHOICE),
-    enabled: why === null && own === null && usual === null && splits.data === undefined,
+    enabled: why === null && own === null && known === null && splits.data === undefined,
   });
   const tags = useQuery({ ...tagsQuery(scope), enabled: isMenuOpen });
   // There may be nothing to tell apart by: the names of the steps are always there. That it can't be read is another thing.
   const begin =
-    usual ?? choice.data?.items[0]?.attribute ?? (choice.data === undefined ? null : NAME);
+    known ?? choice.data?.items[0]?.attribute ?? (choice.data === undefined ? null : NAME);
   const best = splits.data?.items;
   // What it began with stays while it tells these apart at all, so that the map isn't made anew under the eyes of who reads it.
   const stays =
     begin !== null && best?.some((i) => attributeText(i.attribute) === attributeText(begin));
   const by = own ?? (best === undefined || stays ? begin : (best[0]?.attribute ?? NAME));
+  const isFound =
+    by === null || found.some(([q, x]) => q === query && attributeText(x) === attributeText(by));
+  if (own === null && best !== undefined && !isFound)
+    setFound([...found.filter(([q]) => q !== query), [query, by]]);
   const top = isAll(asks.q) ? best?.[0]?.attribute : undefined;
   useEffect(() => {
     if (top !== undefined && 'key' in top) keepUsual(tenant, top);
