@@ -123,6 +123,34 @@ func TestGatherNamesTheTarget(t *testing.T) {
 	})
 }
 
+// Attempts that come too soon are refused from memory, so anybody can send as many as they like: they don't hide who was tried with wrong passwords, nor a token that was used.
+func TestGatherThrottledHideNobody(t *testing.T) {
+	gatherClusters(t, func(t *testing.T, e *gatherEnv) {
+		g := e.gatherer()
+		for _, x := range []struct{ action, tried, throttled string }{{"sign_in.refused", "failed", "throttled"}, {"token.refused", "token.revoked", "token.throttled"}} {
+			for i := range 15 {
+				g.Note(core.Refusal{Action: x.action, Reason: x.tried, Subject: person(i), Address: addr4(i)})
+				for range 200 {
+					g.Note(core.Refusal{Action: x.action, Reason: x.throttled, Subject: person(i), Address: addr4(i)})
+				}
+			}
+			for range 50 {
+				g.Note(core.Refusal{Action: x.action, Reason: x.tried, Subject: person(99), Address: addr4(99)})
+			}
+		}
+		write(t, g)
+		all, says := e.entries()
+		if len(all) != 22 {
+			t.Fatalf("%d entries", len(all))
+		}
+		for _, i := range []int{0, 11} {
+			if all[i].ResourceID != person(99).String() || says[i].Count != 50 {
+				t.Errorf("%s: the first is %s with %d, want the one that was really tried", all[i].Action, all[i].ResourceID, says[i].Count)
+			}
+		}
+	})
+}
+
 // itest:audit-gather-bounds (T11-017): however much is refused, a few entries say so and their counts add up; nothing is lost when writing fails, and nothing is there
 // twice when it worked and the answer got lost.
 func TestGatherBounds(t *testing.T) {
