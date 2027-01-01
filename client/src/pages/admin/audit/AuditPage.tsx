@@ -79,7 +79,8 @@ export function AuditPage(): JSX.Element {
     // Another time is read by itself.
     if (isByHand || (isTick && was.asked === asked && !isReading)) {
       void refetch();
-      void queryClient.invalidateQueries({ queryKey: KEPT });
+      for (const key of [KEPT, ['auditEntry']])
+        void queryClient.invalidateQueries({ queryKey: key });
     }
   }, [manualEpoch, refreshEpoch, anchorMs, asked, isReading, refetch, queryClient]);
 
@@ -111,7 +112,7 @@ export function AuditPage(): JSX.Element {
     },
     toList,
   };
-  const keep = useAuditKeep({ now, timeZone });
+  const keep = useAuditKeep(timeZone);
   const everything = (
     <Button
       onPress={() => {

@@ -135,7 +135,7 @@ test.describe('e2e:audit-http', () => {
     await choose('Keep for 25 months…', '13');
     // No entry of a new database is that old.
     await expect(
-      dialog.getByText(/^All entries from before .* \(none now\)\. Until /),
+      dialog.getByText(/^All entries from before .* \(none now\)\. For 7 days /),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Bring them back…' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Hide these entries' }).click();

@@ -232,18 +232,20 @@ export const auditMessages = {
   'keep.shorter': 'Before anything changes you are told how many entries go.',
   'keep.save': 'Keep for {n} months',
   'keep.asks':
-    'All entries from before {day}, {time} are hidden at once ({n} now). Until {until} they can be brought back with a longer time; then they are deleted for good.',
+    'All entries from before {day}, {time} are hidden at once ({n} now). For {days} days they can be brought back with a longer time; then they are deleted for good.',
   'keep.none': 'none',
   'keep.atLeast': 'more than {n}',
   'keep.other': 'It has changed meanwhile. This is how it is now:',
+  'keep.changed': 'It has changed meanwhile: it is kept for {n} months now.',
   'keep.confirm': 'Hide these entries',
   'keep.failed': 'It can’t be changed now.',
   'keep.forbidden': 'You may not change this any more.',
   'keep.unsure': 'No answer came, so it may still be changed. Send it again: that does no harm.',
   'keep.unread': 'How long the log is kept can’t be read now.',
   'keep.done': 'The audit log is kept for {n} months now.',
+  'keep.notDone': 'It wasn’t changed.',
   'keep.hidden':
-    'Entries from before {day}, {time} are hidden and can be brought back until {until}.',
+    'Entries from before {day}, {time} are hidden. What the shorter time hid can be brought back until {until}.',
   'keep.bring': 'Bring them back…',
 
   wrong: 'The address asks for something that isn’t a filter of the audit log.',
