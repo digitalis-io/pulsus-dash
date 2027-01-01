@@ -172,3 +172,18 @@ func TestLogBeginWithLongNames(t *testing.T) {
 		t.Errorf("%.200s", got)
 	}
 }
+
+func TestLogBeginReadsTheShareLater(t *testing.T) {
+	s := shops(20, "edge", "mesh")
+	for i := range s {
+		s[i].labels += fmt.Sprintf(" rack=r%d", i%10)
+	}
+	v := visitLogs(t, &logWorld{streams: s, limit: 300})
+	if got := saidOf(v.begin("")); got != `{service=~".+", service!~"edge|mesh"} without edge without mesh unknown` {
+		t.Errorf("the test needs a look that uses up its reads: %s", got)
+	}
+	v.now = v.now.Add(beginAgain)
+	if got := saidOf(v.begin("")); got != `{service=~".+", service!~"edge|mesh"} without edge 0.40 without mesh 0.40 unknown` {
+		t.Error(got)
+	}
+}
