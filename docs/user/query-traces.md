@@ -4,7 +4,7 @@ A trace is one request, or one job, as the steps it was made of: who called whom
 
 ## Find traces
 
-**TraceQL** under *Query* in the menu. You need no query language: everything has a control, and the text under the controls always says the same.
+**TraceQL** under *Query* in the menu, or **Traces** at the top of the [other query pages](query-pages.md). You need no query language: everything has a control, and the text under the controls always says the same.
 
 **To the slowest failed request of one service**: press the service in the list at the left, press **Failed only**, press **Show the slowest** if it is there, and press the first trace.
 

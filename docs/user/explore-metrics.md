@@ -6,7 +6,7 @@ built is in [The PromQL page](../client/prom-page.md).
 
 ## The four lists
 
-**Metrics**, **Labels**, **Values** and **Functions** stand side by side, and stay there. Use them in any order: each narrows the others, and what is chosen stands on
+**Metrics**, **Labels**, **Values** and **Functions** stand side by side. `\` folds them away when the chart needs the room; that, the switch to logs and traces and the buttons are the same [on all query pages](query-pages.md). Use them in any order: each narrows the others, and what is chosen stands on
 top of its list. A click on a row is all it takes; the query under the lists shows what it means, and runs at once.
 
 | To | Do |
@@ -122,6 +122,7 @@ tabs.
 | Key | Does |
 |---|---|
 | `/` | To the search over all lists |
+| `\` | Folds the lists, and opens them again |
 | `↓` in a search | Into the list |
 | `↑` `↓` `Home` `End` | Through the rows |
 | `←` `→` | To the list beside |
@@ -295,7 +296,7 @@ What stands in the query is saved, run or not. So are all the queries with their
 
 **Until people sign in**, *Only you* reads *Personal*, and everybody who can open the site sees what is in it. The dialog says so. On the day sign-in is turned on, those queries become shared.
 
-**Find one.** **Saved queries** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
+**Find one.** **Saved** lists yours and the shared ones, the last changed first. Type a few words of the name or of how the query begins, in any order. A press opens one, or **↓** and **Enter**. **Back** and **Undo** go
 to what was there before.
 
 **⋯** beside a query has:
@@ -310,7 +311,7 @@ to what was there before.
 - **×** goes on without the name. The query stays.
 - **Try again** stands there if the name couldn't be read. The query itself runs all the same.
 
-If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved queries**.
+If you go **Back** while *Save query* is open, what you save is still the query that you opened it on. The page stays where Back has led; find the new one in **Saved**.
 
 The link of the page has the saved query in it. Whoever may not see it gets the query, without the name.
 
