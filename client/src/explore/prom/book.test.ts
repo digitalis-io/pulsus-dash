@@ -108,7 +108,7 @@ describe('unit:metric-book', () => {
     expect((await names({})).now().knows('jobs_done')).toBe(true);
     expect((await names({ items: [untyped] })).now().knows('jobs_done')).toBe(true);
   });
-  it('nothing that isn’t known takes the place of what is', async () => {
+  it('nothing that isn’t known takes the place of what is', () => {
     const book = new MetricBook();
     book.put([{ ...item('jobs_done', 'counter'), help: 'Done.' }]);
     book.put([{ ...untyped, unit: '', help: '' }], [], false);
