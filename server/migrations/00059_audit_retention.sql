@@ -29,6 +29,8 @@ END $$;
 -- +goose StatementEnd
 
 ALTER TABLE retention_policies ADD COLUMN back_until timestamptz, ADD COLUMN back_floor timestamptz;
+-- Both are replaced in the same transaction by one that allows more.
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE retention_policies DROP CONSTRAINT retention_policies_domain_check, DROP CONSTRAINT retention_policies_check;
 -- squawk-ignore constraint-missing-not-valid
 ALTER TABLE retention_policies ADD CONSTRAINT retention_policies_check CHECK ((domain = 'alert_history' AND rclass IN (3,6,13,25,37))
