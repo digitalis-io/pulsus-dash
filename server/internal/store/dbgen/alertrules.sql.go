@@ -1046,15 +1046,18 @@ const openOutside = `-- name: OpenOutside :many
 WITH groups AS MATERIALIZED (SELECT a.group_hash, min(a.starts_at) AS since FROM unnest($1::uuid[]) AS r(id)
     JOIN notify_alerts a ON a.org_id = $2 AND a.alert_key >= uuid_send(r.id) AND a.alert_key < uuid_send(r.id) || '\xffffffffffffffffff'::bytea
       AND a.unseen = 'open' GROUP BY a.group_hash),
-  lineages AS MATERIALIZED (SELECT g.group_hash, s.firing || s.carried AS members, k.kinds
+  heads AS MATERIALIZED (SELECT l.id, g.group_hash, g.since, s.firing || s.carried AS members, l.receiver, sha256(convert_to(s.group_key, 'UTF8')) AS group_key, p.integrations
     FROM groups g JOIN nflog_lineages l ON l.org_id = $2 AND l.group_hash = g.group_hash AND l.closed_at IS NULL
     JOIN nflog s ON s.org_id = l.org_id AND s.lineage_id = l.id AND s.seq = l.last_seq
-    JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver
-    CROSS JOIN LATERAL (SELECT array_agg(DISTINCT d.integration_kind) AS kinds FROM notification_deliveries d
-      WHERE d.org_id = l.org_id AND d.contact_point_id = l.receiver AND d.group_key = sha256(convert_to(s.group_key, 'UTF8')) AND d.at >= g.since - interval '1 hour'
-        AND d.status = 'delivered' AND d.integration_kind IN ('pagerduty', 'incidentio', 'jira')
-        AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.integrations) e WHERE e->>'kind' = d.integration_kind AND e->'disabled' IS DISTINCT FROM 'true'::jsonb)) k
-    WHERE k.kinds IS NOT NULL),
+    JOIN contact_points p ON p.org_id = l.org_id AND p.id = l.receiver),
+  sent AS MATERIALIZED (SELECT d.contact_point_id, d.group_key, d.integration_kind AS kind, max(d.at) AS at FROM notification_deliveries d
+    WHERE d.org_id = $2 AND d.contact_point_id = ANY(ARRAY(SELECT DISTINCT h.receiver FROM heads h))
+      AND d.at >= (SELECT min(h.since) FROM heads h) - interval '1 hour'
+      AND d.status = 'delivered' AND d.integration_kind IN ('pagerduty', 'incidentio', 'jira') GROUP BY d.contact_point_id, d.group_key, d.integration_kind),
+  reached AS MATERIALIZED (SELECT h.id, array_agg(x.kind) AS kinds
+    FROM heads h JOIN sent x ON x.contact_point_id = h.receiver AND x.group_key = h.group_key AND x.at >= h.since - interval '1 hour'
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(h.integrations) e WHERE e->>'kind' = x.kind AND e->'disabled' IS DISTINCT FROM 'true'::jsonb) GROUP BY h.id),
+  lineages AS MATERIALIZED (SELECT h.group_hash, h.members, r.kinds FROM heads h JOIN reached r ON r.id = h.id),
   told AS MATERIALIZED (SELECT DISTINCT l.group_hash, l.kinds, decode(m->>'k', 'hex') AS alert_key FROM lineages l, jsonb_array_elements(l.members) m),
   alerts AS MATERIALIZED (SELECT a.rule_id, a.alert_key, t.kinds, i.since FROM told t
     JOIN notify_alerts a ON a.org_id = $2 AND a.group_hash = t.group_hash AND a.alert_key = t.alert_key
@@ -1081,7 +1084,8 @@ type OpenOutsideRow struct {
 // OpenOutside: of each of the rules that has any, the alerts that ended unseen (T16-003) and whose group's message was delivered to an integration
 // which keeps an incident or a ticket open until they are seen fine: how many, of what kinds, and since when the first has no data. since is null when
 // that isn't known of one of them, as after a pause. A rule's alerts are found by their key, which begins with its id. The members of a group's latest
-// message are unpacked once (told), however many of the alerts are in it. kinds are those that the group's messages reached since the first of its
+// message are unpacked once (told), however many of the alerts are in it. The deliveries are read once for all groups (sent), since no index
+// finds those of one group. kinds are those that the group's messages reached since the first of its
 // alerts began (the hour allows for the skew of the clocks, as in ToldAlerts), and that the contact point still has: one added later was never told.
 func (q *Queries) OpenOutside(ctx context.Context, arg OpenOutsideParams) ([]OpenOutsideRow, error) {
 	rows, err := q.db.Query(ctx, openOutside, arg.RuleIds, arg.OrgID)
