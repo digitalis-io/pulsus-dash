@@ -28,65 +28,39 @@ const ROLE = { reasons: { 'board.write': 3, 'token.not_allowed': 2 } };
 const TOKEN = { reasons: { 'token.not_allowed': 5 } };
 
 describe('unit:audit-refused', () => {
-  it.each([
-    [entry('sign_in.refused', 'u', 'Ada', { count: 412 }), '412 sign-ins as Ada were refused'],
-    [entry('sign_in.refused', 'u', 'Ada', { count: 1 }), 'A sign-in as Ada was refused'],
-    [entry('sign_in.refused', 'u', undefined, { count: 2 }), '2 sign-ins as a user were refused'],
+  it.each<[string, string, Record<string, unknown>, string]>([
+    ['u', 'Ada', { count: 412 }, '412 sign-ins as Ada were refused'],
+    ['u', 'Ada', { count: 1 }, 'A sign-in as Ada was refused'],
+    ['u', '', { count: 2 }, '2 sign-ins as a user were refused'],
+    ['', '', { count: 3 }, '3 sign-ins with an unknown e-mail were refused'],
+    ['', '', { count: 1 }, 'A sign-in with an unknown e-mail was refused'],
+    ['', '', { count: 1200, others: 490 }, '1,200 sign-ins of 490 others were refused'],
+    ['', '', { count: 1, others: 1 }, 'A sign-in of 1 other was refused'],
+  ])('sign-ins: %#', (id, name, values, says) => {
+    expect(sentence(entry('sign_in.refused', id, name || undefined, values))).toBe(says);
+  });
+
+  it.each<[string, string, Record<string, unknown>, string]>([
+    ['t', 'production', { count: 3 }, 'The token production was refused 3 times'],
+    ['t', 'production', { count: 1 }, 'The token production was refused once'],
+    ['t', '', { count: 3 }, 'A token was refused 3 times'],
+    ['', '', { count: 40 }, '40 requests with an unknown token were refused'],
+    ['', '', { count: 1 }, 'A request with an unknown token was refused'],
+    ['', '', { count: 9, others: 2 }, '9 requests with the tokens of 2 others were refused'],
+  ])('tokens: %#', (id, name, values, says) => {
+    expect(sentence(entry('token.refused', id, name || undefined, values))).toBe(says);
+  });
+
+  it.each<[Record<string, unknown>, string]>([
+    [{ count: 5, ...ROLE }, 'Vic was refused 5 times: the role isn’t enough'],
+    [{ count: 5, ...TOKEN }, 'Vic was refused 5 times: not allowed with a token'],
+    [{ count: 1, ...ROLE }, 'Vic was refused once: the role isn’t enough'],
     [
-      entry('sign_in.refused', '', undefined, { count: 3 }),
-      '3 sign-ins with an unknown e-mail were refused',
+      { count: 9, others: 4, ...ROLE },
+      '9 requests of 4 others were refused: the role isn’t enough',
     ],
-    [
-      entry('sign_in.refused', '', undefined, { count: 1 }),
-      'A sign-in with an unknown e-mail was refused',
-    ],
-    [
-      entry('sign_in.refused', '', undefined, { count: 1200, others: 490 }),
-      '1,200 sign-ins of 490 others were refused',
-    ],
-    [
-      entry('sign_in.refused', '', undefined, { count: 1, others: 1 }),
-      'A sign-in of 1 other was refused',
-    ],
-    [
-      entry('token.refused', 't', 'production', { count: 3 }),
-      'The token production was refused 3 times',
-    ],
-    [
-      entry('token.refused', 't', 'production', { count: 1 }),
-      'The token production was refused once',
-    ],
-    [entry('token.refused', 't', undefined, { count: 3 }), 'A token was refused 3 times'],
-    [
-      entry('token.refused', '', undefined, { count: 40 }),
-      '40 requests with an unknown token were refused',
-    ],
-    [
-      entry('token.refused', '', undefined, { count: 1 }),
-      'A request with an unknown token was refused',
-    ],
-    [
-      entry('token.refused', '', undefined, { count: 9, others: 2 }),
-      '9 requests with the tokens of 2 others were refused',
-    ],
-    [
-      entry('access.refused', 'o', undefined, { count: 5, ...ROLE }, VIC),
-      'Vic was refused 5 times: the role isn’t enough',
-    ],
-    [
-      entry('access.refused', 'o', undefined, { count: 5, ...TOKEN }, VIC),
-      'Vic was refused 5 times: not allowed with a token',
-    ],
-    [
-      entry('access.refused', 'o', undefined, { count: 1, ...ROLE }, VIC),
-      'Vic was refused once: the role isn’t enough',
-    ],
-    [
-      entry('access.refused', 'o', undefined, { count: 9, others: 490, ...ROLE }),
-      '9 requests of 490 others were refused: the role isn’t enough',
-    ],
-  ])('%#', (e, says) => {
-    expect(sentence(e)).toBe(says);
+  ])('access: %#', (values, says) => {
+    expect(sentence(entry('access.refused', 'o', undefined, values, VIC))).toBe(says);
   });
 
   it('says when, why and from where, what came most first', () => {
