@@ -25,8 +25,6 @@ import (
 const (
 	listNamesPath  = "/api/dash/v1/lists/names?tenant=demo"
 	listValuesPath = "/api/dash/v1/lists/values?tenant=demo"
-	// faster is how many times faster a made-up source reads, and our limits end.
-	faster = 20
 )
 
 // listVisit is the routes of the lists over a made-up source that is twenty times faster, with limits that are so much shorter, and
